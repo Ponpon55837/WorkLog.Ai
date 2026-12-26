@@ -12,6 +12,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  MAX_CHANGED_PATH_LENGTH,
   parseInstant,
   pathExact,
   pathKey,
@@ -29,9 +30,11 @@ export type PathHash = (projectId: string, text: string) => number;
 const SESSION_PATH_LIMIT = 2_000;
 /** A Session listing more names than this is left out of `path_stats`. */
 const STATS_FILE_LIMIT = 20;
-// The longest stored JSON that K paths of 1,000 characters can make, every character escaped. Longer text is not read.
-const FILES_BYTES = SESSION_PATH_LIMIT * 6_003 + 2;
-const CHANGES_BYTES = SESSION_PATH_LIMIT * (2 * 6_003 + 64) + 2;
+/** The longest JSON text of one path and its comma, every character escaped. */
+const PATH_JSON_BYTES = 6 * MAX_CHANGED_PATH_LENGTH + 3;
+// The longest stored JSON that K such paths can make. Longer text is not read.
+const FILES_BYTES = SESSION_PATH_LIMIT * PATH_JSON_BYTES + 2;
+const CHANGES_BYTES = SESSION_PATH_LIMIT * (2 * PATH_JSON_BYTES + 64) + 2;
 const VERIFICATION_BYTES = 1024 * 1024;
 
 /** The hash of `key_hash` and `exact_hash`; a reader seeks by it and checks the text. */

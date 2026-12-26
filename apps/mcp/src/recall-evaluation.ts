@@ -6,6 +6,7 @@ import { backup } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
+import { MAX_CHANGED_PATH_LENGTH } from "@work-intelligence/core";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import {
   assertNodeSqliteSupported,
@@ -96,7 +97,7 @@ const questionSchema = z
     mode: z.enum(["recall", "context"]),
     query: z.string().trim().min(1).max(500),
     projectRoot: z.string().trim().min(1).max(1_000).optional(),
-    paths: z.array(z.string().trim().min(1).max(1_000)).max(20).optional(),
+    paths: z.array(z.string().trim().min(1).max(MAX_CHANGED_PATH_LENGTH)).max(20).optional(),
     from: calendarDateSchema.optional(),
     to: calendarDateSchema.optional(),
     expectedIds: z.array(z.string().trim().min(1).max(200)).max(20).default([]),

@@ -4,6 +4,7 @@ import {
   isOverComplexAppliesToGlob,
   MAX_APPLIES_TO_ENTRIES,
   MAX_APPLIES_TO_ENTRY_LENGTH,
+  MAX_CHANGED_PATH_LENGTH,
   isSafeRepositoryUrl,
   SESSION_DIAGRAM_KINDS,
   SESSION_READ_FIELDS,
@@ -302,16 +303,16 @@ export const changedFilesModeSchema = z.enum(CHANGED_FILES_MODES);
 export const changedFileChangeStatusSchema = z.enum(CHANGED_FILE_CHANGE_STATUSES);
 
 export const changedFileProvenanceSchema = z.object({
-  path: z.string().trim().min(1).max(1_000),
+  path: z.string().trim().min(1).max(MAX_CHANGED_PATH_LENGTH),
   sources: z.array(changedFileSourceSchema).min(1).max(CHANGED_FILE_SOURCES.length),
   references: z.array(z.string().trim().min(1).max(1_000)).max(20).optional(),
 });
 
 export const changedFileChangeSchema = z
   .object({
-    path: z.string().trim().min(1).max(1_000),
+    path: z.string().trim().min(1).max(MAX_CHANGED_PATH_LENGTH),
     status: changedFileChangeStatusSchema,
-    previousPath: z.string().trim().min(1).max(1_000).optional(),
+    previousPath: z.string().trim().min(1).max(MAX_CHANGED_PATH_LENGTH).optional(),
   })
   .superRefine((value, context) => {
     if (value.status === "renamed" && !value.previousPath) {
@@ -481,14 +482,14 @@ export const finalizeSessionInputSchema = z.object({
   handoffPath: z.string().max(1_000).optional(),
   handoffContent: z.string().max(200_000).optional(),
   events: z.array(eventSchema).max(100).optional(),
-  changedFiles: z.array(z.string().max(1_000)).max(200),
+  changedFiles: z.array(z.string().max(MAX_CHANGED_PATH_LENGTH)).max(200),
   baselineChangedFiles: z
-    .array(z.string().max(1_000))
+    .array(z.string().max(MAX_CHANGED_PATH_LENGTH))
     .max(200)
     .optional()
     .describe("Paths changed before this work started; excluded."),
   baselineReEditedFiles: z
-    .array(z.string().max(1_000))
+    .array(z.string().max(MAX_CHANGED_PATH_LENGTH))
     .max(200)
     .optional()
     .describe("Baseline paths you edited again yourself; the rest stay excluded."),
@@ -567,7 +568,7 @@ export const updateSessionWorkSummaryInputSchema = updateSessionWorkSummaryInput
   },
 );
 
-const recallPathsSchema = z.array(z.string().trim().min(1).max(1_000)).max(20);
+const recallPathsSchema = z.array(z.string().trim().min(1).max(MAX_CHANGED_PATH_LENGTH)).max(20);
 
 export const contextQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
@@ -798,7 +799,7 @@ export const hotspotSessionsQuerySchema = z
   .object({
     projectId: z.string().trim().min(1).max(200),
     // Not trimmed: a space can be part of a file name.
-    path: z.string().min(1).max(1_000),
+    path: z.string().min(1).max(MAX_CHANGED_PATH_LENGTH),
     cursor: cursorSchema.optional(),
     limit: z.number().int().min(1).max(100).optional(),
     ...recallDateRangeFields,
@@ -1184,7 +1185,7 @@ export const updateSessionVerificationInputSchema = z.object({
 const sessionMetadataFieldsSchema = z.object({
   sessionId: z.string().trim().min(1).max(200),
   changedFiles: z
-    .array(z.string().max(1_000))
+    .array(z.string().max(MAX_CHANGED_PATH_LENGTH))
     .max(200)
     .optional()
     .describe(

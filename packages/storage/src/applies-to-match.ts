@@ -10,6 +10,7 @@ import {
   APPLIES_TO_TOKEN_SEGMENT,
   isAppliesToGlob,
   isAppliesToStarToken,
+  MAX_CHANGED_PATH_LENGTH,
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   tokenizeAppliesToGlobCompact,
@@ -87,7 +88,7 @@ export const MAX_STORED_APPLIES_TO_JSON_BYTES =
  * a longer list does not load it and says so (the staleness check marks the project unchecked, related outstanding
  * items return `work_budget`), and an import stores such a list as it is (compacted), never refusing it.
  */
-export const MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * 1_000 + 3) + 2;
+export const MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * MAX_CHANGED_PATH_LENGTH + 3) + 2;
 
 const JSON_UNITS_PER_CHAR = 4;
 const NORMALIZE_UNITS_PER_CHAR = 4;
