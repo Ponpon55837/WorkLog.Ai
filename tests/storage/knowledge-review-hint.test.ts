@@ -177,6 +177,26 @@ describe("knowledge to review at finalize", () => {
     });
   });
 
+  it.each([
+    ["a composed pattern and a decomposed file", "notes/r\u00e9sum\u00e9.md", "notes/re\u0301sume\u0301.md"],
+    ["a decomposed glob and a composed file", "notes/re\u0301sume\u0301/**", "notes/r\u00e9sum\u00e9/a.md"],
+  ])("gives the hint for every rule the Session flags: %s", (_, pattern, file) => {
+    const { store, root } = setup();
+    const saved = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "spelled",
+      kind: "gotcha",
+      title: "Synthetic spelled rule",
+      body: "A fictional rule.",
+      appliesTo: [pattern],
+    });
+    if (saved.outcome !== "knowledge_recorded") throw new Error("Expected the Knowledge.");
+    vi.setSystemTime(new Date("2026-06-01T09:30:00.000Z"));
+    const hints = finalize(store, root, [file]).knowledgeToReview;
+    expect(openedKnowledge(store, root, saved.knowledge.id)).toHaveProperty("possiblyStale");
+    expect(hints).toEqual([expect.objectContaining({ id: saved.knowledge.id })]);
+  });
+
   it("omits the hint when the Session changed no covered file", () => {
     const { store, root } = setup();
     expect(finalize(store, root, [])).not.toHaveProperty("knowledgeToReview");

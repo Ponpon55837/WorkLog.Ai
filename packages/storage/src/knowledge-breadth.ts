@@ -9,7 +9,7 @@ import {
   type AppliesToBudget,
 } from "./applies-to-match.js";
 import { throughIndex } from "./database-schema.js";
-import { comparable, subjectIndex, subjectOf, type Subject } from "./projector/knowledge-waiting.js";
+import { comparableFile, subjectIndex, subjectOf, type Subject } from "./projector/knowledge-waiting.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import type { PathContext } from "./search-text.js";
 
@@ -96,7 +96,7 @@ export function touchedInWindow(
   const touched = new Map(subjects.map(({ id }) => [id, new Set<number>()]));
   for (const [file, sessions] of sessionsOf) {
     if (!chargeNormalizePath(budget, file, [context])) return undefined;
-    const path = comparable(file, context);
+    const path = comparableFile(file, context);
     for (const subject of candidatesOf(path)) {
       const matches = subject.matches(path, budget);
       if (budget.exhausted || !chargeAppliesTo(budget, sessions.length)) return undefined;
