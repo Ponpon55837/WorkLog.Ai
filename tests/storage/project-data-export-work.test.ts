@@ -1,0 +1,125 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ProjectDataExport } from "../../packages/core/src/index.js";
+import { withProcessReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { insertSyntheticSessions } from "../helpers/synthetic-project-export.js";
+
+/** The work of one export of one project, beside a second project in the same database. */
+interface Measured {
+  fileRows: number;
+  fileSessions: number;
+  totals: ReadProbeTotals;
+}
+
+/** Sessions of `[the exported project, the other project]`. */
+const SIZES = { small: [100, 50], large: [200, 50], otherLarger: [100, 150] } as const;
+const measured = new Map<keyof typeof SIZES, Measured>();
+const directories: string[] = [];
+
+async function measure([sessions, otherSessions]: readonly [number, number]): Promise<Measured> {
+  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-export-work-"));
+  directories.push(directory);
+  const databasePath = join(directory, "source.sqlite");
+  const seed = new WorkIntelligenceStore(databasePath);
+  const projectIds = ["exported", "other"].map((name) => {
+    const projectRoot = join(directory, name);
+    mkdirSync(projectRoot);
+    const project = seed.addProject(name, projectRoot);
+    seed.updateProject(project.id, { status: "tracked" });
+    seed.finalizeSession({
+      projectRoot,
+      idempotencyKey: `template-${name}`,
+      title: "Synthetic template",
+      summary: "Synthetic.",
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: ["Synthetic next step"] },
+    });
+    return project.id;
+  });
+  seed.close();
+  insertSyntheticSessions(databasePath, sessions, "template-exported", "exported-session");
+  insertSyntheticSessions(databasePath, otherSessions, "template-other", "other-session");
+  // A connection of its own: a statement the seeding left prepared would run uncounted.
+  const store = new WorkIntelligenceStore(databasePath);
+  try {
+    const target = join(directory, "export.json");
+    const { totals } = await withProcessReadProbe(() =>
+      store.writeProjectDataExport({ type: "project", projectId: projectIds[0]! }, target),
+    );
+    const { tables } = JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport;
+    const fileRows = Object.values(tables).reduce((sum, rows) => sum + rows.length, 0);
+    return { fileRows, fileSessions: tables.sessions.length, totals };
+  } finally {
+    store.close();
+  }
+}
+
+beforeAll(async () => {
+  for (const [name, size] of Object.entries(SIZES)) measured.set(name as keyof typeof SIZES, await measure(size));
+}, 60_000);
+
+afterAll(() => {
+  for (const directory of directories) rmSync(directory, { recursive: true, force: true });
+});
+
+// Counts, so a slow runner cannot move them.
+describe("export of one project", () => {
+  it("runs the same statements whatever the number of rows", () => {
+    const [small, large] = [measured.get("small")!, measured.get("large")!];
+    expect(large.fileRows).toBeGreaterThan(1.9 * small.fileRows);
+    expect(large.totals.executions).toBe(small.totals.executions);
+  });
+
+  it("reads each row of the file twice, and each Session once more", () => {
+    const [small, large] = [measured.get("small")!, measured.get("large")!];
+    // Per row: the walk that checks its table's order, then the row. Per Session: the list of the project's Session ids.
+    const perFile = ({ fileRows, fileSessions }: Measured) => 2 * fileRows + fileSessions;
+    expect(large.totals.rows - small.totals.rows).toBe(perFile(large) - perFile(small));
+  });
+
+  it("does the same work when another project grows", () => {
+    const [small, other] = [measured.get("small")!, measured.get("otherLarger")!];
+    expect(other.fileRows).toBe(small.fileRows);
+    expect(other.totals.executions).toBe(small.totals.executions);
+    expect(other.totals.rows).toBe(small.totals.rows);
+  });
+
+  it("finds the project's Sessions and work events by an index", () => {
+    for (const { totals } of measured.values()) {
+      const walks = totals.unbounded
+        .filter(({ steps }) => steps.some((step) => /\bSCAN (?:sessions|work_events)\b/.test(step)))
+        .map(({ sql }) => sql);
+      expect(walks).toEqual([]);
+    }
+  });
+});
+
+// The Sessions wait in a side file that is read back through a buffer of 1 MiB.
+describe("Sessions longer than the export's buffer", () => {
+  it("are written as the whole-file export writes them", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-export-long-"));
+    directories.push(directory);
+    const projectRoot = join(directory, "long");
+    mkdirSync(projectRoot);
+    const store = new WorkIntelligenceStore(join(directory, "source.sqlite"));
+    try {
+      const project = store.addProject("long", projectRoot);
+      store.updateProject(project.id, { status: "tracked" });
+      for (const [index, length] of [700_000, 700_000, 1_500_000, 10].entries())
+        store.finalizeSession({
+          projectRoot,
+          idempotencyKey: `long-${index}`,
+          title: "Synthetic long Session",
+          summary: "字".repeat(length),
+        });
+      const target = join(directory, "export.json");
+      store.writeProjectDataExport({ type: "all" }, target);
+      const written = JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport;
+      expect(written.tables).toEqual(store.exportProjectData({ type: "all" }).tables);
+    } finally {
+      store.close();
+    }
+  });
+});
