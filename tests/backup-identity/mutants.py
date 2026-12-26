@@ -4,17 +4,25 @@ dist, out = sys.argv[1], sys.argv[2]
 B, I, F = "backup.js", "database-initialization.js", "foreign-key-violations.js"
 SAME = "if (!isSingleFileDatabase(fd) || sha256Of(fd) !== hash)"
 FOUND = "if (same !== undefined)"
-KEEP = "const settled = { backup, unchanged: unchangedSinceBackup(db, before, reachedCommit) };"
+KEEP = "const settled = settleFailedUpgrade(db, backup, before, unchangedSinceBackup(db, before, reachedCommit));"
+# The check of a backup about to be used again; the count of the others checks too.
+CHECKED = 'assertHealthy(path, "The backup");\n            if (namesHeldFile(path, fd))\n                return'
 M = {
  "same-by-size": [(B, SAME, "if (!isSingleFileDatabase(fd))")],
  "same-by-schema-version": [(B, "|| bytes !== size)", ")"), (B, SAME, 'if (!fileName.includes("-v47-"))')],
- "same-by-newest": [(B, "|| bytes !== size)", ")"), (B, SAME, "if (false)"), (B, 'assertHealthy(path, "The backup");\n', "\n")],
- "no-quick-check": [(B, 'assertHealthy(path, "The backup");\n', "\n")],
+ "same-by-newest": [(B, "|| bytes !== size)", ")"), (B, SAME, "if (false)"), (B, CHECKED, CHECKED[CHECKED.index("if"):])],
+ "no-quick-check": [(B, CHECKED, CHECKED[CHECKED.index("if"):])],
  "prune-without-commit": [(I, KEEP, KEEP + " keepBackup(backup);")],
  "prune-before-write": [(B, "    const beforePublish = (copy) => {\n", '    removeHeld(holdStale(databasePath, directory, "migration", MIGRATION_BACKUP_KEEP, lineageOf(db)));\n    const beforePublish = (copy) => {\n')],
- "discard-on-failure": [(I, KEEP, KEEP + " if (settled.unchanged) backup?.discard();")],
+ "discard-on-failure": [(I, " || !backup.isSpare()", "")],
+ "withdraw-never": [(I, "if (backup && unchanged) {", "if (false) {")],
+ "withdraw-with-one-other": [(B, "if (others >= MIGRATION_BACKUP_KEEP)", "if (others >= 1)")],
+ "withdraw-with-one-more": [(B, "if (others >= MIGRATION_BACKUP_KEEP)", "if (others > MIGRATION_BACKUP_KEEP)")],
+ "withdraw-counts-damaged": [(B, CHECKED.replace("return", "others"), "if (namesHeldFile(path, fd))\n                others")],
+ "withdraw-counts-other-databases": [(B, 'schemaVersion, lineage, fileName) {', 'schemaVersion, lineage, fileName) {\n    const holdOwnBackup = (path) => openSync(path, "r");')],
+ "reused-taken-back": [(B, "pendingBackup(databasePath, reused, false), isSpare: () => false", "pendingBackup(databasePath, reused), isSpare: () => true")],
  "reused-is-ranked": [(B, "backup.fileName !== reused", "true")],
- "reused-room-k": [(B, '"migration", MIGRATION_BACKUP_KEEP - 1, lineageOf(db), undefined, error.fileName', '"migration", MIGRATION_BACKUP_KEEP, lineageOf(db), undefined, error.fileName')],
+ "reused-room-k": [(B, '"migration", MIGRATION_BACKUP_KEEP - 1, lineage, undefined, error.fileName', '"migration", MIGRATION_BACKUP_KEEP, lineage, undefined, error.fileName')],
  "prune-ignores-lineage": [(B, "found === lineage && ", "")],
  "never-reuse": [(B, FOUND, "if (false)")],
  "copy-left-beside-the-reused": [(B, FOUND, 'if (same !== undefined) linkSync(copy, join(directory, same.replace("-v47-", "-v48-")));\n        if (same !== undefined)')],

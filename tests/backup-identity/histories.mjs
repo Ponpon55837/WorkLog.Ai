@@ -34,6 +34,8 @@ const { openDatabaseConnection } = await load("database-connection.js");
 const { initializeWorkIntelligenceDatabase } = await load("database-initialization.js");
 const {
   backupDatabase,
+  backupDatabaseBeforeMigration,
+  backupFromSeparateReader,
   deleteDatabaseBackup,
   listDatabaseBackups,
   restoreDatabase,
@@ -133,6 +135,7 @@ const tally = {
   killed: 0,
   reused: 0,
   written: 0,
+  withdrawn: 0,
   restored: 0,
   refused: 0,
 };
@@ -175,6 +178,20 @@ function history(seed) {
       return false;
     }
   };
+  /** This database's own upgrade backups that `quick_check` passes. */
+  const healthyOwn = () =>
+    migrationBackups().filter((name) => {
+      if (!own(name)) return false;
+      let db;
+      try {
+        db = new DatabaseSync(join(directory, name), { readOnly: true });
+        return db.prepare("PRAGMA quick_check(1)").get().quick_check === "ok";
+      } catch {
+        return false;
+      } finally {
+        db?.close();
+      }
+    });
   const walEmpty = () => !existsSync(`${databasePath}-wal`) || statSync(`${databasePath}-wal`).size === 0;
   const rawKey = () => (walEmpty() ? sha(readFileSync(databasePath)) : undefined);
   const edit = (sql) => {
@@ -219,6 +236,7 @@ function history(seed) {
     const key = rawKey();
     const before = files();
     const listed = migrationBackups();
+    const healthyBefore = healthyOwn();
     const copyThere = key !== undefined && listed.find((name) => madeFrom.get(name) === `${key} ${before.get(name)}`);
     const mtimes = new Map([...before.keys()].map((name) => [name, statSync(join(directory, name)).mtimeMs]));
     let error;
@@ -304,6 +322,21 @@ function history(seed) {
       if (gone.length > 0) bad("R2", `an upgrade that did not commit removed ${gone}`);
       if (error?.upgrade?.backup === "kept" && copies.length === 0)
         bad("R1", "said to be kept, and no backup holds that state");
+      // The attempt's own backup goes again once K others are there, and only then.
+      const healthy = healthyOwn().length;
+      const withdrawn = kind === "late" && error.upgrade.backup === "none";
+      if (withdrawn && (fresh.length > 0 || healthyBefore.length < K))
+        bad("R2", `took its backup back with ${healthyBefore.length} others, ${fresh.length} new`);
+      const said = /已保留/.test(error?.message)
+        ? "kept"
+        : /這次沒有多留一份/.test(error?.message)
+          ? "none"
+          : undefined;
+      if (said !== undefined && said !== error.upgrade?.backup)
+        bad("R1", `the message and the answer disagree: ${error.message}`);
+      if (kind === "late" && healthy > Math.max(healthyBefore.length, K))
+        bad("R4", `${healthyBefore.length} healthy backups became ${healthy}`);
+      if (withdrawn) tally.withdrawn += 1;
       if (contentOf(databasePath) !== content) bad("harness", "a failed upgrade changed the database");
     }
     if (clean && (kind === "late" || committed)) {
@@ -315,9 +348,10 @@ function history(seed) {
         bad("R4", "a reused folder was written");
       if (!copyThere && fresh.length === 0) {
         // Reused on another ground: it must still be this state (the WAL was not empty, or a hidden twin).
-        if (copies.length === 0) bad("R1", "nothing was written and no backup holds this state");
+        if (copies.length === 0 && (committed || healthyBefore.length < K))
+          bad("R1", "nothing was written and no backup holds this state");
       }
-      if (fresh.length === 0) tally.reused += 1;
+      if (fresh.length === 0) tally.reused += copies.length > 0 ? 1 : 0;
       else tally.written += 1;
     }
     trace.push(
@@ -475,7 +509,7 @@ function history(seed) {
       const names = migrationBackups();
       if (names.length === 0) return;
       const path = join(directory, pick(names));
-      const how = pick(["value", "value", "flip", "truncate", "append", "in place"]);
+      const how = pick(["value", "value", "flip", "page", "page", "truncate", "append", "in place"]);
       const bytes = readFileSync(path);
       if (how === "value") {
         // One letter of a stored text: every page stays well formed, so `quick_check` passes.
@@ -488,6 +522,11 @@ function history(seed) {
         writeFileSync(path, bytes);
       } else if (how === "flip") {
         bytes[Math.floor(rnd() * (bytes.length - 200)) + 100] ^= 0x40;
+        writeFileSync(path, bytes);
+      } else if (how === "page") {
+        // One whole page: the lineage is mostly still readable, so only `quick_check` tells.
+        const page = 1 + Math.floor(rnd() * (Math.floor(bytes.length / 4096) - 1));
+        bytes.fill(0xff, page * 4096, (page + 1) * 4096);
         writeFileSync(path, bytes);
       } else if (how === "truncate") truncateSync(path, Math.floor(rnd() * bytes.length));
       else if (how === "append") appendFileSync(path, "x");
@@ -523,7 +562,10 @@ function history(seed) {
       for (const old of [...olds].sort(() => rnd() - 0.5)) {
         place(old);
         if (rnd() < 0.3) actions.edit();
-        attempt("late");
+        // More than K are there only when they were not this build's own failures: killed attempts, an earlier version's.
+        if (rnd() < 0.5) backUpOnly();
+        else attempt("late");
+        if (rnd() < 0.3) actions.damage();
         if (rnd() < 0.5) attempt(pick(["late", "any"]));
       }
       if (rnd() < 0.6) attempt("commit");
@@ -560,6 +602,14 @@ function history(seed) {
       attempt("late");
       restore();
     },
+  };
+  /** A backup of the current state, by the backup function alone. */
+  const backUpOnly = () => {
+    if (versionOf(databasePath) > 46) return;
+    backupFromSeparateReader(databasePath, (db) =>
+      backupDatabaseBeforeMigration(db, databasePath, 47, { directory }).close(),
+    );
+    trace.push("backup only");
   };
   const attempt = (kind) => {
     ownBefore = new Map(migrationBackups().map((name) => [name, own(name)]));
