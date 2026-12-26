@@ -34,9 +34,8 @@ export function keptCounts(db: DatabaseSync, rows: readonly PageRow[]): Readonly
   const kept = db
     .prepare(
       `SELECT st.page_id, st.late, st.apart, st.stale, COALESCE(r.readable - st.seen - st.late, 0) AS after
-       FROM json_each(?) ids
-         CROSS JOIN knowledge_page_state st ON st.page_id = ids.value
-         LEFT JOIN knowledge_page_projects r ON r.project_id = st.project_id`,
+       FROM knowledge_page_state st LEFT JOIN knowledge_page_projects r ON r.project_id = st.project_id
+       WHERE st.page_id IN (SELECT value FROM json_each(?))`,
     )
     .all(idListJson(rows.map((row) => row.id))) as unknown as Array<KeptCounts & { page_id: string }>;
   return new Map(kept.map(({ page_id, ...counts }) => [page_id, counts]));
