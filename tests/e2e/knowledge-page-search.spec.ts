@@ -61,14 +61,16 @@ test("a link to a page that is not in the list says so and leaves the address cl
   const here = await seedProject(request, `Harbour ${tag}`);
   const other = await seedProject(request, `Orchard ${tag}`);
   const pageId = seedPage(here, `Harbour notes ${tag}`, [{ heading: "Ropes", content: "Coil them." }]);
-  const notice = page.getByText(textIn("zh-TW", "format.knowledgePageNotListed"));
+  const reason = textIn("zh-TW", "format.knowledgePageNotListed");
+  const notice = page.locator(".ui-toast-host").getByText(reason);
   const panel = page.getByTestId("knowledge-page-reader");
 
   for (const query of [`knowledgePage=missing-${tag}`, `project=${other.id}&knowledgePage=${pageId}`]) {
     await page.goto(`/knowledge/pages?${query}`);
     await expect(notice).toBeVisible();
-    // Design change: the reader shows the first page of the list, never the one the link could not reach.
-    if (query.includes(other.id)) await expect(panel).not.toContainText("Coil them.");
+    // #630: no page stands in for the one the link could not reach; the reader says why.
+    await expect(page.locator(".ui-empty", { hasText: reason })).toBeVisible();
+    await expect(panel).toHaveCount(0);
     await expect(page).not.toHaveURL(/knowledgePage=/);
   }
 
@@ -178,8 +180,10 @@ test("a page that changed after the search opens where its section is now, or sa
   await listed();
   expect((await request.patch(`/api/projects/${project.id}`, { data: { status: "paused" } })).ok()).toBeTruthy();
   await page.keyboard.press("Enter");
-  await expect(page.getByText(textIn("zh-TW", "format.knowledgePageGone"))).toBeVisible();
-  // Design change: the reader may hold another page of the list, never the one that is gone.
-  await expect(panel.filter({ hasText: `Harbour notes ${tag}` })).toHaveCount(0);
+  const gone = textIn("zh-TW", "format.knowledgePageGone");
+  await expect(page.locator(".ui-toast-host").getByText(gone)).toBeVisible();
+  // #630: no page of the list stands in for the one that is gone.
+  await expect(page.locator(".ui-empty", { hasText: gone })).toBeVisible();
+  await expect(panel).toHaveCount(0);
   await expect(page).not.toHaveURL(/knowledgePage=/);
 });
