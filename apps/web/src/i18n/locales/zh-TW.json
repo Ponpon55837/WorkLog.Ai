@@ -1601,6 +1601,8 @@
     "originUser": "使用者要求",
     "originAgent": "Agent 建議",
     "originUnknown": "沒寫是誰提的",
+    "linkedReportUnavailable": "連結指向的報告版本打不開：它可能已被移除，或所屬專案已不再記錄中。這裡不會改顯示別的版本。",
+    "showCurrentVersion": "查看這一期目前的版本",
     "decisionRejected": "已拒絕",
     "eventNotes": "工作結語與備註",
     "decidedList": "已經決定的清單",

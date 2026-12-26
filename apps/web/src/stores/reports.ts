@@ -77,6 +77,8 @@ export const useReportsStore = defineStore("reports", () => {
   const reportSynthesisLoadingState = ref(false);
   const reportSynthesisActionError = ref("");
   const selectedSummaryId = ref("");
+  /** The version a link names: that one is shown, or none. */
+  const linkedSummaryId = ref("");
 
   /** The one reading of the evidence filter: the list, the preview and both downloads send exactly this. */
   const appliedEvidenceFilter = computed(() => ({
@@ -405,13 +407,11 @@ export const useReportsStore = defineStore("reports", () => {
   /** A picked version, else the server's current version of the viewer's group (or of the not-recorded group). */
   const reportSynthesisSummary = computed<ReportSummary | null>(() => {
     const state = reportSynthesisState.value;
-    const picked = selectedSummaryId.value;
-    if (picked) {
-      const known = [...reportSynthesisHistory.value, ...(state?.otherSummaries ?? [])];
-      const found = known.find((summary) => summary.id === picked);
-      if (found) return found;
-    }
-    return state?.summary ?? null;
+    const wanted = linkedSummaryId.value || selectedSummaryId.value;
+    // The state holds the current version of every calendar group, the history only the newest versions of all.
+    const known = [state?.summary, ...(state?.otherSummaries ?? []), ...reportSynthesisHistory.value];
+    const found = wanted ? known.find((summary) => summary?.id === wanted) : undefined;
+    return found ?? (linkedSummaryId.value ? null : (state?.summary ?? null));
   });
   /** The current version of another calendar's group, offered when the viewer's group has none. */
   const reportSynthesisOtherZoneSummary = computed<ReportSummary | null>(() =>
@@ -437,6 +437,15 @@ export const useReportsStore = defineStore("reports", () => {
     const summaries = synthesisQuery.data.value?.summaries;
     return summaries?.outcome === "skipped" ? summaries.reason : "";
   });
+  /** The linked version was looked for in a finished reading and is not there; a failed reading says nothing. */
+  const reportSynthesisLinkUnavailable = computed(
+    () =>
+      Boolean(linkedSummaryId.value) &&
+      reportSynthesisLoaded.value &&
+      !reportSynthesisLoading.value &&
+      !reportSynthesisError.value &&
+      !reportSynthesisSummary.value,
+  );
   const reportSynthesisIsActive = computed(() => {
     const status = reportSynthesisRequest.value?.status;
     return status === "pending" || status === "processing";
@@ -566,6 +575,7 @@ export const useReportsStore = defineStore("reports", () => {
   }
 
   function selectReportSynthesisVersion(summary: ReportSummary): void {
+    linkedSummaryId.value = "";
     selectedSummaryId.value = summary.id;
   }
 
@@ -663,6 +673,8 @@ export const useReportsStore = defineStore("reports", () => {
         reportSynthesisActionError.value = "reason" in result ? result.reason : t("reports.thisReportVersionCannotBe");
         return;
       }
+      // Removed by the reader, so there is nothing to explain.
+      if (linkedSummaryId.value === summary.id) linkedSummaryId.value = "";
       useToast().showToast(t("reports.reportVersionRemoved"));
     } catch (error) {
       reportSynthesisActionError.value = errorMessage(error, t("reports.couldNotRemoveTheReport"));
@@ -743,6 +755,8 @@ export const useReportsStore = defineStore("reports", () => {
     reportSessionLoading,
     reportSynthesisRequest,
     reportSynthesisSummary,
+    linkedSummaryId,
+    reportSynthesisLinkUnavailable,
     reportSynthesisOtherZoneSummary,
     reportSynthesisForeignZone,
     reportSynthesisCalendarKey,
