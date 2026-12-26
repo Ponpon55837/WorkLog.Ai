@@ -329,6 +329,29 @@ export function sessionListFilter(options: object, omit: readonly string[] = [])
   );
 }
 
+/**
+ * The options `idx_sessions_project_voided_completed` has the columns for (its last one is the verification state), with
+ * the ones that filter nothing.
+ */
+const COMPLETION_INDEX_FILTERS: ReadonlySet<string> = new Set([
+  "projectId",
+  "voided",
+  "trackedOnly",
+  "completedIn",
+  "completedAfter",
+  "completedBefore",
+  "verification",
+  "inProgress",
+  "query",
+  "page",
+  "pageSize",
+  "limit",
+] satisfies Array<keyof SessionListOptions>);
+
+function usesOnly(options: SessionListOptions, known: ReadonlySet<string>): boolean {
+  return Object.entries(options).every(([key, value]) => value === undefined || known.has(key));
+}
+
 export class SessionRepository {
   public constructor(
     private readonly db: DatabaseSync,
@@ -552,8 +575,10 @@ export class SessionRepository {
     // One parse serves the total and the page: they differ only in what drives them.
     const { from, filter } = this.wholeFilter(options);
     const { warnings, names } = filter;
-    // The total tests every row of the scope, so the same pass gives the page.
-    if (filter.tests || filter.terms.length > 0) {
+    // The completion index holds the verification state, so a filter by it is counted and paged without its rows.
+    const countedInIndex = !filter.tests || usesOnly(options, COMPLETION_INDEX_FILTERS);
+    // Any other total reads every row of the scope, so the same pass gives the page.
+    if (!countedInIndex || filter.terms.length > 0) {
       const { value, scan } = runListSearchScan(
         this.db,
         1,
@@ -573,15 +598,27 @@ export class SessionRepository {
       .get(...filter.parameters) as { count: number };
     const pageInfo = this.buildPageInfo(options.page, options.pageSize, totalRow.count, 100);
     // The page's place is counted in keys: no row before it is read.
-    const page = this.display(options, filter, {
-      limit: pageInfo.pageSize,
-      offset: (pageInfo.page - 1) * pageInfo.pageSize,
-    });
+    const place = { limit: pageInfo.pageSize, offset: (pageInfo.page - 1) * pageInfo.pageSize };
+    const page = filter.tests ? this.indexPage(from, filter, place) : this.display(options, filter, place);
     const rows = this.db.prepare(`SELECT ${sessionColumns("s")} ${page.sql}`).all(...page.parameters) as SessionRow[];
     return {
       outcome: "sessions",
       items: this.withProjectNames(rows, names).map(this.mapSession),
       pageInfo,
+    };
+  }
+
+  /** The page at `place` of a filter whose tests the completion index holds: chosen by index entries, then read by key. */
+  private indexPage(
+    from: string,
+    { clauses, parameters }: SessionFilter,
+    place: { limit: number; offset: number },
+  ): { sql: string; parameters: SQLInputValue[] } {
+    return {
+      sql: `FROM (SELECT s.walk_seq FROM ${from} ${whereOf(clauses)}
+          ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ? OFFSET ?) walk
+        CROSS JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = walk.walk_seq`,
+      parameters: [...parameters, place.limit, place.offset],
     };
   }
 
