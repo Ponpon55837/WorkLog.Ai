@@ -80,6 +80,15 @@ describe("paths counted from both ends", () => {
     expect(createPathQueryCounter(queries)(stored)).toBe(wanted);
   });
 
+  it("take room for the longest queries of all-different characters", () => {
+    const queries = Array.from({ length: 20 }, (_, query) =>
+      String.fromCharCode(...Array.from({ length: 1_000 }, (_, at) => 0x4e00 + query * 1_000 + at)),
+    );
+    const count = createPathQueryCounter(queries);
+    expect(count(queries.map((query) => `src/${query}`))).toBe(20);
+    expect(count(["src/a.ts"])).toBe(0);
+  });
+
   it("agree with the four comparisons over random paths", () => {
     const pick = random(23);
     const segments = ["a", "b", "ab", "a.ts", "A", "測試", "", "é"];
