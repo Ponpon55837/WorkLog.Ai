@@ -106,12 +106,6 @@
       "reason": "children of one Session read by session_id through their Session index, shared by the Session record and the Agent read (Knowledge rows name their columns since #659 U1)"
     }
   },
-  "packages/storage/src/related-work-service.ts": {
-    "selectStar": {
-      "count": 1,
-      "reason": "wrapper over a posting subquery"
-    }
-  },
   "packages/storage/src/report-service.ts": {
     "selectStar": {
       "count": 1,
