@@ -2,8 +2,6 @@
 // 規則（任務書）：配得到的 x、y、高差 ≤ 2；字級、字重、行高、顏色、邊框有無相同；寬只比控制項。
 // y 的整段位移只記第一個原因：同一欄由上往下走，差超過 2 就記一條「從這裡開始位移 N」，之後扣掉再比。
 const TOL = 2;
-// 定案檔自己的東西，成品不該有
-const PREVIEW_ONLY = new Set(["虛構資料，僅供比較設計", "只在這份預覽", "看看出事時的畫面", "切換各種提示"]);
 const column = (t) => (t.region !== "reader" ? t.region : t.x >= 1190 ? "facts" : "reader");
 const byPlace = (a, b) => a.y - b.y || a.x - b.x;
 // 配對用的字：去掉空白、結尾的冒號、按鍵提示的括號
@@ -69,6 +67,7 @@ function pair(listA, listP, key) {
 const STYLE = [
   ["size", "字級"],
   ["weight", "字重"],
+  ["under", "底線"],
   ["line", "行高"],
   ["color", "顏色"],
   ["border", "邊框"],
@@ -76,13 +75,9 @@ const STYLE = [
 ];
 function compareScreen(a, p) {
   const rows = []; // { 類, 元素, 定案, 成品 }
-  const texts = pair(
-    footerMerged(a.texts.filter((t) => !PREVIEW_ONLY.has(t.text))),
-    footerMerged(p.texts.filter((t) => !PREVIEW_ONLY.has(t.text))),
-    (t) => keyOf(t.text),
-  );
+  const texts = pair(footerMerged(a.texts), footerMerged(p.texts), (t) => keyOf(t.text));
   // 逐欄由上往下，位移只記第一次
-  for (const col of ["list", "reader", "facts", "footer"]) {
+  for (const col of ["nav", "list", "reader", "facts", "footer"]) {
     let offset = 0,
       before = null;
     const inCol = texts.pairs.filter(([x]) => column(x) === col).sort(([x], [y]) => byPlace(x, y));
@@ -92,9 +87,13 @@ function compareScreen(a, p) {
         rows.push({ ax: x, py: y, kind: "換欄", el: name, a: col, p: column(y) });
         continue;
       }
-      // 按鈕裡的字：位置、高、邊框由控制項那一段比，這裡只比字本身
+      // 按鈕裡的字：高、邊框由控制項那一段比，這裡比字本身與它在按鈕裡的位置
       if (x.inControl || y.inControl) {
-        for (const [field, label] of STYLE.slice(0, 2))
+        if (Math.abs(y.x - x.x) > TOL) rows.push({ ax: x, py: y, kind: "x", el: name, a: x.x, p: y.x });
+        const middle = (t) => t.y + t.h / 2;
+        if (Math.abs(middle(y) - middle(x)) > TOL)
+          rows.push({ ax: x, py: y, kind: "y", el: name, a: middle(x), p: middle(y) });
+        for (const [field, label] of STYLE.filter(([field]) => ["size", "weight", "color", "under"].includes(field)))
           if (String(x[field]) !== String(y[field]))
             rows.push({ ax: x, py: y, kind: label, el: name, a: x[field], p: y[field] });
         continue;
@@ -157,16 +156,11 @@ function compareScreen(a, p) {
       p: `${column(t)} ${t.x},${t.y} ${t.size}/${t.weight}`,
     });
   // 控制項：多比寬、內距、底色
-  const controls = pair(
-    a.controls.filter((c) => !PREVIEW_ONLY.has(c.text)),
-    p.controls.filter((c) => !PREVIEW_ONLY.has(c.text)),
-    (c) => keyOf(c.text),
-  );
+  const controls = pair(a.controls, p.controls, (c) => keyOf(c.text));
   for (const [x, y] of controls.pairs.sort(([x], [y]) => byPlace(x, y))) {
     const name = `〔${x.text.slice(0, 20) || x.kind}〕`;
-    // 控制項的 y 跟著它旁邊的文字走；只在工具列與清單欄標頭（y<200）比絕對位置
-    if (x.y < 200 && Math.abs(y.y - x.y) > TOL) rows.push({ ax: x, py: y, kind: "控制項 y", el: name, a: x.y, p: y.y });
-    if (Math.abs(y.x - x.x) > TOL && x.y < 200) rows.push({ ax: x, py: y, kind: "控制項 x", el: name, a: x.x, p: y.x });
+    if (Math.abs(y.y - x.y) > TOL) rows.push({ ax: x, py: y, kind: "控制項 y", el: name, a: x.y, p: y.y });
+    if (Math.abs(y.x - x.x) > TOL) rows.push({ ax: x, py: y, kind: "控制項 x", el: name, a: x.x, p: y.x });
     if (Math.abs(y.w - x.w) > TOL) rows.push({ ax: x, py: y, kind: "寬", el: name, a: x.w, p: y.w });
     if (Math.abs(y.h - x.h) > TOL) rows.push({ ax: x, py: y, kind: "高", el: name, a: x.h, p: y.h });
     if (x.pad !== y.pad) rows.push({ ax: x, py: y, kind: "內距", el: name, a: x.pad, p: y.pad });
@@ -195,6 +189,11 @@ function compareScreen(a, p) {
     const name = `圖示＠「${x.row.slice(0, 20)}」`;
     if (Math.abs(x.w - y.w) > 1 || Math.abs(x.h - y.h) > 1)
       rows.push({ ax: x, py: y, kind: "圖示大小", el: name, a: `${x.w}×${x.h}`, p: `${y.w}×${y.h}` });
+    if (Math.abs(x.x + x.w / 2 - y.x - y.w / 2) > TOL)
+      rows.push({ ax: x, py: y, kind: "圖示 x", el: name, a: x.x, p: y.x });
+    if (Math.abs(x.y + x.h / 2 - y.y - y.h / 2) > TOL)
+      rows.push({ ax: x, py: y, kind: "圖示 y", el: name, a: x.y, p: y.y });
+    if (x.shape !== y.shape) rows.push({ ax: x, py: y, kind: "圖示換一個", el: name, a: x.shape, p: y.shape });
     if (x.color !== y.color) rows.push({ ax: x, py: y, kind: "圖示顏色", el: name, a: x.color, p: y.color });
     if (Math.abs(x.dy - y.dy) > TOL)
       rows.push({ ax: x, py: y, kind: "圖示對齊", el: name, a: `離列中線 ${x.dy}`, p: `離列中線 ${y.dy}` });
@@ -235,6 +234,7 @@ function compareScreen(a, p) {
   const shapes = pair(shapeKeys(a), shapeKeys(p), (i) => `${i.shape}@${i.row}`);
   for (const [x, y] of shapes.pairs) {
     const name = `${x.shape}＠「${x.row.slice(0, 20)}」`;
+    if (Math.abs(x.y - y.y) > TOL) rows.push({ ax: x, py: y, kind: "形狀 y", el: name, a: x.y, p: y.y });
     if (Math.abs(x.x - y.x) > TOL || Math.abs(x.w - y.w) > TOL || Math.abs(x.h - y.h) > TOL)
       rows.push({ ax: x, py: y, kind: "形狀位置", el: name, a: `${x.x} ${x.w}×${x.h}`, p: `${y.x} ${y.w}×${y.h}` });
     if (x.color !== y.color) rows.push({ ax: x, py: y, kind: "形狀顏色", el: name, a: x.color, p: y.color });

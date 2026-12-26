@@ -1,6 +1,8 @@
 // Opens the agreed file and the built product on the same screen with the same record, and measures both.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { applyValues } from "./data-layer.mjs";
+import { RULINGS } from "./rulings.mjs";
 
 export const AGREED_FILE = "tests/fixtures/agreed/workbench.html";
 export const SCREENS = ["home", "log", "know", "pages", "pending", "graph", "report", "manage"];
@@ -34,6 +36,8 @@ export async function agreedData(browser) {
       id: t.key,
       project: "",
       name: t.project,
+      agent: t.agent,
+      title: t.title,
       works: t.works,
     }));
     return { main: { data: DATA, extra: X }, threads, projects: DATA.projects };
@@ -41,16 +45,67 @@ export async function agreedData(browser) {
   await page.close();
   const byName = new Map(input.projects.map((p) => [p.name, p.id]));
   for (const thread of input.threads) thread.project = byName.get(thread.name) ?? thread.name;
-  return { main: input.main, graph: { threads: input.threads, projects: input.projects, singles: 18 } };
+  // The shop's earlier work, for a page that is nearly full.
+  const history = input.threads.filter((t) => t.project === "shop");
+  return { main: { ...input.main, history }, graph: { threads: input.threads, projects: input.projects, singles: 18 } };
 }
 
-export async function measureAgreed(browser, shot) {
+/** The agreed file's own names, for the data layer to keep its identifiers. */
+export async function agreedNames(browser) {
+  const page = await agreedPage(browser);
+  await page.goto(agreedUrl("home"));
+  const names = await page.evaluate(() => {
+    const names = (rows) => rows.map(({ id, title, name }) => ({ id, title, name }));
+    return {
+      projects: names(DATA.projects),
+      sessions: names(DATA.sessions),
+      knowledge: names(DATA.knowledge),
+      pages: names(DATA.pages),
+    };
+  });
+  await page.close();
+  return names;
+}
+
+/** What each screen of the agreed file has open, by the title the product is asked to open too. */
+const AGREED_ITEM = {
+  home: (values) => values.home.find((a) => a.title === PRODUCT.home.open).id,
+  log: (values) => values.DATA.sessions.find((s) => s.title === PRODUCT.log.open).id,
+  know: (values) => values.DATA.knowledge.find((k) => k.title === PRODUCT.know.open).id,
+  pages: (values) => values.DATA.pages.find((p) => p.title === PRODUCT.pages.open).id,
+  pending: (values) => values.DATA.attention.find((a) => a.title === PRODUCT.pending.open).id,
+  manage: (values, projects) => `j${projects.findIndex((p) => p.name === PRODUCT.manage.open) + 1}`,
+};
+
+/**
+ * R′: the agreed file with the product's values where its own were, then the settled differences. Without `values` it
+ * is the agreed file as it was handed over.
+ */
+export async function measureAgreed(browser, shot, values) {
   const page = await agreedPage(browser);
   const result = {};
   for (const screen of SCREENS) {
     await page.goto("about:blank");
     await page.goto(agreedUrl(screen));
     await page.evaluate(() => document.fonts.ready);
+    if (values) {
+      const projects = await page.evaluate(() => DATA.projects);
+      const item = AGREED_ITEM[screen]?.(values, projects);
+      const rulings = RULINGS.filter((r) => r.screens === "all" || r.screens.includes(screen));
+      for (const r of rulings) if (r.before) await page.evaluate(r.before, { values, screen });
+      await page.evaluate(applyValues, { values, screen });
+      await page.evaluate(
+        ({ hash }) => {
+          /* global render */
+          /* eslint-disable no-undef -- the agreed file's own variables */
+          here = hash;
+          currentId = "";
+          render();
+        },
+        { hash: item ? `${screen}-${item}` : screen },
+      );
+      for (const r of rulings) if (r.after) await page.evaluate(r.after, { values, screen });
+    }
     result[screen] = await page.evaluate(collect);
     await shot?.(page, screen);
   }
@@ -70,16 +125,15 @@ const PRODUCT = {
   manage: { path: "/projects", open: "海灣書店" },
 };
 
-/** `urls` names the server each screen is read from; `mutate` breaks the page on purpose, to prove it is seen. */
-export async function measureProduct(browser, urls, { shot, mutate, before } = {}) {
-  const context = await browser.newContext(VIEW);
+/** `urls` names the server each screen is read from. */
+export async function measureProduct(browser, urls, { shot, view = VIEW } = {}) {
+  const context = await browser.newContext(view);
   const page = await context.newPage();
   await page.clock.setFixedTime(new Date("2026-12-25T14:30:00+08:00"));
   const result = {};
   const missed = [];
   for (const screen of SCREENS) {
     const { path, open } = PRODUCT[screen];
-    await before?.(screen);
     await page.goto(urls(screen) + path);
     await page.waitForLoadState("networkidle");
     if (open) {
@@ -96,10 +150,33 @@ export async function measureProduct(browser, urls, { shot, mutate, before } = {
     await page.locator(".ui-skeleton").first().waitFor({ state: "detached", timeout: 5000 });
     await page.evaluate(() => document.fonts.ready);
     await page.mouse.move(700, 895);
-    if (mutate) await page.evaluate(`(${mutate})(${JSON.stringify(screen)})`);
     result[screen] = await page.evaluate(collect);
     await shot?.(page, screen);
   }
   await context.close();
   return { result, missed };
+}
+
+/** The page's policy refuses a style element, not a sheet built by script. */
+function restyle(css) {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  return () => (document.adoptedStyleSheets = document.adoptedStyleSheets.filter((item) => item !== sheet));
+}
+
+/** Each mistake put into its screen, measured and taken back; `after` shows the page is itself again. */
+export async function measureMutants(browser, urls, mutants) {
+  const found = [];
+  await measureProduct(browser, urls, {
+    async shot(page, screen) {
+      for (const { name, css, run } of mutants.filter((mutant) => mutant.screen === screen)) {
+        const undo = css ? await page.evaluateHandle(restyle, css) : await page.evaluateHandle(`(${run})()`);
+        const result = await page.evaluate(collect);
+        await undo.evaluate((back) => back());
+        found.push({ name, screen, result, after: await page.evaluate(collect) });
+      }
+    },
+  });
+  return found;
 }
