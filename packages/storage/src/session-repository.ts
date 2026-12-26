@@ -50,7 +50,7 @@ import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { verificationStateSql } from "./query/verification-state-sql.js";
+import { verificationStateSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
 
 type RequestSourceRow = SessionRow & { position: number };
