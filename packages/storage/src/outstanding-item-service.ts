@@ -37,7 +37,6 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import {
   compareBinary,
-  identifiersIn,
   issueSpansIn,
   rankRelatedPendingWithin,
   RELATED_PENDING_UNIT_LIMIT,
@@ -57,7 +56,7 @@ import {
   type MemberRow,
   readAsStored,
 } from "./outstanding-item-membership.js";
-import { normalizePath, parseQueryWords } from "./search-text.js";
+import { relatedPendingQuestion } from "./related-pending.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
@@ -645,33 +644,10 @@ export class OutstandingItemService {
       const policy = this.dependencies.checkProjectById(input.projectId);
       if (!policy.allowed || !policy.project) return { items: [], total: 0, completeness: COMPLETE };
     }
-    const terms = [...new Set(parseQueryWords((input.task ?? "").slice(0, 2_000)).flatMap((word) => word.terms))].slice(
-      0,
-      24,
-    );
-    const projects = input.paths?.length
-      ? (this.db
-          .prepare(
-            `SELECT name, root_path AS rootPath FROM projects WHERE status = 'tracked' ${input.projectId ? "AND id = ?" : ""}`,
-          )
-          .all(...(input.projectId ? [input.projectId] : [])) as Array<{ name: string; rootPath: string }>)
-      : [];
-    const paths = [...new Set((input.paths ?? []).map((path) => normalizePath(path, projects)).filter(Boolean))].slice(
-      0,
-      20,
-    );
-    const sources = [...new Set(input.sourceSessionIds ?? [])].slice(0, 20);
+    const question = relatedPendingQuestion(this.db, input);
+    if (!question) return { items: [], total: 0, completeness: COMPLETE };
+    const { terms, paths, sources, identifiers, nextStepSpans } = question;
     const excludedIds = [...new Set(input.excludeItemIds ?? [])];
-    const identifiers = identifiersIn(input.identifierText ?? "");
-    const nextStepSpans = (input.nextSteps ?? []).map(issueSpansIn);
-    if (
-      !terms.length &&
-      !paths.length &&
-      !sources.length &&
-      identifiers.size === 0 &&
-      !nextStepSpans.some((spans) => spans.length)
-    )
-      return { items: [], total: 0, completeness: COMPLETE };
     const window = this.newestPending(input, excludedIds, terms.length > 0);
     const read = window.slice(0, RELATED_PENDING_CANDIDATE_LIMIT).sort(compareForDisplay);
     // Read once per source Session: copied into every item row, 2,000 rows of a 200 KB list were 400 MB.
