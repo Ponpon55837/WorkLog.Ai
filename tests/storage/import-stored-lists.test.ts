@@ -609,6 +609,56 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
   });
 
+  it("refuses a Knowledge page whose sections no reader can use, and names the row", () => {
+    const { store: origin } = open();
+    const project = origin.addProject("Synthetic pages", ROOT);
+    origin.updateProject(project.id, { status: "tracked" });
+    const cited = origin.finalizeSession({
+      projectRoot: ROOT,
+      idempotencyKey: "cited",
+      title: "Synthetic",
+      summary: "Synthetic.",
+      verification: { status: "passed" },
+    });
+    if (cited.outcome !== "finalized") throw new Error(cited.outcome);
+    origin.requestKnowledgePageUpdate({ projectRoot: ROOT, slug: "architecture" });
+    const saved = origin.saveKnowledgePage({
+      projectRoot: ROOT,
+      slug: "architecture",
+      idempotencyKey: "page",
+      sections: [{ heading: "Lamp", content: "It turns.", sourceSessionIds: [cited.session.id] }],
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
+    const bundle = origin.exportProjectData({ type: "project", projectId: project.id });
+    const section = { heading: "Lamp", content: "It turns.", sourceSessionIds: [cited.session.id] };
+    const refused = [
+      '{"heading":"Lamp"}',
+      "null",
+      "[null]",
+      JSON.stringify([{ ...section, content: 7 }]),
+      JSON.stringify([{ ...section, heading: undefined }]),
+      JSON.stringify([{ ...section, sourceSessionIds: cited.session.id }]),
+      JSON.stringify([{ ...section, sourceSessionIds: [null] }]),
+    ];
+    const taken = ["[]", JSON.stringify([{ ...section, content: "x".repeat(5_000) }])];
+    for (const table of ["knowledge_pages", "knowledge_page_versions"]) {
+      for (const path of IMPORT_PATHS) {
+        for (const text of refused) {
+          const { store, db } = open();
+          expect(() => importThrough(path, store, withValue(bundle, table, "sections_json", text)), text).toThrow(
+            new RegExp(`tables\\.${table}\\[0\\]\\.sections_json 不是有效的知識頁章節`),
+          );
+          expect(db.prepare("SELECT COUNT(*) AS n FROM knowledge_pages").get(), text).toEqual({ n: 0 });
+        }
+        for (const text of taken) {
+          const { store, db } = open();
+          importThrough(path, store, withValue(bundle, table, "sections_json", text));
+          expect(storedText(db, table, "sections_json"), text).toBe(text);
+        }
+      }
+    }
+  });
+
   it("L-1: keeps a changed-files list with a non-string entry as the file has it", () => {
     const { bundle } = source();
     const text = '[1e2, 1.0, 12345678901234567890, "src/a.ts"]';

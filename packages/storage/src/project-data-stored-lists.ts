@@ -12,6 +12,7 @@ import {
   type TimeJsonField,
 } from "@work-intelligence/core";
 import {
+  importedKnowledgePageSectionsSchema,
   isCommitPrefix,
   isFullOid,
   isValidBranchName,
@@ -147,10 +148,32 @@ function parsedList(value: ProjectDataRow[string] | undefined): unknown[] | unde
   }
 }
 
-function validPresentationState(value: ProjectDataRow[string] | undefined): boolean {
+interface CheckedColumn {
+  readonly column: string;
+  readonly schema: { safeParse(value: unknown): { success: boolean } };
+  readonly expected: string;
+}
+
+const PAGE_SECTIONS: CheckedColumn = {
+  column: "sections_json",
+  schema: importedKnowledgePageSectionsSchema,
+  expected: "不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 是文字清單。",
+};
+/** The JSON columns whose shape an import checks: a reader of the row fails on any other. */
+const CHECKED_JSON: Partial<Record<ProjectDataTable, CheckedColumn>> = {
+  report_presentations: {
+    column: "state_json",
+    schema: reportPresentationStateSchema,
+    expected: "遮蔽憑證之後不是有效的報告排版設定。",
+  },
+  knowledge_pages: PAGE_SECTIONS,
+  knowledge_page_versions: PAGE_SECTIONS,
+};
+
+function hasShape(value: ProjectDataRow[string] | undefined, { schema }: CheckedColumn): boolean {
   if (typeof value !== "string") return false;
   try {
-    return reportPresentationStateSchema.safeParse(JSON.parse(value)).success;
+    return schema.safeParse(JSON.parse(value)).success;
   } catch {
     return false;
   }
@@ -247,9 +270,10 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
 }
 
 /**
- * Why an import refuses the row it would store (`importedForm`'s row), or undefined. Three checks, all on the stored
+ * Why an import refuses the row it would store (`importedForm`'s row), or undefined. Four checks, all on the stored
  * value and none on the file's: a stored value is at most 2,000,000 characters and a report presentation's state is
- * valid (redaction lengthens a value, so the file's own check does not bound what is stored); appliesTo is at most 100
+ * valid (redaction lengthens a value, so the file's own check does not bound what is stored); a page's sections have
+ * the shape its readers need; appliesTo is at most 100
  * strings of at most 4,096 characters. A row that fails would fail the same check when its export is imported, so this
  * refuses nothing that could be exported and imported again. Within the appliesTo bound a compact list is below
  * MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list an import
@@ -273,10 +297,11 @@ export function storedRowIssue(
         path: ["tables", table, index, column],
         message: projectDataValueTooLongMessage(["tables", table, index, column]),
       };
-  if (table === "report_presentations" && !validPresentationState(row.state_json))
+  const checked = CHECKED_JSON[table];
+  if (checked && !hasShape(row[checked.column], checked))
     return {
-      path: ["tables", table, index, "state_json"],
-      message: `tables.${table}[${index}].state_json 遮蔽憑證之後不是有效的報告排版設定。`,
+      path: ["tables", table, index, checked.column],
+      message: `tables.${table}[${index}].${checked.column} ${checked.expected}`,
     };
   if (table !== "knowledge" && table !== "knowledge_candidates") return undefined;
   const value = row.applies_to_json;
