@@ -6,7 +6,7 @@ Apply principles inspired by ASD-STE100: use familiar words consistently, keep e
 
 In a report written by work, put first the results a reader will remember and tell others, then what is still stuck, then small things; within one of these, the work with more records comes first. Being unfinished does not put a work at the top.
 
-Lead with the delivered behavior and its scope. Describe verification separately: say which check passed or failed, and which environment was used. Explain a material limit once. Keep pending, failed, not run, and unavailable evidence distinct. Use parallel headings and short paragraphs; do not split related facts into fragments merely to reduce sentence length.
+Lead with the delivered behavior and its scope. In a Session summary, describe verification separately: say which check passed or failed, and which environment was used. A report written by work has no verification section, since the product lists check results from the records; write a reason once, not both in a work's paragraph and among the decisions; once a later check covers a gap, remove it from the record that listed it. Explain a material limit once. Keep pending, failed, not run, and unavailable evidence distinct. Use parallel headings and short paragraphs; do not split related facts into fragments merely to reduce sentence length.
 
 Before: “The implementation was completed and the related implementation verification was completed, with coverage caveats repeated below.”
 
