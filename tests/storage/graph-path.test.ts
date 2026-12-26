@@ -630,14 +630,19 @@ describe("graph path search", () => {
     });
 
     it("answers from no half-built row while it is rebuilt", () => {
-      const { f, file } = shared();
+      const { f, owner, file } = shared();
       settle(f.db, SESSION_PATHS);
       resetProjection(f.db, SESSION_PATHS);
       slice(f.db, SESSION_PATHS, "walk", 1);
-      expect(f.db.prepare("SELECT COUNT(*) AS n FROM session_paths").get()).not.toEqual({ n: 0 });
-      const answer = f.store.getGraphPath({ from: file("a"), to: file("b") }) as unknown as PathResult;
-      expect(answer).toMatchObject({ found: false, completeness: { state: "pending", reason: "rebuilding" } });
-      expect(answer.reason).toContain(NOT_EVIDENCE);
+      const built = f.db.prepare("SELECT DISTINCT session_id AS id FROM session_paths").all() as Array<{ id: string }>;
+      expect(built).toHaveLength(1);
+      const [{ path }] = f.db.prepare("SELECT path FROM graph_files").all() as [{ path: string }];
+      // Its own file is one relation away, and the rows that say so are there.
+      for (const from of [file("a"), `session:${built[0]!.id}`]) {
+        const answer = f.store.getGraphPath({ from, to: `file:${owner.id}:${path}` }) as unknown as PathResult;
+        expect(answer).toMatchObject({ found: false, completeness: { state: "pending", reason: "rebuilding" } });
+        expect(answer.reason).toContain(NOT_EVIDENCE);
+      }
     });
 
     it("says a passed-over Session may hold a shorter path or the missing one", () => {

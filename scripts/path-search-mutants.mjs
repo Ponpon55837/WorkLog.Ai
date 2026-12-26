@@ -106,6 +106,12 @@ const MUTANTS = [
     find: ".get(projectId, graphFileKey(path))",
     replace: ".get(projectId, path)",
   },
+  {
+    name: "a half-built index is read",
+    file: SEARCH,
+    find: "return state.readable;",
+    replace: "return true;",
+  },
 ];
 
 function failingTests(reportPath) {
