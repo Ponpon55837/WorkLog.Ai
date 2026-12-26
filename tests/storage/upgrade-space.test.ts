@@ -18,6 +18,7 @@ import { DatabaseInitializationError } from "../../packages/storage/src/database
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import {
+  type BackupCopy,
   journalBytesFor,
   planUpgradeSpace,
   SYSTEM_DISK,
@@ -97,10 +98,32 @@ function disk(
   };
 }
 
-function plan(path: string, backupDirectory: string, upgradeDisk: UpgradeDisk) {
+/** The bytes in `directory`, a staging folder's included. */
+function bytesIn(directory: string): number {
+  if (!existsSync(directory)) return 0;
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .reduce((sum, entry) => sum + statSync(join(entry.parentPath, entry.name)).size, 0);
+}
+
+/** `upgradeDisk`, with what the backup folder takes from now on off the free space of its volume, as on a real disk. */
+function filling(upgradeDisk: UpgradeDisk, backupDirectory: string): UpgradeDisk {
+  const before = bytesIn(backupDirectory);
+  const backupVolume = upgradeDisk.volume(backupDirectory);
+  return {
+    ...upgradeDisk,
+    free(directory) {
+      const free = upgradeDisk.free(directory);
+      if (free === undefined || upgradeDisk.volume(directory) !== backupVolume) return free;
+      return free - (bytesIn(backupDirectory) - before);
+    },
+  };
+}
+
+function plan(path: string, backupDirectory: string, upgradeDisk: UpgradeDisk, copy?: BackupCopy) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    return planUpgradeSpace(db, path, backupDirectory, upgradeDisk);
+    return planUpgradeSpace(db, path, backupDirectory, upgradeDisk, copy);
   } finally {
     db.close();
   }
@@ -325,6 +348,203 @@ describe("the free space an upgrade needs, from the file's pages (B32 round 4, M
   });
 });
 
+/**
+ * The upgrade writes its backup copy first and compares it with the backups already there, so the space is checked
+ * twice: before the copy, and with the copy made (or gone, being the same as one there).
+ */
+describe("the space around a backup copy that is compared first (#676)", () => {
+  const INJECTED = "injected: the upgrade started";
+
+  /** One attempt that is stopped, when it gets that far, at the first change of the upgrade itself. */
+  function attempt(
+    databasePath: string,
+    backupDirectory: string,
+    upgradeDisk: UpgradeDisk,
+  ): DatabaseInitializationError {
+    const db = new DatabaseSync(databasePath);
+    const stopsAtUpgrade = new Proxy(db, {
+      get(target, key) {
+        if (key === "exec")
+          return (sql: string) => {
+            if (sql.includes("CREATE TABLE IF NOT EXISTS sessions")) throw new Error(INJECTED);
+            return target.exec(sql);
+          };
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    try {
+      initializeWorkIntelligenceDatabase(
+        stopsAtUpgrade,
+        databasePath,
+        { directory: backupDirectory },
+        { disk: upgradeDisk },
+      );
+    } catch (error) {
+      return error as DatabaseInitializationError;
+    } finally {
+      db.close();
+    }
+    throw new Error("The upgrade was not stopped.");
+  }
+
+  const startedUpgrade = (error: DatabaseInitializationError): boolean =>
+    (error.cause as Error | undefined)?.message === INJECTED;
+
+  /** Every file under the backup folder, a staging folder's included, with its bytes. */
+  function contents(backupDirectory: string): Map<string, string> {
+    if (!existsSync(backupDirectory)) return new Map();
+    return new Map(
+      readdirSync(backupDirectory, { recursive: true, withFileTypes: true }).map((entry) => {
+        const path = join(entry.parentPath, entry.name);
+        return [path, entry.isFile() ? readFileSync(path).toString("base64") : "folder"];
+      }),
+    );
+  }
+
+  /** A file with one pre-upgrade backup of the state it has, and the shares of the space the next upgrade needs. */
+  function withBackup() {
+    const file = oldFile();
+    const db = new DatabaseSync(file.databasePath);
+    backupDatabaseBeforeMigration(db, file.databasePath, 57, { directory: file.backupDirectory }).keep();
+    db.close();
+    const { backup, pages, pageSize, temporary } = pagesOf(file.databasePath);
+    return { ...file, backup, temporary, journal: journalBytesFor(pages, pages, pageSize) };
+  }
+
+  function rename(databasePath: string): void {
+    const db = new DatabaseSync(databasePath);
+    db.exec("UPDATE projects SET name = 'Another state'; PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+  }
+
+  it("no backup to compare with, one volume: the copy is sure to stay, so it is added to the upgrade's writes", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    const needed = H + backup + temporary + journalBytesFor(pages, pages, pageSize);
+    const tooSmall = attempt(
+      databasePath,
+      backupDirectory,
+      filling(disk(needed - 1, undefined, true), backupDirectory),
+    );
+    expect(tooSmall.code).toBe("DATABASE_DISK_FULL");
+    expect(contents(backupDirectory).size).toBe(0);
+    const enough = attempt(databasePath, backupDirectory, filling(disk(needed, undefined, true), backupDirectory));
+    expect(startedUpgrade(enough)).toBe(true);
+  });
+
+  it("a backup to compare with, one volume: the copy uses the room the upgrade needs anyway", () => {
+    const { databasePath, backupDirectory, backup, temporary, journal } = withBackup();
+    const needed = H + temporary + journal;
+    expect(journal).toBeGreaterThan(backup);
+    const before = contents(backupDirectory);
+    const tooSmall = attempt(
+      databasePath,
+      backupDirectory,
+      filling(disk(needed - 1, undefined, true), backupDirectory),
+    );
+    expect(tooSmall.code).toBe("DATABASE_DISK_FULL");
+    expect(contents(backupDirectory)).toEqual(before);
+    const enough = attempt(databasePath, backupDirectory, filling(disk(needed, undefined, true), backupDirectory));
+    expect(startedUpgrade(enough)).toBe(true);
+    expect(contents(backupDirectory)).toEqual(before);
+  });
+
+  it.each([
+    ["the database's", (temporary: number) => ({ onDatabase: temporary, onBackup: 0 })],
+    ["the backup folder's", (temporary: number) => ({ onDatabase: 0, onBackup: temporary })],
+  ])("backups on another volume, SQLite's temporary folder on %s: each volume needs its own", (_label, place) => {
+    const { databasePath, backupDirectory, backup, temporary, journal } = withBackup();
+    const { onDatabase, onBackup } = place(temporary);
+    const databaseNeeds = H + journal + onDatabase;
+    const backupNeeds = H + Math.max(backup, onBackup);
+    const attemptWith = (databaseFree: number, backupFree: number) =>
+      attempt(
+        databasePath,
+        backupDirectory,
+        filling(
+          {
+            ...disk(databaseFree, backupFree),
+            temporaryDirectory: () => (onBackup > 0 ? backupDirectory : "/sqlite-temporary"),
+          },
+          backupDirectory,
+        ),
+      );
+    expect(attemptWith(databaseNeeds - 1, 1024 * MiB).message).toContain("請在資料庫所在磁碟再釋放");
+    expect(attemptWith(databaseNeeds, backupNeeds - 1).message).toContain("請在備份資料夾所在磁碟再釋放");
+    expect(startedUpgrade(attemptWith(databaseNeeds, backupNeeds))).toBe(true);
+    expect(sqliteFiles(backupDirectory)).toHaveLength(1);
+  });
+
+  it("another state, and no room for the upgrade beside its copy: refused, the copy gone, the folder as it was", () => {
+    const { databasePath, backupDirectory, temporary, journal } = withBackup();
+    rename(databasePath);
+    const before = contents(backupDirectory);
+    // The copy as it is on disk: the check after it is made reads the disk, not the estimate from before.
+    const needed = H + temporary + journal + bytesIn(backupDirectory);
+    const refused = attempt(databasePath, backupDirectory, filling(disk(needed - 1, undefined, true), backupDirectory));
+    expect(refused).toMatchObject({
+      code: "DATABASE_DISK_FULL",
+      upgrade: { database: "unchanged", backup: "none" },
+    });
+    expect(startedUpgrade(refused)).toBe(false);
+    expect(contents(backupDirectory)).toEqual(before);
+    // With that room too, the copy is published and the upgrade starts.
+    const enough = attempt(databasePath, backupDirectory, filling(disk(needed, undefined, true), backupDirectory));
+    expect(startedUpgrade(enough)).toBe(true);
+    expect(sqliteFiles(backupDirectory)).toHaveLength(2);
+  });
+
+  it.each(["kept", "compared", "none"] as const)(
+    "a volume that cannot say what is free is not checked (%s)",
+    (copy) => {
+      const { databasePath, backupDirectory } = oldFile();
+      expect(plan(databasePath, backupDirectory, disk(undefined, undefined), copy)).toMatchObject({
+        fits: true,
+        maxPageCount: undefined,
+      });
+    },
+  );
+
+  it("caps the pages by the room left once the copy is made, not by an estimate from before it", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const { pages, pageSize, temporary } = pagesOf(databasePath);
+    const room = journalBytesFor(pages + 40, pages, pageSize) + 100;
+    expect(plan(databasePath, backupDirectory, disk(H + temporary + room, undefined, true), "none")).toEqual({
+      fits: true,
+      backupBytes: 0,
+      maxPageCount: pages + 40,
+    });
+  });
+
+  it("a disk with room for one backup and the upgrade lets every attempt at the same state start it", () => {
+    const { databasePath, backupDirectory } = oldFile();
+    const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
+    const room = H + backup + temporary + journalBytesFor(pages, pages, pageSize);
+    const upgradeDisk = filling(disk(room, undefined, true), backupDirectory);
+    let first: Map<string, string> | undefined;
+    for (let tries = 0; tries < 3; tries += 1) {
+      expect(startedUpgrade(attempt(databasePath, backupDirectory, upgradeDisk))).toBe(true);
+      first ??= contents(backupDirectory);
+      expect(contents(backupDirectory)).toEqual(first);
+    }
+    expect(sqliteFiles(backupDirectory)).toHaveLength(1);
+  });
+
+  it.skipIf(!canMountTmpfs)(
+    "a copy that fills the disk is a backup that could not be written, and leaves nothing",
+    () => {
+      const { databasePath } = oldFile();
+      const backupDirectory = tryMount("64k")!;
+      const lying: UpgradeDisk = { ...SYSTEM_DISK, free: () => 1024 ** 4 };
+      const refused = attempt(databasePath, backupDirectory, lying);
+      expect(refused).toMatchObject({ code: "DATABASE_DISK_FULL", upgrade: { database: "unchanged", backup: "none" } });
+      expect(refused.message).toContain("寫不下更新前的備份");
+      expect(contents(backupDirectory).size).toBe(0);
+    },
+  );
+});
+
 describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", () => {
   function expectRolledBack(databasePath: string, before: Buffer, thrown: unknown): void {
     expect(thrown).toBeInstanceOf(DatabaseInitializationError);
@@ -336,9 +556,10 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
   }
 
   /** Room for the backup and the WAL of the pages the file has, and for no page more. */
-  function roomForNoGrowth(databasePath: string): UpgradeDisk {
+  function roomForNoGrowth(databasePath: string, backupDirectory: string): UpgradeDisk {
     const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
-    return disk(backup + temporary + journalBytesFor(pages, pages, pageSize) + H, undefined, true);
+    const free = backup + temporary + journalBytesFor(pages, pages, pageSize) + H;
+    return filling(disk(free, undefined, true), backupDirectory);
   }
 
   it("a migration that needs more pages than the room allows stops at the cap, before the disk is full", () => {
@@ -360,7 +581,7 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     });
     const before = readFileSync(databasePath);
 
-    const thrown = initializeError(databasePath, backupDirectory, roomForNoGrowth(databasePath));
+    const thrown = initializeError(databasePath, backupDirectory, roomForNoGrowth(databasePath, backupDirectory));
 
     expectRolledBack(databasePath, before, thrown);
     expect((thrown as Error).message).toMatch(/下次更新會直接沿用它/);
@@ -385,7 +606,11 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     const before = readFileSync(databasePath);
     const { backup, pages, pageSize, temporary } = pagesOf(databasePath);
     const room = backup + journalBytesFor(pages, pages, pageSize) + H;
-    const thrown = initializeError(databasePath, backupDirectory, disk(room, undefined, true, temporary + H + 7 * MiB));
+    const thrown = initializeError(
+      databasePath,
+      backupDirectory,
+      filling(disk(room, undefined, true, temporary + H + 7 * MiB), backupDirectory),
+    );
     expectRolledBack(databasePath, before, thrown);
     const message = (thrown as Error).message;
     expect(message).toContain(`SQLite 的暫存資料夾（${resolve("/sqlite-temporary")}）所在的磁碟，現在可用`);
@@ -398,7 +623,11 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     const compactOne = new DatabaseSync(one.databasePath);
     compactOne.exec("VACUUM");
     compactOne.close();
-    const single = initializeError(one.databasePath, one.backupDirectory, roomForNoGrowth(one.databasePath));
+    const single = initializeError(
+      one.databasePath,
+      one.backupDirectory,
+      roomForNoGrowth(one.databasePath, one.backupDirectory),
+    );
     expect((single as Error).message).toContain(`SQLite 的暫存資料夾 ${resolve("/sqlite-temporary")} 也在這個磁碟上`);
     expect((single as Error).message).toContain("請釋放資料庫所在磁碟的空間後再試");
   });

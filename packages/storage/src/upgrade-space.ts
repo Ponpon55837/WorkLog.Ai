@@ -9,9 +9,14 @@ import type { DatabaseSync } from "node:sqlite";
  * SQLite writes each changed page once into the transaction's WAL (a page the same transaction wrote before is
  * overwritten in place), the WAL index holds one entry per frame, and the checkpoint grows the main file by the pages
  * added. That page count is capped for the transaction (`PRAGMA max_page_count`), so a migration that would grow the file
- * past the room there is fails with SQLITE_FULL, and rolls back whole, before the disk is full. Before the transaction,
- * the pre-migration backup (the committed pages) and the WAL of rewriting every page the file has must fit, on the
- * backup folder's volume and the database's volume, added up when they are one volume.
+ * past the room there is fails with SQLITE_FULL, and rolls back whole, before the disk is full.
+ *
+ * Checked twice, each volume by itself, with H the headroom, B the backup copy (the committed pages), T SQLite's
+ * temporary files and J the WAL of rewriting every page the file has, each on its own folder's volume:
+ *   before anything is written   free ≥ H + max(B, B·[the copy is sure to stay] + T + J)
+ *   the copy made and compared   free ≥ H + T + J, and the page cap from what is left
+ * The copy is sure to stay when the folder has no pre-upgrade backup it could be the same as. The second check sees the
+ * copy itself where it stays, so neither one has to guess whether it will.
  *
  * SQLite also writes outside the database's folder, to its temporary folder, where `max_page_count` does not reach
  * (B32 round 5, MF-C). The upgrade's UPDATEs write no statement journal there (each runs where it cannot abort halfway:
@@ -45,7 +50,7 @@ export interface UpgradeDisk {
 interface UpgradeSpaceShortfall {
   readonly neededBytes: number;
   readonly freeBytes: number;
-  /** The backup copy's share of `neededBytes`, when the backup folder is on this volume. */
+  /** The size of the backup copy, when it is still to be written to this volume. */
   readonly backupBytes: number;
   /** SQLite's temporary files' share of `neededBytes`, when its temporary folder is on this volume. */
   readonly temporaryBytes: number;
@@ -146,6 +151,12 @@ export function temporaryBytesFor(db: DatabaseSync): number {
   }
 }
 
+/**
+ * What becomes of the backup copy still to be written: "kept" beside the upgrade's own writes, "compared" with the
+ * backups already there and perhaps gone before those writes, or "none" to write any more.
+ */
+export type BackupCopy = "kept" | "compared" | "none";
+
 /** The largest page count whose journal fits in `room` bytes (`journalBytesFor` grows with the pages). */
 function largestPageCount(room: number, currentPages: number, pageSize: number): number {
   let low = currentPages;
@@ -169,10 +180,12 @@ export function planUpgradeSpace(
   databasePath: string,
   backupDirectory: string,
   disk: UpgradeDisk = SYSTEM_DISK,
+  copy: BackupCopy = "kept",
+  temporaryBytes = temporaryBytesFor(db),
 ): UpgradeSpacePlan {
   const pageSize = pragmaNumber(db, "page_size");
   const pages = pragmaNumber(db, "page_count");
-  const backupBytes = Math.max(0, pages - pragmaNumber(db, "freelist_count")) * pageSize;
+  const backupBytes = copy === "none" ? 0 : Math.max(0, pages - pragmaNumber(db, "freelist_count")) * pageSize;
   const databaseDirectory = dirname(resolve(databasePath));
   const temporaryDirectory = resolve(disk.temporaryDirectory());
   const databaseVolume = disk.volume(databaseDirectory);
@@ -181,14 +194,14 @@ export function planUpgradeSpace(
   const backupOnDatabase = databaseVolume !== undefined && backupVolume === databaseVolume;
   const temporaryOnDatabase = databaseVolume !== undefined && temporaryVolume === databaseVolume;
   const temporaryOnBackup = !temporaryOnDatabase && backupVolume !== undefined && temporaryVolume === backupVolume;
-  const temporaryBytes = temporaryBytesFor(db);
   const short = (
     volume: UpgradeSpaceShortfall["volume"],
     directory: string,
     shares: { backup: number; temporary: number; journal: number },
   ): UpgradeSpaceShortfall | undefined => {
     const freeBytes = disk.free(directory);
-    const neededBytes = shares.backup + shares.temporary + shares.journal + UPGRADE_HEADROOM_BYTES;
+    const beside = copy === "kept" ? shares.backup : 0;
+    const neededBytes = UPGRADE_HEADROOM_BYTES + Math.max(shares.backup, beside + shares.temporary + shares.journal);
     return freeBytes !== undefined && freeBytes < neededBytes
       ? { neededBytes, freeBytes, backupBytes: shares.backup, temporaryBytes: shares.temporary, volume, directory }
       : undefined;
@@ -215,7 +228,7 @@ export function planUpgradeSpace(
   };
   const shortfall = short("database", databaseDirectory, shares);
   if (shortfall) return { fits: false, shortfall };
-  const room = databaseFree - shares.backup - shares.temporary - UPGRADE_HEADROOM_BYTES;
+  const room = databaseFree - (copy === "kept" ? shares.backup : 0) - shares.temporary - UPGRADE_HEADROOM_BYTES;
   return { fits: true, backupBytes, maxPageCount: largestPageCount(room, pages, pageSize) };
 }
 

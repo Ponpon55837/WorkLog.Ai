@@ -7,6 +7,7 @@ import {
   backupDatabaseBeforeMigration,
   backupFromSeparateReader,
   defaultBackupDirectory,
+  listDatabaseBackups,
   type PendingBackup,
 } from "./backup.js";
 import {
@@ -40,8 +41,10 @@ import { DatabaseInitializationError, type DatabaseInitializationErrorCode } fro
 import { assertWriteLock } from "./database-open.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 import {
+  type BackupCopy,
   journalBytesOnDisk,
   planUpgradeSpace,
+  temporaryBytesFor,
   UPGRADE_HEADROOM_BYTES,
   type UpgradeDisk,
   upgradeVolumes,
@@ -549,19 +552,16 @@ function leftoverJournalNote(databasePath: string): string {
     : `另外，資料庫旁的暫存檔（-wal）目前占用約 ${gibibytes(leftover)} GiB：還有其他程式（例如 Agent 的 MCP）開著這個資料庫，SQLite 要等它們讀完才能清空；它們關閉後，下次更新前 Work Intelligence 會自動回收。`;
 }
 
-/** Refused under the lock, before the backup and any write, when what the upgrade writes cannot fit. */
+/** Refused under the lock, before any change to the database, when what the upgrade writes cannot fit. */
 function upgradeSpaceOrRefuse(
   db: DatabaseSync,
   databasePath: string,
-  backupOptions: BackupRetentionOptions,
+  backupDirectory: string,
   disk: UpgradeDisk | undefined,
+  copy: BackupCopy,
+  temporaryBytesNeeded: number,
 ): number | undefined {
-  const plan = planUpgradeSpace(
-    db,
-    databasePath,
-    backupOptions.directory ?? defaultBackupDirectory(databasePath),
-    disk,
-  );
+  const plan = planUpgradeSpace(db, databasePath, backupDirectory, disk, copy, temporaryBytesNeeded);
   if (plan.fits) return plan.maxPageCount;
   const { neededBytes, freeBytes, backupBytes, temporaryBytes, volume, directory } = plan.shortfall;
   // SQLite's temporary folder on this volume: index builds write there, outside the page cap (B32 round 5, MF-C).
@@ -574,7 +574,7 @@ function upgradeSpaceOrRefuse(
     volume === "database"
       ? `更新需要在資料庫所在磁碟暫時使用約 ${gibibytes(neededBytes)} GiB（${
           backupBytes > 0 ? `更新前的備份約 ${gibibytes(backupBytes)} GiB，會保留下來；` : ""
-        }${temporary}更新過程寫在資料庫旁的暫存最多約 ${gibibytes(neededBytes - backupBytes - temporaryBytes - UPGRADE_HEADROOM_BYTES)} GiB，完成或取消後歸還；另外留 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB 給系統），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
+        }${temporary}更新過程寫在資料庫旁的暫存最多約 ${gibibytes(neededBytes - (copy === "kept" ? backupBytes : 0) - temporaryBytes - UPGRADE_HEADROOM_BYTES)} GiB，完成或取消後歸還；另外留 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB 給系統），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
       : volume === "backup"
         ? `更新前的備份需要在備份資料夾所在磁碟使用約 ${gibibytes(neededBytes)} GiB（${temporary}含留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
         : `更新建立索引時，SQLite 會在暫存資料夾（${directory}）寫入暫存檔，最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；加上留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB，需要約 ${gibibytes(neededBytes)} GiB，這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`;
@@ -849,10 +849,14 @@ export function initializeWorkIntelligenceDatabase(
   const previousMaxPageCount = waitsForMigrationLock ? readMaxPageCount(db) : undefined;
   const directory = backupOptions.directory ?? defaultBackupDirectory(databasePath);
   const backUp: BackUp = (reader, schemaVersion) => {
-    // The upgrade's pages are capped to the room the disk has, so a migration that needs more fails before it is full.
-    const maxPageCount = upgradeSpaceOrRefuse(db, databasePath, backupOptions, disk);
-    if (maxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${maxPageCount}`);
-    return backupDatabaseBeforeMigration(reader, databasePath, schemaVersion, backupOptions);
+    const temporaryBytes = temporaryBytesFor(db);
+    const comparable = listDatabaseBackups(databasePath, directory).some(({ kind }) => kind === "migration");
+    upgradeSpaceOrRefuse(db, databasePath, directory, disk, comparable ? "compared" : "kept", temporaryBytes);
+    return backupDatabaseBeforeMigration(reader, databasePath, schemaVersion, backupOptions, () => {
+      // The upgrade's pages are capped to the room the disk has, so a migration that needs more fails before it is full.
+      const maxPageCount = upgradeSpaceOrRefuse(db, databasePath, directory, disk, "none", temporaryBytes);
+      if (maxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${maxPageCount}`);
+    });
   };
   let backup: PendingBackup | undefined;
   // Whether the upgrade's transaction has committed: what fails after it (the switch to WAL) leaves the new version.
