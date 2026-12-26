@@ -87,6 +87,8 @@ export const useSessionsStore = defineStore("sessions", () => {
    * Kept here because the close can come before the list page has mounted.
    */
   const previewDeclined = ref(false);
+  /** Why the Session the address names is not on show. While it is set, no page shows another record in its place. */
+  const refusal = ref("");
   const listActive = ref(false);
   const searchTerm = ref("");
   const appliedSearchTerm = ref("");
@@ -584,6 +586,7 @@ export const useSessionsStore = defineStore("sessions", () => {
       origin.value = from;
       selectedSessionId.value = sessionId;
       previewing.value = Boolean(options.preview);
+      refusal.value = "";
       evidenceFocus.value = options.evidenceId
         ? { evidenceId: options.evidenceId, request: ++evidenceFocusRequests }
         : null;
@@ -744,6 +747,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     previewing,
     turnedBack,
     previewDeclined,
+    refusal,
     commitPreview,
     dropPreview,
     dismissSessionDetail,

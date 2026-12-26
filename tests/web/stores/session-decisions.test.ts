@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { useWorkKnowledgePendingStore } from "../../../apps/web/src/stores/work-knowledge-pending.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
@@ -138,5 +138,23 @@ describe("work knowledge pending store", () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     expect(store.pendingTotal).toBe(1);
+  });
+});
+
+describe("session decisions store list", () => {
+  it.each([
+    { listed: 200, waiting: 201, partial: true },
+    { listed: 200, waiting: 200, partial: false },
+    { listed: 3, waiting: 3, partial: false },
+  ])("knows that $listed listed of $waiting leaves some unread: $partial", async ({ listed, waiting, partial }) => {
+    harness.setResponder(() => ({
+      outcome: "session_decisions",
+      items: Array.from({ length: listed }, (_, index) => ({ id: `decision-${index}` })),
+      pendingCount: waiting,
+    }));
+    const store = useSessionDecisionsStore();
+    store.setListActive(true);
+    await vi.waitFor(() => expect(store.decisions).toHaveLength(listed));
+    expect(store.decisionsPartial).toBe(partial);
   });
 });

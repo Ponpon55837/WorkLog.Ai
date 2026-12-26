@@ -81,7 +81,7 @@ const props = defineProps<{
 const projectId = defineModel<string>("projectId", { required: true });
 
 const decisionStore = useSessionDecisionsStore();
-const { decisions, decisionsError } = storeToRefs(decisionStore);
+const { decisions, decisionsError, decisionsPartial } = storeToRefs(decisionStore);
 const knowledgeStore = useKnowledgeStore();
 const {
   candidatesLoaded,
@@ -441,6 +441,13 @@ function emptyText(section: PendingSection["id"]): string {
   return t("knowledge.noAgentProcessedCandidates");
 }
 
+/** What is known about a decision the address names and this list does not hold. */
+function notListedText(): string {
+  return decisionsPartial.value
+    ? t("knowledge.decisionNotLoaded", { count: decisions.value.length })
+    : t("knowledge.decisionNotWaiting");
+}
+
 /** A group with nothing to show is left out; only the decisions and what the Agent processed say they are empty. */
 function isListed(section: PendingSection): boolean {
   if (section.entries.length > 0 || sectionError(section.id)) return true;
@@ -494,7 +501,7 @@ watch(
     if (!id || !settled.value || id === revealedId.value || id === missedId.value) return;
     if (keys.value.includes(decisionKey(id))) return;
     if (!decisionsError.value) missedId.value = id;
-    refuse(decisionsError.value || t("knowledge.decisionNotFound"));
+    refuse(decisionsError.value || notListedText());
   },
   { immediate: true },
 );

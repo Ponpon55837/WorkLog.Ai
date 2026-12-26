@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhArrowRight, PhCaretRight, PhCheckCircle } from "@phosphor-icons/vue";
+import { PhArrowRight, PhCaretRight, PhCheckCircle, PhClockCounterClockwise } from "@phosphor-icons/vue";
 import type {
   AttentionItem,
   KnowledgeRecord,
@@ -60,7 +60,7 @@ const attentionStore = useAttentionStore();
 const { projectId, kind, view, page, pageSize, result, items, loaded, saving, openDecisionRequestAt } =
   storeToRefs(attentionStore);
 const sessionsStore = useSessionsStore();
-const { selectedDetail } = storeToRefs(sessionsStore);
+const { selectedDetail, refusal } = storeToRefs(sessionsStore);
 const systemStatusStore = useSystemStatusStore();
 const { systemStatus, systemStatusLoading, systemStatusError } = storeToRefs(systemStatusStore);
 const { today } = storeToRefs(useTodayStore());
@@ -104,7 +104,9 @@ const position = computed(() => rows.value.findIndex((item) => item.id === selec
 // The list reads on into today's finished work, and so do the position and the two arrows.
 const total = computed(() => rows.value.length + done.value.sessions.length);
 const openSessionId = computed(() => selectedDetail.value?.session.id);
-const readerItem = computed(() => (!overview.value && selectedId.value ? selectedItem.value : undefined));
+const readerItem = computed(() =>
+  !overview.value && !refusal.value && selectedId.value ? selectedItem.value : undefined,
+);
 
 function setRows(items: AttentionItem[], lead: string | undefined): void {
   rows.value = items;
@@ -113,6 +115,7 @@ function setRows(items: AttentionItem[], lead: string | undefined): void {
 
 function select(item: AttentionItem): void {
   if (openSessionId.value) sessionsStore.dismissSessionDetail();
+  refusal.value = "";
   selectedId.value = item.id;
   lastSelected.value = item;
   dismissed.value = false;
@@ -140,6 +143,7 @@ function backToPointers(): void {
 
 function showOverview(): void {
   if (openSessionId.value) sessionsStore.dismissSessionDetail();
+  refusal.value = "";
   overview.value = true;
   reading.value = true;
 }
@@ -309,6 +313,7 @@ watch([projectId, kind, view, pageSize], () => {
     page.value = 1;
 });
 watch([projectId, kind, view, page, pageSize], () => {
+  refusal.value = "";
   openGroupIds.value = [];
   moveTo(undefined);
   dismissed.value = false;
@@ -364,7 +369,7 @@ onBeforeUnmount(() => {
     <AttentionBox
       ref="attentionBox"
       v-model:open-group-ids="openGroupIds"
-      :selected-id="openSessionId || overview ? null : selectedId"
+      :selected-id="openSessionId || overview || refusal ? null : selectedId"
       :card="!wide"
       :reviewing="isReviewing"
       @select="select"
@@ -453,6 +458,7 @@ onBeforeUnmount(() => {
         @back="backToList"
         @overview="showOverview"
       />
+      <UiEmptyState v-else-if="refusal" :icon="PhClockCounterClockwise" :title="refusal" />
       <FirstRunChecklist
         v-else-if="showFirstRunChecklist"
         :has-project="projects.length > 0"

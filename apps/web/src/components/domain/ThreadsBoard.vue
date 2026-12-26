@@ -45,6 +45,7 @@ const {
   owed,
   owedHasMore,
   missing,
+  refusal,
   folds,
   noted,
   member,
@@ -196,7 +197,7 @@ function readMember(sessionId: string): void {
 function copyLink(): void {
   if (!thread.value) return;
   const { query } = router.currentRoute.value;
-  const chosen = { thread: thread.value.startSessionId, member: selectedMemberId.value };
+  const chosen = { thread: thread.value.startSessionId, member: selectedMemberId.value || undefined };
   const { href } = router.resolve({ query: { ...query, ...chosen, session: undefined } });
   void useToast().copyWithToast(new URL(href, window.location.href).href, t("threads.linkCopied"));
 }
@@ -310,6 +311,7 @@ onBeforeUnmount(() => store.setActive(false));
             <h2 class="reader-title">{{ thread.startTitle }}</h2>
           </div>
           <p class="reader-lead" data-testid="thread-lead">{{ lead }}</p>
+          <UiEmptyState v-if="refusal && !beside" compact :icon="PhPath" :title="refusal" />
           <section
             v-if="owed.length > 0"
             class="threads__owed"
@@ -374,8 +376,9 @@ onBeforeUnmount(() => store.setActive(false));
           <UiIconButton :icon="PhLinkSimple" :label="t('threads.copyLink')" :disabled="!thread" @click="copyLink" />
         </ReaderBar>
         <UiFlash v-if="memberError" tone="danger">{{ memberError }}</UiFlash>
+        <UiEmptyState v-if="refusal" compact :icon="PhPath" :title="refusal" />
         <ThreadDetail
-          v-if="selectedMember && thread"
+          v-else-if="selectedMember && thread"
           :member="selectedMember"
           :detail="member"
           :owed="owed"

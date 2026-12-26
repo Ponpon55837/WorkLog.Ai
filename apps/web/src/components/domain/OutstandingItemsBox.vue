@@ -2,7 +2,7 @@
 import UiSelect from "../ui/UiSelect.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhListChecks, PhSquare } from "@phosphor-icons/vue";
+import { PhClockCounterClockwise, PhListChecks, PhSquare } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus, PageInfo } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
 import PageHeader from "../layout/PageHeader.vue";
@@ -57,7 +57,7 @@ const outstandingItemsStore = useOutstandingItemsStore();
 const { showToast } = useToast();
 // Below this the workbench shows one column: the list, or the item opened from it.
 const wide = useMediaQuery("(min-width: 768px)");
-const { selectedDetail } = storeToRefs(useSessionsStore());
+const { selectedDetail, refusal } = storeToRefs(useSessionsStore());
 const { selectedIds, allSelected, clearSelection, selectItem, dropFromSelection } = useRowSelection(
   () => props.items.filter((item) => item.status === "pending").map((item) => item.id),
   { onClear: resetSelectionScope },
@@ -283,6 +283,7 @@ async function selectAllMatching(): Promise<void> {
 }
 
 function read(item: OutstandingItem): void {
+  refusal.value = "";
   readingId.value = item.id;
   opened.value = true;
 }
@@ -309,7 +310,7 @@ function isChanging(item: OutstandingItem): boolean {
 
 function step(offset: number): void {
   const next = props.items[readingIndex.value + offset];
-  if (next) readingId.value = next.id;
+  if (next) read(next);
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -371,7 +372,7 @@ onBeforeUnmount(() => {
     ref="boxRef"
     data-testid="outstanding-items-box"
     :reading="!wide && opened && Boolean(reading)"
-    :fullable="Boolean(reading)"
+    :fullable="Boolean(reading) && !refusal"
   >
     <template #head>
       <PageHeader one-line>
@@ -482,7 +483,7 @@ onBeforeUnmount(() => {
             data-testid="outstanding-item"
             :data-item-id="item.id"
             clickable
-            :selected="wide && item.id === reading?.id"
+            :selected="wide && !refusal && item.id === reading?.id"
             @select="read(item)"
           >
             <template #leading>
@@ -537,8 +538,10 @@ onBeforeUnmount(() => {
       />
     </template>
 
-    <template v-if="reading && !error" #reader>
+    <template v-if="refusal || (reading && !error)" #reader>
+      <UiEmptyState v-if="refusal" :icon="PhClockCounterClockwise" :title="refusal" />
       <OutstandingReader
+        v-else-if="reading"
         :item="reading"
         :closed-by="closedByLabel(reading)"
         :position="{ index: readingIndex, count: items.length, from: pageInfo.from, total: pageInfo.total }"

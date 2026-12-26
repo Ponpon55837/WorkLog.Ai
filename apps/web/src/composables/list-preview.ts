@@ -4,7 +4,8 @@ import { useMediaQuery } from "./useMediaQuery";
 
 /**
  * Beside a wide Session list, the first row is read without being chosen: each time the list becomes another list
- * (`listKey`), unless a chosen Session is open. Closing it leaves the reader empty until the list changes again.
+ * (`listKey`), unless a chosen Session is open or the one the address named could not be opened. Closing it leaves the
+ * reader empty until the list changes again.
  */
 export function watchListPreview(options: {
   /** False while the page shows something other than this list. */
@@ -30,7 +31,12 @@ export function watchListPreview(options: {
     const id = options.firstId();
     if (!id) return dismiss();
     if (key === seen) return;
+    const arriving = seen === null;
     seen = key;
+    if (sessionsStore.refusal) {
+      if (arriving) return;
+      sessionsStore.refusal = "";
+    }
     if (sessionsStore.previewDeclined) {
       sessionsStore.previewDeclined = false;
       return;
