@@ -3445,6 +3445,12 @@ export interface KnowledgePageListQuery {
   projectId?: string;
 }
 
+/** The list by cursor: `limit` rows per page (default 20, at most 100). */
+export interface KnowledgePageCursorListQuery extends KnowledgePageListQuery {
+  cursor?: string;
+  limit?: number;
+}
+
 export interface RequestKnowledgePageUpdateInput {
   projectRoot: string;
   slug: string;
@@ -3646,6 +3652,34 @@ export type KnowledgePageSkippedResult = Refused & {
 
 export type KnowledgePageListResult =
   { outcome: "knowledge_pages"; items: KnowledgePageRecord[] } | KnowledgePageSkippedResult;
+
+/** What a list says of one page, without its text. The counts are absent unless they are those of the records now. */
+export interface KnowledgePageSummary {
+  id: string;
+  projectId: string;
+  slug: string;
+  title: string;
+  version: number;
+  /** When its current text was saved; a page never written gives its creation. The list's order. */
+  savedAt: string;
+  updateRequestedAt?: string;
+  newSessionCount?: number;
+  lateSessionCount?: number;
+  needsReview?: boolean;
+}
+
+export type KnowledgePageCursorListResult =
+  | {
+      outcome: "knowledge_page_list";
+      /** Last saved first. */
+      items: KnowledgePageSummary[];
+      /** Of the whole scope, whatever the page shows. Absent unless they are those of the records now. */
+      totals?: { pages: number; waiting: number };
+      /** `pending` while the state of the pages is behind the records: an empty list then says nothing about them. */
+      completeness: Completeness;
+    }
+  | { outcome: "invalid_cursor"; reason: string }
+  | KnowledgePageSkippedResult;
 
 export interface KnowledgePageSearchSection {
   /** Position in the page at `version`. */

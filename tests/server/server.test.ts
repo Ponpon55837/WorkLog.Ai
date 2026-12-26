@@ -33,7 +33,7 @@ import {
 } from "../../packages/shared/src/mcp-runtime.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
-import { builtBeforeReads } from "../helpers/build-projections.js";
+import { builtBeforeReads, buildProjections } from "../helpers/build-projections.js";
 
 const resources: Array<{
   server: Server;
@@ -1707,6 +1707,42 @@ describe("Work Intelligence REST API", () => {
       `/api/knowledge-pages?projectRoot=${encodeURIComponent(root)}`,
     );
     expect(listed.body.items).toEqual([expect.objectContaining({ slug: "architecture", version: 1 })]);
+
+    // `limit` or `cursor` selects the list by last save: no page text, and the totals of the whole scope.
+    buildProjections(store);
+    store.requestKnowledgePageUpdate({ projectRoot: root, slug: "pitfalls" });
+    const first = await requestJson<{ completeness: { nextCursor: string } }>(
+      baseUrl,
+      `/api/knowledge-pages?projectRoot=${encodeURIComponent(root)}&limit=1`,
+    );
+    expect(first.body).toEqual({
+      outcome: "knowledge_page_list",
+      items: [
+        {
+          id: expect.any(String),
+          projectId: project.id,
+          slug: "pitfalls",
+          title: expect.any(String),
+          version: 0,
+          savedAt: expect.any(String),
+          updateRequestedAt: expect.any(String),
+          newSessionCount: 0,
+          lateSessionCount: 0,
+          needsReview: false,
+        },
+      ],
+      totals: { pages: 2, waiting: 1 },
+      completeness: { state: "partial", reason: "page_limit", nextCursor: expect.any(String) },
+    });
+    const second = await requestJson(
+      baseUrl,
+      `/api/knowledge-pages?projectRoot=${encodeURIComponent(root)}&limit=1&cursor=${first.body.completeness.nextCursor}`,
+    );
+    expect(second.body).toMatchObject({ items: [{ slug: "architecture" }], completeness: { state: "complete" } });
+    const elsewhere = await requestJson(baseUrl, `/api/knowledge-pages?cursor=${first.body.completeness.nextCursor}`);
+    expect(elsewhere.body).toMatchObject({ outcome: "invalid_cursor" });
+    expect((await requestJson(baseUrl, "/api/knowledge-pages?limit=0")).status).toBe(400);
+
     const versions = await requestJson<{ versions: Array<{ id: string }> }>(
       baseUrl,
       `/api/knowledge-pages/${pageId}/versions`,

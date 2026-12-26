@@ -4,6 +4,7 @@ import {
   deleteKnowledgePageInputSchema,
   knowledgeCandidateListQuerySchema,
   knowledgeHistoryQuerySchema,
+  knowledgePageCursorListQuerySchema,
   knowledgePageListQuerySchema,
   knowledgePageSearchQuerySchema,
   recordKnowledgeInputSchema,
@@ -61,6 +62,24 @@ function flagParam(url: URL, name: string): true | string | undefined {
   const value = url.searchParams.get(name) || undefined;
   return value === "true" ? true : value;
 }
+
+const knowledgePagesByCursor = validatedRoute(
+  knowledgePageCursorListQuerySchema,
+  "Invalid knowledge page query.",
+  ({ url }) => ({
+    projectRoot: textParam(url, "projectRoot"),
+    cursor: textParam(url, "cursor"),
+    limit: numberParam(url, "limit"),
+  }),
+  ({ store }, data) => store.listKnowledgePagesByCursor(data),
+);
+
+const wholeKnowledgePages = validatedRoute(
+  knowledgePageListQuerySchema,
+  "Invalid knowledge page query.",
+  ({ url }) => ({ projectRoot: textParam(url, "projectRoot") }),
+  ({ store }, data) => store.listKnowledgePages(data),
+);
 
 export const knowledgeRoutes: Route[] = [
   {
@@ -221,12 +240,11 @@ export const knowledgeRoutes: Route[] = [
   {
     method: "GET",
     pattern: "/api/knowledge-pages",
-    handler: validatedRoute(
-      knowledgePageListQuerySchema,
-      "Invalid knowledge page query.",
-      ({ url }) => ({ projectRoot: textParam(url, "projectRoot") }),
-      ({ store }, data) => store.listKnowledgePages(data),
-    ),
+    // `cursor` or `limit` selects the list by last save, with totals and no page text; otherwise every page in full.
+    handler: (context) =>
+      (context.url.searchParams.has("cursor") || context.url.searchParams.has("limit")
+        ? knowledgePagesByCursor
+        : wholeKnowledgePages)(context),
   },
   {
     method: "GET",

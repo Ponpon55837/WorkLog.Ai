@@ -479,6 +479,14 @@ describe("Sessions list query plans", () => {
         idx_knowledge_pages_project_walk: (opened) => followPages(opened),
         idx_knowledge_page_state_seen: (opened) => followPages(opened),
         idx_knowledge_page_sources_session: (opened) => followPages(opened),
+        idx_knowledge_page_state_project_saved: (opened) => {
+          buildProjections(opened);
+          return opened.listKnowledgePagesByCursor({ projectId: project.id });
+        },
+        idx_knowledge_page_state_saved: (opened) => {
+          buildProjections(opened);
+          return opened.listKnowledgePagesByCursor();
+        },
         // The startup context names the pages that need an update, of one project and of all.
         idx_knowledge_page_waiting_project: (opened) => {
           buildProjections(opened);

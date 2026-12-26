@@ -1449,6 +1449,11 @@ export const knowledgePageListQuerySchema = z
     projectId: z.string().trim().min(1).max(200).optional(),
   })
   .strict();
+/** The list by cursor: `limit` rows per page (default 20). */
+export const knowledgePageCursorListQuerySchema = knowledgePageListQuerySchema.extend({
+  cursor: cursorSchema.optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
 export const knowledgePageSearchQuerySchema = z.object({ q: z.string().trim().min(1).max(200) }).strict();
 export const requestKnowledgePageUpdateInputSchema = z
   .object({
