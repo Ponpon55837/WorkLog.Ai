@@ -152,7 +152,7 @@ describe("what a Knowledge waits for", () => {
     expect(w.latest(rule)).toBe(only);
   });
 
-  it("moves only the reason when a confirmation is made, withdrawn or voided", () => {
+  it("drops the change a confirmation answers, and finds it again when that is withdrawn or voided", () => {
     const w = world();
     const rule = w.rule(["src"]);
     const [before, after] = [w.session(1, ["src/a.ts"]), w.session(5, ["src/a.ts"])];
@@ -160,11 +160,11 @@ describe("what a Knowledge waits for", () => {
     w.metadata(before!, { appliedKnowledgeIds: [rule] });
     expect([w.latest(rule), w.reason(rule)]).toEqual([after, 2]);
     w.metadata(after!, { appliedKnowledgeIds: [rule] });
-    expect([w.latest(rule), w.reason(rule)]).toEqual([after, null]);
+    expect([w.latest(rule), w.reason(rule)]).toEqual([undefined, null]);
     w.db.prepare("UPDATE knowledge_feedback SET reversed_at = occurred_at WHERE session_id = ?").run(after!);
     expect([w.latest(rule), w.reason(rule)]).toEqual([after, 2]);
     w.voided(after!, true);
-    expect([w.latest(rule), w.reason(rule)]).toEqual([before, null]);
+    expect([w.latest(rule), w.reason(rule)]).toEqual([undefined, null]);
   });
 
   it("keeps the change before the latest one only while it is after the baseline", () => {
@@ -288,6 +288,30 @@ describe("what a Knowledge waits for", () => {
       }
     },
   );
+
+  it("looks for no change before the record's own time", () => {
+    const w = world();
+    const longAgo = -10 * 366 * 86_400;
+    for (let i = 0; i < 40; i += 1) w.session(longAgo + i, [`src/${i}.ts`]);
+    settle(w.db, SESSION_PATHS);
+    const pathsRead = (write: () => unknown) => {
+      const { totals } = withReadProbe(w.db, () => {
+        write();
+        settle(w.db, SESSION_PATHS);
+      });
+      return [...totals.bySql]
+        .filter(([sql]) => sql.includes("idx_path_stats_newest"))
+        .reduce((sum, [, { rows }]) => sum + rows, 0);
+    };
+    const rules = [w.rule(["none"]), w.rule(["src/**"])];
+    expect(pathsRead(() => w.rule(["src/1.ts", "no/**"]))).toBeLessThanOrEqual(1);
+    expect(rules.map((rule) => w.latest(rule))).toEqual([undefined, undefined]);
+    const later = w.session(5, ["src/1.ts"]);
+    expect(rules.map((rule) => w.latest(rule))).toEqual([undefined, later]);
+    // The one later path, and the first of those before.
+    expect(pathsRead(() => w.rule(["src/2.ts"]))).toBeLessThanOrEqual(2);
+    checkRebuilt(w.db);
+  });
 
   // The write side has no match budget, so its comparisons must be cheap in themselves: layers x path per pair.
   it("compares the costliest patterns a write accepts with long paths in a bounded number of steps", () => {
@@ -452,7 +476,7 @@ describe("what a Knowledge waits for", () => {
     const confirming = w.session(5, ["docs/a.md"]);
     w.metadata(confirming, { appliedKnowledgeIds: [rule] });
     const same = w.session(5, ["src/a.ts"]);
-    expect([w.latest(rule), w.reason(rule)]).toEqual([same, null]);
+    expect([w.latest(rule), w.reason(rule)]).toEqual([undefined, null]);
     const flagged = () =>
       (w.store.searchKnowledge({ projectRoot: w.root }) as { items: Array<{ possiblyStale?: unknown }> }).items.map(
         (item) => item.possiblyStale !== undefined,
