@@ -4,7 +4,6 @@
   "dataSeed": 20261202,
   "budget": {
     "maxEdges": 1000,
-    "maxScannedSessions": 20000,
     "timeoutMs": 10000
   },
   "tiers": {

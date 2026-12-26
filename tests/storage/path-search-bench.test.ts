@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Completeness } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { judgeAnswer, summarizeGroup, violationsOf } from "../../packages/storage/bench/lib/path-judge.mjs";
 import {
@@ -14,6 +15,8 @@ import {
 } from "../../packages/storage/bench/lib/path-questions.mjs";
 import { buildPathModel, readPathModel, truthDistance } from "../../packages/storage/bench/lib/path-truth.mjs";
 import { identityReport } from "../../packages/storage/bench/lib/path-identity.mjs";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { settle } from "../helpers/session-paths-world.js";
 
 const at = (day: number) => `2026-01-${String(day).padStart(2, "0")}T00:00:00.000Z`;
 
@@ -92,6 +95,7 @@ describe("path-search truth and verdicts", () => {
       if (result.outcome !== "finalized") throw new Error("not finalized");
       return result.session.id;
     });
+    settle(store.databaseHandle, SESSION_PATHS);
   });
 
   afterAll(() => {
@@ -153,26 +157,22 @@ describe("path-search truth and verdicts", () => {
     ]);
   });
 
-  it("splits partial answers by the budget that cut them", () => {
+  it("splits answers that prove nothing by what they lacked", () => {
     const question = { from: `session:${sessionIds[0]}`, to: `session:${sessionIds[2]}`, projectId };
-    const partial = (windows: string[]) => ({
-      outcome: "graph_path" as const,
-      found: false,
-      steps: [],
-      searchedNodes: 0,
-      completeness: {
-        state: "partial" as const,
-        reason: "work_budget" as const,
-        unresumable: { window: windows[0]!, examined: 1, limit: 1 },
-        ...(windows[1] ? { alsoUnresumable: [{ window: windows[1], examined: 1, limit: 1 }] } : {}),
-      },
-    });
+    const unresumable = { window: "graph.pathSearch", examined: 1, limit: 1 };
+    const pending = { state: "pending", projection: SESSION_PATHS.name, reason: "behind" } as const;
+    const lacking: Completeness[] = [
+      { state: "partial", reason: "work_budget", unresumable },
+      pending,
+      { ...pending, unresumable },
+    ];
     const truth = model();
-    const judged = [["graph.pathSearch"], ["graph.pathSearch.scan"], ["graph.pathSearch", "graph.pathSearch.scan"]].map(
-      (windows) => ({ ...judgeAnswer(truth, question, partial(windows)), ms: 1 }),
-    );
+    const judged = lacking.map((completeness) => {
+      const answer = { outcome: "graph_path" as const, found: false, steps: [], searchedNodes: 0, completeness };
+      return { ...judgeAnswer(truth, question, answer), ms: 1 };
+    });
     const summary = summarizeGroup(judged);
-    expect(summary.partialCauses).toEqual({ candidates: 1, scan: 1, both: 1, derivedCut: 0 });
+    expect(summary.partialCauses).toEqual({ candidates: 1, index: 1, both: 1 });
     expect(summary.outcomes.partialMissing).toBe(3);
     expect(summary.partialRate).toBe(1);
   });
@@ -187,7 +187,7 @@ describe("path-search truth and verdicts", () => {
 
 describe("path identity", () => {
   it("finds the same edge from a Session to a file and from the file back", () => {
-    const report = identityReport(WorkIntelligenceStore);
+    const report = identityReport(WorkIntelligenceStore, (opened) => settle(opened.databaseHandle, SESSION_PATHS));
     expect(report.edgesChecked).toBeGreaterThan(5);
     expect(report.inconsistencies).toEqual([]);
     expect(report.questions.every((question) => !question.wrongComplete)).toBe(true);

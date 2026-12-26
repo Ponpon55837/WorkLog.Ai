@@ -1234,10 +1234,14 @@ try {
   seedKnowledgePages(benchStore, alpha);
   seedRecentCoveragePage(benchStore, beta, betaRoot);
   const pathTarget = `file:${alpha.id}:${newestAlpha.changedFiles.at(-1)}`;
-  const benchPath = benchStore.getGraphPath({ projectId: alpha.id, from: `project:${alpha.id}`, to: pathTarget });
-  if (benchPath.outcome !== "graph_path" || !benchPath.found) {
-    throw new Error("The graph path benchmark must measure a path that exists.");
-  }
+  // Asked only by its case: an answer before the projections are built holds no path.
+  const readBenchPath = () => {
+    const answer = benchStore.getGraphPath({ projectId: alpha.id, from: `project:${alpha.id}`, to: pathTarget });
+    if (answer.outcome !== "graph_path" || !answer.found) {
+      throw new Error("The graph path benchmark must measure a path that exists.");
+    }
+    return answer;
+  };
   benchStore.finalizeSession({
     projectRoot: alphaRoot,
     idempotencyKey: "bench-verification-progress",
@@ -2092,8 +2096,7 @@ try {
         throw new Error("The all-projects next graph page must list the rest of the Knowledge citing no Session.");
       return result;
     },
-    "getGraphPath (500 nodes)": () =>
-      benchStore.getGraphPath({ projectId: alpha.id, from: `project:${alpha.id}`, to: pathTarget }),
+    "getGraphPath (500 nodes)": readBenchPath,
     "getTimeline (month)": () => benchStore.getTimeline({ from: "2026-03-01", to: "2026-03-31" }),
     "getTimeline (year)": () => benchStore.getTimeline({ from: "2025-10-01", to: "2026-09-30" }),
     "getActivity (year)": () => benchStore.getActivity({ from: "2025-10-01", to: "2026-09-30" }),

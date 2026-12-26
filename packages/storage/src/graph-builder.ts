@@ -19,7 +19,7 @@ import type {
 import { COMPLETE, KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
-import { coChangedEdges, MAX_DERIVED_EDGES, shortestPath } from "./graph-derivation.js";
+import { coChangedEdges, DEFAULT_CO_CHANGE_SESSIONS, MAX_DERIVED_EDGES } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
 import { catchUpForRead } from "./projector/read-gate.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
@@ -148,10 +148,6 @@ const START: GraphPosition = {
 };
 /** A Session's first anchored batch; each later batch of the page doubles, so a page of few Sessions reads few keys. */
 const FIRST_BATCH = 4;
-const DEFAULT_CO_CHANGE_SESSIONS = 3;
-const PATH_SEARCH_LIMITS = { maxNodes: 500, maxEdges: 1_000 };
-/** The path search reads as many Sessions as a graph page allows, so a relay older than the newest 50 is still seen. */
-const PATH_SEARCH_SESSION_LIMIT = 200;
 
 /** The order of the walk: the sub-key of the Knowledge stage runs newest first, every other one in its list order. */
 function compareGraphPositions(left: readonly CursorValue[], right: readonly CursorValue[]): number {
@@ -333,10 +329,6 @@ export class GraphBuilder {
   ) {}
 
   public build(options: GraphQuery = {}): GraphQueryResult {
-    return this.buildWithDerived(options, MAX_DERIVED_EDGES);
-  }
-
-  private buildWithDerived(options: GraphQuery, derivedLimit: number | undefined): GraphQueryResult {
     const result = this.buildRecorded(options);
     if (result.outcome !== "graph") {
       return result;
@@ -351,80 +343,17 @@ export class GraphBuilder {
             pageSessions,
             fileNodeIds,
             Math.max(2, options.coChangeMinSessions ?? DEFAULT_CO_CHANGE_SESSIONS),
-            derivedLimit,
+            MAX_DERIVED_EDGES,
           ),
         );
     }
     return { ...page, edges };
   }
 
+  /** The search over relations read from the database, so a relay older than any display window is found. */
   public findPath(query: GraphPathQuery): GraphPathResult {
-    if (!query.includeDerived) {
-      // Recorded relations are walked straight from the database, so a relay Session older than any display window is found.
-      return new GraphPathSearch(this.db, this.dependencies).run(query);
-    }
-    // Derived co-change edges are computed over the loaded Sessions only, so that mode keeps one bounded page (Phase 2).
-    // Every derived edge of the page is walked: the display limit would hide a path and still answer `complete`.
-    const graph = this.buildWithDerived(
-      {
-        projectRoot: query.projectRoot,
-        projectId: query.projectId,
-        includeDerived: query.includeDerived,
-        limit: PATH_SEARCH_SESSION_LIMIT,
-        pageSize: PATH_SEARCH_LIMITS.maxNodes,
-        maxEdges: PATH_SEARCH_LIMITS.maxEdges,
-      },
-      undefined,
-    );
-    if (graph.outcome === "invalid_cursor") throw new Error("A first graph page has no cursor to refuse.");
-    if (graph.outcome !== "graph") {
-      return graph;
-    }
-    // "No path exists" and "this path is the shortest" both hold only when the search saw the whole scoped graph.
-    const seenAll = graph.completeness.state === "complete";
-    const notSeenAll: Completeness = seenAll
-      ? COMPLETE
-      : {
-          state: "partial",
-          reason: "scan_window",
-          unresumable: graph.truncation.nodesTruncated
-            ? { window: "graph.pathDerived", examined: graph.nodes.length, limit: PATH_SEARCH_LIMITS.maxNodes }
-            : { window: "graph.pathDerived", examined: graph.edges.length, limit: PATH_SEARCH_LIMITS.maxEdges },
-        };
-    const partialReason = "；搜尋只涵蓋最近的紀錄與有限的節點和邊，較早的紀錄可能沒被看到，不能當成兩者沒有關係。";
-    const nodeIds = new Set(graph.nodes.map((node) => node.id));
-    const missing = [query.from, query.to].filter((id) => !nodeIds.has(id));
-    if (missing.length > 0) {
-      return {
-        outcome: "graph_path",
-        found: false,
-        steps: [],
-        searchedNodes: graph.nodes.length,
-        reason: `節點不在搜尋範圍（最多 ${PATH_SEARCH_LIMITS.maxNodes} 個節點）內：${missing.join("、")}${seenAll ? "" : partialReason}`,
-        completeness: notSeenAll,
-      };
-    }
-    const steps = shortestPath(graph.nodes, graph.edges, query.from, query.to);
-    if (steps) {
-      return {
-        outcome: "graph_path",
-        found: true,
-        steps,
-        searchedNodes: graph.nodes.length,
-        ...(seenAll
-          ? {}
-          : { reason: "這條路徑存在，但搜尋只涵蓋最近的紀錄與有限的節點和邊；可能有更短的路徑，請縮小專案範圍再查。" }),
-        completeness: notSeenAll,
-      };
-    }
-    return {
-      outcome: "graph_path",
-      found: false,
-      steps: [],
-      searchedNodes: graph.nodes.length,
-      reason: `在已記錄的關係中找不到連結這兩個節點的路徑${seenAll ? "。" : partialReason}`,
-      completeness: notSeenAll,
-    };
+    this.catchUp();
+    return runReadTransaction(this.db, () => new GraphPathSearch(this.db, this.dependencies).run(query));
   }
 
   /** One bounded try to apply what the path projection has not, before the transaction that reads it. */
