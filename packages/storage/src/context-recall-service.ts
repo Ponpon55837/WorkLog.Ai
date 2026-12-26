@@ -74,6 +74,7 @@ import {
 } from "./query/link-candidates.js";
 import { windowHit } from "./query/scan-window.js";
 import { GIVEN_PROJECT_TRACKED_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { PENDING_COLUMN_SIZE, PendingColumn } from "./context-pending-column.js";
 import { throughIndex } from "./database-schema.js";
 import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
@@ -674,24 +675,15 @@ export class ContextRecallService {
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
     );
-    const outstandingResult = this.store.listOutstandingItems({
-      status: "pending",
-      page: 1,
-      pageSize: 5,
-    });
-    const pendingOutstandingItems = outstandingResult.outcome === "outstanding_items" ? outstandingResult.items : [];
-    const pendingOutstandingItemsTotal =
-      outstandingResult.outcome === "outstanding_items" ? outstandingResult.pageInfo.total : 0;
+    const pending = this.pendingColumn();
     const context: ContextResult = {
       outcome: "context",
       clock: serverClock(),
       projects,
-      pendingOutstandingItems: pendingOutstandingItems.map((item) => this.boundOutstandingItem(item)),
-      pendingOutstandingItemsTotal,
-      pendingOutstandingItemsOmitted: Math.max(0, pendingOutstandingItemsTotal - pendingOutstandingItems.length),
-      pendingOutstandingItemsTruncated: pendingOutstandingItems.filter(
-        (item) => item.text.length > CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH,
-      ).length,
+      pendingOutstandingItems: [],
+      pendingOutstandingItemsTotal: 0,
+      pendingOutstandingItemsOmitted: 0,
+      pendingOutstandingItemsTruncated: 0,
       ...(relevant ? { relevant } : {}),
       completeness,
       pendingRequests: this.getPendingRequests(),
@@ -703,8 +695,8 @@ export class ContextRecallService {
       recentKnowledge: this.getRecentKnowledge(),
       knowledgePages: [],
     };
-    this.annotateOutstandingItemOmission(context);
-    return this.fitContextBudget(this.deduplicateContext(context, focus), focus);
+    pending.show(context);
+    return this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus);
   }
 
   public recall(input: RecallInput): RecallQueryResult {
@@ -889,15 +881,7 @@ export class ContextRecallService {
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
     );
-    const outstandingResult = this.store.listOutstandingItems({
-      projectId: project.id,
-      status: "pending",
-      page: 1,
-      pageSize: 5,
-    });
-    const pendingOutstandingItems = outstandingResult.outcome === "outstanding_items" ? outstandingResult.items : [];
-    const pendingOutstandingItemsTotal =
-      outstandingResult.outcome === "outstanding_items" ? outstandingResult.pageInfo.total : 0;
+    const pending = this.pendingColumn(project.id);
     // The policy decision that admitted this call doubles as the tracking check.
     const context: ContextResult = {
       outcome: "context",
@@ -906,14 +890,10 @@ export class ContextRecallService {
       clock: serverClock(),
       project: decision ? projectAsAsked(project, decision) : project,
       projects: [],
-      pendingOutstandingItems: pendingOutstandingItems.map((item) =>
-        withoutProjectFields(this.boundOutstandingItem(item)),
-      ),
-      pendingOutstandingItemsTotal,
-      pendingOutstandingItemsOmitted: Math.max(0, pendingOutstandingItemsTotal - pendingOutstandingItems.length),
-      pendingOutstandingItemsTruncated: pendingOutstandingItems.filter(
-        (item) => item.text.length > CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH,
-      ).length,
+      pendingOutstandingItems: [],
+      pendingOutstandingItemsTotal: 0,
+      pendingOutstandingItemsOmitted: 0,
+      pendingOutstandingItemsTruncated: 0,
       ...(relevant ? { relevant } : {}),
       completeness,
       pendingRequests: this.getPendingRequests(project.id),
@@ -928,13 +908,26 @@ export class ContextRecallService {
           ? []
           : this.store.knowledgePageDigests(project.id),
     };
-    this.annotateOutstandingItemOmission(context);
-    const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), focus, conventions?.items);
+    pending.show(context);
+    const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus, conventions?.items);
     if (conventions) {
       attachConventions(fitted, conventions);
       countMatched(fitted);
     }
     return fitted;
+  }
+
+  /** The fixed column of one project, or of every tracked project. */
+  private pendingColumn(projectId?: string): PendingColumn {
+    const result = this.store.listOutstandingItems({
+      projectId,
+      status: "pending",
+      page: 1,
+      pageSize: PENDING_COLUMN_SIZE,
+    });
+    if (result.outcome !== "outstanding_items") return new PendingColumn([], 0);
+    const items = result.items.map((item) => this.boundOutstandingItem(item));
+    return new PendingColumn(projectId ? items.map(withoutProjectFields) : items, result.pageInfo.total);
   }
 
   private deduplicateContext(context: ContextResult, focus: ContextFocus): ContextResult {
@@ -1029,6 +1022,7 @@ export class ContextRecallService {
 
   private fitContextBudget(
     context: ContextResult,
+    pending: PendingColumn,
     focus: ContextFocus,
     conventions: ReadonlyArray<{ id: string }> = [],
   ): ContextResult {
@@ -1041,6 +1035,7 @@ export class ContextRecallService {
             CONTEXT_DEFAULT_BUDGET_CHARS - dedupedDecisionHeaderChars(context.recentDecisions),
           );
     const responseLength = () => {
+      pending.show(context);
       countMatched(context);
       return servedLength(context);
     };
@@ -1193,19 +1188,14 @@ export class ContextRecallService {
         return true;
       }
       if (trimFloor()) return true;
-      const outstandingItem = context.pendingOutstandingItems.pop();
+      const outstandingItem = pending.giveUpLast(context);
       if (outstandingItem) {
-        if (outstandingItem.textTruncated) {
-          context.pendingOutstandingItemsTruncated = Math.max(0, context.pendingOutstandingItemsTruncated - 1);
-        }
-        context.pendingOutstandingItemsOmitted += 1;
         addOmission(
           context,
           "pendingOutstandingItems",
           { id: outstandingItem.id, reason: "預算限制：較舊的待結項" },
           "work_list_outstanding_items",
         );
-        this.annotateOutstandingItemOmission(context);
         return true;
       }
       return false;
@@ -1339,11 +1329,7 @@ export class ContextRecallService {
       for (const item of context.pendingOutstandingItems) {
         if (item.text.length > CONTEXT_EXCERPT_CHARS) {
           item.text = truncateAtSentenceBoundary(item.text, CONTEXT_EXCERPT_CHARS).text;
-          if (!item.textTruncated) {
-            item.textTruncated = true;
-            context.pendingOutstandingItemsTruncated += 1;
-          }
-          this.annotateOutstandingItemOmission(context);
+          item.textTruncated = true;
           return true;
         }
       }
@@ -2211,20 +2197,6 @@ export class ContextRecallService {
   private boundOutstandingItem(item: OutstandingItem): ContextOutstandingItem {
     const bounded = truncateAtSentenceBoundary(item.text, CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH);
     return { ...item, text: bounded.text, ...(bounded.truncated ? { textTruncated: true } : {}) };
-  }
-
-  private annotateOutstandingItemOmission(context: ContextResult): void {
-    if (context.pendingOutstandingItemsOmitted === 0 && context.pendingOutstandingItemsTruncated === 0) return;
-    context.omitted ??= [];
-    let omission = context.omitted.find((item) => item.section === "pendingOutstandingItems");
-    if (!omission) {
-      omission = { section: "pendingOutstandingItems", count: 0, readWith: "work_list_outstanding_items" };
-      context.omitted.push(omission);
-    }
-    omission.count = context.pendingOutstandingItemsOmitted + context.pendingOutstandingItemsTruncated;
-    const reason = `待結項省略 ${context.pendingOutstandingItemsOmitted} 筆，文字截短 ${context.pendingOutstandingItemsTruncated} 筆`;
-    omission.reasons = (omission.reasons ?? []).filter((entry) => !entry.startsWith("待結項省略 "));
-    if (!omission.reasons.includes(reason)) omission.reasons.push(reason);
   }
 
   private contextKnowledgeDigest(knowledge: KnowledgeRecord): KnowledgeDigest {
