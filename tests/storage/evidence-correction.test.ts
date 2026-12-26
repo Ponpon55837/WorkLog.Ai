@@ -179,8 +179,8 @@ describe("correcting voided evidence", () => {
     const ids = () => b.store.getSessionDetail(request.sessionId)!.evidence.map((e) => e.id);
     expect(send(a, b, path, strategy)).toMatchObject({
       outcome: "project_data_imported",
-      // The Session's later time is what "merge" lists and leaves; the evidence itself never conflicts.
-      conflicts: { evidence: 0, sessions: strategy === "merge" ? 1 : 0 },
+      // Evidence moves the Session's last touch, not the time of its content, so neither row conflicts (#659).
+      conflicts: { evidence: 0, sessions: 0 },
     });
     expect(ids()).toEqual([id]);
     tick();
