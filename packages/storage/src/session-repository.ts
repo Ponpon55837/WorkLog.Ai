@@ -21,10 +21,7 @@ import {
   type ClosedCalendarRange,
 } from "@work-intelligence/core";
 import {
-  listSearchMoreGuard,
   listSearchOverBoundWarning,
-  listSearchRowCap,
-  listSearchRowGuard,
   SESSION_SEARCH_ROW_BYTES,
   runListSearchScan,
   widestOverBoundWarning,
@@ -35,6 +32,7 @@ import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } fro
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { keyBoundsSql, keysetFilterOf, runKeyset, type KeysetFilter, type KeysetSpec } from "./query/keyset.js";
 import { refusal } from "./policy-helper.js";
+import { sessionTextClause } from "./session-text-predicate.js";
 import { sessionRevision } from "./session-text-writes.js";
 import {
   byIdList,
@@ -258,12 +256,6 @@ type PageInfoBuilder = (
   total: number,
   maxPageSize?: number,
 ) => PageInfo;
-
-/** The event bytes are summed only when a word was not found in the columns, at most once per row. */
-const SEARCHED_COLUMN_BYTES = `COALESCE(octet_length(s.title), 0) + COALESCE(octet_length(s.summary), 0)
-  + COALESCE(octet_length(s.work_summary_json), 0) + COALESCE(octet_length(s.changed_files_json), 0)`;
-const SEARCHED_EVENT_BYTES = `(SELECT COALESCE(SUM(octet_length(charged_events.summary)), 0) FROM ${throughIndex("idx_events_session_occurred", "charged_events")}
-     WHERE charged_events.session_id = s.id)`;
 
 const RANGE_FILTERS = ["completedIn", "startedIn", "completedAfter", "completedBefore", "updatedIn"] as const;
 
@@ -939,32 +931,9 @@ export class SessionRepository {
 
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");
     if (terms.length > 0) {
-      // The check sits in a CASE WHEN condition, which SQLite evaluates left to right and short-circuits; in a THEN branch
-      // every field was searched for every word. The work summary matches by its values only, so section names like
-      // "decisions" do not match every Session. No SQL comment: a ledger keys the statement by its text with whitespace
-      // runs made one space, which would join a `--` comment with what follows it.
-      const cap = listSearchRowCap(SESSION_SEARCH_ROW_BYTES);
-      const termClauses = terms.map(
-        (_, index) =>
-          `CASE WHEN ${listSearchRowGuard("s.rowid", SEARCHED_COLUMN_BYTES, index, cap)} AND (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0
-          OR EXISTS (
-            SELECT 1
-            FROM json_each(CASE WHEN json_valid(s.work_summary_json) THEN s.work_summary_json ELSE '{}' END) section,
-              json_each(CASE WHEN section.type = 'array' THEN section.value ELSE '[]' END) line
-            WHERE instr(LOWER(line.value), ?) > 0
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM json_each(CASE WHEN json_valid(s.changed_files_json) AND json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END) file
-            WHERE instr(LOWER(file.value), ?) > 0
-          )
-          OR ${listSearchMoreGuard("s.rowid", SEARCHED_EVENT_BYTES)} AND EXISTS (
-            SELECT 1 FROM ${throughIndex("idx_events_session_occurred", "search_events")}
-            WHERE search_events.session_id = s.id AND instr(LOWER(search_events.summary), ?) > 0
-          )) THEN 1 ELSE 0 END`,
-      );
-      clauses.push(`(${termClauses.join(" AND ")})`);
-      for (const term of terms) parameters.push(term, term, term, term, term);
+      const text = sessionTextClause(terms);
+      clauses.push(text.sql);
+      parameters.push(...text.parameters);
     }
 
     const completed = intersectInstants(

@@ -1,0 +1,49 @@
+/*
+ * What a text search of Sessions reads, as SQL over a `sessions` row `s`: title, summary, the values of the work summary
+ * (not its section names, or a word like "decisions" would match every Session), changed files and event summaries.
+ */
+import { throughIndex } from "./database-schema.js";
+import {
+  listSearchMoreGuard,
+  listSearchRowCap,
+  listSearchRowGuard,
+  SESSION_SEARCH_ROW_BYTES,
+} from "./list-search-scan.js";
+
+const COLUMN_BYTES_SQL = `COALESCE(octet_length(s.title), 0) + COALESCE(octet_length(s.summary), 0)
+  + COALESCE(octet_length(s.work_summary_json), 0) + COALESCE(octet_length(s.changed_files_json), 0)`;
+/** The event bytes are summed only when a word was not found in the columns, at most once per row. */
+const EVENT_BYTES_SQL = `(SELECT COALESCE(SUM(octet_length(charged_events.summary)), 0) FROM ${throughIndex("idx_events_session_occurred", "charged_events")}
+     WHERE charged_events.session_id = s.id)`;
+const SUMMARY_LINES_SQL = `json_each(CASE WHEN json_valid(s.work_summary_json) THEN s.work_summary_json ELSE '{}' END) section,
+              json_each(CASE WHEN section.type = 'array' THEN section.value ELSE '[]' END) line`;
+const CHANGED_FILES_SQL = `json_each(CASE WHEN json_valid(s.changed_files_json) AND json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END) file`;
+
+/**
+ * True for a Session that holds every word, compared as `instr(LOWER(value), word)`. The check sits in a CASE WHEN
+ * condition, which SQLite evaluates left to right and short-circuits; in a THEN branch every field was searched for
+ * every word. No SQL comment: a ledger keys the statement by its text with whitespace runs made one space, which would
+ * join a `--` comment with what follows it.
+ */
+export function sessionTextClause(words: readonly string[]): { sql: string; parameters: string[] } {
+  const cap = listSearchRowCap(SESSION_SEARCH_ROW_BYTES);
+  const perWord = words.map(
+    (_, index) =>
+      `CASE WHEN ${listSearchRowGuard("s.rowid", COLUMN_BYTES_SQL, index, cap)} AND (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0
+          OR EXISTS (
+            SELECT 1
+            FROM ${SUMMARY_LINES_SQL}
+            WHERE instr(LOWER(line.value), ?) > 0
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM ${CHANGED_FILES_SQL}
+            WHERE instr(LOWER(file.value), ?) > 0
+          )
+          OR ${listSearchMoreGuard("s.rowid", EVENT_BYTES_SQL)} AND EXISTS (
+            SELECT 1 FROM ${throughIndex("idx_events_session_occurred", "search_events")}
+            WHERE search_events.session_id = s.id AND instr(LOWER(search_events.summary), ?) > 0
+          )) THEN 1 ELSE 0 END`,
+  );
+  return { sql: `(${perWord.join(" AND ")})`, parameters: words.flatMap((word) => [word, word, word, word, word]) };
+}
