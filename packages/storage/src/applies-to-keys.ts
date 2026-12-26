@@ -16,7 +16,13 @@ import { normalizePath, type PathContext } from "./search-text.js";
 
 type KeyKind = "anchor" | "inside";
 
-const keyOf = (kind: KeyKind, segment: string): number => pathHash(kind, segment.normalize("NFC"));
+/** What a key is the hash of: `pathHash` of the kind and the segment. */
+const termOf = (kind: KeyKind, segment: string): string => `${kind}\0${segment.normalize("NFC")}`;
+
+const keyOf = (term: string): number => {
+  const end = term.indexOf("\0");
+  return pathHash(term.slice(0, end), term.slice(end + 1));
+};
 
 function segmentsOf(path: string): string[] {
   return path.split("/").filter(Boolean);
@@ -26,17 +32,22 @@ function anchorOf(segments: readonly string[]): string {
   return segments.filter((segment) => !isAppliesToGlob(segment)).at(-1) ?? "";
 }
 
-/** The keys of one stored entry; none for an entry that is empty once normalized. O(its length). */
-export function appliesToEntryKeys(raw: string): number[] {
+/** What the keys of one stored entry are made of, for a caller that holds both sides in memory. */
+export function appliesToEntryTerms(raw: string): string[] {
   const segments = segmentsOf(normalizePath(raw));
   if (segments.length === 0) return [];
   // The segments after the last wildcard one, whatever comes before: the wildcard may be in a root that is cut off.
   const inside = segments.slice(segments.map(isAppliesToGlob).lastIndexOf(true) + 1, -1);
-  return [...new Set([keyOf("anchor", anchorOf(segments)), ...inside.map((segment) => keyOf("inside", segment))])];
+  return [...new Set([termOf("anchor", anchorOf(segments)), ...inside.map((segment) => termOf("inside", segment))])];
 }
 
-/** The keys to seek for paths already normalized: at most one per segment, one per path and one per root or name. */
-export function appliesToLookupKeys(paths: readonly string[], contexts: readonly PathContext[]): number[] {
+/** The keys of one stored entry; none for an entry that is empty once normalized. O(its length). */
+export function appliesToEntryKeys(raw: string): number[] {
+  return appliesToEntryTerms(raw).map(keyOf);
+}
+
+/** What `appliesToLookupKeys` hashes. */
+export function appliesToLookupTerms(paths: readonly string[], contexts: readonly PathContext[]): string[] {
   const anchors = new Set([""]);
   const inside = new Set<string>();
   for (const { name, rootPath } of contexts) {
@@ -48,7 +59,12 @@ export function appliesToLookupKeys(paths: readonly string[], contexts: readonly
     if (segments.length > 0) inside.add(segments.at(-1)!);
   }
   return [
-    ...[...anchors].map((segment) => keyOf("anchor", segment)),
-    ...[...inside].map((segment) => keyOf("inside", segment)),
+    ...[...anchors].map((segment) => termOf("anchor", segment)),
+    ...[...inside].map((segment) => termOf("inside", segment)),
   ];
+}
+
+/** The keys to seek for paths already normalized: at most one per segment, one per path and one per root or name. */
+export function appliesToLookupKeys(paths: readonly string[], contexts: readonly PathContext[]): number[] {
+  return appliesToLookupTerms(paths, contexts).map(keyOf);
 }

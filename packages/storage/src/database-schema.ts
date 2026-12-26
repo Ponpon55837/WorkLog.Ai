@@ -637,7 +637,8 @@ export function byRowid(
     | "search_path_refs"
     | "session_paths"
     | "path_stats"
-    | "graph_file_totals",
+    | "graph_file_totals"
+    | "knowledge_waiting",
   alias: string,
 ): string {
   return `${table} ${alias} NOT INDEXED`;

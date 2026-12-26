@@ -125,14 +125,19 @@ export interface ProjectionDefinition {
   enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch;
   /** The same for the owners of an input group (a queue type that changes rows other entities own). */
   expand?(db: DatabaseSync, group: EntityRef, after: string | null, limit: number): OwnerBatch;
-  /** Rows that left and arrived in one table for one owner; a row whose value changed is in both. */
+  /**
+   * Rows that left and arrived in one table for one owner; a row whose value changed is in both. Returns what is left to
+   * `finish`, by keys of the projection's own.
+   */
   onDifference?(
     db: DatabaseSync,
     table: string,
     removed: readonly ProjectionRow[],
     added: readonly ProjectionRow[],
     prepare: PrepareOnce,
-  ): void;
+  ): readonly string[] | void;
+  /** Every key `onDifference` returned in a transaction, once before it commits: work that many owners can share. */
+  finish?(db: DatabaseSync, keys: ReadonlySet<string>): void;
 }
 
 interface QueueRow extends EntityRef {
@@ -166,6 +171,8 @@ function compareColumns(left: ProjectionRow, right: ProjectionRow, columns: read
 /** The connection of one slice with what it prepares once: the schema does not change inside its transaction. */
 interface Slice {
   readonly db: DatabaseSync;
+  /** What `onDifference` left to `finish`. */
+  readonly unfinished: Set<string>;
   readonly statement: PrepareOnce;
   table(name: string): { readonly columns: readonly string[]; readonly key: readonly string[] };
 }
@@ -174,6 +181,7 @@ function sliceOf(db: DatabaseSync): Slice {
   const tables = new Map<string, ReturnType<Slice["table"]>>();
   return {
     db,
+    unfinished: new Set(),
     statement: preparedOnce(db),
     table(name) {
       let found = tables.get(name);
@@ -290,7 +298,9 @@ function applyRule(slice: Slice, projection: ProjectionDefinition, owner: Entity
     // A table left out is a fault of the projection, never "no rows": that would delete the owner's rows.
     if (!wanted) throw new Error(`Projection ${projection.name} derived nothing for its table ${table}.`);
     const { removed, added } = replaceRows(slice, table, owned, wanted, projection.maintained?.[table]);
-    if (removed.length + added.length > 0) projection.onDifference?.(slice.db, table, removed, added, slice.statement);
+    if (removed.length + added.length === 0) continue;
+    const left = projection.onDifference?.(slice.db, table, removed, added, slice.statement);
+    for (const key of left ?? []) slice.unfinished.add(key);
   }
   // The skips of an owner are a set of reasons, kept like one more table of its rows.
   const skips = new Map(derived.skips?.map((skip) => [skip.reason, skip]));
@@ -306,6 +316,13 @@ function applyRule(slice: Slice, projection: ProjectionDefinition, owner: Entity
       project_id: projectId,
     })),
   );
+}
+
+/** After the last rule of a projection in the transaction. */
+function finish({ db, unfinished }: Slice, projection: ProjectionDefinition): void {
+  if (unfinished.size === 0) return;
+  projection.finish!(db, unfinished);
+  unfinished.clear();
 }
 
 /** Covers one queue row: passed for its type, recorded as a walk to start over, or the rule run for its entity. */
@@ -562,9 +579,11 @@ function doWork(
   { last_revision: checkpoint, owed_segments: owed }: State,
   options: SliceOptions,
 ): number {
-  if (work === "changes") return applyChanges(slice, projection, checkpoint, options);
-  if (work === "walk") return applyWalk(slice, projection, options);
-  return applyPurge(slice.db, projection, JSON.parse(owed ?? "[]") as number[], options);
+  if (work === "purge") return applyPurge(slice.db, projection, JSON.parse(owed ?? "[]") as number[], options);
+  const units =
+    work === "changes" ? applyChanges(slice, projection, checkpoint, options) : applyWalk(slice, projection, options);
+  finish(slice, projection);
+  return units;
 }
 
 /** A slice that only reclaims: what a sweep runs when no projection has work but deleted rows are left. */
@@ -596,7 +615,10 @@ function takeDeletionsOut(db: DatabaseSync, slice: Slice, projection: Projection
     .all(checkpoint) as unknown as QueueRow[];
   // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
   if (!rows.some((row) => projection.entityTypes.includes(row.type))) return;
-  const apply = () => rows.forEach((row) => cover(slice, projection, row));
+  const apply = () => {
+    rows.forEach((row) => cover(slice, projection, row));
+    finish(slice, projection);
+  };
   const table = fullTextTable(projection.aggregates);
   if (!table) return apply();
   withoutAutomerge(db, table, apply);
@@ -628,6 +650,7 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
       takeDeletionsOut(db, slice, projection, state.last_revision);
     } catch (error) {
       if (!(error instanceof KeptCountError)) throw error;
+      slice.unfinished.clear();
       resetProjection(db, projection, { zeroed: true });
     }
   }

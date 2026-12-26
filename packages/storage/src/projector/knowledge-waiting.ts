@@ -10,17 +10,18 @@
  * One row per Knowledge. `derive` gives what the facts say of k alone, its patterns, project name and root included;
  * `latest_*` and `previous_*` are the aggregate of `session_paths` and those stored columns, never of the facts, which
  * may be ahead of the queue; `reason` and `at` are generated from the row, so no write can leave them behind. A project
- * and a Session are their `walk_seq`, as in `session_paths`. The two
- * greatest are maintained as a materialized view keeps a maximum: a change that arrives is put in its place, and only a
- * Knowledge that lost one of the two is found again.
+ * and a Session are their `walk_seq`, as in `session_paths`. The two greatest are maintained as a materialized view keeps
+ * a maximum: a change that arrives is put in its place, and only a Knowledge that lost one of the two is found again, all
+ * of a slice together at its end. Until then its places may be wrong and are maintained as if they were right, since
+ * `findAgain` starts from nothing.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { KNOWLEDGE_STATUSES, pathKey } from "@work-intelligence/core";
-import { appliesToEntryKeys, appliesToLookupKeys } from "../applies-to-keys.js";
+import { appliesToEntryTerms, appliesToLookupKeys, appliesToLookupTerms } from "../applies-to-keys.js";
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { DOUBTED_AT_SQL, LAST_CONFIRMATION_SQL, lastConfirmationOf } from "../knowledge-feedback.js";
-import { SESSION_COLUMN_SQL } from "../query/single-candidate.js";
+import { idListJson, SESSION_COLUMN_SQL } from "../query/single-candidate.js";
 import { normalizePath, type PathContext } from "../search-text.js";
 import { NEWEST_FIRST_SQL, ofPathRowId, pathsOfSession } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
@@ -92,7 +93,8 @@ interface Subject {
 
 /** What the latest change is found by. */
 const COMPARED_COLUMNS = ["walk_seq", "project", "own_walk_seq", "project_name", "root_path", "patterns_json"];
-const HELD_ROW_SQL = [...COMPARED_COLUMNS, "baseline_at", ...LATEST_COLUMNS].map((column) => `w.${column}`).join(", ");
+const PATTERN_ROW_SQL = [...COMPARED_COLUMNS, "baseline_at"].map((column) => `w.${column}`).join(", ");
+const HELD_ROW_SQL = `${PATTERN_ROW_SQL}, ${LATEST_COLUMNS.map((column) => `w.${column}`).join(", ")}`;
 
 /** Both sides of the comparison take this one form: the path key, then the search's rules for root, name and anchor. */
 function comparable(text: string, context: PathContext): string {
@@ -209,26 +211,27 @@ function store(db: DatabaseSync, seq: number, { latest, previous }: Held): void 
 
 /** The subjects a path may match, by the pattern keys: patterns and paths are both cut already, so no context is left. */
 function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<Subject> {
-  const byKey = new Map<number, Set<Subject>>();
+  const byTerm = new Map<string, Set<Subject>>();
   for (const subject of subjects) {
-    for (const key of subject.patterns.flatMap(appliesToEntryKeys)) {
-      const held = byKey.get(key);
+    for (const term of subject.patterns.flatMap(appliesToEntryTerms)) {
+      const held = byTerm.get(term);
       if (held) held.add(subject);
-      else byKey.set(key, new Set([subject]));
+      else byTerm.set(term, new Set([subject]));
     }
   }
-  return (path) => new Set(appliesToLookupKeys([path], []).flatMap((key) => [...(byKey.get(key) ?? [])]));
+  return (path) => new Set(appliesToLookupTerms([path], []).flatMap((term) => [...(byTerm.get(term) ?? [])]));
 }
 
 /**
  * The paths of a project that a subject matches, the newest change first (`path_stats.last_changed_at` bounds every
- * change of a path), until `isDone` says of a bound that no path from there on matters. The subjects are of one project
- * and one context. O(the paths passed + the matches), at worst every distinct path, whatever the number of subjects.
+ * change of a path), each with the subjects that still need a path of that bound; it ends when none does. A subject that
+ * needs one no more never does again. The subjects are of one project and one context. O(the paths passed + the
+ * matches), at worst every distinct path, whatever the number of subjects.
  */
 function* matchedPaths(
   db: DatabaseSync,
   subjects: readonly Subject[],
-  isDone: (bound: number) => boolean,
+  needs: (subject: Subject, bound: number) => boolean,
 ): Generator<{ readonly key: string; readonly matched: readonly Subject[] }> {
   const { project, context } = subjects[0]!;
   const paths = db
@@ -239,11 +242,16 @@ function* matchedPaths(
     .iterate(project) as Iterable<{ path_key: string; last_changed_at: number }>;
   // Keyed at the first path: a project without any costs its long patterns nothing.
   let candidatesOf: ReturnType<typeof subjectIndex> | undefined;
+  const open = new Set(subjects);
   for (const { path_key: key, last_changed_at: bound } of paths) {
-    if (isDone(bound)) return;
+    for (const subject of open) {
+      if (needs(subject, bound)) break;
+      open.delete(subject);
+    }
+    if (open.size === 0) return;
     const path = comparable(key, context);
     candidatesOf ??= subjectIndex(subjects);
-    const matched = [...candidatesOf(path)].filter((subject) => subject.matches(path));
+    const matched = [...candidatesOf(path)].filter((subject) => needs(subject, bound) && subject.matches(path));
     if (matched.length > 0) yield { key, matched };
   }
 }
@@ -269,15 +277,8 @@ function findLatest(db: DatabaseSync, hash: PathHash, subjects: readonly Subject
      WHERE sp.key_hash = ? AND sp.counted = 1 AND sp.project = ? AND sp.path_key = ? ${NEWEST_FIRST_SQL} LIMIT ?`,
   );
   const found = new Map<Subject, Held>();
-  const open = new Set(subjects);
-  const isDone = (bound: number): boolean => {
-    for (const subject of open) {
-      if (bound >= neededFrom(subject, found.get(subject))) return false;
-      open.delete(subject);
-    }
-    return true;
-  };
-  for (const { key, matched } of matchedPaths(db, subjects, isDone)) {
+  const needs = (subject: Subject, bound: number): boolean => bound >= neededFrom(subject, found.get(subject));
+  for (const { key, matched } of matchedPaths(db, subjects, needs)) {
     const changes = newestOf.all(hash(projectId, key), project, key, CHANGES_PER_PATH_LIMIT) as unknown as Change[];
     for (const subject of matched) {
       for (const change of changes) {
@@ -289,7 +290,15 @@ function findLatest(db: DatabaseSync, hash: PathHash, subjects: readonly Subject
   return found;
 }
 
-function findAgain(db: DatabaseSync, hash: PathHash, subjects: readonly Subject[]): void {
+/** What each of these Knowledge holds, from the rows of `session_paths` alone: one walk for all of a project. */
+export function findAgain(db: DatabaseSync, hash: PathHash, seqs: Iterable<number>): void {
+  const rows = db
+    .prepare(
+      `SELECT ${PATTERN_ROW_SQL} FROM json_each(?) AS ids
+       CROSS JOIN ${byRowid("knowledge_waiting", "w")} ON w.walk_seq = ids.value`,
+    )
+    .all(idListJson(seqs)) as unknown as PatternRow[];
+  const subjects = rows.map(toSubject);
   const groups = new Map<string, Subject[]>();
   for (const subject of subjects) {
     const { project, context, patterns } = subject;
@@ -309,41 +318,35 @@ function findAgain(db: DatabaseSync, hash: PathHash, subjects: readonly Subject[
 }
 
 /**
- * After the derived columns of a Knowledge changed. What it is compared by makes its changes other ones, and an earlier
- * baseline can bring back a previous one that was not kept; a later one only drops it.
+ * After the derived columns of a Knowledge changed: those to find again. What it is compared by makes its changes other
+ * ones, and an earlier baseline can bring back a previous one that was not kept; a later one only drops it.
  */
 export function afterWaitingRow(
   db: DatabaseSync,
-  hash: PathHash,
   removed: readonly ProjectionRow[],
   added: readonly ProjectionRow[],
-): void {
+): number[] {
   const before = new Map(removed.map((row) => [row.walk_seq, row]));
   const rows = added as unknown as Array<ProjectionRow & PatternRow>;
-  const again = rows.filter((row) => {
-    const old = before.get(row.walk_seq);
-    if (!old || COMPARED_COLUMNS.some((column) => old[column] !== row[column])) return true;
-    return row.baseline_at < (old.baseline_at as number);
-  });
-  findAgain(db, hash, again.map(toSubject));
   const drop = db.prepare(
     `UPDATE knowledge_waiting SET previous_at = NULL, previous_walk_seq = NULL
      WHERE walk_seq = ? AND previous_at <= baseline_at`,
   );
   for (const row of rows) drop.run(row.walk_seq);
+  const again = rows.filter((row) => {
+    const old = before.get(row.walk_seq);
+    if (!old || COMPARED_COLUMNS.some((column) => old[column] !== row[column])) return true;
+    return row.baseline_at < (old.baseline_at as number);
+  });
+  return again.map((row) => row.walk_seq);
 }
 
 /**
- * After the `session_paths` rows of one Session changed, `path_stats` already with them. Every Knowledge the arrived
- * rows match takes this Session in at its place; of those that had it, the ones it no longer holds at the same place are
- * found again together. All rows of a Session share its place in the order.
+ * After the `session_paths` rows of one Session changed: the Knowledge to find again. Every one the arrived rows match
+ * takes this Session in at its place; of those that had it, the ones it no longer holds at the same place are returned.
+ * All rows of a Session share its place in the order.
  */
-export function afterSessionPaths(
-  db: DatabaseSync,
-  hash: PathHash,
-  removed: readonly PathRow[],
-  added: readonly PathRow[],
-): void {
+export function afterSessionPaths(db: DatabaseSync, removed: readonly PathRow[], added: readonly PathRow[]): number[] {
   const arrived = added.filter(({ counted }) => counted);
   const first = arrived[0];
   if (first) {
@@ -358,11 +361,11 @@ export function afterSessionPaths(
     }
   }
   const left = removed.find(({ counted }) => counted);
-  if (left) findAgain(db, hash, lostBy(db, ofPathRowId(left.id).walkSeq));
+  return left ? lostBy(db, ofPathRowId(left.id).walkSeq) : [];
 }
 
 /** The Knowledge that hold the Session, but whose patterns match none of its present rows at that place. */
-function lostBy(db: DatabaseSync, session: number): Subject[] {
+function lostBy(db: DatabaseSync, session: number): number[] {
   const holding = (column: string, index: Parameters<typeof throughIndex>[0]) =>
     db
       .prepare(`SELECT ${HELD_ROW_SQL} FROM ${throughIndex(index, "w")} WHERE w.${column} = ?`)
@@ -386,6 +389,6 @@ function lostBy(db: DatabaseSync, session: number): Subject[] {
       (row) =>
         row.project === subject.project && row.at === at && subject.matches(comparable(row.path_key, subject.context)),
     );
-    return holds ? [] : [subject];
+    return holds ? [] : [subject.seq];
   });
 }
