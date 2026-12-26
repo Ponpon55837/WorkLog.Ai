@@ -107,6 +107,20 @@ describe("a report written by work, as Markdown", () => {
     expect(en).toContain("The last run passed, but 2 earlier records did not pass and nothing later picks them up");
   });
 
+  it("says in words that the last check did not pass, and marks what only an earlier record left unchecked", () => {
+    const created = world();
+    const a = created.add("A", 8, "failed"),
+      b = created.add("B", 8, "partial"),
+      c = created.add("C", 9, "passed", { continues: b });
+    const { summary, presentation } = weekOf(created, [[a], [b, c]]);
+    const zh = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    expect(zh).toContain("最後一次驗證沒通過");
+    expect(zh).toContain("較早的紀錄寫過沒驗到、之後沒再提：Phone not tried");
+    const en = reportPresentationMarkdown(summary, presentation, "en-US", "count");
+    expect(en).toContain("The last check did not pass");
+    expect(en).toContain("An earlier record left this unchecked and nothing later mentions it: Phone not tried");
+  });
+
   it("says where only an unfinished work stopped", () => {
     const created = world();
     const a = created.add("A", 8, "passed"),
