@@ -162,6 +162,8 @@ export function errorMessage(error: unknown, fallback: string): string {
   if (typeof error === "object" && error !== null && "code" in error && "status" in error) {
     const code = (error as { code?: unknown }).code;
     if (typeof code === "string") {
+      // The API words this one itself: the field, its size, the limit and what to do.
+      if (code === "stored_value_too_large" && error instanceof Error) return error.message;
       return apiErrorMessages[code] ?? fallback;
     }
   }

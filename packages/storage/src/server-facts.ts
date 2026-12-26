@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { refuseOversizedRow } from "./stored-value-limits.js";
 import type { DatabaseSync } from "node:sqlite";
 
 /*
@@ -61,8 +62,24 @@ function isServerFact(event: object): event is ServerFact {
 
 type Insertable = { type: string; summary: string; details?: Record<string, unknown>; occurredAt?: string };
 
-/** The one place a work event is written: `origin` is 'server' for a fact and NULL for anything else. */
-export function insertEvent(db: DatabaseSync, sessionId: string, event: Insertable, fallbackOccurredAt: string): void {
+/**
+ * The one place a work event is written: `origin` is 'server' for a fact and NULL for anything else. `field` names the
+ * event in the refusal of one over a limit of the import.
+ */
+export function insertEvent(
+  db: DatabaseSync,
+  sessionId: string,
+  event: Insertable,
+  fallbackOccurredAt: string,
+  field = "event",
+): void {
+  const details = event.details ? JSON.stringify(event.details) : null;
+  refuseOversizedRow(
+    "work_events",
+    { summary: event.summary, details_json: details },
+    (column) => (column === "details_json" ? `${field}.details` : field),
+    "event",
+  );
   db.prepare(
     `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at, origin)
      VALUES (@id, @sessionId, @type, @summary, @details, @occurredAt, @origin)`,
@@ -71,7 +88,7 @@ export function insertEvent(db: DatabaseSync, sessionId: string, event: Insertab
     sessionId,
     type: event.type,
     summary: event.summary,
-    details: event.details ? JSON.stringify(event.details) : null,
+    details,
     occurredAt: event.occurredAt ?? fallbackOccurredAt,
     origin: isServerFact(event) ? "server" : null,
   });

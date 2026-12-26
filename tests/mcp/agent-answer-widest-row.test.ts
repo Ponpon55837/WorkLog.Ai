@@ -66,10 +66,11 @@ function sessions(world: World, fill: Fill, { files = false, ...overrides }: Jso
       ...(files && index === 2
         ? {
             changedFiles: times(200, (file) => named(file, 1_000, fill)),
+            // Sixty of the renames name an old path: with all 200, the stored file list would pass the value limit.
             changedFileChanges: times(200, (file) => ({
-              status: "renamed",
+              status: file < 60 ? "renamed" : "modified",
               path: named(file, 1_000, fill),
-              previousPath: named(file + 500, 1_000, fill),
+              ...(file < 60 ? { previousPath: named(file + 500, 1_000, fill) } : {}),
             })),
             // Fewer references than the 200 x 20 the schema takes: already 40 answers wide, and the test stays quick.
             changedFilesProvenance: times(200, (file) => ({

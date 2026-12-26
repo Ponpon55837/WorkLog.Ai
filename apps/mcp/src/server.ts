@@ -145,6 +145,7 @@ import {
   toAgentReport,
   toAgentReportContext,
   toFullReport,
+  StoredValueTooLargeError,
   type WorkIntelligenceStore,
   type GitObservedChanges,
   type SeenHead,
@@ -712,6 +713,20 @@ function failureResponse(error: unknown) {
         code: "MCP_RESTART_REQUIRED",
         error: PROCESS_TEXT.reconnectAfterSchema[serverLanguage()](),
         server: { restartRequired: true, updateAvailable: false, monitoringAvailable: true },
+      }),
+    };
+  }
+  if (error instanceof StoredValueTooLargeError) {
+    const { code, field, excess, held } = error;
+    return {
+      isError: true,
+      ...textResult({
+        code,
+        error: error.describe(serverLanguage()),
+        ...(field === undefined ? {} : { field }),
+        size: excess.size,
+        limit: excess.max,
+        ...(held === undefined ? {} : { stored: held }),
       }),
     };
   }

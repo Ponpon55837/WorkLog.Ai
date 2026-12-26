@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { closeSync, openSync, readSync } from "node:fs";
 import {
+  MAX_PROJECT_DATA_ROW_BYTES,
   PROJECT_DATA_TABLES,
   type ProjectDataImportInput,
   type ProjectDataRow,
@@ -79,7 +80,7 @@ interface Capture {
   row: boolean;
 }
 
-export const MAX_IMPORT_ROW_BYTES = 32 * 1024 * 1024;
+export const MAX_IMPORT_ROW_BYTES = MAX_PROJECT_DATA_ROW_BYTES;
 const MAX_ENVELOPE_VALUE_BYTES = 1024 * 1024;
 const READ_CHUNK_BYTES = 1024 * 1024;
 const DEFAULT_INLINE_CHARACTERS = 0;
