@@ -112,7 +112,7 @@ export function readReportWorks(
   const seeds = new Set(sources);
   const limit = meter + seeds.size;
   const edges = readReportWorkEdges(db, sources, summary.projectId, limit + 1);
-  const reached = new Set(edges.flatMap(({ child }) => (seeds.has(child) ? [] : [child])));
+  const reached = new Set(edges.flatMap(({ child }) => (child === null || seeds.has(child) ? [] : [child])));
   const complete = edges.length <= limit && reached.size <= meter;
 
   const rows = new Map(
@@ -122,8 +122,11 @@ export function readReportWorks(
   );
   const children = new Map<string, string[]>();
   const parents = new Map<string, string[]>();
+  /** Records something continues that this report may not show, void or not. */
+  const blocked = new Set<string>();
   for (const { parent, child } of edges) {
-    if (!rows.has(child)) continue;
+    if (child === null) blocked.add(parent);
+    if (child === null || !rows.has(child)) continue;
     (children.get(parent) ?? children.set(parent, []).get(parent)!).push(child);
     (parents.get(child) ?? parents.set(child, []).get(child)!).push(parent);
   }
@@ -153,9 +156,9 @@ export function readReportWorks(
     const last = all[0];
     const open = itemsOf(all);
     const leftCount = all.filter((row) => row !== last && UNFINISHED.has(row.verification) && !nextOf(row.id)).length;
-    // A record of the block this computer cannot show may be the one that failed.
-    const readable = [...own].every((id) => rows.has(id));
-    const state = workState(last, leftCount, open.length, complete && readable);
+    // A record of the block this computer cannot show, or a continuation this report may not, may be the one that failed.
+    const seen = [...own].every((id) => rows.has(id)) && ![...walked].some((id) => blocked.has(id));
+    const state = workState(last, leftCount, open.length, complete && seen);
     // Where it carries on: the earliest of the other blocks' records the walk stopped at.
     const following = live.filter((row) => stopped.has(row.id)).at(-1);
     return { all, last, open, leftCount, state, continuedIn: following && blockOf.get(following.id) };

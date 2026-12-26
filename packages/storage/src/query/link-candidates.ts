@@ -377,27 +377,32 @@ export function continuationsAmong(db: DatabaseSync, sessionIds: string): Array<
 
 export interface ReportWorkEdge {
   parent: string;
-  child: string;
+  /** NULL for a continuation this report may not show: that it exists is all that is said of it. */
+  child: string | null;
 }
 
-/** `l` continues one of the reached Sessions, and `s`, which wrote it, may be shown in this report (`?2`). */
+/** `l` continues one of the reached Sessions, and `s` wrote it. */
 const CONTINUING_SQL = `down CROSS JOIN ${throughIndex("idx_session_links_to_walk", "l")}
     ON l.related_session_id = down.id AND l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}
-  CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.session_id
-    AND ${TRACKED_PROJECT_SQL("s")} AND (?2 IS NULL OR s.project_id = ?2)`;
+  CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.session_id`;
+/** `s` may be shown in this report (`?2`): its project is tracked and is the report's. */
+const SHOWN_SQL = `${TRACKED_PROJECT_SQL("s")} AND (?2 IS NULL OR s.project_id = ?2)`;
 
+// The walk goes through shown Sessions only; the last select also answers, without its id, each continuation that is
+// not shown, and those links count against the limit with the others.
 const EDGES_SQL = `WITH RECURSIVE down(id) AS (
     SELECT value FROM json_each(?1)
     UNION
-    SELECT l.session_id FROM ${CONTINUING_SQL}
+    SELECT l.session_id FROM ${CONTINUING_SQL} AND ${SHOWN_SQL}
     LIMIT ?3
   )
-  SELECT l.related_session_id AS parent, l.session_id AS child FROM ${CONTINUING_SQL}
+  SELECT l.related_session_id AS parent, CASE WHEN ${SHOWN_SQL} THEN l.session_id END AS child FROM ${CONTINUING_SQL}
   LIMIT ?3`;
 
 /**
  * The `continues` links that lead from the seeds to later Sessions, a void one included because what continues it still
- * continues the work. At most `limit` of them, and of the Sessions they reach.
+ * continues the work, and one whose Session is not shown with no `child`. At most `limit` of them, and of the Sessions
+ * they reach.
  */
 export function readReportWorkEdges(
   db: DatabaseSync,

@@ -75,7 +75,10 @@ function expected({ facts, tracked, scope, requested, blocks, readAt }: Truth) {
     const walked = grow(own, (fact) => !elsewhere(fact));
     const all = byNewest([...walked].map((id) => facts.get(id)!).filter(shown));
     const last = all[0];
-    const complete = own.every((id) => visible(facts.get(id)!));
+    // Read whole: every record of its own, and nothing the report may not show continuing any record of the work.
+    const complete =
+      own.every((id) => visible(facts.get(id)!)) &&
+      ![...facts.values()].some((fact) => !visible(fact) && fact.links.some((id) => walked.has(id)));
     const left = all.filter((fact) => fact !== last && ["failed", "in_progress"].includes(fact.status) && !next(fact));
     const items = all.flatMap((fact) => fact.items);
     let state = "unknown";
