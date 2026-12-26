@@ -314,6 +314,7 @@ describe("Sessions list query plans", () => {
         idx_knowledge_feedback_knowledge_occurred_walk: (opened) => opened.searchKnowledge({ projectRoot }),
         idx_sessions_project_voided_completed: (opened) =>
           opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true }, { limit: 5 }),
+        idx_sessions_long_completed: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_sessions_id_project: (opened) => {
           saveChange(opened, "src/related.ts", 5);
           const saved = saveChange(opened, "src/related.ts", 6);

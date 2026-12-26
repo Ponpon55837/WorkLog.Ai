@@ -14,7 +14,7 @@ import type {
 import { COMPLETE, KEYSET_CURSOR_SHAPES, calendarRangeDays } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import type { CursorValue } from "./query/cursor-codec.js";
-import { dayBucketSql, dayBucketsJson, intersectInstants } from "./query/calendar-range.js";
+import { dayBucketSql, dayBucketsJson } from "./query/calendar-range.js";
 import {
   clampLimit,
   keyBoundsSql,
@@ -23,7 +23,6 @@ import {
   readKeysetCursor,
   resumeCursor,
   type KeyColumnSql,
-  type KeyRange,
   type KeysetQuery,
   type KeysetRefusal,
   type KeysetScope,
@@ -38,7 +37,14 @@ import {
   type AnchoredLinks,
   type ReadMeter,
 } from "./query/link-candidates.js";
-import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
+import { LENGTH_CLASS_SQL, LONG_SESSION_SQL } from "./query/session-index-sql.js";
+import {
+  LIVE_FEEDBACK_SQL,
+  SESSION_VERIFICATION_SQL,
+  STARTED_BEFORE_SQL,
+  effectiveStart,
+  longSessionWindows,
+} from "./query/validity.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -60,14 +66,15 @@ export interface TimelineRows {
   totals?: TimelineTotals;
 }
 
-/** A project's live Sessions by completion, through the one index every timeline read of Sessions names. */
 /** A Knowledge item with the given id exists, found by its primary key. */
 const KNOWLEDGE_EXISTS_SQL = (id: string) =>
   `SELECT 1 FROM ${throughIndex("sqlite_autoindex_knowledge_1", "existing")} WHERE existing.id = ${id}`;
+/** A project's live Sessions by completion, through the index every timeline read of them names. */
 const SESSIONS_BY_COMPLETION = throughIndex("idx_sessions_project_voided_completed", "s");
 
 /** Which list a stream row comes from. */
-type Source = "s" | "r" | "f" | "c";
+type Source = "s" | KnowledgeSource;
+type KnowledgeSource = "r" | "f" | "c";
 
 /**
  * The rank of a source in the key: within one instant a Session comes first, then superseded, feedback, created. A
@@ -135,7 +142,7 @@ const SOURCE_KEY: Readonly<Record<Source, { at: string; walk: string }>> = {
   f: { at: "f.occurred_at", walk: "f.walk_seq" },
   c: { at: "k.created_at", walk: "k.walk_seq" },
 };
-const SOURCES = ["s", "r", "f", "c"] as const;
+const KNOWLEDGE_SOURCES = ["r", "f", "c"] as const;
 
 /** A source's part of the stream key: its time, its rank (the same on every row) and its `walk_seq`. */
 function sourceKey(source: Source): [KeyColumnSql, ...KeyColumnSql[]] {
@@ -147,36 +154,75 @@ function sourceKey(source: Source): [KeyColumnSql, ...KeyColumnSql[]] {
   ];
 }
 
+const SESSION_ROW_SQL = `SELECT 's' AS source, ${SOURCE_RANK.s} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
+                ${SESSION_VERIFICATION_SQL("s")} AS verification`;
+
 /**
- * The range of a source on its time column. A Session overlaps the range when it completed from its start and started
- * before its end: that end is on another expression, so its time has only the range's start.
+ * The Sessions that overlap the period `[start, end)`, those that completed from `start` on and started before `end`,
+ * as index walks. With `E = end`, `T` one day and `K` the top length class, that set is
+ *
+ *   { start <= c < E + T, s < E }  ∪  U(k = 0..K) { class k, E + T <= c < E + 2^(k+1) T, s < E },  class K unbounded,
+ *
+ * so the first walk reads every Session up to `E + T` and the others the long Sessions of one class each
+ * (`longSessionWindows`): the work is bounded by the range, the day after it, each class's completions within twice its
+ * longest length after the end, and the Sessions of `2^K` days or more completed later, not by all history since the
+ * range. The walks are disjoint. `key` and `after` are the keyset key and cursor each walk's bounds are written on.
  */
-function sourceRange(source: Source, range: ClosedCalendarRange): KeyRange {
-  return source === "s" ? { from: range.start } : { from: range.start, before: range.end };
+function overlapWalks(
+  key: readonly [KeyColumnSql, ...KeyColumnSql[]],
+  { start, end }: { start: string; end: string },
+  after: readonly CursorValue[] | undefined,
+) {
+  const windows = longSessionWindows(end);
+  return [
+    {
+      index: "idx_sessions_project_voided_completed" as const,
+      where: "s.voided_at IS NULL",
+      bounds: keyBoundsSql(key, { from: start, before: windows[0]?.from }, after),
+    },
+    ...windows.map(({ lengthClass, from, before }) => ({
+      index: "idx_sessions_long_completed" as const,
+      where: `${LENGTH_CLASS_SQL("s.")} = ${lengthClass} AND ${LONG_SESSION_SQL("s.")}`,
+      bounds: keyBoundsSql(key, { from, before }, after),
+    })),
+  ];
 }
 
 /**
- * Each source of one project, in key order through its own index:
- * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_walk`
- * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`, each named with
- * `throughIndex`, and the Knowledge a feedback or replacement row names by its primary key: several indexes fit each
- * walk, and the planner statistics chose among them (docs/architecture.md, "資料庫沒有規劃器統計"). `bounds` is the
- * source's range and the rows strictly after the cursor's stream key as one bound per side (`keyBoundsSql`); a stream
- * row's `sub` is 0, so the row the cursor names is never read again.
- * Parameters: project, the range end twice for Sessions only, the bounds' parameters, then the row limit.
+ * One project's Sessions of the range, in key order: each walk is in key order through its index, so SQLite merges them
+ * without a sort and stops at the row limit.
  */
-function sourceSql(source: Source, bounds: string): string {
+function sessionsRead(range: ClosedCalendarRange, after: readonly CursorValue[] | undefined) {
+  const walks = overlapWalks(sourceKey("s"), range, after);
+  const selects = walks.map(
+    (walk) => `${SESSION_ROW_SQL}
+              FROM ${throughIndex(walk.index, "s")}
+              WHERE s.project_id = ? AND ${walk.where} AND ${STARTED_BEFORE_SQL("s")} ${walk.bounds.sql}`,
+  );
+  return {
+    sql: `${selects.join("\n              UNION ALL ")}
+              ORDER BY at DESC, walk_seq DESC LIMIT ?`,
+    /** All but the row limit, for one project. */
+    parameters: (projectId: string): SQLInputValue[] =>
+      walks.flatMap((walk) => [projectId, range.end, range.end, ...walk.bounds.parameters]),
+  };
+}
+
+/**
+ * Each Knowledge source of one project, in key order through its own index: created and superseded Knowledge
+ * `idx_knowledge_project_created_walk` and `idx_knowledge_project_superseding`, feedback
+ * `idx_knowledge_feedback_project_occurred_walk`, each named with `throughIndex`, and the Knowledge a feedback or
+ * replacement row names by its primary key: several indexes fit each walk, and the planner statistics chose among them
+ * (docs/architecture.md, "資料庫沒有規劃器統計"). `bounds` is the source's range and the rows strictly after the cursor's
+ * stream key as one bound per side (`keyBoundsSql`); a stream row's `sub` is 0, so the row the cursor names is never
+ * read again. Parameters: project, the bounds' parameters, then the row limit.
+ */
+function sourceSql(source: KnowledgeSource, bounds: string): string {
   // The rank is a constant inside one source, so ordering by it would only cost a sort.
   const { at, walk } = SOURCE_KEY[source];
   const rank = SOURCE_RANK[source];
   const orderBySql = `ORDER BY ${at} DESC, ${walk} DESC`;
   switch (source) {
-    case "s":
-      return `SELECT 's' AS source, ${rank} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
-                ${SESSION_VERIFICATION_SQL("s")} AS verification
-              FROM ${SESSIONS_BY_COMPLETION}
-              WHERE s.project_id = ? AND s.voided_at IS NULL
-                AND ${STARTED_BEFORE_SQL("s")} ${bounds} ${orderBySql} LIMIT ?`;
     case "c":
       return `SELECT 'c' AS source, ${rank} AS source_rank, k.created_at AS at, k.id AS key, k.walk_seq, k.project_id, k.title, k.id AS knowledge_id,
                 'created' AS kind, k.session_id, NULL AS superseded_by
@@ -313,15 +359,19 @@ export class TimelineRepository {
 
     const streamFrom = from?.slice(0, 3);
     const fetch = limit - rows.length + 1;
-    const partitions = SOURCES.flatMap((source) => {
-      const bounds = keyBoundsSql(sourceKey(source), sourceRange(source, options.range), streamFrom);
-      const sql = sourceSql(source, bounds.sql);
-      const sessionEnd = source === "s" ? [options.range.end, options.range.end] : [];
-      return options.projectIds.map((projectId) => {
-        const parameters: SQLInputValue[] = [projectId, ...sessionEnd, ...bounds.parameters, fetch];
-        return this.db.prepare(sql).iterate(...parameters) as Iterator<StreamRow>;
-      });
-    });
+    const read = (sql: string, parameters: (projectId: string) => SQLInputValue[]) =>
+      options.projectIds.map(
+        (projectId) => this.db.prepare(sql).iterate(...parameters(projectId), fetch) as Iterator<StreamRow>,
+      );
+    const sessions = sessionsRead(options.range, streamFrom);
+    const partitions = [
+      ...read(sessions.sql, sessions.parameters),
+      ...KNOWLEDGE_SOURCES.flatMap((source) => {
+        const range = { from: options.range.start, before: options.range.end };
+        const bounds = keyBoundsSql(sourceKey(source), range, streamFrom);
+        return read(sourceSql(source, bounds.sql), (projectId) => [projectId, ...bounds.parameters]);
+      }),
+    ];
     const stream = mergeInKeyOrder(partitions, compareStream, fetch);
     // The Sessions the page can list: the last of `fetch` rows only tells that a row follows, so it is never listed.
     // Each Session pushed below is the next place of this list, so `ordinal` follows the same filter.
@@ -471,15 +521,22 @@ export class TimelineRepository {
       .all(dayBucketsJson(calendarRangeDays(range)), projects) as unknown as Array<
       TimelineSessionCounts & { date: string }
     >;
-    const after = keyBoundsSql([COMPLETED_AT], intersectInstants({ from: start }, { from: end }), undefined);
+    // Completed from the end on and started before it: the stream's walks (`overlapWalks`) from the end on.
+    const walks = overlapWalks([COMPLETED_AT], { start: end, end }, undefined);
     const completedAfterRange = this.db
       .prepare(
         `SELECT ${COUNTS_SQL}
-           FROM (SELECT ${SESSION_VERIFICATION_SQL("s")} AS verification
-             FROM json_each(?) scope_project ${sessionsOfScope} WHERE ${STARTED_BEFORE_SQL("s")} ${after.sql}
-             LIMIT -1)`,
+           FROM (${walks
+             .map(
+               (walk) => `SELECT ${SESSION_VERIFICATION_SQL("s")} AS verification
+             FROM json_each(?) scope_project CROSS JOIN ${throughIndex(walk.index, "s")} ON s.project_id = scope_project.value
+             WHERE ${walk.where} AND ${STARTED_BEFORE_SQL("s")} ${walk.bounds.sql}`,
+             )
+             .join(" UNION ALL ")} LIMIT -1)`,
       )
-      .get(projects, end, end, ...after.parameters) as unknown as TimelineSessionCounts;
+      .get(
+        ...walks.flatMap((walk) => [projects, end, end, ...walk.bounds.parameters]),
+      ) as unknown as TimelineSessionCounts;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
     const feedback = this.db
       .prepare(

@@ -4,8 +4,9 @@
  * `tests/storage/validity.test.ts` checks that each SQL form and its in-memory form agree.
  */
 
+import { LAST_INSTANT } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { verificationStateSql } from "./verification-state-sql.js";
+import { LONG_SESSION_SECONDS, TOP_LENGTH_CLASS, verificationStateSql } from "./session-index-sql.js";
 
 type StateValue = string | number | null | undefined;
 
@@ -48,6 +49,29 @@ export function isLiveLink(row: { removed_at?: StateValue }): boolean {
  */
 export function STARTED_BEFORE_SQL(alias: string): string {
   return `(${alias}.started_at < ? OR ${alias}.completed_at < ?)`;
+}
+
+const LAST_INSTANT_MS = Date.parse(LAST_INSTANT);
+
+/**
+ * The completions of the long Sessions that can overlap a period ending at `end` and completed a day (`T`) or more
+ * after it, per length class. A completion before `end + T` can be of any Session and is read with all the others. From
+ * there on, `c >= end + T` and `s < end` give `c - s > T`; and a class `k < K` holds lengths below `2^(k+1) T`, so
+ * `s < end` gives `c < end + 2^(k+1) T`. No bound where no stored instant is that late, and no window at all where none
+ * is as late as `end + T`.
+ */
+export function longSessionWindows(end: string): { lengthClass: number; from: string; before: string | undefined }[] {
+  const after = (days: number) => {
+    const at = Date.parse(end) + days * LONG_SESSION_SECONDS * 1000;
+    return at > LAST_INSTANT_MS ? undefined : new Date(at).toISOString();
+  };
+  const from = after(1);
+  if (from === undefined) return [];
+  return Array.from({ length: TOP_LENGTH_CLASS + 1 }, (_, lengthClass) => ({
+    lengthClass,
+    from,
+    before: lengthClass === TOP_LENGTH_CLASS ? undefined : after(2 ** (lengthClass + 1)),
+  }));
 }
 
 /**

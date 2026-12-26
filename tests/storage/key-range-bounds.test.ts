@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Completeness, TimelineResult } from "../../packages/core/src/index.js";
 import { readConnectionDatabaseId } from "../../packages/storage/src/data-revision-cache.js";
+import { TOP_LENGTH_CLASS } from "../../packages/storage/src/query/session-index-sql.js";
 import { cursorForRow, planKeyset, type KeysetSpec } from "../../packages/storage/src/query/keyset.js";
 import {
   KNOWLEDGE_BY_WALK,
@@ -21,6 +22,8 @@ const stampOf = (index: number) => new Date(START + (index - (index % 3 === 2 ? 
 const ROWS = 240;
 const NARROW = { from: "2026-01-03", to: "2026-01-07", timeZone: "UTC" };
 const NARROW_END = "2026-01-08T00:00:00.000Z";
+/** The index walks of the Sessions source: up to a day past the range, and one per length class. */
+const SESSION_WALKS = 1 + TOP_LENGTH_CLASS + 1;
 
 /** Two tracked projects with Sessions, created and superseding Knowledge and feedback on every row's instant. */
 function seeded() {
@@ -194,13 +197,17 @@ describe("a range and a cursor on one key column are one bound", () => {
     for (const call of calls) {
       const source = /^SELECT '([srfc])'/.exec(call.sql)![1]!;
       const label = `${source}:\n${call.sql}\n${explain(f.db, call)}`;
+      // The Sessions are index walks, merged: those completed within a day of the range's end, and each long length class.
+      const walks = call.sql.split("UNION ALL");
+      expect(walks, label).toHaveLength(source === "s" ? SESSION_WALKS : 1);
       // The start rule is one disjunction (`STARTED_BEFORE_SQL`), not a bound: its `completed_at < ?` bounds no range.
-      expect(upperBounds(call.sql.replace(STARTED_BEFORE_SQL("s"), ""), time[source]!), label).toBe(1);
+      for (const walk of walks)
+        expect(upperBounds(walk.replace(STARTED_BEFORE_SQL("s"), ""), time[source]!), label).toBe(1);
       // A Session overlaps the range by its start, so only it binds the range's end (both sides of that disjunction).
       expect(
         call.parameters.filter((value) => value === NARROW_END),
         label,
-      ).toHaveLength(source === "s" ? 2 : 0);
+      ).toHaveLength(source === "s" ? 2 * SESSION_WALKS : 0);
       expect(explain(f.db, call), label).not.toMatch(/TEMP B-TREE/);
     }
   });
