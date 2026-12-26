@@ -11,7 +11,7 @@ import { quoteIdentifier } from "./stored-times.js";
  * A root no project can have: nothing exists under `/dev/null`, Windows allows no `:` in a folder name, and it is
  * absolute, so no reader resolves it against the current folder.
  */
-const MISSING_ROOT = "/dev/null/missing-project:";
+export const MISSING_PROJECT_ROOT = "/dev/null/missing-project:";
 
 interface ProjectReference {
   table: string;
@@ -85,7 +85,7 @@ export function addMissingProjects(db: DatabaseSync): void {
   for (const id of missing) {
     // Dated by its oldest row, so no list shows it as new.
     const at = earliest.get(id) ?? now;
-    insert.run(id, `找不到的專案 Missing project (${id.slice(0, 8)})`, MISSING_ROOT + id, at, at);
+    insert.run(id, `找不到的專案 Missing project (${id.slice(0, 8)})`, MISSING_PROJECT_ROOT + id, at, at);
   }
 }
 
