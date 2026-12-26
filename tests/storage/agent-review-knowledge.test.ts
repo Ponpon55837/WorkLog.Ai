@@ -639,6 +639,22 @@ describe("Evidence that arrives while a Knowledge item is under review", () => {
     },
   );
 
+  it("takes no verdict while it cannot tell what later work changed, and the same one once it can", () => {
+    const reviewed = reviewedSinceJune(0);
+    const request = reviewed.open();
+    const restore = withholdStaleness(reviewed.db);
+    const send = () =>
+      reviewed.store.submitAgentReviewVerdicts({
+        requestId: request.id,
+        idempotencyKey: "submit-1",
+        verdicts: [verdict(reviewed.id, "confirm")],
+      });
+    expect(send()).toMatchObject({ outcome: "rejected", reason: "staleness_pending" });
+    expect(reviewed.itemRow(reviewed.id)).toMatchObject({ outcome: null, verdict: null });
+    restore();
+    expect(send()).toMatchObject({ results: [{ itemId: reviewed.id, outcome: "applied" }] });
+  });
+
   it("applies a verdict when an earlier Session was only retitled or given a file the Knowledge does not cover", () => {
     const reviewed = reviewedSinceJune(1);
     const request = reviewed.open();

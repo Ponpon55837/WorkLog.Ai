@@ -152,6 +152,17 @@ describe("what a Knowledge waits for", () => {
     expect(w.latest(rule)).toBe(only);
   });
 
+  it("finds the change it had not kept when the latest one goes back before it", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const moved = w.session(9, ["src/a.ts"]);
+    const [unkept, next] = [w.session(5, ["src/a.ts"]), w.session(7, ["src/a.ts"])];
+    expect(w.latest(rule)).toBe(moved);
+    w.metadata(moved, { completedAt: w.at(3) });
+    expect(w.latest(rule)).toBe(next);
+    expect(waitingHeld(w.db)[0]).toMatchObject({ previous_session_id: unkept });
+  });
+
   it("drops the change a confirmation answers, and finds it again when that is withdrawn or voided", () => {
     const w = world();
     const rule = w.rule(["src"]);
@@ -348,6 +359,16 @@ describe("what a Knowledge waits for", () => {
     const other = w.session(2, ["src/a.ts"]);
     expect(w.latest(w.rule(["src"], own))).toBe(other);
     expect(w.latest(w.rule(["src"]))).toBe(own);
+  });
+
+  it("keeps two changes of others beside the record's own Session, the newest of one path", () => {
+    const w = world();
+    const own = w.session(9, ["src/a.ts"]);
+    const rule = w.rule(["src"], own);
+    const [older, newer] = [w.session(2, ["src/a.ts"]), w.session(5, ["src/a.ts"])];
+    runImmediateTransaction(w.db, () => resetProjection(w.db, SESSION_PATHS));
+    expect(w.latest(rule)).toBe(newer);
+    expect(waitingHeld(w.db)[0]).toMatchObject({ previous_session_id: older });
   });
 
   it("compares a Session with the patterns as stored, not with facts that are ahead of the queue", () => {
