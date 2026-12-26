@@ -26,6 +26,7 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   outstanding_cleanup_requests: ["walk_seq"],
   report_synthesis_requests: ["walk_seq"],
   metadata_backfill_requests: ["walk_seq"],
+  projects: ["walk_seq"],
 };
 /** The queue rows of the changed entity an update of a row leaves, by table. */
 const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {

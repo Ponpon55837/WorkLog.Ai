@@ -278,13 +278,14 @@ describe("the upgrade to the change queue", () => {
     db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
-    // Migration 77 gives the rows that exist `content_seq` 0.
+    // Migration 77 gives the rows that exist `content_seq` 0, and the one project the counter's next value.
     const sessions = before.sessions.map((row) => ({ ...row, content_seq: 0 }));
-    expect(read()).toEqual({ ...before, sessions });
+    const counter = before.counter + 1;
+    expect(read()).toEqual({ ...before, sessions, counter });
     expect(queueOf(db)).toEqual([]);
 
     db.exec("UPDATE sessions SET title = 'After' WHERE id = 's2'");
-    expect(queueOf(db)).toEqual([{ type: "session", id: "s2", revision: before.counter + 1, op: "upsert" }]);
+    expect(queueOf(db)).toEqual([{ type: "session", id: "s2", revision: counter + 1, op: "upsert" }]);
     db.close();
   });
 });
