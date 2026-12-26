@@ -237,6 +237,19 @@ describe("write bounds: growth over many writes", () => {
     expect(error.describe("zh-TW")).toMatch(/^這筆工作記錄整筆會變成 [\d,]+ 位元組，/);
     expect(overAfter(f, id)).toEqual([]);
   }, 60_000);
+
+  it("voids, with a reason, a Session an older version stored past the row limit, and then deletes it", () => {
+    const f = fixture({ onDisk: true });
+    const { root, id } = f.project("discard");
+    const sessionId = session(f, root);
+    fillRow(f, sessionId, -5_000);
+    expect(overAfter(f, id)).toEqual(["sessions:bytes"]);
+    const voided = f.store.setSessionVoid({ sessionId, voided: true, reason: "r".repeat(1_000) });
+    expect(voided).toMatchObject({ outcome: "session_void_updated", duplicate: false });
+    f.store.deleteSession(sessionId);
+    expect(overAfter(f, id)).toEqual([]);
+    expect(() => f.store.writeProjectDataExport({ type: "all" }, workspace())).not.toThrow();
+  }, 60_000);
 });
 
 const transferRefusal = (f: Fixture, target: string) =>

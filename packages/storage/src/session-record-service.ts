@@ -1767,7 +1767,7 @@ export class SessionRecordService {
     const { projectId } = admission;
     const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");
     const reason = reasonResult.value || undefined;
-    return runSessionWrite(this.db, input.sessionId, () => {
+    return runImmediateSqlTransaction(this.db, () => {
       const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as {
         voided_at: string | null;
       };
