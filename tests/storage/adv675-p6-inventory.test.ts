@@ -55,8 +55,9 @@ const EXPECTED: Record<string, Record<string, number>> = {
   "handoff-importer.ts": { redactText: 1 }, // new: the file read, masked before the cut
   "knowledge-candidates.ts": { redactFields: 1 }, // new
   "knowledge-page-service.ts": { redactStored: 1, redactText: 4 }, // Wn: a page version's title, question and sections
-  // copy: audit before/after; re-read: a creation record compared with a request sent again; new: create; Wn: update (2)
-  "knowledge-service.ts": { redactStoredCopy: 3, redactFields: 3 },
+  // copy: audit before/after; re-read: a creation record compared with a request sent again; new: create, and the
+  // reason of a verdict a general tool gives (2); Wn: update (2)
+  "knowledge-service.ts": { redactStoredCopy: 3, redactFields: 3, redactText: 2 },
   "outstanding-cleanup-service.ts": { redactText: 1 }, // new: a proposal's reason
   // re-read: a Session's rows as today's rules read them, by their list or, of a file, those no place explains together
   "outstanding-item-membership.ts": { redactJsonText: 1 },

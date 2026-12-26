@@ -87,6 +87,7 @@ describe("work_get_knowledge_history view: current and changes (#526)", () => {
         outcome: "knowledge_current",
         project: { id: owner.id, name: "Repro history" },
         knowledge: full.value.knowledge,
+        seen: expect.any(String),
       });
 
       const events = (full.value.history as { items: Event[] }).items;

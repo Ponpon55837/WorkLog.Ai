@@ -564,7 +564,7 @@ describe("Overturning Agent verdicts on Knowledge", () => {
     const fixture = setup();
     const id = fixture.record("hives", ["src/hives/**"]);
     fixture.tick();
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true }, "user");
     const confirmedByPerson = fixture.read(id).lastConfirmedAt;
     fixture.finalize("later", ["src/hives/one.ts"]);
     const before = fixture.read(id);
@@ -609,7 +609,7 @@ describe("Overturning Agent verdicts on Knowledge", () => {
     const id = staleKnowledge(fixture, "hives");
     fixture.submit(fixture.open().id, [verdict(id, "confirm")]);
     fixture.tick();
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true }, "user");
     const confirmedByPerson = fixture.read(id);
 
     expect(fixture.overturn(id)).toMatchObject({ reviewedKnowledge: { action: "unchanged", knowledge: { id } } });
@@ -624,7 +624,7 @@ describe("Overturning Agent verdicts on Knowledge", () => {
     const fixture = setup();
     const id = staleKnowledge(fixture, "hives");
     fixture.submit(fixture.open().id, [verdict(id, "confirm")]);
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true }, "user");
     const confirmedByPerson = fixture.read(id);
 
     expect(fixture.overturn(id)).toMatchObject({ reviewedKnowledge: { action: "unchanged" } });

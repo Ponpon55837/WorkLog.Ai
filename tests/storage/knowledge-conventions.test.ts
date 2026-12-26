@@ -19,15 +19,19 @@ function setup() {
   const project = store.addProject("Warehouse", root);
   store.updateProject(project.id, { status: "tracked" });
   const db = (store as unknown as { db: DatabaseSync }).db;
-  const record = (key: string, extra: { title?: string; supersedesId?: string } = {}): KnowledgeRecord => {
-    const result = store.recordKnowledge({
+  const record = (
+    key: string,
+    extra: { title?: string; supersedesId?: string; actor?: "user" } = {},
+  ): KnowledgeRecord => {
+    const input = {
       projectRoot: root,
       idempotencyKey: key,
       kind: "pattern",
       title: extra.title ?? `Crate rule ${key}`,
       body: `Stack crates ${key} by weight.`,
       ...(extra.supersedesId ? { supersedesId: extra.supersedesId } : {}),
-    });
+    } as const;
+    const result = store.recordKnowledge(input, extra.actor);
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge;
   };
@@ -175,7 +179,7 @@ describe("project conventions: withdrawal", () => {
     expect(read(item.id).conventionConfirmedAt).toBeUndefined();
   });
 
-  it("withdraws on an Agent title or body edit, but not on a user edit or an Agent tag edit", () => {
+  it("refuses an Agent title or body edit, and keeps the convention on a user edit or an Agent tag edit", () => {
     const { store, root, record, mark, read } = setup();
     const edited = record("edited");
     const userEdited = record("user-edited");
@@ -187,12 +191,9 @@ describe("project conventions: withdrawal", () => {
     expect(read(userEdited.id).conventionConfirmedAt).toBeDefined();
     expect(read(tagged.id).conventionConfirmedAt).toBeDefined();
 
-    store.updateKnowledge({ projectRoot: root, knowledgeId: edited.id, body: "Agent rewrote this rule." });
-    expect(read(edited.id).conventionConfirmedAt).toBeUndefined();
-    expect(read(edited.id).conventionWithdrawal).toMatchObject({ by: "agent", reason: "agent_edit" });
-    const history = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: edited.id });
-    if (history.outcome !== "knowledge_history") throw new Error("Expected history.");
-    expect(history.history.items.some((entry) => entry.changedFields.includes("convention"))).toBe(true);
+    const rewrite = { projectRoot: root, knowledgeId: edited.id, body: "Agent rewrote this rule." };
+    expect(store.updateKnowledge(rewrite)).toMatchObject({ outcome: "rejected", reason: "person_only" });
+    expect(read(edited.id)).toMatchObject({ body: edited.body, conventionConfirmedAt: expect.any(String) });
   });
 
   it("keeps a convention on a tags-only edit and on confirm, even when stored text would be redacted today", () => {
@@ -206,21 +207,29 @@ describe("project conventions: withdrawal", () => {
 
     store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, tags: ["harbor"] });
     expect(read(item.id).conventionConfirmedAt).toBeDefined();
-    store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, confirm: true });
+    store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, confirm: true }, "user");
     expect(read(item.id).conventionConfirmedAt).toBeDefined();
-    store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, body: "A new body." });
-    expect(read(item.id).conventionConfirmedAt).toBeUndefined();
+    const rewrite = store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, body: "A new body." });
+    expect(rewrite).toMatchObject({ outcome: "rejected", reason: "person_only" });
+    expect(read(item.id).conventionConfirmedAt).toBeDefined();
   });
 
-  it("warns the Agent when its edit or archive withdrew a convention, and not when the user did", () => {
+  it("warns the Agent when its archive withdrew a convention, and not when the user did", () => {
     const { store, root, record, mark } = setup();
-    const edited = record("edited");
+    const archived = record("archived");
     const archivedByUser = record("archived-by-user");
     const plain = record("plain");
-    mark(edited);
+    mark(archived);
     mark(archivedByUser);
 
-    const warned = store.updateKnowledge({ projectRoot: root, knowledgeId: edited.id, title: "Agent retitle" });
+    const read = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: archived.id, view: "current" });
+    if (read.outcome !== "knowledge_current") throw new Error(read.outcome);
+    const warned = store.updateKnowledge({
+      projectRoot: root,
+      knowledgeId: archived.id,
+      status: "archived",
+      review: { seen: read.seen, reason: "No longer holds." },
+    });
     expect(warned).toMatchObject({ outcome: "knowledge_updated", warnings: [expect.stringContaining("convention")] });
     const user = store.updateKnowledge(
       { projectRoot: root, knowledgeId: archivedByUser.id, status: "archived" },
@@ -237,7 +246,7 @@ describe("project conventions: withdrawal", () => {
     const item = record("old");
     mark(item);
 
-    const successor = record("new", { supersedesId: item.id });
+    const successor = record("new", { supersedesId: item.id, actor: "user" });
     expect(read(item.id)).toMatchObject({ status: "archived", conventionWithdrawal: { reason: "superseded" } });
     expect(read(item.id).conventionConfirmedAt).toBeUndefined();
     expect(read(successor.id).conventionConfirmedAt).toBeUndefined();
