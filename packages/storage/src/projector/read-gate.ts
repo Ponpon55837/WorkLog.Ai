@@ -45,7 +45,8 @@ export function isIndexUnreadable(completeness: Completeness): boolean {
 /**
  * Applies queued changes to the readable projections that are behind, for at most one sweep slice's budget in all (past
  * it by at most one revision). It never waits for the write lock, never begins a build, and gives up where the file cannot
- * be written (full disk, read-only). Inside a transaction, or read-only, it does nothing. Walks are left to the sweep.
+ * be written (full disk, read-only). Inside a transaction, or read-only, it does nothing. Once no change is queued it takes
+ * the walks of input groups, which are resumable; the walk over all owners, a build, is left to the sweep.
  */
 export function catchUpForRead(
   db: DatabaseSync,
@@ -63,9 +64,10 @@ export function catchUpForRead(
         const budgetMs = deadline - now();
         if (budgetMs <= 0) return;
         const options = { maxEntities: SWEEP_MAX_UNITS, budgetMs, now, mayBuild: false };
-        const slice = runProjectionSlice(db, projection, "changes", options);
-        if (slice.busy) return;
-        if (slice.units === 0) break;
+        const changes = runProjectionSlice(db, projection, "changes", options);
+        if (changes.busy) return;
+        if (changes.units > 0) continue;
+        if (runProjectionSlice(db, projection, "walk", options).busy) return;
       }
     }
   });

@@ -82,6 +82,19 @@ function failing(projection: ProjectionDefinition, failOn: string): ProjectionDe
   };
 }
 
+/** `derive` holds a part of its reading back `times` times for each owner before it answers. */
+function inParts(projection: ProjectionDefinition, times: number): ProjectionDefinition {
+  const asked = new Map<string, number>();
+  return {
+    ...projection,
+    derive: (db, owner) => {
+      const before = asked.get(owner.id) ?? 0;
+      asked.set(owner.id, before === times ? 0 : before + 1);
+      return before === times ? projection.derive(db, owner) : { rows: {}, unfinished: true };
+    },
+  };
+}
+
 const revisionsOf = (db: DatabaseSync, id: string) =>
   (db.prepare("SELECT revision FROM record_changes WHERE entity_id = ?").get(id) as { revision: number } | undefined)
     ?.revision;
@@ -472,6 +485,26 @@ describe("walk", () => {
     });
     expect(position(db)).toBe("i3");
     settle(db, S);
+    expect(stored(db).labels).toEqual(rebuilt(db).labels);
+  });
+
+  it("parts: an owner not finished in a slice's budget is taken up again there, in changes and in both walks", () => {
+    const db = walking();
+    const parts = inParts(S, 2);
+    const once = (work: "changes" | "walk") =>
+      runProjectionSlice(db, parts, work, { maxEntities: 100, budgetMs: 0, now: () => 0 });
+    addItem(db, "i0", "g");
+    const before = checkpointOf(db, S);
+    for (const units of [0, 0]) expect(once("changes")).toEqual({ busy: false, units });
+    expect(checkpointOf(db, S)).toBe(before);
+    expect(once("changes")).toEqual({ busy: false, units: 1 });
+    relabel(db, "y");
+    slice(db, S);
+    for (const units of [0, 0, 1]) expect(once("walk")).toEqual({ busy: false, units });
+    expect(position(db)).toBe("i0");
+    reset(db, S);
+    for (const units of [0, 0, 1]) expect(once("walk")).toEqual({ busy: false, units });
+    settle(db, parts);
     expect(stored(db).labels).toEqual(rebuilt(db).labels);
   });
 

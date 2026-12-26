@@ -48,7 +48,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 79 only makes indexes of \`sessions\`, which this file does not test.
     (79, 'session-time-indexes', 'fixture'),
     -- Migration 81 makes a table of the path projection, which an older schema has not.
-    (81, 'knowledge-applies', 'fixture')`);
+    (81, 'knowledge-applies', 'fixture'),
+    -- Migration 83 makes the queue triggers again, which an older schema has not.
+    (83, 'knowledge-page-state', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);

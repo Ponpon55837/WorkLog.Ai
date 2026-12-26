@@ -217,7 +217,12 @@ describe("schema 31 to 33 upgrade", () => {
       "agent_review_requests",
       "agent_review_submissions",
       "knowledge_applies",
+      "knowledge_page_counts",
       "knowledge_page_deletion_audit",
+      "knowledge_page_projects",
+      "knowledge_page_sources",
+      "knowledge_page_state",
+      "knowledge_page_waiting",
       "path_stats",
       "projection_skips",
       "projection_state",
@@ -226,7 +231,7 @@ describe("schema 31 to 33 upgrade", () => {
       "report_summary_replacements",
       "session_paths",
     ]);
-    expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(created.map((name) => afterTables[name]!.rows)).toEqual(created.map(() => 0));
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
     const derivedSearch = (name: string) => name.startsWith("search_");
     const { change_revisions: counterAfter, ...keptAfter } = Object.fromEntries(
@@ -246,7 +251,7 @@ describe("schema 31 to 33 upgrade", () => {
           `SELECT MAX(walk_seq) + (SELECT COUNT(*) FROM report_synthesis_requests) AS highest FROM (${stampedTables(
             reading,
           )
-            // Tables stamped after migration 59 (64 and 65) are numbered above the Evidence.
+            // Tables stamped after migration 59 (64, 65 and 83) are numbered above the Evidence.
             .filter(
               (table) =>
                 ![
@@ -254,6 +259,7 @@ describe("schema 31 to 33 upgrade", () => {
                   "outstanding_cleanup_requests",
                   "report_synthesis_requests",
                   "metadata_backfill_requests",
+                  "knowledge_pages",
                 ].includes(table),
             )
             .map((table) => `SELECT walk_seq FROM ${table}`)
@@ -264,8 +270,13 @@ describe("schema 31 to 33 upgrade", () => {
         reading.prepare("SELECT walk_seq FROM evidence ORDER BY rowid").all() as Array<{ walk_seq: number }>
       ).map((row) => row.walk_seq);
       expect(evidence).toEqual(evidence.map((_, index) => highest + 1 + index));
-      // Migrations 64 and 65 then number their tables' rows above the Evidence, one step each.
-      const later = ["outstanding_cleanup_requests", "report_synthesis_requests", "metadata_backfill_requests"]
+      // Migrations 64, 65 and 83 then number their tables' rows above the Evidence, one step each.
+      const later = [
+        "outstanding_cleanup_requests",
+        "report_synthesis_requests",
+        "metadata_backfill_requests",
+        "knowledge_pages",
+      ]
         .flatMap((table) =>
           (reading.prepare(`SELECT walk_seq FROM ${table}`).all() as Array<{ walk_seq: number }>).map(
             (row) => row.walk_seq,

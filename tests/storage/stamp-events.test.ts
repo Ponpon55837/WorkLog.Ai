@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { applySchemaMigrations, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { changeSeqs, counterOf, insertVoidAudit, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
@@ -20,6 +21,7 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   knowledge_audit: ["walk_seq"],
   knowledge_feedback: ["walk_seq"],
   knowledge_page_versions: ["walk_seq"],
+  knowledge_pages: ["walk_seq"],
   outstanding_items: ["walk_seq"],
   session_links: ["walk_seq"],
   evidence: ["walk_seq"],
@@ -319,6 +321,8 @@ describe("the stamp lists", () => {
       .all() as Array<{ name: string }>;
     const actual = Object.fromEntries(
       tables
+        // A derived table copies the stamp of its source.
+        .filter(({ name }) => !(DERIVED_TABLES as readonly string[]).includes(name))
         .map(({ name }) => [
           name,
           columnsOf(db, name)

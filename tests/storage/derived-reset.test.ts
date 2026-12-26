@@ -188,8 +188,9 @@ describe("lifecycle entries and what is derived", () => {
 
   it("knows every migration after the change queue's: one that changes facts without triggers clears, with a row", () => {
     // 77 and 81 make empty derived tables and change no fact; 78 rewrites stored reminder choices with the triggers on; 79
-    // only makes indexes.
-    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([77, 78, 79, 81]);
+    // only makes indexes; 83 numbers the Knowledge pages (`walk_seq`, which no derived row holds before it) and makes empty
+    // derived tables.
+    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([77, 78, 79, 81, 83]);
   });
 
   it("lists every place that drops a trigger or takes the maintenance lock", () => {

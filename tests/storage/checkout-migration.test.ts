@@ -41,7 +41,9 @@ function schema67(): DatabaseSync {
     -- Migration 79 only makes indexes of \`sessions\`, which this file does not test.
     (79, 'session-time-indexes', 'fixture'),
     -- Migration 81 makes a table of the path projection, which an older schema has not.
-    (81, 'knowledge-applies', 'fixture')`);
+    (81, 'knowledge-applies', 'fixture'),
+    -- Migration 83 makes the queue triggers again, which an older schema has not.
+    (83, 'knowledge-page-state', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
