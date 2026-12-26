@@ -1388,6 +1388,17 @@ export const storedKnowledgePageSectionsSchema = z.array(
     })
     .strict(),
 );
+/**
+ * What every reader of a stored page needs of its sections, for an import, which refuses nothing any version wrote: the
+ * bounds above are not in it, because masking may lengthen a stored text.
+ */
+export const importedKnowledgePageSectionsSchema = z.array(
+  z.looseObject({
+    heading: z.string(),
+    content: z.string(),
+    sourceSessionIds: z.array(z.string()).optional(),
+  }),
+);
 const storedTimeSchema = z.iso.datetime({ offset: true });
 /** `knowledge.review_json` as stored. */
 export const storedKnowledgeReviewSchema = z.object({
