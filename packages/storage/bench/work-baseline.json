@@ -3080,6 +3080,17 @@
       },
       "issue": "#659",
       "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
+    },
+    {
+      "to": {
+        "executions": 160,
+        "rows": 27960,
+        "bytes": 1993572,
+        "vmSteps": 1184281,
+        "appliesToUnits": 6567860
+      },
+      "issue": "#659",
+      "reason": "one read shares one later-Session index (approved 12-26)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -3619,6 +3630,17 @@
       },
       "issue": "#659",
       "reason": "a context names the best Session it leaves out of each list, read only when it fits (approved 12-26)"
+    },
+    {
+      "to": {
+        "executions": 144,
+        "rows": 24888,
+        "bytes": 1981267,
+        "vmSteps": 1169455,
+        "appliesToUnits": 6663716
+      },
+      "issue": "#659",
+      "reason": "one read shares one later-Session index (approved 12-26)"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -6526,6 +6548,17 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "executions": 285,
+        "rows": 1370,
+        "bytes": 189361,
+        "vmSteps": 141228,
+        "appliesToUnits": 2364453
+      },
+      "issue": "#659",
+      "reason": "one read shares one later-Session index (approved 12-26)"
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [

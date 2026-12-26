@@ -72,7 +72,7 @@ export class DataRevisionCache<T> {
 
   public getMany(
     keys: readonly string[],
-    computeMissing: (missing: string[]) => { values: Map<string, T>; cacheable: boolean },
+    computeMissing: (missing: string[], revisionKey?: string) => { values: Map<string, T>; cacheable: boolean },
   ): Map<string, T> {
     if (keys.length === 0) return new Map();
     const revisionKey = this.db.isTransaction ? undefined : this.readRevisionKey();
@@ -87,7 +87,7 @@ export class DataRevisionCache<T> {
       else missing.push(key);
     }
     if (missing.length === 0) return result;
-    const computed = computeMissing(missing);
+    const computed = computeMissing(missing, revisionKey);
     for (const [key, value] of computed.values) {
       result.set(key, value);
     }
@@ -97,6 +97,11 @@ export class DataRevisionCache<T> {
       for (const [key, value] of computed.values) this.values.set(key, value);
     }
     return result;
+  }
+
+  /** What the values are keyed by, and `undefined` where none may be kept: inside a transaction. */
+  public currentRevision(): string | undefined {
+    return this.db.isTransaction ? undefined : this.readRevisionKey();
   }
 
   private readRevisionKey(): string | undefined {
