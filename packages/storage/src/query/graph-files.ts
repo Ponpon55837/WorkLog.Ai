@@ -4,13 +4,8 @@ import { byRowid, throughIndex } from "../database-schema.js";
 import { graphFileKey } from "../projector/graph-file-counts.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "../projector/session-paths.js";
-import { parseChangedFiles } from "../session-record-codecs.js";
+import { parseChangedFiles, parseJson } from "../session-record-codecs.js";
 import { byIdList, idListJson } from "./single-candidate.js";
-
-/** `[]` for legacy rows whose JSON is malformed or not an array. */
-const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
-    THEN CASE WHEN json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END
-    ELSE '[]' END`;
 
 /** The files of a Session row the graph read, in recorded order. */
 export function sessionFiles(row: { changed_files_json: string }): string[] {
@@ -55,27 +50,81 @@ function keptFileTotals(db: DatabaseSync, projectList: string): GraphFileTotals 
     .get(projectList) as unknown as GraphFileTotals;
 }
 
-/** From the Sessions' own lists, every one of them expanded. */
-function countedFileTotals(db: DatabaseSync, projectList: string): GraphFileTotals {
-  const live = `${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value`;
-  const count = (sql: string) => (db.prepare(sql).get(projectList) as { count: number }).count;
-  return {
-    files: count(`SELECT COUNT(*) AS count FROM (
-        SELECT DISTINCT s.project_id, f.value FROM ${live}, json_each(${CHANGED_FILES_ARRAY_SQL}) f
-        WHERE s.voided_at IS NULL)`),
-    edges: count(`SELECT COALESCE(SUM(json_array_length(${CHANGED_FILES_ARRAY_SQL})), 0) AS count
-        FROM ${live} WHERE s.voided_at IS NULL`),
-  };
+/** A live Session with its list as text, also when the row holds a blob, and N(s), the names the kept counts have of it. */
+interface CountedRow {
+  project_id: string;
+  files: string;
+  held: number;
+}
+
+const HELD_NAMES_SQL = `(SELECT COALESCE(SUM(CASE WHEN p.stored_as IS NULL THEN 1 ELSE json_array_length(p.stored_as) END), 0)
+    FROM ${throughIndex("sqlite_autoindex_session_paths_1", "p")} WHERE p.session_id = s.id AND p.role = 'changed')`;
+
+/** The live Sessions of the projects that the path projection passed over, whole or in part. */
+function skippedSessions(db: DatabaseSync, projectList: string): Iterable<CountedRow> {
+  const skipped = db
+    .prepare("SELECT entity_id AS id FROM projection_skips WHERE name = ? AND entity_type = 'session'")
+    .all(SESSION_PATHS.name) as Array<{ id: string }>;
+  return db
+    .prepare(
+      `SELECT s.project_id, CAST(s.changed_files_json AS TEXT) AS files, ${HELD_NAMES_SQL} AS held
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+        WHERE s.voided_at IS NULL AND s.project_id IN (SELECT value FROM json_each(?))`,
+    )
+    .iterate(idListJson(skipped.map(({ id }) => id)), projectList) as unknown as Iterable<CountedRow>;
+}
+
+function liveSessions(db: DatabaseSync, projectList: string): Iterable<CountedRow> {
+  return db
+    .prepare(
+      `SELECT s.project_id, CAST(s.changed_files_json AS TEXT) AS files, 0 AS held
+         FROM ${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value
+        WHERE s.voided_at IS NULL`,
+    )
+    .iterate(projectList) as unknown as Iterable<CountedRow>;
+}
+
+/** What the Sessions' own lists add to the names and entries that `isKept` and `held` say are counted already. */
+function listedTotals(
+  sessions: Iterable<CountedRow>,
+  isKept: (projectId: string, name: string) => boolean,
+): GraphFileTotals {
+  const names = new Set<string>();
+  let files = 0;
+  let edges = 0;
+  for (const { project_id: projectId, files: json, held } of sessions) {
+    const parsed = parseJson<unknown>(json, []);
+    // Whatever the list holds is counted, a name or not.
+    const list: unknown[] = Array.isArray(parsed) ? parsed : [];
+    edges += list.length - held;
+    for (const item of list) {
+      const name = JSON.stringify([projectId, item]);
+      if (names.has(name)) continue;
+      names.add(name);
+      if (typeof item !== "string" || !isKept(projectId, item)) files += 1;
+    }
+  }
+  return { files, edges };
 }
 
 /**
- * The exact totals either way, in the caller's read transaction: the kept counts equal the lists' only while the
- * projection is complete for the projects, not while it is built, behind, or has passed over one of their Sessions.
+ * The exact totals in the caller's read transaction, whatever the projection's state. With K the live Sessions it
+ * passed over, L(s) a Session's list and N(s) the names its rows stand for:
+ *   edges = Σ entries + Σ over K of (|L(s)| − |N(s)|)
+ *   files = |graph_files| + |{ (project, name) : name in L(s), s in K } not in graph_files|
+ * While the projection is built or behind, its rows say nothing of the present lists: every live Session is counted.
  */
 export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[]): GraphFileTotals {
   const { completeness } = projectionReadState(db, [SESSION_PATHS], projectIds);
-  const totals = completeness.state === "complete" ? keptFileTotals : countedFileTotals;
-  return totals(db, idListJson(projectIds));
+  const projectList = idListJson(projectIds);
+  if (completeness.state === "pending" && completeness.reason !== "skipped") {
+    return listedTotals(liveSessions(db, projectList), () => false);
+  }
+  const kept = keptFileTotals(db, projectList);
+  if (completeness.state === "complete") return kept;
+  const entries = fileEntriesOf(db);
+  const more = listedTotals(skippedSessions(db, projectList), (projectId, name) => entries(projectId, name) > 0);
+  return { files: kept.files + more.files, edges: kept.edges + more.edges };
 }
 
 /**
@@ -83,12 +132,13 @@ export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[])
  * 0 for a name none lists. One seek of the primary key. A name that is no path (one with U+0000) is not counted, and
  * only such a one could equal another's key.
  */
-export function fileEntries(db: DatabaseSync, projectId: string, path: string): number {
-  if (pathExact(path) === undefined) return 0;
-  const row = db
-    .prepare("SELECT entries FROM graph_files WHERE project_id = ? AND path = ?")
-    .get(projectId, graphFileKey(path)) as { entries: number } | undefined;
-  return row?.entries ?? 0;
+export function fileEntriesOf(db: DatabaseSync): (projectId: string, path: string) => number {
+  const read = db.prepare("SELECT entries FROM graph_files WHERE project_id = ? AND path = ?");
+  return (projectId, path) => {
+    if (pathExact(path) === undefined) return 0;
+    const row = read.get(projectId, graphFileKey(path)) as { entries: number } | undefined;
+    return row?.entries ?? 0;
+  };
 }
 
 /** A Session a file's index entry names: a relation only when `listed`. */
@@ -147,8 +197,9 @@ export function sessionsOfBoth(
   paths: readonly [string, string],
   narrowLimit: number,
 ): number {
+  const entries = fileEntriesOf(db);
   const [few, many] = [...paths]
-    .sort((a, b) => fileEntries(db, projectId, a) - fileEntries(db, projectId, b))
+    .sort((a, b) => entries(projectId, a) - entries(projectId, b))
     .map((path) => pathExact(path));
   if (few === undefined || many === undefined) return 0;
   const rows = db
