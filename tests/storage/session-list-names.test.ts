@@ -181,15 +181,15 @@ describe("a list across projects reads the names of the projects on a page in on
   });
 
   // 4: the row's project is gone
-  it("a Session whose project is gone shows a null name, and the statement is still one for the page", () => {
+  it("a Session whose project is gone is in no project's list, as in the total", () => {
     const { store, db, projects } = fixture({ alpha: 2 });
     db.exec("PRAGMA foreign_keys = OFF");
     db.exec(`DELETE FROM projects WHERE id = '${projects[0]!.id}'`);
     const statements = record(db);
     const page = store.listSessionsByCursor({}, { limit: 5 });
     if (page.outcome !== "sessions") throw new Error("unexpected refusal");
-    expect(page.items.map((item) => item.projectName ?? null)).toEqual([null, null]);
-    expect(kinds(statements)).toEqual({ pages: 1, names: 1, projectReads: 0, identity: 0 });
+    expect(page.items.map((item) => item.projectName ?? null)).toEqual([]);
+    expect(kinds(statements)).toEqual({ pages: 1, names: 0, projectReads: 0, identity: 0 });
   });
 
   // 6: the text search path
@@ -245,20 +245,20 @@ describe("a list across projects reads the names of the projects on a page in on
     expect(page.items.map((item) => item.projectName)).toEqual(["beta", "beta", "alpha", "alpha"]);
   });
 
-  // The plan keeps the completion index and has no sorter.
-  it("a cross-project page walks idx_sessions_completed with no temp B-tree", () => {
+  // The merge seeks one key at a time and has no sorter.
+  it("a cross-project page seeks each project's live Sessions and sorts no row", () => {
     const { store, db } = fixture({ alpha: 3, beta: 3 });
     const statements = record(db);
     const first = store.listSessionsByCursor({ trackedOnly: true }, { limit: 2 });
     if (first.outcome !== "sessions" || !("nextCursor" in first.completeness)) throw new Error("expected a cursor");
     store.listSessionsByCursor({ trackedOnly: true }, { limit: 2, cursor: first.completeness.nextCursor });
-    const pages = statements.filter((s) => isPage(s) && s.sql.includes("idx_sessions_completed"));
+    const pages = statements.filter((s) => isPage(s) && s.sql.includes("idx_sessions_project_voided_completed"));
     expect(pages).toHaveLength(2);
     for (const { sql, parameters } of pages) {
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...parameters) as Array<{ detail: string }>)
         .map((row) => row.detail)
         .join("\n");
-      expect(plan).toContain("idx_sessions_completed");
+      expect(plan).toContain("idx_sessions_project_voided_completed");
       expect(plan).not.toContain("TEMP B-TREE");
     }
   });
@@ -688,10 +688,14 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
       expect(by.names.executions).toBe(asks ? projects.size : Math.min(projects.size, 1));
       // A project that is gone is asked for and returns no row.
       expect(by.names.rows).toBe([...projects].filter((id) => live.has(id)).length);
-      expect(by.main.executions).toBe(1);
+      // A page that ends the list asks, when a filter tests its rows, whether the rows it examined were the last.
+      const ends = options.query !== undefined && page.completeness.state === "complete" ? 1 : 0;
+      expect(by.main.executions).toBe(1 + ends);
       expect(by.main.rows).toBe(m + (kL === L && L < N ? 1 : 0));
       expect(by.projectRead.executions).toBe(known.size);
-      expect(totals.executions).toBe(1 + by.names.executions + by.projectRead.executions + by.identity.executions);
+      expect(totals.executions).toBe(
+        1 + ends + by.names.executions + by.projectRead.executions + by.identity.executions,
+      );
       expect(totals.rows).toBe(by.main.rows + by.names.rows + by.projectRead.rows + by.identity.rows);
       // Three: the bounds that need no model, from the parameters only.
       expect(by.names.executions).toBeLessThanOrEqual(asks ? Math.min(L, projectsInList) : 1);

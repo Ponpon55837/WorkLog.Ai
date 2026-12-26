@@ -265,6 +265,7 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
  */
 const RETIRED_BASE_SCHEMA = `
 CREATE INDEX IF NOT EXISTS idx_sessions_project_completed ON sessions(project_id, completed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_completed ON sessions(completed_at DESC, id DESC);
 `;
 
 /** The newest definition of a trigger or index in the migrations before `version`, to restore one `version` dropped. */

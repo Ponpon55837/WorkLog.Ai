@@ -435,17 +435,31 @@ export function runKeyset<Row>(
   build: (plan: KeysetPlan) => { sql: string; parameters: readonly SQLInputValue[] },
   /** A caller that already holds the scope (`keysetScope`) passes it, so the identity is read at most once per call. */
   knownScope?: KeysetScope,
+  /**
+   * For a statement that examines a bounded number of rows and tests each: called when its rows end before the page is
+   * full, the last row it examined when the list goes on after it, or undefined. The page then ends as `work_budget`
+   * and continues after that row: it can be short, even empty.
+   */
+  lastExamined?: (plan: KeysetPlan) => Row | undefined,
 ): KeysetPage<Row> | KeysetRefusal {
-  return runKeysetRows(
+  const scope = knownScope ?? keysetScope(db);
+  let made: KeysetPlan | undefined;
+  const page = runKeysetRows(
     db,
     spec,
     request,
     (plan) => {
+      made = plan;
       const { sql, parameters } = build(plan);
       return db.prepare(sql).iterate(...parameters, plan.fetchLimit) as Iterator<Row>;
     },
-    knownScope,
+    scope,
   );
+  if ("outcome" in page || page.completeness.state !== "complete") return page;
+  const last = lastExamined?.(made!);
+  if (last === undefined) return page;
+  const nextCursor = resumeCursor(spec, last, made!.from, request, scope);
+  return { items: page.items, completeness: { state: "partial", reason: "work_budget", nextCursor } };
 }
 
 /**

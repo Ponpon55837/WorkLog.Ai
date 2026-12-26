@@ -163,9 +163,9 @@ CREATE TABLE IF NOT EXISTS session_work_summary_updates (
 
 CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
 -- idx_sessions_project_completed, made here up to schema 62, is dropped by migration 63 (see there).
--- Migration 55 rebuilds idx_sessions_completed on (completed_at DESC, walk_seq DESC) and idx_knowledge_audit_knowledge_occurred
--- on (knowledge_id, occurred_at DESC, sequence DESC, walk_seq DESC); these are the forms a fresh database starts from.
-CREATE INDEX IF NOT EXISTS idx_sessions_completed ON sessions(completed_at DESC, id DESC);
+-- idx_sessions_completed, made here up to schema 79, is dropped by migration 80 (see there).
+-- Migration 55 rebuilds idx_knowledge_audit_knowledge_occurred on (knowledge_id, occurred_at DESC, sequence DESC,
+-- walk_seq DESC); this is the form a fresh database starts from.
 CREATE INDEX IF NOT EXISTS idx_events_session_occurred ON work_events(session_id, occurred_at ASC);
 -- Context decisions now come from workSummary.decisions; drop the old note/closing event index.
 DROP INDEX IF EXISTS idx_events_decisions_occurred;
@@ -214,10 +214,6 @@ export const NAMED_READ_INDEXES = {
     table: "path_stats",
     sql: `CREATE INDEX idx_path_stats_rank
         ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key)`,
-  },
-  idx_sessions_completed: {
-    table: "sessions",
-    sql: "CREATE INDEX idx_sessions_completed ON sessions(completed_at DESC, walk_seq DESC)",
   },
   idx_agent_review_items_effective: {
     table: "agent_review_request_items",
@@ -393,6 +389,11 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: `CREATE INDEX idx_sessions_project_voided_walk ON sessions(project_id, walk_seq DESC) WHERE voided_at IS NOT NULL`,
   },
+  idx_sessions_project_voided_only: {
+    table: "sessions",
+    sql: `CREATE INDEX idx_sessions_project_voided_only ON sessions(project_id, completed_at DESC, walk_seq DESC)
+      WHERE voided_at IS NOT NULL`,
+  },
   idx_events_session_occurred: {
     table: "work_events",
     sql: "CREATE INDEX idx_events_session_occurred ON work_events(session_id, occurred_at ASC)",
@@ -437,7 +438,8 @@ export const NAMED_READ_INDEXES = {
   },
   idx_sessions_agent_client_project: {
     table: "sessions",
-    sql: "CREATE INDEX idx_sessions_agent_client_project ON sessions(agent_client, project_id, voided_at)",
+    sql: `CREATE INDEX idx_sessions_agent_client_project
+      ON sessions(agent_client, project_id, (voided_at IS NULL), completed_at DESC, walk_seq DESC)`,
   },
   idx_knowledge_candidates_project_status: {
     table: "knowledge_candidates",
