@@ -15,11 +15,16 @@ export const PENDING_REASONS = ["newer_version", "rebuilding", "behind", "skippe
 
 export type PendingReason = (typeof PENDING_REASONS)[number];
 
-/** A derived copy of the facts (`projection`) does not provably hold them all; the cuts and cursor of the read stay. */
-export interface PendingCompleteness {
-  state: "pending";
+/** A derived copy of the facts that does not provably hold them all, and why. */
+export interface PendingProjection {
   projection: string;
   reason: PendingReason;
+}
+
+/** The most severe of the projections behind an answer, any others beside it; the cuts and cursor of the read stay. */
+export interface PendingCompleteness extends PendingProjection {
+  state: "pending";
+  alsoPending?: readonly PendingProjection[];
   nextCursor?: string;
   unresumable?: UnresumableWindow;
   alsoUnresumable?: readonly UnresumableWindow[];
@@ -97,14 +102,20 @@ function combinePending(
   parts: readonly (Completeness | ScanCompleteness)[],
   pending: readonly PendingCompleteness[],
 ): PendingCompleteness {
-  const severity = (part: PendingCompleteness): number => PENDING_REASONS.indexOf(part.reason);
-  const [worst] = [...pending].sort((a, b) => severity(a) - severity(b)) as [PendingCompleteness];
+  const severity = ({ reason }: PendingProjection): number => PENDING_REASONS.indexOf(reason);
+  const [worst, ...others] = pending
+    .flatMap(({ projection, reason, alsoPending = [] }) => [{ projection, reason }, ...alsoPending])
+    .sort((a, b) => severity(a) - severity(b))
+    .filter(({ projection }, index, all) => all.findIndex((other) => other.projection === projection) === index) as [
+    PendingProjection,
+    ...PendingProjection[],
+  ];
   const [nextCursor] = parts.flatMap((part) => ("nextCursor" in part && part.nextCursor ? [part.nextCursor] : []));
   const windows = distinctWindows(parts);
   return {
     state: "pending",
-    projection: worst.projection,
-    reason: worst.reason,
+    ...worst,
+    ...(others.length > 0 ? { alsoPending: others } : {}),
     ...(nextCursor ? { nextCursor } : {}),
     ...(windows.length > 0 ? windowFields(windows as [UnresumableWindow, ...UnresumableWindow[]]) : {}),
   };
