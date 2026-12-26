@@ -101,9 +101,9 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
-- A backup that already held rows pointing to an item that does not exist can be restored (#665): the restore refuses only rows the upgrade adds or changes, and the restore result, the integrity check and doctor show how many there are. / 備份裡原本就有資料指向不存在的項目時可以還原：只有升級新增或換掉的才會拒絕；還原結果、完整性檢查與 doctor 會寫出筆數。
+- A backup that already held rows pointing to an item that does not exist can be restored (#665): the restore refuses only rows the upgrade adds or changes, and the restore result, the integrity check and doctor show how many there are. One case still cannot be restored: a backup at schema 43 or earlier with a Session whose project does not exist (updating such a database in place fails too, as before). / 備份裡原本就有資料指向不存在的項目時可以還原：只有升級新增或換掉的才會拒絕；還原結果、完整性檢查與 doctor 會寫出筆數。仍有一種不能還原：schema 43 以前的備份裡，有 Session 的專案已不存在（直接更新這種資料庫也和以前一樣會失敗）。
 
-- Retrying a failed database update does not add backups or delete old ones (#676, #667): a pre-update backup that still matches the data is used again, nothing in the backup folder is removed unless the update is saved, and after it is saved the backup it used always stays. / 更新資料庫失敗後重試，不會多出備份，也不會刪掉舊的：仍與資料相符的更新前備份直接沿用；更新沒有存入時，備份資料夾裡的檔案一個都不刪；存入後，這次用到的備份一定留下。
+- Retrying a failed database update does not add backups or delete old ones (#676, #667): the update first writes a backup and compares it with those already there, and keeps no extra one when the data has not changed; the disk space for this is checked before and after that backup is written; nothing in the backup folder is removed unless the update is saved, and after it is saved the backup it used always stays. / 更新資料庫失敗後重試，不會多出備份，也不會刪掉舊的：更新前先寫一份備份和現有的比對，資料沒變時沿用現有的，不會多留一份；寫備份前後都會確認磁碟空間；更新沒有存入時，備份資料夾裡的檔案一個都不刪；存入後，這次用到的備份一定留下。
 
 - **Search finds Japanese words with a long vowel mark, and words with combining marks (storage, Web, MCP).** `サーバー` was cut into single characters, and Thai or Hindi words lost their vowel marks or were not indexed. The index is rebuilt by the 1.8 upgrade. In a database that mixes Japanese, Thai or Hindi text, the order of search results may differ slightly from before.
 - **搜尋找得到含長音的日文詞和含組合記號的詞（儲存層、Web、MCP）。** 以前 `サーバー` 被切成單字，泰文、印地文的詞會掉母音記號或沒被索引。1.8 升級本來就會重建索引。資料庫混有日文、泰文、印地文時，搜尋結果的先後可能和以前略有不同。

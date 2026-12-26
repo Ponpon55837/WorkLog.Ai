@@ -552,6 +552,9 @@ function leftoverJournalNote(databasePath: string): string {
     : `另外，資料庫旁的暫存檔（-wal）目前占用約 ${gibibytes(leftover)} GiB：還有其他程式（例如 Agent 的 MCP）開著這個資料庫，SQLite 要等它們讀完才能清空；它們關閉後，下次更新前 Work Intelligence 會自動回收。`;
 }
 
+/** What a kept backup does for the next attempt, wherever a message says it was kept. */
+const REUSED_NEXT_TIME = "資料庫沒有變動時，下次更新會沿用這一份，不會多留一份";
+
 /** Refused under the lock, before any change to the database, when what the upgrade writes cannot fit. */
 function upgradeSpaceOrRefuse(
   db: DatabaseSync,
@@ -570,17 +573,37 @@ function upgradeSpaceOrRefuse(
       ? `SQLite 的暫存資料夾也在這個磁碟上，建立索引時的暫存檔最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；`
       : "";
   const place = { database: "資料庫", backup: "備份資料夾", temporary: "暫存資料夾" }[volume];
-  const parts =
-    volume === "database"
-      ? `更新需要在資料庫所在磁碟暫時使用約 ${gibibytes(neededBytes)} GiB（${
-          backupBytes > 0 ? `更新前的備份約 ${gibibytes(backupBytes)} GiB，會保留下來；` : ""
-        }${temporary}更新過程寫在資料庫旁的暫存最多約 ${gibibytes(neededBytes - (copy === "kept" ? backupBytes : 0) - temporaryBytes - UPGRADE_HEADROOM_BYTES)} GiB，完成或取消後歸還；另外留 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB 給系統），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
-      : volume === "backup"
-        ? `更新前的備份需要在備份資料夾所在磁碟使用約 ${gibibytes(neededBytes)} GiB（${temporary}含留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB），這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`
-        : `更新建立索引時，SQLite 會在暫存資料夾（${directory}）寫入暫存檔，最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；加上留給系統的 ${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB，需要約 ${gibibytes(neededBytes)} GiB，這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`;
+  const needed = `約 ${gibibytes(neededBytes)} GiB`;
+  const headroom = `${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB`;
+  const only = `這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`;
+  const compared = `更新前會先寫一份備份（約 ${gibibytes(backupBytes)} GiB）和現有的比對，相同就不會留下`;
+  let parts: string;
+  if (volume === "database") {
+    const journalBytes = neededBytes - (copy === "kept" ? backupBytes : 0) - temporaryBytes - UPGRADE_HEADROOM_BYTES;
+    const backup =
+      backupBytes === 0
+        ? ""
+        : copy === "kept"
+          ? `更新前的備份約 ${gibibytes(backupBytes)} GiB，會保留下來；`
+          : `${compared}，比對時用的也是這些空間；`;
+    parts = `更新需要在資料庫所在磁碟暫時使用${needed}（${backup}${temporary}更新過程寫在資料庫旁的暫存最多約 ${gibibytes(journalBytes)} GiB，完成或取消後歸還；另外留 ${headroom} 給系統），${only}`;
+  } else if (volume === "temporary") {
+    parts = `更新建立索引時，SQLite 會在暫存資料夾（${directory}）寫入暫存檔，最多約 ${gibibytes(temporaryBytes)} GiB，完成或取消後歸還；加上留給系統的 ${headroom}，需要${needed}，${only}`;
+  } else if (copy === "compared") {
+    const there = listDatabaseBackups(databasePath, backupDirectory).filter(({ kind }) => kind === "migration");
+    const total = there.reduce((sum, { bytes }) => sum + bytes, 0);
+    // Said only where it helps: with SQLite's temporary files here too, the room they need stays the same.
+    const removable = temporaryBytes === 0 ? "，不再需要的可以刪除" : "";
+    parts = `${compared}；備份資料夾所在磁碟需要${needed}（${temporary}含留給系統的 ${headroom}），${only}。備份資料夾裡已有 ${there.length} 份這個資料庫的更新前備份，共約 ${gibibytes(total)} GiB${removable}`;
+  } else {
+    const use = copy === "kept" ? "更新前的備份需要在備份資料夾所在磁碟使用" : "備份資料夾所在磁碟需要留有";
+    parts = `${use}${needed}（${temporary}含留給系統的 ${headroom}），${only}`;
+  }
+  const checked = copy === "none" ? "寫好更新前的備份後重新確認，" : "";
+  const removed = copy === "none" ? "剛才寫的備份已經刪除，" : "";
   throw new DatabaseInitializationError(
     "DATABASE_DISK_FULL",
-    `磁碟空間不足，無法安全更新資料庫：${parts}。請在${place}所在磁碟再釋放約 ${gibibytes(neededBytes - freeBytes)} GiB 後再試。Work Intelligence 尚未修改資料庫，也沒有寫入任何檔案。${leftoverJournalNote(databasePath)}`,
+    `磁碟空間不足，無法安全更新資料庫：${checked}${parts}。請在${place}所在磁碟再釋放約 ${gibibytes(neededBytes - freeBytes)} GiB 後再試。${removed}Work Intelligence 尚未修改資料庫，也沒有留下任何檔案。${leftoverJournalNote(databasePath)}`,
   );
 }
 
@@ -610,7 +633,7 @@ function upgradeDiskFull(
   const state = unchanged
     ? `更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
         keptBytes
-          ? `更新前的備份（約 ${keptBytes} GiB）已保留；資料庫沒有變動時，下次更新會直接沿用它，不會再寫一份。需要空間時可以在備份資料夾刪除它，下次更新會重寫。`
+          ? `更新前的備份（約 ${keptBytes} GiB）已保留；${REUSED_NEXT_TIME}；比對時會暫時多用約 ${keptBytes} GiB。`
           : ""
       }`
     : `更新已取消，但無法確認資料庫仍是更新前的版本${
@@ -738,7 +761,7 @@ function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseIn
   const kept = upgrade.backup === "kept" ? "更新前的備份已保留" : "";
   const message = unchanged
     ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
-        kept ? `（${kept}；資料庫沒有變動時，下次更新會直接沿用它）` : ""
+        kept ? `（${kept}；${REUSED_NEXT_TIME}）` : ""
       }。${disk ? `${disk}。` : "請更新 Work Intelligence。"}`
     : `Work Intelligence 無法安全完成資料庫升級，也無法確認資料庫仍是更新前的版本${kept ? `；${kept}` : ""}。${
         disk
@@ -780,11 +803,10 @@ export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unkn
 /*
  * A current database is only read: opening it needs no write lock, so another process's write cannot block it.
  * Otherwise one write transaction re-reads the state, writes the pre-migration backup (or takes the one already there of
- * this state) and migrates, so a process that
- * lost the race finds the database current once it has the lock and writes no second backup. Nothing is written to the
- * file before the stored-time preflight has passed: the switch to WAL, which rewrites a rollback-journal file's header,
- * comes after the upgrade commits. A new database runs this on a private staging file (`createDatabaseFile`), so its
- * first migration and switch are never seen at the database's name.
+ * this state) and migrates, so a process that lost the race finds the database current once it has the lock and writes no
+ * second backup. Nothing is written to the file before the stored-time preflight has passed: the switch to WAL, which
+ * rewrites a rollback-journal file's header, comes after the upgrade commits. A new database runs this on a private
+ * staging file (`createDatabaseFile`), so its first migration and switch are never seen at the database's name.
  */
 export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,

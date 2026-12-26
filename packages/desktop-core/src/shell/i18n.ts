@@ -411,7 +411,7 @@ const zhTW: ShellMessages = {
     },
     DB_DISK_FULL: {
       title: "磁碟空間不夠更新資料庫",
-      hint: "更新需要放得下一份會保留的更新前備份，以及更新過程的暫存（完成或取消後歸還）。請先釋放資料庫、備份資料夾與 SQLite 暫存資料夾所在磁碟的空間。",
+      hint: "更新前會先寫一份備份（已有相同資料的備份時會沿用那一份，不會多留一份），更新過程也需要暫存空間，完成或取消後歸還。請先釋放資料庫、備份資料夾與 SQLite 暫存資料夾所在磁碟的空間。",
     },
     DB_IDENTITY_CHANGED: { title: "資料庫已不是先前確認的那一份", hint: "檔案可能被取代。請重新選擇並確認資料庫。" },
     DB_INTEGRITY_CHECK_FAILED: {
@@ -561,7 +561,7 @@ const zhTW: ShellMessages = {
     },
     backup: {
       none: "",
-      kept: "這次寫出的更新前備份留在備份資料夾，大小和資料庫差不多；資料庫可以正常開啟後，可以在 Dashboard 的「專案 → 資料備份」刪除這份「資料庫遷移前」備份。",
+      kept: "這次用的更新前備份留在備份資料夾，大小和資料庫差不多。同樣的資料再更新時會沿用這一份，不會多留一份；資料庫可以正常開啟後，可以在 Dashboard 的「專案 → 資料備份」刪除這份「資料庫遷移前」備份。",
     },
     offers: {
       update: "請在「狀態」分頁按「先備份再更新資料庫」；更新前會自動備份。",
@@ -819,7 +819,7 @@ const en: ShellMessages = {
     },
     DB_DISK_FULL: {
       title: "Not enough disk space to update the database",
-      hint: "The update needs room for a pre-update backup it keeps and for its temporary data, which it gives back when it finishes or is cancelled. Free space on the disks that hold the database, the backups folder and SQLite's temporary folder first.",
+      hint: "The update first writes a backup (when a backup of the same data is already there, that one is used again and no extra one is kept) and also needs temporary space, which it gives back when it finishes or is cancelled. Free space on the disks that hold the database, the backups folder and SQLite's temporary folder first.",
     },
     DB_IDENTITY_CHANGED: {
       title: "The database is no longer the one you confirmed",
@@ -989,7 +989,7 @@ const en: ShellMessages = {
     },
     backup: {
       none: "",
-      kept: "The pre-update backup from this attempt stays in the backups folder and is about as large as the database. Once the database opens normally, you can delete that “Before database migration” backup under Projects → Data backup in the Dashboard.",
+      kept: "The pre-update backup used by this attempt stays in the backups folder and is about as large as the database. An update of the same data uses it again and keeps no extra one. Once the database opens normally, you can delete that “Before database migration” backup under Projects → Data backup in the Dashboard.",
     },
     offers: {
       update: "Choose “Back up and update database” on the Status tab; a backup is made before the update.",
