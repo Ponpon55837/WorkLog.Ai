@@ -36,7 +36,8 @@ export const NO_CHANGES: Readonly<Partial<Record<ProjectDataTable, string>>> = {
   session_decisions: "part of its Session that no projection reads",
   knowledge_page_versions: "earlier texts of a page; a projection reads the page row only",
   session_diagrams: "no projection reads diagrams",
-  knowledge_audit: "history of a change that also writes the knowledge row",
+  knowledge_audit:
+    "history of a change that also writes the knowledge row, or a decision about replacements that no projection reads",
   knowledge_candidate_requests: "a request's frozen inputs, not the grounds of a record",
   report_synthesis_requests: "a request's frozen inputs, not the grounds of a record",
   report_presentations: "how a report is shown; its references are on the report row",

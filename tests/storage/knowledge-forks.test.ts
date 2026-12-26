@@ -66,6 +66,12 @@ function carry(from: Machine, to: Machine, path: ImportPath = "bundle") {
   });
 }
 
+function forkReminders(m: Machine) {
+  const result = m.store.getAttention({ kind: "knowledge" });
+  if (result.outcome !== "attention") throw new Error(result.outcome);
+  return result.items.filter((item) => item.reason === "forked");
+}
+
 function activeRules(m: Machine) {
   const result = m.store.searchKnowledge({ projectRoot: m.root });
   if (result.outcome !== "knowledge") throw new Error(result.outcome);
@@ -78,6 +84,9 @@ function othersOf(m: Machine, id: string): string[] | undefined {
   if (result.outcome !== "knowledge_history") throw new Error(result.outcome);
   return result.knowledge.forkedWith?.ids;
 }
+
+const keep = (m: Machine, knowledgeId: string, ruleIds: string[]) =>
+  m.store.keepKnowledgeFork({ projectRoot: m.root, knowledgeId, ruleIds });
 
 describe("two replacements of one Knowledge item", () => {
   it.each(IMPORT_PATHS)("shows both computers the same fork after both imports (%s)", (path) => {
@@ -98,6 +107,7 @@ describe("two replacements of one Knowledge item", () => {
       expect(othersOf(m, rule)).toBeUndefined();
       expect(othersOf(m, x)).toEqual([y]);
       expect(othersOf(m, y)).toEqual([x]);
+      expect(forkReminders(m)).toMatchObject([{ sourceId: rule, count: 2, target: { knowledgeIds: [x, y].sort() } }]);
     }
   });
 
@@ -106,8 +116,10 @@ describe("two replacements of one Knowledge item", () => {
     const rule = record(m, "Old rule");
     const x = record(m, "X", rule);
     expect(othersOf(m, x)).toBeUndefined();
+    expect(forkReminders(m)).toEqual([]);
     const y = record(m, "Y", rule);
     expect(othersOf(m, x)).toEqual([y]);
+    expect(forkReminders(m)).toHaveLength(1);
   });
 
   it("keeps asking when one of the replacements is replaced again", () => {
@@ -118,6 +130,7 @@ describe("two replacements of one Knowledge item", () => {
     const x2 = record(m, "X, second version", x);
     expect(othersOf(m, x2)).toEqual([y]);
     expect(othersOf(m, y)).toEqual([x2]);
+    expect(forkReminders(m)).toMatchObject([{ sourceId: rule, count: 2 }]);
   });
 
   it("tells of every undecided fork above an item, the nearest first", () => {
@@ -201,5 +214,124 @@ describe("two replacements of one Knowledge item", () => {
     expect(sayFork()).toEqual([]);
     setStatus(m, y, "active");
     expect(sayFork()).toEqual(Object.keys(readers).filter((name) => name !== "candidate titles"));
+  });
+
+  it("takes a decision only on the active rules as they are, and shows a hidden reminder again when they change", () => {
+    const m = machine();
+    const rule = record(m, "Old rule");
+    const x = record(m, "X", rule);
+    const y = record(m, "Y", rule);
+    const [seen] = forkReminders(m);
+    m.store.updateAttentionPreference({
+      projectId: seen!.projectId!,
+      kind: "knowledge",
+      sourceId: seen!.sourceId,
+      sourceRevision: seen!.sourceRevision,
+      expectedRevision: 0,
+      action: "hide",
+    });
+    expect(forkReminders(m)).toEqual([]);
+    const x2 = record(m, "X, second version", x);
+    const audits = () => m.store.databaseHandle.prepare("SELECT COUNT(*) AS n FROM knowledge_audit").get();
+    const before = audits();
+    expect(keep(m, rule, [x, y])).toEqual({
+      outcome: "rejected",
+      reason: "fork_changed",
+      knowledgeId: rule,
+      ruleIds: [x2, y].sort(),
+    });
+    expect(audits()).toEqual(before);
+    const [again] = forkReminders(m);
+    expect(again?.sourceRevision).not.toBe(seen!.sourceRevision);
+    expect(again?.target.knowledgeIds).toEqual([x2, y].sort());
+  });
+
+  it("keeps a decision made on a later version through the version after it", () => {
+    const m = machine();
+    const rule = record(m, "Old rule");
+    const x = record(m, "X", rule);
+    const y = record(m, "Y", rule);
+    const x2 = record(m, "X, second version", x);
+    expect(keep(m, rule, [x2, y])).toMatchObject({ outcome: "knowledge_fork_kept" });
+    const x3 = record(m, "X, third version", x2);
+    expect([othersOf(m, x3), othersOf(m, y), forkReminders(m)]).toEqual([undefined, undefined, []]);
+  });
+
+  it("asks no more once every rule is kept, not after a new version either, and asks again about a new branch", () => {
+    const m = machine();
+    const rule = record(m, "Old rule");
+    const x = record(m, "X", rule);
+    const y = record(m, "Y", rule);
+    const fork = () => m.store.getKnowledgeFork({ projectRoot: m.root, knowledgeId: rule });
+    expect(fork()).toMatchObject({ outcome: "knowledge_fork", open: true, ruleIds: [x, y].sort() });
+    for (const wrong of [[x], [x, y, rule], [x, "no-such-rule"]]) {
+      expect(keep(m, rule, wrong)).toMatchObject({ outcome: "rejected", ruleIds: [x, y].sort() });
+    }
+    expect(keep(m, rule, [y, x])).toMatchObject({ outcome: "knowledge_fork_kept", duplicate: false });
+    const written = m.store.databaseHandle.prepare("SELECT data_revision FROM change_revisions").get();
+    expect(keep(m, rule, [x, y])).toMatchObject({ outcome: "knowledge_fork_kept", duplicate: true });
+    expect(m.store.databaseHandle.prepare("SELECT data_revision FROM change_revisions").get()).toEqual(written);
+    expect(fork()).toMatchObject({ open: false, rules: [{ status: "active" }, { status: "active" }] });
+    expect([othersOf(m, x), othersOf(m, y), forkReminders(m)]).toEqual([undefined, undefined, []]);
+    const x2 = record(m, "X, second version", x);
+    expect([othersOf(m, x2), forkReminders(m)]).toEqual([undefined, []]);
+    const z = record(m, "Z", rule);
+    expect(othersOf(m, z)).toEqual(expect.arrayContaining([x2, y]));
+    expect(forkReminders(m)).toMatchObject([{ sourceId: rule, count: 3 }]);
+  });
+
+  it("answers from the state of this moment after each way to settle or reopen a fork", () => {
+    const m = machine();
+    const rule = record(m, "Old rule");
+    const x = record(m, "X", rule);
+    const y = record(m, "Y", rule);
+    setStatus(m, x, "archived");
+    expect([othersOf(m, y), forkReminders(m)]).toEqual([undefined, []]);
+    expect(keep(m, rule, [y])).toMatchObject({ outcome: "rejected", ruleIds: [y] });
+    setStatus(m, x, "active");
+    expect(othersOf(m, y)).toEqual([x]);
+    // One new rule for both: it replaces one of them and the other is archived.
+    const both = record(m, "Both", x);
+    expect(othersOf(m, both)).toEqual([y]);
+    setStatus(m, y, "archived");
+    expect([othersOf(m, both), forkReminders(m)]).toEqual([undefined, []]);
+  });
+
+  it("takes no decision for a project that is not tracked, or about an item of another one", () => {
+    const [m, other] = [machine(), machine()];
+    const rule = record(m, "Old rule");
+    const ids = [record(m, "X", rule), record(m, "Y", rule)];
+    expect(keep(other, rule, ids)).toMatchObject({ outcome: "not_found" });
+    m.store.updateProject(m.projectId, { status: "paused" });
+    expect(keep(m, rule, ids)).toMatchObject({ outcome: "skipped" });
+    m.store.updateProject(m.projectId, { status: "tracked" });
+    expect(forkReminders(m)).toHaveLength(1);
+  });
+
+  it("answers for a line of 20,000 replacements and for items that replaced one another in a circle", () => {
+    const m = machine();
+    const db = m.store.databaseHandle;
+    const first = record(m, "Old rule");
+    const insert = db.prepare(
+      `INSERT INTO knowledge (id, project_id, idempotency_key, kind, title, body, tags_json, references_json, status,
+         created_at, updated_at, supersedes_id)
+       VALUES (?, ?, ?, 'decision', 'Rule', 'Body', '[]', '[]', ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ?)`,
+    );
+    const LINE = 20_000;
+    db.exec("BEGIN");
+    for (let at = 0; at < LINE; at += 1) {
+      const status = at === LINE - 1 ? "active" : "archived";
+      insert.run(`line-${at}`, m.projectId, `line-${at}`, status, at === 0 ? first : `line-${at - 1}`);
+    }
+    insert.run("other", m.projectId, "other", "active", first);
+    insert.run("ring-a", m.projectId, "ring-a", "active", null);
+    insert.run("ring-b", m.projectId, "ring-b", "active", "ring-a");
+    insert.run("ring-c", m.projectId, "ring-c", "active", "ring-a");
+    db.exec("UPDATE knowledge SET supersedes_id = 'ring-b' WHERE id = 'ring-a'");
+    db.exec("COMMIT");
+    expect(othersOf(m, "other")).toEqual([`line-${LINE - 1}`]);
+    expect(othersOf(m, `line-${LINE - 1}`)).toEqual(["other"]);
+    expect(othersOf(m, "ring-c")).toEqual(["ring-b"]);
+    expect(forkReminders(m).map((item) => item.sourceId)).toEqual(expect.arrayContaining([first, "ring-a"]));
   });
 });

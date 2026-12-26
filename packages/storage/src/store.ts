@@ -153,6 +153,8 @@ import type {
   ProjectRecord,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  KeepKnowledgeForkResult,
+  KnowledgeForkQueryResult,
   SetKnowledgeConventionResult,
   ReportExportFormat,
   ReportExportResult,
@@ -2240,6 +2242,18 @@ export class WorkIntelligenceStore {
     confirmed: boolean;
   }): SetKnowledgeConventionResult {
     return this.knowledgeService.setKnowledgeConvention(input);
+  }
+
+  public getKnowledgeFork(input: { projectRoot: string; knowledgeId: string }): KnowledgeForkQueryResult {
+    return this.knowledgeService.getKnowledgeFork(input);
+  }
+
+  public keepKnowledgeFork(input: {
+    projectRoot: string;
+    knowledgeId: string;
+    ruleIds: readonly string[];
+  }): KeepKnowledgeForkResult {
+    return this.knowledgeService.keepKnowledgeFork(input);
   }
 
   public getKnowledgeHistory(input: KnowledgeHistoryQuery): KnowledgeHistoryResult {
