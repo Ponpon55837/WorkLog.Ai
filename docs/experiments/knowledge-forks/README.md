@@ -3,6 +3,7 @@
 合成資料。產品的式子寫在 `packages/storage/src/knowledge-forks.ts` 開頭，這裡是三支可以重跑的程式。
 
 ```
+有效的取代(c → p) ⟺ 同專案 ∧ ¬(c 和 p 在同一個圈上)，所以剩下的一定是樹
 分支(p) = p 的直接取代 c，而且 c 自己或 c 的任何後代有效
 分岔(p) ⟺ |分支(p)| ≥ 2 ∧ 沒有一次「都保留」涵蓋全部分支
 規則(p) = 各分支上有效的規則          接受「都保留」⟺ 送來的 id = 規則(p)；歷程存分支 id
@@ -14,7 +15,7 @@
 
 ## 錯版
 
-`node docs/experiments/knowledge-forks/mutants.mjs <另一個 worktree> 0/1`：把 26 種錯誤改進產品，再跑 `tests/storage/knowledge-forks.test.ts` 與 `knowledge-forks-random.test.ts`。26 種都變紅，其中 12 種和模型的錯版對應，5 種針對「比對用有效規則、歷程存分支」，9 種是另外選的。
+`node docs/experiments/knowledge-forks/mutants.mjs <另一個 worktree> 0/1`：把 36 種錯誤改進產品，再跑 `tests/storage/knowledge-forks.test.ts` 與 `knowledge-forks-random.test.ts`。36 種都變紅，其中 12 種和模型的錯版對應，5 種針對「比對用有效規則、歷程存分支」，10 種是另外選的，4 種來自紅隊，5 種是某個出口沒有標示。紅隊的另外兩種（更正沒有檢查摘要不同、作廢時間的精度）屬於證據更正，這裡沒有那段程式。
 
 `FORK_HISTORIES=0-160` 會把隨機歷史擴大成兩條匯入路徑各 160 段（三台電腦、每段 14 步，再互相匯入兩輪）；平常只跑各 4 段。
 
