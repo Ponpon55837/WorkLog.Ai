@@ -1,0 +1,302 @@
+// What the owner settled as different from the agreed file, one function each, drawn onto that file before the two are
+// compared. `by` is "裁定" for what the task names, "另列" for what this round found and reports for a decision.
+// Everything here is written out by hand; nothing is copied from what the product measured.
+/* global DATA, KINDS, icon */
+export const RULINGS = [
+  {
+    name: "preview-only",
+    by: "另列",
+    reason: "「虛構資料，僅供比較設計」是定案檔對自己的說明，產品沒有這句話要說。",
+    screens: "all",
+    after() {
+      document.querySelector(".note > span").textContent = "";
+    },
+  },
+  {
+    name: "nav-badges",
+    by: "裁定",
+    reason: "導覽徽章：歷程的未結項與知識的待確認各有筆數，數字用前景色才看得清楚。",
+    screens: "all",
+    after({ values, screen }) {
+      const counts = values.badges[screen === "graph" ? "graph" : "main"];
+      for (const [view, count] of Object.entries(counts)) {
+        if (!count) continue;
+        const link = document.querySelector(`.nav a[href="#${view}"]`);
+        link.style.position = "relative";
+        link.insertAdjacentHTML(
+          "beforeend",
+          `<span style="position:absolute;top:2px;left:calc(50% + 6px);display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:rgba(187,128,9,.4);color:var(--fg);font-size:13px;font-weight:500;line-height:1">${count}</span>`,
+        );
+      }
+    },
+  },
+  {
+    name: "refresh",
+    by: "裁定",
+    reason: "重新整理鈕：資料由別的程式寫入，要能不重開頁面就讀到。",
+    screens: "all",
+    after() {
+      const manage = document.querySelector('.nav a[href="#manage"]');
+      manage.style.marginTop = "0";
+      const mark = icon("x-again").replace("<svg", '<svg style="width:18px;height:18px"');
+      manage.insertAdjacentHTML(
+        "beforebegin",
+        `<div style="display:flex;justify-content:center;margin-top:auto"><button class="icon-btn" aria-label="重新整理">${mark}</button></div>`,
+      );
+    },
+  },
+  {
+    name: "page-kind",
+    by: "另列",
+    reason: "今天的待處理也列出來源要核對的知識頁；定案檔的種類表沒有這一種，只給它圖示的說明。",
+    screens: ["home"],
+    before() {
+      KINDS.page = { label: "知識頁", actions: [] };
+    },
+  },
+  {
+    name: "unstored-reason",
+    by: "另列",
+    reason: "決策只存內容、來源與狀態，沒有存理由；存不進去的那一格拿掉，不留空段落。",
+    screens: ["home", "pending", "log"],
+    after() {
+      for (const h of document.querySelectorAll(".doc h2"))
+        if (h.textContent === "當時的理由") h.closest("section").remove();
+      for (const p of document.querySelectorAll(".decision > .text")) if (!p.textContent.trim()) p.remove();
+    },
+  },
+  {
+    name: "folds-after-text",
+    by: "裁定",
+    reason: "歷程的收合段落在內文後面：先讀做了什麼，再看證據與紀錄。",
+    screens: ["log"],
+    after() {
+      const folds = document.querySelector(".doc .folds");
+      folds.parentElement.append(folds);
+    },
+  },
+  {
+    name: "paging",
+    by: "裁定",
+    reason: "分頁與每頁筆數：清單是一頁一頁讀的，要說得出這一頁是哪幾筆。",
+    screens: ["log", "know"],
+    after({ screen }) {
+      const total = document.querySelectorAll(".list-body .row").length;
+      const perPage = { log: 20, know: 10 }[screen];
+      const size = `<label class="pick" style="flex:none;width:96px"><select style="min-height:28px"><option>每頁 ${perPage} 筆</option></select>${icon("down")}</label>`;
+      document
+        .querySelector(".list-body")
+        .insertAdjacentHTML(
+          "afterend",
+          `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 16px;color:var(--fg-muted);font-size:13px">${size}<span>1 到 ${total}，共 ${total} 筆</span></div>`,
+        );
+    },
+  },
+  {
+    name: "filter-button",
+    by: "裁定",
+    reason: "篩選鈕：三個選項旁邊多一顆，打開在這一欄裡找字的框。",
+    screens: ["know"],
+    after() {
+      const mark = icon("x-filter").replace("<svg", '<svg style="width:18px;height:18px"');
+      document
+        .querySelector(".list-head .ctl")
+        .insertAdjacentHTML("beforeend", `<button class="icon-btn" aria-label="更多篩選">${mark}</button>`);
+    },
+  },
+  {
+    name: "unchecked-notice",
+    by: "另列",
+    reason: "定案檔把「有 1 條這次沒完成過時檢查」寫死在畫面上；沒有這種條目時不說這句話。",
+    screens: ["know"],
+    after({ values }) {
+      if (Object.values(values.X.know).some((k) => k.unchecked)) return;
+      for (const note of document.querySelectorAll(".list .caution"))
+        if (note.textContent.includes("沒完成過時檢查")) note.remove();
+    },
+  },
+  {
+    name: "kind-count",
+    by: "另列",
+    reason: "知識的種類是產品自己的五種，沒有「事實」；只數有的種類。知識由工作整理出來，沒有「新增一條」。",
+    screens: ["know"],
+    after() {
+      const count = new Map();
+      for (const { kind } of DATA.knowledge) count.set(kind, (count.get(kind) ?? 0) + 1);
+      const words = ["決策", "慣例", "注意", "操作流程", "技能"].filter((kind) => count.has(kind));
+      const foot = [...document.querySelectorAll(".list-body .empty")].at(-1);
+      foot.textContent = words.map((kind) => `${kind} ${count.get(kind)} 條`).join("、");
+    },
+  },
+  {
+    name: "page-upkeep",
+    by: "裁定",
+    reason: "知識頁的「問題」與「檢查位置」留在右側資料欄最後：頁面回答什麼、核對到哪裡，都要說得出來。",
+    screens: ["pages"],
+    after({ values }) {
+      const id = document.querySelector(".row[aria-current], .row.is-open")?.getAttribute("href") ?? "";
+      const { question, checked } = values.upkeep[id.split("-")[1]] ?? Object.values(values.upkeep)[0];
+      document
+        .querySelector(".facts")
+        .insertAdjacentHTML(
+          "beforeend",
+          `<dl><div><dt>問題</dt><dd>${question}</dd></div><div><dt>檢查位置</dt><dd>${checked}</dd></div></dl>`,
+        );
+    },
+  },
+  {
+    name: "view-all",
+    by: "裁定",
+    reason: "查看全部：今天只列今天的工作，要有路到全部工作。",
+    screens: ["home"],
+    after() {
+      const group = [...document.querySelectorAll(".group")].find((g) => g.textContent.startsWith("今天完成"));
+      group.insertAdjacentHTML(
+        "beforeend",
+        `<a class="link" href="#log" style="display:inline-flex;align-items:center;gap:4px;margin-left:auto">查看全部${icon("go")}</a>`,
+      );
+    },
+  },
+  {
+    name: "thread-owed",
+    by: "另列",
+    reason:
+      "「還欠 N 件」是算法不同，不是資料不同：API 數的是整條脈絡沒通過的工作、待確認的決策與未結項；定案檔只數最後一筆沒驗的。這輪不改 REST，件數與列出的事照 API。",
+    screens: ["graph"],
+    after({ values }) {
+      const { threads, owed } = values.graph;
+      const rows = [...document.querySelectorAll(".list-body .row")];
+      threads.forEach((thread, i) => {
+        const sub = rows[i].querySelector(".row-sub");
+        const [project, count] = sub.textContent.split(" · ");
+        sub.textContent = [project, count, ...(thread.owed ? [`還欠 ${thread.owed} 件`] : [])].join(" · ");
+      });
+      const lead = document.querySelector(".doc .lead");
+      lead.textContent = lead.textContent.replace(/還欠 \d+ 件。/, `還欠 ${threads[0].owed} 件。`);
+      const label = { decision: "等確認", outstanding: "沒做完", verification: "失敗" };
+      const list = document.querySelector(".t-owed");
+      const [first] = list.children;
+      list.replaceChildren(
+        ...owed.map((item) => {
+          const row = first.cloneNode(true);
+          const [kind, text, time] = row.children;
+          kind.textContent = label[item.kind];
+          text.textContent = item.kind === "verification" ? item.title : item.text;
+          time.textContent = item.when;
+          return row;
+        }),
+      );
+    },
+  },
+  {
+    name: "thread-duration",
+    by: "另列",
+    reason: "多久做完的寫法全產品一種：歷程裁定寫「1 小時 35 分」，脈絡的明細跟著寫，不寫「95 分鐘」。",
+    screens: ["graph"],
+    after() {
+      for (const span of document.querySelectorAll(".t-detail .state span"))
+        span.textContent = span.textContent.replace(/(\d+) 分鐘$/, (_, n) =>
+          [n >= 60 ? `${Math.floor(n / 60)} 小時` : "", n % 60 ? `${n % 60} 分` : ""].filter(Boolean).join(" "),
+        );
+    },
+  },
+  {
+    name: "thread-loose-count",
+    by: "另列",
+    reason: "定案檔把「另有 18 筆」寫死；API 沒有給沒接著別的工作的筆數，產品只說它們在哪裡看。",
+    screens: ["graph"],
+    after() {
+      const note = [...document.querySelectorAll(".list-body p")].find((p) => p.textContent.startsWith("另有 18 筆"));
+      note.innerHTML = '沒有接著別的工作的紀錄，<a class="link" href="#log">在歷程看</a>。';
+    },
+  },
+  {
+    name: "backfill-words",
+    by: "另列",
+    reason: "補上缺的資料補的是改過的檔案與驗證紀錄；定案檔寫成分支、提交、來源，那些不從這裡補。",
+    screens: ["manage"],
+    after() {
+      for (const e of document.querySelectorAll(".row-sub"))
+        if (e.textContent === "分支、提交、來源") e.textContent = "改動的檔案、驗證紀錄";
+      for (const e of document.querySelectorAll(".line small"))
+        e.textContent.includes("少了分支或提交") &&
+          (e.textContent = e.textContent.replace("分支或提交", "改過的檔案或驗證紀錄"));
+    },
+  },
+  {
+    name: "project-note",
+    by: "另列",
+    reason: "專案沒有「說明」這個欄位可以存，也沒有地方填；整列拿掉，不留空的一列。",
+    screens: ["manage"],
+    after() {
+      for (const line of document.querySelectorAll(".doc .line"))
+        if (line.querySelector(".main").firstChild.textContent === "說明") line.remove();
+    },
+  },
+  {
+    name: "project-menu",
+    by: "裁定",
+    reason: "專案的直三點：少用的「忽略這個專案」收在標題旁的選單裡。",
+    screens: ["manage"],
+    after() {
+      const article = document.querySelector(".doc article");
+      article.style.position = "relative";
+      const mark = icon("x-more").replace("<svg", '<svg style="width:20px;height:20px"');
+      article.insertAdjacentHTML(
+        "beforeend",
+        `<button class="icon-btn" aria-label="其他操作" style="position:absolute;top:0;right:0">${mark}</button>`,
+      );
+    },
+  },
+  {
+    name: "report-dots",
+    by: "裁定",
+    reason: "報告的直三點：複製簡報網頁、分享等少用的動作收在工具列最前面的選單。",
+    screens: ["report"],
+    after() {
+      const mark = icon("x-more").replace("<svg", '<svg style="width:20px;height:20px"');
+      document
+        .querySelector(".bar .icon-btn, .bar .menu")
+        .insertAdjacentHTML("beforebegin", `<button class="icon-btn" aria-label="其他操作">${mark}</button>`);
+    },
+  },
+  {
+    name: "date-menu",
+    by: "裁定",
+    reason: "日期範圍選單：自己的月曆能挑一天也能挑一段，系統的日期欄做不到，各平台長得也不一樣。",
+    screens: ["report"],
+    after() {
+      const input = document.querySelector(".list-head .inline-date input");
+      // The agreed file has no calendar among its marks.
+      const mark =
+        '<svg style="width:18px;height:18px" viewBox="0 0 256 256" fill="currentColor"><path d="M208,28H188V24a12,12,0,0,0-24,0v4H92V24a12,12,0,0,0-24,0v4H48A20,20,0,0,0,28,48V208a20,20,0,0,0,20,20H208a20,20,0,0,0,20-20V48A20,20,0,0,0,208,28ZM68,52a12,12,0,0,0,24,0h72a12,12,0,0,0,24,0h16V76H52V52ZM52,204V100H204V204Z"/></svg>';
+      const down = icon("down").replace("<svg", '<svg style="width:16px;height:16px"');
+      input.closest(".inline-date").outerHTML =
+        `<button style="display:flex;align-items:center;gap:4px;width:100%;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-control);background:var(--bg-raised);color:var(--fg-muted);font-size:14px">${mark}<span style="flex:1;color:var(--fg);text-align:left">${input.value.replaceAll("-", "/")}</span>${down}</button>`;
+    },
+  },
+  {
+    name: "report-body",
+    by: "裁定",
+    reason:
+      "報告正文的結構之後另外改版（#734）：這輪正文留著產品自己的「更多數字」與「用表格看」兩個收合段、整週七天的長條；只對齊外框、工具列、收合區、間距與字級。",
+    screens: ["report"],
+    after() {
+      const section = (title) =>
+        [...document.querySelectorAll(".doc section")].find((s) => s.querySelector("h2")?.textContent === title);
+      const fold = (title) =>
+        `<details style="margin-top:8px"><summary>${icon("right")}<span>${title}</span></summary></details>`;
+      const stats = section("數字").querySelector(".stats");
+      [...stats.children].slice(1).forEach((stat) => stat.remove());
+      stats.insertAdjacentHTML("afterend", fold("更多數字"));
+      const days = section("每天的工作量");
+      const bars = days.querySelector(".bars");
+      for (const day of ["六", "日"].slice(bars.children.length - 5))
+        bars.insertAdjacentHTML(
+          "beforeend",
+          `<button><span class="stack"></span><span class="lab num">${day}</span></button>`,
+        );
+      days.insertAdjacentHTML("beforeend", fold("用表格看"));
+    },
+  },
+];
