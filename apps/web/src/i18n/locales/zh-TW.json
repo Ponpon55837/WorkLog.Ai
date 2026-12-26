@@ -511,7 +511,6 @@
     "overlapRecordGone": "已不存在的紀錄",
     "overlapSimilarity": "相似度 {score}",
     "rationale": "依據：{rationale}",
-    "recordsFromSessionsThatReported": "Session 套用後回報仍有效、回報已不成立，或在這裡手動確認的紀錄",
     "references": "參考資料",
     "reject": "拒絕",
     "rejectThisCandidate": "拒絕這筆候選？",

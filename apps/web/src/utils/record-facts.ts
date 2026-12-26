@@ -25,14 +25,20 @@ export function knowledgeFacts(item: KnowledgeRecord): RecordFact[] {
 }
 
 /** `question` is that of the version on screen, which may be an older one than `page`. */
-export function knowledgePageFacts(page: KnowledgePageRecord, projectName: string, question: string): RecordFact[] {
-  const checked = page.checkedThrough?.completedAt ?? page.sourcedThrough;
+export function knowledgePageFacts(page: KnowledgePageRecord, projectName: string): RecordFact[] {
   return [
     { label: t("common.project"), text: projectName },
     ...(page.sourcedThrough ? [datedFact(t("knowledge.updatedLabel"), page.sourcedThrough)] : []),
     ...(page.version > 0
       ? [{ label: t("knowledge.versionLabel"), text: t("knowledge.version", { version: page.version }) }]
       : []),
+  ];
+}
+
+/** What the page answers and how far it was checked; these close the column, after the page's contents. */
+export function knowledgePageUpkeepFacts(page: KnowledgePageRecord, question: string): RecordFact[] {
+  const checked = page.checkedThrough?.completedAt ?? page.sourcedThrough;
+  return [
     { label: t("knowledge.questionLabel"), text: question },
     checked
       ? {

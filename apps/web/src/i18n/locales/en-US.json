@@ -511,7 +511,6 @@
     "overlapRecordGone": "a record that no longer exists",
     "overlapSimilarity": "similarity {score}",
     "rationale": "Rationale: {rationale}",
-    "recordsFromSessionsThatReported": "Records from Sessions that reported it still holds or no longer holds after applying it, or confirmed here by hand",
     "references": "References",
     "reject": "Reject",
     "rejectThisCandidate": "Reject this candidate?",

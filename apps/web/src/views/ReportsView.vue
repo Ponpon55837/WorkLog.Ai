@@ -386,6 +386,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   justify-content: space-between;
 }
 
+/* The date reads like a field: from the left, in normal weight. */
+.reports__period-control :deep(.ui-date-range__trigger span) {
+  flex: 1;
+  font-weight: 400;
+  text-align: left;
+}
+
 /* A list that fills the reader stops this far above its bottom edge. */
 :deep(.workbench__main) {
   padding-top: 0;

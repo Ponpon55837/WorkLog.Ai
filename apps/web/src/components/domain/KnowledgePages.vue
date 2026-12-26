@@ -26,7 +26,7 @@ import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { errorMessage } from "../../utils/format";
-import { knowledgePageFacts } from "../../utils/record-facts";
+import { knowledgePageFacts, knowledgePageUpkeepFacts } from "../../utils/record-facts";
 import { knowledgePageStatusVisual, requestStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
@@ -240,16 +240,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
     </template>
 
     <template v-if="openPage" #side>
-      <RecordFacts
-        :facts="
-          knowledgePageFacts(
-            openPage,
-            projectName(openPage.projectId),
-            (shownVersionId ? shownVersion?.question : openPage.question) ?? '',
-          )
-        "
-        placement="beside"
-      />
+      <RecordFacts :facts="knowledgePageFacts(openPage, projectName(openPage.projectId))" placement="beside" />
       <nav v-if="openPage.sections.length > 0" class="pages__contents" :aria-label="t('knowledge.pageContents')">
         <p>{{ t("knowledge.pageContents") }}</p>
         <button
@@ -261,6 +252,10 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
           {{ section.heading }}
         </button>
       </nav>
+      <RecordFacts
+        :facts="knowledgePageUpkeepFacts(openPage, (shownVersionId ? shownVersion?.question : openPage.question) ?? '')"
+        placement="beside"
+      />
     </template>
   </Workbench>
 

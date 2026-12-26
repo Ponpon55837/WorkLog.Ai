@@ -29,7 +29,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import KnowledgePageHistory from "./KnowledgePageHistory.vue";
 import RecordFacts from "./RecordFacts.vue";
-import { knowledgePageFacts } from "../../utils/record-facts";
+import { knowledgePageFacts, knowledgePageUpkeepFacts } from "../../utils/record-facts";
 import KnowledgePageDiff from "./KnowledgePageDiff.vue";
 import KnowledgePageLimitNotice from "./KnowledgePageLimitNotice.vue";
 import KnowledgePageSources from "./KnowledgePageSources.vue";
@@ -87,7 +87,10 @@ const shownNumber = computed(
 );
 const facts = computed(() =>
   openPage.value
-    ? knowledgePageFacts(openPage.value, project.value?.name ?? openPage.value.projectId, shown.value?.question ?? "")
+    ? [
+        ...knowledgePageFacts(openPage.value, project.value?.name ?? openPage.value.projectId),
+        ...knowledgePageUpkeepFacts(openPage.value, shown.value?.question ?? ""),
+      ]
     : [],
 );
 const visibleSections = computed(() =>
