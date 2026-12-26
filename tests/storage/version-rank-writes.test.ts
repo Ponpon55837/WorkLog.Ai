@@ -225,8 +225,11 @@ describe("every public write ranks the rows it changes above what they replace",
     const same = { sameInstant: true };
     const unkeyed = { ...same, writesAgain: UNKEYED };
     const id = fixture.record("Orchard rule", ["src/orchard/**"]);
-    const update = (input: object) => () =>
-      expectOutcome(store.updateKnowledge({ projectRoot: root, knowledgeId: id, ...input }), "knowledge_updated");
+    const update = (input: object, actor?: "user") => () =>
+      expectOutcome(
+        store.updateKnowledge({ projectRoot: root, knowledgeId: id, ...input }, actor),
+        "knowledge_updated",
+      );
     step(fixture, "edit", ["knowledge"], update({ body: "Edited." }), unkeyed);
     step(fixture, "archive for replay", ["knowledge"], update({ status: "archived" }), unkeyed);
     step(fixture, "restore for replay", ["knowledge"], update({ status: "active" }), unkeyed);
@@ -234,8 +237,9 @@ describe("every public write ranks the rows it changes above what they replace",
     step(fixture, "set convention", [], () =>
       store.setKnowledgeConvention({ projectRoot: root, knowledgeId: id, confirmed: true }),
     );
-    step(fixture, "archive", ["knowledge"], update({ status: "archived" }), unkeyed);
-    step(fixture, "restore", ["knowledge"], update({ status: "active" }), unkeyed);
+    // The convention makes these the person's writes.
+    step(fixture, "archive", ["knowledge"], update({ status: "archived" }, "user"), unkeyed);
+    step(fixture, "restore", ["knowledge"], update({ status: "active" }, "user"), unkeyed);
     tick();
     step(fixture, "feedback contradicted", ["knowledge"], () =>
       fixture.finalize([], [], [], { idempotencyKey: "contradicted", contradictedKnowledgeIds: [id] }),

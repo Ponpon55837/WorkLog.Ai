@@ -986,7 +986,7 @@ export class WorkIntelligenceStore {
     this.agentReviews = new AgentReviewService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input, verdictId) => this.recordKnowledge(input, verdictId),
+      recordKnowledge: (input, verdictId) => this.recordKnowledge(input, "agent", verdictId),
       updateKnowledge: (input, actor, verdictId) => this.updateKnowledge(input, actor, verdictId),
       pagesCitingSessions: (projectId, sessionIds) => this.knowledgePages.pagesCitingSessions(projectId, sessionIds),
       pendingPages: (projectId) => this.knowledgePages.pendingForProject(projectId),
@@ -2200,8 +2200,12 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.setEvidenceVoid(input);
   }
 
-  public recordKnowledge(input: RecordKnowledgeInput, verdictId?: VerdictId): RecordKnowledgeResult {
-    return this.knowledgeService.recordKnowledge(input, verdictId);
+  public recordKnowledge(
+    input: RecordKnowledgeInput,
+    actor: KnowledgeConventionActor = "agent",
+    verdictId?: VerdictId,
+  ): RecordKnowledgeResult {
+    return this.knowledgeService.recordKnowledge(input, actor, verdictId);
   }
 
   public updateKnowledge(

@@ -275,7 +275,7 @@ describe("restoring a replaced item", () => {
     expect(update(a, x, { status: "active" })).toMatchObject({ outcome: "rejected", successorId: y });
   });
 
-  it("warns once that restoring a successor took the predecessor's convention", () => {
+  it("refuses an Agent the restore that would take the predecessor's convention", () => {
     const a = machine();
     const x = record(a, "X");
     const y = record(a, "Y", x);
@@ -285,8 +285,8 @@ describe("restoring a replaced item", () => {
 
     const result = update(a, y, { status: "active" });
 
-    expect(result.outcome === "knowledge_updated" && result.warnings).toHaveLength(1);
-    expect(marked(a, x)).toBe(false);
+    expect(result).toMatchObject({ outcome: "rejected", reason: "person_only", knowledgeId: x });
+    expect(marked(a, x)).toBe(true);
   });
 
   it("archives the active items of a cycle that an active item outside it reaches", () => {

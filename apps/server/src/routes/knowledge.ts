@@ -92,7 +92,7 @@ export const knowledgeRoutes: Route[] = [
       recordKnowledgeInputSchema,
       "Invalid knowledge payload.",
       ({ request }) => readJsonBody(request),
-      ({ store }, data) => store.recordKnowledge(data),
+      ({ store }, data) => store.recordKnowledge(data, "user"),
     ),
   },
   {

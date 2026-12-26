@@ -4,6 +4,7 @@ import {
   AGENT_REVIEW_REQUEST_STATUSES,
   AGENT_REVIEW_RESULT_OUTCOMES,
   KNOWLEDGE_CANDIDATE_REQUEST_STATUSES,
+  KNOWLEDGE_VERDICT_REFUSALS,
   METADATA_BACKFILL_FAILURE_CODES,
   METADATA_BACKFILL_REQUEST_STATUSES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
@@ -310,7 +311,12 @@ const VERDICT_SHAPES = {
     knowledgeIds: byPosition(BATCH_LIMITS.verdicts, ID),
     knowledgeIdsOmitted: COUNT,
     knowledgeOutcome: verdictGroups([...AGENT_REVIEW_KNOWLEDGE_OUTCOMES, UNKNOWN_CODE]),
-    knowledgeReason: verdictGroups(["superseded_by_active", "source_voided", UNKNOWN_CODE]),
+    knowledgeReason: verdictGroups([
+      "superseded_by_active",
+      "source_voided",
+      ...KNOWLEDGE_VERDICT_REFUSALS,
+      UNKNOWN_CODE,
+    ]),
     warnings: verdictGroups(["convention_withdrawn"]),
     completion: {
       // A page is at most once under each code.

@@ -23,7 +23,12 @@ export function verdictWorld() {
   const owner = f.project("one");
   let keys = 0;
   const on = (store: WorkIntelligenceStore, db: DatabaseSync, root: string) => {
-    const record = (title: string, supersedesId?: string) => {
+    const record = (
+      title: string,
+      supersedesId?: string,
+      review?: { seen: string; reason: string },
+      actor: "user" | "agent" = "agent",
+    ) => {
       const input = {
         projectRoot: root,
         idempotencyKey: `k${++keys}`,
@@ -32,8 +37,9 @@ export function verdictWorld() {
         body: `${title} body.`,
         appliesTo: [`src/${title.toLowerCase()}/**`],
         ...(supersedesId ? { supersedesId } : {}),
+        ...(review ? { review } : {}),
       };
-      return store.recordKnowledge(input);
+      return store.recordKnowledge(input, actor);
     };
     const recorded = (...args: Parameters<typeof record>) => {
       const result = record(...args);
