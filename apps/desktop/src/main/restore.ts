@@ -465,6 +465,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
         projects: child.result.projects ?? 0,
         sessions: child.result.sessions ?? 0,
         ...(child.result.remappedProjects ? { remapped: child.result.remappedProjects } : {}),
+        ...(child.result.foreignKeyViolations ? { foreignKeyViolations: child.result.foreignKeyViolations } : {}),
       };
     }
     if (outcome.busy) {

@@ -215,6 +215,7 @@ export function restoreFromBackup(request: {
       projects: result.projects,
       sessions: result.sessions,
       ...(result.remapped.projects > 0 ? { remappedProjects: result.remapped.projects } : {}),
+      ...(result.foreignKeyViolations > 0 ? { foreignKeyViolations: result.foreignKeyViolations } : {}),
     };
   } catch (error) {
     const failure = failureOf(error);

@@ -15,7 +15,7 @@ export interface RepairMaintenanceSection {
   readonly databaseBytes: number | null;
   readonly suggest: boolean;
   readonly last: MaintenanceLastRun | null;
-  readonly check: { readonly ok: boolean; readonly at: string } | null;
+  readonly check: { readonly ok: boolean; readonly at: string; readonly foreignKeyViolations?: number } | null;
 }
 
 export const MAINTENANCE_FAILURE_REASONS = [
@@ -43,6 +43,8 @@ export type MaintenanceRunResult =
       readonly mode: MaintenanceMode;
       readonly backupFileName?: string;
       readonly reclaimedBytes?: number;
+      /** A check only: rows that break a foreign key; absent when none. */
+      readonly foreignKeyViolations?: number;
     }
   | {
       readonly ok: false;
