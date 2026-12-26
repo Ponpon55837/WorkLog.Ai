@@ -341,6 +341,56 @@ describe("Agent review REST routes", () => {
     expect(again).toMatchObject({ status: 200, body: { outcome: "agent_review_overturned", duplicate: true } });
   });
 
+  it("answers a conflict naming the rule a person took over since the verdict created it", async () => {
+    const { root, store, project } = createFixture("Agent review REST kept rule fixture");
+    const handler = startApi(store);
+    resources.push({ handler, store, root });
+    const knowledgeId = createStaleKnowledge(store, root, "agent-review-rest-kept");
+    vi.useRealTimers();
+    const request = store.createAgentReviewRequest({ projectId: project.id, idempotencyKey: "kept-request" });
+    if (request.outcome !== "agent_review_request") throw new Error("Expected a request.");
+    const submitted = store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId: request.request.id,
+        idempotencyKey: "kept-submit",
+        verdicts: [
+          {
+            itemKind: "knowledge",
+            itemId: knowledgeId,
+            verdict: "supersede",
+            reason: "The lease file moved.",
+            knowledge: {
+              kind: "gotcha",
+              title: "Fictional newer lease rule",
+              body: "Keep the lease file beside its docs.",
+            },
+          },
+        ],
+        complete: true,
+      }),
+    );
+    expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
+    const listed = await requestJson<{
+      items: Array<{ requestId: string; knowledgeRevision: string; successor: { id: string } }>;
+    }>(handler, "/api/agent-review-knowledge");
+    const item = listed.body.items[0]!;
+    const created = item.successor;
+    store.updateKnowledge({ projectRoot: root, knowledgeId: created.id, body: "A person rewrote the newer rule." });
+
+    const kept = await requestJson<unknown>(handler, `/api/knowledge/${knowledgeId}/overturn`, {
+      method: "POST",
+      body: {
+        projectRoot: root,
+        expectedRequestId: item.requestId,
+        expectedKnowledgeRevision: item.knowledgeRevision,
+      },
+    });
+    expect(kept).toMatchObject({
+      status: 409,
+      body: { code: "conflict", details: { reason: "created_knowledge_kept", knowledgeId: created.id } },
+    });
+  });
+
   it("keeps candidate overturn routed to candidates beside the Knowledge overturn", async () => {
     const { root, store } = createFixture("Agent review REST routing fixture");
     const handler = startApi(store);

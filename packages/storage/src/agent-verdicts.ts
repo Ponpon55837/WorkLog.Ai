@@ -108,6 +108,32 @@ export function personStanding(db: DatabaseSync, knowledgeId: string): "confirme
 }
 
 /**
+ * Whether a rule a verdict created is someone else's decision by now: a person stands behind it, or an audit row no
+ * Agent verdict wrote archived it, restored it or changed its title or body. An audit row does not say who wrote it, so
+ * an Agent's edit through a general tool counts too; fields that cannot be read count as a change of the text.
+ */
+export function takenOver(db: DatabaseSync, knowledgeId: string): boolean {
+  if (personStanding(db, knowledgeId) !== undefined) return true;
+  return (
+    db
+      .prepare(
+        `SELECT 1 FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
+         WHERE a.knowledge_id = ?
+           AND NOT EXISTS (SELECT 1 FROM agent_review_request_items i WHERE i.id = a.id)
+           AND (a.action IN ('archived', 'restored')
+                OR (a.action = 'updated'
+                    AND EXISTS (SELECT 1 FROM json_each(
+                                  CASE WHEN NOT json_valid(a.changed_fields_json) THEN '["body"]'
+                                       WHEN json_type(a.changed_fields_json) <> 'array' THEN '["body"]'
+                                       ELSE a.changed_fields_json END)
+                                WHERE value IN ('title', 'body'))))
+         LIMIT 1`,
+      )
+      .get(knowledgeId) !== undefined
+  );
+}
+
+/**
  * The one check of a general Knowledge tool, before anything is written: a `review` carries the `seen` of the current
  * state of the record it names, and a record a person stands behind is written only with one. `touched`: what the write
  * would archive, or the confirmed one; of those a person stands behind only the `named` one, and only by an archive, a
