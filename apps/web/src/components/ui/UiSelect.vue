@@ -134,7 +134,6 @@ const chosen = computed(() => props.options.find((option) => option.value === mo
   .ui-select select {
     display: inline-flex;
     align-items: center;
-    white-space: nowrap;
   }
 
   .ui-select select > button {
@@ -145,6 +144,8 @@ const chosen = computed(() => props.options.find((option) => option.value === mo
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    /* Here, not on the select: the browser sets a button inside a select back to wrapping. */
+    white-space: nowrap;
   }
 
   .ui-select select::picker-icon {

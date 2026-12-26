@@ -60,6 +60,30 @@ for (const locale of ["zh-TW", "en-US"] as const) {
   });
 }
 
+test("a chosen name with spaces stays on one line inside its box @cross-browser", async ({ page, request }) => {
+  const root = mkdtempSync(join(tmpdir(), "long-choice-fictional-"));
+  roots.push(root);
+  const name = "Fictional project whose name is several words long";
+  const { id } = (await (await request.post("/api/projects", { data: { name, rootPath: root } })).json()) as {
+    id: string;
+  };
+  await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } });
+  for (const width of [390, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ["/sessions", "/reports"]) {
+      await page.goto(`${path}?project=${id}`);
+      const value = page.locator(".ui-select__value:visible", { hasText: name }).first();
+      // A browser without the customizable select draws the choice itself, on one line.
+      if (await page.evaluate(() => !CSS.supports("appearance", "base-select"))) return;
+      await expect(value).toBeVisible();
+      const past = await value.evaluate(
+        (text) => text.getBoundingClientRect().height - text.closest("select")!.getBoundingClientRect().height,
+      );
+      expect(past, `${width}px ${path}`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
 test("a record names its Agent by product, not by the name it connected with @cross-browser", async ({
   page,
   request,
