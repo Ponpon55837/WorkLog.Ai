@@ -1,5 +1,5 @@
-// Random histories of three computers that replace, archive, restore and decide on their own and import each other's
-// files. The truth is a second reading of the definition, written here over the raw rows and the log of decisions.
+// Random histories of two and of three computers that replace, archive, restore and decide on their own and import each
+// other's files. The truth is a second reading of the definition, written here over the raw rows and the log of decisions.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +23,8 @@ interface Item {
 
 interface Decision {
   about: string;
-  branches: string[];
+  /** The branches and rules shown. */
+  kept: string[];
 }
 
 interface Computer {
@@ -38,6 +39,8 @@ type Strategy = "merge" | "newer-wins";
 
 let computers: Computer[] = [];
 let sequence = 0;
+/** How many imports left a group alone, so that the histories are seen to reach it. */
+let heldImports = 0;
 
 beforeAll(() => {
   computers = [0, 1, 2].map(() => {
@@ -48,6 +51,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
+  if (process.env.FORK_HISTORIES) process.stderr.write(`Imports that held a group: ${heldImports}\n`);
   for (const { store, directory } of computers) {
     store.close();
     rmSync(directory, { recursive: true, force: true });
@@ -88,21 +92,75 @@ function family(items: Map<string, Item>, id: string): Item[] {
   return found;
 }
 
+/** The item `id` replaced, and what that one replaced, back to the first; `id` itself first. */
+function chain(items: Map<string, Item>, id: string): string[] {
+  const found = [id];
+  for (let at = items.get(id)!.replaces; at; at = items.get(at)!.replaces) found.push(at);
+  return found;
+}
+
 /** What the definition says of `source`: its branches with an active item, those items, and whether to ask. */
 function truthAbout(items: Map<string, Item>, decisions: readonly Decision[], source: string) {
   const branches = [...items.values()]
     .filter(({ replaces }) => replaces === source)
     .map(({ id }) => ({
       id,
+      all: family(items, id).map((item) => item.id),
       rules: family(items, id)
         .filter(({ active }) => active)
         .map((item) => item.id),
     }))
     .filter(({ rules }) => rules.length > 0);
   const decided = decisions.some(
-    ({ about, branches: kept }) => about === source && branches.every(({ id }) => kept.includes(id)),
+    ({ about, kept }) =>
+      chain(items, source).includes(about) && branches.every(({ all }) => all.some((id) => kept.includes(id))),
   );
   return { branches, rules: branches.flatMap(({ rules }) => rules).sort(), ask: branches.length > 1 && !decided };
+}
+
+/**
+ * The items an import of `there` into `here` leaves alone: those joined by replacements to one where a decision only one
+ * side has is overruled, or where both sides keep a replacement and the rows after the import keep none.
+ */
+function heldBy(
+  here: Map<string, Item>,
+  there: Map<string, Item>,
+  mine: readonly Decision[],
+  theirs: readonly Decision[],
+  strategy: Strategy,
+): Set<string> {
+  const union = new Map([...there, ...here]);
+  const chosen = new Map(
+    [...union.keys()].map((id) => {
+      const [local, file] = [here.get(id), there.get(id)];
+      const newer = local && (strategy === "merge" || !file || file.changedAt <= local.changedAt) ? local : file!;
+      return [id, newer] as const;
+    }),
+  );
+  const alive = (rows: Map<string, Item>, ids: string[]) => ids.some((id) => rows.get(id)?.active);
+  const merged = new Map(
+    [...chosen].map(([id, item]) => {
+      const later = family(union, id)
+        .slice(1)
+        .map((each) => each.id);
+      return [id, { ...item, active: item.active && !alive(chosen, later) }] as const;
+    }),
+  );
+  const opposed = new Set<string>();
+  const first = (id: string) => chain(union, id).at(-1)!;
+  for (const id of union.keys()) {
+    const all = family(union, id).map((item) => item.id);
+    const below = all.slice(1);
+    if (alive(here, below) && alive(there, below) && !alive(merged, below)) opposed.add(first(id));
+    for (const [decisions, others, rows] of [
+      [mine, theirs, here],
+      [theirs, mine, there],
+    ] as const) {
+      const only = decisions.filter((decision) => !others.includes(decision));
+      if (only.some(({ kept }) => kept.includes(id)) && alive(rows, all) && !alive(merged, all)) opposed.add(first(id));
+    }
+  }
+  return new Set([...union.keys()].filter((id) => opposed.has(first(id))));
 }
 
 const undecided = (items: Map<string, Item>, decisions: readonly Decision[]) =>
@@ -173,16 +231,19 @@ function decide(c: Computer, about: string, pick: (below: number) => number): vo
   const result = c.store.keepKnowledgeFork({ projectRoot: c.root, knowledgeId: about, ruleIds: sent });
   if (accepted) {
     expect(result).toMatchObject({ outcome: "knowledge_fork_kept", duplicate: !truth.ask });
-    if (truth.ask) c.decisions.push({ about, branches: truth.branches.map(({ id }) => id) });
+    if (truth.ask) c.decisions.push({ about, kept: [...truth.branches.map(({ id }) => id), ...truth.rules] });
   } else {
     expect(result).toMatchObject({ outcome: "rejected", ruleIds: truth.rules });
   }
   expect(history().n - before).toBe(accepted && truth.ask ? 1 : 0);
 }
 
-function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strategy = "newer-wins"): void {
+/** Imports `from`'s file and returns the items the definition says it leaves alone. */
+function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strategy = "newer-wins"): Set<string> {
   const [here, there] = [itemsOf(to), itemsOf(from)];
   const seen = undecided(here, to.decisions);
+  const held = heldBy(here, there, to.decisions, from.decisions, strategy);
+  if (held.size > 0) heldImports += 1;
   const input = () =>
     importInputThrough(path, from.store.exportProjectData({ type: "project", projectId: from.projectId }), {
       strategy,
@@ -190,11 +251,23 @@ function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strateg
     });
   const preview = to.store.previewProjectDataImport(input());
   const result = to.store.importProjectData(input());
-  for (const decision of from.decisions) if (!to.decisions.includes(decision)) to.decisions.push(decision);
+  const listed = result.conflictDetails
+    .filter(({ table, reason }) => table === "knowledge" && reason.startsWith("兩台電腦"))
+    .map(({ id }) => id);
+  expect(listed.sort()).toEqual([...there.keys()].filter((id) => held.has(id)).sort());
+  for (const decision of from.decisions) {
+    if (!held.has(decision.about) && !to.decisions.includes(decision)) to.decisions.push(decision);
+  }
   const after = itemsOf(to);
-  expect([...after.keys()]).toEqual([...new Set([...here.keys(), ...there.keys()])].sort());
+  expect([...after.keys()]).toEqual(
+    [...new Set([...here.keys(), ...[...there.keys()].filter((id) => !held.has(id))])].sort(),
+  );
   for (const [id, item] of after) {
     const [mine, theirs] = [here.get(id), there.get(id)];
+    if (held.has(id)) {
+      expect(item).toEqual(mine);
+      continue;
+    }
     const newer = mine && (strategy === "merge" || !theirs || theirs.changedAt <= mine.changedAt) ? mine : theirs!;
     // The only thing an import adds to the newer copy: an item that an active one came to replace is archived.
     const replaced = family(after, id)
@@ -206,15 +279,49 @@ function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strateg
     ([id, { rules }]) => !rules.every((rule) => seen.get(id)?.rules.includes(rule)),
   );
   expect([preview.knowledgeForks ?? 0, result.knowledgeForks ?? 0]).toEqual([added.length, added.length]);
+  return held;
 }
 
-function step(pick: (below: number) => number, path: ImportPath): void {
-  const c = computers[pick(3)]!;
+/** What a user does about a held group: archives or restores here until it says what the other computer says. */
+function answer(from: Computer, to: Computer, held: ReadonlySet<string>): void {
+  const there = itemsOf(from);
+  for (const status of ["archived", "active"] as const) {
+    for (const [id, item] of itemsOf(to)) {
+      const other = there.get(id);
+      if (!held.has(id) || !other || other.active === item.active || other.active !== (status === "active")) continue;
+      nextMillisecond();
+      // A restore that is refused has an active replacement, which keeps the group all the same.
+      to.store.updateKnowledge({ projectRoot: to.root, knowledgeId: id, status });
+    }
+  }
+}
+
+/** Every computer imports every other's file, answering what is held, until a whole round holds nothing. */
+function exchange(all: readonly Computer[], path: ImportPath): void {
+  for (let round = 0; round < 8; round += 1) {
+    let answered = false;
+    for (const from of all) {
+      for (const to of all) {
+        if (from === to) continue;
+        const held = carry(from, to, path);
+        if (held.size === 0) continue;
+        answered = true;
+        answer(from, to, held);
+        expect([...carry(from, to, path)]).toEqual([]);
+      }
+    }
+    if (!answered) return;
+  }
+  throw new Error("Groups stayed held after eight rounds of answers");
+}
+
+function step(all: readonly Computer[], pick: (below: number) => number, path: ImportPath): void {
+  const c = all[pick(all.length)]!;
   const items = [...itemsOf(c).values()];
   const item = items[pick(items.length)]!;
   const act = pick(12);
   nextMillisecond();
-  if (act < 5) record(c, item.id);
+  if (act < 4) record(c, item.id);
   else if (act < 7) {
     const status = item.active ? "archived" : "active";
     const result = c.store.updateKnowledge({ projectRoot: c.root, knowledgeId: item.id, status });
@@ -225,33 +332,42 @@ function step(pick: (below: number) => number, path: ImportPath): void {
   } else if (act < 9) {
     const replaced = items.filter(({ id }) => truthAbout(itemsOf(c), [], id).ask);
     if (replaced.length > 0) decide(c, replaced[pick(replaced.length)]!.id, pick);
-  } else carry(c, computers[(computers.indexOf(c) + 1 + pick(2)) % 3]!, path, pick(4) === 0 ? "merge" : "newer-wins");
-  for (const each of computers) check(each);
+  } else {
+    const to = all[(all.indexOf(c) + 1 + pick(all.length - 1)) % all.length]!;
+    carry(c, to, path, pick(4) === 0 ? "merge" : "newer-wins");
+  }
+  for (const each of all) check(each);
 }
 
-describe("the forks of three computers", () => {
+describe.each([2, 3])("the forks of %i computers", (count) => {
   it.each(IMPORT_PATHS)(
     `are what the rows and the decisions say after each of ${STEPS} steps (%s)`,
     { timeout: TIME_LIMIT },
     (path) => {
+      const all = computers.slice(0, count);
       for (let history = FIRST; history < LAST; history += 1) {
-        const pick = random(history * 2 + IMPORT_PATHS.indexOf(path));
-        for (const [index, c] of computers.entries()) {
-          const root = join(c.directory, `orchard-${path}-${history}`);
+        const pick = random(history * 4 + (count - 2) * 2 + IMPORT_PATHS.indexOf(path));
+        for (const [index, c] of all.entries()) {
+          const root = join(c.directory, `orchard-${count}-${path}-${history}`);
           mkdirSync(root);
-          const project = c.store.addProject(`orchard ${history}`, canonicalizeProjectRoot(root));
+          const project = c.store.addProject(`orchard ${count} ${history}`, canonicalizeProjectRoot(root));
           c.store.updateProject(project.id, { status: "tracked" });
           Object.assign(c, { root, projectId: project.id, decisions: [] });
-          if (index === 0) record(c);
-          else carry(computers[0]!, c, path);
+          // Every history starts from a fork all the computers know, so that they soon have decisions to disagree on.
+          if (index > 0) carry(all[0]!, c, path);
+          else {
+            record(c);
+            const [rule] = itemsOf(c).keys();
+            record(c, rule);
+            record(c, rule);
+          }
         }
         try {
-          for (let at = 0; at < STEPS; at += 1) step(pick, path);
-          for (let round = 0; round < 2; round += 1) {
-            for (const from of computers) for (const to of computers) if (from !== to) carry(from, to, path);
-          }
-          for (const c of computers) check(c);
-          const [first, ...rest] = computers.map((c) => [
+          for (let at = 0; at < STEPS; at += 1) step(all, pick, path);
+          exchange(all, path);
+          exchange(all, path);
+          for (const c of all) check(c);
+          const [first, ...rest] = all.map((c) => [
             [...itemsOf(c).values()].map(({ id, active }) => [id, active]),
             [...undecided(itemsOf(c), c.decisions).keys()],
           ]);
