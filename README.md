@@ -83,7 +83,7 @@ When a later Session changes the files an entry applies to, or reports that it n
 | **Open items** | Review follow-ups, open their source Sessions and mark finished items as done. |
 | **Work reports** | Build a report for a day, week, month, quarter, year or custom range from saved Sessions. Download it as Markdown or JSON. |
 | **Work knowledge** | Work through **Decisions to confirm** and **Candidates**, and read accepted **Knowledge** and **Knowledge pages**. |
-| **Work graph** | **Graph** links Sessions, Knowledge and files. **Timeline** shows each project over time. **Hotspots** lists the files changed by the most Sessions. |
+| **Connections** | **Threads** shows Sessions joined by “continues” links as one line, with what is still owed. **Timeline** shows each day's work by verification result. **Often changed files** lists the files changed by the most Sessions. |
 | **Manage** | Add a project and set its status. **Backup and restore** holds backups, exports and imports. |
 | **Usage** | Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
 | **System status** | MCP connections, reclaimable database space, and your preferences for language and editor. |
@@ -136,15 +136,6 @@ Select **Week**, then choose **Download Markdown** from **Export**.
 Open **Knowledge pages**, select a page, and follow a section's citation to its source Session.
 
 ![Opening a Knowledge page and following a section's citation back to its Session](docs/images/en-US/walkthroughs/knowledge.gif)
-
-</details>
-
-<details>
-<summary>Work graph · Inspect a node's connections</summary>
-
-Search for a node by keyword and select it to see its recorded relationships.
-
-![Searching the work graph and viewing a node's recorded relationships](docs/images/en-US/walkthroughs/graph.gif)
 
 </details>
 
@@ -254,7 +245,7 @@ The guides below are in Traditional Chinese.
 
 | Document | When to read it |
 | --- | --- |
-| [User guide](docs/user-guide.md) | You want every Dashboard page and App tab explained, including [Usage](docs/user-guide.md#用量), [Reports](docs/user-guide.md#報告與-knowledge) and the [Work graph](docs/user-guide.md#工作圖譜). |
+| [User guide](docs/user-guide.md) | You want every Dashboard page and App tab explained, including [Usage](docs/user-guide.md#用量), [Reports](docs/user-guide.md#報告與-knowledge) and the [Connections](docs/user-guide.md#關聯). |
 | [Agent setup](docs/agent-setup.md) | An Agent card is not **Connected**, or you want to know what the App writes. |
 | [Troubleshooting](docs/troubleshooting.md) | The App, the connection or an import shows an error. |
 | [Standalone package](docs/standalone.md) · [Start at login](docs/service.md) | You run Work Intelligence from the command line. |
