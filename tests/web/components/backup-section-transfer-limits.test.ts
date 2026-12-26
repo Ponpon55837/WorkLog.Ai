@@ -11,17 +11,23 @@ import { useProjectDataTransferStore } from "../../../apps/web/src/stores/projec
 const EXPORT_REFUSAL = "資料超過 200,000 筆，匯出的檔案會無法匯入。請改用整份備份。";
 const IMPORT_REFUSAL = "匯入檔不可超過 256 MiB。";
 
-function refuse(error: string): Response {
-  return new Response(JSON.stringify({ error, code: "payload_too_large" }), {
-    status: 413,
+function refuse(error: string, status = 413, code = "payload_too_large"): Response {
+  return new Response(JSON.stringify({ error, code }), {
+    status,
     headers: { "content-type": "application/json" },
   });
 }
 
-async function renderAfter(act: (store: ReturnType<typeof useProjectDataTransferStore>) => Promise<void>) {
+async function renderAfter(
+  act: (store: ReturnType<typeof useProjectDataTransferStore>) => Promise<void>,
+  answer?: () => Response,
+) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string) => refuse(String(input).endsWith("/api/export") ? EXPORT_REFUSAL : IMPORT_REFUSAL)),
+    vi.fn(
+      async (input: string) =>
+        answer?.() ?? refuse(String(input).endsWith("/api/export") ? EXPORT_REFUSAL : IMPORT_REFUSAL),
+    ),
   );
   const router = createRouter({
     history: createMemoryHistory(),
@@ -45,6 +51,16 @@ describe("data transfer refusals on the backup page", () => {
 
     expect(html).toContain(EXPORT_REFUSAL);
     expect(html).not.toContain(t("format.theDataExceedsTheSize"));
+  });
+
+  it("shows why there is nothing to export from a database with no project", async () => {
+    const reason = "目前沒有可匯出的專案。";
+    const html = await renderAfter(
+      (store) => store.exportProjectData({ type: "all" }),
+      () => refuse(reason, 404, "project_not_found"),
+    );
+
+    expect(html).toContain(reason);
   });
 
   it("keeps the import's own sentence for an upload that is too large", async () => {

@@ -182,3 +182,4 @@ export {
   type ReadProbeTotals,
 } from "./query/read-probe.js";
 export { StoredValueTooLargeError } from "./stored-value-limits.js";
+export type { ProjectDataOversize } from "./project-data-export.js";

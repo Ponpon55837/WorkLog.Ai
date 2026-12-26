@@ -102,7 +102,11 @@ All notable changes to Work Intelligence are documented here. The project follow
 ### Fixed
 
 - A write that would take a stored value past what an import accepts (2,000,000 characters, 100 levels of JSON, 32 MiB in one row) is refused and stores nothing, with a message that says the field, its size, the limit and what to do (`stored_value_too_large`, REST 413) (#735). Values already stored over a limit stay readable and editable; only making them larger is refused.
+- A portable export that would contain such a value is refused as a whole, leaving no file, and names every one (the first 20, with the table, row position, column, size and limit) at once (#735).
+- Exporting everything from a database with no project is refused with the reason, leaving no file; the same version refused to import that file (#735).
 - **寫入會讓已存內容超過匯入上限（2,000,000 字元、JSON 100 層、一列 32 MiB）時整筆拒絕、什麼都不寫**，訊息說明欄位、大小、上限與做法（`stored_value_too_large`，REST 413）（#735）。已經超限的舊資料仍可讀、可編輯，只擋變得更大。
+- **可攜式匯出遇到這類值時整份拒絕、不留檔**，一次列出所有超限處（前 20 筆附表、列序、欄、大小與上限，其餘計數）（#735）。
+- **沒有任何專案的資料庫「匯出全部」現在直接回「目前沒有可匯出的專案」、不留檔**；以前寫出的檔案同版匯入端會拒絕（#735）。
 - **Search finds Japanese words with a long vowel mark, and words with combining marks (storage, Web, MCP).** `サーバー` was cut into single characters, and Thai or Hindi words lost their vowel marks or were not indexed. The index is rebuilt by the 1.8 upgrade. In a database that mixes Japanese, Thai or Hindi text, the order of search results may differ slightly from before.
 - **搜尋找得到含長音的日文詞和含組合記號的詞（儲存層、Web、MCP）。** 以前 `サーバー` 被切成單字，泰文、印地文的詞會掉母音記號或沒被索引。1.8 升級本來就會重建索引。資料庫混有日文、泰文、印地文時，搜尋結果的先後可能和以前略有不同。
 - **File history finds paths under a folder or project whose name grows when lowercased (storage, MCP).** With a name containing `İ`, one character too many was cut and the answer was "0 records". This came from 1.8 work and is in no released version.

@@ -8,6 +8,7 @@ import { pipeline } from "node:stream/promises";
 import {
   MAX_PROJECT_DATA_ROWS,
   type ApiErrorCode,
+  type ProjectDataExcess,
   type ProjectDataExportScope,
   type ProjectDataImportPreview,
   type ProjectDataImportResult,
@@ -16,6 +17,7 @@ import {
 } from "@work-intelligence/core";
 import {
   ProjectDataImportSyntaxError,
+  type ProjectDataOversize,
   ProjectDataTransferError,
   readProjectDataImportFile,
   type ValidatedProjectDataImport,
@@ -55,15 +57,72 @@ const EXPORT_TOO_LARGE_TEXT: Record<
   },
 };
 
+const OVERSIZE_TEXT: Record<
+  DisplayLanguage,
+  {
+    lead: (total: number) => string;
+    units: Record<ProjectDataExcess["limit"], string>;
+    item: (title: string | undefined, id: string, where: string, size: string, unit: string, max: string) => string;
+    list: (items: string[]) => string;
+    more: (count: number) => string;
+    fix: string;
+  }
+> = {
+  "zh-TW": {
+    lead: (total) => `沒有匯出：有 ${total.toLocaleString("en-US")} 處超過匯入能接受的大小，匯出的檔案會無法匯入。`,
+    units: { length: "字元", depth: "層", bytes: "位元組" },
+    item: (title, id, where, size, unit, max) =>
+      `${title === undefined ? id : `「${title}」`} ${where}：${size} ${unit}（上限 ${max}）`,
+    list: (items) => `${items.join("；")}。`,
+    more: (count) => `另外還有 ${count.toLocaleString("en-US")} 處。`,
+    fix: "請縮短或刪除這些內容後再匯出，或改用整份備份。",
+  },
+  "en-US": {
+    lead: (total) =>
+      `Nothing was exported: ${total.toLocaleString("en-US")} ${total === 1 ? "value is" : "values are"} over what an import accepts, so the file could not be imported. `,
+    units: { length: "characters", depth: "levels", bytes: "bytes" },
+    item: (title, id, where, size, unit, max) =>
+      `${title === undefined ? id : `“${title}”`} ${where}: ${size} ${unit} (limit ${max})`,
+    list: (items) => `${items.join("; ")}.`,
+    more: (count) => ` And ${count.toLocaleString("en-US")} more.`,
+    fix: " Shorten or delete them and export again, or use a full backup.",
+  },
+};
+
+/** Names every value the refusal carries, then counts the rest. */
+function oversizeMessage({ total, items }: ProjectDataOversize, language: DisplayLanguage): string {
+  const text = OVERSIZE_TEXT[language];
+  const lines = items.map(({ table, index, column, id, sessionTitle, size, max, limit }) =>
+    text.item(
+      sessionTitle,
+      id,
+      column === undefined ? `${table}[${index}]` : `${table}[${index}].${column}`,
+      size.toLocaleString("en-US"),
+      text.units[limit],
+      max.toLocaleString("en-US"),
+    ),
+  );
+  const more = total > items.length ? text.more(total - items.length) : "";
+  return `${text.lead(total)}${text.list(lines)}${more}${text.fix}`;
+}
+
 /** The one wording of a refused project export, for REST (and so the Web) and the CLI. */
 export function projectExportTooLargeMessage(
   limit: ProjectDataTransferError["limit"],
   scope: ProjectDataExportScope["type"],
   language: DisplayLanguage,
+  oversize?: ProjectDataOversize,
 ): string {
+  if (oversize) return oversizeMessage(oversize, language);
   const text = EXPORT_TOO_LARGE_TEXT[language];
-  return `${text[limit ?? "bytes"]}${text[scope]}`;
+  return `${text[limit === "rows" ? "rows" : "bytes"]}${text[scope]}`;
 }
+
+/** The one wording of an export of everything with no project in it, for REST (and so the Web) and the CLI. */
+export const NO_PROJECT_TO_EXPORT_MESSAGE: Record<DisplayLanguage, string> = {
+  "zh-TW": "目前沒有可匯出的專案。",
+  "en-US": "There is no project to export yet.",
+};
 
 export const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -267,9 +326,12 @@ export function sendProjectDataTransferError(
     return false;
   }
   switch (error.code) {
-    case "project_not_found":
-      sendError(response, 404, error.message, undefined, error.code);
+    case "project_not_found": {
+      // Of everything there is no project to miss: there is none at all.
+      const message = exported.scope === "all" ? NO_PROJECT_TO_EXPORT_MESSAGE[exported.language] : error.message;
+      sendError(response, 404, message, undefined, error.code);
       return true;
+    }
     case "invalid_input":
     case "invalid_bundle":
     case "unsupported_schema":
@@ -279,7 +341,7 @@ export function sendProjectDataTransferError(
       sendError(
         response,
         413,
-        projectExportTooLargeMessage(error.limit, exported.scope, exported.language),
+        projectExportTooLargeMessage(error.limit, exported.scope, exported.language, error.oversize),
         undefined,
         "payload_too_large",
       );

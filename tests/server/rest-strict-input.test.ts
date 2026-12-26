@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -127,6 +128,7 @@ describe("strict REST input", () => {
   it("names unknown fields in bounded form, also on export and import", async () => {
     const keys = Array.from({ length: 500 }, (_, index) => `${"k".repeat(1_500)}${index}`);
     const flood = Object.fromEntries(keys.map((key) => [key, 1]));
+    store.addProject("Flood Fixture", join(tmpdir(), "flood-fixture"));
     for (const [path, body] of [
       ["/api/export", { scope: "all", ...flood }],
       ["/api/sessions/probe-id/work-summary", { workSummary: { outcomes: ["Fictional outcome."] }, ...flood }],

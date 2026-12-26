@@ -64,6 +64,7 @@ export interface SerializedWorkerError {
   errstr?: unknown;
   statusCode?: unknown;
   limit?: ProjectDataTransferError["limit"];
+  oversize?: ProjectDataTransferError["oversize"];
   cause?: SerializedWorkerError;
 }
 
@@ -209,7 +210,12 @@ function restoredError(error: SerializedWorkerError): Error {
     "export_too_large",
   ];
   if (transferCodes.includes(error.code as ProjectDataTransferErrorCode)) {
-    return new ProjectDataTransferError(error.code as ProjectDataTransferErrorCode, error.message, error.limit);
+    return new ProjectDataTransferError(
+      error.code as ProjectDataTransferErrorCode,
+      error.message,
+      error.limit,
+      error.oversize,
+    );
   }
   const cause = error.cause ? restoredError(error.cause) : undefined;
   return Object.assign(new Error(error.message, cause ? { cause } : undefined), {

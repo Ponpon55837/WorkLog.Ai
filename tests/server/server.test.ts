@@ -2546,6 +2546,7 @@ describe("Work Intelligence REST API", () => {
     const bytes = Buffer.from(await exported.arrayBuffer());
     expect(bytes.subarray(0, 15).toString("utf8")).toBe("SQLite format 3");
 
+    store.addProject("Portable Export Fixture", join(root, "workspace"));
     const portable = await requestJson<{ format: string; scope: { type: string }; tables: { projects: unknown[] } }>(
       baseUrl,
       "/api/export",
@@ -2555,7 +2556,7 @@ describe("Work Intelligence REST API", () => {
     expect(portable.body).toMatchObject({
       format: "work-intelligence-export",
       scope: { type: "all" },
-      tables: { projects: [] },
+      tables: { projects: [{ name: "Portable Export Fixture" }] },
     });
 
     const missingProject = await requestJson<{ error: string; code: string }>(baseUrl, "/api/export", {
@@ -2813,6 +2814,7 @@ describe("Work Intelligence REST API", () => {
 
   it("returns a fixed 500 response when project-data storage throws an internal error", async () => {
     const store = new WorkIntelligenceStore(":memory:");
+    store.addProject("Transfer Error Fixture", join(tmpdir(), "transfer-error-fixture"));
     const bundle = store.exportProjectData({ type: "all" });
     const internalMessage = "UNIQUE constraint failed: sessions.idempotency_key";
     store.previewProjectDataImport = () => {

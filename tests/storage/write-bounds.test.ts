@@ -1,12 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   createReportSynthesisRequestInputSchema,
   finalizeSessionInputSchema,
   updateSessionMetadataInputSchema,
 } from "../../packages/schema/src/index.js";
-import { StoredValueTooLargeError } from "../../packages/storage/src/index.js";
+import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import {
+  ProjectDataTransferError,
+  StoredValueTooLargeError,
+  WorkIntelligenceStore,
+} from "../../packages/storage/src/index.js";
 import { contentOf, fillRow, finalizeInput, nested, oracle, textOf, V } from "../helpers/write-bounds.js";
 import { copyRows, type Fixture, fixture } from "../helpers/repro-fixture.js";
+
+const directories: string[] = [];
+afterEach(() => {
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
 
 function session(f: Fixture, root: string, key = "k", more: object = {}) {
   const result = f.store.finalizeSession(finalizeSessionInputSchema.parse(finalizeInput(root, key, more)) as never);
@@ -219,4 +233,120 @@ describe("write bounds: growth over many writes", () => {
     expect(error.describe("zh-TW")).toMatch(/^這筆工作記錄整筆會變成 [\d,]+ 位元組，/);
     expect(overAfter(f, id)).toEqual([]);
   }, 60_000);
+});
+
+const transferRefusal = (f: Fixture, target: string) =>
+  refused(() => f.store.writeProjectDataExport({ type: "all" }, target));
+
+function refused(write: () => unknown): ProjectDataTransferError {
+  try {
+    write();
+  } catch (error) {
+    if (error instanceof ProjectDataTransferError) return error;
+    throw error;
+  }
+  throw new Error("The export was written.");
+}
+
+function workspace() {
+  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-oversize-"));
+  directories.push(directory);
+  return join(directory, "export.json");
+}
+
+describe("write bounds: an export refuses what no import takes", () => {
+  it("lists every value over a limit at once and leaves no file, an existing one untouched", () => {
+    const f = fixture();
+    const { root } = f.project("oversize");
+    const ids = [session(f, root, "long"), session(f, root, "deep")];
+    f.db.prepare("UPDATE sessions SET summary = ? WHERE id = ?").run("w".repeat(V + 1), ids[0]!);
+    f.db
+      .prepare("UPDATE work_events SET details_json = ? WHERE session_id = ?")
+      .run(JSON.stringify(nested(101)), ids[1]!);
+    fillRow(f, ids[1]!, -5_000);
+    const target = workspace();
+    const { code, limit, oversize } = transferRefusal(f, target);
+    expect([code, limit]).toEqual(["export_too_large", "values"]);
+    const over = oracle(f.store.exportProjectData({ type: "all" }));
+    expect(oversize!.total).toBe(over.length);
+    expect(
+      oversize!.items.map((item) => `${item.table}${item.column ? `.${item.column}` : ""}:${item.limit}`).sort(),
+    ).toEqual(over);
+    expect(oversize!.items[0]!.sessionTitle).toBeTruthy();
+    expect(existsSync(target)).toBe(false);
+    expect(existsSync(`${target}.later`)).toBe(false);
+    writeFileSync(target, "kept");
+    expect(() => f.store.writeProjectDataExport({ type: "all" }, target)).toThrow();
+    expect(readFileSync(target, "utf8")).toBe("kept");
+  }, 60_000);
+
+  it("names the first 20 and counts the rest, with the title masked", () => {
+    const f = fixture();
+    const { root } = f.project("many");
+    const sessionId = session(f, root);
+    f.db.prepare("UPDATE sessions SET title = ?").run("password: hunter2abcdef");
+    const add = copyRows(f.db, "work_events", {
+      id: "seed",
+      session_id: sessionId,
+      type: "note",
+      summary: "E",
+      occurred_at: "2026-03-01T00:00:00.000Z",
+    });
+    const long = "w".repeat(V + 1);
+    for (let i = 0; i < 23; i += 1) add({ id: `event-${String(i).padStart(2, "0")}`, summary: long });
+    const { oversize } = transferRefusal(f, workspace());
+    expect(oversize?.total).toBe(23);
+    expect(oversize?.items).toHaveLength(20);
+    expect(oversize?.items[0]).toMatchObject({
+      table: "work_events",
+      column: "summary",
+      limit: "length",
+      size: V + 1,
+      max: V,
+    });
+    expect(JSON.stringify(oversize)).not.toContain("hunter2");
+  }, 60_000);
+
+  it("measures the masked value, which is what an import reads", () => {
+    const f = fixture();
+    const { root } = f.project("masked");
+    session(f, root);
+    // Stored under the limit; masking replaces each short value with a longer marker.
+    const text = "cookie:a=\n".repeat(150_000);
+    expect(text.length).toBeLessThan(V);
+    f.db.prepare("UPDATE sessions SET summary = ?").run(text);
+    const { oversize } = transferRefusal(f, workspace());
+    expect(oversize?.items[0]).toMatchObject({ table: "sessions", column: "summary", limit: "length" });
+    expect(oversize!.items[0]!.size).toBeGreaterThan(V);
+  });
+});
+
+describe("write bounds: an export of no project", () => {
+  it("is refused by every storage export, leaving no file, and says why", async () => {
+    const f = fixture({ onDisk: true });
+    const directory = mkdtempSync(join(tmpdir(), "rt659-empty-"));
+    directories.push(directory);
+    const path = join(directory, "none.sqlite");
+    const target = join(directory, "export.json");
+    new WorkIntelligenceStore(path).close();
+    const database = new BackupExportStore(path, { expectedSchemaVersion: LATEST_SCHEMA_VERSION });
+    const refusal = { code: "project_not_found", message: "目前沒有可匯出的專案。" };
+    const refused = () => {
+      expect(() => f.store.exportProjectData({ type: "all" })).toThrow(expect.objectContaining(refusal));
+      expect(() => f.store.writeProjectDataExport({ type: "all" }, target)).toThrow(expect.objectContaining(refusal));
+      expect([existsSync(target), existsSync(`${target}.later`)]).toEqual([false, false]);
+    };
+    refused();
+    await expect(database.exportProjectData({ type: "all" })).rejects.toMatchObject(refusal);
+    await expect(database.writeProjectData({ type: "all" }, target)).rejects.toMatchObject(refusal);
+    expect(existsSync(target)).toBe(false);
+    // Every project deleted for good is the same database to an export.
+    const { root, id } = f.project("gone");
+    f.store.finalizeSession(finalizeSessionInputSchema.parse(finalizeInput(root, "gone")) as never);
+    f.store.writeProjectDataExport({ type: "all" }, target);
+    rmSync(target);
+    f.store.deleteProject(id, "Repro gone");
+    refused();
+    database.close();
+  });
 });
