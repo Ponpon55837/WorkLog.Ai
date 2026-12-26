@@ -1540,23 +1540,6 @@ export class KnowledgePageService {
     });
   }
 
-  public maintenanceHintForProject(projectId: string): string | undefined {
-    const pages = this.pendingForProject(projectId);
-    if (pages.length === 0) return undefined;
-
-    const entries = pages.map((page) => {
-      const reasons = [
-        ...(page.needsReview ? ["來源需要核對"] : []),
-        ...(page.updateRequested ? ["已有更新請求"] : []),
-        ...(page.newSessionCount >= KNOWLEDGE_PAGE_MAINTENANCE_SESSION_THRESHOLD
-          ? [`${page.newSessionCount} 筆新 Session`]
-          : []),
-      ];
-      return `${page.title.replace(/\s+/g, " ").trim()}（${reasons.join("、")}）`;
-    });
-    return `知識頁維護提示：請檢查${entries.join("、")}。`;
-  }
-
   private trackedProjectIds(): string[] {
     return (
       this.db.prepare(`${TRACKED_PROJECT_IDS_SQL} ORDER BY p.name ASC`).all() as Array<{

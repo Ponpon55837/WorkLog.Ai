@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, it } from "vitest";
+import { somePageWaits } from "../../packages/storage/src/knowledge-page-reminder.js";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
 import { runProjectionSlice } from "../../packages/storage/src/projector/projector.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
@@ -101,6 +102,8 @@ describe("the state of a Knowledge page", () => {
     assert.deepStrictEqual(state(), { waiting: [], news: { k: 2 } });
     session("early", 2, { receipt_revision: 1_000 });
     assert.deepStrictEqual(state(), { waiting: ["k:4"], news: { k: 3 } });
+    // The reminder is of the Sessions after a position alone, by the decision of the owner.
+    assert.equal(somePageWaits(db, "p"), false);
   });
 
   it("waits for a source check with no new Session at all", () => {
@@ -119,8 +122,10 @@ describe("the state of a Knowledge page", () => {
     ] as const)
       session(id, when);
     assert.deepStrictEqual(state().waiting, ["k:4"]);
+    assert.equal(somePageWaits(db, "p"), true);
     run(db, "UPDATE sessions SET voided_at = ? WHERE id = 'c'", at(8));
     assert.deepStrictEqual(state(), { waiting: [], news: { k: 2 } });
+    assert.equal(somePageWaits(db, "p"), false);
     run(db, "UPDATE sessions SET voided_at = NULL WHERE id = 'c'");
     assert.deepStrictEqual(state().waiting, ["k:4"]);
   });
@@ -133,6 +138,9 @@ describe("the state of a Knowledge page", () => {
     page("nothing", null, null);
     page("start", "", null);
     assert.deepStrictEqual(state().news, { first: 3, nothing: 0, second: 2, start: 5, whole: 0 });
+    assert.equal(somePageWaits(db, "p"), true);
+    run(db, "DELETE FROM knowledge_pages WHERE id IN ('first', 'start')");
+    assert.equal(somePageWaits(db, "p"), false);
   });
 
   it("follows a link that ties an earlier arrival to a source, by either end", () => {

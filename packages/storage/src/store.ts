@@ -385,6 +385,7 @@ import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from
 import { AttentionService } from "./attention-service.js";
 import { searchKnowledgePages } from "./knowledge-page-search.js";
 import { ReadScope } from "./read-scope.js";
+import { PAGE_WAITS_HINT, somePageWaits } from "./knowledge-page-reminder.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgePageDeletionService } from "./knowledge-page-deletion-service.js";
 import { findKnowledgeToReview } from "./knowledge-review-hint.js";
@@ -3366,8 +3367,7 @@ export class WorkIntelligenceStore {
       // come back under relatedOutstandingItems instead of continuedOutstandingItems.
       runAfterImmediateTransaction(this.db, () => {
         try {
-          const knowledgePageMaintenanceHint = this.knowledgePages.maintenanceHintForProject(session.projectId);
-          if (knowledgePageMaintenanceHint) result.knowledgePageMaintenanceHint = knowledgePageMaintenanceHint;
+          if (somePageWaits(this.db, session.projectId)) result.knowledgePageMaintenanceHint = PAGE_WAITS_HINT;
         } catch {
           delete result.knowledgePageMaintenanceHint;
         }

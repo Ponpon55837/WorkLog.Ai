@@ -2,6 +2,7 @@
 // instants, files and ids, so that ties, returns and arrivals are common. The writes go through every trigger.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
+import { somePageWaits } from "../../packages/storage/src/knowledge-page-reminder.js";
 import {
   applyDeletions,
   isProjectionCurrent,
@@ -54,6 +55,7 @@ export class PageHistory {
     let ticket = this.next(steps.reduce((sum, [weight]) => sum + weight, 0));
     const [, kind, act] = steps.find(([weight]) => (ticket -= weight) < 0)!;
     if (act() !== false) this.counts[kind] = (this.counts[kind] ?? 0) + 1;
+    this.checkReminder();
     // Which slices ran must not matter, nor what was written between them.
     for (let slices = this.next(4); slices > 0; slices -= 1) {
       slice(this.db, this.projection, this.pick(["changes", "changes", "walk"]), 1 + this.next(5));
@@ -67,6 +69,16 @@ export class PageHistory {
     runImmediateTransaction(this.db, () => resetProjection(this.db, this.projection));
     settle(this.db, this.projection, 5);
     this.check();
+  }
+
+  /** The reminder is from the facts, so it holds at every step whatever the projection has done. */
+  private checkReminder(): void {
+    const { pages } = pagesTruth(this.db);
+    for (const { id } of all<{ id: string }>(this.db, "SELECT id FROM projects")) {
+      const waits = pages.some((page) => page.project === id && (page.requestedAt !== null || page.after >= 3));
+      assert.equal(somePageWaits(this.db, id), waits, "the reminder");
+      this.tally(waits ? "reminded" : "not reminded");
+    }
   }
 
   private check(): void {
