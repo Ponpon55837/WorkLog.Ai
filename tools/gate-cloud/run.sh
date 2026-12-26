@@ -15,6 +15,8 @@ if [ -z "${GATE_SNAPSHOT:-}" ]; then
   d=$(mktemp -d); cp "$(dirname "$0")"/{lib.sh,plan.sh,run.sh} "$d"/
   GATES_DIR=$(cd "$(dirname "$0")" && pwd) GATE_SNAPSHOT=$d exec bash "$d/run.sh" "$@"
 fi
+# 12-26: the comparison runs under /tmp, as on GitHub and where its values were recorded: an answer holds the project's path, and
+# under a longer folder one Session no longer fitted its budget, so five acceptances stopped on a commit GitHub had passed.
 # Every step's temporary files live under one directory named by this process, so a stopped run leaves nothing behind for
 # long: the next run removes the directories whose process is gone (12-24: two stopped scale steps held 4.8 GB).
 for d in /tmp/gate-[0-9]*; do [ -d "$d" ] && [ ! -d "/proc/${d##*-}" ] && rm -rf "$d"; done
@@ -34,7 +36,7 @@ if [ "${1:-}" = --preflight ]; then
   [ "$c" = "$tip" ] || { echo "run: the preflight is of the tip of $BR (${tip:0:8}), not ${c:0:8}" >&2; exit 3; }
   steps=$(printf '%s\t%s\n' machine '. "$GATE_SNAPSHOT/lib.sh"; machine_ready' build 'pnpm build' \
     static 'pnpm typecheck && pnpm lint && pnpm format:check && pnpm check:unused-exports && node scripts/check-work-baseline.mjs' \
-    equivalence-check 'node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M' \
+    equivalence-check 'TMPDIR=/tmp node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M' \
     scale 'pnpm run test:performance:scale -- --tier=S,M' typecheck-e2e 'pnpm typecheck:e2e' \
     coverage-rest "PATH=$N24/bin:\$PATH pnpm test:coverage:rest")
 elif ! ledger_pass "$(gate_key "$tip")" '^preflight$' >/dev/null; then
@@ -48,8 +50,8 @@ elif [ "${1:-}" = --head-full ]; then
   steps=$(printf '%s\t%s\n' \
     build 'pnpm build' coverage-rest "PATH=$N24/bin:\$PATH pnpm test:coverage:rest" coverage-storage "PATH=$N24/bin:\$PATH pnpm test:coverage:storage" \
     response-size 'pnpm test:response-size' \
-    equivalence-determinism 'node packages/storage/bench/equivalence/run.mjs --determinism --tier=W,S,M' \
-    equivalence-check 'node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M' \
+    equivalence-determinism 'TMPDIR=/tmp node packages/storage/bench/equivalence/run.mjs --determinism --tier=W,S,M' \
+    equivalence-check 'TMPDIR=/tmp node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M' \
     scale 'pnpm run test:performance:scale -- --tier=S,M,L' typecheck-e2e 'pnpm typecheck:e2e' scripts 'pnpm test:scripts' \
     skill-diff 'diff -rq .agents/skills/work-intelligence plugins/work-intelligence/skills/work-intelligence')
 else
