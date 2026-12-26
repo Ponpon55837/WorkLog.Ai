@@ -4,6 +4,8 @@ Use this guide after reading the canonical evidence and reporting contract.
 
 Apply principles inspired by ASD-STE100: use familiar words consistently, keep each sentence focused, state the actor and action, and put conditions before actions. Prefer “Run the checks after the build finishes” to “Verification should subsequently be undertaken.” Use the same technical name for the same object. Preserve API names, commands, quotations, and user-supplied titles.
 
+In a report written by work, put first the results a reader will remember and tell others, then what is still stuck, then small things; within one of these, the work with more records comes first. Being unfinished does not put a work at the top.
+
 Lead with the delivered behavior and its scope. Describe verification separately: say which check passed or failed, and which environment was used. Explain a material limit once. Keep pending, failed, not run, and unavailable evidence distinct. Use parallel headings and short paragraphs; do not split related facts into fragments merely to reduce sentence length.
 
 Before: “The implementation was completed and the related implementation verification was completed, with coverage caveats repeated below.”
