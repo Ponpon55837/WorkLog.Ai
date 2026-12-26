@@ -97,6 +97,8 @@ export type RestoreRunResult =
       readonly projects: number;
       readonly sessions: number;
       readonly remapped?: number;
+      /** Rows the backup already had that break a foreign key, restored as they were; absent when none. */
+      readonly foreignKeyViolations?: number;
     }
   | {
       readonly ok: false;

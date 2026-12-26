@@ -427,6 +427,11 @@ export const DOCTOR_TEXT = {
       backup +
       ".",
   },
+  foreignKeyViolations: {
+    "zh-TW": (count: number) => `另外有 ${count} 筆資料指向不存在的項目；它們保持原樣。`,
+    "en-US": (count: number) =>
+      ` ${count} stored row(s) point to an item that does not exist; they are left as they are.`,
+  },
   permissionsTitle: {
     "zh-TW": () => "資料庫檔案權限",
     "en-US": () => "Database file permissions",

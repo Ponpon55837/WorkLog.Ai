@@ -7,6 +7,7 @@ import {
   restoreFailureOf,
   restoreMessages,
   runFailureText,
+  withRestoredViolations,
   type DatabaseRestoreOutcome,
   type RestoreFailureReason,
   type RestoreToLocalResult,
@@ -113,7 +114,8 @@ export function createRestoreToLocal(
     const counts = restored?.outcome === "checked" ? restored.result : undefined;
     if (result.ok) {
       const values = { file, projects: String(counts?.projects ?? 0), sessions: String(counts?.sessions ?? 0) };
-      return { ok: true, message: formatMessage(text.toLocalDone, values) };
+      const done = formatMessage(text.toLocalDone, values);
+      return { ok: true, message: withRestoredViolations(text, done, counts?.foreignKeyViolations) };
     }
     if (result.reason === "cancelled") return { ok: false, message: text.cancelled };
     if (result.reason === "busy") {

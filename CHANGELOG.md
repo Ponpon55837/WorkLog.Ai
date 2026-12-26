@@ -101,6 +101,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A backup that already held rows pointing to an item that does not exist can be restored (#665): the restore refuses only rows the upgrade adds or changes, and the restore result, the integrity check and doctor show how many there are. / 備份裡原本就有資料指向不存在的項目時可以還原：只有升級新增或換掉的才會拒絕；還原結果、完整性檢查與 doctor 會寫出筆數。
+
 - Retrying a failed database update does not add backups or delete old ones (#676, #667): a pre-update backup that still matches the data is used again, nothing in the backup folder is removed unless the update is saved, and after it is saved the backup it used always stays. / 更新資料庫失敗後重試，不會多出備份，也不會刪掉舊的：仍與資料相符的更新前備份直接沿用；更新沒有存入時，備份資料夾裡的檔案一個都不刪；存入後，這次用到的備份一定留下。
 
 - **Search finds Japanese words with a long vowel mark, and words with combining marks (storage, Web, MCP).** `サーバー` was cut into single characters, and Thai or Hindi words lost their vowel marks or were not indexed. The index is rebuilt by the 1.8 upgrade. In a database that mixes Japanese, Thai or Hindi text, the order of search results may differ slightly from before.

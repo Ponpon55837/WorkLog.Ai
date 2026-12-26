@@ -839,6 +839,9 @@ export async function runDatabaseCli(
         );
       }
       print(CLI_TEXT.restored[language](result.projects, result.sessions, result.schemaVersion));
+      if (result.foreignKeyViolations > 0) {
+        print(CLI_TEXT.restoredViolations[language](result.foreignKeyViolations));
+      }
       if (remap.length) {
         print(CLI_TEXT.remapped[language](result.remapped.projects, result.remapped.handoffSnapshots));
       }

@@ -308,6 +308,8 @@ const maintainResultShape = {
   mode: z.enum(["maintain", "check"]),
   backupFileName: z.string().max(512).optional(),
   reclaimedBytes: z.number().int().nonnegative().optional(),
+  /** Rows that break a foreign key, as a check found them; absent when none. */
+  foreignKeyViolations: z.number().int().positive().optional(),
 };
 
 const maintainResultSchema = z.discriminatedUnion("status", [
@@ -392,6 +394,8 @@ const restoreResultShape = {
   projects: z.number().int().nonnegative().optional(),
   sessions: z.number().int().nonnegative().optional(),
   remappedProjects: z.number().int().nonnegative().optional(),
+  /** Rows of the restored database that break a foreign key, all of them in the backup already; absent when none. */
+  foreignKeyViolations: z.number().int().positive().optional(),
   detail: z.string().max(MAX_DETAIL_LENGTH).optional(),
 };
 

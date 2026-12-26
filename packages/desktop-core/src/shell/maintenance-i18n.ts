@@ -16,6 +16,7 @@ export interface MaintenanceMessages {
   readonly lastRunning: string;
   readonly lastNone: string;
   readonly lastCheckOk: string;
+  readonly checkViolations: string;
   readonly lastCheckFailed: string;
   readonly maintain: string;
   readonly maintaining: string;
@@ -64,6 +65,7 @@ const zhTW: MaintenanceMessages = {
   lastRunning: "上次整理沒有結束（{time}）。整理前的備份仍保留在備份資料夾。",
   lastNone: "還沒有整理過。",
   lastCheckOk: "這次開啟 App 後的完整性檢查：沒有發現問題（{time}）。",
+  checkViolations: "另外有 {count} 筆資料指向不存在的項目；它們保持原樣。",
   lastCheckFailed: "這次開啟 App 後的完整性檢查：發現問題（{time}）。請先從備份還原。",
   maintain: "整理資料庫…",
   maintaining: "正在整理…",
@@ -130,6 +132,7 @@ const en: MaintenanceMessages = {
   lastRunning: "The last run did not end ({time}). The backup made before it is still in the backup folder.",
   lastNone: "It has not run yet.",
   lastCheckOk: "Integrity check since the App opened: no problems found ({time}).",
+  checkViolations: "{count} stored row(s) point to an item that does not exist; they are left as they are.",
   lastCheckFailed: "Integrity check since the App opened: problems found ({time}). Restore from a backup first.",
   maintain: "Maintain the database…",
   maintaining: "Maintaining…",
@@ -225,11 +228,17 @@ export function lastRunText(
 export function checkText(
   messages: MaintenanceMessages,
   locale: ShellLocale,
-  check: { readonly ok: boolean; readonly at: string },
+  check: { readonly ok: boolean; readonly at: string; readonly foreignKeyViolations?: number },
 ): string {
-  return formatMessage(check.ok ? messages.lastCheckOk : messages.lastCheckFailed, {
+  const found = formatMessage(check.ok ? messages.lastCheckOk : messages.lastCheckFailed, {
     time: timeText(locale, check.at),
   });
+  return withViolations(messages, found, check.foreignKeyViolations);
+}
+
+/** `message`, followed by the rows that point nowhere when a check counted any (#665). */
+function withViolations(messages: MaintenanceMessages, message: string, violations?: number): string {
+  return violations ? `${message} ${formatMessage(messages.checkViolations, { count: String(violations) })}` : message;
 }
 
 export function reclaimableText(messages: MaintenanceMessages, bytes: number, suggest: boolean): string {
@@ -286,7 +295,7 @@ export function maintenanceSuccessText(
   messages: MaintenanceMessages,
   result: Extract<MaintenanceRunResult, { ok: true }>,
 ): string {
-  if (result.mode === "check") return messages.doneCheck;
+  if (result.mode === "check") return withViolations(messages, messages.doneCheck, result.foreignKeyViolations);
   const backup = result.backupFileName ?? "";
   return result.reclaimedBytes
     ? formatMessage(messages.doneMaintain, { saved: formatBackupSize(result.reclaimedBytes), backup })

@@ -1082,7 +1082,10 @@ export async function collectDoctorFindings(
       findings,
       "ok",
       DOCTOR_TEXT.databaseTitle[language](),
-      DOCTOR_TEXT.dbOk[language](dbPath, formatBytes(database.bytes ?? 0), database.schemaVersion ?? 0, backupDetail),
+      DOCTOR_TEXT.dbOk[language](dbPath, formatBytes(database.bytes ?? 0), database.schemaVersion ?? 0, backupDetail) +
+        (database.foreignKeyViolations
+          ? DOCTOR_TEXT.foreignKeyViolations[language](database.foreignKeyViolations)
+          : ""),
     );
   }
 

@@ -594,6 +594,11 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": (projects: number, handoffs: number) =>
       `Updated ${projects} project path(s) and ${handoffs} handoff path(s).`,
   },
+  restoredViolations: {
+    "zh-TW": (count: number) => `備份裡原本就有 ${count} 筆資料指向不存在的項目，已照原樣還原。`,
+    "en-US": (count: number) =>
+      `The backup already had ${count} row(s) pointing to an item that does not exist; they were restored as they were.`,
+  },
   restoreDone: {
     "zh-TW": () => "完成。重新啟動 API server 與 Agent 對話即可使用。",
     "en-US": () => "Done. Restart the API server and Agent conversations to use it.",
