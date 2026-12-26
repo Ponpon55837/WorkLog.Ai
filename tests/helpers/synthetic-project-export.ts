@@ -52,10 +52,16 @@ export function writeSyntheticProjectExport(
   }
 }
 
-function insertSyntheticSessions(databasePath: string, sessionCount: number): void {
+/** Copies the Session of `templateKey`, its work events and 12 more, `sessionCount` times, each ID starting `prefix`. */
+export function insertSyntheticSessions(
+  databasePath: string,
+  sessionCount: number,
+  templateKey = "synthetic-template",
+  prefix = "synthetic-session",
+): void {
   const db = new DatabaseSync(databasePath);
   try {
-    const session = db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'synthetic-template'").get() as Record<
+    const session = db.prepare("SELECT * FROM sessions WHERE idempotency_key = ?").get(templateKey) as Record<
       string,
       string | number | null
     >;
@@ -79,7 +85,7 @@ function insertSyntheticSessions(databasePath: string, sessionCount: number): vo
     };
     db.exec("BEGIN");
     for (let index = 0; index < sessionCount; index += 1) {
-      const id = `synthetic-session-${index}`;
+      const id = `${prefix}-${index}`;
       insert("sessions", {
         ...session,
         id,
