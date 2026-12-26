@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
-import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { CONTINUES_FAILED_LINK_SQL, INBOUND_LINK_COUNT_SQL } from "./query/link-candidates.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 
@@ -108,7 +108,7 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
                AND json_extract(u.resulting_json, '$.status') = 'passed'
            )
            OR (
-             json_extract(s.verification_json, '$.status') = 'passed'
+             ${SESSION_VERIFICATION_SQL("s")} IN ('passed', 'partial')
              AND EXISTS (
                ${CONTINUES_FAILED_LINK_SQL}
              )

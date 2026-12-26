@@ -49,7 +49,7 @@ import {
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL, verificationStateSql } from "./query/validity.js";
 import { storedCallerNames } from "./secret-redaction.js";
 
 type RequestSourceRow = SessionRow & { position: number };
@@ -178,8 +178,7 @@ export type SessionListQuery = Omit<
 
 /** The row is not in progress; `row` qualifies its column (`s.`, or nothing in an `UPDATE` of the table itself). */
 export function sessionNotInProgressSql(row: string): string {
-  return `COALESCE(CASE WHEN json_valid(${row}verification_json)
-  THEN json_extract(${row}verification_json, '$.status') END, '') <> 'in_progress'`;
+  return `${verificationStateSql(`${row}verification_json`)} <> 'in_progress'`;
 }
 
 export const SESSION_NOT_IN_PROGRESS_SQL = sessionNotInProgressSql("s.");

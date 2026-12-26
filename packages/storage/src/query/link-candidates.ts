@@ -3,8 +3,8 @@ import type { SessionLinkRelation } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { mergedInKeyOrder } from "./keyset.js";
 import { PAGE_ANCHORS, type PageAnchors } from "./page-anchors.js";
-import { LIVE_LINK_SQL } from "./validity.js";
-import { byIdList, LIVE_SESSION_SQL, SESSION_COLUMN_SQL } from "./single-candidate.js";
+import { LIVE_LINK_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
+import { byIdList, LIVE_SESSION_SQL } from "./single-candidate.js";
 
 /**
  * One live link of a Session as the index hands it over, with the other Session and its project as they are now.
@@ -294,7 +294,8 @@ export function liveLinkCountSql(sessions: string, where: string): string {
 /** The Session `s` continues one whose verification failed; the body of an `EXISTS`. */
 export const CONTINUES_FAILED_LINK_SQL = `SELECT 1 FROM ${throughIndex("idx_session_links_from_walk", "l")}
                WHERE l.session_id = s.id AND l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}
-                 AND json_extract(${SESSION_COLUMN_SQL("l", "verification_json", "related_session_id")}, '$.status') = 'failed'`;
+                 AND (SELECT ${SESSION_VERIFICATION_SQL("continued")} FROM ${throughIndex("sqlite_autoindex_sessions_1", "continued")}
+                   WHERE continued.id = l.related_session_id) = 'failed'`;
 
 /** The live links made to the Session `s` by live Sessions, as a scalar subquery's body. */
 export const INBOUND_LINK_COUNT_SQL = `SELECT COUNT(*) FROM ${throughIndex("idx_session_links_to_walk", "l")}
