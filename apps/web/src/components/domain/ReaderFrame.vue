@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { useTemplateRef } from "vue";
-import { PhArrowLeft } from "@phosphor-icons/vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
-import UiIconButton from "../ui/UiIconButton.vue";
+import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import ReaderTools from "./ReaderTools.vue";
 import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
@@ -33,7 +32,7 @@ defineExpose({ focusPrimary });
 <template>
   <article class="reader-frame">
     <div ref="toolbar" class="reader-frame__toolbar" data-reader-bar role="toolbar" :aria-label="toolbarLabel">
-      <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
+      <ReaderBackButton v-if="backable" :label="t('knowledge.backToList')" @click="emit('back')" />
       <slot name="actions" />
       <ReaderTools>
         <span class="reader-position">

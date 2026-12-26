@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import {
   PhProhibit,
-  PhCaretLeft,
   PhDotsThreeVertical,
   PhMarkdownLogo,
   PhLinkSimple,
@@ -15,7 +15,6 @@ import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useReaderDock } from "../../composables/useReaderDock";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
-import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
@@ -57,15 +56,13 @@ const moreItems = computed(() => [
 <template>
   <div class="session-toolbar">
     <!-- A phone shows the record alone, so it says where going back goes. -->
-    <UiButton
+    <ReaderBackButton
       v-if="!wide"
       class="session-toolbar__back"
       size="sm"
-      variant="invisible"
-      :icon="PhCaretLeft"
+      :label="t('session.backToList')"
       @click="emit('close')"
-      >{{ t("session.backToList") }}</UiButton
-    >
+    />
     <span v-if="place && wide" class="session-toolbar__place" :title="placeNote">{{ place }}</span>
     <UiIconButton :icon="PhPencilSimple" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
     <UiIconButton :icon="PhLinkSimple" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />

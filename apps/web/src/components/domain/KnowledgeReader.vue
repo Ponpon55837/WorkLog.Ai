@@ -5,7 +5,6 @@ import { useRoute } from "vue-router";
 import {
   PhArchive,
   PhArrowCounterClockwise,
-  PhArrowLeft,
   PhArrowSquareOut,
   PhBookOpen,
   PhClockCounterClockwise,
@@ -24,6 +23,7 @@ import { knowledgeChangeGroups, knowledgeStaleNotes, trustCells } from "../../ut
 import { knowledgeConventionVisual, knowledgeStatusVisual, knowledgeTrustVisual } from "../../utils/status";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
+import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import KnowledgeRecordHistory from "./KnowledgeRecordHistory.vue";
@@ -191,7 +191,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
 <template>
   <article class="knowledge-reader" data-testid="knowledge-reader">
     <div class="knowledge-reader__toolbar" data-reader-bar role="toolbar" :aria-label="t('knowledge.recordActions')">
-      <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
+      <ReaderBackButton v-if="backable" :label="t('knowledge.backToList')" @click="emit('back')" />
       <ReaderTools>
         <span class="reader-position">
           <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>

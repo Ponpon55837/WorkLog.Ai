@@ -14,6 +14,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
 import KnowledgePageEditorDialog from "./KnowledgePageEditorDialog.vue";
 import RecordFacts from "./RecordFacts.vue";
+import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import KnowledgePageReader from "./KnowledgePageReader.vue";
 import KnowledgePageRequestDialog from "./KnowledgePageRequestDialog.vue";
 import {
@@ -231,9 +232,12 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 
     <template #reader>
       <article v-if="shownMissing" class="pages__missing" data-testid="knowledge-page-reader">
-        <UiButton v-if="!wide" variant="link" class="pages__missing-back" @click="backToList">{{
-          t("knowledge.backToList")
-        }}</UiButton>
+        <ReaderBackButton
+          v-if="!wide"
+          class="pages__missing-back"
+          :label="t('knowledge.backToList')"
+          @click="backToList"
+        />
         <h2>{{ shownMissing.title }}</h2>
         <p>{{ shownMissing.question }}</p>
         <p>{{ t("common.notCreatedYet") }}</p>

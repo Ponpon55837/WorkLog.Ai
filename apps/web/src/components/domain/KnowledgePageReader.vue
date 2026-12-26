@@ -2,7 +2,6 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
 import {
-  PhArrowLeft,
   PhArrowSquareOut,
   PhClockCounterClockwise,
   PhDotsThreeVertical,
@@ -29,6 +28,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import KnowledgePageHistory from "./KnowledgePageHistory.vue";
 import RecordFacts from "./RecordFacts.vue";
+import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import { knowledgePageFacts, knowledgePageUpkeepFacts } from "../../utils/record-facts";
 import KnowledgePageDiff from "./KnowledgePageDiff.vue";
 import KnowledgePageLimitNotice from "./KnowledgePageLimitNotice.vue";
@@ -231,7 +231,7 @@ defineExpose({ openAt });
 <template>
   <article ref="root" class="page-reader" data-testid="knowledge-page-reader" :aria-label="t('common.knowledgePages')">
     <div class="page-reader__toolbar" data-reader-bar role="toolbar" :aria-label="t('knowledge.recordActions')">
-      <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
+      <ReaderBackButton v-if="backable" :label="t('knowledge.backToList')" @click="emit('back')" />
       <UiButton
         size="sm"
         :loading="requesting"

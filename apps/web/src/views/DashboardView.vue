@@ -14,6 +14,7 @@ import Workbench from "../components/layout/Workbench.vue";
 import AttentionBox from "../components/domain/AttentionBox.vue";
 import AttentionFacts from "../components/domain/AttentionFacts.vue";
 import AttentionReader from "../components/domain/AttentionReader.vue";
+import ReaderBackButton from "../components/layout/ReaderBackButton.vue";
 import FirstRunChecklist from "../components/domain/FirstRunChecklist.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import TodayOverview from "../components/domain/TodayOverview.vue";
@@ -436,7 +437,7 @@ onBeforeUnmount(() => {
 
     <template #reader>
       <template v-if="overview">
-        <UiButton v-if="!wide" variant="invisible" @click="backToList">{{ t("attention.backToList") }}</UiButton>
+        <ReaderBackButton v-if="!wide" :label="t('attention.backToList')" @click="backToList" />
         <TodayOverview @close="backToList" @attention="revealAttention" />
       </template>
       <AttentionReader

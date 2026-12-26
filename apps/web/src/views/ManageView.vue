@@ -2,15 +2,15 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhCaretLeft, PhPlus } from "@phosphor-icons/vue";
+import { PhPlus } from "@phosphor-icons/vue";
 import Workbench from "../components/layout/Workbench.vue";
+import ReaderBackButton from "../components/layout/ReaderBackButton.vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
 import AddProjectDialog from "../components/domain/AddProjectDialog.vue";
 import DeletionNotice from "../components/domain/DeletionNotice.vue";
 import ManageList from "../components/domain/ManageList.vue";
 import ReaderFullButton from "../components/layout/ReaderFullButton.vue";
-import UiButton from "../components/ui/UiButton.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
 import UiIconButton from "../components/ui/UiIconButton.vue";
 import ProjectsView from "./ProjectsView.vue";
@@ -220,9 +220,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <template #reader>
       <div ref="reader" class="manage__pane">
         <PageToolbar data-reader-bar>
-          <UiButton v-if="!wide" variant="invisible" size="sm" :icon="PhCaretLeft" @click="backToList">{{
-            t("manage.list")
-          }}</UiButton>
+          <ReaderBackButton v-if="!wide" size="sm" :label="t('manage.list')" @click="backToList" />
           <span class="manage__spacer" />
           <span class="manage__steps">
             <UiStepButtons

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCaretLeft } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useSourceSessionStore } from "../../stores/source-session";
 import { formatDayTime, formatReadableSummary, weekdayLabel } from "../../utils/format";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
+import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
@@ -72,9 +72,12 @@ watch(
         }}</UiButton>
         <span class="outstanding-reader__place">{{ place }}</span>
       </template>
-      <UiButton v-else variant="invisible" :icon="PhCaretLeft" class="outstanding-reader__back" @click="emit('back')">{{
-        t("session.backToList")
-      }}</UiButton>
+      <ReaderBackButton
+        v-else
+        class="outstanding-reader__back"
+        :label="t('session.backToList')"
+        @click="emit('back')"
+      />
       <UiStepButtons
         :previous-label="t('outstanding.previousItem')"
         :next-label="t('outstanding.nextItem')"

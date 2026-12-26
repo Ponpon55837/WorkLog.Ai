@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { PhCaretLeft } from "@phosphor-icons/vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
-import UiButton from "../ui/UiButton.vue";
+import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import GraphMoreMenu from "./GraphMoreMenu.vue";
 import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
@@ -20,15 +19,13 @@ const wide = useMediaQuery("(min-width: 768px)");
 
 <template>
   <div class="reader-bar" data-reader-bar data-testid="reader-toolbar">
-    <UiButton
+    <ReaderBackButton
       v-if="!wide"
       class="reader-bar__back"
       size="sm"
-      variant="invisible"
-      :icon="PhCaretLeft"
+      :label="t('threads.backToList')"
       @click="emit('back')"
-      >{{ t("threads.backToList") }}</UiButton
-    >
+    />
     <span class="reader-bar__position">{{ position }}</span>
     <slot />
     <GraphMoreMenu />

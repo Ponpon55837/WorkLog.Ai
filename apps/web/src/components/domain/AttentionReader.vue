@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import {
-  PhArrowLeft,
   PhBellZ,
   PhBookmarkSimple,
   PhChartBar,
@@ -16,6 +15,7 @@ import AttentionDetail from "./AttentionDetail.vue";
 import AttentionFacts from "./AttentionFacts.vue";
 import ReaderTools from "./ReaderTools.vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
+import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
@@ -127,7 +127,7 @@ function choose(value: "open" | "hide" | "overview"): void {
 <template>
   <article class="attention-reader" data-testid="attention-reader">
     <div class="attention-reader__bar" data-reader-bar>
-      <UiIconButton v-if="back" :icon="PhArrowLeft" :label="t('attention.backToList')" @click="emit('back')" />
+      <ReaderBackButton v-if="back" :label="t('attention.backToList')" @click="emit('back')" />
       <template v-if="canReview">
         <UiButton variant="primary" :loading="reviewing" :disabled="reviewing" @click="emit('review', 'confirmed')">{{
           t("common.confirm")

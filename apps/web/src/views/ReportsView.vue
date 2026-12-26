@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, wa
 import { PhCaretLeft, PhCaretRight, PhChartBar, PhExport, PhMagnifyingGlass } from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import ReaderFullButton from "../components/layout/ReaderFullButton.vue";
+import ReaderBackButton from "../components/layout/ReaderBackButton.vue";
 import Workbench from "../components/layout/Workbench.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import ReportTruncationNotice from "../components/domain/ReportTruncationNotice.vue";
@@ -260,7 +261,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <template #reader>
       <template v-if="report">
         <div class="reports__toolbar" data-reader-bar role="toolbar" :aria-label="t('reports.reportActions')">
-          <UiIconButton v-if="!wide" :icon="PhCaretLeft" :label="t('reports.backToChapters')" @click="closeChapter" />
+          <ReaderBackButton v-if="!wide" :label="t('reports.backToChapters')" @click="closeChapter" />
           <span class="reports__toolbar-gap"></span>
           <!-- Only the overview has it: at the start of the group it moves no other action. -->
           <ReportCopyButton
