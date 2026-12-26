@@ -1641,6 +1641,13 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts (approved 12-25)"
+          },
+          {
+            "to": {
+              "executions": 215
+            },
+            "issue": "#659",
+            "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
           }
         ],
         "L": [
@@ -1700,6 +1707,13 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts; a page's arrival range starts at the reviewed revision"
+          },
+          {
+            "to": {
+              "executions": 535
+            },
+            "issue": "#659",
+            "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
           }
         ]
       }
@@ -1737,6 +1751,13 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts (approved 12-25)"
+          },
+          {
+            "to": {
+              "rows": 24267
+            },
+            "issue": "#659",
+            "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
           }
         ],
         "L": [
@@ -1767,6 +1788,13 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts; a page's arrival range starts at the reviewed revision"
+          },
+          {
+            "to": {
+              "rows": 111380
+            },
+            "issue": "#659",
+            "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
           }
         ]
       }
