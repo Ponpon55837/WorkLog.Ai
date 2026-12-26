@@ -8,8 +8,8 @@ import { PROJECT_DATA_EXPORT_COLUMNS, PROJECT_DATA_TABLES } from "../../packages
  * own migrations. The lists are put back afterwards, and a file written this way has no such column, as a real older
  * file has none (an import then reads its default).
  *
- * The exporter also stops a page's position by columns that the older schema may lack. They stand empty while `read`
- * runs: a page without a position leaves unchanged, as the older exporter left every page.
+ * The exporter also stops a page's position and lowers its section times by columns that the older schema may lack. They
+ * stand empty while `read` runs: a page without a position keeps it, as the older exporter left every page.
  */
 export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
   const lists = PROJECT_DATA_EXPORT_COLUMNS as unknown as Record<string, string[]>;
@@ -27,9 +27,12 @@ export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
   const pageColumns = new Set(
     (db.prepare("PRAGMA table_info(knowledge_pages)").all() as Array<{ name: string }>).map(({ name }) => name),
   );
-  const added = ["covered_through_completed_at", "covered_through_session_id", "review_basis_json"].filter(
-    (column) => !pageColumns.has(column),
-  );
+  const added = [
+    "covered_through_completed_at",
+    "covered_through_session_id",
+    "review_basis_json",
+    "source_marks_json",
+  ].filter((column) => !pageColumns.has(column));
   for (const column of added) db.exec(`ALTER TABLE knowledge_pages ADD COLUMN ${column} TEXT`);
   try {
     return read();
