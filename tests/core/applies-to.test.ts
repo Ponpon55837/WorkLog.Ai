@@ -1,18 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
+  countAppliesToWildcards,
   isAppliesToGlob,
   isOverComplexAppliesToGlob,
-  MAX_APPLIES_TO_GLOB_STARS,
+  MAX_APPLIES_TO_GLOB_WILDCARDS,
   tokenizeAppliesToGlob,
-  tokenizeAppliesToGlobCompact,
 } from "../../packages/core/src/index.js";
 
-/** The wildcards of a glob as 1.7 counted them: every `**` eats a slash after it, and a run of one kind is one. */
+/** The stars of a glob as 1.7 counted them: every `**` eats a slash after it, and a run of one kind is one. */
 function releasedStars(pattern: string): number {
   return (pattern.match(/(?:\*\*\/?)+|\*+/g) ?? []).reduce((total, run) => {
     const kinds = run.match(/\*\*\/?|\*/g)!.map((star) => (star === "*" ? "one" : "two"));
     return total + kinds.filter((kind, index) => kind !== kinds[index - 1]).length;
   }, 0);
+}
+
+/** The stars as 1.7 counted them, and the runs of `?`, which it did not count. */
+function wildcards(pattern: string): number {
+  return releasedStars(pattern) + (pattern.match(/\?+/g) ?? []).length;
 }
 
 describe("appliesTo glob syntax", () => {
@@ -39,29 +44,15 @@ describe("appliesTo glob syntax", () => {
     expect(tokenizeAppliesToGlob("***")).toEqual([{ kind: "any" }, { kind: "segment" }]);
   });
 
-  it("counts stars and bounds them only for globs", () => {
-    expect(tokenizeAppliesToGlobCompact("packages/*/src/**/*-service.ts").stars).toBe(3);
-    expect(isOverComplexAppliesToGlob("*a".repeat(MAX_APPLIES_TO_GLOB_STARS))).toBe(false);
-    expect(isOverComplexAppliesToGlob("*a".repeat(MAX_APPLIES_TO_GLOB_STARS + 1))).toBe(true);
+  it("counts wildcards and bounds them only for globs", () => {
+    expect(countAppliesToWildcards("packages/*/src/**/*-service.ts")).toBe(3);
+    expect(countAppliesToWildcards("???/a?b*?")).toBe(4);
+    expect(isOverComplexAppliesToGlob("?a".repeat(MAX_APPLIES_TO_GLOB_WILDCARDS))).toBe(false);
+    expect(isOverComplexAppliesToGlob("?a".repeat(MAX_APPLIES_TO_GLOB_WILDCARDS + 1))).toBe(true);
+    expect(isOverComplexAppliesToGlob("?".repeat(300))).toBe(false);
+    expect(isOverComplexAppliesToGlob("*a".repeat(MAX_APPLIES_TO_GLOB_WILDCARDS))).toBe(false);
+    expect(isOverComplexAppliesToGlob("*a".repeat(MAX_APPLIES_TO_GLOB_WILDCARDS + 1))).toBe(true);
     expect(isOverComplexAppliesToGlob("plain/path".repeat(30))).toBe(false);
-  });
-
-  it("counts stars the same way when validating without allocating", () => {
-    let state = 31;
-    const random = () => {
-      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return state / 2_147_483_648;
-    };
-    const alphabet = ["*", "**", "**/", "?", "a", "/", "*a"];
-    for (let round = 0; round < 3_000; round += 1) {
-      const pattern = Array.from(
-        { length: 1 + Math.floor(random() * 40) },
-        () => alphabet[Math.floor(random() * alphabet.length)],
-      ).join("");
-      const stars = releasedStars(pattern);
-      expect([pattern, tokenizeAppliesToGlobCompact(pattern).stars]).toEqual([pattern, stars]);
-      expect([pattern, isOverComplexAppliesToGlob(pattern)]).toEqual([pattern, stars > MAX_APPLIES_TO_GLOB_STARS]);
-    }
   });
 });
 
@@ -77,21 +68,21 @@ function globs(count: number): string[] {
 
 describe("counting the wildcards of an appliesTo glob", () => {
   it.each(["**/**", "**/**/**", "src/**/**"])("counts `**/` right before `**` once: %s", (pattern) => {
-    expect(tokenizeAppliesToGlobCompact(pattern).stars).toBe(1);
+    expect(countAppliesToWildcards(pattern)).toBe(1);
   });
 
   it("accepts sixteen such groups, as its message says", () => {
-    expect(isOverComplexAppliesToGlob("a/**/**".repeat(MAX_APPLIES_TO_GLOB_STARS))).toBe(false);
+    expect(isOverComplexAppliesToGlob("a/**/**".repeat(MAX_APPLIES_TO_GLOB_WILDCARDS))).toBe(false);
   });
 
-  it("counts 20,000 random globs as 1.7 did, so it refuses none that 1.7 took", () => {
+  it("counts 20,000 random globs as 1.7 did, plus their runs of `?`, and refuses exactly those above the bound", () => {
     const patterns = globs(20_000);
     const different = patterns.filter(
-      (pattern) => tokenizeAppliesToGlobCompact(pattern).stars !== releasedStars(pattern),
+      (pattern) =>
+        countAppliesToWildcards(pattern) !== wildcards(pattern) ||
+        isOverComplexAppliesToGlob(pattern) !== wildcards(pattern) > MAX_APPLIES_TO_GLOB_WILDCARDS,
     );
     expect(different.slice(0, 5)).toEqual([]);
-    expect(patterns.filter((pattern) => releasedStars(pattern) > MAX_APPLIES_TO_GLOB_STARS).length).toBeGreaterThan(
-      100,
-    );
+    expect(patterns.filter(isOverComplexAppliesToGlob).length).toBeGreaterThan(100);
   });
 });

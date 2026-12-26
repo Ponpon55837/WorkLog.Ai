@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_APPLIES_TO_ENTRIES,
   MAX_APPLIES_TO_ENTRY_LENGTH,
-  MAX_APPLIES_TO_GLOB_STARS,
+  MAX_APPLIES_TO_GLOB_WILDCARDS,
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   type ContextResult,
@@ -405,10 +405,10 @@ describe("stored appliesTo above the write limits (#659 mcp-a round 4)", () => {
     expect(contextOf(fixture.store, fixture.root, { task: TASK }).completeness).toEqual({ state: "complete" });
   });
 
-  it("matches a stored glob above the star bound, so a complete read never hides it", () => {
-    const fixture = storedFixture([`src/${"*a".repeat(MAX_APPLIES_TO_GLOB_STARS + 1)}/**`]);
+  it("matches a stored glob above the wildcard bound, so a complete read never hides it", () => {
+    const fixture = storedFixture([`src/${"*a".repeat(MAX_APPLIES_TO_GLOB_WILDCARDS + 1)}/**`]);
 
-    expectFound(fixture, fixture.knowledge.id, `src/${"a".repeat(2 * MAX_APPLIES_TO_GLOB_STARS + 2)}/x.ts`);
+    expectFound(fixture, fixture.knowledge.id, `src/${"a".repeat(2 * MAX_APPLIES_TO_GLOB_WILDCARDS + 2)}/x.ts`);
   });
 
   it("matches entries the write path lengthened: credential redaction and lowercasing", () => {
