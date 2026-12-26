@@ -1362,7 +1362,21 @@
     "useNewerWins": "Use Newer wins",
     "discardImportFile": "Discard this file",
     "importOneFileOnly": "Only one file can be imported at a time.",
-    "importPlanChanged": "The data changed after you previewed it, so the import no longer matches what you reviewed and nothing was changed. The preview has been refreshed; check the new counts and confirm again."
+    "importPlanChanged": "The data changed after you previewed it, so the import no longer matches what you reviewed and nothing was changed. The preview has been refreshed; check the new counts and confirm again.",
+    "undecidedTitle": "Different on the two computers, for you to decide: {count}",
+    "undecidedHint": "The app cannot tell which copy to keep. Anything you leave open stays as it is here, and the next import asks again.",
+    "fileCopyUpdatedLater": "Updated later in the file",
+    "localCopyUpdatedLater": "Updated later on this computer",
+    "questionGroup": "{label} ({count})",
+    "useFileCopy": "Use the file's",
+    "keepLocalCopy": "Keep this computer's",
+    "useFileCopyForAll": "Use the file's for these {count}",
+    "keepLocalCopyForAll": "Keep this computer's for these {count}",
+    "questionMeta": "{table} · file {file} · here {local}",
+    "whichCopyToKeep": "Which copy of \"{title}\" to keep",
+    "questionsChosen": "Use the file's: {file}. Keep this computer's: {local}. Still open: {open}.",
+    "clearChoices": "Clear choices",
+    "replacedCopyHint": "Nothing is written until you import. The copy you do not keep is then replaced on both computers. A backup is made before the import, but only the latest few automatic backups are kept: if you chose wrong, restore soon and import the same file again."
   },
   "reports": {
     "aCustomRangeCanSpan": "A custom range can span at most {days} day.|A custom range can span at most {days} days.",

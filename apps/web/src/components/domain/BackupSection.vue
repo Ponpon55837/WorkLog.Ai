@@ -17,6 +17,7 @@ import {
   totalCount,
 } from "../../utils/project-data-import";
 import type { ImportBreakdownRow, ImportCountKind } from "../../utils/project-data-import";
+import ImportQuestions, { type ImportQuestion, type ImportSide } from "./ImportQuestions.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -96,6 +97,7 @@ const exportScopeOptions = [
   { value: "all", label: t("projects.allProjects") },
   { value: "project", label: t("projects.singleProject") },
 ];
+const importChoices = ref<Record<string, ImportSide>>({});
 
 const totalBackupBytes = computed(() => backups.value.reduce((total, backup) => total + backup.bytes, 0));
 // The desktop window never shows a command: it points to the App's Data tab instead.
@@ -123,6 +125,10 @@ const previewSummary = computed(() => {
     breakdown: importBreakdown(preview),
   };
 });
+// Prototype: the API has no `questions` yet, and the choices are not sent.
+const importQuestions = computed(
+  () => (importPreview.value as { questions?: ImportQuestion[] } | null)?.questions ?? [],
+);
 const conflictCategories = computed(() => new Set(importPreview.value?.conflictGroups.map((group) => group.category)));
 const deletedOnlyCount = computed(() => (importPreview.value ? deletedOnlyConflictCount(importPreview.value) : 0));
 const blockedByConflicts = computed(
@@ -621,6 +627,7 @@ onBeforeUnmount(() => {
         <p v-if="importPreview.knowledgeSessionCleared" class="backup-section__hint">
           {{ t("projects.knowledgeSessionClearedOnImport", { count: importPreview.knowledgeSessionCleared }) }}
         </p>
+        <ImportQuestions v-if="importQuestions.length > 0" v-model="importChoices" :questions="importQuestions" />
         <VirtualList
           v-if="importPreview.conflictGroups.length > 0"
           :items="importPreview.conflictGroups"
@@ -887,6 +894,8 @@ onBeforeUnmount(() => {
 
 .transfer-preview {
   display: grid;
+  /* One long line in a child must wrap, not widen the column past the screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   margin-top: var(--space-4);
   padding-top: var(--space-4);
