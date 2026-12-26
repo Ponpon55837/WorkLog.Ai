@@ -5,6 +5,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentReviewRequest, SubmitAgentReviewVerdictsResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
+import { isProjectionCurrent } from "../../packages/storage/src/projector/projector.js";
 import { buildProjections } from "../helpers/build-projections.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -120,6 +122,28 @@ function setup(databaseName = ":memory:") {
 }
 
 describe("Agent review completion pages", () => {
+  it("stores the list when the last verdict completes the request, though the state of the pages was behind", () => {
+    const fixture = setup("behind.sqlite");
+    const { decisionId, sessionId } = fixture.finalize("a");
+    fixture.queue("operations");
+    buildProjections(fixture.store);
+    const request = fixture.open();
+    fixture.finalize("later");
+    expect(isProjectionCurrent(fixture.db, KNOWLEDGE_PAGE_STATE)).toBe(false);
+
+    fixture.tick();
+    const last = fixture.store.submitAgentReviewVerdicts({
+      requestId: request.id,
+      idempotencyKey: "last",
+      verdicts: [{ itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Fictional reason." }],
+    });
+    const expected = [{ slug: "operations", title: expect.any(String), reasons: ["queued_for_update"] }];
+    expect(last).toMatchObject({ request: { status: "completed" }, completion: { knowledgePages: expected } });
+    expect(JSON.parse(fixture.stored(request.id) ?? "null")).toEqual(expected);
+    fixture.save("operations", sessionId, "operations-page");
+    expect(fixture.listed()[0]!.knowledgePages).toMatchObject(expected);
+  });
+
   it("stores the list when the request completes and keeps it after a page leaves the queue", () => {
     const fixture = setup();
     const { decisionId } = fixture.finalize("a");
