@@ -851,22 +851,35 @@ export function deleteDatabaseBackup(
 /**
  * A snapshot whose fate follows the write it was taken before: an upgrade, or a write a person asked for (an import, a
  * project or Session deletion). Nothing older is pruned until the write has committed, so a write that does not commit
- * leaves the older snapshots as it found them (B32 round 10, L-1). Its own goes only by `discard`, which the writes a
- * person asked for call and an upgrade does not: the next attempt uses its backup (#676). The older snapshots it ranked
- * out are held open until `keep`, `discard` or `close`.
+ * leaves the older snapshots as it found them (B32 round 10, L-1). Its own goes only by `discard`; an upgrade calls it
+ * only where enough other backups stay (`MigrationBackup.isSpare`), since the next attempt may use its backup (#676).
+ * The older snapshots it ranked out are held open until `keep`, `discard` or `close`.
  */
 export interface PendingBackup {
   readonly fileName: string;
   readonly bytes: number;
   /** The write committed: the snapshot stays, and what it ranked out goes. */
   keep(): DatabaseBackupCreated;
-  /** The write was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. */
+  /**
+   * The write was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. One that was
+   * there before this write (an upgrade's backup used again) is not this write's to remove and is only let go.
+   */
   discard(): void;
   /** Lets go of what it ranked out without removing it; `keep` and `discard` end with it, and a second call does nothing. */
   close(): void;
 }
 
-function pendingBackup(databasePath: string, written: WrittenBackup<PendingBucket>): PendingBackup {
+/** The backup an upgrade is made under. */
+export interface MigrationBackup extends PendingBackup {
+  /**
+   * Whether this attempt made the backup and at least `MIGRATION_BACKUP_KEEP` others of the same upgrade are there, each
+   * the database's own and passing its check now. Without the check, a file damaged later could be all that is left. Reads
+   * the others newest first until enough pass: O(size) each. Only the write lock keeps the answer true.
+   */
+  isSpare(): boolean;
+}
+
+function pendingBackup(databasePath: string, written: WrittenBackup<PendingBucket>, made = true): PendingBackup {
   const close = (): void => letGo(written.doomed);
   return {
     fileName: basename(written.target),
@@ -874,7 +887,7 @@ function pendingBackup(databasePath: string, written: WrittenBackup<PendingBucke
     keep: () => settle(databasePath, written),
     discard: () => {
       try {
-        rmSync(written.target, { force: true });
+        if (made) rmSync(written.target, { force: true });
       } finally {
         close();
       }
@@ -947,6 +960,37 @@ function findMigrationBackup(databasePath: string, directory: string, copy: stri
   return undefined;
 }
 
+const migrationFilePrefix = (schemaVersion: number): string => `pre-migration-v${schemaVersion}-`;
+
+/** Whether the folder holds `MIGRATION_BACKUP_KEEP` backups of this upgrade other than `fileName`, own and healthy. */
+function hasEnoughOthers(
+  databasePath: string,
+  directory: string,
+  schemaVersion: number,
+  lineage: string | null,
+  fileName: string,
+): boolean {
+  if (lineage === null) return false;
+  const prefix = `${backupPrefix(databasePath)}${migrationFilePrefix(schemaVersion)}`;
+  let others = 0;
+  for (const backup of listDatabaseBackups(databasePath, directory)) {
+    if (backup.fileName === fileName || !backup.fileName.startsWith(prefix)) continue;
+    const path = join(directory, backup.fileName);
+    const fd = holdOwnBackup(path, lineage);
+    if (fd === undefined) continue;
+    try {
+      assertHealthy(path, "The backup");
+      if (namesHeldFile(path, fd)) others += 1;
+    } catch {
+      // Damaged or gone: not one of them.
+    } finally {
+      closeSync(fd);
+    }
+    if (others >= MIGRATION_BACKUP_KEEP) return true;
+  }
+  return false;
+}
+
 /** The finished copy is the same as a backup that is already there, so it is not published beside it. */
 class SameBackupExistsError extends Error {
   public constructor(public readonly fileName: string) {
@@ -957,8 +1001,9 @@ class SameBackupExistsError extends Error {
 /**
  * The backup an upgrade is made under, taken under its write lock before its first write. The copy is made first, in a
  * staging folder, and compared: when a backup of this very state is already there that one is used and the copy goes,
- * else the copy is published. Nothing is removed until the upgrade commits, so an attempt that does not commit leaves
- * the folder with every file it had (#676); then the group goes down to its kept count, never the one used here.
+ * else the copy is published. Nothing that was there is removed until the upgrade commits, so an attempt that does not
+ * commit leaves the folder with every file it had (#676); then the group goes down to its kept count, never the one used
+ * here. Such an attempt adds a file only while the folder holds fewer than the kept count of this upgrade (`isSpare`).
  * `beforeUpgrade` is asked once that is settled, the copy gone or about to take its name; when it throws, the copy goes.
  */
 export function backupDatabaseBeforeMigration(
@@ -967,11 +1012,12 @@ export function backupDatabaseBeforeMigration(
   schemaVersion: number,
   options: BackupRetentionOptions = {},
   beforeUpgrade: () => void = () => undefined,
-): PendingBackup {
+): MigrationBackup {
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
     throw new TypeError("The pre-migration schema version must be a positive integer.");
   }
   const directory = options.directory ?? defaultBackupDirectory(databasePath);
+  const lineage = lineageOf(db);
   const beforePublish = (copy: string): void => {
     const same = findMigrationBackup(databasePath, directory, copy);
     if (same !== undefined) throw new SameBackupExistsError(same);
@@ -982,15 +1028,19 @@ export function backupDatabaseBeforeMigration(
       db,
       databasePath,
       { ...options, kind: "manual", beforePublish },
-      `pre-migration-v${schemaVersion}-`,
+      migrationFilePrefix(schemaVersion),
       "migration",
     );
-    return pendingBackup(databasePath, written);
+    const fileName = basename(written.target);
+    return {
+      ...pendingBackup(databasePath, written),
+      isSpare: () => hasEnoughOthers(databasePath, directory, schemaVersion, lineage, fileName),
+    };
   } catch (error) {
     if (!(error instanceof SameBackupExistsError)) throw error;
     beforeUpgrade();
     const target = join(directory, error.fileName);
-    return pendingBackup(databasePath, {
+    const reused: WrittenBackup<PendingBucket> = {
       bucket: "migration",
       directory,
       target,
@@ -1004,11 +1054,12 @@ export function backupDatabaseBeforeMigration(
         directory,
         "migration",
         MIGRATION_BACKUP_KEEP - 1,
-        lineageOf(db),
+        lineage,
         undefined,
         error.fileName,
       ),
-    });
+    };
+    return { ...pendingBackup(databasePath, reused, false), isSpare: () => false };
   }
 }
 

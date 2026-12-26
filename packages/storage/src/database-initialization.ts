@@ -8,7 +8,7 @@ import {
   backupFromSeparateReader,
   defaultBackupDirectory,
   listDatabaseBackups,
-  type PendingBackup,
+  type MigrationBackup,
 } from "./backup.js";
 import {
   DATABASE_SCHEMA,
@@ -338,7 +338,10 @@ interface BeforeUpgrade {
 
 /** What became of a failed upgrade's backup, and whether the file was shown to be as before it. */
 interface SettledBackup {
-  backup: PendingBackup | undefined;
+  /** The backup that stays, whether this attempt made it or used one again. */
+  backup: MigrationBackup | undefined;
+  /** This attempt's own was taken back: enough earlier ones are there. */
+  withdrawn: boolean;
   unchanged: boolean;
 }
 
@@ -395,9 +398,9 @@ function backupFailed(error: unknown): DatabaseInitializationError {
  * Makes or finds the backup of what `reader` reads. The caller holds the lock no other writer can take, so every read of
  * `reader`, the copy included, is of the state the upgrade starts from.
  */
-type BackUp = (reader: DatabaseSync, schemaVersion: number) => PendingBackup;
+type BackUp = (reader: DatabaseSync, schemaVersion: number) => MigrationBackup;
 
-function backupOrStop(attempt: () => PendingBackup): PendingBackup {
+function backupOrStop(attempt: () => MigrationBackup): MigrationBackup {
   try {
     return attempt();
   } catch (error) {
@@ -558,6 +561,9 @@ function leftoverJournalNote(databasePath: string): string {
 /** What a kept backup does for the next attempt, wherever a message says it was kept. */
 const REUSED_NEXT_TIME = "資料庫沒有變動時，下次更新會沿用這一份，不會多留一份";
 
+/** What a message says instead when this attempt's backup was taken back (`withdrawn`). */
+const EARLIER_BACKUPS_STAY = "先前的更新前備份都還在，這次沒有多留一份";
+
 /** Refused under the lock, before any change to the database, when what the upgrade writes cannot fit. */
 function upgradeSpaceOrRefuse(
   db: DatabaseSync,
@@ -612,9 +618,9 @@ function upgradeSpaceOrRefuse(
 
 /**
  * A disk that filled during the upgrade's transaction, or a migration that needed more pages than the room allowed
- * (`max_page_count`). The error only names the cause; the backup stays, as after any upgrade that did not commit
- * (#676). After a disk that filled near COMMIT, where the rollback cannot be shown, the message does not claim the file
- * is as it was. A file shown unchanged has its WAL emptied unless a reader still needs it.
+ * (`max_page_count`). The error only names the cause; the backup is settled as after any upgrade that did not commit
+ * (`settleFailedUpgrade`). After a disk that filled near COMMIT, where the rollback cannot be shown, the message does not
+ * claim the file is as it was. A file shown unchanged has its WAL emptied unless a reader still needs it.
  */
 function upgradeDiskFull(
   db: DatabaseSync,
@@ -625,7 +631,7 @@ function upgradeDiskFull(
   error: unknown,
 ): DatabaseInitializationError {
   const upgrade = upgradeStopOf(settled);
-  const { backup } = settled;
+  const { backup, withdrawn } = settled;
   const unchanged = upgrade.database === "unchanged";
   // A file not shown unchanged is left for SQLite to recover at its next open: its journal is not touched here, and the
   // connection may be in SQLite's error state, where reading the journal mode fails too.
@@ -637,7 +643,9 @@ function upgradeDiskFull(
     ? `更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
         keptBytes
           ? `更新前的備份（約 ${keptBytes} GiB）已保留；${REUSED_NEXT_TIME}；比對時會暫時多用約 ${keptBytes} GiB。`
-          : ""
+          : withdrawn
+            ? `${EARLIER_BACKUPS_STAY}。`
+            : ""
       }`
     : `更新已取消，但無法確認資料庫仍是更新前的版本${
         keptBytes ? `；更新前的備份（約 ${keptBytes} GiB）已保留` : ""
@@ -700,7 +708,7 @@ function filledVolume(
  */
 function failedAfterCommit(
   error: unknown,
-  backup: PendingBackup | undefined,
+  backup: MigrationBackup | undefined,
   migrated: boolean,
 ): DatabaseInitializationError {
   const diskFull = databaseUnavailableReason(error) === "disk_full";
@@ -719,7 +727,7 @@ function failedAfterCommit(
 }
 
 /** Older pre-migration snapshots are pruned once the upgrade has committed (#659 M-r1); a failure leaves one more copy. */
-function keepBackup(backup: PendingBackup | undefined): void {
+function keepBackup(backup: MigrationBackup | undefined): void {
   try {
     backup?.keep();
   } catch {
@@ -743,6 +751,39 @@ function unchangedSinceBackup(db: DatabaseSync, before: BeforeUpgrade, reachedCo
   } catch {
     return false;
   }
+}
+
+/**
+ * What becomes of the backup of an upgrade that did not commit. The attempt's own is taken back when the file is shown
+ * unchanged and `MIGRATION_BACKUP_KEEP` others of the same upgrade stay (`isSpare`), so failures in a row over a file
+ * that keeps changing leave `N' <= max(N, K)` own, healthy backups of it; no other file is removed. It is decided under
+ * the write lock, taken again without waiting: another process that upgrades holds that lock while it uses a backup it
+ * found, and one that has committed shows in the applied versions or leaves nothing pending. Any doubt, a lock not had
+ * included, keeps the backup. O(size) for each backup checked.
+ */
+function settleFailedUpgrade(
+  db: DatabaseSync,
+  backup: MigrationBackup | undefined,
+  before: BeforeUpgrade,
+  unchanged: boolean,
+): SettledBackup {
+  let withdrawn = false;
+  if (backup && unchanged) {
+    try {
+      withoutBusyWait(db, () =>
+        runImmediateTransaction(db, () => {
+          const committed =
+            getAppliedSchemaVersions(db).join(",") !== before.versions || !readMigrationState(db).migrationPending;
+          if (committed || !backup.isSpare()) return;
+          backup.discard();
+          withdrawn = true;
+        }),
+      );
+    } catch {
+      // It stays; `withdrawn` says so unless it had gone already.
+    }
+  }
+  return { backup: withdrawn ? undefined : backup, withdrawn, unchanged };
 }
 
 function upgradeStopOf(settled: SettledBackup): UpgradeStop {
@@ -778,7 +819,7 @@ function upgradeNotCommitted(db: DatabaseSync, settled: SettledBackup, error: un
     : "請更新 Work Intelligence。";
   const message = unchanged
     ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
-        kept ? `（${kept}；${REUSED_NEXT_TIME}）` : ""
+        kept ? `（${kept}；${REUSED_NEXT_TIME}）` : settled.withdrawn ? `（${EARLIER_BACKUPS_STAY}）` : ""
       }。${disk ? `${disk}。` : advice}`
     : `Work Intelligence 無法安全完成資料庫升級，也無法確認資料庫仍是更新前的版本${kept ? `；${kept}` : ""}。${
         disk
@@ -897,7 +938,7 @@ export function initializeWorkIntelligenceDatabase(
       if (maxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${maxPageCount}`);
     });
   };
-  let backup: PendingBackup | undefined;
+  let backup: MigrationBackup | undefined;
   // Whether the upgrade's transaction has committed: what fails after it (the switch to WAL) leaves the new version.
   let committed = false;
   // Whether COMMIT ran: in WAL an error from it does not say which side of the commit the file is on.
@@ -943,8 +984,7 @@ export function initializeWorkIntelligenceDatabase(
       keepBackup(backup);
       throw failedAfterCommit(error, backup, state.migrationPending);
     }
-    // Nothing is removed for an upgrade that did not commit: its backup is the next attempt's (#676).
-    const settled = { backup, unchanged: unchangedSinceBackup(db, before, reachedCommit) };
+    const settled = settleFailedUpgrade(db, backup, before, unchangedSinceBackup(db, before, reachedCommit));
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
       throw forUpgrade(upgradeDiskFull(db, databasePath, settled, directory, disk, error), pending);
     }
