@@ -23,6 +23,7 @@ import { coChangedEdges, DEFAULT_CO_CHANGE_SESSIONS, MAX_DERIVED_EDGES } from ".
 import { GraphPathSearch } from "./graph-path-search.js";
 import { catchUpForRead } from "./projector/read-gate.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
+import { forkMarks } from "./knowledge-forks.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { changedFileEdge, fileNode, graphFileTotals, sessionFiles } from "./query/graph-files.js";
 import {
@@ -304,6 +305,20 @@ function knowledgeNode(row: Omit<KnowledgeRow, "anchor">): GraphNode {
   };
 }
 
+/** Marks the Knowledge nodes on an undecided fork, in one read for the list. */
+function withForkMarks(db: DatabaseSync, nodes: readonly GraphNode[]): GraphNode[] {
+  const marks = forkMarks(
+    db,
+    nodes.flatMap(({ id, kind }) => (kind === "knowledge" ? [id.slice("knowledge:".length)] : [])),
+  );
+  if (marks.size === 0) return [...nodes];
+  return nodes.map((node) =>
+    node.kind === "knowledge" && marks.has(node.id.slice("knowledge:".length))
+      ? { ...node, metadata: { ...node.metadata, forked: true } }
+      : node,
+  );
+}
+
 function emptyGraph(nodeLimit: number, edgeLimit: number, sessionLimit: number): RecordedGraphResult {
   return {
     outcome: "graph",
@@ -333,7 +348,8 @@ export class GraphBuilder {
     if (result.outcome !== "graph") {
       return result;
     }
-    const { pageSessions, ...page } = result;
+    const { pageSessions, ...recorded } = result;
+    const page = { ...recorded, nodes: withForkMarks(this.db, recorded.nodes) };
     const edges: GraphEdge[] = page.edges.map((edge) => ({ ...edge, provenance: "recorded" }));
     if (options.includeDerived) {
       const fileNodeIds = new Set(page.nodes.filter((node) => node.kind === "file").map((node) => node.id));
@@ -353,7 +369,18 @@ export class GraphBuilder {
   /** The search over relations read from the database, so a relay older than any display window is found. */
   public findPath(query: GraphPathQuery): GraphPathResult {
     this.catchUp();
-    return runReadTransaction(this.db, () => new GraphPathSearch(this.db, this.dependencies).run(query));
+    return runReadTransaction(this.db, () => {
+      const found = new GraphPathSearch(this.db, this.dependencies).run(query);
+      if (found.outcome !== "graph_path" || !found.found) return found;
+      const ends = withForkMarks(
+        this.db,
+        found.steps.flatMap(({ from, to }) => [from, to]),
+      );
+      return {
+        ...found,
+        steps: found.steps.map((step, index) => ({ ...step, from: ends[2 * index]!, to: ends[2 * index + 1]! })),
+      };
+    });
   }
 
   /** One bounded try to apply what the path projection has not, before the transaction that reads it. */

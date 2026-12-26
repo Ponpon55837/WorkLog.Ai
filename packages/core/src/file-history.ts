@@ -72,7 +72,7 @@ export interface FileHistoryResult {
   project: { id: string; name: string };
   relation: "changed_files";
   files: FileHistoryEntry[];
-  knowledge: Array<{ type: "knowledge"; id: string; title: string }>;
+  knowledge: Array<{ type: "knowledge"; id: string; title: string; forked?: true }>;
   knowledgeOmitted?: number;
   /** Partial when the appliesTo scan left records unread; pending when the path tables may not hold every change. */
   completeness: Completeness;
