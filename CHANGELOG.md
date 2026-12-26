@@ -25,6 +25,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- Start-of-work context and Agent review content read a project's later work once per call instead of once per batch of Knowledge, so they do less repeated work; answers are unchanged, and a batch that used to run out of its comparison limit may now be answered. / 開工脈絡與 Agent 審查內容，同一次讀取裡「之後改了哪些檔案」只整理一份、各批共用，少做重複的工；答案不變，原本某一批比對額度用完的，現在可能答得出來。
 - A permanent deletion of a project, Session or Knowledge page rewrites the database file afterwards and answers `fileRewritten`; the web app says so when it could not. The time it takes now grows with the size of the database (#659)
 - The paths of a recall or `work_get_context` are now looked up project by project: searching one project costs the same however many paths other projects hold. Answers are unchanged. A search that reads only Knowledge (`work_search_knowledge`) is read as before (#659).
 - `work_get_file_history` with `match: "exact"` also lists, in `spellings`, the other recorded spellings of the same path (letter case or Unicode composition) that the answer does not count (#592). Before, an exact answer gave no sign that other records spell the path another way.
