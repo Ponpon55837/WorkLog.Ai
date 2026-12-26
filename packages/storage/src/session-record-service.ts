@@ -89,7 +89,8 @@ import {
 } from "@work-intelligence/project-policy";
 import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-timestamps.js";
 import { runImmediateTransaction as runImmediateSqlTransaction, withoutBusyWait } from "./sqlite-transaction.js";
-import { sessionColumns, sessionNotInProgressSql, type SessionRow } from "./session-repository.js";
+import { sessionNotInProgressSql } from "./query/session-index-sql.js";
+import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { readStartSource } from "./start-source.js";
 import { privateTagWarningsOf } from "./private-tag-warnings.js";
 import {

@@ -16,6 +16,11 @@ export function verificationStateSql(json: string): string {
   ELSE 'not_supplied' END`;
 }
 
+/** The row is not in progress; `row` qualifies its column (`s.`, or nothing in an `UPDATE` of the table itself). */
+export function sessionNotInProgressSql(row: string): string {
+  return `${verificationStateSql(`${row}verification_json`)} <> 'in_progress'`;
+}
+
 /** `T`: the length from which a Session is in the long-Session index, one day. */
 export const LONG_SESSION_SECONDS = 86_400;
 
