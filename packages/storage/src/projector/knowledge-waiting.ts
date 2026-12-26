@@ -16,7 +16,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { KNOWLEDGE_STATUSES, pathKey } from "@work-intelligence/core";
-import { appliesToEntryTerms, appliesToLookupKeys, appliesToLookupTerms } from "../applies-to-keys.js";
+import { appliesToEntrySegments, appliesToLookupKeys, segmentsOf } from "../applies-to-keys.js";
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
 import { throughIndex } from "../database-schema.js";
 import { DOUBTED_AT_SQL, LAST_CONFIRMATION_SQL, lastConfirmationOf } from "../knowledge-feedback.js";
@@ -256,19 +256,31 @@ function store(db: DatabaseSync, held: ReadonlyMap<string, Held>): void {
 }
 
 /**
- * The subjects a path (in the form of `comparable`) may match, by the pattern keys. Patterns and paths are both cut
- * already, so no context is left.
+ * The subjects a path (in the form of `comparable`) may match, by the segments its patterns are found by. Patterns and
+ * paths are both of that form, so no context is left to cut and equal segments are equal text.
  */
 export function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<Subject> {
-  const byTerm = new Map<string, Set<Subject>>();
+  const anchors = new Map<string, Set<Subject>>();
+  const insides = new Map<string, Set<Subject>>();
+  const hold = (index: Map<string, Set<Subject>>, segment: string, subject: Subject): void => {
+    const held = index.get(segment);
+    if (held) held.add(subject);
+    else index.set(segment, new Set([subject]));
+  };
   for (const subject of subjects) {
-    for (const term of subject.patterns.flatMap(appliesToEntryTerms)) {
-      const held = byTerm.get(term);
-      if (held) held.add(subject);
-      else byTerm.set(term, new Set([subject]));
+    for (const pattern of subject.patterns) {
+      const { anchor, inside } = appliesToEntrySegments(pattern) ?? { inside: [] };
+      if (anchor !== undefined) hold(anchors, anchor, subject);
+      for (const segment of inside) hold(insides, segment, subject);
     }
   }
-  return (path) => new Set(appliesToLookupTerms([path], []).flatMap((term) => [...(byTerm.get(term) ?? [])]));
+  return (path) => {
+    const segments = segmentsOf(path);
+    const found = new Set(anchors.get(""));
+    for (const segment of segments) for (const subject of anchors.get(segment) ?? []) found.add(subject);
+    for (const subject of insides.get(segments.at(-1) ?? "") ?? []) found.add(subject);
+    return found;
+  };
 }
 
 /**
