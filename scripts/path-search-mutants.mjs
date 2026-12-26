@@ -79,8 +79,20 @@ const MUTANTS = [
   {
     name: "a voided Session the index still holds is a relation",
     file: join("query", "graph-files.ts"),
-    find: "AND s.project_id = $project AND s.voided_at IS NULL\n",
-    replace: "AND s.project_id = $project\n",
+    find: "AND s.voided_at IS NULL THEN",
+    replace: "THEN",
+  },
+  {
+    name: "a voided Session the index still holds counts in a co-change",
+    file: join("query", "graph-files.ts"),
+    find: "AND s.project_id = $project AND s.voided_at IS NULL`",
+    replace: "AND s.project_id = $project`",
+  },
+  {
+    name: "a file is looked up by its bare name",
+    file: join("query", "graph-files.ts"),
+    find: ".get(projectId, graphFileKey(path))",
+    replace: ".get(projectId, path)",
   },
 ];
 
