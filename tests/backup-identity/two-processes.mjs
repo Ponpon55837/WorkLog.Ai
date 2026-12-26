@@ -5,7 +5,7 @@
  */
 import console from "node:console";
 import process from "node:process";
-import { pathToFileURL, URL } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { spawnSync } from "node:child_process";
 import fs, { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +16,7 @@ const [dist, raw] = process.argv.slice(2);
 const load = (file) => import(pathToFileURL(`${dist}/${file}`).href);
 const { openDatabaseConnection } = await load("database-connection.js");
 const { initializeWorkIntelligenceDatabase } = await load("database-initialization.js");
-const fixture = new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url).pathname;
+const fixture = fileURLToPath(new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url));
 for (const journal of ["DELETE", "WAL"]) {
   const root = mkdtempSync(join(tmpdir(), "bi2-"));
   const path = join(root, "wi.sqlite");

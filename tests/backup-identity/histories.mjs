@@ -6,7 +6,7 @@
  */
 import console from "node:console";
 import process from "node:process";
-import { pathToFileURL, URL } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -40,7 +40,7 @@ const {
   MIGRATION_BACKUP_KEEP: K,
 } = await load("backup.js");
 const { databaseName } = await load("database-open.js");
-const FIXTURE = new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url).pathname;
+const FIXTURE = fileURLToPath(new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url));
 const SEAL_BYTES = 149;
 const RealDate = Date;
 let clock = 0;
@@ -225,7 +225,7 @@ function history(seed) {
       const at = rnd() < 0.5 ? 1 + Math.floor(rnd() * 90) : 1 + Math.floor(rnd() * 880);
       const child = spawnSync(
         process.execPath,
-        [new URL("upgrade-child.mjs", import.meta.url).pathname, dist, databasePath, directory, String(at)],
+        [fileURLToPath(new URL("upgrade-child.mjs", import.meta.url)), dist, databasePath, directory, String(at)],
         { encoding: "utf8" },
       );
       if (child.signal === "SIGKILL") {
