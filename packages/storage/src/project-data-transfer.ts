@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  isMissingProjectRoot,
   isSafeRepositoryUrl,
   KNOWLEDGE_CONVENTION_LIMIT,
+  MISSING_PROJECT_ROOT,
   PROJECT_DATA_TABLES,
   serializeReportCalendar,
   type ProjectDataCounts,
@@ -75,6 +77,7 @@ import {
   type RespelledTimes,
   type SessionLists,
 } from "./project-data-stored-lists.js";
+import { missingProjectName } from "./missing-parents.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
@@ -957,6 +960,25 @@ function applyPathRemaps(
     }
     return { projects, snapshots };
   });
+}
+
+/**
+ * The row of a placeholder (#736) once a file brings the project it stands for: each column that still holds what the
+ * upgrade made up takes the file's value, every other column keeps this database's. The root stays the placeholder's
+ * while `rootTaken`: another project has that folder. A folder nobody chose here is not read from, so a placeholder
+ * that was tracked is paused when it gets one. O(1); applying it twice changes nothing.
+ */
+function completedPlaceholder(local: ProjectDataRow, file: ProjectDataRow, rootTaken: boolean): ProjectDataRow {
+  return {
+    ...local,
+    name: local.name === missingProjectName(String(local.id)) ? file.name! : local.name!,
+    root_path: rootTaken ? local.root_path! : storedProjectRoot(String(file.root_path)),
+    status: local.status === "tracked" && !rootTaken ? "paused" : local.status!,
+    created_at: file.created_at!,
+    updated_at: versionTime(file.updated_at) > versionTime(local.updated_at) ? file.updated_at! : local.updated_at!,
+    last_ingested_at: local.last_ingested_at ?? file.last_ingested_at ?? null,
+    repository_url: local.repository_url ?? file.repository_url ?? null,
+  };
 }
 
 function equalProjectRoot(left: string, right: string): boolean {
@@ -2675,6 +2697,26 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     const byRoot = existingProjectsByRoot.get(rootKey);
     const plannedByRoot = plannedProjectsByRoot.get(rootKey);
 
+    // Before the branch for the same ID: that one keeps this database's row, which here holds nothing of the project.
+    if (byId?.root_path === MISSING_PROJECT_ROOT + sourceId && !isMissingProjectRoot(rootPath)) {
+      const local = existingRowsById.projects.get(sourceId)!;
+      const completed = completedPlaceholder(local, hydrateRow(row), (byRoot ?? plannedByRoot) !== undefined);
+      const effectiveRoot = String(completed.root_path);
+      projectIds.set(sourceId, sourceId);
+      if (!isMissingProjectRoot(effectiveRoot)) {
+        plannedProjectsByRoot.set(rootKey, { rootPath: effectiveRoot, projectId: sourceId });
+      }
+      const changed = projectDataExportTableColumns.projects.some((column) => completed[column] !== local[column]);
+      addPlan("projects", completed, changed ? "update" : "skip");
+      selectedProjects.push({
+        id: sourceId,
+        name: String(completed.name),
+        sourceRootPath,
+        rootPath: effectiveRoot,
+        resolution: "existing",
+      });
+      continue;
+    }
     if (byId) {
       // The same project ID is the same project: its data follows the root this machine already uses.
       let effectiveRoot = rootPath;
