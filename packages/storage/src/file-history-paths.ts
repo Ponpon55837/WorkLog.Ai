@@ -41,7 +41,6 @@ function withoutProjectName(path: string, contexts: readonly PathContext[]): str
  * project name, without a line suffix, without both. At most five, each a match once; none for an input that is no path.
  */
 export function pathCandidates(raw: string, mode: PathMatch, contexts: readonly PathContext[]): PathCandidate[] {
-  if (raw.trim() === "") return [];
   const literal = relativeToRoot(raw, contexts);
   const trimmed = relativeToRoot(raw.trim(), contexts);
   const noLine = trimmed.replace(LINE_SUFFIX, "");

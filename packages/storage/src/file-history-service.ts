@@ -14,8 +14,19 @@ import type {
   ScanCompleteness,
   SkippedResult,
 } from "@work-intelligence/core";
-import { COMPLETE, KEYSET_CURSOR_SHAPES, combineCompleteness, pathKey } from "@work-intelligence/core";
-import { FILE_HISTORY_SESSION_LIMIT } from "@work-intelligence/schema";
+import {
+  COMPLETE,
+  KEYSET_CURSOR_SHAPES,
+  answerLabel,
+  answerRecordId,
+  combineCompleteness,
+  pathKey,
+} from "@work-intelligence/core";
+import {
+  FILE_HISTORY_SESSION_LIMIT,
+  REPOSITORY_PATH_MAX_LENGTH,
+  repositoryPathSchema,
+} from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
 import {
   appliesToColumnSql,
@@ -137,6 +148,8 @@ interface PathHistory {
   attentionCandidates: number;
 }
 
+/** The JSON text of the longest path without escapes: a wider one in `path` or `resolved` is cut and marked. */
+const PATH_WIDTH = REPOSITORY_PATH_MAX_LENGTH + 2;
 const DEFAULT_SESSION_LIMIT = 5;
 const ATTENTION_LIMIT = 3;
 const ATTENTION_STATUSES = new Set<ReportVerificationStatus>(["failed", "not_run"]);
@@ -202,9 +215,12 @@ function pageCompleteness(
   return { state: "partial", reason: "page_limit", nextCursor };
 }
 
-/** The path the answer is about, when it is not the path as written. */
-function resolvedField(path: string, shown: string | undefined): { resolved?: string } {
-  return shown === undefined || shown === path ? {} : { resolved: shown };
+/** The path as written and, when the answer is about another one, that path. */
+function pathFields(path: string, shown: string | undefined): Pick<FileHistoryEntry, "path" | "resolved"> {
+  return {
+    ...(answerLabel("path", path, PATH_WIDTH) as { path: string }),
+    ...answerLabel("resolved", shown === path ? undefined : shown, PATH_WIDTH),
+  };
 }
 
 function budgetFor(pathCount: number): number {
@@ -274,10 +290,7 @@ export class FileHistoryService {
     const limit = clampLimit(FILE_HISTORY_SESSIONS, query.limit);
     const scope: KeysetScope = keysetScope(this.db);
     const state = projectionReadState(this.db, [this.projection], [project.id]);
-    const wanted = query.paths.map((raw) => ({
-      path: raw.trim(),
-      candidates: pathCandidates(raw, mode, contexts),
-    }));
+    const wanted = query.paths.map((path) => ({ path, candidates: pathCandidates(path, mode, contexts) }));
     if (query.cursor !== undefined) {
       const [{ path, candidates }] = wanted as [(typeof wanted)[number]];
       return this.nextPage(project.id, mode, path, candidates, query.cursor, limit, state, scope);
@@ -349,7 +362,7 @@ export class FileHistoryService {
         if (index === 0) refusal = from.reason;
         continue;
       }
-      const answered = { outcome: "file_history_page" as const, path, ...resolvedField(path, candidate.shown) };
+      const answered = { outcome: "file_history_page" as const, ...pathFields(path, candidate.shown) };
       if (!state.readable)
         return { ...answered, items: [], completeness: { ...state.completeness, nextCursor: cursor } as Completeness };
       const read = this.pathRows(this.pathScope(projectId, mode, candidate.match), from, limit + 1);
@@ -543,8 +556,7 @@ export class FileHistoryService {
     scope: KeysetScope,
   ): FileHistoryEntry {
     return {
-      path: history.path,
-      ...resolvedField(history.path, history.resolved),
+      ...pathFields(history.path, history.resolved),
       totals: history.totals,
       ...(history.spellings.length > 0 ? { spellings: history.spellings } : {}),
       ...(history.moreSpellings ? { moreSpellings: true as const } : {}),
@@ -601,7 +613,7 @@ export class FileHistoryService {
       shownItems.some((item) => item.text.length > level.item);
     const renamedFrom = this.hintOf(text, level, filter);
     return {
-      id: text.id,
+      ...answerRecordId("id", text.id),
       completedAt: text.completed_at,
       title: truncateText(title, level.title),
       verificationStatus: row.verification_status,
@@ -612,7 +624,12 @@ export class FileHistoryService {
         ? { decisionsOmitted: decisions.length - shownDecisions.length }
         : {}),
       ...(shownItems.length > 0
-        ? { pendingItems: shownItems.map((item) => ({ id: item.id, text: truncateText(item.text, level.item) })) }
+        ? {
+            pendingItems: shownItems.map((item) => ({
+              ...answerRecordId("id", item.id),
+              text: truncateText(item.text, level.item),
+            })),
+          }
         : {}),
       ...(count > shownItems.length ? { pendingItemsOmitted: count - shownItems.length } : {}),
       ...(renamedFrom ? { renamedFrom } : {}),
@@ -624,7 +641,10 @@ export class FileHistoryService {
     if (text.changes_over) return { omitted: true };
     if (text.changes === null) return undefined;
     const hint = renameHint(text.changes, filter.mode as PathMatch, filter.path as string);
-    return hint && JSON.stringify(hint).length > level.hint ? { omitted: true } : hint;
+    if (!hint || "omitted" in hint) return hint;
+    // Its paths are given to be asked for next, so one that the read refuses (Git's own list may hold one) is not.
+    const given = hint.previousPaths.every((path) => repositoryPathSchema.safeParse(path).success);
+    return given && JSON.stringify(hint).length <= level.hint ? hint : { omitted: true };
   }
 
   /**
@@ -714,7 +734,7 @@ export class FileHistoryService {
     return {
       items: matched.slice(0, KNOWLEDGE_LIMIT).map(({ row }) => ({
         type: "knowledge" as const,
-        id: row.id,
+        ...answerRecordId("id", row.id),
         title: truncateText(row.title, KNOWLEDGE_TITLE_CHARS),
       })),
       omitted: Math.max(matched.length - KNOWLEDGE_LIMIT, 0),

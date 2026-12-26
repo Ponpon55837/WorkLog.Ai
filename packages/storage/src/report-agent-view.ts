@@ -4,6 +4,7 @@ import type {
   Completeness,
   ProjectRecord,
   ReportBlock,
+  ReportDecision,
   ReportEvidence,
   ReportInsight,
   ReportProjectSummary,
@@ -11,11 +12,13 @@ import type {
   ReportSource,
   ReportSourcePreview,
   ReportSourcesResult,
+  ReportSpanningSession,
   ReportSynthesisContextFrame,
   ReportSynthesisContextQueryResult,
   ReportSynthesisContextResult,
   ReportSynthesisRequest,
   ReportSynthesisRequestNotReadyResult,
+  SessionDecisionRecord,
   WorkReport,
   WorkSessionRecord,
 } from "@work-intelligence/core";
@@ -24,6 +27,7 @@ import {
   KEYSET_CURSOR_SHAPES,
   answerId,
   answerLabel,
+  answerRecordId,
   combineCompleteness,
   itemWeight,
   serializedLength,
@@ -56,31 +60,54 @@ type ReportContextProjection = Omit<ReportAgentProjection, "view" | "readWith"> 
 
 export type BoundedSourceIds<T extends { sourceSessionIds: string[] }> = T & { sourceSessionIdsOmittedCount?: number };
 
+/** `T` with its record ids `K` as an answer gives them: one no operation takes is marked instead (`answerRecordId`). */
+type WithRecordIds<T, K extends string> = Omit<T, K> & AnswerId<K>;
+
 /** Evidence names its Session by id only: the Session's preview is on the same page. */
-export type AgentReportEvidence = Omit<ReportEvidence, "sessionTitle" | "projectName">;
+export type AgentReportEvidence = WithRecordIds<
+  Omit<ReportEvidence, "sessionTitle" | "projectName">,
+  "sessionId" | "evidenceId"
+>;
+
+type AgentSourcePreview = WithRecordIds<ReportSourcePreview, "id">;
+
+/** The period's block with the record ids of its entries as an answer gives them. */
+type ShownBlock = Omit<
+  ReportBlock,
+  "project" | "decisions" | "risks" | "projects" | "agentAutonomousDecisions" | "spanning" | "inProgress"
+> & {
+  project?: WithRecordIds<ProjectRecord, "id">;
+  decisions: Array<WithRecordIds<ReportDecision, "sessionId">>;
+  risks: Array<BoundedSourceIds<ReportInsight>>;
+  projects: Array<BoundedSourceIds<WithRecordIds<ReportProjectSummary, "projectId">>>;
+  agentAutonomousDecisions: Omit<ReportBlock["agentAutonomousDecisions"], "pendingItems"> & {
+    pendingItems: Array<WithRecordIds<SessionDecisionRecord, "id" | "sessionId" | "projectId" | "knowledgeId">>;
+  };
+  spanning: Record<keyof ReportBlock["spanning"], SpanningSession[]>;
+  inProgress: { total: number; sessions: SpanningSession[] };
+};
+type SpanningSession = WithRecordIds<ReportSpanningSession, "id">;
 
 /** A page's sources as the Agent reads them: previews, and their evidence Session by Session. */
 interface AgentSources {
-  sessions: ReportSourcePreview[];
+  sessions: AgentSourcePreview[];
   evidence: AgentReportEvidence[];
   completeness: Completeness;
   projection: ReportAgentProjection;
 }
 
 /** The first page of `work_get_report`: the period's block, then the first sources. */
-export type AgentReport = Omit<ReportBlock, "completeness"> & AgentSources;
+export type AgentReport = Omit<ShownBlock, "completeness"> & AgentSources;
 
 /** A cursor page of `work_get_report`: its sources only. */
 export type AgentReportPage = { outcome: "report_page" } & AgentSources;
 
 /** The period's block in a context: its free texts cut to a label, its lists cut by the answer. */
-export type AgentReportBlock = Omit<ReportBlock, "project" | "timezone" | "periodSummary" | "projects" | "risks"> &
+export type AgentReportBlock = Omit<ShownBlock, "project" | "timezone" | "periodSummary"> &
   AnswerLabel<"timezone" | "periodSummary"> & {
     project?: Omit<ProjectRecord, "id" | "name" | "rootPath" | "repositoryUrl"> &
       AnswerId<"id"> &
       AnswerLabel<"name" | "rootPath" | "repositoryUrl">;
-    projects: Array<BoundedSourceIds<ReportProjectSummary>>;
-    risks: Array<BoundedSourceIds<ReportInsight>>;
   };
 
 type AgentRequest = Omit<
@@ -97,18 +124,14 @@ type AgentRequest = Omit<
   AnswerId<"id" | "projectId" | "calendarKey"> &
   AnswerLabel<"idempotencyKey" | "projectName" | "timeZone" | "failureReason">;
 
-/** A source in the context. An id no read accepts is marked, so its Session is still listed once. */
-type ContextSourcePreview = Omit<ReportSourcePreview, "id"> & AnswerId<"id">;
-type ContextEvidence = Omit<AgentReportEvidence, "sessionId"> & AnswerId<"sessionId">;
-
 export type AgentReportContext = Omit<
   ReportSynthesisContextResult,
   "request" | "report" | "sessions" | "evidence" | "handoffSummaries" | "handoffCharactersTruncated"
 > & {
   request: AgentRequest;
   report?: AgentReportBlock;
-  sessions: ContextSourcePreview[];
-  evidence: ContextEvidence[];
+  sessions: AgentSourcePreview[];
+  evidence: AgentReportEvidence[];
   projection: ReportContextProjection;
 };
 
@@ -119,15 +142,38 @@ export type AgentReportNotReady = Omit<ReportSynthesisRequestNotReadyResult, "re
 };
 
 const BLOCK_SOURCE_ID_LIMIT = 8;
-/** The JSON text of the longest Session id a read or a saved report takes: 200 units, each up to six characters. */
-const SOURCE_ID_WIDTH = 1_202;
 const PERIOD_SUMMARY_WIDTH = 602;
 const MIN_CHARACTERS = 12_000;
 const MAX_CHARACTERS = 60_000;
 
-function preview(session: WorkSessionRecord): ReportSourcePreview {
+/** `value` with each field named in `shown` given in its place by what `shown` has for it. */
+function withShown(value: object, shown: Readonly<Record<string, object>>): object {
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, field]) =>
+      Object.hasOwn(shown, key) ? Object.entries(shown[key]!) : [[key, field]],
+    ),
+  );
+}
+
+/** `item` with the ids it has under `keys` given by `answerRecordId`, each in its place. */
+function withRecordIds<T extends object, K extends keyof T & string>(
+  item: T,
+  ...keys: readonly K[]
+): WithRecordIds<T, K> {
+  const ids = keys.flatMap((key) => (typeof item[key] === "string" ? [[key, answerRecordId(key, item[key])]] : []));
+  return withShown(item, Object.fromEntries(ids)) as WithRecordIds<T, K>;
+}
+
+/** The source ids that an operation takes, at most `limit` of them, with the count of the others. */
+function boundSourceIds<T extends { sourceSessionIds: string[] }>(item: T, limit: number): BoundedSourceIds<T> {
+  const taken = item.sourceSessionIds.filter((id) => !("idOmitted" in answerRecordId("id", id))).slice(0, limit);
+  const omitted = item.sourceSessionIds.length - taken.length;
+  return omitted === 0 ? item : { ...item, sourceSessionIds: taken, sourceSessionIdsOmittedCount: omitted };
+}
+
+function preview(session: WorkSessionRecord): AgentSourcePreview {
   return {
-    id: session.id,
+    ...answerRecordId("id", session.id),
     title: sliceWholeCharacters(session.title, 0, 120),
     summary: sliceWholeCharacters(session.summary, 0, 240),
     completedAt: session.completedAt,
@@ -138,24 +184,22 @@ function preview(session: WorkSessionRecord): ReportSourcePreview {
   };
 }
 
-function agentEvidence({ sessionTitle: _title, projectName: _project, ...evidence }: ReportEvidence) {
-  return evidence;
+function agentEvidence({
+  sessionTitle: _title,
+  projectName: _project,
+  ...evidence
+}: ReportEvidence): AgentReportEvidence {
+  return withRecordIds(evidence, "sessionId", "evidenceId");
 }
 
-/** `preview` in the context: cut between code points, an id no read accepts marked. Never wider than `preview`. */
-function contextPreview(session: WorkSessionRecord): ContextSourcePreview {
-  const { id, title: _title, summary: _summary, ...rest } = preview(session);
+/** `preview` in the context: cut between code points. Never wider than `preview`. */
+function contextPreview(session: WorkSessionRecord): AgentSourcePreview {
+  const { title: _title, summary: _summary, ...rest } = preview(session);
   return {
-    ...answerId("id", id, SOURCE_ID_WIDTH),
     title: truncateAtCodeUnitLimit(session.title, 120).text,
     summary: truncateAtCodeUnitLimit(session.summary, 240).text,
     ...rest,
   };
-}
-
-function contextEvidence(evidence: ReportEvidence): ContextEvidence {
-  const { sessionId, ...rest } = agentEvidence(evidence);
-  return { ...answerId("sessionId", sessionId, SOURCE_ID_WIDTH), ...rest };
 }
 
 /**
@@ -214,7 +258,7 @@ function widestFor(window: Completeness | undefined): Completeness {
 /** The block's lists that are not sources: the entries the block may drop, last first, to fit its answer. */
 function blockFields(
   block: Pick<
-    ReportBlock,
+    ShownBlock,
     "decisions" | "agentAutonomousDecisions" | "risks" | "projects" | "spanning" | "inProgress" | "trends"
   >,
 ): Array<[string, unknown[]]> {
@@ -291,24 +335,28 @@ function blockOf(report: WorkReport): ReportBlock {
   return block;
 }
 
-/** A copy of the block whose lists `boundFrame` may shorten. */
-function blockCopy(block: ReportBlock): ReportBlock {
+/** The block as an answer gives it, in lists of its own that `boundFrame` may shorten. */
+function shownBlock({ project, ...block }: ReportBlock, sourceIdLimit = Infinity): ShownBlock {
+  const sessions = (list: readonly ReportSpanningSession[]) => list.map((item) => withRecordIds(item, "id"));
   return {
     ...block,
-    decisions: [...block.decisions],
-    risks: [...block.risks],
-    projects: [...block.projects],
+    ...(project ? { project: withRecordIds(project, "id") } : {}),
+    decisions: block.decisions.map((item) => withRecordIds(item, "sessionId")),
+    risks: block.risks.map((item) => boundSourceIds(item, sourceIdLimit)),
+    projects: block.projects.map((item) => boundSourceIds(withRecordIds(item, "projectId"), sourceIdLimit)),
     trends: [...block.trends],
     agentAutonomousDecisions: {
       ...block.agentAutonomousDecisions,
-      pendingItems: [...block.agentAutonomousDecisions.pendingItems],
+      pendingItems: block.agentAutonomousDecisions.pendingItems.map((item) =>
+        withRecordIds(item, "id", "sessionId", "projectId", "knowledgeId"),
+      ),
     },
     spanning: {
-      startedEarlier: [...block.spanning.startedEarlier],
-      continuedLater: [...block.spanning.continuedLater],
-      updatedInPeriod: [...block.spanning.updatedInPeriod],
+      startedEarlier: sessions(block.spanning.startedEarlier),
+      continuedLater: sessions(block.spanning.continuedLater),
+      updatedInPeriod: sessions(block.spanning.updatedInPeriod),
     },
-    inProgress: { total: block.inProgress.total, sessions: [...block.inProgress.sessions] },
+    inProgress: { total: block.inProgress.total, sessions: sessions(block.inProgress.sessions) },
   };
 }
 
@@ -317,7 +365,7 @@ function reportFrame(
   report: WorkReport,
   maxCharacters: number,
 ): Omit<AgentReport, "completeness"> & { completeness: Completeness } {
-  const { completeness: window, ...block } = blockCopy(blockOf(report));
+  const { completeness: window, ...block } = shownBlock(blockOf(report));
   const frame = {
     ...block,
     sessions: [],
@@ -384,24 +432,6 @@ export function toFullReport(
   return report;
 }
 
-function boundSourceIds<T extends { sourceSessionIds: string[] }>(item: T): BoundedSourceIds<T> {
-  if (item.sourceSessionIds.length <= BLOCK_SOURCE_ID_LIMIT) return item;
-  return {
-    ...item,
-    sourceSessionIds: item.sourceSessionIds.slice(0, BLOCK_SOURCE_ID_LIMIT),
-    sourceSessionIdsOmittedCount: item.sourceSessionIds.length - BLOCK_SOURCE_ID_LIMIT,
-  };
-}
-
-/** `value` with each field named in `shown` given in its place by what `shown` has for it. */
-function withShown(value: object, shown: Readonly<Record<string, object>>): object {
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([key, field]) =>
-      Object.hasOwn(shown, key) ? Object.entries(shown[key]!) : [[key, field]],
-    ),
-  );
-}
-
 function agentRequest(request: ReportSynthesisRequest): AgentRequest {
   const { sourceSessionIds: _ids, ...rest } = request;
   return withShown(rest, {
@@ -420,12 +450,7 @@ function agentRequest(request: ReportSynthesisRequest): AgentRequest {
 
 function contextBlock(report: ReportBlock): AgentReportBlock {
   const { project } = report;
-  const block = {
-    ...blockCopy(report),
-    projects: report.projects.map(boundSourceIds),
-    risks: report.risks.map(boundSourceIds),
-  };
-  return withShown(block, {
+  return withShown(shownBlock(report, BLOCK_SOURCE_ID_LIMIT), {
     ...(project
       ? {
           project: {
@@ -502,7 +527,7 @@ export function toAgentReportContext(
   const answer = {
     ...contextFrame(input, maxCharacters, extra),
     sessions: input.sessions.map(contextPreview),
-    evidence: input.evidence.map(contextEvidence),
+    evidence: input.evidence.map(agentEvidence),
     completeness: report ? combineCompleteness(completeness, [report.completeness]) : completeness,
   };
   return fitAnswer(answer, answer.report ? blockFields(answer.report) : []);

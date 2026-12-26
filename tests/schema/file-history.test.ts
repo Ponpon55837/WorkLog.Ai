@@ -1,22 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { fileHistoryQuerySchema, isRepositoryRelativePath } from "../../packages/schema/src/index.js";
+import {
+  REPOSITORY_PATH_MAX_LENGTH,
+  fileHistoryQuerySchema,
+  isRepositoryRelativePath,
+} from "../../packages/schema/src/index.js";
 
 const root = "/fictional/lighthouse";
 
 describe("file history query", () => {
   it("accepts repository-relative paths with either separator", () => {
-    for (const path of ["src/lamp/beam.ts", "./src/lamp/beam.ts", "src\\lamp\\beam.ts", "README.md", "a..b/c.ts"]) {
+    for (const path of [
+      ...["src/lamp/beam.ts", "./src/lamp/beam.ts", "src\\lamp\\beam.ts", "README.md", "a..b/c.ts"],
+      // Names a write stores.
+      ...["~tmp/a.ts", "~/a.ts", "x:notes/a.ts", "c:a.ts", "src/tab\tname.ts", " lead.ts", " "],
+    ]) {
       expect(isRepositoryRelativePath(path), path).toBe(true);
     }
   });
 
-  it("rejects absolute, home, drive, UNC, traversal, and control-character paths", () => {
+  it("rejects an empty path, a leading separator, parent segments and U+0000", () => {
     for (const path of [
+      "",
       "/etc/hosts",
+      "/etc/passwd",
+      "../q",
       "\\\\server\\share\\a.ts",
-      "C:\\temp\\a.ts",
-      "c:a.ts",
-      "~/a.ts",
       "../a.ts",
       "src/../../a.ts",
       "src\\..\\a.ts",
@@ -35,7 +43,9 @@ describe("file history query", () => {
     );
     expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: [] }).success).toBe(false);
     expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: ["a", "b", "c", "d"] }).success).toBe(false);
-    expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: ["a".repeat(501)] }).success).toBe(false);
+    const longest = "a".repeat(REPOSITORY_PATH_MAX_LENGTH);
+    expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: [longest] }).success).toBe(true);
+    expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: [`${longest}a`] }).success).toBe(false);
     expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: ["a.ts"], limit: 11 }).success).toBe(false);
     expect(fileHistoryQuerySchema.safeParse({ projectRoot: root, paths: ["a.ts"], depth: 1 }).success).toBe(false);
   });

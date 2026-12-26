@@ -23,6 +23,14 @@ export const AGENT_ID_WIDTH = 66;
 /** The widest JSON text (quotes included) of a title or a name an answer shows beside its content. */
 export const AGENT_LABEL_WIDTH = 202;
 
+/** The longest id of a record that an operation takes; an import can bring a longer one. */
+export const RECORD_ID_MAX_LENGTH = 200;
+
+/** `answerId` by what operations take instead of by width: for an answer that has room for any id they take. */
+export function answerRecordId<Key extends string>(key: Key, id: string): AnswerId<Key> {
+  return answerId(key, id, id.length <= RECORD_ID_MAX_LENGTH ? Infinity : 0);
+}
+
 /** `{ [key]: id }`, or the mark `{ [key]Omitted: "too_wide" }`: a cut id would name another record, so none is given. */
 export function answerId<Key extends string>(key: Key, id: string, width: number = AGENT_ID_WIDTH): AnswerId<Key> {
   return (serializedLength(id) <= width ? { [key]: id } : { [`${key}Omitted`]: "too_wide" }) as AnswerId<Key>;

@@ -254,12 +254,12 @@ MCP client 的 stdio 設定可使用：
 
 ## `work_get_file_history`
 
-修改檔案前先查它的過去：對 tracked 專案的 1–3 個 repository 相對路徑，列出所有未作廢、且記錄的 `changedFiles` 或改名清單（新舊兩端）含有該路徑的 Session。只採用已記錄的關聯（`relation: "changed_files"`），不推論同時修改或相似檔名。接受 `/` 或 `\` 分隔，去掉 `./`；大小寫與 Unicode 組合由 `match` 決定；絕對路徑、`~`、磁碟代號與 `..` 段落會被拒絕。只讀資料庫中的記錄，不讀 worktree；非「記錄中」的專案安靜略過（`outcome: "skipped"`）。
+修改檔案前先查它的過去：對 tracked 專案的 1–3 個 repository 相對路徑，列出所有未作廢、且記錄的 `changedFiles` 或改名清單（新舊兩端）含有該路徑的 Session。只採用已記錄的關聯（`relation: "changed_files"`），不推論同時修改或相似檔名。接受 `/` 或 `\` 分隔，去掉 `./`；大小寫與 Unicode 組合由 `match` 決定；空字串、開頭是分隔字元的絕對路徑、`..` 段落與 U+0000 會被拒絕，其他存得進紀錄的檔名（例如 `~tmp/a.ts`、`x:notes/a.ts`、含 tab 或頭尾空白）都照原樣查。只讀資料庫中的記錄，不讀 worktree；非「記錄中」的專案安靜略過（`outcome: "skipped"`）。
 
 | 參數 | 說明 |
 | --- | --- |
 | `projectRoot` | 必填，先通過 policy gate |
-| `paths` | 1–3 個 repository 相對路徑，每個最多 500 字元 |
+| `paths` | 1–3 個 repository 相對路徑，每個最多 1,000 字元，和寫入 `changedFiles` 的上限相同 |
 | `match` | `key`（預設）：忽略大小寫與 Unicode 組合；照原字串沒有紀錄時，依序試去掉開頭的專案名、結尾的 `:行號` 或 `#L行號`。`exact`：只比對這一種拼法 |
 | `limit` | 每個路徑回傳的最新 Session 數，1–10，預設 5 |
 | `cursor` | 上一次回應的 `recent.completeness.nextCursor`（或分頁回應的 `completeness.nextCursor`），讀取更早的 Session；只能搭配單一路徑 |
@@ -268,10 +268,10 @@ MCP client 的 stdio 設定可使用：
 
 | 欄位 | 內容 |
 | --- | --- |
-| `resolved` | 實際回答的路徑，只在和輸入不同時出現 |
+| `resolved` | 實際回答的路徑，只在和輸入不同時出現。`path` 與它的 JSON 文字超過 1,002 字元時（跳脫字元多的長路徑）會縮短並標示 `pathTruncated`、`resolvedTruncated`，縮短的不要拿去查 |
 | `spellings` | 未作廢紀錄裡，和所查路徑只差大小寫或 Unicode 組合的各種拼法與 Session 數，最多 5 種；還有更多時帶 `moreSpellings: true`。`match: "key"` 在有兩種以上時給（回應合併計算）；`exact` 在這些拼法加上所查拼法超過一種時給（回應只計算所查拼法，清單裡的其他拼法不在內）。要查證某一種，用清單裡的原字串帶 `match: "exact"`。拼法只代表紀錄的寫法，可能是兩個檔案、只改大小寫的改名或記錄差異 |
 | `totals` | 整段歷史：`sessions`、`firstAt`／`lastAt`、依驗證狀態計數的 `verification`、有 decisions 的 Session 數 `withDecisions`、這些 Session 產生且仍 pending 的未結項 `pendingItems`、changed files 超過 20 個的 `broadChanges` |
-| `recent` | 最新的 Session 摘要，是一頁（`items` 與 `completeness`），新到舊（完成時間相同時依寫入順序）：`id`、`completedAt`、`title`、`verificationStatus`、前兩條 decisions 與 pending 未結項（`id`＋縮短的文字），其餘以 `decisionsOmitted`／`pendingItemsOmitted` 計數，有縮短時 `truncated: true`。這筆 Session 把別的檔案改名成這個路徑時帶 `renamedFrom`：`previousPaths` 是原本的路徑，來源不只一個或和其他改名相連時 `uncertain: true`；清單太長或放不下時是 `omitted: true` |
+| `recent` | 最新的 Session 摘要，是一頁（`items` 與 `completeness`），新到舊（完成時間相同時依寫入順序）：`id`、`completedAt`、`title`、`verificationStatus`、前兩條 decisions 與 pending 未結項（`id`＋縮短的文字），其餘以 `decisionsOmitted`／`pendingItemsOmitted` 計數，有縮短時 `truncated: true`。這筆 Session 把別的檔案改名成這個路徑時帶 `renamedFrom`：`previousPaths` 是原本的路徑，來源不只一個或和其他改名相連時 `uncertain: true`；清單太長、放不下或含有讀取不收的路徑時是 `omitted: true`。匯入的 id 超過 200 字元、沒有操作會收時，改標 `idOmitted: "too_wide"` |
 | `attention` | 比 `recent` 更早、驗證 `failed` 或 `not_run` 的 Session，最多 3 筆 |
 | `omitted` | `older`：比 `recent` 最後一筆更早的 Session 數；`attention`：未列出的更早失敗／未執行 Session 數 |
 | `recent.completeness` | 還有更早的 Session 時為 `partial`（`reason: "page_limit"`）並帶 `nextCursor`；以相同單一路徑帶回 `cursor` 分頁 |
