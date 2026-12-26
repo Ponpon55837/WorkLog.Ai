@@ -79,6 +79,7 @@ import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
+import { forkMarks } from "./knowledge-forks.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
 import { runReadUpkeep } from "./read-upkeep.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
@@ -560,6 +561,10 @@ export class AgentReviewService {
     const records = this.dependencies.withKnowledgeTrustMany(
       reviewed.map((row) => toKnowledge(knowledge.get(row.item_id)!)),
     );
+    const forks = forkMarks(
+      this.db,
+      reviewed.flatMap((row) => row.knowledge_id ?? []),
+    );
     return {
       outcome: "agent_reviewed_knowledge",
       items: reviewed.map((row, index): AgentReviewedKnowledge => {
@@ -574,7 +579,16 @@ export class AgentReviewService {
             page.databaseId,
             knowledge.get(row.item_id)! as KnowledgeRow & { change_seq: number },
           ),
-          ...(successor ? { successor: { id: successor.id, title: successor.title, status: successor.status } } : {}),
+          ...(successor
+            ? {
+                successor: {
+                  id: successor.id,
+                  title: successor.title,
+                  status: successor.status,
+                  ...(forks.has(successor.id) ? { forked: true } : {}),
+                },
+              }
+            : {}),
         };
       }),
       completeness: page.completeness,
@@ -1255,6 +1269,7 @@ export class AgentReviewService {
       tags: record.tags,
       references: record.references,
       appliesTo: record.appliesTo,
+      ...(record.forkedWith ? { forked: true } : {}),
       createdAt: record.createdAt,
       ...(record.lastConfirmedAt ? { lastConfirmedAt: record.lastConfirmedAt } : {}),
       doubt: {

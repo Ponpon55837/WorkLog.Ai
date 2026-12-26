@@ -2444,13 +2444,14 @@ export interface KnowledgeFeedbackCounts {
 }
 
 export interface UnreportedKnowledge {
-  items: { id: string; title: string }[];
+  items: { id: string; title: string; forked?: true }[];
   total: number;
 }
 
 export interface KnowledgeReviewHint {
   id: string;
   title: string;
+  forked?: true;
   path: string;
   appliesTo?: string;
 }
@@ -4498,6 +4499,8 @@ export interface AgentReviewContextItem {
   bodyTruncated?: boolean;
   rationaleTruncated?: boolean;
   titleTruncated?: boolean;
+  /** Of a Knowledge item on an undecided fork. */
+  forked?: true;
   doubt?: AgentReviewKnowledgeDoubt;
   createdAt?: string;
   lastConfirmedAt?: string;
@@ -4695,7 +4698,7 @@ export interface AgentReviewedKnowledge {
    * `expectedKnowledgeRevision`. Local to this database.
    */
   knowledgeRevision: string;
-  successor?: { id: string; title: string; status: KnowledgeStatus };
+  successor?: { id: string; title: string; status: KnowledgeStatus; forked?: true };
 }
 
 export type AgentReviewedKnowledgeListResult =

@@ -20,6 +20,7 @@ import { AppliesToCandidates, type AppliesToCandidateRow } from "./query/applies
 import { SESSION_PATHS } from "./projector/session-paths.js";
 import { catchUpForRead } from "./projector/read-gate.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { forkMarks } from "./knowledge-forks.js";
 import { LIST_SEARCH_CHARGE_FUNCTION, registerListSearchFunctions, runListSearchScan } from "./list-search-scan.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { parseChangedFiles } from "./session-record-codecs.js";
@@ -336,9 +337,14 @@ function reviewWithin(
       left.row.id.localeCompare(right.row.id),
   );
   const { selected, truncated } = selectNewlyInDoubt(db, focus, contexts, candidates, budget);
+  const forks = forkMarks(
+    db,
+    selected.map(({ row }) => row.id),
+  );
   const hints: KnowledgeReviewHint[] = selected.map((candidate) => ({
     id: candidate.row.id,
     title: truncateText(candidate.row.title, KNOWLEDGE_TO_REVIEW_TITLE_CHARS),
+    ...(forks.has(candidate.row.id) ? { forked: true } : {}),
     path: candidate.path,
     ...(candidate.appliesTo === candidate.path ? {} : { appliesTo: candidate.appliesTo }),
   }));
