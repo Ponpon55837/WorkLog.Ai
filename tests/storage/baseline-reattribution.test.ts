@@ -414,6 +414,23 @@ describe("baseline paths re-edited during the work", () => {
     });
   });
 
+  // A start stored after its completion counts from the completion (`effectiveStart`), as everywhere else.
+  it("vetoes a path a concurrent session lists even when its stored start is after its completion", async () => {
+    const { root, store, request, start, complete, finalize } = setup();
+    dirtyBaseline(root);
+    const startInput = await start(["src/a.ts"]);
+    const overlapping = request({ changedFiles: ["src/a.ts"], verification: { status: "passed" } });
+    await finalize(overlapping);
+    store.databaseHandle
+      .prepare("UPDATE sessions SET started_at = '9000-01-01T00:00:00.000Z' WHERE idempotency_key = ?")
+      .run(overlapping.idempotencyKey);
+    write(root, "src/a.ts", "export const a = 2;\n");
+
+    const result = await complete(startInput, { changedFiles: ["src/a.ts"], baselineReEditedFiles: ["src/a.ts"] });
+
+    expect(result.session.changedFiles).toEqual([]);
+  });
+
   it("does not veto a path a session of another checkout lists, but still vetoes one stored without a checkout", async () => {
     for (const [other, vetoed] of [
       ["linked:other", false],
