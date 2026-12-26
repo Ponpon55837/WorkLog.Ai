@@ -21,6 +21,7 @@ import {
   withoutAutomerge,
 } from "../sqlite-fts.js";
 import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
+import { KeptCountError } from "./row-difference.js";
 
 /** @internal test-only until a product projection is written. */
 export interface EntityRef {
@@ -507,7 +508,8 @@ export type SliceResult = { readonly busy: true } | { readonly busy: false; read
  * One slice: one IMMEDIATE transaction, one projection, one kind of work, then one bounded reclaim (also when the
  * projection did not move or may not be written). It never waits for the write lock: another writer makes it `busy`.
  * A projection with no state row, or stored at a lower version, begins its build first (unless `mayBuild` is false); one
- * stored at a higher version is not written at all.
+ * stored at a higher version is not written at all. One whose kept counts prove wrong is reset in place of the slice's
+ * work, so readers are told it is built again; found during a build that is a defect, which another build would meet too.
  */
 export function runProjectionSlice(
   db: DatabaseSync,
@@ -520,7 +522,15 @@ export function runProjectionSlice(
     if (options.mayBuild === false && unreadableReason(projectionStanding(db, projection), projection)) return 0;
     let state = stateOf(db, projection.name);
     if (!state || state.version < projection.version) state = begin(db, projection);
-    const done = state.version === projection.version ? doWork(sliceOf(db), projection, work, state, options) : 0;
+    let done = 0;
+    if (state.version === projection.version) {
+      try {
+        done = doWork(sliceOf(db), projection, work, state, options);
+      } catch (error) {
+        if (!(error instanceof KeptCountError) || projectionStanding(db, projection)?.building) throw error;
+        resetProjection(db, projection);
+      }
+    }
     reclaim(db, options.maxEntities);
     return done;
   });
@@ -556,14 +566,33 @@ function sliceTransaction(db: DatabaseSync, operation: () => number): SliceResul
   }
 }
 
+/** One projection's part of `applyDeletions`, for one stored at this build's version. */
+function takeDeletionsOut(db: DatabaseSync, slice: Slice, projection: ProjectionDefinition, checkpoint: number): void {
+  // `op <> 'upsert'` lets the partial index of reclaimable rows serve the range.
+  const rows = db
+    .prepare(
+      `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
+         WHERE op <> 'upsert' AND op = 'delete' AND revision > ? ORDER BY revision`,
+    )
+    .all(checkpoint) as unknown as QueueRow[];
+  const apply = () => rows.forEach((row) => cover(slice, projection, row));
+  // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
+  const table = rows.some((row) => projection.entityTypes.includes(row.type))
+    ? fullTextTable(projection.aggregates)
+    : undefined;
+  if (!table) return apply();
+  withoutAutomerge(db, table, apply);
+  owe(db, projection, tombstonedSegments(db, table));
+}
+
 /**
  * Takes deleted facts out of every projection at once, in the transaction of a permanent deletion, before it commits:
  * the rows to apply = the queue's deletions above the projection's checkpoint, those of this transaction and any that
  * were still waiting. Deleted facts derive no rows, so the rule takes the entity's rows, skips and aggregate shares away.
  * No checkpoint moves; a slice meets the same rows again and finds nothing to change. The words stay in the segments of
- * a full-text table that this records as owed; `finishDeletion` and the sweep merge them away. A projection with no state row
- * holds nothing; one stored at a lower version is reset; one stored higher cannot be corrected by this build, so the
- * deletion fails whole.
+ * a full-text table that this records as owed; `finishDeletion` and the sweep merge them away. A projection with no
+ * state row holds nothing; one stored at a lower version, or whose kept counts prove wrong, is reset; one stored higher
+ * cannot be corrected by this build, so the deletion fails whole.
  */
 export function applyDeletions(db: DatabaseSync, projections: readonly ProjectionDefinition[]): void {
   const slice = sliceOf(db);
@@ -577,24 +606,12 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
       resetProjection(db, projection, { zeroed: true });
       continue;
     }
-    // `op <> 'upsert'` lets the partial index of reclaimable rows serve the range.
-    const rows = db
-      .prepare(
-        `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
-         WHERE op <> 'upsert' AND op = 'delete' AND revision > ? ORDER BY revision`,
-      )
-      .all(state.last_revision) as unknown as QueueRow[];
-    const apply = () => rows.forEach((row) => cover(slice, projection, row));
-    // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
-    const table = rows.some((row) => projection.entityTypes.includes(row.type))
-      ? fullTextTable(projection.aggregates)
-      : undefined;
-    if (!table) {
-      apply();
-      continue;
+    try {
+      takeDeletionsOut(db, slice, projection, state.last_revision);
+    } catch (error) {
+      if (!(error instanceof KeptCountError)) throw error;
+      resetProjection(db, projection, { zeroed: true });
     }
-    withoutAutomerge(db, table, apply);
-    owe(db, projection, tombstonedSegments(db, table));
   }
 }
 

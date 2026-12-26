@@ -23,7 +23,7 @@ import { throughIndex } from "../database-schema.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { maintainGraphFiles, storedAs } from "./graph-file-counts.js";
 import type { Derived, EntityRef, PrepareOnce, ProjectionDefinition, ProjectionRow, SkipReason } from "./projector.js";
-import { signedRows } from "./row-difference.js";
+import { KeptCountError, signedRows } from "./row-difference.js";
 
 /** 48 bits of a text within a project. Part of the projection's version: another function means another version. */
 export type PathHash = (projectId: string, text: string) => number;
@@ -238,14 +238,15 @@ function newestChange(prepare: PrepareOnce, { keyHash, projectId, key }: KeyChan
        WHERE s.key_hash = ? AND s.key_head = 1 AND s.role = 'changed' AND s.file_count <= ${STATS_FILE_LIMIT}
          AND s.project_id = ? AND s.path_key = ?
        ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT 1`,
-  ).get(keyHash, projectId, key) as { at: number };
+  ).get(keyHash, projectId, key) as { at: number } | undefined;
+  if (!row) throw new KeptCountError("path_stats");
   return row.at;
 }
 
 /**
  * path_stats += Σ(added) − Σ(removed), per key; a key whose counts and newest time stay is not written. The newest time
- * is max(stored, added), read again (`newestChange`) only when a row holding it left and
- * none as new arrived. A count that would go below zero means the table lost an invariant: the slice fails.
+ * is max(stored, added), read again (`newestChange`) only when a row holding it left and none as new arrived. A count
+ * that would go below zero, or a counted path with no row, is a `KeptCountError`.
  */
 function maintainPathStats(
   prepare: PrepareOnce,
@@ -261,8 +262,10 @@ function maintainPathStats(
     const held = stored.get(projectId, key) as
       { session_count: number; failed_count: number; not_run_count: number; last_changed_at: number } | undefined;
     const sessions = (held?.session_count ?? 0) + change.sessions;
-    if (sessions < 0 || (!held && change.removed > -Infinity)) {
-      throw new Error("path_stats does not hold what session_paths lost.");
+    const failed = (held?.failed_count ?? 0) + change.failed;
+    const notRun = (held?.not_run_count ?? 0) + change.notRun;
+    if (Math.min(sessions, failed, notRun) < 0 || (!held && change.removed > -Infinity)) {
+      throw new KeptCountError("path_stats");
     }
     if (sessions === 0) {
       if (held) prepare("DELETE FROM path_stats WHERE project_id = ? AND path_key = ?").run(projectId, key);
@@ -279,14 +282,7 @@ function maintainPathStats(
        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, path_key) DO UPDATE SET
          session_count = excluded.session_count, failed_count = excluded.failed_count,
          not_run_count = excluded.not_run_count, last_changed_at = excluded.last_changed_at`,
-    ).run(
-      projectId,
-      key,
-      sessions,
-      (held?.failed_count ?? 0) + change.failed,
-      (held?.not_run_count ?? 0) + change.notRun,
-      last,
-    );
+    ).run(projectId, key, sessions, failed, notRun, last);
   }
 }
 
