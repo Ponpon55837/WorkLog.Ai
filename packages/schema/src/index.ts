@@ -1,6 +1,6 @@
 import {
   AGENT_ANSWER_CHARACTERS,
-  APPLIES_TO_GLOB_STARS_FIX,
+  APPLIES_TO_GLOB_WILDCARDS_FIX,
   isOverComplexAppliesToGlob,
   MAX_APPLIES_TO_ENTRIES,
   MAX_APPLIES_TO_ENTRY_LENGTH,
@@ -1319,11 +1319,11 @@ export const knowledgeStatusSchema = z.enum(KNOWLEDGE_STATUSES);
 
 const appliesToEntrySchema = z.string().trim().min(1).max(MAX_APPLIES_TO_ENTRY_LENGTH);
 
-// An update may keep an entry already stored above the star bound, so editing other fields never fails on it.
+// An update may keep an entry already stored above the wildcard bound, so editing other fields never fails on it.
 const knowledgeAppliesToSchema = z
   .array(
     appliesToEntrySchema.refine((pattern) => !isOverComplexAppliesToGlob(pattern), {
-      message: `This appliesTo glob has too many wildcards. ${APPLIES_TO_GLOB_STARS_FIX}`,
+      message: `This appliesTo glob has too many wildcards. ${APPLIES_TO_GLOB_WILDCARDS_FIX}`,
     }),
   )
   .max(MAX_APPLIES_TO_ENTRIES)
