@@ -2202,6 +2202,7 @@ export class KnowledgePageService {
     }
     const linked = read ? undefined : readLinkedSessions(this.db, citedIds);
     const sessionsByProject = new Map<string, ProgressSession[]>();
+    const noArrivals = read ? undefined : this.noArrivalsCheck(rows, readRevision);
     return rows.map((row) => {
       const completions = completionsByProject.get(row.project_id) ?? [];
       const checked = row.checked_through_session_id ? checkedSessions.get(row.checked_through_session_id) : undefined;
@@ -2229,7 +2230,7 @@ export class KnowledgePageService {
         out.basis?.set(row.id, basis);
         const late = read
           ? this.lateOfRead(row, read)
-          : this.lateSessions(row, position, readRevision, basis, sessionsByProject);
+          : this.lateSessions(row, position, readRevision, basis, sessionsByProject, noArrivals);
         const listable = [...late.returned, ...late.rows];
         lateSessionCount = listable.length;
         if (listable.length > 0)
@@ -3780,11 +3781,67 @@ export class KnowledgePageService {
     readRevision: number,
     now: PageBasis,
     sessionsByProject?: Map<string, ProgressSession[]>,
+    noArrivals?: (row: PageRow, after: CoveragePoint) => boolean,
   ): LateSessions {
     const returned = this.returnedSessions(row, now.basis, sessionsByProject).map((session) => session.id);
     return {
       returned: this.contextRows(row.project_id, returned),
-      ...this.arrivedSessions(row, after, readRevision, now),
+      ...(noArrivals?.(row, after)
+        ? { rows: [], coveredThrough: readRevision, cut: false }
+        : this.arrivedSessions(row, after, readRevision, now)),
+    };
+  }
+
+  /**
+   * Whether `arrivedSessions` of a page of `rows` would find none, known without its read. With r the page's reviewed
+   * revision, p the time of its position and R the data revision of this read, an arrival has r < e <= R and
+   * completed_at <= p, so `min{completed_at : r < e <= R} > p` rules every one out. It answers only that way round:
+   * voided, in-progress and cited Sessions count in the minimum, and then the page's own read decides. Cost per project:
+   * one read of its Sessions after the smallest r, the minimum between every two neighbouring r and then the running
+   * minimum from the newest (suffix minimum), so Σ(Sessions + pages) in place of Σ(pages × Sessions). A project with
+   * one page to check is left to that page's read, which costs no more than this one.
+   */
+  private noArrivalsCheck(
+    rows: readonly PageRow[],
+    readRevision: number,
+  ): (row: PageRow, after: CoveragePoint) => boolean {
+    const reviewedByProject = new Map<string, number[]>();
+    for (const row of rows) {
+      if (row.version === 0 || readRevision <= row.reviewed_through_revision || !sessionCoverage(row)) continue;
+      const reviewed = reviewedByProject.get(row.project_id);
+      if (reviewed) reviewed.push(row.reviewed_through_revision);
+      else reviewedByProject.set(row.project_id, [row.reviewed_through_revision]);
+    }
+    const checked = [...reviewedByProject].filter(([, reviewed]) => reviewed.length > 1);
+    if (checked.length === 0) return () => false;
+    const statement = this.db.prepare(
+      `SELECT json_extract(span.value, '$[0]') AS reviewed, (
+         SELECT MIN(s.completed_at) FROM ${throughIndex("idx_sessions_project_receipt", "s")}
+         WHERE s.project_id = ? AND s.receipt_revision > json_extract(span.value, '$[0]')
+           AND s.receipt_revision > 0 AND s.receipt_revision <= json_extract(span.value, '$[1]')
+       ) AS earliest
+       FROM json_each(?) span ORDER BY span.key`,
+    );
+    // Per project and reviewed revision r: min{completed_at : r < e <= R}, null when there is no such Session.
+    const earliestAfter = new Map<string, Map<number, string | null>>();
+    for (const [projectId, reviewed] of checked) {
+      const newestFirst = [...new Set(reviewed)].sort((left, right) => right - left);
+      const spans = newestFirst.map((revision, index) => [revision, newestFirst[index - 1] ?? readRevision]);
+      const minimums = new Map<number, string | null>();
+      let earliest: string | null = null;
+      for (const span of statement.all(projectId, JSON.stringify(spans)) as Array<{
+        reviewed: number;
+        earliest: string | null;
+      }>) {
+        if (span.earliest !== null && (earliest === null || compareSqlText(span.earliest, earliest) < 0))
+          earliest = span.earliest;
+        minimums.set(span.reviewed, earliest);
+      }
+      earliestAfter.set(projectId, minimums);
+    }
+    return (row, after) => {
+      const earliest = earliestAfter.get(row.project_id)?.get(row.reviewed_through_revision);
+      return earliest !== undefined && (earliest === null || compareSqlText(earliest, after.completedAt) > 0);
     };
   }
 

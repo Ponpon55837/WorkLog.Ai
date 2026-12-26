@@ -24,6 +24,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- With many Knowledge pages, opening the overview, starting work and saving a Session are faster. / 知識頁很多時，開總覽、開工與存檔更快。
 - A hidden or snoozed reminder comes back only for something about it that has not been seen: unrelated Sessions, edits of record text, voids and deletions leave it put away, while a new related record, a repeated update request or a Session finishing further work brings it back (#725). So does an item reopened, or a page source changed or voided again after it was checked. After the upgrade, the reminders you hid earlier show once more; hide them again once. Exports no longer carry what was seen.
 - 藏起來或延後的提醒，只有出現和它有關、而且沒看過的事才會再出現：無關的 Session、紀錄改文字、作廢和刪除不會讓它出現；新的相關紀錄、再次請求更新、Session 接續做完一次會讓它出現（#725）。項目重新打開、知識頁來源在核對過後又改或又作廢，也會讓它出現。升級後，之前藏起來的提醒會再出現一次，再藏一次即可。匯出的檔案不再帶「看過哪些」。
 
