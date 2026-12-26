@@ -28,6 +28,34 @@
       const line = parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.5;
       if (textBox(e).height > line * 1.6) say("標籤折行", e);
     }
+  // 少了字就要有刪節號；會捲動的框不算，字還讀得到
+  const clipper = (e) => {
+    for (let a = e; a && a !== document.body; a = a.parentElement)
+      if (getComputedStyle(a).overflowX !== "visible") return a;
+    return null;
+  };
+  const pen = document.createElement("canvas").getContext("2d");
+  for (const e of document.querySelectorAll("body *")) {
+    if (!seen(e) || e.closest("svg, option")) continue;
+    const c = getComputedStyle(e);
+    if (e.tagName === "SELECT") {
+      // 下拉的字畫在瀏覽器自己的框裡，量不到位置，所以照同一個字型算；那個框裡 text-overflow 不作用
+      const chosen = e.selectedOptions[0]?.textContent.trim() ?? "";
+      pen.font = c.font;
+      const room = e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight);
+      if (pen.measureText(chosen).width > room + 0.5 && c.appearance === "base-select")
+        found.push(`少字沒有刪節號：下拉「${e.getAttribute("aria-label")}」的「${chosen}」`);
+      continue;
+    }
+    if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    const box = clipper(e);
+    if (!box || /auto|scroll/.test(getComputedStyle(box).overflowX)) continue;
+    if (textBox(e).right <= box.getBoundingClientRect().right + 0.5) continue;
+    let ellipsis = false;
+    for (let a = e; a; a = a === box ? null : a.parentElement)
+      ellipsis ||= getComputedStyle(a).textOverflow === "ellipsis" && getComputedStyle(a).overflowX !== "visible";
+    if (!ellipsis) say("少字沒有刪節號", e);
+  }
   // 工具列只有一排；報告的章節本來就是直的一欄
   for (const bar of document.querySelectorAll("[data-reader-bar], [role=tablist]:not([aria-orientation=vertical])")) {
     const middles = [...bar.querySelectorAll("a, button")].filter(seen).map((e) => {

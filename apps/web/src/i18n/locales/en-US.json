@@ -656,7 +656,7 @@
     "conventionSetDone": "Marked as a project convention; Agents see its title when they start work.",
     "conventionUnsetDone": "Project convention removed.",
     "conventionWithCounter": "Project conventions {count}/{limit}",
-    "conventionFilterAll": "Convention",
+    "conventionFilterAll": "All items",
     "conventionLimitReached": "This project already has 5 project conventions; remove one first.",
     "conventionLimitHint": "Limit reached ({count}/{limit}); remove another convention first.",
     "conventionWithdrawn": "Project convention withdrawn: {reason} ({by}, {when}).",
