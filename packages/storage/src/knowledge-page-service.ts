@@ -76,6 +76,7 @@ import { hasTerm, parseQueryWords, tokenize } from "./search-text.js";
 import {
   arrivalFilter,
   basisDigest,
+  CHANGED_REVISION_SQL,
   mayReturn,
   knownRevision,
   movedBasis,
@@ -254,6 +255,7 @@ interface ContextSessions {
   readStart?: CoveragePoint;
   /** The data revision the read can vouch for: later arrivals stay unreviewed. */
   revision: number;
+  shownThrough?: number;
   shownRows: ContextSessionRow[];
 }
 
@@ -284,6 +286,13 @@ interface ContextRead extends ReadPoint {
   late?: LateSessions;
   /** Where the page's first read started, for the reads that show it. */
   origin: Pick<KnowledgePageRecord, "readFrom">;
+}
+
+interface ChangedSession {
+  id: string;
+  completed_at: string;
+  receipt_revision: number;
+  changed: number;
 }
 
 type ReturnedSession = { id: string; completedAt: string };
@@ -350,6 +359,9 @@ const NOT_ADVANCED_WARNINGS: Record<NotAdvanced, PageWarning> = {
 const heldBy = (progress: ProgressResult | undefined): NotAdvanced | undefined =>
   progress === "advanced" ? undefined : progress;
 
+/** For a page deleted since its row was read. */
+const NO_COUNTS: PageCounts = { late: 0, apart: 0, after: 0, stale: false };
+
 /** A token's claim that its read listed none of the returned Sessions. */
 const NOTHING_LISTED = { unreturned: { completedAt: "", id: "" } };
 
@@ -359,9 +371,6 @@ const NOTHING_LISTED = { unreturned: { completedAt: "", id: "" } };
  * sorted (docs/architecture.md, "資料庫沒有規劃器統計").
  */
 const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_completed", "sessions");
-/** For a page deleted since its row was read. */
-const NO_COUNTS: PageCounts = { late: 0, apart: 0, after: 0, stale: false };
-
 /**
  * The Sessions a page position counts: the project's live, finished ones. The window of a read and the first Session
  * after a position share it, so a position never waits on a Session no read can list (#696).
@@ -455,8 +464,11 @@ function nearestSlug(slug: string, candidates: readonly string[]): string | unde
   return best?.slug;
 }
 
+/** How far the read behind a write went back, and to which change (`ReviewTokenContent.shownThrough`). */
+type FirstRead = Pick<CheckedReviewToken, "readStart" | "shownThrough">;
+
 type WrittenVersion<Refusal> =
-  | { redactions: ReturnType<typeof combineRedactionSummaries>; readStart?: CoveragePoint; held?: NotAdvanced }
+  | { redactions: ReturnType<typeof combineRedactionSummaries>; read?: FirstRead; held?: NotAdvanced }
   | { refusal: Refusal };
 
 interface ShownWindow {
@@ -498,6 +510,11 @@ interface ReviewTokenContent {
    */
   readRevision: number;
   /**
+   * `c` of a continued read: every readable Session from `readStart` on whose last change is at or before it was shown
+   * (`KnowledgePageService.continuedContext`). Without it, `readRevision` is `c`.
+   */
+  shownThrough?: number;
+  /**
    * `H`, one bit per section of the page at `version`: its content was not shown while a source it cites needed a
    * check, so a write from this token cannot count that source as read. Absent when there is none.
    */
@@ -508,14 +525,23 @@ interface ReviewTokenContent {
 /** What one read vouches for, before the page's own identity is added to make its token. */
 type ReviewTokenRead = Pick<
   ReviewTokenContent,
-  "through" | "given" | "readStart" | "revision" | "readAt" | "readRevision" | "window" | "unreturned" | "hidden"
+  | "through"
+  | "given"
+  | "readStart"
+  | "revision"
+  | "readAt"
+  | "readRevision"
+  | "shownThrough"
+  | "window"
+  | "unreturned"
+  | "hidden"
 > & { basis?: string };
 
 /** A token that still speaks for its page, with the Session ids in it resolved. */
 type CheckedReviewToken = Pick<
   ReviewTokenContent,
   "through" | "given" | "readStart" | "revision" | "readAt" | "readRevision" | "basis" | "unreturned" | "hidden"
->;
+> & { shownThrough: number };
 
 /** What a token-backed write did to the progress (`advance`). */
 type ProgressResult = "advanced" | "behind" | "raised" | "stale";
@@ -599,6 +625,9 @@ function encodeReviewToken(content: ReviewTokenContent): string {
     ...(content.revision !== undefined ? { rv: content.revision } : {}),
     t: content.readAt,
     sr: content.readRevision,
+    ...(content.shownThrough !== undefined && content.shownThrough !== content.readRevision
+      ? { st: content.shownThrough }
+      : {}),
     ...(content.hidden ? { hs: content.hidden.toString(16) } : {}),
     // A window is only a way to shorten a later read, so one that starts at an over-long id is left out.
     ...(window && tokenRef(window.fromId) === window.fromId
@@ -658,12 +687,12 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     return undefined;
   }
   if (typeof payload !== "object" || payload === null) return undefined;
-  const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, t, sr, hs, fi, n, m, d } = payload as Record<string, unknown>;
+  const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, t, sr, st, hs, fi, n, m, d } = payload as Record<string, unknown>;
   if (!boundedText(p) || p.length === 0 || !boundedText(at)) return undefined;
   if (!boundedText(vi) || !boundedText(qd) || !boundedText(bd)) return undefined;
   if (!isCount(v)) return undefined;
   if (id !== undefined && (!boundedText(id) || id.length === 0)) return undefined;
-  if (rv !== undefined && !isCount(rv)) return undefined;
+  if ((rv !== undefined && !isCount(rv)) || (st !== undefined && !isCount(st))) return undefined;
   // A token without the revision its read started at cannot say what it saw: the Agent reads again.
   if (!isCount(sr)) return undefined;
   if (hs !== undefined && (!boundedText(hs) || !/^[0-9a-f]+$/.test(hs))) return undefined;
@@ -702,6 +731,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     ...(rv !== undefined ? { revision: rv } : {}),
     readAt: readAt.value,
     readRevision: sr,
+    ...(st !== undefined ? { shownThrough: st } : {}),
     ...(hs !== undefined ? { hidden: BigInt(`0x${hs as string}`) } : {}),
     ...(window ? { window } : {}),
   };
@@ -1304,7 +1334,7 @@ export class KnowledgePageService {
       });
       if ("refusal" in written) return written.refusal;
       const page = this.recordFor(this.findPageById(row.id)!);
-      const unread = this.firstVersionUnread(row, written.readStart);
+      const unread = this.firstVersionUnread(row, written.read);
       const warnings: PageWarning[] = [
         ...(token ? [] : [["missing_review_token", MISSING_REVIEW_TOKEN_WARNING] as const]),
         ...(written.held ? [NOT_ADVANCED_WARNINGS[written.held]] : []),
@@ -1927,14 +1957,14 @@ export class KnowledgePageService {
       return {
         changes: merged.changes,
         redactions: redacted.redactions,
-        readStart: read.readStart,
+        read,
         // Without a cursor only a read that no longer describes the page is worth saying.
         held: checked || progress === "stale" ? heldBy(progress) : undefined,
       };
     });
     if ("outcome" in written) return written;
     const page = this.recordFor(this.findPageById(row.id)!);
-    const unread = this.firstVersionUnread(row, "readStart" in written ? written.readStart : undefined);
+    const unread = this.firstVersionUnread(row, "read" in written ? written.read : undefined);
     const warnings: PageWarning[] = [
       ...(update.checkedThroughSessionId === undefined && page.newSessionCount > 0
         ? [["coverage_not_advanced", COVERAGE_NOT_ADVANCED_HINT] as const]
@@ -2436,7 +2466,7 @@ export class KnowledgePageService {
     const redactedTitle = redactText(title);
     const redactedSections = storedSections(sections);
     const now = nowIso();
-    let readStart: CoveragePoint | undefined;
+    let from: FirstRead | undefined;
     let held: NotAdvanced | undefined;
     const refusal = runImmediateTransaction(
       this.db,
@@ -2451,7 +2481,7 @@ export class KnowledgePageService {
         }
         const read = options.token && this.checkReviewToken(current, options.token);
         if (read && "refusal" in read) return read.refusal;
-        readStart = read?.readStart;
+        from = read;
         const version = current.version + 1;
         const sectionsJson = JSON.stringify(redactedSections.value);
         this.insertVersion(
@@ -2535,7 +2565,7 @@ export class KnowledgePageService {
     if (refusal) return { refusal };
     return {
       redactions: combineRedactionSummaries(redactedTitle.redactions, redactedSections.redactions),
-      ...(readStart ? { readStart } : {}),
+      ...(from ? { read: from } : {}),
       ...(held ? { held } : {}),
     };
   }
@@ -2659,12 +2689,14 @@ export class KnowledgePageService {
   }
 
   /**
-   * The newest Sessions in the budget, or the newest before one, newest first in `shown`. `readStart` is the oldest of
-   * them, or the start when none is older; a read that showed nothing of something has none.
+   * The newest Sessions in the budget, or the newest before one, newest first in `shown` and after the ones listed
+   * `first`. `readStart` is the oldest of them, `before` when the first ones left no room, or the start when none is
+   * older; a read that showed nothing of something has none.
    */
   private newestSessions(
     projectId: string,
     before?: CoveragePoint,
+    first: readonly ContextSessionRow[] = [],
   ): Pick<ContextSessions, "sessions" | "truncated" | "readStart"> & { shown: ContextSessionRow[] } {
     const rows = this.db
       .prepare(
@@ -2675,18 +2707,34 @@ export class KnowledgePageService {
       )
       .all(
         projectId,
-        ...(before ? [before.completedAt, before.completedAt, before.id!] : []),
+        ...(before ? [before.completedAt, before.completedAt, before.id ?? null] : []),
         CONTEXT_SESSION_LIMIT + 1,
       ) as ContextSessionRow[];
+    const listable = [...first, ...rows];
     const { sessions, truncated, ...budgeted } = this.budgetSessions(
-      rows.slice(0, CONTEXT_SESSION_LIMIT).map((session) => ({ row: session })),
-      rows.length > CONTEXT_SESSION_LIMIT,
+      listable.slice(0, CONTEXT_SESSION_LIMIT).map((session) => ({ row: session })),
+      listable.length > CONTEXT_SESSION_LIMIT,
     );
     const shown = budgeted.shown.map(({ row }) => row);
-    const oldest = shown.at(-1);
-    const all = rows.length === shown.length;
-    const readStart = all ? { completedAt: "" } : oldest && { completedAt: oldest.completed_at, id: oldest.id };
+    const oldest = shown.slice(first.length).at(-1);
+    const all = listable.length === shown.length;
+    const readStart = all ? { completedAt: "" } : oldest ? { completedAt: oldest.completed_at, id: oldest.id } : before;
     return { sessions, truncated, shown, ...(readStart ? { readStart } : {}) };
+  }
+
+  /**
+   * The readable Sessions from `start` on whose last change here is after `revision`, by that change. Cost: the Sessions
+   * from `start` on.
+   */
+  private movedOrChanged(projectId: string, start: CoveragePoint, revision: number): ChangedSession[] {
+    return this.db
+      .prepare(
+        `SELECT id, completed_at, receipt_revision, ${CHANGED_REVISION_SQL("sessions")} AS changed
+         FROM ${throughIndex("idx_sessions_readable", "sessions")}
+         WHERE ${READABLE_SESSIONS} AND completed_at >= ? AND (completed_at > ? OR id >= ?) AND changed > ?
+         ORDER BY changed, id`,
+      )
+      .all(projectId, start.completedAt, start.completedAt, start.id ?? null, revision) as unknown as ChangedSession[];
   }
 
   private budgetSessions(
@@ -2801,8 +2849,14 @@ export class KnowledgePageService {
   }
 
   /**
-   * The Sessions before those a read of a page never written showed. The new token vouches for both reads as one: they
-   * are contiguous, so it keeps the point and the newest Session of the first and starts at the oldest of this one.
+   * What the reads before left of a page never written. With s the oldest Session they reached, c the revision they
+   * showed the Sessions from s on through, and `changed` a Session's last change here,
+   *
+   *   readable = {key >= s ∧ changed <= c} + {key >= s ∧ changed > c} + {key < s} = shown + left
+   *
+   * at every moment: whatever moves a Session, or makes it readable, moves `changed`. This read lists the second part by
+   * its changes, so c follows what fits, then the third from the newest. The new token vouches for all the reads as
+   * one: it keeps the point and the newest Session of the first.
    */
   private continuedContext(
     row: PageRow,
@@ -2816,9 +2870,18 @@ export class KnowledgePageService {
     const before = token?.pageRef === tokenRef(row.id) ? this.checkReviewToken(row, token) : undefined;
     if (!before || "refusal" in before || !before.readStart || before.revision === undefined)
       return READ_CURSOR_REFUSALS.anotherRead;
-    if (before.readStart.id === undefined) return READ_CURSOR_REFUSALS.nothingOlder;
-    const { shown, ...older } = this.newestSessions(row.project_id, before.readStart);
-    const sessions = { ...before, revision: before.revision, ...older, shownRows: [...shown].reverse() };
+    const changed = this.movedOrChanged(row.project_id, before.readStart, before.shownThrough);
+    if (before.readStart.id === undefined && changed.length === 0) return READ_CURSOR_REFUSALS.nothingOlder;
+    const listed = this.contextRows(row.project_id, idsOf(changed.slice(0, CONTEXT_SESSION_LIMIT)));
+    const { shown, ...budgeted } = this.newestSessions(row.project_id, before.readStart, listed);
+    const next = changed[shown.length];
+    const sessions = {
+      ...before,
+      ...budgeted,
+      revision: before.revision,
+      shownThrough: next ? next.changed - 1 : read.revision,
+      shownRows: shown.slice(listed.length).reverse(),
+    };
     return {
       ...this.notListed(row, sessions, read, "next older"),
       ...this.sessionContext(
@@ -2841,12 +2904,13 @@ export class KnowledgePageService {
     point: ReadPoint,
     window?: ShownWindow,
   ): KnowledgePageContext {
-    const { through, given, readStart, revision, unreturned } = sessions;
+    const { through, given, readStart, revision, shownThrough, unreturned } = sessions;
     const read = {
       through,
       given,
       readStart,
       revision,
+      shownThrough,
       unreturned,
       readAt: point.at,
       readRevision: point.revision,
@@ -2942,6 +3006,7 @@ export class KnowledgePageService {
       ...(token.revision !== undefined ? { revision: token.revision } : {}),
       readAt: token.readAt,
       readRevision: token.readRevision,
+      shownThrough: token.shownThrough ?? token.readRevision,
       ...(token.hidden ? { hidden: token.hidden } : {}),
     };
   }
@@ -2963,19 +3028,18 @@ export class KnowledgePageService {
    * The readable Sessions before `start`, or all of them when a read showed none of them and so has no start: those of
    * the project less those from `start` on, which a read showed. Cost: those shown, while the kept state is current.
    */
-  private unreadHistory(projectId: string, start: CoveragePoint | undefined): number {
+  private unreadBefore(projectId: string, start: CoveragePoint | undefined): number {
     if (start && start.id === undefined) return 0;
-    return runReadTransaction(this.db, () => {
-      const readable = readableSessions(this.db, projectId);
-      if (!start) return readable;
-      const own = this.db.prepare(`SELECT 1 FROM sessions WHERE id = ? AND ${READABLE_SESSIONS}`);
-      return readable - countReadable(this.db, projectId, start) - (own.get(start.id!, projectId) ? 1 : 0);
-    });
+    const readable = readableSessions(this.db, projectId);
+    if (!start) return readable;
+    const own = this.db.prepare(`SELECT 1 FROM sessions WHERE id = ? AND completed_at = ? AND ${READABLE_SESSIONS}`);
+    const at = own.get(start.id!, start.completedAt, projectId) ? 1 : 0;
+    return readable - countReadable(this.db, projectId, start) - at;
   }
 
   private notListed(
     row: PageRow,
-    sessions: Pick<ContextSessions, "readStart" | "shownRows">,
+    { sessions, readStart, shownThrough }: Pick<ContextSessions, "sessions" | "readStart" | "shownThrough">,
     read: ContextRead,
     which: "newest" | "next older" = "newest",
   ): { notListed?: KnowledgePageNotListed } {
@@ -2996,20 +3060,39 @@ export class KnowledgePageService {
         );
       }
     } else {
-      const unreadHistory = this.unreadHistory(row.project_id, sessions.readStart);
-      if (unreadHistory > 0) {
-        counts.unreadHistory = unreadHistory;
+      const older = this.unreadBefore(row.project_id, readStart);
+      const changed =
+        readStart && shownThrough !== undefined
+          ? this.movedOrChanged(row.project_id, readStart, shownThrough).length
+          : 0;
+      if (older + changed > 0) {
+        counts.unreadHistory = older + changed;
+        const left = [`${older} older ones`, ...(changed > 0 ? [`${changed} that changed since the first read`] : [])];
         notes.push(
-          `This page has never been written. This read shows the ${which} ${sessions.shownRows.length} Sessions; ${unreadHistory} older ones are not shown. To read on, call again with this reviewToken as cursor, and save with the last reviewToken. What you do not read stays unread history after you save: not read, and not counted as new data.`,
+          `This page has never been written. This read shows the ${which} ${sessions.length} Sessions; ${left.join(" and ")} are not shown. To read on, call again with this reviewToken as cursor, and save with the last reviewToken. What you do not read stays unread history after you save: not read, and not counted as new data.`,
         );
       }
     }
     return notes.length > 0 ? { notListed: { ...counts, notes } } : {};
   }
 
-  /** The receipt of a first version says once what its read left out. */
-  private firstVersionUnread(row: PageRow, start: CoveragePoint | undefined): number {
-    return row.version === 0 && start ? this.unreadHistory(row.project_id, start) : 0;
+  /**
+   * The receipt of a first version says once what its read left out: the Sessions before its start, and those at or
+   * before the saved position that changed since it showed them or moved there unshown. One after the position is new,
+   * and one received since the read (`e > r`) is late.
+   */
+  private firstVersionUnread(before: PageRow, read: FirstRead | undefined): number {
+    if (before.version > 0 || !read?.readStart) return 0;
+    const { readStart, shownThrough } = read;
+    return runReadTransaction(this.db, () => {
+      const saved = this.findPageById(before.id)!;
+      const position = this.reviewedPoint(saved);
+      const passed = this.movedOrChanged(before.project_id, readStart, shownThrough).filter(
+        ({ id, completed_at: completedAt, receipt_revision: e }) =>
+          e <= saved.reviewed_through_revision && notAfter({ completedAt, id }, position),
+      );
+      return this.unreadBefore(before.project_id, readStart) + passed.length;
+    });
   }
 
   /** `point` with its id resolved, when it is one a read of this page can have given. */
@@ -3155,7 +3238,7 @@ export class KnowledgePageService {
     const claim = readClaim(reviewedRevision, late, accounted.filter((session) => lateIds.has(session.id)).length);
     const result: KnowledgePageReviewContext = {
       ...base,
-      ...this.notListed(row, { shownRows: [] }, read),
+      ...this.notListed(row, { sessions: [] }, read),
       reviewToken: this.issueReviewToken(
         row,
         { through: after, given, ...claim, readAt: read.at, readRevision: read.revision, basis: read.basis },
