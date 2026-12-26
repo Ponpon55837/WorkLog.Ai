@@ -64,7 +64,11 @@ export function effectiveStart(row: { started_at: string | null; completed_at: s
  * a missing or unreadable verification is `not_supplied`, never `not_run`.
  */
 export function SESSION_VERIFICATION_SQL(alias: string): string {
-  const json = `${alias}.verification_json`;
+  return verificationStateSql(`${alias}.verification_json`);
+}
+
+/** `SESSION_VERIFICATION_SQL` over a column written as `json`: a bare column in an `UPDATE` or an index definition. */
+export function verificationStateSql(json: string): string {
   return `CASE CASE WHEN json_valid(${json}) THEN json_extract(${json}, '$.status') END
   WHEN 'passed' THEN CASE WHEN json_array_length(${json}, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
   WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
