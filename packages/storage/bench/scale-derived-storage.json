@@ -11,6 +11,42 @@
         "sqlite_autoindex_knowledge_applies_1": ["knowledge_id", "key_hash"]
       }
     },
+    "knowledge_page_counts": {
+      "columns": ["project_id", "pages", "waiting"],
+      "indexes": {
+        "sqlite_autoindex_knowledge_page_counts_1": ["project_id"]
+      }
+    },
+    "knowledge_page_projects": {
+      "columns": ["project_id", "readable"],
+      "indexes": {
+        "sqlite_autoindex_knowledge_page_projects_1": ["project_id"]
+      }
+    },
+    "knowledge_page_sources": {
+      "columns": ["page_id", "session_id"],
+      "indexes": {
+        "idx_knowledge_page_sources_session": ["session_id", "page_id"],
+        "sqlite_autoindex_knowledge_page_sources_1": ["page_id", "session_id"]
+      }
+    },
+    "knowledge_page_state": {
+      "columns": ["page_id", "project_id", "seen", "late", "apart", "stale", "requested_at", "saved_at", "walk_seq"],
+      "indexes": {
+        "idx_knowledge_page_state_project_saved": ["project_id", "saved_at", "walk_seq"],
+        "idx_knowledge_page_state_saved": ["saved_at", "walk_seq", "project_id"],
+        "idx_knowledge_page_state_seen": ["project_id", "seen"],
+        "sqlite_autoindex_knowledge_page_state_1": ["page_id"]
+      }
+    },
+    "knowledge_page_waiting": {
+      "columns": ["page_id", "project_id", "reason", "at", "walk_seq"],
+      "indexes": {
+        "idx_knowledge_page_waiting_all": ["reason", "at", "walk_seq", "project_id"],
+        "idx_knowledge_page_waiting_project": ["project_id", "reason", "at", "walk_seq"],
+        "sqlite_autoindex_knowledge_page_waiting_1": ["page_id"]
+      }
+    },
     "knowledge_waiting": {
       "columns": [
         "walk_seq",

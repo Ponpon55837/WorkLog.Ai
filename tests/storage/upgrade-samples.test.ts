@@ -41,6 +41,7 @@ const upgradable = fixtures.filter((fixture) => fixture.schemaVersion < LATEST_S
 const FIRST_BRANCH_MIGRATION = 47;
 
 const BACKFILLED_COLUMNS = [
+  "knowledge_pages.walk_seq",
   "sessions.content_updated_at",
   "evidence.state_changed_at",
   "session_diagrams.state_changed_at",
@@ -246,10 +247,11 @@ describe("migration 68 on a real sample", () => {
     const after = read();
     expect(after.hasCheckout).toBe(true);
     expect(after.sessions).toEqual(before.sessions);
+    // Migration 77 stamps the projects and migration 85 the one page; 68 moves nothing.
     expect(before.projects).toBeGreaterThan(0);
     expect(after.counter).toEqual({
       ...before.counter,
-      data_revision: Number(before.counter.data_revision) + before.projects,
+      data_revision: Number(before.counter.data_revision) + before.projects + 1,
     });
   });
 });

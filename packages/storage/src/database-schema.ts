@@ -1,4 +1,9 @@
-import { LENGTH_CLASS_SQL, LONG_SESSION_SQL, verificationStateSql } from "./query/session-index-sql.js";
+import {
+  LENGTH_CLASS_SQL,
+  LONG_SESSION_SQL,
+  sessionNotInProgressSql,
+  verificationStateSql,
+} from "./query/session-index-sql.js";
 
 export const DATABASE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS projects (
@@ -299,6 +304,24 @@ export const NAMED_READ_INDEXES = {
     // Partial: a statement that names it states `LONG_SESSION_SQL`, and seeks one length class (`LENGTH_CLASS_SQL`).
     sql: `CREATE INDEX idx_sessions_long_completed ON sessions(project_id, ${LENGTH_CLASS_SQL("")}, completed_at DESC, walk_seq DESC, started_at)
         WHERE ${LONG_SESSION_SQL("")}`,
+  },
+  // Partial: a statement that names it states `voided_at IS NULL` and `sessionNotInProgressSql` as written.
+  idx_sessions_readable: {
+    table: "sessions",
+    sql: `CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision)
+        WHERE voided_at IS NULL AND ${sessionNotInProgressSql("")}`,
+  },
+  idx_knowledge_pages_project_walk: {
+    table: "knowledge_pages",
+    sql: "CREATE INDEX idx_knowledge_pages_project_walk ON knowledge_pages(project_id, walk_seq, id)",
+  },
+  idx_knowledge_page_state_seen: {
+    table: "knowledge_page_state",
+    sql: "CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project_id, seen)",
+  },
+  idx_knowledge_page_sources_session: {
+    table: "knowledge_page_sources",
+    sql: "CREATE INDEX idx_knowledge_page_sources_session ON knowledge_page_sources(session_id, page_id)",
   },
   idx_sessions_id_project: {
     table: "sessions",

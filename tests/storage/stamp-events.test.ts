@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { applySchemaMigrations, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { changeSeqs, counterOf, insertVoidAudit, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
@@ -20,6 +21,7 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   knowledge_audit: ["walk_seq"],
   knowledge_feedback: ["walk_seq"],
   knowledge_page_versions: ["walk_seq"],
+  knowledge_pages: ["walk_seq"],
   outstanding_items: ["walk_seq"],
   session_links: ["walk_seq"],
   evidence: ["walk_seq"],
@@ -28,8 +30,6 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   metadata_backfill_requests: ["walk_seq"],
   projects: ["walk_seq"],
 };
-/** Projected tables that copy the walk_seq of the row they are derived from; no stamp trigger is on them. */
-const COPIES = ["knowledge_waiting"];
 /** The queue rows of the changed entity an update of a row leaves, by table. */
 const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {
   sessions: { sql: "(SELECT COUNT(*) FROM record_changes WHERE entity_type = 'session')", count: 1 },
@@ -320,7 +320,8 @@ describe("the stamp lists", () => {
       .all() as Array<{ name: string }>;
     const actual = Object.fromEntries(
       tables
-        .filter(({ name }) => !COPIES.includes(name))
+        // A derived table copies the stamp of its source.
+        .filter(({ name }) => !(DERIVED_TABLES as readonly string[]).includes(name))
         .map(({ name }) => [
           name,
           columnsOf(db, name)
@@ -329,11 +330,6 @@ describe("the stamp lists", () => {
         ])
         .filter(([, stamps]) => stamps!.length > 0),
     );
-    // What a projection's row is found by, not a stamp a trigger gives.
-    for (const table of ["search_documents", "search_path_refs", "session_path_sets"]) {
-      expect(actual[table]).toEqual(["walk_seq"]);
-      delete actual[table];
-    }
     expect(actual).toEqual(
       Object.fromEntries(Object.entries(STAMPED).map(([table, stamps]) => [table, [...stamps].sort()])),
     );

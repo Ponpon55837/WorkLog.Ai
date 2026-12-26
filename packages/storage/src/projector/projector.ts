@@ -63,10 +63,17 @@ export type SkipReason =
 export interface Derived {
   readonly rows: Readonly<Record<string, readonly ProjectionRow[]>>;
   readonly skips?: ReadonlyArray<{ readonly reason: SkipReason; readonly projectId: string | null }>;
+  /**
+   * It read one bounded part of what the owner needs, holds it in memory, and is to be asked again, now or in a later
+   * slice; the rows count for nothing. Asked again and again it must end, also when every slice finds newer facts.
+   */
+  readonly unfinished?: true;
 }
 
 /** `db.prepare`, once for each text. */
 export type PrepareOnce = (sql: string) => StatementSync;
+/** Owners of an input group taken at once by a permanent deletion. */
+const GROUP_BATCH = 100;
 
 export function preparedOnce(db: DatabaseSync): PrepareOnce {
   const statements = new Map<string, StatementSync>();
@@ -138,6 +145,11 @@ export interface ProjectionDefinition {
   ): readonly string[] | void;
   /** Every key `onDifference` returned in a transaction, once before it commits: work that many owners can share. */
   finish?(db: DatabaseSync, keys: ReadonlySet<string>): void;
+  /**
+   * Of an entity type whose id rows of other owners hold: the input group that finds those owners. A permanent deletion
+   * derives them again before it commits, so no row names what it deleted.
+   */
+  readonly namedIn?: Readonly<Record<string, string>>;
 }
 
 interface QueueRow extends EntityRef {
@@ -288,10 +300,11 @@ function deriveOrSkip(db: DatabaseSync, projection: ProjectionDefinition, owner:
 
 /**
  * The one rule, for one owner: each table's rows of the owner, and its skips, become what `derive` gives, in the
- * caller's transaction.
+ * caller's transaction. False, with nothing written, when `derive` is to be asked again.
  */
-function applyRule(slice: Slice, projection: ProjectionDefinition, owner: EntityRef): void {
+function applyRule(slice: Slice, projection: ProjectionDefinition, owner: EntityRef): boolean {
   const derived = deriveOrSkip(slice.db, projection, owner);
+  if (derived.unfinished) return false;
   const owned = ownedBy(projection.sourceKeys[owner.type]!, owner);
   for (const table of projection.ownedTables?.[owner.type] ?? projection.tables) {
     const wanted = derived.rows[table];
@@ -316,6 +329,7 @@ function applyRule(slice: Slice, projection: ProjectionDefinition, owner: Entity
       project_id: projectId,
     })),
   );
+  return true;
 }
 
 /** After the last rule of a projection in the transaction. */
@@ -325,9 +339,12 @@ function finish({ db, unfinished }: Slice, projection: ProjectionDefinition): vo
   unfinished.clear();
 }
 
-/** Covers one queue row: passed for its type, recorded as a walk to start over, or the rule run for its entity. */
-function cover(slice: Slice, projection: ProjectionDefinition, row: QueueRow): void {
-  if (!projection.entityTypes.includes(row.type)) return;
+/**
+ * Covers one queue row: passed for its type, recorded as a walk to start over, or the rule run for its entity, as often
+ * as `goOn` lets it be asked again. Whether the row is covered.
+ */
+function cover(slice: Slice, projection: ProjectionDefinition, row: QueueRow, goOn = () => true): boolean {
+  if (!projection.entityTypes.includes(row.type)) return true;
   if (row.op === "input") {
     slice
       .statement(
@@ -335,17 +352,23 @@ function cover(slice: Slice, projection: ProjectionDefinition, row: QueueRow): v
          ON CONFLICT (name, entity_type, entity_id) DO UPDATE SET position = NULL`,
       )
       .run(projection.name, row.type, row.id);
-  } else {
-    const entity = { type: row.type, id: row.id };
-    applyRule(slice, projection, entity);
-    for (const owner of projection.dependents?.(slice.db, entity) ?? []) applyRule(slice, projection, owner);
+    return true;
   }
+  const settled = (owner: EntityRef): boolean => {
+    let covered: boolean;
+    do covered = applyRule(slice, projection, owner);
+    while (!covered && goOn());
+    return covered;
+  };
+  const entity = { type: row.type, id: row.id };
+  return settled(entity) && (projection.dependents?.(slice.db, entity) ?? []).every(settled);
 }
 
 /**
  * The queue rows above the checkpoint in revision order, `maxEntities` of them extended to the end of the last revision
  * (the rows one row event queued, such as both owners of a moved row, share a revision and are applied together). The new checkpoint is the last revision whose
- * rows were all covered here; a budget stops only between revisions, after at least one. Returns the rows covered.
+ * rows were all covered here; a budget stops between revisions, after at least one, or where `derive` is to be asked again:
+ * that revision is then covered from its start by a later slice. Returns the rows covered.
  */
 function applyChanges(
   slice: Slice,
@@ -367,9 +390,13 @@ function applyChanges(
   const started = now();
   let applied = checkpoint;
   let units = 0;
-  while (units < rows.length && (units === 0 || now() - started < budgetMs)) {
+  const inBudget = () => now() - started < budgetMs;
+  while (units < rows.length && (units === 0 || inBudget())) {
     const { revision } = rows[units]!;
-    for (; rows[units]?.revision === revision; units += 1) cover(slice, projection, rows[units]!);
+    let end = units;
+    while (rows[end]?.revision === revision) end += 1;
+    if (!rows.slice(units, end).every((row) => cover(slice, projection, row, inBudget))) break;
+    units = end;
     applied = revision;
   }
   if (applied !== checkpoint) {
@@ -399,20 +426,22 @@ function applyWalk(
   const started = now();
   let position = walk.position;
   let units = 0;
+  let ended = false;
   do {
     const { owners, next } =
       walk.type === ""
         ? projection.enumerate(db, position, 1)
         : projection.expand!(db, { type: walk.type, id: walk.id }, position, 1);
-    for (const owner of owners) applyRule(slice, projection, owner);
+    // Batches of one: an owner to be asked again is found again from the same position.
+    if (!owners.every((owner) => applyRule(slice, projection, owner))) continue;
     units += owners.length;
     position = next;
-  } while (position !== null && units < maxEntities && now() - started < budgetMs);
-  const step =
-    position === null
-      ? db.prepare("DELETE FROM projection_walks WHERE name = ? AND entity_type = ? AND entity_id = ?")
-      : db.prepare("UPDATE projection_walks SET position = ? WHERE name = ? AND entity_type = ? AND entity_id = ?");
-  step.run(...(position === null ? [] : [position]), projection.name, walk.type, walk.id);
+    ended = next === null;
+  } while (!ended && units < maxEntities && now() - started < budgetMs);
+  const step = ended
+    ? db.prepare("DELETE FROM projection_walks WHERE name = ? AND entity_type = ? AND entity_id = ?")
+    : db.prepare("UPDATE projection_walks SET position = ? WHERE name = ? AND entity_type = ? AND entity_id = ?");
+  step.run(...(ended ? [] : [position]), projection.name, walk.type, walk.id);
   return units;
 }
 
@@ -594,14 +623,41 @@ export function runReclaimSlice(db: DatabaseSync, maxEntities: number): SliceRes
   });
 }
 
+/** The connections whose transaction is a slice's own. */
+const sliceConnections = new WeakSet<DatabaseSync>();
+
+/**
+ * Whether `derive` runs in a slice's own transaction, which writes no fact: every fact it reads is committed, so the
+ * data revision names what it read for good. In any other transaction (a permanent deletion's) facts may still be rolled
+ * back, and the same revision is then given to other facts.
+ */
+export function readsCommittedFacts(db: DatabaseSync): boolean {
+  return sliceConnections.has(db);
+}
+
 /** The IMMEDIATE transaction of one slice; it never waits for the write lock. */
 function sliceTransaction(db: DatabaseSync, operation: () => number): SliceResult {
+  // One a caller had open already may hold facts it has written and can still take back.
+  const own = !db.isTransaction;
   try {
+    if (own) sliceConnections.add(db);
     return { busy: false, units: withoutBusyWait(db, () => runImmediateTransaction(db, operation)) };
   } catch (error) {
     if (hasSqliteBusyCode(error)) return { busy: true };
     throw error;
+  } finally {
+    if (own) sliceConnections.delete(db);
   }
+}
+
+/** Every owner of an input group, now. Cost: the owners, each derived whole. */
+function coverGroup(slice: Slice, projection: ProjectionDefinition, group: EntityRef): void {
+  let after: string | null = null;
+  do {
+    const batch: OwnerBatch = projection.expand!(slice.db, group, after, GROUP_BATCH);
+    for (const owner of batch.owners) while (!applyRule(slice, projection, owner));
+    after = batch.next;
+  } while (after !== null);
 }
 
 /** One projection's part of `applyDeletions`, for one stored at this build's version. */
@@ -613,10 +669,15 @@ function takeDeletionsOut(db: DatabaseSync, slice: Slice, projection: Projection
          WHERE op <> 'upsert' AND op = 'delete' AND revision > ? ORDER BY revision`,
     )
     .all(checkpoint) as unknown as QueueRow[];
+  const groups = rows.flatMap(({ type, id }) => {
+    const group = projection.namedIn?.[type];
+    return group ? [{ type: group, id }] : [];
+  });
   // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
-  if (!rows.some((row) => projection.entityTypes.includes(row.type))) return;
+  if (groups.length === 0 && !rows.some((row) => projection.entityTypes.includes(row.type))) return;
   const apply = () => {
     rows.forEach((row) => cover(slice, projection, row));
+    groups.forEach((group) => coverGroup(slice, projection, group));
     finish(slice, projection);
   };
   const table = fullTextTable(projection.aggregates);
