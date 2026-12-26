@@ -113,19 +113,23 @@ describe("projectionReadState", () => {
     expect(state(db, [F])).toEqual({ readable: false, completeness: pending("f", "rebuilding") });
   });
 
-  it("answers for several projections with the most severe of them", () => {
+  it("answers for several projections with the most severe of them, then the others", () => {
     const { db } = toy(F, S);
     skip(db, "mine");
     addGroup(db, "g", "one");
     run(db, "UPDATE toy_groups SET label = 'two' WHERE id = 'g'");
-    expect(state(db, [F, S]).completeness).toEqual(pending("s", "behind"));
-    expect(state(db, [F, { ...S, version: 2 }])).toEqual({ readable: false, completeness: pending("s", "rebuilding") });
+    const also = (projection: string, reason: string) => ({ alsoPending: [{ projection, reason }] });
+    expect(state(db, [F, S]).completeness).toEqual({ ...pending("s", "behind"), ...also("f", "skipped") });
+    expect(state(db, [F, { ...S, version: 2 }])).toEqual({
+      readable: false,
+      completeness: { ...pending("s", "rebuilding"), ...also("f", "skipped") },
+    });
     expect(
       state(db, [
         { ...F, version: 0 },
         { ...S, version: 2 },
       ]).completeness,
-    ).toEqual(pending("f", "newer_version"));
+    ).toEqual({ ...pending("f", "newer_version"), ...also("s", "rebuilding") });
   });
 
   it("refuses to be asked outside a transaction", () => {
