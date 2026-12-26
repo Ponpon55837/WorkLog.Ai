@@ -134,6 +134,16 @@ export function reportWorksMarkdown(
     }
   }
 
+  if (facts.running?.total) {
+    const more = facts.running.total - facts.running.titles.length;
+    lines.push(
+      "",
+      `${t.running(facts.running.total)}${facts.running.titles.map(line).join(t.list)}${
+        more ? t.aside(t.moreWorks(more)) : ""
+      }`,
+    );
+  }
+
   if (facts.laterUnknown) lines.push("", t.unknownSince);
   else {
     const later = [

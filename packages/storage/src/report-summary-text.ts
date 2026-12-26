@@ -651,6 +651,8 @@ interface ReportWorksWording {
   voided: (count: number) => string;
   unreadable: (count: number) => string;
   projectMore: (project: string, count: number, unfinished: number) => string;
+  running: (count: number) => string;
+  moreWorks: (count: number) => string;
   lastTouched: string;
   files: (total: number) => string;
   moreItems: (count: number) => string;
@@ -727,15 +729,17 @@ export const REPORT_WORKS_TEXT: Record<DisplayLanguage, ReportWorksWording> = {
     unread: "後續連結太多，沒有讀完",
     continuedIn: (title) => `之後接到「${title}」`,
     then: (status, now) => `當時：${status} → ${now}`,
-    before: (status, now) => `期間內：${status} → ${now}`,
+    before: (status, now) => `引用的紀錄：${status}；${now}`,
     after: (title, state) => `之後「${title}」：${state}`,
-    later: (title, state) => `後來「${title}」：${state}`,
+    later: (title, state) => `另一筆「${title}」：${state}`,
     changedSince: "報告後改過",
     unknownSince: "無法確認哪些是報告之後才發生的。",
     voided: (count) => `另有 ${count} 筆已作廢，不列。`,
     unreadable: (count) => `另有 ${count} 筆不在這台電腦，或專案目前不在追蹤中。`,
     projectMore: (project, count, unfinished) =>
       `${project}：另有 ${count} 筆${unfinished ? `，其中 ${unfinished} 筆還沒完成` : ""}`,
+    running: (count) => `現在還在進行的 ${count} 件：`,
+    moreWorks: (count) => `另有 ${count} 件`,
     lastTouched: "最後停在",
     files: (total) => `等 ${total} 個檔案`,
     moreItems: (count) => `另有 ${count} 項`,
@@ -797,9 +801,9 @@ export const REPORT_WORKS_TEXT: Record<DisplayLanguage, ReportWorksWording> = {
     unread: "there are too many later links to read them all",
     continuedIn: (title) => `carried on in “${title}”`,
     then: (status, now) => `Then: ${status} → ${now}`,
-    before: (status, now) => `In the period: ${status} → ${now}`,
+    before: (status, now) => `Cited record: ${status}; ${now}`,
     after: (title, state) => `since “${title}”: ${state}`,
-    later: (title, state) => `later “${title}”: ${state}`,
+    later: (title, state) => `another record “${title}”: ${state}`,
     changedSince: "changed since the report",
     unknownSince: "Can't tell what happened after this report.",
     voided: (count) => `${counted(count, "voided record", "voided records")} not listed.`,
@@ -807,6 +811,8 @@ export const REPORT_WORKS_TEXT: Record<DisplayLanguage, ReportWorksWording> = {
       `${counted(count, "record is", "records are")} not on this computer or in a project that is not tracked now.`,
     projectMore: (project, count, unfinished) =>
       `${project}: ${count} more${unfinished ? `, ${unfinished} unfinished` : ""}`,
+    running: (count) => `Still in progress now (${count}): `,
+    moreWorks: (count) => `${count} more`,
     lastTouched: "Last touched",
     files: (total) => `and more (${total} files in all)`,
     moreItems: (count) => `${count} more`,
