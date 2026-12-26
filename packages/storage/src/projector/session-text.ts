@@ -18,7 +18,7 @@ import { parseInstant } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { listSearchRowCap, SESSION_SEARCH_ROW_BYTES } from "../list-search-scan.js";
 import { SESSION_TEXT_BYTES_SQL, SESSION_TEXT_VALUES_SQL } from "../session-text-predicate.js";
-import { mergeFtsSegments, runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
+import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 
 export const PLACE_SEQ_BITS = 28;
@@ -120,5 +120,4 @@ export const SESSION_TEXT: ProjectionDefinition = {
   derive,
   enumerate,
   onDifference: indexTexts,
-  afterDeletions: (db) => mergeFtsSegments(db, "session_text_fts"),
 };

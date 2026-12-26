@@ -5,12 +5,12 @@ import { nowIso } from "@work-intelligence/shared";
 import { citesSessionsSql } from "./cites-sessions.js";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
+import { finishDeletion } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { SearchRepository } from "./search-repository.js";
-import { rewriteFile } from "./sqlite-transaction.js";
 
 export type ProjectDeletionErrorCode =
   "project_not_found" | "project_name_mismatch" | "project_backup_failed" | "project_delete_failed";
@@ -573,7 +573,7 @@ export class ProjectDeletionService {
       }
       throw new ProjectDeletionError("project_delete_failed");
     }
-    return { ...result, fileRewritten: rewriteFile(this.db) };
+    return { ...result, fileRewritten: finishDeletion(this.db, this.projections) };
   }
 
   private findProject(projectId: string): ProjectRow | undefined {

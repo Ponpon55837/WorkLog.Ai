@@ -11,7 +11,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
 import { prepareSearchFactReads, searchDocument, type DocType, type SearchDocument } from "../search-documents.js";
 import { tokenize } from "../search-text.js";
-import { mergeFtsSegments, runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
+import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 
 const ORDINAL_BITS = 12;
@@ -135,5 +135,4 @@ export const SEARCH: ProjectionDefinition = {
   enumerate: (db, after, limit) => owners(db, after, limit),
   expand: (db, { id }, after, limit) => owners(db, after, limit, id),
   onDifference: indexChunks,
-  afterDeletions: (db) => mergeFtsSegments(db, "search_fts"),
 };

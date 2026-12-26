@@ -129,6 +129,7 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
   ],
   "a projection's bookkeeping: ids and cursors the server writes": [
     "projection_skips.project_id",
+    "projection_state.owed_segments",
     "projection_walks.position",
   ],
   "the search index, rebuilt from the masked columns": [

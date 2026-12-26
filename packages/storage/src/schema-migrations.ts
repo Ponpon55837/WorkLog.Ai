@@ -2908,7 +2908,8 @@ const MIGRATIONS: SchemaMigration[] = [
     name: "session-text",
     // The projection of the Sessions list's text search (projector/session-text.ts), empty until it is built. The
     // vocabulary table stores nothing: it reads the terms of `session_text_fts`. Related work reads `session_paths`, so
-    // the postings it kept for itself go, with the triggers that marked them.
+    // the postings it kept for itself go, with the triggers that marked them. `owed_segments` is what a permanent
+    // deletion has left to merge out of a projection's full-text table.
     sql: `CREATE TABLE session_texts (
         session_id TEXT NOT NULL,
         completed_minute INTEGER NOT NULL,
@@ -2924,6 +2925,7 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE VIRTUAL TABLE session_text_fts USING fts5(
         text, content='', contentless_delete=1, tokenize='trigram case_sensitive 1');
       CREATE VIRTUAL TABLE session_text_terms USING fts5vocab(session_text_fts, instance);
+      ALTER TABLE projection_state ADD COLUMN owed_segments TEXT;
       DROP TRIGGER trg_related_work_insert;
       DROP TRIGGER trg_related_work_update;
       DROP TRIGGER trg_related_work_project_update;

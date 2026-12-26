@@ -28,13 +28,29 @@ export const DERIVED_TABLES = [
 /**
  * Forgets everything derived, in the caller's transaction, so every projection builds again from the facts: no state row
  * means "to be built". Every step that changes facts without the change triggers calls this in the transaction that
- * changes them, whatever this build runs, so it follows the tables that exist (none before migration 76). Cost: one
- * DELETE per table, O(rows).
+ * changes them, whatever this build runs, so it follows the tables that exist (none before migration 76). Every caller
+ * keeps other processes out, and may hold text that is no longer among the facts, so the freed pages are zeroed. Cost:
+ * one DELETE per table, O(rows).
  */
 export function clearDerived(db: DatabaseSync): void {
   const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
   emptyDerivedTables(
     db,
     DERIVED_TABLES.filter((table) => exists.get(table)),
+    { zeroed: true },
   );
+}
+
+/**
+ * Forgets everything derived in a copy of a database that still owes a purge (`owed_segments`), and rewrites it: a copy
+ * cannot wait for the merges, and whoever opens it builds the projections again. `copy`: open for writing, no one else's.
+ */
+export function clearOwedDerived(copy: DatabaseSync): void {
+  // Not in a copy of a schema before migration 79.
+  const column = "SELECT 1 FROM pragma_table_info('projection_state') WHERE name = 'owed_segments'";
+  if (!copy.prepare(column).get()) return;
+  if (!copy.prepare("SELECT 1 FROM projection_state WHERE owed_segments IS NOT NULL").get()) return;
+  copy.exec("BEGIN");
+  clearDerived(copy);
+  copy.exec("COMMIT; VACUUM");
 }

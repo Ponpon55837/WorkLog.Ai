@@ -13,7 +13,7 @@ import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
-import { emptyDerivedTables } from "../sqlite-fts.js";
+import { emptyDerivedTables, fullTextTable, mergeFtsStep, tombstonedSegments } from "../sqlite-fts.js";
 import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
 
 /** @internal test-only until a product projection is written. */
@@ -69,7 +69,10 @@ export interface ProjectionDefinition {
   readonly entityTypes: readonly string[];
   /** The tables whose rows the rule compares. Key columns are BINARY text, integers or blobs. */
   readonly tables: readonly string[];
-  /** The tables `onDifference` writes. A reset empties them and `tables`, so none has a DELETE trigger or is referenced. */
+  /**
+   * The tables `onDifference` writes; at most one is a full-text table, named `*_fts`. A reset empties them and `tables`,
+   * so none has a DELETE trigger or is referenced.
+   */
   readonly aggregates: readonly string[];
   /**
    * Per type of an owner: the columns, in every table, that name the owner; where owners of two types may share an id in
@@ -103,11 +106,6 @@ export interface ProjectionDefinition {
     added: readonly ProjectionRow[],
     prepare: PrepareOnce,
   ): void;
-  /**
-   * After a permanent deletion has applied deletion rows of the projection's types, in the same transaction: what the
-   * projection does so that nothing of the deleted is left in its storage.
-   */
-  afterDeletions?(db: DatabaseSync): void;
 }
 
 interface QueueRow extends EntityRef {
@@ -375,6 +373,39 @@ function applyWalk(
   return units;
 }
 
+/** Records the full-text segments that may still hold words of permanently deleted rows; none is NULL. */
+function owe(db: DatabaseSync, projection: ProjectionDefinition, segments: readonly number[]): void {
+  db.prepare("UPDATE projection_state SET owed_segments = ? WHERE name = ?").run(
+    segments.length > 0 ? JSON.stringify(segments) : null,
+    projection.name,
+  );
+}
+
+/**
+ * Part of what a permanent deletion owes (`tombstonedSegments`): owed ← owed ∩ the segments with tombstones now, after
+ * each merge step, until none is left or the budget is used. Returns the steps.
+ */
+function applyPurge(
+  db: DatabaseSync,
+  projection: ProjectionDefinition,
+  owed: readonly number[],
+  { budgetMs = Infinity, now = Date.now }: SliceOptions,
+): number {
+  const table = fullTextTable(projection.aggregates)!;
+  const started = now();
+  let left = owed;
+  let steps = 0;
+  while (left.length > 0 && (steps === 0 || now() - started < budgetMs)) {
+    const moved = mergeFtsStep(db, table);
+    const tombstoned = new Set(tombstonedSegments(db, table));
+    left = left.filter((segment) => tombstoned.has(segment));
+    if (left.length > 0 && !moved) throw new Error(`The full-text table ${table} cannot be merged further.`);
+    steps += 1;
+  }
+  if (steps > 0) owe(db, projection, left);
+  return steps;
+}
+
 /**
  * The deleted and input-group rows that every projection has passed. The bound is one query over the stored states,
  * whatever this build runs: the lowest checkpoint, or the counter when there is none. Rows are found through the partial
@@ -398,17 +429,25 @@ function reclaim(db: DatabaseSync, maxEntities: number): void {
 interface State {
   readonly version: number;
   readonly last_revision: number;
+  /** JSON: the full-text segments that may hold words of permanently deleted rows; null when none does. */
+  readonly owed_segments: string | null;
 }
 
 function stateOf(db: DatabaseSync, name: string): State | undefined {
-  return db.prepare("SELECT version, last_revision FROM projection_state WHERE name = ?").get(name) as
+  return db.prepare("SELECT version, last_revision, owed_segments FROM projection_state WHERE name = ?").get(name) as
     State | undefined;
+}
+
+/** Whether words of permanently deleted rows may still be in the projection's full-text table. */
+export function owesPurge(db: DatabaseSync, projection: ProjectionDefinition): boolean {
+  return (stateOf(db, projection.name)?.owed_segments ?? null) !== null;
 }
 
 /**
  * Forgets what a projection holds, in the caller's transaction: its tables, aggregates, walks, skips and state row are
  * emptied, so its next slice builds it from the facts. A projection stored at a higher version is left as it is.
- * `zeroed` (`emptyDerivedTables`): the caller deletes facts in this transaction, or keeps every other process out.
+ * `zeroed` (`emptyDerivedTables`): the caller deletes facts in this transaction, or keeps every other process out; so is
+ * a projection that still owes a purge.
  *
  * @internal test-only until the rebuild command and the writers that need a reset use it.
  */
@@ -417,8 +456,11 @@ export function resetProjection(
   projection: ProjectionDefinition,
   { zeroed = false }: { zeroed?: boolean } = {},
 ): void {
-  if ((stateOf(db, projection.name)?.version ?? 0) > projection.version) return;
-  emptyDerivedTables(db, [...projection.tables, ...projection.aggregates], { zeroed });
+  const state = stateOf(db, projection.name);
+  if (state && state.version > projection.version) return;
+  emptyDerivedTables(db, [...projection.tables, ...projection.aggregates], {
+    zeroed: zeroed || (state?.owed_segments ?? null) !== null,
+  });
   for (const table of ["projection_walks", "projection_skips", "projection_state"]) {
     db.prepare(`DELETE FROM ${table} WHERE name = ?`).run(projection.name);
   }
@@ -449,6 +491,10 @@ export interface SliceOptions {
   readonly mayBuild?: boolean;
 }
 
+/** What a slice may do for a projection, in the order a sweep offers it. */
+export const PROJECTION_WORK = ["changes", "walk", "purge"] as const;
+export type ProjectionWork = (typeof PROJECTION_WORK)[number];
+
 export type SliceResult = { readonly busy: true } | { readonly busy: false; readonly units: number };
 
 /**
@@ -460,7 +506,7 @@ export type SliceResult = { readonly busy: true } | { readonly busy: false; read
 export function runProjectionSlice(
   db: DatabaseSync,
   projection: ProjectionDefinition,
-  work: "changes" | "walk",
+  work: ProjectionWork,
   options: SliceOptions,
 ): SliceResult {
   return sliceTransaction(db, () => {
@@ -468,17 +514,22 @@ export function runProjectionSlice(
     if (options.mayBuild === false && unreadableReason(projectionStanding(db, projection), projection)) return 0;
     let state = stateOf(db, projection.name);
     if (!state || state.version < projection.version) state = begin(db, projection);
-    let done = 0;
-    if (state.version === projection.version) {
-      const slice = sliceOf(db);
-      done =
-        work === "changes"
-          ? applyChanges(slice, projection, state.last_revision, options)
-          : applyWalk(slice, projection, options);
-    }
+    const done = state.version === projection.version ? doWork(sliceOf(db), projection, work, state, options) : 0;
     reclaim(db, options.maxEntities);
     return done;
   });
+}
+
+function doWork(
+  slice: Slice,
+  projection: ProjectionDefinition,
+  work: ProjectionWork,
+  { last_revision: checkpoint, owed_segments: owed }: State,
+  options: SliceOptions,
+): number {
+  if (work === "changes") return applyChanges(slice, projection, checkpoint, options);
+  if (work === "walk") return applyWalk(slice, projection, options);
+  return applyPurge(slice.db, projection, JSON.parse(owed ?? "[]") as number[], options);
 }
 
 /** A slice that only reclaims: what a sweep runs when no projection has work but deleted rows are left. */
@@ -503,7 +554,8 @@ function sliceTransaction(db: DatabaseSync, operation: () => number): SliceResul
  * Takes deleted facts out of every projection at once, in the transaction of a permanent deletion, before it commits:
  * the rows to apply = the queue's deletions above the projection's checkpoint, those of this transaction and any that
  * were still waiting. Deleted facts derive no rows, so the rule takes the entity's rows, skips and aggregate shares away.
- * No checkpoint moves; a slice meets the same rows again and finds nothing to change. A projection with no state row
+ * No checkpoint moves; a slice meets the same rows again and finds nothing to change. The words stay in the segments of
+ * a full-text table that this records as owed; `finishDeletion` and the sweep merge them away. A projection with no state row
  * holds nothing; one stored at a lower version is reset; one stored higher cannot be corrected by this build, so the
  * deletion fails whole.
  */
@@ -528,7 +580,10 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
       .all(state.last_revision) as unknown as QueueRow[];
     for (const row of rows) cover(slice, projection, row);
     // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
-    if (rows.some((row) => projection.entityTypes.includes(row.type))) projection.afterDeletions?.(db);
+    const table = fullTextTable(projection.aggregates);
+    if (table && rows.some((row) => projection.entityTypes.includes(row.type))) {
+      owe(db, projection, tombstonedSegments(db, table));
+    }
   }
 }
 

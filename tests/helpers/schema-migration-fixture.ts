@@ -100,7 +100,8 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
   if (version === 79) {
     db.exec(`DROP TABLE session_text_terms; DROP TABLE session_text_fts; DROP TABLE session_texts;
     DELETE FROM projection_walks WHERE name = 'session_text'; DELETE FROM projection_skips WHERE name = 'session_text';
-    DELETE FROM projection_state WHERE name = 'session_text';`);
+    DELETE FROM projection_state WHERE name = 'session_text';
+    ALTER TABLE projection_state DROP COLUMN owed_segments;`);
     // Migration 28 with the triggers as migrations 60 and 77 left them; every Session is marked, as 28 marks them.
     const related = schemaMigrationSql(28, db)!;
     db.exec(`${related.slice(0, related.indexOf("CREATE TRIGGER trg_related_work_update"))}

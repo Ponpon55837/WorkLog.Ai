@@ -19,8 +19,10 @@ import { runReadTransaction } from "../sqlite-transaction.js";
 import {
   hasReclaimableRows,
   runProjectionSlice,
+  PROJECTION_WORK,
   runReclaimSlice,
   type ProjectionDefinition,
+  type ProjectionWork,
   type SliceResult,
 } from "./projector.js";
 
@@ -103,15 +105,18 @@ export function sweepTick(state: SweepState, world: SweepWorld): SweepState | "s
   }
 }
 
-/** Item 2i is projection i's changes, 2i + 1 its walk (a build is a walk), and 2n only reclaims. */
+/** Item 3i + w is work w of `PROJECTION_WORK` for projection i (a build is a walk), and 3n only reclaims. */
+const KINDS = PROJECTION_WORK.length;
+
 function lookForWork(db: DatabaseSync, projections: readonly ProjectionDefinition[]): number[] {
   return runReadTransaction(db, () => {
     const states = new Map(
       (
-        db.prepare("SELECT name, version, last_revision FROM projection_state").all() as Array<{
+        db.prepare("SELECT name, version, last_revision, owed_segments FROM projection_state").all() as Array<{
           name: string;
           version: number;
           last_revision: number;
+          owed_segments: string | null;
         }>
       ).map((row) => [row.name, row]),
     );
@@ -124,14 +129,16 @@ function lookForWork(db: DatabaseSync, projections: readonly ProjectionDefinitio
     const items: number[] = [];
     projections.forEach((projection, index) => {
       const state = states.get(projection.name);
-      if (!state || state.version < projection.version) items.push(2 * index + 1);
+      const item = (work: ProjectionWork) => KINDS * index + PROJECTION_WORK.indexOf(work);
+      if (!state || state.version < projection.version) items.push(item("walk"));
       // A projection stored at a higher version is not ours to write: it is no work, or the sweep would never go idle.
       else if (state.version === projection.version) {
-        if (state.last_revision < head) items.push(2 * index);
-        if (walking.has(projection.name)) items.push(2 * index + 1);
+        if (state.last_revision < head) items.push(item("changes"));
+        if (walking.has(projection.name)) items.push(item("walk"));
+        if (state.owed_segments !== null) items.push(item("purge"));
       }
     });
-    if (hasReclaimableRows(db)) items.push(2 * projections.length);
+    if (hasReclaimableRows(db)) items.push(KINDS * projections.length);
     return items;
   });
 }
@@ -144,7 +151,7 @@ export function startSweep(db: DatabaseSync, projections: readonly ProjectionDef
   const signal = db.prepare(
     "SELECT (SELECT data_version FROM pragma_data_version) AS dataVersion, total_changes() AS changes",
   );
-  const reclaimItem = 2 * projections.length;
+  const reclaimItem = KINDS * projections.length;
   const world: SweepWorld = {
     now: Date.now,
     inTransaction: () => db.isTransaction,
@@ -155,8 +162,8 @@ export function startSweep(db: DatabaseSync, projections: readonly ProjectionDef
     look: () => lookForWork(db, projections),
     run: (item) => {
       if (item === reclaimItem) return runReclaimSlice(db, SWEEP_MAX_UNITS);
-      const projection = projections[item >> 1]!;
-      return runProjectionSlice(db, projection, item % 2 === 1 ? "walk" : "changes", {
+      const projection = projections[Math.floor(item / KINDS)]!;
+      return runProjectionSlice(db, projection, PROJECTION_WORK[item % KINDS]!, {
         maxEntities: SWEEP_MAX_UNITS,
         budgetMs: SWEEP_SLICE_MS,
       });

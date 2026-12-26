@@ -14,13 +14,13 @@ import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
 import { clearDerived } from "./projector/derived-tables.js";
+import { finishDeletion } from "./projector/maintenance.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
 import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redaction.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
-import { rewriteFile } from "./sqlite-transaction.js";
 
 export type DatabaseRedactionErrorCode =
   | "DATABASE_MISSING"
@@ -1082,7 +1082,7 @@ export function redactDatabase(options: {
       });
     }
     // Also after a cleanup that masked nothing, so running the command again finishes one that could not rewrite.
-    return { ...result, backupFileName, fileRewritten: rewriteFile(database) };
+    return { ...result, backupFileName, fileRewritten: finishDeletion(database, []) };
   } finally {
     database.close();
   }

@@ -468,9 +468,9 @@ describe("the search projection", () => {
     expect(writers).toEqual(["projector/search.ts", "schema-migrations.ts"]);
     // The full-text module names the table by parameter: it empties one whole or merges its segments, and adds no row.
     const shared = readFileSync(join(REPOSITORY, "packages/storage/src/sqlite-fts.ts"), "utf8");
-    expect(shared.match(/INSERT INTO \$\{table\}\(\$\{table\}\) VALUES \('[\w-]+'\)/gu)).toEqual([
+    expect(shared.match(/INSERT INTO \$\{table\}\([^)]*\) VALUES \([^)]*\)/gu)).toEqual([
       "INSERT INTO ${table}(${table}) VALUES ('delete-all')",
-      "INSERT INTO ${table}(${table}) VALUES ('optimize')",
+      "INSERT INTO ${table}(${table}, rank) VALUES ('merge', ?)",
     ]);
     const migrations = readFileSync(join(REPOSITORY, "packages/storage/src/schema-migrations.ts"), "utf8");
     expect(migrations.match(new RegExp(written.source, "gu"))).toEqual(["INSERT INTO search_fts"]);

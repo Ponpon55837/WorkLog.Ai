@@ -51,10 +51,53 @@ export function emptyDerivedTables(
   }
 }
 
-/**
- * A delete only marks a full-text row as gone; its words stay until segments are merged. `optimize` merges them all, in
- * O(size of the index), on each permanent deletion (which already copies the whole database as its backup).
+/** The full-text table among a projection's tables, if it has one. */
+export function fullTextTable(tables: readonly string[]): string | undefined {
+  return tables.find((table) => table.endsWith("_fts"));
+}
+
+/*
+ * A delete only marks a full-text row as gone, in a tombstone page of each segment that holds the row's words. The words
+ * leave with the segment, when a merge has written a new one without them, and its tombstone pages leave with it. So
+ * with S = the segments with tombstone pages when a deletion commits:
+ *
+ *   a segment holds words of a deleted row  ⟹  it is in S and has tombstone pages still
+ *
+ * and once every segment of S has lost them, no word is left. A segment that later takes the id of one in S can only
+ * make this true later. (SQLite's fts5_index.c: a page's id is the segment above 37 bits, 2^16 more for a tombstone's.)
  */
-export function mergeFtsSegments(db: DatabaseSync, table: "search_fts" | "session_text_fts"): void {
-  withFtsWrites(db, () => runFtsWrite(db.prepare(`INSERT INTO ${table}(${table}) VALUES ('optimize')`)));
+const SEGMENT_SHIFT = 37;
+const FIRST_TOMBSTONE_PAGE = "9007199254740992";
+/** Pages one merge statement writes at most, so that a slice can stop between two. */
+const MERGE_PAGES = 64;
+
+/** The segments of a contentless-delete table that have tombstone pages, one range of the primary key. */
+export function tombstonedSegments(db: DatabaseSync, table: string): number[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT id >> ${SEGMENT_SHIFT} AS segment FROM ${table}_data WHERE id >= ${FIRST_TOMBSTONE_PAGE} ORDER BY 1`,
+    )
+    .all() as Array<{ segment: number }>;
+  return rows.map(({ segment }) => segment);
+}
+
+/**
+ * One bounded step of merging a full-text table into one segment. A positive count goes on with a merge in progress; when
+ * that has nothing to do, a negative one begins to merge every segment there is. False when neither changed anything.
+ */
+export function mergeFtsStep(db: DatabaseSync, table: string): boolean {
+  const merge = db.prepare(`INSERT INTO ${table}(${table}, rank) VALUES ('merge', ?)`);
+  const changes = db.prepare("SELECT total_changes() AS n");
+  const total = () => (changes.get() as { n: number }).n;
+  // The statement itself counts as one change (https://www.sqlite.org/fts5.html#the_merge_command).
+  const moves = (pages: number): boolean => {
+    const before = total();
+    runFtsWrite(merge, pages);
+    return total() - before >= 2;
+  };
+  let moved = false;
+  withFtsWrites(db, () => {
+    moved = moves(MERGE_PAGES) || moves(-MERGE_PAGES);
+  });
+  return moved;
 }
