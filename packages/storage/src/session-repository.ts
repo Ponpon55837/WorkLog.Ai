@@ -50,7 +50,7 @@ import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { verificationStateSql } from "./query/session-index-sql.js";
+import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
 
 type RequestSourceRow = SessionRow & { position: number };
@@ -176,11 +176,6 @@ export type SessionListQuery = Omit<
   /** IANA zone of `from` and `to`; without it, the server's zone. */
   timeZone?: string;
 };
-
-/** The row is not in progress; `row` qualifies its column (`s.`, or nothing in an `UPDATE` of the table itself). */
-export function sessionNotInProgressSql(row: string): string {
-  return `${verificationStateSql(`${row}verification_json`)} <> 'in_progress'`;
-}
 
 export const SESSION_NOT_IN_PROGRESS_SQL = sessionNotInProgressSql("s.");
 
