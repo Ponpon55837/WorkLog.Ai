@@ -75,7 +75,7 @@ function openFeedbackSession(sessionId: string): void {
       </UiSidePanelHeader>
     </template>
 
-    <PendingNotice v-if="openedKnowledgePending" :reason="openedKnowledgePending" />
+    <PendingNotice v-if="openedKnowledgePending" :reason="openedKnowledgePending" staleness />
     <UiFlash v-if="knowledgeHistoryItem?.status === 'archived'" class="history__archived">{{
       t("knowledge.knowledgeIsArchived")
     }}</UiFlash>
