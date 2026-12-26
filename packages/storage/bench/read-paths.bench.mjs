@@ -2522,13 +2522,15 @@ try {
   const heavyRuns = 10;
   // A read answers from the projections of its store: each case finds them current, as after a sweep that has had time.
   const storeOfCase = (name) =>
-    name.startsWith("weighted")
-      ? weightedStore
-      : name.includes("backlog")
-        ? backlogStore
-        : name.includes("Thread")
-          ? threadStore
-          : benchStore;
+    name.startsWith("knowledgeToReview")
+      ? worstText.store
+      : name.startsWith("weighted")
+        ? weightedStore
+        : name.includes("backlog")
+          ? backlogStore
+          : name.includes("Thread")
+            ? threadStore
+            : benchStore;
   const beforeEachRun = {
     ...Object.fromEntries(Object.keys(cases).map((name) => [name, () => settleProjections(storeOfCase(name))])),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
