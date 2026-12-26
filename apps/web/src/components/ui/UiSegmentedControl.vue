@@ -112,7 +112,6 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
 
 .ui-segmented--tabs {
   display: flex;
-  container-type: inline-size;
 }
 
 /* The edge fades only while more choices lie that way. */
@@ -197,28 +196,6 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
 
 .ui-segmented--tabs button > :last-child {
   margin-inline-end: var(--space-1);
-}
-
-/*
- * Three tabs with counts need about 353px in English. A narrower row draws its words closer rather than
- * push the last count out of sight.
- */
-@container (max-width: 359.98px) {
-  .ui-segmented--tabs .ui-segmented__track {
-    gap: 2px;
-  }
-
-  .ui-segmented--tabs button {
-    gap: var(--space-1);
-  }
-
-  .ui-segmented--tabs button > :first-child {
-    margin-inline-start: 2px;
-  }
-
-  .ui-segmented--tabs button > :last-child {
-    margin-inline-end: 2px;
-  }
 }
 
 .ui-segmented--sm button {

@@ -465,7 +465,7 @@ test.describe("Knowledge reading", () => {
     // Reached through the navigation, so that Back stays inside the app.
     await page.goto(`/sessions`);
     await goToPage(page, "zh-TW", "knowledge");
-    await page.getByRole("tab", { name: new RegExp(`^${tt("common.knowledgePages")}`) }).click();
+    await page.getByRole("tab", { name: new RegExp(`^${tt("knowledge.pagesTab")}`) }).click();
     await page.getByTestId("knowledge-page-row").filter({ hasText: PAGE_TITLE }).first().getByRole("button").click();
     const reader = page.getByTestId("knowledge-page-reader");
     await expect(reader).toContainText(SECTION_TEXT[0]!);

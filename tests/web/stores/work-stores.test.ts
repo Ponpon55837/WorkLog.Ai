@@ -122,8 +122,6 @@ describe("work data stores", () => {
         ),
       ).toBe(true),
     );
-    // A narrowed list also asks for the total without the conditions.
-    await vi.waitFor(() => expect(lastQuery("/api/knowledge")?.get("pageSize")).toBe("1"));
   });
 
   it("keys Session list requests by every active filter and pagination value", async () => {

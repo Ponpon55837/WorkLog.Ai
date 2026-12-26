@@ -353,24 +353,6 @@ describe("resource stores", () => {
     expect(listCalls()[2]?.url.searchParams.get("page")).toBe("3");
   });
 
-  it("reads the unfiltered Knowledge total only while a filter narrows the list", async () => {
-    const store = useKnowledgeStore();
-    const baselineCalls = () =>
-      harness.calls.filter(({ url }) => url.pathname === "/api/knowledge" && url.searchParams.get("pageSize") === "1");
-    store.setKnowledgeListActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/knowledge")).toBe(1));
-    expect(baselineCalls()).toHaveLength(0);
-    expect(store.knowledgeBaselineTotal).toBeUndefined();
-
-    store.knowledgeKind = "gotcha";
-    store.knowledgeStatus = "archived";
-    await vi.waitFor(() => expect(baselineCalls()).toHaveLength(1));
-    const baseline = baselineCalls()[0]?.url.searchParams;
-    expect(baseline?.get("status")).toBe("archived");
-    expect(baseline?.get("kind")).toBeNull();
-    await vi.waitFor(() => expect(store.knowledgeBaselineTotal).toBeDefined());
-  });
-
   it("loads backup records, creates a snapshot, and reports a localized load error", async () => {
     const store = useBackupsStore();
     store.setBackupsActive(true);

@@ -39,7 +39,6 @@ const knowledgeStore = useKnowledgeStore();
 const {
   knowledgePage,
   knowledgePageSize,
-  knowledgePageInfo,
   knowledgeQuery,
   knowledgeKind,
   knowledgeProjectId,
@@ -47,7 +46,6 @@ const {
   knowledgeConvention,
   knowledgePossiblyStale,
   knowledgeUnreported,
-  knowledgeBaselineTotal,
 } = storeToRefs(knowledgeStore);
 const kindCountsStore = useKnowledgeKindCountsStore();
 
@@ -70,18 +68,17 @@ useRouteQuery(
 );
 const route = useRoute();
 
-// The page owns the candidate and decision queries so every tab can show its count, not only the open one.
+// The page owns the candidate and decision queries so its tab can show how much waits, whichever tab is open.
 const agentReviewStore = useAgentReviewStore();
 const { filter: reviewFilter } = storeToRefs(agentReviewStore);
 useRouteQuery("review", reviewFilter, enumQuery(["pending", "agent"] as const, "pending"));
 const decisionStore = useSessionDecisionsStore();
 const { pendingCount, decisionsLoaded, decisionsError } = storeToRefs(decisionStore);
-const { candidateTotal, candidatesLoaded, knowledgeLoaded, staleKnowledgeTotal, staleKnowledgeSettled } =
-  storeToRefs(knowledgeStore);
+const { candidateTotal, candidatesLoaded, staleKnowledgeTotal, staleKnowledgeSettled } = storeToRefs(knowledgeStore);
 const projectsStore = useProjectsStore();
 const { trackedProjects, projectsLoaded } = storeToRefs(projectsStore);
 const pagesStore = useKnowledgePagesStore();
-const { pages, pagesLoaded, openPageId } = storeToRefs(pagesStore);
+const { openPageId } = storeToRefs(pagesStore);
 useRouteQuery("knowledgePage", openPageId, {
   defaultValue: null,
   parse: (raw) => raw || null,
@@ -114,27 +111,19 @@ const headTab = computed<KnowledgeTab>({
 });
 const tabPending = computed(() => routeTab.value === null && entryTab.value === null);
 
-const knowledgeTabCount = computed(() =>
-  knowledgeBaselineTotal.value === undefined || knowledgeBaselineTotal.value === knowledgePageInfo.value.total
-    ? knowledgePageInfo.value.total
-    : t("common.filteredCount", { shown: knowledgePageInfo.value.total, total: knowledgeBaselineTotal.value }),
-);
-
 /** Decisions, Knowledge that may be out of date and candidates: the number the tab and the reader both show. */
 const waitingTotal = computed(() => pendingCount.value + staleKnowledgeTotal.value + candidateTotal.value);
 const waitingCounted = computed(() => decisionsLoaded.value && candidatesLoaded.value && staleKnowledgeSettled.value);
 
-// A tab shows its count only once that count has loaded; "0" before then would read as "nothing here".
+// Only the tab with something to do says how much, once that has loaded; the lists say their own totals.
 const tabs = computed(() => [
   {
     value: "list" as const,
     label: t("knowledge.entries"),
-    count: knowledgeLoaded.value ? knowledgeTabCount.value : undefined,
   },
   {
     value: "pages" as const,
-    label: t("common.knowledgePages"),
-    count: pagesLoaded.value ? pages.value.length : undefined,
+    label: t("knowledge.pagesTab"),
   },
   {
     value: "decisions" as const,

@@ -365,9 +365,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   display: flex;
 }
 
-/* Six choices share the column. */
+/* Six choices share the column as tabs do: what is left over is their room, so none is pushed out. */
 .reports__periods :deep(button) {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
+  padding-inline: 2px;
 }
 
 .reports__period {

@@ -24,7 +24,7 @@ test("the Knowledge tabs keep their own width on a narrow screen @cross-browser"
 for (const locale of ["zh-TW", "en-US"] as const) {
   test(`every tab keeps the same room on both sides of its words (${locale}) @cross-browser`, async ({ page }) => {
     await page.addInitScript((value) => window.localStorage.setItem("work-intelligence:locale", value), locale);
-    for (const width of [390, 1024, 1440, 1800]) {
+    for (const width of [390, 768, 1024, 1440, 1800]) {
       await page.setViewportSize({ width, height: 844 });
       for (const path of ["/knowledge/pages", "/sessions", "/graph"]) {
         await page.goto(path);
@@ -45,17 +45,21 @@ for (const locale of ["zh-TW", "en-US"] as const) {
           expect(Math.abs(left! - right!), where).toBeLessThanOrEqual(1);
           expect(spill, where).toBe(0);
         }
-        // Nor may the row itself run past its column, where the last choice's count would be cut off. Counts of
-        // one digit, whatever the other tests have stored by now: longer ones make any row scroll.
+        // Nor may the row itself run past its column, where the last choice would be cut off, with hundreds waiting.
         const past = await page
           .getByRole("tablist")
           .first()
           .evaluate((track) => {
-            for (const count of track.querySelectorAll(".ui-counter")) count.textContent = "8";
+            for (const count of track.querySelectorAll(".ui-counter")) count.textContent = "888";
             return track.scrollWidth - track.clientWidth;
           });
         expect(past, `${width}px ${path}`).toBe(0);
       }
+      // The six periods of a report share the same column and may not scroll either.
+      await page.goto("/reports");
+      const periods = page.getByRole("radiogroup").first();
+      await expect(periods).toBeVisible();
+      expect(await periods.evaluate((row) => row.scrollWidth - row.clientWidth), `${width}px /reports`).toBe(0);
     }
   });
 }
