@@ -53,6 +53,12 @@ describe("AppSidebar", () => {
     expect(link(html, "sessions")).toContain(`title="${t("common.workHistory")}"`);
   });
 
+  it("calls Connections what its page and address bar title call it", async () => {
+    const page = navItems.find((item) => item.name === "graph")!.label;
+
+    expect(link(await render("/graph", {}), "graph")).toMatch(new RegExp(`app-sidebar__label"[^>]*>${page}<`));
+  });
+
   it("puts the open items count on History and the review count on Knowledge", async () => {
     const html = await render("/", { sessions: 12, knowledge: 9 });
 

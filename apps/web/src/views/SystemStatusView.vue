@@ -52,7 +52,7 @@ const RAIL_NAMES: Partial<Record<string, MessageKey>> = {
   dashboard: "nav.today",
   sessions: "nav.history",
   knowledge: "nav.knowledge",
-  graph: "nav.graph",
+  graph: "nav.workGraph",
   reports: "nav.reports",
 };
 

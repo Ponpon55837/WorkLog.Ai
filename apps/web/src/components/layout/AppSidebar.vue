@@ -25,7 +25,7 @@ const PRIMARY: readonly { name: string; label: MessageKey }[] = [
   { name: "dashboard", label: "nav.today" },
   { name: "sessions", label: "nav.history" },
   { name: "knowledge", label: "nav.knowledge" },
-  { name: "graph", label: "nav.graph" },
+  { name: "graph", label: "nav.workGraph" },
   { name: "reports", label: "nav.reports" },
 ];
 // What only the wide navigation shows as its own entry, so a narrow one reaches it through "More".
@@ -148,7 +148,9 @@ function choose(value: string): void {
   flex-direction: column;
   flex: 0 0 auto;
   gap: var(--space-1);
-  width: var(--sidebar-rail-width);
+  /* As wide as its longest word asks for. */
+  width: max-content;
+  min-width: var(--sidebar-rail-width);
   padding: var(--space-3) var(--space-2);
   background: var(--bg-canvas);
   overflow-y: auto;
@@ -189,9 +191,9 @@ function choose(value: string): void {
   text-decoration: none;
 }
 
-/* "Knowledge" is a hair wider than its square. */
+/* English words are wider than the square: they make it wider and keep off its edges. */
 .app-sidebar__item:lang(en) {
-  letter-spacing: -0.04em;
+  padding-inline: var(--space-1);
 }
 
 .app-sidebar__item.is-active,
@@ -225,6 +227,7 @@ function choose(value: string): void {
     flex-direction: row;
     align-items: center;
     width: auto;
+    min-width: 0;
     height: var(--shell-top-height);
     padding: var(--space-2);
   }
@@ -255,6 +258,7 @@ function choose(value: string): void {
     order: 1;
     flex-direction: row;
     width: auto;
+    min-width: 0;
     height: var(--shell-bottom-height);
     padding: var(--space-1) var(--space-2) max(var(--space-1), env(safe-area-inset-bottom));
     border-top: 1px solid var(--border-muted);

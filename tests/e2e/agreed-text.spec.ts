@@ -70,6 +70,7 @@ test("the eight screens read as the agreed ones do", async ({ browser, browserNa
       measureMutants(browser, urls, MUTANTS),
       measureEnglish(browser, urls, 1440),
       measureEnglish(browser, urls, 1024),
+      measureEnglish(browser, urls, 390),
     ]);
     expect(english.flat()).toEqual([]);
     const count = (screen: string, page: unknown) => compare({ [screen]: agreed[screen] }, { [screen]: page }).length;
