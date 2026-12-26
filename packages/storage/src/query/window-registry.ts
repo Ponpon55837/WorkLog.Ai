@@ -193,7 +193,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
   },
   {
     id: "attention.pages",
-    file: "packages/storage/src/knowledge-page-service.ts",
+    file: "packages/storage/src/knowledge-page-reminders.ts",
     constant: "newest 200 Knowledge pages (attentionPages)",
     expression: "k.updated_at DESC, k.id DESC LIMIT 200",
     limit: 200,

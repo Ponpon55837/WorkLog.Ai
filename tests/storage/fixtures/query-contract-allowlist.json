@@ -50,15 +50,17 @@
       "reason": "candidate and request rows are read by id or by a bounded list"
     }
   },
-  "packages/storage/src/knowledge-page-service.ts": {
-    "selectStar": {
-      "count": 3,
-      "reason": "Knowledge page rows by id, slug or project"
-    },
+  "packages/storage/src/knowledge-page-reminders.ts": {
     "windows": {
       "constants": ["LIMIT 200"],
       "reason": "newest 200 Knowledge pages of tracked projects",
       "registry": ["attention.pages"]
+    }
+  },
+  "packages/storage/src/knowledge-page-service.ts": {
+    "selectStar": {
+      "count": 3,
+      "reason": "Knowledge page rows by id, slug or project"
     }
   },
   "packages/storage/src/knowledge-repository.ts": {
