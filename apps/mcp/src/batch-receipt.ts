@@ -7,6 +7,7 @@ import {
   METADATA_BACKFILL_FAILURE_CODES,
   METADATA_BACKFILL_REQUEST_STATUSES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
+  PENDING_REASONS,
   REFUSAL_CAUSES,
   TIMESTAMP_WARNING_CODES,
   type AgentReviewRejectedReason,
@@ -320,6 +321,7 @@ const VERDICT_SHAPES = {
         BATCH_LIMITS.completionPages * (AGENT_REVIEW_PAGE_REASONS.length + 1),
       ),
       knowledgePagesOmitted: COUNT,
+      completeness: { state: oneOf("pending"), reason: oneOf(...PENDING_REASONS) },
     },
     redactions: REDACTIONS,
     idRule: oneOf(ID_RULE),
@@ -432,6 +434,11 @@ export function toAgentReviewVerdictsReceipt(
     receipt.put("completion.knowledgePages", groupBy(leaf, byReason) ?? {});
     if (pages.length > listed.length) {
       receipt.put("completion.knowledgePagesOmitted", count(pages.length - listed.length));
+    }
+    const { completeness } = result.completion;
+    if (completeness?.state === "pending") {
+      receipt.put("completion.completeness.state", completeness.state);
+      receipt.put("completion.completeness.reason", completeness.reason);
     }
   }
   // The store counts while it writes and keeps no count, so a replay has none.

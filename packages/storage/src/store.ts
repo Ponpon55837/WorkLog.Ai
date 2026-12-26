@@ -385,6 +385,7 @@ import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from
 import { AttentionService } from "./attention-service.js";
 import { searchKnowledgePages } from "./knowledge-page-search.js";
 import { ReadScope } from "./read-scope.js";
+import { KnowledgePageList } from "./knowledge-page-list.js";
 import { PAGE_WAITS_HINT, somePageWaits } from "./knowledge-page-reminder.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgePageDeletionService } from "./knowledge-page-deletion-service.js";
@@ -767,6 +768,7 @@ export class WorkIntelligenceStore {
   private readonly outstandingCleanup: OutstandingCleanupService;
   private readonly knowledgePages: KnowledgePageService;
   private readonly readScope = new ReadScope();
+  private readonly knowledgePageList: KnowledgePageList;
   private readonly knowledgePageDeletion: KnowledgePageDeletionService;
   private readonly attention: AttentionService;
   private readonly knowledge: KnowledgeRepository;
@@ -997,13 +999,13 @@ export class WorkIntelligenceStore {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       recordKnowledge: (input) => this.recordKnowledge(input),
     });
+    this.knowledgePageList = new KnowledgePageList(this.db, this.readOnly);
     this.agentReviews = new AgentReviewService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       recordKnowledge: (input) => this.recordKnowledge(input),
       updateKnowledge: (input, actor) => this.updateKnowledge(input, actor),
-      pagesCitingSessions: (projectId, sessionIds) => this.knowledgePages.pagesCitingSessions(projectId, sessionIds),
-      pendingPages: (projectId) => this.knowledgePages.pendingForProject(projectId),
+      pages: this.knowledgePageList,
       withKnowledgeTrustMany: (items, scans) => this.knowledgeService.withKnowledgeTrustMany(items, scans),
       trustedOnceCommitted: (answer) => this.knowledgeService.trustedOnceCommitted(answer),
       knowledgeInDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
@@ -1062,7 +1064,7 @@ export class WorkIntelligenceStore {
         const result = this.knowledgePages.listPages(projectId ? { projectId } : {});
         return result.outcome === "knowledge_pages" ? result.items.filter((page) => page.version > 0) : [];
       },
-      pendingKnowledgePages: (projectId) => this.knowledgePages.pendingForProject(projectId),
+      pendingKnowledgePages: (projectId) => this.knowledgePageList.pendingRequests(projectId),
       hotspotHints: (projectId, paths) => this.hotspots.hintsBeside(projectId, paths),
       withSharedReads: (read) => this.readScope.run(read),
     });

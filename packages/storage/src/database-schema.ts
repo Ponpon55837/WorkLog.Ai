@@ -324,6 +324,14 @@ export const NAMED_READ_INDEXES = {
     table: "knowledge_page_state",
     sql: "CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project_id, seen)",
   },
+  idx_knowledge_page_waiting_project: {
+    table: "knowledge_page_waiting",
+    sql: "CREATE INDEX idx_knowledge_page_waiting_project ON knowledge_page_waiting(project_id, reason, at, walk_seq)",
+  },
+  idx_knowledge_page_waiting_all: {
+    table: "knowledge_page_waiting",
+    sql: "CREATE INDEX idx_knowledge_page_waiting_all ON knowledge_page_waiting(reason, at, walk_seq, project_id)",
+  },
   idx_knowledge_page_sources_session: {
     table: "knowledge_page_sources",
     sql: "CREATE INDEX idx_knowledge_page_sources_session ON knowledge_page_sources(session_id, page_id)",
@@ -622,6 +630,7 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_outstanding_cleanup_request_items_2: { table: "outstanding_cleanup_request_items", origin: "u" },
   sqlite_autoindex_outstanding_cleanup_request_items_3: { table: "outstanding_cleanup_request_items", origin: "u" },
   sqlite_autoindex_knowledge_candidates_1: { table: "knowledge_candidates", origin: "pk" },
+  sqlite_autoindex_knowledge_pages_1: { table: "knowledge_pages", origin: "pk" },
   sqlite_autoindex_session_decisions_1: { table: "session_decisions", origin: "pk" },
   sqlite_autoindex_agent_read_audit_records_1: { table: "agent_read_audit_records", origin: "pk" },
   sqlite_autoindex_agent_read_audit_1: { table: "agent_read_audit", origin: "pk" },

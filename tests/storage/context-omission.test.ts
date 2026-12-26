@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContextResult } from "../../packages/core/src/index.js";
 import { ContextRecallService, type ContextFocus } from "../../packages/storage/src/context-recall-service.js";
-import { indexSearch } from "../helpers/build-projections.js";
+import { buildProjections, indexSearch } from "../helpers/build-projections.js";
 import { omissionWorld } from "../helpers/omission-world.js";
 
 const TASK = "kiln glaze crawling";
@@ -216,7 +216,7 @@ describe("the relevant lists of a context", () => {
     for (let index = 0; index < 5; index += 1) {
       made.session(made.root, `Pending ${index}`, { nextSteps: [`Sweep shelf ${index} ${"p".repeat(237)}`] });
     }
-    indexSearch(made.store.databaseHandle);
+    buildProjections(made.store);
     const { context, added } = namingReads(made);
 
     const shortestEntry = `,"entries":${JSON.stringify([{ id: context.relevant!.sessions[0]!.id, title: "" }])}`;

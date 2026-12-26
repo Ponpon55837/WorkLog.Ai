@@ -81,6 +81,7 @@ import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
 import { limitKnowledgePageReviewSections } from "./knowledge-page-digest.js";
+import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 
 const RECENT_DECISION_LIMIT = 12;
@@ -184,7 +185,7 @@ interface ContextRecallStoreReader {
   projectConventions(projectId: string): Array<{ id: string; title: string; forked?: true }>;
   knowledgePageDigests(projectId: string): KnowledgePageDigest[];
   knowledgePagesForContext(projectId?: string): KnowledgePageRecord[];
-  pendingKnowledgePages(projectId?: string): ContextResult["pendingRequests"]["knowledgePages"];
+  pendingKnowledgePages(projectId?: string): ReturnType<KnowledgePageList["pendingRequests"]>;
   listOutstandingItems(input: {
     projectId?: string;
     status: "pending";
@@ -2078,7 +2079,7 @@ export class ContextRecallService {
           }
         : {}),
       agentDecisions: this.store.countPendingAgentDecisions(projectId),
-      knowledgePages: this.store.pendingKnowledgePages(projectId),
+      ...this.store.pendingKnowledgePages(projectId),
     };
   }
 

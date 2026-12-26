@@ -10,6 +10,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import { replaceSessionDecisions } from "../../packages/storage/src/session-decision-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 
@@ -41,6 +42,7 @@ function trackedProject(store: WorkIntelligenceStore, name: string): { root: str
 function setup(): Fixture {
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
+  buildProjections(store);
   return { store, db: (store as unknown as { db: DatabaseSync }).db, ...trackedProject(store, "Orchard") };
 }
 
