@@ -22,6 +22,8 @@ const reportFile = join(repositoryRoot, "perf-results", `sqlite-stress-${process
 // A stale report from an earlier run must never be mistaken for this run's.
 rmSync(reportFile, { force: true });
 
+// A short load, then the placement measurement's two runs.
+const EXPECTED_SECONDS = 60;
 const started = Date.now();
 const result = spawnSync(
   nodeBinary,
@@ -42,9 +44,9 @@ if (result.error) {
   process.exit(1);
 }
 process.stdout.write(`[sqlite-stress] total wall time with the packaged runtime Node: ${seconds}s\n`);
-if (Number(seconds) > 30) {
+if (Number(seconds) > EXPECTED_SECONDS) {
   process.stdout.write(
-    `[sqlite-stress] WARNING: total wall time ${seconds}s exceeds the expected 30s (not a failure)\n`,
+    `[sqlite-stress] WARNING: total wall time ${seconds}s exceeds the expected ${EXPECTED_SECONDS}s (not a failure)\n`,
   );
 }
 let status = result.status ?? 1;

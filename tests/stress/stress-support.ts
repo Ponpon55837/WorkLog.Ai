@@ -10,7 +10,16 @@ export const SWEEPING_WRITERS = 2;
 export const CHECKPOINT_MODES = ["PASSIVE", "FULL", "RESTART", "TRUNCATE"] as const;
 export type CheckpointMode = (typeof CHECKPOINT_MODES)[number];
 
-export type Role = "writer" | "sweeper" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter" | "churner";
+export type Role =
+  | "writer"
+  | "sweeper"
+  | "reader-long"
+  | "reader-short"
+  | "checkpointer"
+  | "snapshotter"
+  | "churner"
+  | "api"
+  | "observer";
 
 export function createRandom(seed: number): () => number {
   let state = seed >>> 0;
