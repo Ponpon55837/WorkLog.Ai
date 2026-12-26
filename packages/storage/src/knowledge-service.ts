@@ -63,6 +63,7 @@ import {
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
 import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
+import { ReadScope } from "./read-scope.js";
 import type { PathContext } from "./search-text.js";
 import {
   runAfterImmediateTransaction,
@@ -559,6 +560,22 @@ function inDoubtWith(
 
 const STALENESS_CACHE_KEYS = 512;
 
+const LATER_INDEXES = Symbol("later change indexes");
+
+type LaterIndexLoader = (
+  projectId: string,
+  since: string,
+  contexts: PathContext[],
+  history: AppliesToBudget,
+) => LaterChangeIndex | undefined;
+
+interface SharedLaterIndex {
+  revision: string;
+  since: string;
+  history: AppliesToBudget;
+  index: LaterChangeIndex;
+}
+
 interface KnowledgeAuditInput {
   knowledge: KnowledgeRecord;
   before?: KnowledgeRecord;
@@ -787,6 +804,7 @@ export class KnowledgeService {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: KnowledgeServiceDependencies,
+    private readonly readScope = new ReadScope(),
   ) {
     this.stalenessResults = new DataRevisionCache(db, STALENESS_CACHE_KEYS);
     this.inDoubtResults = new DataRevisionCache(db);
@@ -971,8 +989,17 @@ export class KnowledgeService {
   }
 
   public laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, AgentReviewLaterSession[]> {
-    const result = new Map<string, AgentReviewLaterSession[]>();
     const byProject = groupByProject(items.filter((item) => item.appliesTo.length > 0));
+    const revision = this.readScope.active && byProject.size > 0 ? this.stalenessResults.currentRevision() : undefined;
+    return this.withLaterIndexes(revision, (load) => this.compareLaterSessions(byProject, limit, load)).result;
+  }
+
+  private compareLaterSessions(
+    byProject: Map<string, KnowledgeRecord[]>,
+    limit: number,
+    load: LaterIndexLoader,
+  ): { result: Map<string, AgentReviewLaterSession[]>; complete: boolean } {
+    const result = new Map<string, AgentReviewLaterSession[]>();
     const limits = stalenessUnitLimits();
     const history = createAppliesToBudget(limits.history);
     const budget = createAppliesToBudget(limits.match);
@@ -981,7 +1008,7 @@ export class KnowledgeService {
       const project = this.dependencies.getProjectById(projectId);
       const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
       const earliest = group.map(stalenessSince).reduce((min, since) => (since < min ? since : min));
-      const later = this.loadLaterSessions(projectId, earliest, contexts, history);
+      const later = load(projectId, earliest, contexts, history);
       if (!later) continue;
       const prepared = group.map((item) => itemPatterns(item, contexts, budget));
       later.expect(new Set(prepared.flatMap(({ patterns }) => patterns)).size);
@@ -1015,7 +1042,7 @@ export class KnowledgeService {
         result.set(item.id, sessions);
       });
     }
-    return result;
+    return { result, complete: !history.exhausted && !budget.exhausted && !labelBudget.exhausted };
   }
 
   /** Nothing is remembered from a call whose budget ran out: such answers depend on which records shared the budget. */
@@ -1024,8 +1051,9 @@ export class KnowledgeService {
     const keyOf = (id: string): string => `${limits.history}:${limits.match}:${id}`;
     const items = new Map<string, StalenessSubject>();
     for (const group of byProject.values()) for (const item of group) items.set(keyOf(item.id), item);
-    const results = this.stalenessResults.getMany([...items.keys()], (missing) => {
-      const computed = this.computeStaleness(groupByProject(missing.map((key) => items.get(key)!)), limits);
+    const results = this.stalenessResults.getMany([...items.keys()], (missing, revision) => {
+      const byMissingProject = groupByProject(missing.map((key) => items.get(key)!));
+      const computed = this.withLaterIndexes(revision, (load) => this.computeStaleness(byMissingProject, limits, load));
       const values = new Map<string, StalenessSignals | null>();
       for (const key of missing) {
         const result = computed.results.get(items.get(key)!.id);
@@ -1045,6 +1073,7 @@ export class KnowledgeService {
   private computeStaleness(
     byProject: Map<string, StalenessSubject[]>,
     limits: ReturnType<typeof stalenessUnitLimits>,
+    load: LaterIndexLoader,
   ): {
     results: Map<string, StalenessSignals | "unchecked">;
     complete: boolean;
@@ -1059,7 +1088,7 @@ export class KnowledgeService {
       const earliest = group.map(stalenessSince).reduce((min, since) => (since < min ? since : min));
       // Patterns first, so the index knows how many it will resolve (one or two skip the segment index).
       const prepared = group.map((item) => itemPatterns(item, contexts, budget));
-      const later = this.loadLaterSessions(projectId, earliest, contexts, history);
+      const later = load(projectId, earliest, contexts, history);
       if (!later) {
         for (const item of group) staleness.set(item.id, "unchecked");
         continue;
@@ -1080,6 +1109,43 @@ export class KnowledgeService {
       !labelBudget.exhausted &&
       ![...staleness.values()].includes("unchecked");
     return { results: staleness, complete };
+  }
+
+  /**
+   * The indexes of the later Sessions a read scope holds are reused: same data revision, and built from a time no later
+   * than the one asked, so it holds every Session a fresh one would, and each Knowledge still compares from its own
+   * time. A built index keeps the history budget of the call that built it. An answer that reused one and ran out of
+   * any budget is computed again with none reused, so only complete answers can differ from building every time.
+   */
+  private withLaterIndexes<T extends { complete: boolean }>(
+    revision: string | undefined,
+    compute: (load: LaterIndexLoader) => T,
+  ): T {
+    const fresh: LaterIndexLoader = (projectId, since, contexts, history) =>
+      this.loadLaterSessions(projectId, since, contexts, history);
+    const shared = revision === undefined ? undefined : this.readScope.mapOf<SharedLaterIndex>(LATER_INDEXES);
+    if (!shared) return compute(fresh);
+    const reused: AppliesToBudget[] = [];
+    const answer = compute((projectId, since, contexts, history) => {
+      const held = shared.get(projectId);
+      if (
+        held &&
+        held.revision === revision &&
+        held.since <= since &&
+        held.history.limit === history.limit &&
+        !held.history.exhausted
+      ) {
+        reused.push(held.history);
+        return held.index;
+      }
+      // Dropped before the next is built, so two of one project are never held at once.
+      shared.delete(projectId);
+      const index = fresh(projectId, since, contexts, history);
+      if (index) shared.set(projectId, { revision: revision!, since, history, index });
+      return index;
+    });
+    if (reused.length === 0 || (answer.complete && !reused.some((history) => history.exhausted))) return answer;
+    return compute(fresh);
   }
 
   /** Adds the direct and area counts to what is already flagged; the flags themselves are never touched. */

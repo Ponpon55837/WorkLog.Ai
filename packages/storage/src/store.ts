@@ -380,6 +380,7 @@ import { RelatedWorkService } from "./related-work-service.js";
 import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
 import { AttentionService } from "./attention-service.js";
 import { searchKnowledgePages } from "./knowledge-page-search.js";
+import { ReadScope } from "./read-scope.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgePageDeletionService } from "./knowledge-page-deletion-service.js";
 import { findKnowledgeToReview } from "./knowledge-review-hint.js";
@@ -757,6 +758,7 @@ export class WorkIntelligenceStore {
   private readonly outstandingItems: OutstandingItemService;
   private readonly outstandingCleanup: OutstandingCleanupService;
   private readonly knowledgePages: KnowledgePageService;
+  private readonly readScope = new ReadScope();
   private readonly knowledgePageDeletion: KnowledgePageDeletionService;
   private readonly attention: AttentionService;
   private readonly knowledge: KnowledgeRepository;
@@ -903,20 +905,28 @@ export class WorkIntelligenceStore {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       inDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
     });
-    this.knowledgeService = new KnowledgeService(this.db, {
-      checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
-      checkProjectById: (projectId) => this.checkProjectById(projectId),
-      getProjectById: (projectId) => this.getProjectById(projectId),
-      searchKnowledge: (query) => this.knowledge.search(query),
-      searchKnowledgeByCursor: (query) => this.knowledge.searchByCursor(query),
-    });
+    this.knowledgeService = new KnowledgeService(
+      this.db,
+      {
+        checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+        checkProjectById: (projectId) => this.checkProjectById(projectId),
+        getProjectById: (projectId) => this.getProjectById(projectId),
+        searchKnowledge: (query) => this.knowledge.search(query),
+        searchKnowledgeByCursor: (query) => this.knowledge.searchByCursor(query),
+      },
+      this.readScope,
+    );
     this.sessionDecisions = new SessionDecisionService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
     });
-    this.knowledgePages = new KnowledgePageService(this.db, {
-      checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
-      checkProjectById: (projectId) => this.checkProjectById(projectId),
-    });
+    this.knowledgePages = new KnowledgePageService(
+      this.db,
+      {
+        checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+        checkProjectById: (projectId) => this.checkProjectById(projectId),
+      },
+      this.readScope,
+    );
     this.graphBuilder = new GraphBuilder(this.db, {
       listTrackedProjects: () => this.projects.listTracked(),
       getProjectById: (projectId) => this.getProjectById(projectId),
@@ -1046,7 +1056,7 @@ export class WorkIntelligenceStore {
       },
       pendingKnowledgePages: (projectId) => this.knowledgePages.pendingForProject(projectId),
       hotspotHints: (projectId, paths) => this.hotspots.hintsBeside(projectId, paths),
-      withSharedReads: (read) => this.knowledgePages.withSharedReads(read),
+      withSharedReads: (read) => this.readScope.run(read),
     });
   }
 
@@ -1928,7 +1938,7 @@ export class WorkIntelligenceStore {
   }
 
   public getAgentReviewContext(input: AgentReviewContextQuery): AgentReviewContextResult {
-    return this.agentReviews.context(input);
+    return this.readScope.run(() => this.agentReviews.context(input));
   }
 
   public submitAgentReviewVerdicts(input: SubmitAgentReviewVerdictsInput): SubmitAgentReviewVerdictsResult {
