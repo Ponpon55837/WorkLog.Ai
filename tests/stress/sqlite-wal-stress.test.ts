@@ -213,6 +213,16 @@ async function withDatabase<T>(path: string, operation: (db: DatabaseSync) => T 
   }
 }
 
+/** The queue lets go of deleted rows whether some of the projections or all of them are disabled. */
+async function assertReclaimedWhileDisabled(databasePath: string): Promise<void> {
+  for (const running of [PROJECTIONS, []]) {
+    const left = await withDatabase(databasePath, (db) =>
+      deletedRowsLeftWithDisabled(db, STRESS_PROJECTIONS, running, DISABLED_RECLAIM_MS),
+    );
+    expect(left, `deleted queue rows held with ${running.length} of the projections running`).toBe(0);
+  }
+}
+
 describe("SQLite WAL multi-process stress (DT-07)", () => {
   it(
     "keeps the database consistent under concurrent writers, readers, checkpoints, snapshots and SIGKILLs",
@@ -703,12 +713,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           `projection tables after a rebuild (seed ${SEED})`,
         ).toEqual(underLoad);
 
-        for (const running of [PROJECTIONS, []]) {
-          const left = await withDatabase(sandbox.databasePath, (db) =>
-            deletedRowsLeftWithDisabled(db, STRESS_PROJECTIONS, running, DISABLED_RECLAIM_MS),
-          );
-          expect(left, `deleted queue rows held with ${running.length} of the projections running`).toBe(0);
-        }
+        await assertReclaimedWhileDisabled(sandbox.databasePath);
 
         const sum = (role: Role, pick: (stats: Stats) => number): number =>
           handles.filter((handle) => handle.role === role).reduce((total, handle) => total + pick(handle.stats), 0);
