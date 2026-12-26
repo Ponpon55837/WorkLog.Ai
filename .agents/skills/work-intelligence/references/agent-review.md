@@ -40,7 +40,7 @@ Call `work_submit_agent_review_verdicts` with `requestId`, a fresh `idempotencyK
 Verdicts apply directly. The user can overturn them in Web, but do not rely on that: submit only what you would defend. `results` is outcome → 0-based positions of your verdicts:
 
 - `applied`: the verdict took effect (`knowledgeIds`: created Knowledge by position). `warnings.convention_withdrawn`: that verdict withdrew a user-confirmed convention: tell the user, who can restore it in Web.
-- `skipped_stale`, `skipped_reviewed`: the item was changed or reviewed by someone else after the snapshot. It is never overwritten; do not resubmit it.
+- `skipped_stale`, `skipped_reviewed`: the item, or the later work a Knowledge was in doubt for, was changed after the snapshot, or someone else reviewed it. It is never overwritten; do not resubmit it.
 - `knowledge_rejected`: the Knowledge write was refused (`knowledgeOutcome`, sometimes `knowledgeReason`). The item is not stale or done: nothing was applied and it stays open. Report the refusal and its reason to the user, then fix the draft or leave it pending; resubmit under a new `idempotencyKey`.
 - `not_in_request`: the item is not in this request's snapshot.
 
