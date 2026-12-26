@@ -20,5 +20,13 @@ git -C "$wt" push -q origin "$sha:refs/heads/$br" || { echo "push-stream: hop 1 
 for i in 1 2 3 4; do git -C "$S/full-clone" push -q origin "$sha:refs/heads/$br" && break; sleep $((i*5)); done
 for i in 1 2 3; do
   got=$(gh api "repos/ponpon55837/worklog.ai/branches/$(printf %s "$br" | sed 's|/|%2F|g')" --jq .commit.sha 2>/dev/null)
-  [ "$got" = "$sha" ] && { echo "push-stream: GitHub $br = $sha"; exit 0; }; sleep 5; done
+  [ "$got" = "$sha" ] && { echo "push-stream: GitHub $br = $sha"; ok=1; break; }; sleep 5; done
+# v5 (12-26): a batch branch's push skips tier L (only the integration branch or a [scale-l] title runs it), and the
+# approval table needs those numbers, so it is dispatched here.
+if [ -n "${ok:-}" ]; then
+  case $br in claude/backend-redesign-1.8-*)
+    gh api -X POST repos/Ponpon55837/WorkLog.Ai/actions/workflows/scale-bench-l.yml/dispatches -f "ref=$br" && echo "push-stream: tier L dispatched on $br" || { echo "push-stream: pushed, but tier L was NOT dispatched" >&2; exit 7; };;
+  esac
+  exit 0
+fi
 echo "push-stream: GitHub $br is ${got:-unreadable}, not $sha" >&2; exit 4
