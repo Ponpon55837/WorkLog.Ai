@@ -2,13 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
-import { readBackupSource } from "./backup-source.js";
 import type { BackupRetentionOptions } from "./backup.js";
 import {
   backupDatabaseBeforeMigration,
   backupFromSeparateReader,
   defaultBackupDirectory,
-  findReusableBackup,
   type PendingBackup,
 } from "./backup.js";
 import {
@@ -551,23 +549,18 @@ function leftoverJournalNote(databasePath: string): string {
     : `另外，資料庫旁的暫存檔（-wal）目前占用約 ${gibibytes(leftover)} GiB：還有其他程式（例如 Agent 的 MCP）開著這個資料庫，SQLite 要等它們讀完才能清空；它們關閉後，下次更新前 Work Intelligence 會自動回收。`;
 }
 
-/**
- * Refused under the lock, before the backup and any write, when what the upgrade writes cannot fit. Asked once, when it
- * is known whether a backup is written, so nothing is estimated twice.
- */
+/** Refused under the lock, before the backup and any write, when what the upgrade writes cannot fit. */
 function upgradeSpaceOrRefuse(
   db: DatabaseSync,
   databasePath: string,
   backupOptions: BackupRetentionOptions,
   disk: UpgradeDisk | undefined,
-  writesBackup: boolean,
 ): number | undefined {
   const plan = planUpgradeSpace(
     db,
     databasePath,
     backupOptions.directory ?? defaultBackupDirectory(databasePath),
     disk,
-    writesBackup,
   );
   if (plan.fits) return plan.maxPageCount;
   const { neededBytes, freeBytes, backupBytes, temporaryBytes, volume, directory } = plan.shortfall;
@@ -856,12 +849,10 @@ export function initializeWorkIntelligenceDatabase(
   const previousMaxPageCount = waitsForMigrationLock ? readMaxPageCount(db) : undefined;
   const directory = backupOptions.directory ?? defaultBackupDirectory(databasePath);
   const backUp: BackUp = (reader, schemaVersion) => {
-    const source = readBackupSource(reader);
-    const reuse = findReusableBackup(databasePath, source, directory);
     // The upgrade's pages are capped to the room the disk has, so a migration that needs more fails before it is full.
-    const maxPageCount = upgradeSpaceOrRefuse(db, databasePath, backupOptions, disk, reuse === undefined);
+    const maxPageCount = upgradeSpaceOrRefuse(db, databasePath, backupOptions, disk);
     if (maxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${maxPageCount}`);
-    return backupDatabaseBeforeMigration(reader, databasePath, schemaVersion, backupOptions, { source, reuse });
+    return backupDatabaseBeforeMigration(reader, databasePath, schemaVersion, backupOptions);
   };
   let backup: PendingBackup | undefined;
   // Whether the upgrade's transaction has committed: what fails after it (the switch to WAL) leaves the new version.

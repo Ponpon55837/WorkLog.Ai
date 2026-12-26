@@ -41,7 +41,6 @@ const {
 } = await load("backup.js");
 const { databaseName } = await load("database-open.js");
 const FIXTURE = fileURLToPath(new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url));
-const SEAL_BYTES = 149;
 const RealDate = Date;
 let clock = 0;
 globalThis.Date = class extends RealDate {
@@ -279,9 +278,7 @@ function history(seed) {
     for (const name of fresh) {
       const copy = backupContent(join(directory, name));
       if (copy !== content) bad("R1", `the new backup ${name} is not the state the upgrade started from`);
-      const pages = readFileSync(join(directory, name));
-      if (pages.subarray(-SEAL_BYTES, -SEAL_BYTES + 6).toString() !== "wi-bac" && pages.length % 4096 !== 0)
-        bad("R1", "torn seal");
+      if (statSync(join(directory, name)).size % 4096 !== 0) bad("R1", "the backup is not whole pages");
       if (key !== undefined) madeFrom.set(name, `${key} ${after.get(name)}`);
     }
     const copies = migrationBackups().filter((name) => own(name) && backupContent(join(directory, name)) === content);
@@ -477,7 +474,7 @@ function history(seed) {
       const names = migrationBackups();
       if (names.length === 0) return;
       const path = join(directory, pick(names));
-      const how = pick(["value", "value", "flip", "truncate", "append", "seal", "in place"]);
+      const how = pick(["value", "value", "flip", "truncate", "append", "in place"]);
       const bytes = readFileSync(path);
       if (how === "value") {
         // One letter of a stored text: every page stays well formed, so `quick_check` passes.
@@ -493,10 +490,7 @@ function history(seed) {
         writeFileSync(path, bytes);
       } else if (how === "truncate") truncateSync(path, Math.floor(rnd() * bytes.length));
       else if (how === "append") appendFileSync(path, "x");
-      else if (how === "seal") {
-        bytes[bytes.length - 1 - Math.floor(rnd() * SEAL_BYTES)] ^= 1;
-        writeFileSync(path, bytes);
-      } else {
+      else {
         let db;
         try {
           db = new DatabaseSync(path);
@@ -532,6 +526,32 @@ function history(seed) {
         if (rnd() < 0.5) attempt(pick(["late", "any"]));
       }
       if (rnd() < 0.6) attempt("commit");
+    },
+    // The data changed and changed back between two attempts: the first one's backup is the one used again.
+    "there and back": () => {
+      if (versionOf(databasePath) > 46) place(pick(olds));
+      const name = projectNames(databasePath);
+      attempt("late");
+      const first = migrationBackups();
+      const db = new DatabaseSync(databasePath);
+      const rename = db.prepare("UPDATE projects SET name = ? WHERE id = ?");
+      const set = (row) => rename.run(row.name, row.id);
+      const rows = JSON.parse(name);
+      // Every write is counted in the database, so the state is the same again only with the count put back.
+      const { n } = db.prepare("SELECT data_revision AS n FROM change_revisions").get();
+      const recount = db.prepare("UPDATE change_revisions SET data_revision = ?");
+      try {
+        for (const row of rows) set({ ...row, name: `away-${row.id}` });
+        if (rnd() < 0.5) attempt("late");
+        const between = migrationBackups();
+        for (const row of rows) set(row);
+        recount.run(n);
+        attempt("late");
+        const extra = migrationBackups().filter((file) => !between.includes(file));
+        if (extra.length > 0) bad("R4", `wrote ${extra} for a state ${first} already holds`);
+      } finally {
+        db.close();
+      }
     },
     // A database with broken references, a backup of it, and a restore.
     "broken and restored": () => {
@@ -574,6 +594,8 @@ function history(seed) {
     "campaign",
     "broken and restored",
     "broken and restored",
+    "there and back",
+    "there and back",
     "kill",
     "kill",
     "kill",

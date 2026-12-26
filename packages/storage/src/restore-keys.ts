@@ -15,11 +15,17 @@ export interface RestoreExpectation {
 
 const CHUNK_BYTES = 1 << 20;
 
+/** Reads the open file from its start, one chunk in memory at a time. */
+export function hashOpenFile(hash: ReturnType<typeof createHash>, file: number): void {
+  const chunk = Buffer.allocUnsafe(CHUNK_BYTES);
+  for (let position = 0, read; (read = readSync(file, chunk, 0, CHUNK_BYTES, position)) > 0; position += read)
+    hash.update(chunk.subarray(0, read));
+}
+
 function hashFile(hash: ReturnType<typeof createHash>, path: string): void {
   const file = openSync(path, "r");
   try {
-    const chunk = Buffer.allocUnsafe(CHUNK_BYTES);
-    for (let read = readSync(file, chunk); read > 0; read = readSync(file, chunk)) hash.update(chunk.subarray(0, read));
+    hashOpenFile(hash, file);
   } finally {
     closeSync(file);
   }

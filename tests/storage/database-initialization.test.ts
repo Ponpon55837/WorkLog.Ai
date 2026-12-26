@@ -777,6 +777,8 @@ describe("database initialization", () => {
     );
     const source = new DatabaseSync(paths.databasePath);
     for (const name of older) source.prepare("VACUUM INTO ?").run(join(paths.backupDirectory, name));
+    // Of an earlier state: a copy of the one the upgrade starts from would be used again (#676).
+    source.exec("UPDATE change_revisions SET data_revision = data_revision + 1");
     source.close();
     const left: string[][] = [];
     for (const attempt of [1, 2]) {

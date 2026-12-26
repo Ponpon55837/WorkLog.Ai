@@ -353,6 +353,8 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
       // Of two states: a copy of the same one is not written twice (#676).
       writer.exec(`UPDATE projects SET name = 'Before schema ${schema}'`);
       const backup = backupDatabaseBeforeMigration(writer, databasePath, schema, { directory: backupDirectory }).keep();
+      // The upgrade starts from a third state.
+      writer.exec("UPDATE projects SET name = 'Before the upgrade'");
       writer.close();
       return backup;
     });

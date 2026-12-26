@@ -1,8 +1,8 @@
 /*
  * Runs every wrong version from its seed until a history fails, at most 100 histories; each must fail. A history also
  * depends on the clock (backup file names carry the time), so a single seed does not always reproduce it.
- * `no-quick-check` alone is equivalent to the product (the page hash covers it) and `nameless-must-pass` is a variant
- * that has to pass: both must not fail.
+ * `no-quick-check` is equivalent to the product (a file with the bytes of a copy that passed passes too), so it must
+ * not fail.
  * After `pnpm build`: node tests/backup-identity/run-mutants.mjs   (needs python3; about 2 minutes on 4 cores)
  */
 import console from "node:console";
@@ -16,23 +16,21 @@ const dist = here("../../packages/storage/dist");
 // Beside `dist`, so that a mutated build resolves the same relative and package imports as the real one.
 const out = here("../../packages/storage");
 const clean = () => {
-  for (const name of [...Object.keys(CAUGHT_FROM), "no-quick-check", "nameless-must-pass"])
+  for (const name of [...Object.keys(CAUGHT_FROM), "no-quick-check"])
     rmSync(`${out}/dist-${name}`, { recursive: true, force: true });
 };
 const CAUGHT_FROM = {
-  "no-hash-compare": 9001,
-  "no-page-hash": 1037,
-  "no-quick-check-no-page-hash": 1037,
+  "same-by-size": 9001,
+  "same-by-schema-version": 9001,
+  "same-by-newest": 9001,
   "prune-without-commit": 9001,
   "prune-before-write": 9001,
   "discard-on-failure": 9000,
   "reused-is-ranked": 9001,
   "reused-room-k": 9001,
   "prune-ignores-lineage": 9009,
-  "identity-by-size": 9001,
-  "identity-of-main-file": 1018,
-  "nameless-always-publishes": 9001,
   "never-reuse": 9001,
+  "copy-left-beside-the-reused": 9001,
   "violations-by-count": 9004,
   "violations-must-be-none": 9001,
   "violations-not-checked": 9002,
@@ -65,8 +63,7 @@ try {
     const { failed, seed, rule } = failures(version, first, 100);
     report(version, first, failed, failed ? `caught at ${seed} (${rule})` : "not caught");
   }
-  report("no-quick-check", 1037, !failures("no-quick-check", 1037, 1).failed, "equivalent, passes");
-  report("nameless-must-pass", "9000..9059", !failures("nameless-must-pass", 9000, 60).failed, "variant, passes");
+  report("no-quick-check", "9000..9019", !failures("no-quick-check", 9000, 20).failed, "equivalent, passes");
 } finally {
   clean();
 }

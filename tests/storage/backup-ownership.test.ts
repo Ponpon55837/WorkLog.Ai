@@ -147,6 +147,8 @@ describe("the rotation removes only backups that carry this database's lineage",
     const second = createDatabase();
     const upgradeBackup = (databasePath: string): string =>
       withDatabase(databasePath, (db) => {
+        // Each attempt from another state: the backup of an unchanged one is used again (#676).
+        db.exec("UPDATE change_revisions SET data_revision = data_revision + 1");
         const pending = backupDatabaseBeforeMigration(db, databasePath, LATEST_SCHEMA_VERSION, { directory });
         pending.close();
         return pending.fileName;

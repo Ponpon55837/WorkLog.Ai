@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -41,7 +41,6 @@ import {
   stagingDirectoryOwner,
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
-import { haveSamePages, isSealedCopyOf, sealBackup } from "./backup-source.js";
 import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
@@ -49,7 +48,7 @@ import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } fr
 import { addsNoViolation, countViolations, foreignKeyViolations } from "./foreign-key-violations.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { clearDerived } from "./projector/derived-tables.js";
-import { currentKey, type RestoreExpectation, sourceKey } from "./restore-keys.js";
+import { currentKey, hashOpenFile, type RestoreExpectation, sourceKey } from "./restore-keys.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
 
@@ -117,8 +116,6 @@ export interface BackupWriteOptions extends BackupRetentionOptions {
 /** A backup made for a restore carries the file it restores from, which that backup's prune never removes. */
 interface BackupFileOptions extends BackupWriteOptions {
   spared?: string;
-  /** A pre-upgrade backup only: the state it copies, sealed into it before it is published (`backup-source.ts`). */
-  source?: string;
   /** Asked of the finished copy, still in its staging directory: throwing leaves the folder as it was. */
   beforePublish?: (file: string) => void;
 }
@@ -763,7 +760,6 @@ function writeBackupFile<Bucket extends RetentionBucket>(
   const verify = (path: string, label: string): void => {
     assertHealthy(path, label, expectedSchemaVersion);
     options.beforePublish?.(path);
-    if (options.source !== undefined) sealBackup(path, options.source);
     bytes = statSync(path).size;
   };
   // The new backup takes one of the kept places; the newest kindKeep − 1 of the others keep the rest, whatever its name
@@ -906,38 +902,49 @@ export function backupFromSeparateReader<T>(databasePath: string, backUp: (sourc
   }
 }
 
-/** The newest pre-upgrade backup that `isCopy` accepts and that passes, now, the check a new one passes. */
-function findMigrationBackup(
-  databasePath: string,
-  directory: string,
-  isCopy: (fd: number) => boolean,
-): string | undefined {
-  for (const { kind, fileName } of listDatabaseBackups(databasePath, directory)) {
-    if (kind !== "migration") continue;
+/**
+ * What state a backup copies is named by the copy itself (#676): `VACUUM INTO` of one state, by one SQLite version,
+ * gives the same bytes every time, and equal bytes are equal content whatever wrote them. So nothing is read into
+ * memory to name the state and nothing about it is kept beside or inside a backup.
+ */
+function sha256Of(fd: number): string {
+  const hash = createHash("sha256");
+  hashOpenFile(hash, fd);
+  return hash.digest("hex");
+}
+
+/**
+ * The newest pre-upgrade backup that is the same as the finished, unpublished copy at `copy` and that passes, now, the
+ * check a new one passes. same(f) ⟺ f is a single-file database ∧ size(f) = size(copy) ∧ SHA-256(f) = SHA-256(copy) ∧
+ * quick_check(f) ∧ the name still names the file that was read. The copy is hashed once, for every candidate; a
+ * candidate of another size is not read. Any doubt is no answer: the copy is then published beside it.
+ */
+function findMigrationBackup(databasePath: string, directory: string, copy: string): string | undefined {
+  const made = openSync(copy, "r");
+  let size: number;
+  let hash: string;
+  try {
+    size = fstatSync(made).size;
+    hash = sha256Of(made);
+  } finally {
+    closeSync(made);
+  }
+  for (const { kind, fileName, bytes } of listDatabaseBackups(databasePath, directory)) {
+    if (kind !== "migration" || bytes !== size) continue;
     const path = join(directory, fileName);
     let fd: number | undefined;
     try {
       fd = openSync(path, "r");
-      if (!isSingleFileDatabase(fd) || !isCopy(fd)) continue;
+      if (!isSingleFileDatabase(fd) || sha256Of(fd) !== hash) continue;
       assertHealthy(path, "The backup");
       if (namesHeldFile(path, fd)) return fileName;
     } catch {
-      // Damaged, unreadable or gone: not shown to be a copy.
+      // Damaged, unreadable or gone: not shown to be the same.
     } finally {
       if (fd !== undefined) closeSync(fd);
     }
   }
   return undefined;
-}
-
-/** A pre-upgrade backup shown to copy the state `source` names. Any doubt is no answer: the caller writes a new one. */
-export function findReusableBackup(
-  databasePath: string,
-  source: string | undefined,
-  directory = defaultBackupDirectory(databasePath),
-): string | undefined {
-  if (source === undefined) return undefined;
-  return findMigrationBackup(databasePath, directory, (fd) => isSealedCopyOf(fd, source));
 }
 
 /** The finished copy is the same as a backup that is already there, so it is not published beside it. */
@@ -947,30 +954,38 @@ class SameBackupExistsError extends Error {
   }
 }
 
-/** What the upgrade's lock showed of the state to back up: its name, when it has one, and the backup of it already there. */
-export interface UpgradeState {
-  readonly source: string | undefined;
-  readonly reuse: string | undefined;
-}
-
 /**
- * The backup an upgrade is made under: `state.reuse`, one `findReusableBackup` found under this same lock, or a new one.
- * Nothing is removed until the upgrade commits, so an attempt that does not commit leaves the folder with every file it
- * had (#676); then the group goes down to its kept count, never the one used here.
+ * The backup an upgrade is made under, taken under its write lock before its first write. The copy is made first, in a
+ * staging folder, and compared: when a backup of this very state is already there that one is used and the copy goes,
+ * else the copy is published. Nothing is removed until the upgrade commits, so an attempt that does not commit leaves
+ * the folder with every file it had (#676); then the group goes down to its kept count, never the one used here.
  */
 export function backupDatabaseBeforeMigration(
   db: DatabaseSync,
   databasePath: string,
   schemaVersion: number,
   options: BackupRetentionOptions = {},
-  state?: UpgradeState,
 ): PendingBackup {
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
     throw new TypeError("The pre-migration schema version must be a positive integer.");
   }
   const directory = options.directory ?? defaultBackupDirectory(databasePath);
-  const useAgain = (fileName: string): PendingBackup => {
-    const target = join(directory, fileName);
+  const beforePublish = (copy: string): void => {
+    const same = findMigrationBackup(databasePath, directory, copy);
+    if (same !== undefined) throw new SameBackupExistsError(same);
+  };
+  try {
+    const written = writeBackupFile(
+      db,
+      databasePath,
+      { ...options, kind: "manual", beforePublish },
+      `pre-migration-v${schemaVersion}-`,
+      "migration",
+    );
+    return pendingBackup(databasePath, written);
+  } catch (error) {
+    if (!(error instanceof SameBackupExistsError)) throw error;
+    const target = join(directory, error.fileName);
     return pendingBackup(databasePath, {
       bucket: "migration",
       directory,
@@ -987,37 +1002,9 @@ export function backupDatabaseBeforeMigration(
         MIGRATION_BACKUP_KEEP - 1,
         lineageOf(db),
         undefined,
-        fileName,
+        error.fileName,
       ),
     });
-  };
-  if (state?.reuse !== undefined) return useAgain(state.reuse);
-  // A state without a name (`readBackupSource`) cannot be looked for before the copy is made; the copy itself can.
-  const beforePublish = (file: string): void => {
-    const copy = openSync(file, "r");
-    try {
-      const same = findMigrationBackup(databasePath, directory, (fd) => haveSamePages(fd, copy));
-      if (same !== undefined) throw new SameBackupExistsError(same);
-    } finally {
-      closeSync(copy);
-    }
-  };
-  try {
-    const written = writeBackupFile(
-      db,
-      databasePath,
-      {
-        ...options,
-        kind: "manual",
-        ...(state && (state.source === undefined ? { beforePublish } : { source: state.source })),
-      },
-      `pre-migration-v${schemaVersion}-`,
-      "migration",
-    );
-    return pendingBackup(databasePath, written);
-  } catch (error) {
-    if (error instanceof SameBackupExistsError) return useAgain(error.fileName);
-    throw error;
   }
 }
 
