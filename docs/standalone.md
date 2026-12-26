@@ -70,7 +70,7 @@ node work-intelligence-<版本>/bin/work-intelligence.mjs --help
 
 - 資料庫預設在 `~/.work-intelligence/data/work-intelligence.sqlite`，備份在旁邊的 `backups/`。`WORK_INTELLIGENCE_CONFIG_DIR` 改變目錄。
 - `WORK_INTELLIGENCE_DB` 指定資料庫檔；相對路徑以 `~/.work-intelligence`（或 `WORK_INTELLIGENCE_CONFIG_DIR`）為基準，不是安裝位置，也不是目前目錄。
-- 若設定了 `WORK_INTELLIGENCE_HOME` 或執行過 `pnpm plugin:link`，且沒有設定 `WORK_INTELLIGENCE_DB`，會沿用該 checkout 的 `data/`，與 plugin 共用同一個資料庫。
+- 沒有設定 `WORK_INTELLIGENCE_DB`，但 `WORK_INTELLIGENCE_HOME` 或 `~/.work-intelligence/plugin-link.json`（舊版的連結指令留下的檔案）指向一個 checkout 時，沿用該 checkout 的 `data/`，和它共用同一個資料庫。
 - 內附的 Web 介面從套件的 `web/` 提供；`WORK_INTELLIGENCE_WEB_DIST` 可改成別的資料夾。
 
 從 checkout 搬到獨立套件的流程見 [experiments/standalone-distribution-spike-2026-10-15.md](experiments/standalone-distribution-spike-2026-10-15.md) 第 7 節：最簡單的是把 `WORK_INTELLIGENCE_DB` 指到舊的資料庫檔。

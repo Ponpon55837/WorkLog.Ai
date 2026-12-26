@@ -57,7 +57,7 @@ MCP 寫入會在同一個 SQLite write transaction 核對 schema。報告儲存�
 
 ## 更新與重新連線
 
-`pnpm setup:agents`、plugin 與 `pnpm start:mcp` 都會透過穩定的 MCP launcher（`apps/mcp/dist/launcher.js`）啟動 server。launcher 以子行程執行 `apps/mcp/dist/index.js`，在 Agent 與子行程之間逐行轉送 JSON-RPC；`pnpm build` 寫出新建置後，同一個 MCP 連線會自動改用新版，Agent 不必重新連線：
+`pnpm setup:agents` 與 `pnpm start:mcp` 都會透過穩定的 MCP launcher（`apps/mcp/dist/launcher.js`）啟動 server。launcher 以子行程執行 `apps/mcp/dist/index.js`，在 Agent 與子行程之間逐行轉送 JSON-RPC；`pnpm build` 寫出新建置後，同一個 MCP 連線會自動改用新版，Agent 不必重新連線：
 
 1. launcher 在每個請求前與閒置時（約每秒一次）比對磁碟上的建置識別（`<版本>:<dist 雜湊>`，與 `restartRequired` 判斷相同；建置進行中不切換）。
 2. 偵測到新建置時，新請求先排隊，等進行中的請求全部回覆；Agent 取消的請求（`notifications/cancelled`）不會有回應，會直接從進行中移除。若 30 秒內仍有請求沒回覆，這次先不切換，之後的請求照常交給舊版，不再重新等待；進行中的請求都結束後再切換。

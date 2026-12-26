@@ -127,12 +127,12 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 ## Windows：pnpm bootstrap 互動安裝與更新
 
 1. 在乾淨的 clone（或另一個使用者帳號）執行 `pnpm bootstrap`。確認 Node.js／pnpm 版本預檢通過，並印出 ①～⑤ 的計畫；確認後依序完成 ① 安裝依賴與 ② 建置，且這兩步只寫入此 repo。
-2. 在 ③ 閱讀 `pnpm setup:agents` 的預覽，由使用者本人決定是否輸入 `yes`。已啟用 Work Intelligence plugin 的 Agent 應顯示「略過手動註冊」，不會寫入重複的 MCP、skill 或 hook。
+2. 在 ③ 閱讀 `pnpm setup:agents` 的預覽，由使用者本人決定是否輸入 `yes`。
 3. ④ 登入自動啟動：尚未安裝服務時會詢問是否設定；已安裝時不再詢問，只提醒執行 `pnpm service:restart` 重啟服務。服務設定無法被服務管理器載入時（Linux 上 1.7.30 以前寫入的設定檔），會說明要執行 `pnpm service:install` 重新寫入，互動終端並詢問是否現在重新寫入。
 4. ⑤ 執行 `pnpm check` 並顯示下一步；診斷有警告時不影響 bootstrap 結果。
 5. `git pull` 取得新版後重跑 `pnpm bootstrap`，確認行為等同更新：重新安裝、建置、同步 Agent 設定，且不會要求重新做已完成的選擇。
 
-**預期結果：** 版本預檢與計畫內容正確；全域 Agent 與服務設定只在使用者本人確認後變更；plugin 已啟用的 Agent 不會重複註冊；已安裝的服務只提醒重啟；`pnpm check` 與下一步訊息正常；更新後重跑與首次安裝行為一致。
+**預期結果：** 版本預檢與計畫內容正確；全域 Agent 與服務設定只在使用者本人確認後變更；已安裝的服務只提醒重啟；`pnpm check` 與下一步訊息正常；更新後重跑與首次安裝行為一致。
 
 - Windows／日期：＿＿＿＿
 - ①②（版本預檢、安裝與建置）：＿＿＿＿
@@ -189,23 +189,6 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 - setup 預覽與衝突數：＿＿＿＿
 - 開工、驗證、finalize 與回讀結果：＿＿＿＿
 - 確認未讀取 WorkLog.Ai repository：＿＿＿＿
-- 問題或備註：＿＿＿＿
-
-## Claude Code／Codex plugin
-
-依 [plugin 指南](plugins.md) 在一台尚未手動註冊（或已先 `pnpm setup:agents --uninstall`）的電腦上進行。
-
-1. 在 WorkLog.Ai 根目錄執行 `pnpm build` 與 `pnpm plugin:link`，確認只多出 `~/.work-intelligence/plugin-link.json`。
-2. Claude Code：`claude plugin marketplace add <repo>`、`claude plugin install work-intelligence@worklog-ai`，重新開啟工作階段；在 `/mcp` 確認 server 已連線，並在另一個追蹤中的專案改檔後結束一輪，確認保存提醒出現一次。
-3. Codex：從 `/plugins` 安裝 `work-intelligence`，重新開啟工作階段，確認 MCP 已連線且 skill 可用。
-4. 執行 `pnpm check`，確認 Claude Code plugin 顯示正常、沒有要求手動註冊；Web UI、CLI 與既有資料庫照常可用。
-
-**預期結果：** 兩個 Agent 透過 plugin 讀寫同一個 `data/work-intelligence.sqlite`，原有使用方式不受影響。
-
-- Agent 版本／作業系統／日期：＿＿＿＿
-- Claude Code 連線與保存提醒結果：＿＿＿＿
-- Codex 連線與 skill 結果：＿＿＿＿
-- doctor 結果：＿＿＿＿
 - 問題或備註：＿＿＿＿
 
 ## 文件同步（每次發行都檢查）

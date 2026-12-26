@@ -26,7 +26,7 @@ Use this skill when asked to save or correct a Work Intelligence record, retriev
 
 ## Guides to read on demand
 
-Each guide is MCP resource `work-intelligence://agent/work-intelligence/references/<guide>.md` and, in a plugin or checkout, `references/<guide>.md`. Read one when its flow starts.
+Each guide is MCP resource `work-intelligence://agent/work-intelligence/references/<guide>.md` and, in the skill folder, `references/<guide>.md`. Read one when its flow starts.
 
 - `reading-records` — before you read Sessions in part, page context omissions, or rely on recall and Knowledge search.
 - `diagrams` — before you attach a diagram to a Session.
