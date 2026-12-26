@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Completeness, KnowledgeRecord } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { laterChanges } from "../../packages/storage/src/knowledge-staleness.js";
@@ -361,6 +361,30 @@ describe("the later Sessions of records opened together", () => {
     expect(openedKnowledge(w.store, w.root, rule)).not.toHaveProperty("broadChangesSince");
     broad();
     expect(openedKnowledge(w.store, w.root, rule)).toMatchObject({ broadChangesSince: 1 });
+  });
+});
+
+describe("the answer of a write to Knowledge", () => {
+  it("tells the newest change alone, and that it could not when the read after the commit fails", () => {
+    const w = world();
+    const retitle = (title: string) => {
+      const saved = w.store.updateKnowledge({ projectRoot: w.root, knowledgeId: w.stale, title });
+      if (saved.outcome !== "knowledge_updated") throw new Error(saved.outcome);
+      return saved;
+    };
+    const told = retitle("Orchard ladders");
+    expect(told).not.toHaveProperty("completeness");
+    expect(told.knowledge.possiblyStale).toMatchObject({ sessionId: w.later.id });
+    expect(told.knowledge.possiblyStale).not.toHaveProperty("sessionCount");
+    const prepare = w.db.prepare.bind(w.db);
+    vi.spyOn(w.db, "prepare").mockImplementation((sql) => {
+      if (sql.includes("w.latest_at, s.id AS session_id")) throw new Error("Synthetic read failure.");
+      return prepare(sql);
+    });
+    const untold = retitle("Orchard ladders again");
+    expect(untold.completeness).toEqual({ state: "pending", projection: SESSION_PATHS.name, reason: "behind" });
+    expect(untold.knowledge).toMatchObject({ title: "Orchard ladders again" });
+    expect(untold.knowledge).not.toHaveProperty("possiblyStale");
   });
 });
 

@@ -559,18 +559,20 @@ export class KnowledgeService {
 
   /**
    * The answer of a write: the path projection takes the write in only after the commit, so what later work says is
-   * added then. A failed read must not fail a committed write; the answer then says it could not tell.
+   * added then, the newest change alone. A failed read must not fail a committed write; the answer then says it could
+   * not tell.
    */
   public trustedOnceCommitted<Answer extends TrustedKnowledge>(answer: Answer): Answer {
     answer.knowledge = this.withEvidence(answer.knowledge);
     runAfterImmediateTransaction(this.db, () => {
+      const scans: PendingCompleteness[] = [];
       try {
-        const { completeness, ...signals } = this.stalenessOfOne(answer.knowledge);
-        Object.assign(answer.knowledge, signals);
-        if (completeness) answer.completeness = completeness;
+        const possiblyStale = this.staleOf([answer.knowledge], scans).get(answer.knowledge.id);
+        if (possiblyStale) answer.knowledge.possiblyStale = possiblyStale;
       } catch {
-        answer.completeness = { state: "pending", projection: SESSION_PATHS.name, reason: "behind" };
+        scans.push({ state: "pending", projection: SESSION_PATHS.name, reason: "behind" });
       }
+      if (scans[0]) answer.completeness = scans[0];
     });
     return answer;
   }
