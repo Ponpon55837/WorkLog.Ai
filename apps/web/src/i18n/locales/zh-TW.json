@@ -2276,6 +2276,7 @@
       "pending": "待處理",
       "processing": "Agent 處理中",
       "review": "需要核對",
+      "forked": "有多條取代",
       "stale": "可能過時",
       "requested": "已要求更新",
       "newData": "有新資料",
