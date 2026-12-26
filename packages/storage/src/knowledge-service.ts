@@ -86,6 +86,7 @@ import {
 } from "./query/single-candidate.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { writeFor } from "./observation-stamp.js";
+import { keptCopy } from "./stored-value-limits.js";
 
 export interface KnowledgeFeedbackResult {
   warnings: string[];
@@ -595,9 +596,9 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
     // Each snapshot of the record is one stored field, so it is masked as one document, as export reads it; its parts
     // were masked field by field already.
     before: audit.before
-      ? JSON.stringify(redactStoredCopy("knowledge_audit", "before_json", audit.before).value)
+      ? JSON.stringify(keptCopy(redactStoredCopy("knowledge_audit", "before_json", audit.before).value))
       : null,
-    after: JSON.stringify(redactStoredCopy("knowledge_audit", "after_json", audit.after).value),
+    after: JSON.stringify(keptCopy(redactStoredCopy("knowledge_audit", "after_json", audit.after).value)),
     changedFields: JSON.stringify(audit.changedFields),
     occurredAt: audit.occurredAt,
   });

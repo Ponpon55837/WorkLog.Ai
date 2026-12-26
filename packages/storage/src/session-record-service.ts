@@ -125,7 +125,7 @@ import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
 import { hideSessionCopies } from "./database-redaction.js";
-import { runSessionWrite } from "./stored-value-limits.js";
+import { keptCopy, runSessionWrite } from "./stored-value-limits.js";
 import {
   hiddenBlocks,
   type HiddenBlock,
@@ -310,7 +310,7 @@ function replacedGitNote(previous: StoredGit, facts: GitFacts, occurredAt: strin
             { claimed: { commitSha: facts.claimed.commitSha ?? null, branch: facts.claimed.branch ?? null } },
           ]
         : ["完成時沒有可信的 Git 觀察，這筆記錄的 Git 資訊改為未知；原本的值保留在此事件。", {}];
-  return serverFact({ type: "note", summary, details: { field: "git", previous, ...said }, occurredAt });
+  return serverFact({ type: "note", summary, details: keptCopy({ field: "git", previous, ...said }), occurredAt });
 }
 
 /**
@@ -846,11 +846,11 @@ export class SessionRecordService {
           serverFact({
             type: "note",
             summary: "Git 資訊被後續的更正取代；原本的值保留在此事件，這筆記錄的 Git 資訊改為自述。",
-            details: {
+            details: keptCopy({
               field: "git",
               previous: heldGit,
               claimed: { commitSha: nextGit.commitSha, branch: nextGit.branch },
-            },
+            }),
             occurredAt: updatedAt,
           }),
           updatedAt,
@@ -1159,7 +1159,7 @@ export class SessionRecordService {
         serverFact({
           type: "note",
           summary: "標題已更新。",
-          details: eventDetails.value as Record<string, unknown>,
+          details: keptCopy(eventDetails.value as Record<string, unknown>),
           occurredAt: updatedAt,
         }),
         updatedAt,
@@ -1891,7 +1891,7 @@ export class SessionRecordService {
       serverFact({
         type: "note",
         summary: "證據摘要已更正。",
-        details: details.value as Record<string, unknown>,
+        details: keptCopy(details.value as Record<string, unknown>),
         occurredAt,
       }),
       occurredAt,
