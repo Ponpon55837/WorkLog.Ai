@@ -56,6 +56,26 @@ describe("MCP store access", () => {
     expect(open).toHaveBeenCalledTimes(2);
   });
 
+  it("waits by a clock that a change of the computer's time does not move", () => {
+    let elapsed = 5_000;
+    vi.spyOn(performance, "now").mockImplementation(() => elapsed);
+    const wall = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      const open = vi.fn<() => WorkIntelligenceStore>(failing("DATABASE_BUSY"));
+      const access = new McpStoreAccess(open);
+      access.resolve();
+      wall.mockReturnValue(1_900_000_000_000);
+      access.resolve();
+      expect(open).toHaveBeenCalledTimes(1);
+      wall.mockReturnValue(1_700_000_000_000);
+      elapsed += 1_000;
+      access.resolve();
+      expect(open).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("tells the Agent to reconnect when the database is newer than this process", () => {
     const access = new McpStoreAccess(failing("DATABASE_SCHEMA_VERSION_TOO_NEW"));
 
