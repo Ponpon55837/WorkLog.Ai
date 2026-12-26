@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
-import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
+import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 
 interface Machine {
   store: WorkIntelligenceStore;
@@ -280,6 +280,33 @@ describe("two replacements of one Knowledge item", () => {
     expect(forkReminders(m)).toMatchObject([{ sourceId: rule, count: 3 }]);
   });
 
+  it("takes each decision for the branches it was about: several do not add up, and a wide one covers fewer", () => {
+    const m = machine();
+    const rule = record(m, "Old rule");
+    const asks = () => forkReminders(m).length === 1;
+    const [x, y] = [record(m, "X", rule), record(m, "Y", rule)];
+    keep(m, rule, [x, y]);
+    const z = record(m, "Z", rule);
+    setStatus(m, y, "archived");
+    expect(asks()).toBe(true);
+    keep(m, rule, [x, z]);
+    expect(asks()).toBe(false);
+    setStatus(m, z, "archived");
+    setStatus(m, y, "active");
+    expect(asks()).toBe(false);
+    setStatus(m, x, "archived");
+    setStatus(m, z, "active");
+    expect(asks()).toBe(true);
+    keep(m, rule, [y, z]);
+    // Every two of the three were kept together, the three never were.
+    setStatus(m, x, "active");
+    expect(asks()).toBe(true);
+    const w = record(m, "W", rule);
+    keep(m, rule, [x, y, z, w]);
+    setStatus(m, z, "archived");
+    expect(asks()).toBe(false);
+  });
+
   it("answers from the state of this moment after each way to settle or reopen a fork", () => {
     const m = machine();
     const rule = record(m, "Old rule");
@@ -295,6 +322,37 @@ describe("two replacements of one Knowledge item", () => {
     expect(othersOf(m, both)).toEqual([y]);
     setStatus(m, y, "archived");
     expect([othersOf(m, both), forkReminders(m)]).toEqual([undefined, []]);
+  });
+
+  it("keeps its answer and its decision when the Session of a rule is voided, restored or deleted for good", () => {
+    const m = machine();
+    const finalized = m.store.finalizeSession({
+      projectRoot: m.root,
+      idempotencyKey: "pruning",
+      title: "Prune the orchard",
+      summary: "Pruned the orchard.",
+      changedFiles: [],
+      verification: { status: "passed" },
+    });
+    if (finalized.outcome !== "finalized") throw new Error(finalized.outcome);
+    const sessionId = finalized.session.id;
+    const [rule, decided] = [record(m, "Old rule"), record(m, "Another old rule")];
+    const x = record(m, "X", rule, { sessionId });
+    const y = record(m, "Y", rule);
+    keep(m, decided, [record(m, "V", decided, { sessionId }), record(m, "W", decided)]);
+    const answers = () => [othersOf(m, x), othersOf(m, y), forkReminders(m).map(({ sourceId }) => sourceId)];
+    const before = answers();
+    expect(before).toEqual([[y], [x], [rule]]);
+    m.store.setSessionVoid({ sessionId, voided: true, reason: "Wrong orchard" });
+    expect(answers()).toEqual(before);
+    m.store.setSessionVoid({ sessionId, voided: false });
+    expect(answers()).toEqual(before);
+    m.store.setSessionVoid({ sessionId, voided: true, reason: "Wrong orchard" });
+    m.store.deleteSession(sessionId);
+    expect(m.store.getSessionDetail(sessionId)).toBeUndefined();
+    expect(answers()).toEqual(before);
+    m.store.deleteProject(m.projectId, "orchard");
+    expect(forkReminders(m)).toEqual([]);
   });
 
   it("takes no decision for a project that is not tracked, or about an item of another one", () => {
@@ -333,5 +391,90 @@ describe("two replacements of one Knowledge item", () => {
     expect(othersOf(m, `line-${LINE - 1}`)).toEqual(["other"]);
     expect(othersOf(m, "ring-c")).toEqual(["ring-b"]);
     expect(forkReminders(m).map((item) => item.sourceId)).toEqual(expect.arrayContaining([first, "ring-a"]));
+  });
+
+  it.each(IMPORT_PATHS)(
+    "says before an import what it will ask, and never asks again what was decided (%s)",
+    (path) => {
+      const [a, b] = [machine(), machine()];
+      const rule = record(a, "Old rule");
+      carry(a, b, path);
+      const x = record(a, "X", rule);
+      const y = record(b, "Y", rule);
+      const file = b.store.exportProjectData({ type: "project", projectId: b.projectId });
+      const preview = (strategy: "merge" | "newer-wins") =>
+        a.store.previewProjectDataImport(
+          importInputThrough(path, file, { strategy, remap: [{ from: b.root, to: a.root }] }),
+        );
+      expect(preview("newer-wins")).toMatchObject({ knowledgeForks: 1, additions: { knowledge: 1 } });
+      const [conflict] = preview("merge").conflictGroups.filter(({ table }) => table === "knowledge");
+      expect(conflict).toMatchObject({ count: 1, sampleIds: [rule] });
+      expect(conflict?.reason).toContain("都保留有效");
+      expect(forkReminders(a)).toEqual([]);
+
+      expect(carry(b, a, path)).toMatchObject({ knowledgeForks: 1 });
+      expect(activeRules(a)).toEqual(expect.arrayContaining([x, y].map((id) => [id, "active"])));
+      expect(carry(b, a, path).knowledgeForks).toBeUndefined();
+      expect(keep(a, rule, [x, y])).toMatchObject({ duplicate: false });
+      expect(carry(a, b, path).knowledgeForks).toBeUndefined();
+      expect([forkReminders(a), forkReminders(b), othersOf(b, x)]).toEqual([[], [], undefined]);
+      const x2 = record(b, "X, second version", x);
+      expect(carry(b, a, path).knowledgeForks).toBeUndefined();
+      const z = record(b, "Z", rule);
+      expect(carry(b, a, path)).toMatchObject({ knowledgeForks: 1 });
+      expect(forkReminders(a)).toMatchObject([{ count: 3, target: { knowledgeIds: [x2, y, z].sort() } }]);
+    },
+  );
+
+  it.each(["null", "[]", '{"keptSuccessorIds":7}'])("asks when a file's decision names no branch (%s)", (after) => {
+    const [a, b] = [machine(), machine()];
+    const rule = record(a, "Old rule");
+    keep(a, rule, [record(a, "X", rule), record(a, "Y", rule)]);
+    const file = a.store.exportProjectData({ type: "project", projectId: a.projectId });
+    const decision = file.tables.knowledge_audit.find((row) => String(row.after_json).includes("keptSuccessorIds"));
+    decision!.after_json = after;
+    expect(importThrough("bundle", b.store, file, { remap: [{ from: a.root, to: b.root }] }).knowledgeForks).toBe(1);
+    expect(forkReminders(b)).toHaveLength(1);
+  });
+
+  it("imports a line of 12,000 replacements written newest first", () => {
+    const [a, b] = [machine(), machine()];
+    const rule = record(a, "Old rule");
+    const file = a.store.exportProjectData({ type: "project", projectId: a.projectId });
+    const LINE = 12_000;
+    const [row] = file.tables.knowledge;
+    file.tables.knowledge = Array.from({ length: LINE }, (_, at) => ({
+      ...row!,
+      id: `line-${at}`,
+      idempotency_key: `line-${at}`,
+      status: at === 0 ? "active" : "archived",
+      supersedes_id: at === LINE - 1 ? rule : `line-${at + 1}`,
+    }));
+    file.tables.knowledge.push(
+      { ...row!, id: rule },
+      { ...row!, id: "other", idempotency_key: "o", supersedes_id: rule },
+    );
+    const result = importThrough("bundle", b.store, file, { remap: [{ from: a.root, to: b.root }] });
+    expect(result).toMatchObject({ additions: { knowledge: LINE + 2 }, knowledgeForks: 1 });
+    expect(othersOf(b, "line-0")).toEqual(["other"]);
+  });
+
+  it("counts for an import only the forks it adds a rule to, after what it archives", () => {
+    const [a, b] = [machine(), machine()];
+    const rule = record(a, "Old rule");
+    const x = record(a, "X", rule);
+    carry(a, b);
+    record(a, "Y", rule);
+    record(a, "X, second version", x);
+    expect(forkReminders(a)).toHaveLength(1);
+    record(b, "Unrelated, second version", record(b, "Unrelated"));
+    const unrelated = carry(b, a);
+    expect([unrelated.additions.knowledge, unrelated.knowledgeForks]).toEqual([2, undefined]);
+    // The newer copy of X is active in the file; here its second version is, so the import archives X again.
+    setStatus(b, x, "archived");
+    setStatus(b, x, "active");
+    const touched = carry(b, a);
+    expect([touched.updates.knowledge, touched.knowledgeForks]).toEqual([1, undefined]);
+    expect(activeRules(a)).not.toContainEqual([x, "active"]);
   });
 });

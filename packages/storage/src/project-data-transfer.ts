@@ -74,6 +74,7 @@ import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-
 import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveLink } from "./query/validity.js";
+import { forksOpenedBy } from "./knowledge-forks.js";
 import {
   convertFileReports,
   dropDeletedSeen,
@@ -316,6 +317,8 @@ const plannerColumnCache = new Map<ProjectDataTable, ReadonlySet<string>>();
 const PAGE_VERSION_OFFSET = 1_000_000;
 const NO_IDS: ReadonlySet<string> = new Set();
 const CONFLICT_GROUP_SAMPLE_LIMIT = 5;
+/** Added to what a conflict says of an item that more than one other replaces once the file is in. */
+const FORK_REASON = "匯入後會有多條規則取代這一筆，它們都保留有效，請到待處理清單決定。";
 const PARENT_OTHER_PROJECT_REASON = "上層資料屬於另一個專案。";
 const VOID_SESSION_MISMATCH_REASON = "作廢紀錄的 Session 與它的目標所屬的 Session 不一致。";
 const REVIEW_SESSION_MISMATCH_REASON = "Agent 審查項目的來源 Session 與它引用的決策所屬的 Session 不一致。";
@@ -551,6 +554,8 @@ interface TransferPlan {
   /** The Knowledge the tail changes beyond the planned rows; the write phase decides nothing of its own. */
   supersededKnowledge: string[];
   doubtedConventions: string[];
+  /** Items this import leaves with several active replacements that the user has not seen together. */
+  knowledgeForks: number;
   conventionsWithdrawn: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
@@ -1799,29 +1804,22 @@ function dependencyIssue(
   return undefined;
 }
 
+/** Each item after the one it replaces. Every row is walked once, without recursion: a file can hold a chain of any length. */
 function orderKnowledgeRows(rows: ProjectDataRow[]): ProjectDataRow[] {
   const rowsById = new Map(rows.map((row) => [String(row.id), row]));
   const depths = new Map<string, number>();
-  const depth = (id: string, visiting = new Set<string>()): number => {
-    const known = depths.get(id);
-    if (known !== undefined) {
-      return known;
+  for (const start of rowsById.keys()) {
+    const path = new Set<string>();
+    let id: string | undefined = start;
+    while (id !== undefined && !depths.has(id) && !path.has(id)) {
+      path.add(id);
+      const replaced: ProjectDataValue | undefined = rowsById.get(id)!.supersedes_id;
+      id = typeof replaced === "string" && rowsById.has(replaced) ? replaced : undefined;
     }
-    const row = rowsById.get(id);
-    if (!row || typeof row.supersedes_id !== "string" || !rowsById.has(row.supersedes_id)) {
-      depths.set(id, 0);
-      return 0;
-    }
-    if (visiting.has(id)) {
-      return 0;
-    }
-    const next = new Set(visiting);
-    next.add(id);
-    const result = depth(row.supersedes_id, next) + 1;
-    depths.set(id, result);
-    return result;
-  };
-  return [...rows].sort((left, right) => depth(String(left.id)) - depth(String(right.id)));
+    let depth = id === undefined ? -1 : (depths.get(id) ?? 0);
+    for (const member of [...path].reverse()) depths.set(member, (depth += 1));
+  }
+  return [...rows].sort((left, right) => depths.get(String(left.id))! - depths.get(String(right.id))!);
 }
 
 type AddPlan = (
@@ -2636,9 +2634,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
   const references = requestReferences(db);
   // The citations this plan writes differently from the file, for the digest.
   const chosenCitations: Array<[ProjectDataTable, string, string | null]> = [];
-  const conflicts: ProjectDataImportConflict[] = [];
-  const conflictGroups = new Map<string, ProjectDataImportConflictGroup>();
-  let conflictDetailsTruncated = false;
+  const reported: Array<{ table: ProjectDataTable; entry: PlannedRow }> = [];
   let onProposalStored: (row: ProjectDataRow) => void = () => undefined;
   const addPlan = (
     table: ProjectDataTable,
@@ -2647,29 +2643,17 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     reason?: string,
     category: ProjectDataImportConflictCategory = "dependency",
   ) => {
-    rows[table].push(disposition === "conflict" ? { row, disposition, reason, category } : { row, disposition });
+    const entry: PlannedRow =
+      disposition === "conflict" ? { row, disposition, reason, category } : { row, disposition };
+    rows[table].push(entry);
     if (table === "outstanding_cleanup_proposals" && (disposition === "add" || disposition === "update")) {
       onProposalStored(row);
     }
     if (disposition === "conflict") {
-      const id = sliceWholeCharacters(String(row.id), 0, MAX_CONFLICT_ID_LENGTH);
-      const message = reason ?? "資料衝突。";
+      reported.push({ table, entry });
       // A page whose content conflicts keeps blocking its versions, so history never runs ahead of the page.
       if (!NON_BLOCKING_CONFLICTS.has(category) || table === "knowledge_pages") {
         conflictIds[table].add(String(row.id));
-      }
-      if (conflicts.length < CONFLICT_DETAIL_LIMIT) {
-        conflicts.push({ table, id, reason: message, category });
-      } else {
-        conflictDetailsTruncated = true;
-      }
-      const groupKey = JSON.stringify([table, category, message]);
-      const group = conflictGroups.get(groupKey);
-      if (group) {
-        group.count += 1;
-        if (group.sampleIds.length < CONFLICT_GROUP_SAMPLE_LIMIT) group.sampleIds.push(id);
-      } else {
-        conflictGroups.set(groupKey, { category, table, reason: message, count: 1, sampleIds: [id] });
       }
     } else if (disposition === "add" || disposition === "update") {
       // Only a row the import writes takes its keys; the database holds those of the rows it leaves.
@@ -3289,6 +3273,12 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     }
   }
 
+  const forks = tail.forks;
+  for (const entry of rows.knowledge) {
+    if (entry.disposition !== "conflict" || !NON_BLOCKING_CONFLICTS.has(entry.category!)) continue;
+    if (forks.has(String(entry.row.id))) entry.reason = `${entry.reason}${FORK_REASON}`;
+  }
+
   const requestEffects = planRequestEffects(db, (table) =>
     rows[table].filter(({ disposition }) => disposition === "add" || disposition === "update").map(({ row }) => row),
   );
@@ -3338,11 +3328,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     selectedProjects,
     remappedPaths,
     autoRemaps,
-    conflicts,
-    conflictDetailsTruncated,
-    conflictGroups: [...conflictGroups.values()].sort(
-      (left, right) => right.count - left.count || left.table.localeCompare(right.table),
-    ),
+    ...conflictReport(reported),
     pageVersionRenumbers: renumbering.localRenumbers,
     requestEffects,
     renumbered: renumbering.count > 0 ? { knowledge_page_versions: renumbering.count } : {},
@@ -3350,6 +3336,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     itemSets,
     supersededKnowledge: tail.superseded,
     doubtedConventions: tail.doubted,
+    knowledgeForks: forks.size,
     replacedLocal: replacedLocalCounts(decisionSets, itemSets),
     conventionsWithdrawn: conventionsWithdrawn.length,
     instantsRewritten: validated.instantsRewritten,
@@ -3398,6 +3385,34 @@ function plannedDoubts(
   return new Set(marked.filter((id) => standsInDoubt(byKnowledge.get(id) ?? [], sessionOf)));
 }
 
+function conflictReport(
+  reported: ReadonlyArray<{ table: ProjectDataTable; entry: PlannedRow }>,
+): Pick<TransferPlan, "conflicts" | "conflictDetailsTruncated" | "conflictGroups"> {
+  const conflicts: ProjectDataImportConflict[] = [];
+  const groups = new Map<string, ProjectDataImportConflictGroup>();
+  for (const { table, entry } of reported) {
+    const id = sliceWholeCharacters(String(entry.row.id), 0, MAX_CONFLICT_ID_LENGTH);
+    const reason = entry.reason ?? "資料衝突。";
+    const category = entry.category!;
+    if (conflicts.length < CONFLICT_DETAIL_LIMIT) conflicts.push({ table, id, reason, category });
+    const groupKey = JSON.stringify([table, category, reason]);
+    const group = groups.get(groupKey);
+    if (group) {
+      group.count += 1;
+      if (group.sampleIds.length < CONFLICT_GROUP_SAMPLE_LIMIT) group.sampleIds.push(id);
+    } else {
+      groups.set(groupKey, { category, table, reason, count: 1, sampleIds: [id] });
+    }
+  }
+  return {
+    conflicts,
+    conflictDetailsTruncated: reported.length > CONFLICT_DETAIL_LIMIT,
+    conflictGroups: [...groups.values()].sort(
+      (left, right) => right.count - left.count || left.table.localeCompare(right.table),
+    ),
+  };
+}
+
 /**
  * What the import's tail does to Knowledge beyond the planned rows, by the rules it shares with the other writes:
  * convention marks of records the file puts in doubt (`plannedDoubts`) and superseded items (`supersededKnowledge`),
@@ -3423,6 +3438,7 @@ function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
   );
   const superseded = supersededKnowledge(db, [...written.keys()], planned);
   const doubts = plannedDoubts(db, written, hydrated("knowledge_feedback"), hydrated("sessions"));
+  const forks = forksOpenedBy(db, planned, superseded, [...hydrated("knowledge_audit").values()]);
 
   const ids = [...new Set([...superseded, ...doubts])].sort();
   const stored = new Map(rowsByIds(db, "knowledge", "id", ids).map((row) => [String(row.id), row]));
@@ -3441,7 +3457,7 @@ function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
       localVersion: localVersion("knowledge", current) ?? null,
     };
   });
-  return { superseded, doubted: [...doubts].sort(), effects };
+  return { superseded, doubted: [...doubts].sort(), effects, forks };
 }
 
 function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
@@ -3527,6 +3543,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     conflictDetailsTruncated: plan.conflictDetailsTruncated,
     conflictGroups: plan.conflictGroups,
     ...(plan.conventionsWithdrawn > 0 ? { conventionsWithdrawn: plan.conventionsWithdrawn } : {}),
+    ...(plan.knowledgeForks > 0 ? { knowledgeForks: plan.knowledgeForks } : {}),
     ...(plan.instantsRewritten > 0 ? { instantsRewritten: plan.instantsRewritten } : {}),
     ...(plan.knowledgeSessionCleared > 0 ? { knowledgeSessionCleared: plan.knowledgeSessionCleared } : {}),
     ...(Object.keys(plan.openRequestsNotCarried).length > 0
