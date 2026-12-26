@@ -1,0 +1,669 @@
+diff --git a/packages/storage/src/project-data-fields.ts b/packages/storage/src/project-data-fields.ts
+new file mode 100644
+index 00000000..9772d507
+--- /dev/null
++++ b/packages/storage/src/project-data-fields.ts
+@@ -0,0 +1,494 @@
++import type { PROJECT_DATA_EXPORT_COLUMNS, ProjectDataTable } from "@work-intelligence/core";
++
++/**
++ * What a column of an exported table is:
++ *
++ * - `id`, `project`: the row's identity and the project it belongs to (the file's own id; an import may map it).
++ * - `parent`: the row goes when the target goes.
++ * - `ref`: the target's permanent deletion empties the column and the row stays.
++ * - `names`: says the id of another row; the row neither belongs to it nor loses the column with it.
++ * - `content`: another value is another content.
++ * - `state`: a state kept as a time; content only by whether there is one.
++ * - `place`: where the owning Session's list puts the row.
++ * - `time`: when something was written; not content.
++ * - `local`: this computer's own; a file's value is not taken.
++ * - `derived`: computed from other rows.
++ */
++type FieldKind =
++  "id" | "project" | "parent" | "ref" | "names" | "content" | "state" | "place" | "time" | "local" | "derived";
++type Field = FieldKind | { kind: FieldKind; target: ProjectDataTable };
++type FieldTable = {
++  [Table in ProjectDataTable]: Record<(typeof PROJECT_DATA_EXPORT_COLUMNS)[Table][number], Field>;
++};
++
++/**
++ * The one list of what each exported column is. A column added to an exported table does not compile until it is
++ * classified here; the tests hold the targets to the schema's foreign keys.
++ *
++ * This is about one row on two computers. `MIGRATION_77_SESSION_CLASSES` answers another question (which writes the
++ * readers of `sessions.content_seq` must see) and is frozen with its migration, so the two are not one list.
++ *
++ * @internal test-only
++ */
++export const PROJECT_DATA_FIELDS = {
++  projects: {
++    id: "id",
++    name: "local",
++    root_path: "local",
++    status: "local",
++    last_ingested_at: "local",
++    repository_url: "local",
++    created_at: "time",
++    updated_at: "time",
++  },
++  sessions: {
++    id: "id",
++    project_id: "project",
++    external_session_id: "names",
++    idempotency_key: "content",
++    title: "content",
++    summary: "content",
++    work_summary_json: "content",
++    status: "content",
++    execution_status: "content",
++    completed_at: "content",
++    commit_sha: "content",
++    git_branch: "content",
++    changed_files_json: "content",
++    changed_files_provenance_json: "content",
++    changed_file_changes_json: "content",
++    changed_files_confirmed: "content",
++    verification_json: "content",
++    void_reason: "content",
++    started_at: "content",
++    agent_client: "content",
++    agent_model: "content",
++    voided_at: "state",
++    created_at: "time",
++    updated_at: "time",
++    content_updated_at: "time",
++    redaction_count: "derived",
++  },
++  work_events: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    type: "content",
++    summary: "content",
++    details_json: "content",
++    occurred_at: "time",
++  },
++  raw_snapshots: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    project_id: "project",
++    kind: "content",
++    content: "content",
++    source_path: "local",
++    captured_at: "time",
++  },
++  evidence: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    project_id: "project",
++    kind: "content",
++    reference: "content",
++    summary: "content",
++    void_reason: "content",
++    voided_at: "state",
++    captured_at: "time",
++    state_changed_at: "time",
++  },
++  void_audit: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    project_id: "project",
++    target_id: "names",
++    target_type: "content",
++    action: "content",
++    reason: "content",
++    occurred_at: "time",
++  },
++  session_verification_updates: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    source: "content",
++    previous_json: "content",
++    resulting_json: "content",
++    created_at: "time",
++  },
++  session_links: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    related_session_id: { kind: "parent", target: "sessions" },
++    relation: "content",
++    source: "content",
++    removed_at: "state",
++    created_at: "time",
++    changed_at: "time",
++  },
++  knowledge: {
++    id: "id",
++    project_id: "project",
++    session_id: { kind: "ref", target: "sessions" },
++    supersedes_id: { kind: "ref", target: "knowledge" },
++    idempotency_key: "content",
++    kind: "content",
++    title: "content",
++    body: "content",
++    tags_json: "content",
++    references_json: "content",
++    status: "content",
++    applies_to_json: "content",
++    last_confirmed_at: "derived",
++    last_confirmed_session_id: { kind: "derived", target: "sessions" },
++    review_json: "derived",
++    convention_confirmed_at: "local",
++    convention_withdrawal_json: "local",
++    created_at: "time",
++    updated_at: "time",
++  },
++  session_decisions: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    project_id: "project",
++    knowledge_id: { kind: "ref", target: "knowledge" },
++    review_request_id: { kind: "ref", target: "agent_review_requests" },
++    origin: "content",
++    review_status: "content",
++    reviewed_by: "content",
++    review_reason: "content",
++    reviewed_at: "state",
++    position: "place",
++    text: "place",
++    retired_at: "place",
++  },
++  knowledge_pages: {
++    id: "id",
++    project_id: "project",
++    title: "content",
++    question: "content",
++    sections_json: "derived",
++    version: "derived",
++    sourced_through: "derived",
++    last_author: "derived",
++    checked_through_session_id: { kind: "ref", target: "sessions" },
++    covered_through_session_id: "names",
++    covered_through_completed_at: "local",
++    slug: "local",
++    created_at: "time",
++    updated_at: "time",
++    update_requested_at: "time",
++  },
++  knowledge_page_versions: {
++    id: "id",
++    page_id: { kind: "parent", target: "knowledge_pages" },
++    project_id: "project",
++    read_from_session_id: "names",
++    title: "content",
++    question: "content",
++    sections_json: "content",
++    author: "content",
++    idempotency_key: "content",
++    version: "local",
++    created_at: "time",
++    read_from_completed_at: "time",
++  },
++  session_diagrams: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    project_id: "project",
++    idempotency_key: "content",
++    title: "content",
++    kind: "content",
++    format_version: "content",
++    source: "content",
++    void_reason: "content",
++    voided_at: "state",
++    created_at: "time",
++    state_changed_at: "time",
++  },
++  knowledge_audit: {
++    id: "id",
++    knowledge_id: { kind: "parent", target: "knowledge" },
++    project_id: "project",
++    action: "content",
++    before_json: "content",
++    after_json: "content",
++    changed_fields_json: "content",
++    sequence: "local",
++    occurred_at: "time",
++  },
++  knowledge_feedback: {
++    id: "id",
++    knowledge_id: { kind: "parent", target: "knowledge" },
++    session_id: { kind: "parent", target: "sessions" },
++    project_id: "project",
++    kind: "content",
++    reversed_at: "state",
++    occurred_at: "time",
++  },
++  knowledge_candidate_requests: {
++    id: "id",
++    project_id: "project",
++    status: "content",
++    failure_reason: "content",
++    source_session_ids_json: "content",
++    candidate_count: "derived",
++    requested_at: "time",
++    started_at: "time",
++    completed_at: "time",
++  },
++  knowledge_candidates: {
++    id: "id",
++    request_id: { kind: "parent", target: "knowledge_candidate_requests" },
++    project_id: "project",
++    session_id: { kind: "ref", target: "sessions" },
++    knowledge_id: { kind: "ref", target: "knowledge" },
++    review_request_id: { kind: "ref", target: "agent_review_requests" },
++    kind: "content",
++    title: "content",
++    body: "content",
++    tags_json: "content",
++    references_json: "content",
++    applies_to_json: "content",
++    rationale: "content",
++    status: "content",
++    reviewed_by: "content",
++    review_reason: "content",
++    overlaps_json: "local",
++    created_at: "time",
++    decided_at: "time",
++  },
++  report_synthesis_requests: {
++    id: "id",
++    project_id: "project",
++    idempotency_key: "content",
++    scope_type: "content",
++    period: "content",
++    range_from: "content",
++    range_to: "content",
++    time_zone: "content",
++    calendar_json: "content",
++    calendar_key: "content",
++    status: "content",
++    failure_reason: "content",
++    source_session_ids_json: "content",
++    requested_at: "time",
++    started_at: "time",
++    completed_at: "time",
++  },
++  report_presentations: {
++    id: "id",
++    summary_id: { kind: "parent", target: "report_summaries" },
++    revision: "content",
++    state_json: "content",
++    actor: "content",
++    created_at: "time",
++  },
++  attention_preferences: {
++    id: "id",
++    project_id: "project",
++    source_id: "names",
++    kind: "content",
++    source_revision: "content",
++    revision: "content",
++    state: "local",
++    snoozed_until: "local",
++    updated_at: "time",
++  },
++  report_summaries: {
++    id: "id",
++    request_id: { kind: "parent", target: "report_synthesis_requests" },
++    project_id: "project",
++    period: "content",
++    range_from: "content",
++    range_to: "content",
++    title: "content",
++    executive_summary: "content",
++    themes_json: "content",
++    highlights_json: "content",
++    verification_json: "content",
++    comparison_json: "content",
++    risks_json: "content",
++    decisions_json: "content",
++    next_steps_json: "content",
++    source_session_ids_json: "content",
++    generated_by_agent: "content",
++    generated_by_model: "content",
++    prompt_version: "content",
++    calendar_key: "content",
++    created_at: "time",
++  },
++  metadata_backfill_requests: {
++    id: "id",
++    project_id: "project",
++    idempotency_key: "content",
++    scope_type: "content",
++    status: "content",
++    failure_reason: "content",
++    source_session_ids_json: "content",
++    requested_at: "time",
++    started_at: "time",
++    completed_at: "time",
++  },
++  session_summary_updates: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    idempotency_key: "content",
++    mode: "content",
++    summary: "content",
++    previous_summary: "content",
++    resulting_summary: "content",
++    created_at: "time",
++  },
++  session_work_summary_updates: {
++    id: "id",
++    session_id: { kind: "parent", target: "sessions" },
++    idempotency_key: "content",
++    mode: "content",
++    work_summary_json: "content",
++    previous_work_summary_json: "content",
++    resulting_work_summary_json: "content",
++    created_at: "time",
++  },
++  outstanding_items: {
++    id: "id",
++    source_session_id: { kind: "parent", target: "sessions" },
++    project_id: "project",
++    status: "content",
++    position: "place",
++    text: "place",
++    retired_at: "place",
++    created_at: "time",
++    updated_at: "time",
++  },
++  outstanding_item_events: {
++    id: "id",
++    item_id: { kind: "parent", target: "outstanding_items" },
++    cleanup_request_id: { kind: "parent", target: "outstanding_cleanup_requests" },
++    cleanup_proposal_id: { kind: "parent", target: "outstanding_cleanup_proposals" },
++    project_id: "project",
++    actor_session_id: "names",
++    from_status: "content",
++    to_status: "content",
++    source: "content",
++    created_at: "time",
++  },
++  outstanding_cleanup_requests: {
++    id: "id",
++    project_id: "project",
++    idempotency_key: "content",
++    status: "content",
++    item_count: "derived",
++    requested_at: "time",
++    completed_at: "time",
++  },
++  outstanding_cleanup_submissions: {
++    id: "id",
++    request_id: { kind: "parent", target: "outstanding_cleanup_requests" },
++    project_id: "project",
++    idempotency_key: "content",
++    payload_hash: "content",
++    created_at: "time",
++  },
++  outstanding_cleanup_request_items: {
++    id: "id",
++    request_id: { kind: "parent", target: "outstanding_cleanup_requests" },
++    item_id: { kind: "parent", target: "outstanding_items" },
++    source_session_id: { kind: "parent", target: "sessions" },
++    examined_submission_id: { kind: "parent", target: "outstanding_cleanup_submissions" },
++    project_id: "project",
++    position: "content",
++    text: "content",
++    source_fingerprint: "content",
++    item_updated_at: "time",
++    source_updated_at: "time",
++    source_completed_at: "time",
++  },
++  outstanding_cleanup_proposals: {
++    id: "id",
++    request_id: { kind: "parent", target: "outstanding_cleanup_requests" },
++    request_item_id: { kind: "parent", target: "outstanding_cleanup_request_items" },
++    submission_id: { kind: "parent", target: "outstanding_cleanup_submissions" },
++    project_id: "project",
++    target_status: "content",
++    reason: "content",
++    review_status: "content",
++    kind: "content",
++    created_at: "time",
++    decided_at: "time",
++  },
++  outstanding_cleanup_proposal_evidence: {
++    id: "id",
++    proposal_id: { kind: "parent", target: "outstanding_cleanup_proposals" },
++    session_id: { kind: "parent", target: "sessions" },
++    project_id: "project",
++    session_fingerprint: "content",
++    session_updated_at: "time",
++    session_completed_at: "time",
++  },
++  agent_review_requests: {
++    id: "id",
++    project_id: "project",
++    idempotency_key: "content",
++    status: "content",
++    failure_reason: "content",
++    completion_pages_json: "content",
++    item_count: "derived",
++    omitted_count: "derived",
++    requested_at: "time",
++    started_at: "time",
++    completed_at: "time",
++  },
++  agent_review_submissions: {
++    id: "id",
++    request_id: { kind: "parent", target: "agent_review_requests" },
++    project_id: "project",
++    idempotency_key: "content",
++    payload_hash: "content",
++    results_json: "content",
++    created_at: "time",
++  },
++  agent_review_request_items: {
++    id: "id",
++    request_id: { kind: "parent", target: "agent_review_requests" },
++    project_id: "project",
++    item_id: "names",
++    source_session_id: { kind: "names", target: "sessions" },
++    submission_id: "names",
++    knowledge_id: { kind: "names", target: "knowledge" },
++    item_kind: "content",
++    position: "content",
++    fingerprint: "content",
++    verdict: "content",
++    outcome: "content",
++    reason: "content",
++    decision_sequence: "content",
++    decided_at: "time",
++    overturned_at: "time",
++  },
++  report_summary_replacements: {
++    id: "id",
++    replaced_id: "names",
++    replaced_by_id: "names",
++    project_id: "project",
++    period: "content",
++    range_from: "content",
++    range_to: "content",
++    calendar_key: "content",
++  },
++} as const satisfies FieldTable;
++
++export interface FieldTarget {
++  table: ProjectDataTable;
++  column: string;
++  kind: FieldKind;
++  target: ProjectDataTable;
++}
++
++/** Every column that holds the id of a row of a known table, in table and column order. */
++export const FIELD_TARGETS: readonly FieldTarget[] = Object.entries(PROJECT_DATA_FIELDS).flatMap(([table, fields]) =>
++  Object.entries(fields as Record<string, Field>).flatMap(([column, field]) =>
++    typeof field === "string" ? [] : [{ table: table as ProjectDataTable, column, ...field }],
++  ),
++);
+diff --git a/packages/storage/src/project-data-transfer.ts b/packages/storage/src/project-data-transfer.ts
+index 25f11d93..caecc138 100644
+--- a/packages/storage/src/project-data-transfer.ts
++++ b/packages/storage/src/project-data-transfer.ts
+@@ -58,6 +58,7 @@ import {
+   type DecisionSetPlan,
+ } from "./project-data-decision-sets.js";
+ import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
++import { FIELD_TARGETS } from "./project-data-fields.js";
+ import type { Placement } from "./outstanding-item-membership.js";
+ import {
+   applyItemSets,
+@@ -1199,51 +1200,33 @@ type ParentOwners = {
+   sessionOf: Record<SessionOwnedTable, Map<string, string>>;
+ };
+ 
+-/**
+- * A child must sit in the same project as each parent it cites. `crossProject` marks the one column the product lets
+- * point into another project (session_links.related_session_id): it is checked for existence, not ownership.
+- */
+-const PARENT_REFERENCES: ReadonlyArray<{
+-  table: ProjectDataTable;
+-  column: string;
+-  parent: OwnedParentTable;
+-  crossProject?: true;
+-}> = [
+-  ...(
+-    [
+-      "work_events",
+-      "raw_snapshots",
+-      "evidence",
+-      "void_audit",
+-      "session_verification_updates",
+-      "session_links",
+-      "knowledge",
+-      "session_decisions",
+-      "session_diagrams",
+-      "knowledge_feedback",
+-      "knowledge_candidates",
+-      "session_summary_updates",
+-      "session_work_summary_updates",
+-    ] as const
+-  ).map((table) => ({ table, column: "session_id", parent: "sessions" as const })),
+-  { table: "session_links", column: "related_session_id", parent: "sessions", crossProject: true },
+-  { table: "knowledge", column: "last_confirmed_session_id", parent: "sessions" },
+-  { table: "knowledge", column: "supersedes_id", parent: "knowledge" },
+-  { table: "session_decisions", column: "knowledge_id", parent: "knowledge" },
+-  { table: "knowledge_audit", column: "knowledge_id", parent: "knowledge" },
+-  { table: "knowledge_feedback", column: "knowledge_id", parent: "knowledge" },
+-  { table: "knowledge_candidates", column: "knowledge_id", parent: "knowledge" },
+-  { table: "knowledge_page_versions", column: "page_id", parent: "knowledge_pages" },
+-  { table: "knowledge_candidates", column: "request_id", parent: "knowledge_candidate_requests" },
+-  { table: "session_decisions", column: "review_request_id", parent: "agent_review_requests" },
+-  { table: "knowledge_candidates", column: "review_request_id", parent: "agent_review_requests" },
+-  { table: "agent_review_submissions", column: "request_id", parent: "agent_review_requests" },
+-  { table: "agent_review_request_items", column: "request_id", parent: "agent_review_requests" },
+-  { table: "agent_review_request_items", column: "knowledge_id", parent: "knowledge" },
+-  { table: "agent_review_request_items", column: "source_session_id", parent: "sessions" },
+-  { table: "report_summaries", column: "request_id", parent: "report_synthesis_requests" },
+-  { table: "report_presentations", column: "summary_id", parent: "report_summaries" },
+-];
++const OWNED_PARENT_TABLES: ReadonlySet<ProjectDataTable> = new Set<OwnedParentTable>([
++  "sessions",
++  "evidence",
++  "knowledge",
++  "knowledge_pages",
++  "knowledge_candidate_requests",
++  "agent_review_requests",
++  "report_synthesis_requests",
++  "report_summaries",
++]);
++/** Checked by `dependencyIssue`, which names the reason: the cleanup tables' Session, and a page's position. */
++const OWN_PROJECT_CHECK: ReadonlySet<string> = new Set([
++  "knowledge_pages.checked_through_session_id",
++  "outstanding_items.source_session_id",
++  "outstanding_cleanup_request_items.source_session_id",
++  "outstanding_cleanup_proposal_evidence.session_id",
++]);
++/** The one column the product lets point into another project: checked for existence, not ownership. */
++const CROSS_PROJECT_COLUMN = "session_links.related_session_id";
++
++/** A child must sit in the same project as each parent it cites, by the field table. */
++const PARENT_REFERENCES = FIELD_TARGETS.flatMap(({ table, column, target }) => {
++  const name = `${table}.${column}`;
++  return OWNED_PARENT_TABLES.has(target) && !OWN_PROJECT_CHECK.has(name) && name !== CROSS_PROJECT_COLUMN
++    ? [{ table, column, parent: target as OwnedParentTable }]
++    : [];
++});
+ 
+ const PROJECTLESS_TABLES: readonly ProjectDataTable[] = [
+   "work_events",
+@@ -1277,7 +1260,7 @@ function collectParentOwners(
+   for (const parent of Object.keys(owners.effective) as OwnedParentTable[]) {
+     const cited = new Set<string>();
+     for (const reference of PARENT_REFERENCES) {
+-      if (reference.parent !== parent || reference.crossProject) continue;
++      if (reference.parent !== parent) continue;
+       for (const row of tables[reference.table]) {
+         const value = row[reference.column];
+         if (typeof value === "string") cited.add(value);
+@@ -1369,7 +1352,7 @@ function parentOwnerIssue(table: ProjectDataTable, row: ProjectDataRow, owners:
+     if (owner !== undefined && row.source_session_id !== owner) return REVIEW_SESSION_MISMATCH_REASON;
+   }
+   for (const reference of PARENT_REFERENCES) {
+-    if (reference.table !== table || reference.crossProject) continue;
++    if (reference.table !== table) continue;
+     const issue = check(reference.parent, row[reference.column]);
+     if (issue) return issue;
+   }
+diff --git a/tests/storage/project-data-fields.test.ts b/tests/storage/project-data-fields.test.ts
+new file mode 100644
+index 00000000..4a7e0b40
+--- /dev/null
++++ b/tests/storage/project-data-fields.test.ts
+@@ -0,0 +1,54 @@
++import { DatabaseSync } from "node:sqlite";
++import { describe, expect, it } from "vitest";
++import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
++import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
++import { FIELD_TARGETS, PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
++
++/** Columns whose target has no foreign key, so the schema cannot say it. */
++const WITHOUT_FOREIGN_KEY = [
++  "agent_review_request_items.source_session_id sessions names",
++  "knowledge.last_confirmed_session_id sessions derived",
++  "knowledge.supersedes_id knowledge ref",
++  "void_audit.session_id sessions parent",
++];
++
++describe("the field table", () => {
++  const db = new DatabaseSync(":memory:");
++  initializeWorkIntelligenceDatabase(db, ":memory:");
++  const foreignKeys = PROJECT_DATA_TABLES.flatMap((table) =>
++    (
++      db
++        .prepare(
++          `SELECT "from" AS column, "table" AS target, on_delete FROM pragma_foreign_key_list('${table}') WHERE "to" = 'id'`,
++        )
++        .all() as Array<{ column: string; target: string; on_delete: string }>
++    )
++      // `to = 'id'` drops the other columns of a composite key; the project has a kind of its own.
++      .filter(({ column }) => column !== "project_id")
++      .map((key) => ({ table, ...key })),
++  );
++
++  it("classifies every exported table", () => {
++    expect(Object.keys(PROJECT_DATA_FIELDS).sort()).toEqual([...PROJECT_DATA_TABLES].sort());
++  });
++
++  it("names exactly the targets the foreign keys name, and the ones without a key", () => {
++    const listed = FIELD_TARGETS.map(({ table, column, target }) => `${table}.${column} ${target}`);
++    const keyed = foreignKeys.map(({ table, column, target }) => `${table}.${column} ${target}`);
++    const unkeyed = WITHOUT_FOREIGN_KEY.map((line) => line.replace(/ \w+$/, ""));
++    expect([...listed].sort()).toEqual([...new Set([...keyed, ...unkeyed])].sort());
++    const kinds = FIELD_TARGETS.map(({ table, column, target, kind }) => `${table}.${column} ${target} ${kind}`);
++    expect(kinds).toEqual(expect.arrayContaining(WITHOUT_FOREIGN_KEY));
++  });
++
++  it("calls a column a parent when its target's deletion takes the row, and a reference when it empties it", () => {
++    const kinds = new Map(FIELD_TARGETS.map(({ table, column, kind }) => [`${table}.${column}`, kind]));
++    const wrong = foreignKeys.filter(({ table, column, on_delete }) => {
++      const kind = kinds.get(`${table}.${column}`);
++      // A review item keeps the id of the Knowledge it became, for its history.
++      if (table === "agent_review_request_items" && column === "knowledge_id") return kind !== "names";
++      return kind !== (on_delete === "SET NULL" ? "ref" : "parent");
++    });
++    expect(wrong).toEqual([]);
++  });
++});

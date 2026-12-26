@@ -1,0 +1,1296 @@
+diff --git a/apps/server/src/cli-core.ts b/apps/server/src/cli-core.ts
+index 05a49c6c..c5bda62c 100644
+--- a/apps/server/src/cli-core.ts
++++ b/apps/server/src/cli-core.ts
+@@ -90,7 +90,7 @@ const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
+     valued: ["--project", "--session", "--before", "--field"],
+   },
+   export: { flags: ["--all"], valued: ["--project", "--out"] },
+-  import: { flags: ["--dry-run"], valued: ["--project", "--remap-root", "--strategy"] },
++  import: { flags: ["--dry-run"], valued: ["--project", "--remap-root", "--strategy", "--take-back"] },
+   restore: { valued: ["--remap-root"] },
+ };
+ 
+@@ -742,13 +742,11 @@ export async function runDatabaseCli(
+         let validatedInput = readPortableImport(source, directory, language);
+         try {
+           const bundle = validatedInput.input.bundle;
+-          const projectId = projectValue
+-            ? findProjectId(
+-                bundle.tables.projects.map((project) => ({ id: String(project.id), name: String(project.name) })),
+-                projectValue,
+-                language,
+-              )
+-            : undefined;
++          const fileProjects = bundle.tables.projects.map(({ id, name }) => ({ id: String(id), name: String(name) }));
++          const projectId = projectValue ? findProjectId(fileProjects, projectValue, language) : undefined;
++          const takeBack = (parsed.values.get("--take-back") ?? []).map((value) =>
++            findProjectId(fileProjects, value, language),
++          );
+           const withOptions = (options: Omit<ProjectDataImportInput, "bundle">): ValidatedProjectDataImport => {
+             try {
+               return validatedInput.withOptions(options);
+@@ -761,6 +759,7 @@ export async function runDatabaseCli(
+             ...(projectId ? { projectId } : {}),
+             ...(remap.length > 0 ? { remap } : {}),
+             ...(strategy ? { strategy } : {}),
++            ...(takeBack.length > 0 ? { takeBack } : {}),
+           });
+           let preview = runWithStore((store) => store.previewProjectDataImport(validatedInput));
+           const canAskForLocations =
+@@ -781,6 +780,7 @@ export async function runDatabaseCli(
+                 ...(current.projectId ? { projectId: current.projectId } : {}),
+                 remap: [...remapsBySource.values()],
+                 ...(current.strategy ? { strategy: current.strategy } : {}),
++                ...(current.takeBack ? { takeBack: current.takeBack } : {}),
+               });
+               preview = runWithStore((store) => store.previewProjectDataImport(validatedInput));
+             }
+diff --git a/apps/server/src/cli-text.ts b/apps/server/src/cli-text.ts
+index ff1497bb..e031bdfa 100644
+--- a/apps/server/src/cli-text.ts
++++ b/apps/server/src/cli-text.ts
+@@ -112,11 +112,13 @@ export const CLI_TEXT = {
+   --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
++  --take-back <名稱或 id>            把在這台永久刪除的專案放回來（可重複）；單獨刪除的 Session 等仍不放回
+   --dry-run                         只顯示預覽，不寫入資料`,
+     "en-US": () => `import options:
+   --project <name or id>             import only this project from the file; all by default
+   --remap-root <old path>=<new path> replace a path prefix when changing computers (repeatable); the same project ID keeps the local path automatically
+   --strategy <merge|newer-wins>     merge only adds (default); newer-wins overwrites with the newer one when the same ID differs, and keeps the local one if it is newer
++  --take-back <name or id>          put back a project permanently deleted here (repeatable); records deleted by themselves stay out
+   --dry-run                         only show the preview; write nothing`,
+   },
+   restoreOptions: {
+diff --git a/packages/core/src/index.ts b/packages/core/src/index.ts
+index 6c0cf610..6b042ed6 100644
+--- a/packages/core/src/index.ts
++++ b/packages/core/src/index.ts
+@@ -5327,6 +5327,8 @@ export interface ProjectDataImportInput {
+   projectId?: string;
+   remap?: ProjectPathRemap[];
+   strategy?: ProjectDataImportStrategy;
++  /** Projects of the file, by id, that were permanently deleted here and that the user chose to put back. */
++  takeBack?: string[];
+   /** The `planDigest` of the preview the user confirmed; an import whose plan differs is refused with `import_plan_changed`. */
+   expectedPlanDigest?: string;
+ }
+diff --git a/packages/schema/src/index.ts b/packages/schema/src/index.ts
+index e22eb7af..5ef70f6d 100644
+--- a/packages/schema/src/index.ts
++++ b/packages/schema/src/index.ts
+@@ -3138,6 +3138,7 @@ const projectDataImportOptionsShape = {
+   projectId: z.string().trim().min(1).max(200).optional(),
+   remap: z.array(projectPathRemapSchema).max(20).optional(),
+   strategy: z.enum(PROJECT_DATA_IMPORT_STRATEGIES).optional(),
++  takeBack: z.array(z.string().trim().min(1).max(200)).max(1_000).optional(),
+   expectedPlanDigest: z
+     .string()
+     .regex(/^[0-9a-f]{64}$/)
+diff --git a/packages/storage/src/deletion-record.ts b/packages/storage/src/deletion-record.ts
+new file mode 100644
+index 00000000..546195f0
+--- /dev/null
++++ b/packages/storage/src/deletion-record.ts
+@@ -0,0 +1,270 @@
++import type { DatabaseSync } from "node:sqlite";
++import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
++import { FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
++
++/**
++ * What a permanent deletion leaves behind, for the files of other computers that still hold the rows:
++ *
++ *   blocked(x) <=> (table, id) in deletion_record or blocked(a parent of x, as the file names it)
++ *   value(x.c) = the column ?? cleared_refs(x, c)
++ *
++ * Triggers write the record (`trg_deleted_*`), so every way of deleting a row is covered. Only rows no other row takes
++ * along need one: the parent rule answers for the rest.
++ */
++
++/** A reference as `cleared_refs` keeps it. */
++export type Reference = FieldTarget & { kind: "ref" };
++
++/** @internal test-only */
++export const REFERENCES = FIELD_TARGETS.filter((field): field is Reference => field.kind === "ref");
++const PARENTS = groupedBy(
++  FIELD_TARGETS.filter(({ kind }) => kind === "parent"),
++  ({ table }) => table,
++);
++/** What a preference is about, by its kind: it goes with it, and no foreign key says so. */
++const PREFERENCE_SOURCES: Readonly<Record<string, ProjectDataTable>> = {
++  decision: "session_decisions",
++  knowledge: "knowledge",
++  knowledge_page: "knowledge_pages",
++  synthesis: "report_synthesis_requests",
++  backfill: "metadata_backfill_requests",
++};
++/** Given when the row is made and never emptied by a person: a side without the value only lost it. */
++const WRITE_ONCE: ReadonlySet<string> = new Set([
++  "knowledge.session_id",
++  "knowledge.supersedes_id",
++  "knowledge_candidates.session_id",
++]);
++const PAGE_CURSOR = "knowledge_pages.checked_through_session_id";
++
++function groupedBy<Item, Key>(items: Iterable<Item>, keyOf: (item: Item) => Key): Map<Key, Item[]> {
++  const groups = new Map<Key, Item[]>();
++  for (const item of items) {
++    const group = groups.get(keyOf(item));
++    if (group) group.push(item);
++    else groups.set(keyOf(item), [item]);
++  }
++  return groups;
++}
++
++const nameOf = ({ table, column }: Pick<FieldTarget, "table" | "column">) => `${table}.${column}`;
++
++export const referencesOf = (table: ProjectDataTable): readonly Reference[] =>
++  REFERENCES.filter((reference) => reference.table === table);
++
++export const writeOnceColumns = (table: ProjectDataTable): readonly string[] =>
++  referencesOf(table).flatMap((reference) => (WRITE_ONCE.has(nameOf(reference)) ? [reference.column] : []));
++
++interface ParentColumn {
++  column: string;
++  target: ProjectDataTable;
++  /** The column names that parent only in rows with this value. */
++  when?: { column: string; value: string };
++}
++
++function parentsOf(table: ProjectDataTable): readonly ParentColumn[] {
++  const named: ParentColumn[] = (PARENTS.get(table) ?? []).map(({ column, target }) => ({ column, target }));
++  if (table !== "projects") named.push({ column: "project_id", target: "projects" });
++  if (table === "attention_preferences") {
++    for (const [value, target] of Object.entries(PREFERENCE_SOURCES)) {
++      named.push({ column: "source_id", target, when: { column: "kind", value } });
++    }
++  }
++  // The Session's deletion deletes the items about its decisions by this column.
++  if (table === "agent_review_request_items") {
++    named.push({ column: "source_session_id", target: "sessions", when: { column: "item_kind", value: "decision" } });
++  }
++  return named;
++}
++
++export interface BlockedRow {
++  table: ProjectDataTable;
++  row: ProjectDataRow;
++  /** The table of the recorded row this one is blocked by: its own, or a parent's. */
++  by: ProjectDataTable;
++}
++
++/**
++ * Takes the blocked rows out of the file's `tables` and returns them. Ids are the file's own, so it runs before a
++ * project is mapped to a local one. A project in `takeBack` is judged as after `takeBackProject`.
++ *
++ * The record is read once and spreads down the parent columns until no row is added, so nothing is built per row.
++ */
++export function takeBlockedRows(
++  db: DatabaseSync,
++  tables: Record<ProjectDataTable, ProjectDataRow[]>,
++  takeBack: readonly string[] = [],
++): readonly BlockedRow[] {
++  const recorded = db
++    .prepare(
++      `SELECT tbl, id FROM deletion_record
++       WHERE NOT (tbl = 'projects' AND id IN (SELECT value FROM json_each(?1)))
++         AND (with_project IS NULL OR with_project NOT IN (SELECT value FROM json_each(?1)))`,
++    )
++    .all(JSON.stringify(takeBack)) as Array<{ tbl: ProjectDataTable; id: string }>;
++  if (recorded.length === 0) return [];
++  const names = Object.keys(tables) as ProjectDataTable[];
++  /** Per table, each blocked id with the table of the recorded row it is blocked by. */
++  const gone = new Map(names.map((table) => [table, new Map<unknown, ProjectDataTable>()]));
++  for (const { tbl, id } of recorded) gone.get(tbl)?.set(id, tbl);
++  for (let more = true; more;) {
++    more = false;
++    for (const table of names) {
++      const mine = gone.get(table)!;
++      const parents = parentsOf(table);
++      for (const row of tables[table]) {
++        if (mine.has(row.id)) continue;
++        for (const { column, target, when } of parents) {
++          const by = gone.get(target)?.get(row[column]);
++          if (by === undefined || (when && row[when.column] !== when.value)) continue;
++          mine.set(row.id, by);
++          more = true;
++          break;
++        }
++      }
++    }
++  }
++  const blocked: BlockedRow[] = [];
++  for (const table of names) {
++    const mine = gone.get(table)!;
++    if (mine.size === 0) continue;
++    const kept = tables[table].filter((row) => {
++      const by = mine.get(row.id);
++      if (by) blocked.push({ table, row, by });
++      return !by;
++    });
++    if (kept.length < tables[table].length) tables[table] = kept;
++  }
++  return blocked;
++}
++
++/** While a project is deleted, the rows that go are recorded as gone with it; outside, as deleted by themselves. */
++export function recordDeletionsWith(db: DatabaseSync, projectId: string | null): void {
++  db.prepare("UPDATE deletion_scope SET project_id = ?").run(projectId);
++}
++
++/**
++ * Lets a permanently deleted project be imported again, with every row that went with it; what was deleted by itself
++ * stays out. The rows' records go too: left behind, they would count again at the project's next deletion, and keep out
++ * rows that were not here then.
++ */
++export function takeBackProject(db: DatabaseSync, projectId: string): boolean {
++  return (
++    db.prepare("DELETE FROM deletion_record WHERE (tbl = 'projects' AND id = ?1) OR with_project = ?1").run(projectId)
++      .changes > 0
++  );
++}
++
++/** The rows of a table with the values their emptied references had. */
++export function* withClearedReferences(
++  db: DatabaseSync,
++  table: ProjectDataTable,
++  rows: Iterable<ProjectDataRow>,
++): Generator<ProjectDataRow> {
++  const kept =
++    referencesOf(table).length === 0
++      ? []
++      : (db.prepare("SELECT id, col, value FROM cleared_refs WHERE tbl = ?").all(table) as Array<{
++          id: string;
++          col: string;
++          value: string;
++        }>);
++  if (kept.length === 0) {
++    yield* rows;
++    return;
++  }
++  const byRow = groupedBy(kept, ({ id }) => id);
++  for (const row of rows) {
++    const values = (byRow.get(String(row.id)) ?? []).filter(({ col }) => (row[col] ?? null) === null);
++    yield values.length === 0 ? row : { ...row, ...Object.fromEntries(values.map(({ col, value }) => [col, value])) };
++  }
++}
++
++/** Before a Session's permanent deletion empties the columns that name it. */
++export function keepReferencesTo(db: DatabaseSync, sessionId: string): void {
++  for (const { table, column, target } of REFERENCES) {
++    if (target !== "sessions") continue;
++    db.prepare(
++      `INSERT INTO cleared_refs (tbl, id, col, value)
++       SELECT '${table}', id, '${column}', ${column} FROM ${table} WHERE ${column} = ?
++       ON CONFLICT (tbl, id, col) DO UPDATE SET value = excluded.value`,
++    ).run(sessionId);
++  }
++}
++
++/** A planned row as its columns can hold it. `keep` writes down the references they cannot, once the row is written. */
++export interface StorableRow {
++  row: ProjectDataRow;
++  keep: () => void;
++}
++
++/**
++ * How to write each of a table's planned `rows`, in their order. A reference can be stored when its target is here, in
++ * the row's own project: one read per target for the whole table, and the rows of the table itself as they are written.
++ */
++export function storableRows(
++  db: DatabaseSync,
++  table: ProjectDataTable,
++  rows: readonly ProjectDataRow[],
++): (row: ProjectDataRow) => StorableRow {
++  const references = referencesOf(table);
++  if (references.length === 0 || rows.length === 0) return (row) => ({ row, keep: () => undefined });
++  // As SQLite stores a text: a lone surrogate becomes U+FFFD.
++  const text = (value: unknown) => Buffer.from(String(value)).toString();
++  const place = (id: unknown, projectId: unknown) => JSON.stringify([text(id), text(projectId)]);
++  const here = new Map(
++    [...groupedBy(references, ({ target }) => target)].map(([target, columns]) => {
++      const ids = new Set(rows.flatMap((row) => columns.map(({ column }) => text(row[column] ?? ""))));
++      const found = db
++        .prepare(`SELECT id, project_id FROM ${target} WHERE id IN (SELECT value FROM json_each(?))`)
++        .all(JSON.stringify([...ids])) as Array<{ id: string; project_id: string | null }>;
++      return [target, new Set(found.map(({ id, project_id }) => place(id, project_id)))] as const;
++    }),
++  );
++  const forget = db.prepare("DELETE FROM cleared_refs WHERE tbl = ? AND id = ?");
++  const keep = db.prepare("INSERT INTO cleared_refs (tbl, id, col, value) VALUES (?, ?, ?, ?)");
++  return (row) => {
++    const missing = references.flatMap(({ column, target }) => {
++      const value = row[column];
++      const stored = row.project_id && here.get(target)?.has(place(value, row.project_id));
++      return typeof value === "string" && !stored ? [[column, value] as const] : [];
++    });
++    return {
++      row: missing.length === 0 ? row : { ...row, ...Object.fromEntries(missing.map(([column]) => [column, null])) },
++      keep: () => {
++        here.get(table)?.add(place(row.id, row.project_id));
++        forget.run(table, String(row.id));
++        for (const [column, value] of missing) keep.run(table, String(row.id), column, value);
++      },
++    };
++  };
++}
++
++/**
++ * After an import: a reference whose target is here again goes back to its column. A page's cursor returns only where it
++ * is the position the page was read to; read past it, the kept value says nothing any more and goes.
++ */
++export function returnReferences(db: DatabaseSync): void {
++  if (!db.prepare("SELECT 1 FROM cleared_refs LIMIT 1").get()) return;
++  for (const reference of REFERENCES) {
++    const { table, column, target } = reference;
++    const kept = `SELECT r.value FROM cleared_refs r WHERE r.tbl = '${table}' AND r.id = ${table}.id AND r.col = '${column}'`;
++    const here = `SELECT 1 FROM ${target} t WHERE t.id = r.value AND t.project_id = ${table}.project_id`;
++    if (nameOf(reference) === PAGE_CURSOR) {
++      db.prepare(
++        `DELETE FROM cleared_refs WHERE tbl = '${table}' AND col = '${column}' AND value IS NOT (
++           SELECT p.covered_through_session_id FROM ${table} p WHERE p.id = cleared_refs.id)`,
++      ).run();
++    }
++    db.prepare(
++      `UPDATE ${table} SET ${column} = (${kept})
++       WHERE ${column} IS NULL
++         AND id IN (SELECT id FROM cleared_refs WHERE tbl = '${table}' AND col = '${column}')
++         AND EXISTS (${kept} AND EXISTS (${here}))`,
++    ).run();
++    db.prepare(
++      `DELETE FROM cleared_refs WHERE tbl = '${table}' AND col = '${column}'
++         AND EXISTS (SELECT 1 FROM ${table} x WHERE x.id = cleared_refs.id AND x.${column} IS NOT NULL)`,
++    ).run();
++  }
++}
+diff --git a/packages/storage/src/knowledge-page-import.ts b/packages/storage/src/knowledge-page-import.ts
+index 5f424a41..ef0350c3 100644
+--- a/packages/storage/src/knowledge-page-import.ts
++++ b/packages/storage/src/knowledge-page-import.ts
+@@ -224,7 +224,7 @@ export class PageImport {
+     const worlds = new Map<string, OrderedWorld<StoredSession>>();
+     const update = this.db.prepare(
+       `UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ?,
+-         checked_through_session_id = ?, reviewed_through_revision = ?, review_basis_json = ?
++         checked_through_session_id = (SELECT id FROM sessions WHERE id = ?), reviewed_through_revision = ?, review_basis_json = ?
+        WHERE id = ?`,
+     );
+     const raise = this.db.prepare(
+diff --git a/packages/storage/src/project-data-export.ts b/packages/storage/src/project-data-export.ts
+index ac56d6e1..a2b7745b 100644
+--- a/packages/storage/src/project-data-export.ts
++++ b/packages/storage/src/project-data-export.ts
+@@ -13,6 +13,7 @@ import {
+ } from "@work-intelligence/core";
+ import { nowIso } from "@work-intelligence/shared";
+ import { citesSessionsSql } from "./cites-sessions.js";
++import { withClearedReferences } from "./deletion-record.js";
+ import { rewrittenItems } from "./outstanding-item-membership.js";
+ import { exportedPageRow } from "./knowledge-page-export.js";
+ import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
+@@ -443,9 +444,11 @@ export function rowsByIds(
+   return [...exportRows(db, byIds(table, column, ids, viaSessions))];
+ }
+ 
+-/** The rows of one table as a file carries them: a Knowledge page leaves with its position stopped (`exportedPageRow`). */
++/** The rows of one table as a file carries them: emptied references with the value they had, a page with its position stopped. */
+ export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
+-  for (const row of exportRows(db, source)) yield source.table === "knowledge_pages" ? exportedPageRow(db, row) : row;
++  for (const row of withClearedReferences(db, source.table, exportRows(db, source))) {
++    yield source.table === "knowledge_pages" ? exportedPageRow(db, row) : row;
++  }
+ }
+ 
+ export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
+diff --git a/packages/storage/src/project-data-import-stream.ts b/packages/storage/src/project-data-import-stream.ts
+index a43eb001..df8917bb 100644
+--- a/packages/storage/src/project-data-import-stream.ts
++++ b/packages/storage/src/project-data-import-stream.ts
+@@ -98,7 +98,7 @@ const CLOSE_ARRAY = 0x5d;
+ /** Some editors write it; JSON.parse of a decoded string never sees it. */
+ const UTF8_BOM = [0xef, 0xbb, 0xbf];
+ const KNOWN_TABLES: ReadonlySet<string> = new Set(PROJECT_DATA_TABLES);
+-const REQUEST_KEY_ORDER = ["bundle", "projectId", "remap", "strategy"];
++const REQUEST_KEY_ORDER = ["bundle", "projectId", "remap", "strategy", "takeBack"];
+ const BUNDLE_KEY_ORDER = ["format", "formatVersion", "schemaVersion", "exportedAt", "scope", "tables"];
+ 
+ function isSpace(byte: number): boolean {
+diff --git a/packages/storage/src/project-data-transfer.ts b/packages/storage/src/project-data-transfer.ts
+index caecc138..e94ba534 100644
+--- a/packages/storage/src/project-data-transfer.ts
++++ b/packages/storage/src/project-data-transfer.ts
+@@ -59,6 +59,15 @@ import {
+ } from "./project-data-decision-sets.js";
+ import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
+ import { FIELD_TARGETS } from "./project-data-fields.js";
++import {
++  referencesOf,
++  returnReferences,
++  storableRows,
++  takeBackProject,
++  takeBlockedRows,
++  withClearedReferences,
++  writeOnceColumns,
++} from "./deletion-record.js";
+ import type { Placement } from "./outstanding-item-membership.js";
+ import {
+   applyItemSets,
+@@ -99,10 +108,9 @@ import {
+   planRequestEffects,
+   REQUEST_DERIVED_FIELDS,
+   type RequestEffect,
+-  type RequestTable,
+ } from "./request-merge.js";
+ import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
+-import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
++import { DELETION_RECORD_VERSION, LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
+ import { carryTimeHashesOverRespelling, type SpelledValue } from "./stored-time-hashes.js";
+ 
+ export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
+@@ -313,41 +321,17 @@ const MISSING_REQUEST_REASON = "報告所屬的請求不在匯入檔中。";
+ const MISSING_SUMMARY_REASON = "報告呈現的原始版本不在匯入檔中。";
+ const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加回。";
+ const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
++/** Why a row of the file is not imported, by the deleted row it is or belonged to. */
++const DELETED_REASONS: Partial<Record<ProjectDataTable, string>> = {
++  projects: "專案已在本機永久刪除，匯入不會把它加回。",
++  sessions: DELETED_SESSION_REASON,
++  knowledge_pages: DELETED_PAGE_REASON,
++};
++const DELETED_REASON = "資料已在本機刪除，匯入不會把它加回。";
+ const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
+ const CORRECTION_NOT_TAKEN_NOTE = "歷程說已更正，這台的證據仍是作廢。";
+ const UNIQUE_TAKEN_REASON = "唯一識別值已被另一筆資料使用。";
+ const DUPLICATE_IN_FILE_REASON = "匯入檔內有重複的唯一識別值。";
+-/** What the two copies of a verdict share when they are one verdict: its state, time, reviewer and Knowledge. */
+-const VERDICT_COLUMNS = ["review_status", "status", "reviewed_at", "decided_at", "reviewed_by", "knowledge_id"];
+-
+-/**
+- * The columns that cite a request with `ON DELETE SET NULL`, read from the schema: such a row arrives without the
+- * citation when its request does not, and takes it once the request is here.
+- */
+-interface RequestReference {
+-  column: string;
+-  requests: RequestTable;
+-}
+-
+-function requestReferences(db: DatabaseSync): Map<ProjectDataTable, RequestReference[]> {
+-  const references = new Map<ProjectDataTable, RequestReference[]>();
+-  for (const table of TABLE_ORDER) {
+-    const list = (
+-      db.prepare(`PRAGMA foreign_key_list(${table})`).all() as Array<{
+-        table: string;
+-        from: string;
+-        on_delete: string;
+-      }>
+-    ).flatMap(({ table: parent, from, on_delete }) =>
+-      on_delete === "SET NULL" && isRequestTable(parent as ProjectDataTable)
+-        ? [{ column: from, requests: parent as RequestTable }]
+-        : [],
+-    );
+-    if (list.length > 0) references.set(table, list);
+-  }
+-  return references;
+-}
+-
+ function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][]): string {
+   return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
+ }
+@@ -503,7 +487,8 @@ export class ValidatedProjectDataImport {
+       this.content.digest = hash.digest("hex");
+     }
+     const remap = (this.input.remap ?? []).map((entry) => [entry.from, entry.to]);
+-    return JSON.stringify([this.content.digest, this.input.strategy ?? "merge", remap]);
++    const takeBack = [...new Set(this.input.takeBack)].sort();
++    return JSON.stringify([this.content.digest, this.input.strategy ?? "merge", remap, takeBack]);
+   }
+ 
+   public dispose(): void {
+@@ -577,70 +562,6 @@ function getRows(db: DatabaseSync, table: ProjectDataTable): Set<string> {
+   return new Set(ids.map((row) => row.id));
+ }
+ 
+-function knowledgePageIdOf(table: ProjectDataTable, row: ProjectDataRow): string | undefined {
+-  if (table === "knowledge_pages") return String(row.id);
+-  if (table === "attention_preferences" && row.kind === "knowledge_page") return String(row.source_id);
+-  return undefined;
+-}
+-
+-function deletedKnowledgePageIds(db: DatabaseSync, tables: Record<ProjectDataTable, ProjectDataRow[]>): Set<string> {
+-  const pageIds = [
+-    ...tables.knowledge_pages.map((row) => String(row.id)),
+-    ...tables.attention_preferences.flatMap((row) => knowledgePageIdOf("attention_preferences", row) ?? []),
+-  ];
+-  if (pageIds.length === 0) return new Set();
+-  const rows = db
+-    .prepare("SELECT page_id FROM knowledge_page_deletion_audit WHERE page_id IN (SELECT value FROM json_each(?))")
+-    .all(JSON.stringify([...new Set(pageIds)])) as Array<{ page_id: string }>;
+-  return new Set(rows.map((row) => row.page_id));
+-}
+-
+-/**
+- * Ids of bundle Sessions deleted here for good; references that deletion only clears become NULL like locally, a
+- * last-confirming Session with its confirmation time.
+- */
+-function applyDeletedSessions(db: DatabaseSync, tables: Record<ProjectDataTable, ProjectDataRow[]>): Set<string> {
+-  if (tables.sessions.length === 0) return new Set();
+-  const ids = JSON.stringify([...new Set(tables.sessions.map((row) => String(row.id)))]);
+-  const rows = db
+-    .prepare(
+-      `SELECT session_id FROM session_deletion_audit
+-       WHERE session_id IN (SELECT value FROM json_each(?))
+-         AND session_id NOT IN (SELECT id FROM sessions)`,
+-    )
+-    .all(ids) as Array<{ session_id: string }>;
+-  const deleted = new Set(rows.map((row) => row.session_id));
+-  if (deleted.size === 0) return deleted;
+-  const clearing: Array<[ProjectDataTable, ReadonlyArray<readonly [string, ...string[]]>]> = [
+-    ["knowledge", [["session_id"], ["last_confirmed_session_id", "last_confirmed_at"]]],
+-    ["knowledge_candidates", [["session_id"]]],
+-    ["knowledge_pages", [["checked_through_session_id"]]],
+-  ];
+-  for (const [table, groups] of clearing) {
+-    tables[table] = tables[table].map((row) => {
+-      const cleared = groups.filter(([column]) => typeof row[column] === "string" && deleted.has(String(row[column])));
+-      return cleared.length === 0
+-        ? row
+-        : { ...row, ...Object.fromEntries(cleared.flat().map((column) => [column, null])) };
+-    });
+-  }
+-  return deleted;
+-}
+-
+-function isDeletedSessionRow(
+-  table: ProjectDataTable,
+-  row: ProjectDataRow,
+-  id: string,
+-  deletedSessions: ReadonlySet<string>,
+-  deletedDecisionIds: ReadonlySet<string>,
+-): boolean {
+-  if (table === "sessions") return deletedSessions.has(id);
+-  if (table === "agent_review_request_items") {
+-    return row.item_kind === "decision" && deletedSessions.has(String(row.source_session_id));
+-  }
+-  return table === "attention_preferences" && row.kind === "decision" && deletedDecisionIds.has(String(row.source_id));
+-}
+-
+ function citesAnySession(value: ProjectDataValue | undefined, sessionIds: ReadonlySet<string>): boolean {
+   if (typeof value !== "string") return false;
+   try {
+@@ -2524,17 +2445,24 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+   selectedBundle.tables.knowledge_pages = normalizePagePositions(selectedBundle.tables.knowledge_pages);
+   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
+   // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
++  // A file with the deletion record's version names such a Session on purpose: the reference kept its value.
+   const citationsEmptied = new Map(
+-    clearFileForeignSessionCitations(db, selectedBundle.tables.knowledge, input.bundle.tables.sessions).map(
+-      ({ item, emptied }) => [String(item.id), emptied],
+-    ),
+-  );
+-  const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
+-  const deletedDecisionIds = new Set(
+-    selectedBundle.tables.session_decisions.flatMap((row) =>
+-      deletedSessions.has(String(row.session_id)) ? [String(row.id)] : [],
+-    ),
++    (input.bundle.schemaVersion < DELETION_RECORD_VERSION
++      ? clearFileForeignSessionCitations(db, selectedBundle.tables.knowledge, input.bundle.tables.sessions)
++      : []
++    ).map(({ item, emptied }) => [String(item.id), emptied]),
+   );
++  const fileProjects = selectedBundle.tables.projects;
++  const blocked = takeBlockedRows(db, selectedBundle.tables, input.takeBack);
++  const blockedSessions = new Set(blocked.flatMap(({ table, row }) => (table === "sessions" ? [String(row.id)] : [])));
++  if (blockedSessions.size > 0) {
++    // Not a reference: a last confirmation goes with its Session, and with its time, as the deletion does here.
++    selectedBundle.tables.knowledge = selectedBundle.tables.knowledge.map((row) =>
++      blockedSessions.has(String(row.last_confirmed_session_id))
++        ? { ...row, last_confirmed_session_id: null, last_confirmed_at: null }
++        : row,
++    );
++  }
+   const remappedPaths = applyPathRemaps(selectedBundle.tables, input.remap ?? []);
+   // A repository link from another machine is kept only if it is still a safe https URL.
+   for (const row of selectedBundle.tables.projects) {
+@@ -2572,18 +2500,21 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+     PROJECT_DATA_TABLES.map((table) => [
+       table,
+       new Map(
+-        rowsByIds(
+-          db,
+-          table,
+-          "id",
+-          selectedBundle.tables[table].map((row) => String(row.id)),
+-        ).map((row) => [String(row.id), row]),
++        [
++          ...withClearedReferences(
++            db,
++            table,
++            rowsByIds(
++              db,
++              table,
++              "id",
++              selectedBundle.tables[table].map((row) => String(row.id)),
++            ),
++          ),
++        ].map((row) => [String(row.id), row]),
+       ),
+     ]),
+   ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
+-  const references = requestReferences(db);
+-  // The citations this plan writes differently from the file, for the digest.
+-  const chosenCitations: Array<[ProjectDataTable, string, string | null]> = [];
+   const conflicts: ProjectDataImportConflict[] = [];
+   const conflictGroups = new Map<string, ProjectDataImportConflictGroup>();
+   let conflictDetailsTruncated = false;
+@@ -2648,7 +2579,10 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+   const selectedProjects: ProjectDataImportPreview["selectedProjects"] = [];
+   const autoRemaps: ProjectDataAutoRemap[] = [];
+ 
+-  for (const original of selectedBundle.tables.projects) {
++  for (const { table, row, by } of blocked) {
++    addPlan(table, row, "conflict", DELETED_REASONS[by] ?? DELETED_REASON, "deleted");
++  }
++  for (const original of fileProjects) {
+     const row = { ...original };
+     const sourceId = String(row.id);
+     const rootPath = String(row.root_path);
+@@ -2658,6 +2592,10 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+     const byRoot = existingProjectsByRoot.get(rootKey);
+     const plannedByRoot = plannedProjectsByRoot.get(rootKey);
+ 
++    if (!selectedIds.projects.has(sourceId)) {
++      selectedProjects.push({ id: sourceId, name: String(row.name), sourceRootPath, rootPath, resolution: "conflict" });
++      continue;
++    }
+     if (byId) {
+       // The same project ID is the same project: its data follows the root this machine already uses.
+       let effectiveRoot = rootPath;
+@@ -2739,7 +2677,6 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+     for (const session of existingSessionRows) sessionProjectIds.set(session.id, session.project_id);
+   }
+   for (const session of selectedBundle.tables.sessions) {
+-    if (deletedSessions.has(String(session.id))) continue;
+     const projectId = String(session.project_id);
+     sessionProjectIds.set(String(session.id), projectIds.get(projectId) ?? projectId);
+   }
+@@ -2880,7 +2817,6 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+   const conventionsWithdrawn: string[] = [];
+   const pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
+   const parentOwners = collectParentOwners(db, selectedBundle.tables, projectIds);
+-  const deletedPageIds = deletedKnowledgePageIds(db, selectedBundle.tables);
+   // An audit event depends on the proposal as it will be stored, so a kept local proposal keeps its local state.
+   onProposalStored = (row) => {
+     const sourceProjectId = String(row.project_id);
+@@ -2893,8 +2829,15 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+       reviewStatus: String(row.review_status),
+     });
+   };
+-  const issueOf = (table: ProjectDataTable, row: ProjectDataRow) =>
+-    dependencyIssue(
++  // A reference whose target is neither here nor in the file is kept without it (`storableRows`), so it is not an issue.
++  const issueOf = (table: ProjectDataTable, row: ProjectDataRow) => {
++    const absent = referencesOf(table).filter(({ column, target }) => {
++      const id = row[column];
++      return typeof id === "string" && !selectedIds[target].has(id) && !existingIds[target].has(id);
++    });
++    const values = absent.map(({ column }) => [column, row[column]] as const);
++    for (const { column } of absent) row[column] = null;
++    const issue = dependencyIssue(
+       table,
+       row,
+       projectIds,
+@@ -2910,6 +2853,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+       cleanupProposalReferences,
+       parentOwners,
+     );
++    Object.assign(row, Object.fromEntries(values));
++    return issue;
++  };
+   const importedPageVersions = new Map<string, ProjectDataRow[]>();
+   for (const version of selectedBundle.tables.knowledge_page_versions) {
+     const pageId = String(version.page_id);
+@@ -2997,25 +2943,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+         placement?.retiredAt === null &&
+         stored !== undefined &&
+         (stored.position !== placement.position || stored.retired_at !== null || stored.text !== placement.text);
+-      // ref' = available(ref) ? ref : (one verdict here and there ? the citation here : NULL)
+-      const citations = references.get(table) ?? [];
+-      const columns = citations.map(({ column }) => column);
+-      for (const { column, requests } of citations) {
+-        const cited = row[column];
+-        if (typeof cited === "string" && existingIds[requests].has(cited)) continue;
+-        const same =
+-          current !== undefined &&
+-          VERDICT_COLUMNS.every(
+-            (name) =>
+-              (projectDataColumnValue(table, current, name) ?? null) ===
+-              (projectDataColumnValue(table, row, name) ?? null),
+-          );
+-        const chosen = same ? ((current[column] as string | null | undefined) ?? null) : null;
+-        if ((cited ?? null) === chosen) continue;
+-        row[column] = chosen;
+-        chosenCitations.push([table, id, chosen]);
+-      }
+-      // A row that differs only in a citation it lacks here takes it, under either strategy.
++      const columns = writeOnceColumns(table);
++      for (const column of columns) row[column] ??= current?.[column] ?? null;
++      // A row that differs only in a write-once reference it lacks here takes it, under either strategy.
+       const plan: AddPlan = (planned, plannedRow, disposition, reason, category) => {
+         if (
+           disposition === "skip" &&
+@@ -3049,15 +2979,6 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+         plan(table, row, !equalRows(table, current, row, columns) ? "keep" : moved ? "update" : "skip");
+         continue;
+       }
+-      const pageId = current ? undefined : knowledgePageIdOf(table, row);
+-      if (pageId !== undefined && deletedPageIds.has(pageId)) {
+-        plan(table, row, "conflict", DELETED_PAGE_REASON, "deleted");
+-        continue;
+-      }
+-      if (!current && isDeletedSessionRow(table, row, id, deletedSessions, deletedDecisionIds)) {
+-        plan(table, row, "conflict", DELETED_SESSION_REASON, "deleted");
+-        continue;
+-      }
+       if (dependencyError) {
+         if (current && equalRows(table, current, row, columns)) {
+           plan(table, row, "skip");
+@@ -3216,7 +3137,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+       fillStateChangedAt(table, comparable, importedVoidEvents);
+       fillOverturnedTime(table, comparable, overturns);
+       fillDecidedAt(table, comparable);
+-      const columns = (references.get(table) ?? []).map(({ column }) => column);
++      const columns = writeOnceColumns(table);
+       if (current && equalRows(table, current, comparable, columns)) addPlan(table, row, "skip");
+       else addPlan(table, row, "conflict", reason, "missing_parent");
+     }
+@@ -3240,7 +3161,6 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+       // Conventions never move a version, so only the names of the withdrawn ones make a preview stale.
+       conventionsWithdrawn: [...conventionsWithdrawn].sort(),
+       itemPlacements: itemSetsDigest(itemSets),
+-      ...(chosenCitations.length > 0 ? { citations: chosenCitations.sort() } : {}),
+       ...(requestEffects.length > 0
+         ? {
+             requestEffects: requestEffects.map((effect) => [
+@@ -3287,7 +3207,12 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+     conventionsWithdrawn: conventionsWithdrawn.length,
+     instantsRewritten: validated.instantsRewritten,
+     knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
+-      takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
++      takesCitation(
++        // A write-once citation the row keeps here (`writeOnceColumns`) is not taken away.
++        citationsEmptied.get(String(row.id))?.filter((column) => (row[column] ?? null) === null),
++        disposition,
++        existingRowsById.knowledge.get(String(row.id)),
++      ),
+     ).length,
+     openRequestsNotCarried,
+     respelledTimes: validated.respelledTimes,
+@@ -3610,12 +3535,23 @@ export class ProjectDataTransferService {
+       assertExpectedPlan(validated, plan);
+       const changed = planWritesData(plan);
+       const backupFileName = changed && this.databasePath !== ":memory:" ? backUp() : undefined;
++      // Only a project the plan has a place for: with nothing put back, the record goes on keeping it out.
++      for (const projectId of validated.input.takeBack ?? []) {
++        if (plan.projectIds.has(projectId)) takeBackProject(this.db, projectId);
++      }
+       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
+       applyDecisionSets(this.db, plan.decisionSets);
+       applyItemSets(this.db, plan.itemSets);
+       const insertStatements = new Map<ProjectDataTable, InsertStatement>();
+       const updateStatements = new Map<ProjectDataTable, InsertStatement>();
+       for (const table of TABLE_ORDER) {
++        const storable = storableRows(
++          this.db,
++          table,
++          plan.rows[table].flatMap(({ row, disposition }) =>
++            disposition === "add" || disposition === "update" ? [row] : [],
++          ),
++        );
+         for (const entry of plan.rows[table]) {
+           if (entry.disposition === "add") {
+             let statement = insertStatements.get(table);
+@@ -3629,7 +3565,9 @@ export class ProjectDataTransferService {
+               );
+               insertStatements.set(table, statement);
+             }
+-            insertRow(table, entry.row, statement);
++            const { row, keep } = storable(entry.row);
++            insertRow(table, row, statement);
++            keep();
+           } else if (entry.disposition === "update") {
+             let statement = updateStatements.get(table);
+             if (!statement) {
+@@ -3640,7 +3578,9 @@ export class ProjectDataTransferService {
+               statement = this.db.prepare(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = ?`);
+               updateStatements.set(table, statement);
+             }
+-            updateRow(table, entry.row, statement);
++            const { row, keep } = storable(entry.row);
++            updateRow(table, row, statement);
++            keep();
+           }
+         }
+       }
+@@ -3667,6 +3607,7 @@ export class ProjectDataTransferService {
+       revertConfirmations(this.db, plan.reversedConfirmations);
+       // After every planned row is in place and before nothing else moves a receipt revision.
+       const transferred = plan.pages.imports.settle(plan.pages.transfers);
++      returnReferences(this.db);
+       // The bundle's hashes over the times it spelled another way stay current, as migration 57 keeps a file's (MF-B),
+       // for the holder rows of a project the import creates from one project of the file (#659 M-m1).
+       const created = projectsCreatedFromOne(plan);
+diff --git a/packages/storage/src/project-deletion-service.ts b/packages/storage/src/project-deletion-service.ts
+index 98fdf5fd..527f12d8 100644
+--- a/packages/storage/src/project-deletion-service.ts
++++ b/packages/storage/src/project-deletion-service.ts
+@@ -4,6 +4,7 @@ import type { DeleteProjectResult, ProjectDeletionAuditRecord, ProjectDeletionCo
+ import { nowIso } from "@work-intelligence/shared";
+ import { citesSessionsSql } from "./cites-sessions.js";
+ import type { BackupRetentionOptions } from "./backup.js";
++import { recordDeletionsWith } from "./deletion-record.js";
+ import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
+ import { PROJECTIONS } from "./projector/projections.js";
+ import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
+@@ -435,6 +436,7 @@ export class ProjectDeletionService {
+           throw new ProjectDeletionError("project_name_mismatch");
+         }
+         const backupFileName = backUp();
++        recordDeletionsWith(this.db, projectId);
+ 
+         const sessionIds = ids(this.db, "SELECT id FROM sessions WHERE project_id = ?", projectId);
+         const knowledgeIds = ids(this.db, "SELECT id FROM knowledge WHERE project_id = ?", projectId);
+@@ -539,6 +541,7 @@ export class ProjectDeletionService {
+           .run(projectId);
+         this.db.prepare("DELETE FROM agent_read_audit WHERE project_id = ?").run(projectId);
+         this.db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
++        recordDeletionsWith(this.db, null);
+ 
+         // Counted here, while the rows are still there: `applyDeletions` takes them out below.
+         const searchCounts = this.searchIndex.projectRowCounts(projectId);
+diff --git a/packages/storage/src/schema-migrations.ts b/packages/storage/src/schema-migrations.ts
+index 4d7d76fc..3961b68d 100644
+--- a/packages/storage/src/schema-migrations.ts
++++ b/packages/storage/src/schema-migrations.ts
+@@ -417,6 +417,112 @@ function walkSeqBackfillSql(table: string, order: string): string {
+   WHERE singleton = 1;`;
+ }
+ 
++export const DELETION_RECORD_VERSION = 79;
++
++/** The tables whose rows are deleted by themselves or with a project; every other row goes with a parent the file names. */
++const RECORDED_TABLES = [
++  "projects",
++  "sessions",
++  "knowledge",
++  "knowledge_pages",
++  "knowledge_candidate_requests",
++  "report_synthesis_requests",
++  "metadata_backfill_requests",
++  "outstanding_cleanup_requests",
++  "agent_review_requests",
++  "report_summary_replacements",
++  "report_summaries",
++];
++
++/**
++ * The references a deletion can empty. `said`: those that belong to a review (what it promoted to, which request asked
++ * for it), with the columns every review writes: a review that leaves one empty says so, and the kept value goes.
++ * Not the texts, which `db:redact` rewrites without a review.
++ */
++const CLEARABLE_REFERENCES: ReadonlyArray<{
++  table: string;
++  stamps: readonly StampColumn[];
++  columns: readonly string[];
++  said?: { columns: readonly string[]; review: readonly string[] };
++}> = [
++  { table: "knowledge", stamps: ["walk_seq", "change_seq"], columns: ["session_id", "supersedes_id"] },
++  {
++    table: "session_decisions",
++    stamps: [],
++    columns: ["knowledge_id", "review_request_id"],
++    said: {
++      columns: ["knowledge_id", "review_request_id"],
++      review: ["review_status", "reviewed_by", "reviewed_at"],
++    },
++  },
++  {
++    table: "knowledge_candidates",
++    stamps: ["walk_seq"],
++    columns: ["session_id", "knowledge_id", "review_request_id"],
++    said: {
++      columns: ["knowledge_id", "review_request_id"],
++      review: ["status", "reviewed_by", "decided_at"],
++    },
++  },
++  { table: "knowledge_pages", stamps: [], columns: ["checked_through_session_id"] },
++];
++
++/**
++ * `deletion_record` and `cleared_refs` (`deletion-record.ts`). An AFTER DELETE trigger writes the first, so a cascade
++ * records what it takes. It upserts rather than names a conflict policy: inside a foreign-key action SQLite takes the
++ * outer statement's instead. `deletion_scope` names the project being deleted while its rows go.
++ */
++const DELETION_RECORD_SQL = `
++  CREATE TABLE deletion_scope (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT);
++  INSERT INTO deletion_scope (singleton) VALUES (1);
++  CREATE TABLE deletion_record (
++    tbl TEXT NOT NULL, id TEXT NOT NULL, with_project TEXT, PRIMARY KEY (tbl, id)
++  ) WITHOUT ROWID;
++  CREATE TABLE cleared_refs (
++    tbl TEXT NOT NULL, id TEXT NOT NULL, col TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (tbl, id, col)
++  ) WITHOUT ROWID;
++  INSERT INTO deletion_record (tbl, id)
++    SELECT DISTINCT 'sessions', session_id FROM session_deletion_audit WHERE session_id NOT IN (SELECT id FROM sessions)
++    UNION ALL
++    SELECT DISTINCT 'knowledge_pages', page_id FROM knowledge_page_deletion_audit
++      WHERE page_id NOT IN (SELECT id FROM knowledge_pages);
++  ${RECORDED_TABLES.map(
++    (table) => `CREATE TRIGGER trg_deleted_${table} AFTER DELETE ON ${table} BEGIN
++    INSERT INTO deletion_record (tbl, id, with_project)
++      VALUES ('${table}', OLD.id, ${table === "projects" ? "NULL" : "(SELECT project_id FROM deletion_scope)"})
++      ON CONFLICT (tbl, id) DO UPDATE SET with_project = excluded.with_project;
++  END;`,
++  ).join("\n  ")}
++  ${CLEARABLE_REFERENCES.map(({ table, stamps, columns, said }) => {
++    const update = (kind: string, of: readonly string[], when: string, gone: string) => {
++      const sql = `CREATE TRIGGER trg_ref_${kind}_${table} AFTER UPDATE OF ${of.join(", ")} ON ${table} WHEN ${when} BEGIN
++    DELETE FROM cleared_refs WHERE tbl = '${table}' AND id = NEW.id AND (${gone});
++  END`;
++      return stamps.length > 0 ? businessTriggerSql(sql, stamps) : `${sql};`;
++    };
++    return [
++      `CREATE TRIGGER trg_ref_gone_${table} AFTER DELETE ON ${table} BEGIN
++    DELETE FROM cleared_refs WHERE tbl = '${table}' AND id = OLD.id;
++  END;`,
++      update(
++        "set",
++        columns,
++        columns.map((column) => `NEW.${column} IS NOT NULL`).join(" OR "),
++        columns.map((column) => `(col = '${column}' AND NEW.${column} IS NOT NULL)`).join(" OR "),
++      ),
++      ...(said
++        ? [
++            update(
++              "said",
++              said.review,
++              said.review.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR "),
++              said.columns.map((column) => `col = '${column}'`).join(" OR "),
++            ),
++          ]
++        : []),
++    ].join("\n  ");
++  }).join("\n  ")}`;
++
+ interface StampedTable {
+   readonly table: string;
+   /** Every stamp the table carries after this migration. */
+@@ -2891,6 +2997,12 @@ const MIGRATIONS: SchemaMigration[] = [
+         ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
+       ${MIGRATION_77_SEARCH_SQL}`,
+   },
++  {
++    // The number is a placeholder.
++    version: DELETION_RECORD_VERSION,
++    name: "deletion-record",
++    sql: DELETION_RECORD_SQL,
++  },
+ ];
+ 
+ export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+diff --git a/packages/storage/src/session-deletion-service.ts b/packages/storage/src/session-deletion-service.ts
+index 5f65d0c7..7bb61fff 100644
+--- a/packages/storage/src/session-deletion-service.ts
++++ b/packages/storage/src/session-deletion-service.ts
+@@ -1,6 +1,7 @@
+ import { randomUUID } from "node:crypto";
+ import type { DatabaseSync } from "node:sqlite";
+ import type { DeleteSessionResult, SessionDeletionCounts } from "@work-intelligence/core";
++import { keepReferencesTo } from "./deletion-record.js";
+ import { shrinkReviewBases } from "./knowledge-page-progress.js";
+ import { nowIso } from "@work-intelligence/shared";
+ import type { BackupRetentionOptions } from "./backup.js";
+@@ -114,6 +115,7 @@ export class SessionDeletionService {
+           .prepare("DELETE FROM agent_read_audit_records WHERE record_type = 'session' AND record_id = ?")
+           .run(sessionId);
+         this.db.prepare("DELETE FROM void_audit WHERE session_id = ?").run(sessionId);
++        keepReferencesTo(this.db, sessionId);
+         // Clear references that keep their rows here, not through ON DELETE SET NULL: inside an FK action SQLite
+         // drops the search triggers' OR IGNORE, so an already-dirty Knowledge row would abort the delete. A confirmation
+         // time goes with its Session: kept alone it would read as a manual confirmation (as in migration 61).
+diff --git a/tests/helpers/older-schema-export.ts b/tests/helpers/older-schema-export.ts
+index 90229848..78f5ca01 100644
+--- a/tests/helpers/older-schema-export.ts
++++ b/tests/helpers/older-schema-export.ts
+@@ -31,9 +31,19 @@ export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
+     (column) => !pageColumns.has(column),
+   );
+   for (const column of added) db.exec(`ALTER TABLE knowledge_pages ADD COLUMN ${column} TEXT`);
++  const noRecord = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'cleared_refs'").get();
++  if (noRecord) db.exec("CREATE TABLE cleared_refs (tbl TEXT, id TEXT, col TEXT, value TEXT)");
+   try {
+-    return read();
++    const file = read();
++    // The release of that schema wrote its own version, which an import goes by.
++    if (file && typeof file === "object" && "schemaVersion" in file) {
++      file.schemaVersion = (
++        db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as { version: number }
++      ).version;
++    }
++    return file;
+   } finally {
++    if (noRecord) db.exec("DROP TABLE cleared_refs");
+     for (const column of added) db.exec(`ALTER TABLE knowledge_pages DROP COLUMN ${column}`);
+     for (const [table, columns] of original) lists[table] = columns;
+   }
+diff --git a/tests/storage/deletion-record.test.ts b/tests/storage/deletion-record.test.ts
+new file mode 100644
+index 00000000..7268d4bf
+--- /dev/null
++++ b/tests/storage/deletion-record.test.ts
+@@ -0,0 +1,230 @@
++import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { DatabaseSync } from "node:sqlite";
++import { afterEach, describe, expect, it } from "vitest";
++import type { ProjectDataExport } from "../../packages/core/src/index.js";
++import { REFERENCES } from "../../packages/storage/src/deletion-record.js";
++import { FIELD_TARGETS } from "../../packages/storage/src/project-data-fields.js";
++import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
++
++const AT = "2026-09-26T00:00:00.000Z";
++const stores: WorkIntelligenceStore[] = [];
++const connections: DatabaseSync[] = [];
++const directories: string[] = [];
++
++interface Machine {
++  store: WorkIntelligenceStore;
++  db: DatabaseSync;
++  directory: string;
++}
++
++function machine(): Machine {
++  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-deletion-record-"));
++  directories.push(directory);
++  const path = join(directory, "work-intelligence.sqlite");
++  const store = new WorkIntelligenceStore(path);
++  stores.push(store);
++  const db = new DatabaseSync(path);
++  connections.push(db);
++  return { store, db, directory };
++}
++
++function project(on: Machine, name: string): { id: string; root: string } {
++  const root = join(on.directory, name);
++  mkdirSync(root);
++  const { id } = on.store.addProject(name, root);
++  on.store.updateProject(id, { status: "tracked" });
++  return { id, root };
++}
++
++function session(on: Machine, root: string, key: string): string {
++  const result = on.store.finalizeSession({
++    projectRoot: root,
++    idempotencyKey: key,
++    title: `Synthetic ${key}`,
++    summary: `Synthetic summary of ${key}.`,
++    workSummary: {
++      outcomes: [],
++      scope: [],
++      decisions: [{ text: `Decision of ${key}.`, origin: "agent_autonomous" }],
++      verification: [],
++      nextSteps: [],
++    },
++    handoffContent: `Synthetic handoff of ${key}.`,
++    changedFiles: ["src/fixture.ts"],
++    verification: { status: "passed" },
++  });
++  if (result.outcome !== "finalized") throw new Error("Expected a finalized Session");
++  return result.session.id;
++}
++
++function knowledge(on: Machine, root: string, sessionId: string): string {
++  const result = on.store.recordKnowledge({
++    projectRoot: root,
++    idempotencyKey: `knowledge-${sessionId}`,
++    kind: "gotcha",
++    title: "Smoke the hive first",
++    body: "Smoke calms the bees before inspection.",
++    sessionId,
++  });
++  if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
++  return result.knowledge.id;
++}
++
++const all = (on: Machine): ProjectDataExport => on.store.exportProjectData({ type: "all" });
++const take = (into: Machine, bundle: ProjectDataExport, ...takeBack: string[]) =>
++  into.store.importProjectData({ bundle: structuredClone(bundle), strategy: "newer-wins", takeBack });
++const has = (on: Machine, table: string, id: string) =>
++  on.db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) !== undefined;
++const cell = (on: Machine, table: string, column: string, id: string) =>
++  on.db.prepare(`SELECT ${column} AS value FROM ${table} WHERE id = ?`).get(id)?.value;
++const kept = (on: Machine) => on.db.prepare("SELECT tbl, id, col, value FROM cleared_refs ORDER BY 1, 2, 3").all();
++
++function deleteSession(on: Machine, sessionId: string): void {
++  // An import adds a project paused.
++  on.store.updateProject(String(cell(on, "sessions", "project_id", sessionId)), { status: "tracked" });
++  on.store.setSessionVoid({ sessionId, voided: true, reason: "Synthetic." });
++  on.store.deleteSession(sessionId);
++}
++
++afterEach(() => {
++  for (const store of stores.splice(0)) store.close();
++  for (const db of connections.splice(0)) db.close();
++  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
++});
++
++describe("deletion record", () => {
++  it("covers every reference that can be emptied, and no other column", () => {
++    const { db } = machine();
++    const emptied = FIELD_TARGETS.filter(({ kind }) => kind === "ref").map(({ table, column }) => `${table}.${column}`);
++    expect(REFERENCES.map(({ table, column }) => `${table}.${column}`)).toEqual(emptied);
++    const triggers = db.prepare("SELECT sql FROM sqlite_master WHERE name LIKE 'trg_ref_set_%'").all() as Array<{
++      sql: string;
++    }>;
++    const text = triggers.map(({ sql }) => sql).join("\n");
++    for (const { table, column } of REFERENCES) {
++      expect(text).toMatch(new RegExp(`UPDATE OF [\\w, ]*\\b${column}\\b[\\w, ]* ON ${table}\\b`));
++    }
++  });
++
++  it("keeps a deleted project out, and what it held, until it is taken back", () => {
++    const a = machine();
++    const b = machine();
++    const hive = project(a, "hive");
++    const sessionId = session(a, hive.root, "one");
++    const itemId = knowledge(a, hive.root, sessionId);
++    const file = all(a);
++    take(b, file);
++    b.store.deleteProject(hive.id, "hive");
++
++    const refused = take(b, file);
++    expect(refused.changed).toBe(false);
++    expect(refused.selectedProjects.map(({ resolution }) => resolution)).toEqual(["conflict"]);
++    expect(refused.conflicts).toMatchObject({ projects: 1, sessions: 1, knowledge: 1 });
++    expect(has(b, "projects", hive.id)).toBe(false);
++
++    const options = { bundle: file, strategy: "newer-wins", takeBack: [hive.id] } as const;
++    const preview = b.store.previewProjectDataImport({ ...options, takeBack: [...options.takeBack] });
++    expect(preview.additions).toMatchObject({ projects: 1, sessions: 1, knowledge: 1 });
++    // The preview changes nothing: without the choice the project is still kept out.
++    expect(take(b, file).changed).toBe(false);
++    take(b, file, hive.id);
++    expect(has(b, "sessions", sessionId) && has(b, "knowledge", itemId)).toBe(true);
++  });
++
++  it("leaves out after a taken back project only what was deleted by itself", () => {
++    const a = machine();
++    const b = machine();
++    const hive = project(a, "hive");
++    const gone = session(a, hive.root, "gone");
++    const stays = session(a, hive.root, "stays");
++    const file = all(a);
++    take(b, file);
++    deleteSession(b, gone);
++    b.store.deleteProject(hive.id, "hive");
++    take(b, file, hive.id);
++    expect([has(b, "sessions", gone), has(b, "sessions", stays)]).toEqual([false, true]);
++  });
++
++  it("keeps out at a second deletion only what was here then", () => {
++    const a = machine();
++    const b = machine();
++    const hive = project(a, "hive");
++    const first = session(a, hive.root, "first");
++    const old = all(a);
++    const later = session(a, hive.root, "later");
++    const file = all(a);
++    take(b, file);
++    b.store.deleteProject(hive.id, "hive");
++    take(b, old, hive.id);
++    b.store.deleteProject(hive.id, "hive");
++    const recorded = b.db.prepare("SELECT id FROM deletion_record WHERE tbl = 'sessions'").all();
++    expect(recorded).toEqual([{ id: first }]);
++    expect(recorded).not.toContainEqual({ id: later });
++  });
++
++  it("records a row deleted with a project again as deleted by itself", () => {
++    const { db } = machine();
++    db.exec("INSERT INTO deletion_record VALUES ('sessions', 's', 'p')");
++    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('p', 'p', '/p', 'paused', '${AT}', '${AT}');
++      INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, updated_at)
++        VALUES ('s', 'p', 'k', 't', 's', 'finalized', '${AT}', '${AT}', '${AT}');
++      DELETE FROM sessions WHERE id = 's';`);
++    expect(db.prepare("SELECT with_project FROM deletion_record WHERE id = 's'").get()).toEqual({ with_project: null });
++  });
++
++  it("writes one record per row a cascade takes, under an outer statement with its own conflict policy", () => {
++    const { db } = machine();
++    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('p', 'p', '/p', 'paused', '${AT}', '${AT}');
++      INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, updated_at)
++        VALUES ('s', 'p', 'k', 't', 's', 'finalized', '${AT}', '${AT}', '${AT}');
++      INSERT INTO deletion_record VALUES ('sessions', 's', 'old');
++      UPDATE deletion_scope SET project_id = 'p';
++      REPLACE INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('q', 'q', '/p', 'paused', '${AT}', '${AT}');`);
++    // REPLACE runs delete triggers only with recursive_triggers; the cascade of its delete always runs.
++    expect(db.prepare("SELECT with_project FROM deletion_record WHERE id = 's'").get()).toEqual({ with_project: "p" });
++  });
++
++  it("exports an emptied reference with its value and returns it when the target comes back", () => {
++    const a = machine();
++    const b = machine();
++    const c = machine();
++    const hive = project(a, "hive");
++    const sessionId = session(a, hive.root, "one");
++    const itemId = knowledge(a, hive.root, sessionId);
++    const file = all(a);
++    take(b, file);
++    deleteSession(b, sessionId);
++    expect(cell(b, "knowledge", "session_id", itemId)).toBeNull();
++    expect(kept(b)).toEqual([{ tbl: "knowledge", id: itemId, col: "session_id", value: sessionId }]);
++
++    const fromB = all(b);
++    expect(fromB.tables.knowledge.map((row) => row.session_id)).toEqual([sessionId]);
++    // A third computer gets the item without its Session, then the Session from the first one.
++    expect(take(c, fromB).conflicts.knowledge ?? 0).toBe(0);
++    expect([cell(c, "knowledge", "session_id", itemId), kept(c).length]).toEqual([null, 1]);
++    take(c, file);
++    expect([cell(c, "knowledge", "session_id", itemId), kept(c).length]).toEqual([sessionId, 0]);
++    // The first computer reads its own item as unchanged.
++    expect(take(a, fromB)).toMatchObject({ changed: false });
++    expect(cell(a, "knowledge", "session_id", itemId)).toBe(sessionId);
++  });
++
++  it("forgets the value of an emptied citation once a person reviews the row again", () => {
++    const a = machine();
++    const hive = project(a, "hive");
++    const sessionId = session(a, hive.root, "one");
++    const { id } = a.db.prepare("SELECT id FROM session_decisions WHERE session_id = ?").get(sessionId) as {
++      id: string;
++    };
++    a.db
++      .prepare("INSERT INTO cleared_refs VALUES ('session_decisions', ?, 'review_request_id', 'request-of-another')")
++      .run(id);
++    // The texts alone are what db:redact rewrites.
++    a.db.prepare("UPDATE session_decisions SET position = position, review_reason = 'Masked.' WHERE id = ?").run(id);
++    expect(kept(a)).toHaveLength(1);
++    a.db.prepare("UPDATE session_decisions SET reviewed_at = '2030-01-01T00:00:00.000Z' WHERE id = ?").run(id);
++    expect(kept(a)).toHaveLength(0);
++  });
++});
+diff --git a/tests/storage/project-data-coverage.test.ts b/tests/storage/project-data-coverage.test.ts
+index 864d55fe..39e0c844 100644
+--- a/tests/storage/project-data-coverage.test.ts
++++ b/tests/storage/project-data-coverage.test.ts
+@@ -33,6 +33,9 @@ const KEPT_AFTER_RESTORE: Record<string, string> = {
+   session_deletion_audit: "content-free audit (ids, time, counts) that must outlive the deleted Session",
+   knowledge_page_deletion_audit:
+     "content-free audit (ids, time, counts) that outlives the deleted page so an import does not add it back",
++  deletion_record: "ids of rows deleted for good here, so an import does not add them back",
++  deletion_scope: "single row: the id of the project being deleted, empty outside that transaction",
++  cleared_refs: "ids an emptied reference named, for exports and for the target's return; goes with its row",
+   project_location_audit: "content-free location-change audit that must not retain either path",
+   database_maintenance_runs: "per-database maintenance history",
+   agent_read_audit: "content-free passive log of Agent reads (ids and counts only), pruned by age and count",
