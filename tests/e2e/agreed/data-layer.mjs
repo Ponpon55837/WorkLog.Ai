@@ -85,6 +85,12 @@ function sessionValues(detail, idOf) {
   };
 }
 
+/** What happened to an item, by day: written down, and reported wrong. The report counts both for its period. */
+const knowledgeEvents = ({ createdAt, review }, id) => [
+  [local(createdAt).slice(0, 10), id, "new"],
+  ...(review ? [[local(review.at).slice(0, 10), id, "refuted"]] : []),
+];
+
 function knowledgeValues(item, idOf, titles, history) {
   const { confirmed = 0, contradicted = 0 } = item.evidence ?? {};
   const reports = [];
@@ -273,6 +279,7 @@ function mainLayer(answers, known, pageLimit) {
       moreFiles: byId(sessions.map((s) => [s.session.id, s.more])),
       know: byId(entries.map((e) => [e.entry.id, e.extra])),
       page: byId(pages.map((p) => [p.page.id, p.extra])),
+      events: answers.entries.items.flatMap((k) => knowledgeEvents(k, idOf.knowledge(k))),
       reads: [],
       open: answers.open.items.map((o, i) => ({
         id: `o${i + 1}`,

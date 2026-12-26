@@ -161,7 +161,7 @@ export const RULINGS = [
     name: "thread-owed",
     by: "另列",
     reason:
-      "「還欠 N 件」是算法不同，不是資料不同：API 數的是整條脈絡沒通過的工作、待確認的決策與未結項；定案檔只數最後一筆沒驗的。這輪不改 REST，件數與列出的事照 API。",
+      "「還欠 N 件」是算法不同，不是資料不同：API 數的是整條脈絡沒通過的工作、待確認的決策與未結項，加上最後一筆還沒驗的；定案檔不數沒通過的工作。件數與列出的事照 API。",
     screens: ["graph"],
     after({ values }) {
       const { threads, owed } = values.graph;
@@ -173,7 +173,7 @@ export const RULINGS = [
       });
       const lead = document.querySelector(".doc .lead");
       lead.textContent = lead.textContent.replace(/還欠 \d+ 件。/, `還欠 ${threads[0].owed} 件。`);
-      const label = { decision: "等確認", outstanding: "沒做完", verification: "失敗" };
+      const label = { gap: "還沒驗", decision: "等確認", outstanding: "沒做完", verification: "失敗" };
       const list = document.querySelector(".t-owed");
       const [first] = list.children;
       list.replaceChildren(
@@ -287,7 +287,6 @@ export const RULINGS = [
       const fold = (title) =>
         `<details style="margin-top:8px"><summary>${icon("right")}<span>${title}</span></summary></details>`;
       const stats = section("數字").querySelector(".stats");
-      [...stats.children].slice(1).forEach((stat) => stat.remove());
       stats.insertAdjacentHTML("afterend", fold("更多數字"));
       const days = section("每天的工作量");
       const bars = days.querySelector(".bars");
