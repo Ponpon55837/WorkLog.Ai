@@ -110,13 +110,16 @@ function backupContent(path) {
   const key = sha(readFileSync(path));
   if (!contentCache.has(key)) {
     let value;
+    let db;
     try {
-      const db = new DatabaseSync(path, { readOnly: true });
+      db = new DatabaseSync(path, { readOnly: true });
       const ok = db.prepare("PRAGMA integrity_check").get().integrity_check === "ok";
-      db.close();
       value = ok ? contentOf(path) : undefined;
     } catch {
       value = undefined;
+    } finally {
+      // Windows cannot remove a folder that holds an open file.
+      db?.close();
     }
     contentCache.set(key, value);
   }
@@ -494,12 +497,14 @@ function history(seed) {
         bytes[bytes.length - 1 - Math.floor(rnd() * SEAL_BYTES)] ^= 1;
         writeFileSync(path, bytes);
       } else {
+        let db;
         try {
-          const db = new DatabaseSync(path);
+          db = new DatabaseSync(path);
           db.exec("UPDATE projects SET name = 'touched'");
-          db.close();
         } catch {
           // Already damaged.
+        } finally {
+          db?.close();
         }
       }
       trace.push(`damage ${how}`);
