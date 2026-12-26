@@ -5,8 +5,17 @@
 前例研究：S/redesign/rt-upgrade-joint.md 的「與前例的差異」；盤點：S/redesign/research-orphan-session-inventory.md
 盤點處置：四個查詢在新基準重算，數字相同，沒有項目變動。
 
+不變式範圍：全部（升級失敗時留下的每一份備份；占位專案的每一個讀者）
+
 基準：a11feebea50c3e1c34c6d0f2260deff2ec89b54a（GitHub 分支 claude/orphan-project）；第三件在 claude/mcp-late-open（df8c8f576c0b9684da823d8a8de56d6c44eeedd5）。
 紅隊報告全文：claude/exit-gate-scripts 分支 tools/session-workflow/briefs/upgrade-joint-redteam.md。S/ 開頭的檔案你讀不到，需要的都在本檔與那份報告。先讀 `packages/storage/src/database-initialization.ts`、`backup.ts` 與 `tests/storage/backup-identity.test.ts`。
+
+## 必讀清單
+- 紅隊報告的 M1、M2、L1、L2 與「與前例的差異」。
+- `packages/storage/src/database-initialization.ts` 算出 `settled` 的前後、`upgradeNotCommitted`。
+- `packages/storage/src/backup.ts` 的建立、比對、收回與保留份數。
+- `packages/storage/src/project-data-transfer.ts` 決定專案位置的一段。
+- `tests/storage/backup-identity.test.ts`。
 
 ## 主會話的提案（攻擊它，不要替它辯護）
 1. M1：
@@ -33,4 +42,17 @@
 - 只用合成資料；外部請求不含專案名稱或使用者資訊。被拒的操作不繞過，回報即可。
 
 ## 輸出
-最後一則回覆，繁體中文，標題「# 升級三件 顧問意見」：第一行寫結論；單獨一行「設計結論：H <n> M <n>」（以你建議的最終設計為準）；三項裁定；「## 四問」（根因、同類附 git grep 指令、公式、有沒有動測試）；「## 規則層級」；「## 主張分級」；「## 反例嘗試」；「## 與前例的差異」；「## 前例搜尋紀錄」（格式「- 查詢：<詞>｜領域：<領域>」，至少 3 個、跨 2 個領域）；「## 未查」。完成時用 send_message 通知派工的會話一句話。
+最後一則回覆，繁體中文，標題「# 升級三件 顧問意見」：第一行寫結論；單獨一行「設計結論：H <n> M <n>」（以你建議的最終設計為準）；三項裁定；「## 四問」（根因、同類附 git grep 指令、公式、有沒有動測試）；「## 規則層級」；「## 主張分級」；「## 反例嘗試」；「## 與前例的差異」；「## 前例搜尋紀錄」（格式「- 查詢：<詞>｜領域：<領域>」，至少 3 個、跨 2 個領域）；「## 參考資料對照」（必讀清單逐項：讀到什麼、支持或推翻哪一項）；「## 未查」。完成時用 send_message 通知派工的會話一句話。
+
+## 共同原則（全文，必守）
+以第一性原理出發思考：先找根因，不要一個反例一個反例地補，不要疊床架屋（別的機制已經在做的事不要再做一次），程式碼要乾淨。
+
+規則或界線的優先順序：能用數學式就用數學式；其次用已知演算法（例如 heap、雙指標、keyset 分頁、單調佇列），提交說明寫出演算法名稱和成本；最後才寫一般程式碼。報告的「## 規則層級」要逐條標是哪一層，不是數學式的要說明為什麼不能往上一層。
+
+審查四問，逐題回答並附證據：
+1. 是不是從根因處理？
+2. 同類的地方有沒有一起找過？（附搜尋指令、命中，以及每個命中怎麼處理）
+3. 能不能改成用資料不變式算出來的公式？（附邊界：空、單一、全部、極大）
+4. 有沒有為了過關而去動測試？（改了哪些期望值、為什麼）
+
+同一處連續兩次修不好就停下，回報「方向可能錯了」和被否決的替代做法。
