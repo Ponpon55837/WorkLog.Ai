@@ -93,14 +93,14 @@
 | 55 | [beads](https://pkg.go.dev/github.com/gastownhall/beads@v1.4.2) 1.4.2／專案裡的 Dolt 資料庫，或 Dolt 伺服器／Agent 或人用指令建立／不需要；選用的 AI 功能要金鑰／可標示被哪一筆取代，並列出久未更新的項目／Claude Code、Codex、Cursor 等 | `peers.md` 同名列；v1.4.2 README:45、148、CLI_REFERENCE:2139、2653、6216 | 2026-12-26 |
 | 56 | [Claude Code 內建記憶](https://code.claude.com/docs/en/memory)／專案裡的 CLAUDE.md；自動記憶在使用者資料夾／人寫 CLAUDE.md，Claude 寫自動記憶／需要能使用 Claude 的帳號或供應商／指示矛盾時可能任選其一；有指令可以檢查／Claude Code | `peers.md` 同名列；官方文件「Auto memory」「Consistency」「Audit your instruction files」 | 2026-12-26 |
 | 57 | [claude-mem](https://www.npmjs.com/package/claude-mem/v/17.20.8) 17.20.8／本機資料夾，SQLite；雲端同步選用／自動擷取，由另一個 Agent 整理／不需要雲端帳號；整理時會用所選的模型／沒有查到／Claude Code、Codex、Cursor、OpenCode 等 | `peers.md` 同名列；npm 17.20.8 README:132、151、251、376、390、391 | 2026-12-26 |
-| 58 | Codex 內建記憶／沒有查到／沒有查到／沒有查到／沒有查到／沒有查到 | `peers.md` 同名列；官方文件網域被網路政策擋下（403） | 2026-12-26 |
-| 59 | Cursor Rules／沒有查到／沒有查到／沒有查到／沒有查到／沒有查到 | `peers.md` 同名列；官方文件轉址後的網域被網路政策擋下（403） | 2026-12-26 |
-| 60 | [mem0](https://pypi.org/project/mem0ai/2.2.1/) 2.2.1／預設是本機向量庫；可自架或用雲端／你的程式呼叫，預設由模型抽取／預設要 OpenAI 金鑰，可換供應商／抽取時只新增、不覆寫；可設到期日／以函式庫或服務接入，不限編碼 Agent | `peers.md` 同名列；PyPI 2.2.1 README:57、109-113、main.py:769-770、qdrant.py:16、llms/openai.py:40、embeddings/openai.py:15 | 2026-12-26 |
-| 61 | WorkLog.Ai／本機 SQLite／Agent 依你的要求保存；你也可以在 Dashboard 編輯／不需要／標示可能過時，由你或 Agent 審查／Codex、Claude Code | `peers.md` 同名列；`packages/core/src/index.ts:1050`、`packages/agent-setup/src/adopt.ts:49`、README.zh-TW.md「常見問題」 | 2026-12-26 |
-| 62 | 授權、匯出、刪除和畫面的對照在[完整的事實表](peers.md)。 | `peers.md`「帶走、授權與畫面」 | 2026-12-26 |
-| 63 | 想把筆記留成自己能編輯的檔案，或要跨裝置使用：Basic Memory。它的資料就是 Markdown，也有雲端版。 | 判斷，依據：Basic Memory README:34、60-66、462 | 2026-12-26 |
-| 64 | 多個 Agent 分工處理有先後相依的長任務：beads。它能記錄任務的相依關係，並用 Git remote 同步。 | 判斷，依據：beads README:148-155 與指令表 | 2026-12-26 |
-| 65 | 只用 Claude Code，需要的是規則和少量偏好：它內建的記憶。不必另外安裝，開場會自動載入。 | 判斷，依據：官方文件「Auto memory」「How it works」 | 2026-12-26 |
+| 58 | [Codex 內建記憶](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/memories/README.md) 0.180.0／使用者的 `~/.codex/memories`，加上本機狀態資料庫／開啟後，新對話開始時由模型在背景整理以前的對話／需要能使用 Codex 的帳號或供應商／由模型在整理時處理；使用記憶時會提醒可能過時／Codex | `peers.md` 同名列；openai/codex 標籤 rust-v0.180.0（cc8ab2ea）：codex-rs/memories/README.md「When it runs」「Phase 1」「Phase 2」、memories/write/src/lib.rs:121、memories/write/templates/memories/consolidation.md:334、ext/memories/templates/memories/read_path.md:65、features/src/lib.rs:1743 | 2026-12-26 |
+| 59 | [mem0](https://pypi.org/project/mem0ai/2.2.1/) 2.2.1／預設是本機向量庫；可自架或用雲端／你的程式呼叫，預設由模型抽取／預設要 OpenAI 金鑰，可換供應商／抽取時只新增、不覆寫；可設到期日／以函式庫或服務接入，不限編碼 Agent | `peers.md` 同名列；PyPI 2.2.1 README:57、109-113、main.py:769-770、qdrant.py:16、llms/openai.py:40、embeddings/openai.py:15 | 2026-12-26 |
+| 60 | WorkLog.Ai／本機 SQLite／Agent 依你的要求保存；你也可以在 Dashboard 編輯／不需要／標示可能過時，由你或 Agent 審查／Codex、Claude Code | `peers.md` 同名列；`packages/core/src/index.ts:1050`、`packages/agent-setup/src/adopt.ts:49`、README.zh-TW.md「常見問題」 | 2026-12-26 |
+| 61 | 授權、匯出、刪除和畫面的對照在[完整的事實表](peers.md)。 | `peers.md`「帶走、授權與畫面」 | 2026-12-26 |
+| 62 | 想把筆記留成自己能編輯的檔案，或要跨裝置使用：Basic Memory。它的資料就是 Markdown，也有雲端版。 | 判斷，依據：Basic Memory README:34、60-66、462 | 2026-12-26 |
+| 63 | 多個 Agent 分工處理有先後相依的長任務：beads。它能記錄任務的相依關係，並用 Git remote 同步。 | 判斷，依據：beads README:148-155 與指令表 | 2026-12-26 |
+| 64 | 只用 Claude Code，需要的是規則和少量偏好：它內建的記憶。不必另外安裝，開場會自動載入。 | 判斷，依據：官方文件「Auto memory」「How it works」 | 2026-12-26 |
+| 65 | 只用 Codex，想讓它自己記住以前的對話：它內建的記憶。預設是關閉的，要先開啟。 | 判斷，依據：同名列的來源；features/src/lib.rs:1743 `default_enabled: false` | 2026-12-26 |
 | 66 | 不想每次提醒 Agent 保存：claude-mem。它會自動擷取，支援的 Agent 也比較多。 | 判斷，依據：claude-mem README:145、324、579 | 2026-12-26 |
 | 67 | 正在開發自己的 Agent 或應用：mem0。它是可以嵌入的函式庫，模型和向量庫都能換。 | 判斷，依據：mem0 README:109-117、mem0/configs | 2026-12-26 |
 | 68 | 用 Codex 或 Claude Code，想在自己的電腦查做過什麼、為什麼、驗證過沒有、還剩什麼：WorkLog.Ai。 | 判斷，依據：README.zh-TW.md「如何運作」 | 2026-12-26 |

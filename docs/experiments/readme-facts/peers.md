@@ -12,14 +12,14 @@
 | beads | 1.4.2 | 任務與工作追蹤 | [Go module 文件][beads] |
 | Claude Code 內建記憶 | 文件，查證日版本 | 規則檔與 Agent 內建記憶 | [官方文件][cc] |
 | claude-mem | 17.20.8 | 自動擷取對話 | [npm 套件][cm] |
-| Codex 內建記憶 | CLI 0.180.0 | Agent 內建記憶 | [官方文件][cx]讀不到；只讀到 [npm 套件][cxn] |
+| Codex 內建記憶 | CLI 0.180.0 | Agent 內建記憶 | [官方儲存庫][cx]的 0.180.0 標籤與 [npm 套件][cxn] |
 | Cursor Rules | 文件，查證日版本 | 編輯器的專案規則檔 | [官方文件][cu]讀不到 |
 | mem0 | 2.2.1 | 記憶函式庫與服務 | [PyPI 原始碼套件][m0] |
 | Work Intelligence | `cc89b549` | 明確保存的工作記錄 | 本 repository |
 
 沒有選入：MCP 官方的參考記憶伺服器（用途是示範）、Serena（重點是程式碼導覽）、其他以 MCP 保存記憶的小型專案（做法已有代表，而且只查到自述）。
 
-各欄的事實取自上表的來源；套件內的檔案位置寫在括號裡。Codex 與 Cursor 的文件網域在這個環境被網路政策擋下，搜尋摘要不當作依據，所以讀不到原頁的格子一律寫「沒有查到」。那代表這次沒有讀到，不代表那個產品沒有這項功能。
+各欄的事實取自上表的來源；套件內的檔案位置寫在括號裡。Cursor 的文件網域在這個環境被網路政策擋下，搜尋摘要不當作依據，所以讀不到原頁的格子一律寫「沒有查到」，README 初稿也不列它。Codex 的文件網域同樣讀不到，改讀官方儲存庫裡同一版的說明與程式。那代表這次沒有讀到，不代表那個產品沒有這項功能。
 
 ## 資料與寫入
 
@@ -29,7 +29,7 @@
 | beads | repository 內 `.beads/embeddeddolt/`，或 Dolt 伺服器（README:148） | Agent 或人用 `bd` 指令明確建立 | 可以：`bd history <id> --events`、`bd provenance`（README:77、docs/CLI_REFERENCE.md:1351） |
 | Claude Code | CLAUDE.md 在專案裡；自動記憶在 `~/.claude/projects/<project>/memory/` | CLAUDE.md 由人寫；自動記憶由 Claude 寫，本機預設開啟 | 逐筆來源沒有查到 |
 | claude-mem | 本機 `~/.claude-mem`，SQLite；雲端同步選用（README:151） | 掛鉤自動擷取，由另一個 Agent 整理；也能明確保存 | 每筆 observation 有可引用的 ID（README:333）；逐筆對回原對話沒有查到 |
-| Codex | 沒有查到 | 沒有查到 | 沒有查到 |
+| Codex | `~/.codex/memories` 的 Markdown 檔，加上本機狀態資料庫（codex-rs/memories/README.md「Phase 2」、memories/write/src/lib.rs:121） | 開啟記憶功能後，新對話開始時在背景由模型逐段擷取，再由內部 Agent 整理；預設關閉（features/src/lib.rs:1743） | 整理結果列出原對話的檔案路徑與 thread id（memories/write/templates/memories/consolidation.md:241）；回答用到記憶時要附引用（ext/memories/templates/memories/read_path.md:75） |
 | Cursor | 沒有查到 | 沒有查到 | 沒有查到 |
 | mem0 | 函式庫預設本機 Qdrant（mem0/configs/vector_stores/qdrant.py:16）；也可自架或用雲端 | 程式呼叫 `add()`，預設由 LLM 抽取（mem0/memory/main.py:770） | 有每筆記憶的變更歷史 `history()`（main.py:1960）；對回原對話沒有查到 |
 | Work Intelligence | 本機 SQLite，設定在 `~/.work-intelligence` | Agent 明確保存，通常因為使用者要求；啟用 hook 時，改了檔案卻沒保存會提醒一次（README.zh-TW.md:227）。人也能在 Dashboard 寫；不擷取對話 | 可以：Session 有檔案、提交與驗證；未結項與 Knowledge 記錄來源 Session（packages/core/src/index.ts:378、1031） |
@@ -42,7 +42,7 @@
 | beads | `bd supersede` 以新的一筆取代並關閉舊的（docs/CLI_REFERENCE.md:2653）；`bd stale` 列出久未更新的工作（docs/CLI_REFERENCE.md:2139） | 本身不需要；自動壓縮與 AI 比對重複要模型金鑰，另有不需金鑰的做法（docs/CLI_REFERENCE.md:6214、2045） | Claude Code、Codex、Cursor 等（README:45） |
 | Claude Code | 指示互相矛盾時可能任選其一；`/doctor prompt-audit` 可檢查指示檔 | 需要能使用 Claude 的帳號或供應商；記憶檔在本機 | Claude Code；也能讀 AGENTS.md |
 | claude-mem | 沒有查到 | 不需要雲端帳號（README:251）；整理時會用所選的模型（README:390）。使用統計預設開啟，可關閉（README:151） | Claude Code、Codex、Cursor、OpenCode 等；其他 MCP client 可以搜尋（README:251） |
-| Codex | 沒有查到 | 沒有查到 | 沒有查到 |
+| Codex | 整理時由模型處理矛盾與過時內容，來源刪除後清掉只靠它的記憶（consolidation.md:170、334）；太久沒用到的不再選入（README「Phase 2」）；使用時要說明可能過時（read_path.md:65） | 需要能使用 Codex 的帳號或供應商；記憶檔在本機，擷取時把對話內容送給模型（README「Phase 1」） | Codex |
 | Cursor | 沒有查到 | 沒有查到 | 沒有查到 |
 | mem0 | 抽取只新增、不覆寫（README:57）；可設到期日，也可自行更新 | 預設需要 OpenAI 的模型與 embedding（mem0/llms/openai.py:40、mem0/embeddings/openai.py:15），可換供應商 | 以 SDK 或服務接入，不限編碼 Agent |
 | Work Intelligence | 標示可能過時（packages/core/src/index.ts:1050），可用新的一筆取代舊的（:1044）；是否真的過時由人或 Agent 審查 | 不需要；產品程式不呼叫模型 | 連接設定只支援 Codex 與 Claude Code（packages/agent-setup/src/adopt.ts:49） |
@@ -62,7 +62,7 @@
 
 ## 各自比較合適的情況
 
-這張表是依上面的事實整理的判斷。Codex 與 Cursor 沒有讀到原頁，所以不列。
+這張表是依上面的事實整理的判斷。Cursor 沒有讀到原頁，所以不列。
 
 | 專案 | 它做得比較好的地方 | 什麼情況選它比較合適 |
 | --- | --- | --- |
@@ -70,6 +70,7 @@
 | beads | 任務相依、可接手的工作與稽核；資料跟著 repository 走，可用 Git remote 同步 | 多個 Agent 分工處理有相依關係的長任務 |
 | Claude Code | Claude Code 內建，不必另外安裝；開場自動載入 | 只用 Claude Code，需要的是規則與少量偏好 |
 | claude-mem | 不必要求就會記錄；支援的 Agent 多；有選用的雲端同步 | 不想每次提醒 Agent 保存，也接受由模型整理對話內容 |
+| Codex | Codex 內建，不必另外安裝；開啟後自動從以前的對話整理 | 只用 Codex，想讓它自己記住以前的對話 |
 | mem0 | 可嵌入自己的程式；模型、embedding 與向量庫都能換 | 正在開發自己的 Agent 或應用，需要一層記憶 |
 | Work Intelligence | 一筆工作連著檔案、提交、驗證與未完成事項；有可審查的 Knowledge 與本機 Dashboard；不需要模型金鑰 | 用 Codex 或 Claude Code，想在自己的電腦查「做過什麼、為什麼、還剩什麼」 |
 
@@ -87,7 +88,7 @@
 [beads]: https://pkg.go.dev/github.com/gastownhall/beads@v1.4.2
 [cc]: https://code.claude.com/docs/en/memory
 [cm]: https://www.npmjs.com/package/claude-mem/v/17.20.8
-[cx]: https://developers.openai.com/codex/memories
+[cx]: https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/memories/README.md
 [cxn]: https://www.npmjs.com/package/@openai/codex/v/0.180.0
 [cu]: https://cursor.com/docs/rules
 [m0]: https://pypi.org/project/mem0ai/2.2.1/

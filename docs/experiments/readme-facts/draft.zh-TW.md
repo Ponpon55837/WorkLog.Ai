@@ -103,8 +103,7 @@ node docs/experiments/readme-facts/report.mjs --work=../run --tier=S
 | [beads](https://pkg.go.dev/github.com/gastownhall/beads@v1.4.2) 1.4.2 | 專案裡的 Dolt 資料庫，或 Dolt 伺服器 | Agent 或人用指令建立 | 不需要；選用的 AI 功能要金鑰 | 可標示被哪一筆取代，並列出久未更新的項目 | Claude Code、Codex、Cursor 等 |
 | [Claude Code 內建記憶](https://code.claude.com/docs/en/memory) | 專案裡的 CLAUDE.md；自動記憶在使用者資料夾 | 人寫 CLAUDE.md，Claude 寫自動記憶 | 需要能使用 Claude 的帳號或供應商 | 指示矛盾時可能任選其一；有指令可以檢查 | Claude Code |
 | [claude-mem](https://www.npmjs.com/package/claude-mem/v/17.20.8) 17.20.8 | 本機資料夾，SQLite；雲端同步選用 | 自動擷取，由另一個 Agent 整理 | 不需要雲端帳號；整理時會用所選的模型 | 沒有查到 | Claude Code、Codex、Cursor、OpenCode 等 |
-| Codex 內建記憶 | 沒有查到 | 沒有查到 | 沒有查到 | 沒有查到 | 沒有查到 |
-| Cursor Rules | 沒有查到 | 沒有查到 | 沒有查到 | 沒有查到 | 沒有查到 |
+| [Codex 內建記憶](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/memories/README.md) 0.180.0 | 使用者的 `~/.codex/memories`，加上本機狀態資料庫 | 開啟後，新對話開始時由模型在背景整理以前的對話 | 需要能使用 Codex 的帳號或供應商 | 由模型在整理時處理；使用記憶時會提醒可能過時 | Codex |
 | [mem0](https://pypi.org/project/mem0ai/2.2.1/) 2.2.1 | 預設是本機向量庫；可自架或用雲端 | 你的程式呼叫，預設由模型抽取 | 預設要 OpenAI 金鑰，可換供應商 | 抽取時只新增、不覆寫；可設到期日 | 以函式庫或服務接入，不限編碼 Agent |
 | WorkLog.Ai | 本機 SQLite | Agent 依你的要求保存；你也可以在 Dashboard 編輯 | 不需要 | 標示可能過時，由你或 Agent 審查 | Codex、Claude Code |
 
@@ -115,6 +114,7 @@ node docs/experiments/readme-facts/report.mjs --work=../run --tier=S
 - 想把筆記留成自己能編輯的檔案，或要跨裝置使用：Basic Memory。它的資料就是 Markdown，也有雲端版。
 - 多個 Agent 分工處理有先後相依的長任務：beads。它能記錄任務的相依關係，並用 Git remote 同步。
 - 只用 Claude Code，需要的是規則和少量偏好：它內建的記憶。不必另外安裝，開場會自動載入。
+- 只用 Codex，想讓它自己記住以前的對話：它內建的記憶。預設是關閉的，要先開啟。
 - 不想每次提醒 Agent 保存：claude-mem。它會自動擷取，支援的 Agent 也比較多。
 - 正在開發自己的 Agent 或應用：mem0。它是可以嵌入的函式庫，模型和向量庫都能換。
 - 用 Codex 或 Claude Code，想在自己的電腦查做過什麼、為什麼、驗證過沒有、還剩什麼：WorkLog.Ai。

@@ -103,8 +103,7 @@ This table asks the same questions of several projects that keep memory or work 
 | [beads](https://pkg.go.dev/github.com/gastownhall/beads@v1.4.2) 1.4.2 | A Dolt database in the project, or a Dolt server | Agents or people, with commands | No; optional AI features need a key | Marks what supersedes an item, and lists items not updated for a while | Claude Code, Codex, Cursor and others |
 | [Claude Code built-in memory](https://code.claude.com/docs/en/memory) | CLAUDE.md in the project; auto memory in your home folder | People write CLAUDE.md, Claude writes auto memory | Needs an account or provider for Claude | May pick one of two conflicting instructions; a command audits them | Claude Code |
 | [claude-mem](https://www.npmjs.com/package/claude-mem/v/17.20.8) 17.20.8 | A local folder with SQLite; cloud sync optional | Captured automatically, summarized by a second agent | No cloud account; summarizing uses the model you choose | Not found | Claude Code, Codex, Cursor, OpenCode and others |
-| Codex built-in memory | Not found | Not found | Not found | Not found | Not found |
-| Cursor Rules | Not found | Not found | Not found | Not found | Not found |
+| [Codex built-in memory](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/memories/README.md) 0.180.0 | `~/.codex/memories` in your home folder, plus a local state database | Once turned on, a model processes earlier conversations in the background when a new one starts | Needs an account or provider for Codex | A model resolves it while consolidating; the Agent is told to say when a memory may be stale | Codex |
 | [mem0](https://pypi.org/project/mem0ai/2.2.1/) 2.2.1 | A local vector store by default; self-hosted or cloud also available | Your program calls it; a model extracts by default | An OpenAI key by default; other providers work | Extraction only adds and never overwrites; expiry dates are supported | Used as a library or service, not only for coding Agents |
 | WorkLog.Ai | Local SQLite | Agents, when you ask; you can edit in the Dashboard | No | Flags items as possibly stale for you or an Agent to review | Codex, Claude Code |
 
@@ -115,6 +114,7 @@ Licences, export, deletion and interfaces are in the [full comparison (Tradition
 - You want notes as files you can edit, or need them on several devices: Basic Memory. Its data is Markdown, and it has a cloud version.
 - Several Agents share long tasks that depend on each other: beads. It records dependencies between tasks and syncs through a Git remote.
 - You use only Claude Code and need rules and a few preferences: its built-in memory. There is nothing to install, and it loads at the start of a session.
+- You use only Codex and want it to remember earlier conversations by itself: its built-in memory. It is off by default, so turn it on first.
 - You don't want to ask the Agent to save: claude-mem. It captures work automatically and supports more Agents.
 - You are building your own Agent or app: mem0. It is a library you can embed, and both the model and the vector store can be changed.
 - You use Codex or Claude Code and want to look up, on your own computer, what was done, why, whether it was verified and what is left: WorkLog.Ai.
