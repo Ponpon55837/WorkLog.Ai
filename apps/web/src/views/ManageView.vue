@@ -205,7 +205,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         {{ t("manage.policy") }}
       </UiFlash>
       <div class="manage__projects">
-        <h3>{{ t("common.project") }}</h3>
+        <h3>{{ t("nav.projects") }}</h3>
         <UiIconButton :icon="PhPlus" class="manage__add" :label="t('common.addProject')" @click="addOpen = true" />
       </div>
     </template>
