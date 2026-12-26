@@ -78,6 +78,7 @@ const {
   knowledgeError,
   knowledgeSkippedRecords,
   knowledgePending,
+  knowledgePossiblyStale,
 } = storeToRefs(knowledgeStore);
 const { loadKnowledge, retryKnowledge, setKnowledgeListActive, setConventionsActive } = knowledgeStore;
 const kindCountsStore = useKnowledgeKindCountsStore();
@@ -430,7 +431,12 @@ onBeforeUnmount(() => {
   >
     {{ t("common.searchSkippedRecords", { count: knowledgeSkippedRecords }) }}
   </UiFlash>
-  <PendingNotice v-if="tab === 'list' && !isAgentView && knowledgePending" :reason="knowledgePending" />
+  <!-- A list of the possibly stale alone is itself short of records. -->
+  <PendingNotice
+    v-if="tab === 'list' && !isAgentView && knowledgePending"
+    :reason="knowledgePending"
+    :staleness="knowledgePossiblyStale !== 'only'"
+  />
 
   <KnowledgeCandidateEditorDialog :project-root="selectedProjectRoot" />
   <KnowledgePagePanel :projects="trackedProjects" />
