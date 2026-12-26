@@ -4,8 +4,9 @@
  * migrations run; any other missing parent stops the upgrade, which then says what it met.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { MISSING_PROJECT_ROOT } from "@work-intelligence/core";
+import { boundedText, MISSING_PROJECT_ROOT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { brokenConstraint } from "./foreign-key-violations.js";
 import { quoteIdentifier } from "./stored-times.js";
 
 /** The name a placeholder gets; a row that still has it was not renamed. */
@@ -89,27 +90,41 @@ export function addMissingProjects(db: DatabaseSync): void {
   }
 }
 
-/** Per table, the rows whose parent other than a project is missing: how many, and the first one's id. */
+/**
+ * Per table, the rows whose parent other than a project is missing: how many, and the first one's id. The check gives a
+ * row of a WITHOUT ROWID table no rowid, so those rows are counted by the condition they break. A message holds an id
+ * only as `boundedText`: it is text from the database. Cost: the check, and one scan per such table.
+ */
 export function describeMissingParents(db: DatabaseSync): string | undefined {
   const rows = db.prepare("PRAGMA foreign_key_check").all() as Array<{
     table: string;
     rowid: number | null;
     parent: string;
+    fkid: number;
   }>;
-  const found = new Map<string, Set<number | null>>();
-  for (const { table, rowid, parent } of rows) {
+  const found = new Map<string, { rowids: Set<number>; constraints: Map<number, string> }>();
+  for (const { table, rowid, parent, fkid } of rows) {
     if (parent === "projects" || table === "related_work_dirty") continue;
-    found.set(table, (found.get(table) ?? new Set()).add(rowid));
+    const group = found.get(table) ?? { rowids: new Set<number>(), constraints: new Map<number, string>() };
+    if (rowid === null) group.constraints.set(fkid, parent);
+    else group.rowids.add(rowid);
+    found.set(table, group);
   }
   if (found.size === 0) return undefined;
   return [...found]
-    .map(([table, rowids]) => {
-      const rowid = [...rowids][0] ?? null;
-      const row =
-        rowid !== null && columnNames(db, table).includes("id")
-          ? (db.prepare(`SELECT id FROM ${quoteIdentifier(table)} WHERE rowid = ?`).get(rowid) as { id: unknown })
-          : undefined;
-      return `${table} ${rowids.size} 筆（第一筆 ID ${String(row?.id ?? rowid ?? "無法取得")}）`;
+    .map(([table, { rowids, constraints }]) => {
+      const [rowid] = rowids;
+      if (rowid === undefined) {
+        const broken = [...constraints].map(([id, parent]) => `(${brokenConstraint(db, table, parent, id).condition})`);
+        const { n } = db
+          .prepare(`SELECT count(*) AS n FROM ${quoteIdentifier(table)} c WHERE ${broken.join(" OR ")}`)
+          .get() as { n: number };
+        return `${table} ${n} 筆（第一筆 ID 無法取得）`;
+      }
+      const row = columnNames(db, table).includes("id")
+        ? (db.prepare(`SELECT id FROM ${quoteIdentifier(table)} WHERE rowid = ?`).get(rowid) as { id: unknown })
+        : undefined;
+      return `${table} ${rowids.size} 筆（第一筆 ID ${boundedText(String(row?.id ?? rowid))}）`;
     })
     .join("、");
 }
