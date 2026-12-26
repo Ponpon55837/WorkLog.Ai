@@ -643,7 +643,8 @@ export class AgentReviewService {
     if (replay) return replay;
     this.recoverStale();
     const rootPath = policy.project.rootPath;
-    if (input.complete === true) this.dependencies.pages.catchUp();
+    // Any verdict may be the last one, which completes the request and keeps its list of pages.
+    this.dependencies.pages.catchUp();
     const outcome = runImmediateTransaction(this.db, (): SubmitAgentReviewVerdictsResult | { applied: Applied } => {
       const current = this.requestRow(row.id);
       if (!current) return { outcome: "not_found", requestId: row.id };
