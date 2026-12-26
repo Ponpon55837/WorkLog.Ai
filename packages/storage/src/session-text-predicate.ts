@@ -41,7 +41,7 @@ export const SESSION_TEXT_VALUES_SQL = `SELECT LOWER(s.title) AS value FROM sess
  * every word. No SQL comment: a ledger keys the statement by its text with whitespace runs made one space, which would
  * join a `--` comment with what follows it.
  */
-export function sessionTextClause(words: readonly string[]): { sql: string; parameters: string[] } {
+function sessionTextClause(words: readonly string[]): { sql: string; parameters: string[] } {
   const cap = listSearchRowCap(SESSION_SEARCH_ROW_BYTES);
   const perWord = words.map(
     (_, index) =>
@@ -62,4 +62,11 @@ export function sessionTextClause(words: readonly string[]): { sql: string; para
           )) THEN 1 ELSE 0 END`,
   );
   return { sql: `(${perWord.join(" AND ")})`, parameters: words.flatMap((word) => [word, word, word, word, word]) };
+}
+
+/** `filter` for the Sessions whose text holds every word: last, so that a row the rest rejects is not read. */
+export function withWords(filter: SessionConditions, words: readonly string[]): SessionConditions {
+  if (words.length === 0) return filter;
+  const text = sessionTextClause(words);
+  return { clauses: [...filter.clauses, text.sql], parameters: [...filter.parameters, ...text.parameters] };
 }

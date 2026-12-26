@@ -1,0 +1,227 @@
+/*
+ * The text search of the Sessions list (#659), read from the `session_text` projection. For a filter F and the words T,
+ * in one snapshot:
+ *
+ *   matches = { s in Index | s not in U, F(s), T(s) }  ∪  { s in U | F(s), T(s) by the substring predicate }
+ *
+ * U is what the index may hold wrongly or not at all: the Sessions queued above the projection's checkpoint and those it
+ * passed over (`projection_skips`). So the answer is the substring predicate's whatever the state of the index; at rest
+ * U holds only what the index cannot.
+ */
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { PageInfo } from "@work-intelligence/core";
+import { throughIndex } from "./database-schema.js";
+import { PLACE_SEQ_BITS, placeMinute, SESSION_TEXT, textRowid } from "./projector/session-text.js";
+import { projectionStanding, queuedAbove, unreadableReason } from "./projector/projector.js";
+import type { SessionKeyRow } from "./query/keyset-specs.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
+import {
+  pageSlice,
+  ScannedTextMatches,
+  type KeyBound,
+  type SessionPlace,
+  type SessionTextMatches,
+  type SessionTextQuery,
+} from "./session-text-matches.js";
+import { withWords, type SessionConditions } from "./session-text-predicate.js";
+import { compareSqlText } from "./sql-text-order.js";
+
+/** What the index holds as another character: NUL, the separator (with all controls), and what the tokenizer replaces. */
+const UNINDEXED = /[\p{Cc}\p{Cs}\ufffd-\uffff]/u;
+const LAST_CHARACTERS = "\u{10ffff}".repeat(3);
+const SEQ_MASK = 2 ** PLACE_SEQ_BITS - 1;
+const SHORT_WORD_SQL = "SELECT doc FROM session_text_terms WHERE term >= ? AND term <= ?";
+const KEY = "s.completed_at, s.walk_seq";
+
+type Match = { readonly id: string; readonly completed_at: string; readonly walk_seq: number };
+type Direction = "asc" | "desc";
+
+const phrase = (text: string) => `"${text.replaceAll('"', '""')}"`;
+const compareKeys = (a: SessionKeyRow, b: SessionKeyRow) =>
+  compareSqlText(a.completed_at, b.completed_at) || a.walk_seq - b.walk_seq;
+
+/**
+ * How each word is looked up. Three characters or more: a phrase of trigrams. One or two: every place in the index whose
+ * trigram starts with it (`short`), which costs the word's occurrences, not the Sessions. Left for the substring
+ * predicate: a word with a character the index replaces, and one ASCII character, which occurs more often than there
+ * are Sessions to read.
+ */
+function lookUp(words: readonly string[]): { long: string[]; short: string[]; left: string[] } {
+  const found = { long: [] as string[], short: [] as string[], left: [] as string[] };
+  for (const word of words) {
+    const length = [...word].length;
+    if (UNINDEXED.test(word) || (length === 1 && word < "\x80")) found.left.push(word);
+    else (length >= 3 ? found.long : found.short).push(word);
+  }
+  return found;
+}
+
+/** U, in the caller's snapshot. */
+function unsettledIds(db: DatabaseSync): string[] {
+  const rows = db
+    .prepare(
+      `SELECT entity_id AS id FROM record_changes
+       WHERE ${queuedAbove(SESSION_TEXT, "(SELECT last_revision FROM projection_state WHERE name = ?)")}
+       UNION SELECT entity_id FROM projection_skips WHERE name = ?`,
+    )
+    .all(SESSION_TEXT.name, ...SESSION_TEXT.entityTypes, SESSION_TEXT.name) as Array<{ id: string }>;
+  return rows.map(({ id }) => id);
+}
+
+class IndexedTextMatches implements SessionTextMatches {
+  /** The rowids come from the full-text index in their order; otherwise from a short word's places, in none. */
+  private readonly ordered: boolean;
+  /** Whether the index has every column the search reads, so that no `sessions` row is read. */
+  private readonly narrow: boolean;
+  private readonly from: string;
+  private readonly parameters: readonly SQLInputValue[];
+  private readonly scanned: SessionConditions;
+
+  private constructor(
+    private readonly db: DatabaseSync,
+    query: SessionTextQuery,
+    { long, short, left }: ReturnType<typeof lookUp>,
+    private readonly unsettled: readonly string[],
+  ) {
+    this.ordered = long.length > 0;
+    this.scanned = withWords(query.filter, query.words);
+    const rows = withWords(query.filter, left);
+    this.narrow = query.indexHoldsFilter && left.length === 0;
+    const row = this.narrow ? "s" : "t";
+    // The short words that filter the rows; without a longer word the first of them gives the rows.
+    const filters = this.ordered ? short : short.slice(1);
+    const places = (word: string) => [word, word + LAST_CHARACTERS];
+    const { from, before } = query.completed;
+    const where = [
+      ...(this.ordered ? ["session_text_fts MATCH ?"] : []),
+      // `+`: as a bound on the rowid, FTS5 would run the MATCH once per place of the short word.
+      ...filters.map(() => `+f.rowid IN (${SHORT_WORD_SQL})`),
+      ...(unsettled.length > 0 ? [`${row}.session_id NOT IN (SELECT value FROM json_each(?))`] : []),
+      ...(from === undefined ? [] : ["f.rowid >= ?"]),
+      ...(before === undefined ? [] : ["f.rowid <= ?"]),
+      ...rows.clauses,
+    ];
+    this.from = `FROM ${this.ordered ? "session_text_fts f" : `(SELECT DISTINCT doc AS rowid FROM (${SHORT_WORD_SQL})) f`}
+      CROSS JOIN ${throughIndex("idx_session_texts_place", row)}
+        ON ${row}.completed_minute = f.rowid >> ${PLACE_SEQ_BITS} AND ${row}.walk_seq = f.rowid & ${SEQ_MASK}
+      ${this.narrow ? "" : `CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = t.session_id`}
+      WHERE ${where.join(" AND ") || "1"}`;
+    this.parameters = [
+      ...(this.ordered ? [long.map(phrase).join(" AND ")] : places(short[0]!)),
+      ...filters.flatMap(places),
+      ...(unsettled.length > 0 ? [idListJson(unsettled)] : []),
+      ...(from === undefined ? [] : [textRowid(placeMinute(from), 0)]),
+      ...(before === undefined ? [] : [textRowid(placeMinute(before), SEQ_MASK)]),
+      ...rows.parameters,
+    ];
+  }
+
+  /** The search, or undefined when the text has to be read: no index to read in this snapshot, or no word it can find. */
+  public static open(db: DatabaseSync, query: SessionTextQuery): IndexedTextMatches | undefined {
+    // The index's state and its rows are of one snapshot, or the state says nothing about the rows.
+    if (!db.isTransaction || unreadableReason(projectionStanding(db, SESSION_TEXT), SESSION_TEXT)) return undefined;
+    const words = lookUp(query.words);
+    if (words.long.length + words.short.length === 0) return undefined;
+    return new IndexedTextMatches(db, query, words, unsettledIds(db));
+  }
+
+  /** The total costs one full-text row and one index seek per match, whatever the text's size. */
+  public page(pageOf: (total: number) => PageInfo): { pageInfo: PageInfo; ids: string[] } {
+    const { count } = this.db.prepare(`SELECT COUNT(*) AS count ${this.from}`).get(...this.parameters) as {
+      count: number;
+    };
+    const unsettled = this.scan();
+    const pageInfo = pageOf(count + unsettled.length);
+    const newest = this.merged(this.indexed(pageInfo.page * pageInfo.pageSize), unsettled);
+    return { pageInfo, ids: pageSlice(newest, pageInfo) };
+  }
+
+  public first(limit: number, bound?: KeyBound): string[] {
+    const indexed = this.indexed(limit, bound);
+    const last = indexed.length === limit ? indexed.at(-1) : undefined;
+    // A Session of U past the last row cannot be among the first `limit`, so its text is not read.
+    const end = last && { sql: `AND (${KEY}) > (?, ?)`, parameters: [last.completed_at, last.walk_seq] };
+    return this.merged(indexed, this.scan(bound, end)).slice(0, limit);
+  }
+
+  public place(session: SessionKeyRow): SessionPlace | undefined {
+    const key = [session.completed_at, session.walk_seq];
+    const tally = this.db
+      .prepare(
+        `SELECT COUNT(*) AS total, COALESCE(SUM((${KEY}) > (?, ?)), 0) AS newer,
+           COALESCE(SUM(s.walk_seq = ?), 0) AS member ${this.from}`,
+      )
+      .get(...key, session.walk_seq, ...this.parameters) as { total: number; newer: number; member: number };
+    const unsettled = this.scan();
+    const newer = unsettled.filter((match) => compareKeys(match, session) > 0);
+    const older = unsettled.filter((match) => compareKeys(match, session) < 0);
+    if (tally.member + unsettled.length - newer.length - older.length === 0) return undefined;
+    const { completed_at: at } = session;
+    const before = this.indexed(1, { sql: `AND (${KEY}) > (?, ?)`, parameters: key, notBefore: at }, "asc");
+    const after = this.indexed(1, { sql: `AND (${KEY}) < (?, ?)`, parameters: key, notAfter: at });
+    return {
+      position: tally.newer + newer.length + 1,
+      total: tally.total + unsettled.length,
+      previous_id: this.merged(before, newer).at(-1) ?? null,
+      next_id: this.merged(after, older)[0] ?? null,
+    };
+  }
+
+  /** The ids of both kinds of match, newest first. */
+  private merged(indexed: readonly Match[], unsettled: readonly Match[]): string[] {
+    return [...indexed, ...unsettled].sort((a, b) => compareKeys(b, a)).map(({ id }) => id);
+  }
+
+  /**
+   * The first `limit` matches of the index inside `bound`, newest first (`desc`) or oldest first. The full-text rows come
+   * in the order of their minute, so the walk ends with the minute that holds the `limit`-th match; that minute is read
+   * whole and ordered by the key. The places of a short word have no order: all of its matches are sorted.
+   */
+  private indexed(
+    limit: number,
+    bound: KeyBound & { readonly notBefore?: string } = { sql: "", parameters: [] },
+    direction: Direction = "desc",
+  ): Match[] {
+    const down = direction === "desc";
+    const { notBefore, notAfter } = bound;
+    const inside = `${this.from} ${bound.sql} ${notBefore === undefined ? "" : "AND f.rowid >= ?"} ${notAfter === undefined ? "" : "AND f.rowid <= ?"}`;
+    const parameters = [
+      ...this.parameters,
+      ...bound.parameters,
+      ...(notBefore === undefined ? [] : [textRowid(placeMinute(notBefore), 0)]),
+      ...(notAfter === undefined ? [] : [textRowid(placeMinute(notAfter), SEQ_MASK)]),
+    ];
+    // The place of the last of the first `limit` matches, or of the last match when there are fewer.
+    const last = `(SELECT ${down ? "MIN" : "MAX"}(place) FROM (SELECT f.rowid AS place ${inside}
+      ORDER BY f.rowid ${direction} LIMIT ?))`;
+    const cut = down
+      ? `AND f.rowid >= ${last} >> ${PLACE_SEQ_BITS} << ${PLACE_SEQ_BITS}`
+      : `AND f.rowid <= ${last} | ${SEQ_MASK}`;
+    return this.db
+      .prepare(
+        `SELECT ${this.narrow ? "s.session_id" : "s.id"} AS id, ${KEY} ${inside} ${this.ordered ? cut : ""}
+         ORDER BY s.completed_at ${direction}, s.walk_seq ${direction} LIMIT ?`,
+      )
+      .all(...parameters, ...(this.ordered ? [...parameters, limit] : []), limit) as Match[];
+  }
+
+  /** The matches of U inside the bounds, by the substring predicate. */
+  private scan(...bounds: ReadonlyArray<KeyBound | undefined>): Match[] {
+    if (this.unsettled.length === 0) return [];
+    return this.db
+      .prepare(
+        `SELECT s.id, ${KEY} FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         WHERE ${this.scanned.clauses.join(" AND ")} ${bounds.map((bound) => bound?.sql ?? "").join(" ")}`,
+      )
+      .all(
+        idListJson(this.unsettled),
+        ...this.scanned.parameters,
+        ...bounds.flatMap((bound) => bound?.parameters ?? []),
+      ) as Match[];
+  }
+}
+
+/** The one place that decides how a text search is answered. */
+export function sessionTextMatches(db: DatabaseSync, query: SessionTextQuery): SessionTextMatches {
+  return (query.sourceIsNarrow ? undefined : IndexedTextMatches.open(db, query)) ?? new ScannedTextMatches(db, query);
+}

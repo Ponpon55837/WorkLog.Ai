@@ -108,7 +108,6 @@ const SEEKS: Record<
   "cursor, date range": { page: { index: /^idx_sessions_project_/, columns: ["project_id", "completed_at"] } },
   "cursor, all projects, voided only": {},
   "cursor, all projects, one Agent": {},
-  "cursor, all projects, text": {},
   "page numbers, all projects, one Agent": {
     total: { index: /^idx_sessions_agent_client_project$/, columns: ["agent_client"] },
   },
@@ -125,6 +124,11 @@ function checkPlans(f: ReturnType<typeof fixture>, big: { id: string }) {
     expect(calls.length, name).toBeGreaterThan(0);
     for (const call of calls) {
       const isCount = /COUNT\(\*\)/.test(call.sql);
+      if (call.sql.includes("FROM json_each(?) ids")) {
+        // The rows of a text page, each by its id once the words have said which.
+        expectBoundedPlan(f.db, call, { index: /^sqlite_autoindex_sessions_1$/, columns: ["id"] }, `${name} (rows)`);
+        continue;
+      }
       const label = `${name}${isCount ? " (total)" : ""}`;
       const facts = expectBoundedPlan(f.db, call, SEEKS[name]?.[isCount ? "total" : "page"], label);
       expect(facts.detail, label).toMatch(/USING (COVERING )?INDEX idx_sessions/);
@@ -443,6 +447,10 @@ describe("Sessions list query plans", () => {
         idx_session_diagrams_session: (opened) => opened.getSessionDetail(cited),
         idx_session_verification_updates_session: (opened) => opened.getSessionDetail(cited),
         idx_void_audit_session: (opened) => opened.getSessionDetail(cited),
+        idx_session_texts_place: (opened) => {
+          buildProjections(opened);
+          return opened.listSessionsPage({ query: "listed" });
+        },
         idx_path_stats_rank: (opened) => {
           buildProjections(opened);
           return opened.getHotspots({});

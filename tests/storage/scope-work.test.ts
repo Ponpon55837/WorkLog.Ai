@@ -21,8 +21,8 @@ useSequentialIds();
 // - E1: rows outside the scope (300 Sessions of a paused project, with their items, Knowledge, events and Agent
 //   reviews, and 20 empty paused projects) add no work: the same statements, rows and VM steps.
 // - E2: two batches of P empty tracked projects add the same work each: statements, rows and VM steps.
-// Statements that read a `search_*` table are left out one by one: full-text and path search are driven by those
-// tables, which no index leads with a project, so a hit outside the scope is read before it is dropped. E1 holds each
+// Statements that read a `search_*` or `session_text*` table are left out one by one: text and path search are driven by
+// those tables, which no index leads with a project, so a hit outside the scope is read before it is dropped. E1 holds each
 // statement on its own; the statements listed in `PHASE_3`, each by read and text, do not meet it yet, and each must
 // still miss it, so an entry that meets it is removed.
 
@@ -576,8 +576,8 @@ function added(before: ObservedRead[], after: ObservedRead[]) {
 }
 
 /**
- * The read's statements that read no search table: full-text and path search are driven by the `search_*` tables
- * (named as `sqlite_schema` lists them, so an alias such as `search_events` is no table), which no index leads with a
+ * The read's statements that read no search table: full-text and path search are driven by the `search_*` and
+ * `session_text*` tables (named as `sqlite_schema` lists them, so an alias such as `search_events` is no table), which no index leads with a
  * project, so a hit outside the scope is read before it is dropped. The read's other statements are held to E1 and E2.
  */
 function withoutSearchTables(reads: ObservedRead[], searchTables: RegExp): ObservedRead[] {
@@ -611,7 +611,9 @@ function searchTablesOf(path: string): RegExp {
   try {
     const names = (
       db
-        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'search\\_%' ESCAPE '\\'")
+        .prepare(
+          "SELECT name FROM sqlite_schema WHERE type = 'table' AND (name GLOB 'search_*' OR name GLOB 'session_text*')",
+        )
         .all() as Array<{ name: string }>
     ).map((row) => row.name);
     if (names.length === 0) throw new Error("The fixture has no search tables.");
@@ -680,24 +682,6 @@ const WALK = {
     p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY s.completed_at DESC, s.walk_seq
     DESC LIMIT ?`,
   ),
-  /** The Session list's text query. */
-  TEXT_QUERY: normalized(
-    `SELECT s.id FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND (CASE WHEN
-    wi_list_search_charge(COALESCE(octet_length(s.title), 0) + COALESCE(octet_length(s.summary), 0) +
-    COALESCE(octet_length(s.work_summary_json), 0) + COALESCE(octet_length(s.changed_files_json), 0), s.rowid)
-    AND (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0 OR EXISTS ( SELECT 1 FROM json_each(CASE WHEN
-    json_valid(s.work_summary_json) THEN s.work_summary_json ELSE '{}' END) section, json_each(CASE WHEN
-    section.type = 'array' THEN section.value ELSE '[]' END) line WHERE instr(LOWER(line.value), ?) > 0 ) OR
-    EXISTS ( SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json) AND
-    json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END) file WHERE
-    instr(LOWER(file.value), ?) > 0 ) OR COALESCE(wi_list_search_more_again(s.rowid),
-    wi_list_search_more((SELECT COALESCE(SUM(octet_length(charged_events.summary)), 0) FROM work_events
-    charged_events INDEXED BY idx_events_session_occurred WHERE charged_events.session_id = s.id), s.rowid)) AND
-    EXISTS ( SELECT 1 FROM work_events search_events INDEXED BY idx_events_session_occurred WHERE
-    search_events.session_id = s.id AND instr(LOWER(search_events.summary), ?) > 0 )) THEN 1 ELSE 0 END) AND
-    s.project_id IN (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked')
-    ORDER BY s.completed_at DESC, s.walk_seq DESC`,
-  ),
 };
 
 /**
@@ -719,9 +703,6 @@ const PHASE_3: ReadonlyArray<{ read: string; sql: string; issue: "#659"; reason:
     ["getReport (decisions, events, evidence) (first page)", WALK.REPORT_STARTED],
     ["getReport (decisions, events, evidence) (deep page)", WALK.REPORT_COMPLETED],
     ["getReport (decisions, events, evidence) (no hit)", WALK.REPORT_STARTED],
-    ["listSessionsPage (text query) (first page)", WALK.TEXT_QUERY],
-    ["listSessionsPage (text query) (deep page)", WALK.TEXT_QUERY],
-    ["listSessionsPage (text query) (no hit)", WALK.TEXT_QUERY],
   ] as const
 ).map(([read, sql]) => ({
   read,

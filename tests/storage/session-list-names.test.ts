@@ -668,6 +668,7 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
         names: { executions: 0, rows: 0 },
         identity: { executions: 0, rows: 0 },
         projectRead: { executions: 0, rows: 0 },
+        matches: { executions: 0, rows: 0 },
       };
       for (const [sql, total] of totals.bySql) {
         const kind =
@@ -677,7 +678,9 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
               ? "names"
               : /^SELECT name, status FROM projects WHERE id = \?/.test(sql)
                 ? "projectRead"
-                : "main";
+                : /^SELECT s\.id FROM/.test(sql)
+                  ? "matches"
+                  : "main";
         by[kind].executions += total.executions;
         by[kind].rows += total.rows;
       }
@@ -691,8 +694,11 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
       expect(by.main.executions).toBe(1);
       expect(by.main.rows).toBe(m + (kL === L && L < N ? 1 : 0));
       expect(by.projectRead.executions).toBe(known.size);
-      expect(totals.executions).toBe(1 + by.names.executions + by.projectRead.executions + by.identity.executions);
-      expect(totals.rows).toBe(by.main.rows + by.names.rows + by.projectRead.rows + by.identity.rows);
+      // A text search first finds the ids of the longest page and its look-ahead row; `main` reads the rows weighed.
+      const searches = "query" in options;
+      expect(by.matches).toEqual({ executions: searches ? 1 : 0, rows: searches ? Math.min(L + 1, N) : 0 });
+      expect(totals.executions).toBe(Object.values(by).reduce((sum, { executions }) => sum + executions, 0));
+      expect(totals.rows).toBe(Object.values(by).reduce((sum, { rows }) => sum + rows, 0));
       // Three: the bounds that need no model, from the parameters only.
       expect(by.names.executions).toBeLessThanOrEqual(asks ? Math.min(L, projectsInList) : 1);
       expect(by.main.rows).toBeLessThanOrEqual(L + 1);
