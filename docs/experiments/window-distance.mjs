@@ -20,11 +20,6 @@ const database = new DatabaseSync(input, { readOnly: true });
 
 const WINDOWS = [
   {
-    id: "knowledge.appliesTo.scan",
-    limit: 2000,
-    sql: "SELECT project_id AS key, COUNT(*) AS n FROM knowledge WHERE applies_to_json <> '[]' GROUP BY project_id",
-  },
-  {
     id: "candidates.overlap (Knowledge)",
     limit: 1000,
     sql: "SELECT project_id AS key, COUNT(*) AS n FROM knowledge WHERE status IN ('active', 'archived') GROUP BY project_id",
