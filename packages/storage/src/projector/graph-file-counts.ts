@@ -5,7 +5,7 @@
  * so its rows are the graph's file nodes and their entries its changed-file edges, for Sessions without a skip.
  */
 import type { PrepareOnce, ProjectionRow } from "./projector.js";
-import { signedRows } from "./row-difference.js";
+import { KeptCountError, signedRows } from "./row-difference.js";
 
 /** `stored_as` of a row: the names one list spells `exact` with, or null when that is `exact` once. */
 export function storedAs(exact: string, names: readonly string[]): string | null {
@@ -50,7 +50,7 @@ export function maintainGraphFiles(
   for (const { projectId, path, entries } of changes.values()) {
     if (entries === 0) continue;
     const left = (add.get(projectId, path, entries) as { entries: number }).entries;
-    if (left < 0) throw new Error("graph_files does not hold what session_paths lost.");
+    if (left < 0) throw new KeptCountError("graph_files");
     if (left === 0) drop.run(projectId, path);
   }
 }

@@ -15,6 +15,7 @@ import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
 import { emptyDerivedTableSql, withFtsWrites } from "../sqlite-fts.js";
 import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
+import { KeptCountError } from "./row-difference.js";
 
 /** @internal test-only until a product projection is written. */
 export interface EntityRef {
@@ -453,7 +454,8 @@ export type SliceResult = { readonly busy: true } | { readonly busy: false; read
  * One slice: one IMMEDIATE transaction, one projection, one kind of work, then one bounded reclaim (also when the
  * projection did not move or may not be written). It never waits for the write lock: another writer makes it `busy`.
  * A projection with no state row, or stored at a lower version, begins its build first (unless `mayBuild` is false); one
- * stored at a higher version is not written at all.
+ * stored at a higher version is not written at all. One whose kept counts prove wrong is reset in place of the slice's
+ * work, so readers are told it is built again; found during a build that is a defect, which another build would meet too.
  */
 export function runProjectionSlice(
   db: DatabaseSync,
@@ -469,10 +471,15 @@ export function runProjectionSlice(
     let done = 0;
     if (state.version === projection.version) {
       const slice = sliceOf(db);
-      done =
-        work === "changes"
-          ? applyChanges(slice, projection, state.last_revision, options)
-          : applyWalk(slice, projection, options);
+      try {
+        done =
+          work === "changes"
+            ? applyChanges(slice, projection, state.last_revision, options)
+            : applyWalk(slice, projection, options);
+      } catch (error) {
+        if (!(error instanceof KeptCountError) || projectionStanding(db, projection)?.building) throw error;
+        resetProjection(db, projection);
+      }
     }
     reclaim(db, options.maxEntities);
     return done;
@@ -502,8 +509,8 @@ function sliceTransaction(db: DatabaseSync, operation: () => number): SliceResul
  * the rows to apply = the queue's deletions above the projection's checkpoint, those of this transaction and any that
  * were still waiting. Deleted facts derive no rows, so the rule takes the entity's rows, skips and aggregate shares away.
  * No checkpoint moves; a slice meets the same rows again and finds nothing to change. A projection with no state row
- * holds nothing; one stored at a lower version is reset; one stored higher cannot be corrected by this build, so the
- * deletion fails whole.
+ * holds nothing; one stored at a lower version, or whose kept counts prove wrong, is reset; one stored higher cannot be
+ * corrected by this build, so the deletion fails whole.
  */
 export function applyDeletions(db: DatabaseSync, projections: readonly ProjectionDefinition[]): void {
   const slice = sliceOf(db);
@@ -524,7 +531,13 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
          WHERE op <> 'upsert' AND op = 'delete' AND revision > ? ORDER BY revision`,
       )
       .all(state.last_revision) as unknown as QueueRow[];
-    for (const row of rows) cover(slice, projection, row);
+    try {
+      for (const row of rows) cover(slice, projection, row);
+    } catch (error) {
+      if (!(error instanceof KeptCountError)) throw error;
+      resetProjection(db, projection);
+      continue;
+    }
     // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
     if (rows.some((row) => projection.entityTypes.includes(row.type))) projection.afterDeletions?.(db);
   }

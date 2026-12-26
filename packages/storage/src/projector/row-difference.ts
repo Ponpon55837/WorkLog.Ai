@@ -8,3 +8,10 @@ export function* signedRows(
   for (const row of removed) yield [row, -1];
   for (const row of added) yield [row, 1];
 }
+
+/** A count kept over the rows holds less than they lost, so it is not theirs: only counting them all again can mend it. */
+export class KeptCountError extends Error {
+  constructor(table: string) {
+    super(`${table} does not hold what session_paths lost.`);
+  }
+}

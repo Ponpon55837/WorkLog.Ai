@@ -7,6 +7,7 @@ import { backupDatabase, restoreDatabase } from "../../packages/storage/src/back
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
+import { projectionStanding, resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { checkPaths, closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { pathTables, pathTruth } from "../helpers/session-paths-truth.js";
@@ -32,7 +33,7 @@ function world(...names: string[]) {
     return { id: project.id, name, root };
   });
   let serial = 0;
-  const finalize = (files: string[], { day = 1, status = "passed" as const, project = 0 } = {}) => {
+  const finalize = (files: string[], { day = 1, status = "passed" as "passed" | "failed", project = 0 } = {}) => {
     const result = store.finalizeSession({
       projectRoot: projects[project]!.root,
       idempotencyKey: `k${(serial += 1)}`,
@@ -461,5 +462,93 @@ describe("redaction and restore", () => {
       initializeStaging: (db) => initializeWorkIntelligenceDatabase(db, ":memory:"),
     });
     made.inside(empty);
+  });
+});
+
+describe("kept counts that lack what the rows lose", () => {
+  /** What damages a count from outside, and a Session whose void then takes more from it than it holds. */
+  const DAMAGES: ReadonlyArray<{ name: string; sql: string }> = [
+    { name: "a name's entries gone", sql: "DELETE FROM graph_files WHERE path = 'a.ts'" },
+    { name: "a name's entries too few", sql: "UPDATE graph_files SET entries = 0 WHERE path = 'a.ts'" },
+    { name: "a path's counts gone", sql: "DELETE FROM path_stats WHERE path_key = 'a.ts'" },
+    { name: "a path's Sessions too few", sql: "UPDATE path_stats SET session_count = 0 WHERE path_key = 'a.ts'" },
+    { name: "a path's failures too few", sql: "UPDATE path_stats SET failed_count = 0 WHERE path_key = 'a.ts'" },
+    { name: "a path's Sessions too many", sql: "UPDATE path_stats SET session_count = 9 WHERE path_key = 'a.ts'" },
+  ];
+  const READERS: ReadonlyArray<{ name: string; read(w: ReturnType<typeof world>): unknown }> = [
+    {
+      name: "the graph",
+      read: ({ store, projects: [one] }) =>
+        store.getGraphPath({ from: `file:${one!.id}:a.ts`, to: `project:${one!.id}` }),
+    },
+    { name: "the hotspots", read: ({ store }) => store.getHotspots({}) },
+    {
+      name: "a file's history",
+      read: ({ store, projects: [one] }) => store.getFileHistory({ projectRoot: one!.root, paths: ["a.ts"] }),
+    },
+  ];
+
+  /** One failed Session lists `a.ts`; the counts are damaged, then the Session is voided. */
+  function damaged(sql: string) {
+    const w = world();
+    const id = w.finalize(["a.ts"], { status: "failed" });
+    w.finalize(["b.ts"]);
+    w.settled();
+    expect(w.db.prepare(sql).run().changes).toBe(1);
+    w.store.setSessionVoid({ sessionId: id, voided: true, reason: "x" });
+    return { ...w, id };
+  }
+
+  describe.each(DAMAGES)("$name", ({ sql }) => {
+    it.each(READERS)("$name is told `rebuilding`, and the next slices build it", ({ read }) => {
+      const w = damaged(sql);
+      expect(read(w)).toMatchObject({ completeness: { state: "pending", reason: "rebuilding" } });
+      expect(pathTables(w.db)).toEqual({ rows: [], stats: [], files: [], skips: [] });
+      w.settled();
+      expect(read(w)).toMatchObject({ completeness: { state: "complete" } });
+    });
+
+    it("a permanent deletion succeeds and leaves the projection to be built", () => {
+      const w = damaged(sql);
+      w.store.deleteSession(w.id);
+      expect(all(w.db, "SELECT 1 FROM sessions WHERE id = ?", w.id)).toEqual([]);
+      expect(pathTables(w.db)).toEqual({ rows: [], stats: [], files: [], skips: [] });
+      expect(all(w.db, "SELECT * FROM projection_state WHERE name = 'session_paths'")).toEqual([]);
+      w.settled();
+    });
+  });
+
+  it("the graph's totals are exact while the projection is to be built again", () => {
+    const w = damaged(DAMAGES[0]!.sql);
+    expect(w.store.getGraph({})).toMatchObject({ totalNodesByKind: { session: 1, file: 1 } });
+  });
+
+  it("fail a slice of the first build, which stays as it was", () => {
+    const w = world();
+    for (let day = 1; day < 4; day += 1) w.finalize(["a.ts"], { day });
+    w.settled();
+    resetProjection(w.db, SESSION_PATHS);
+    slice(w.db, SESSION_PATHS, "walk", 2);
+    run(w.db, "DELETE FROM graph_files");
+    // A change queued during the build takes the row of a Session already walked.
+    const [walked] = all<{ id: string }>(
+      w.db,
+      "SELECT session_id AS id FROM session_paths ORDER BY session_id LIMIT 1",
+    );
+    w.files(walked!.id, []);
+    const before = pathTables(w.db);
+    expect(() => slice(w.db, SESSION_PATHS, "changes")).toThrow("graph_files does not hold what session_paths lost.");
+    expect(pathTables(w.db)).toEqual(before);
+    expect(projectionStanding(w.db, SESSION_PATHS)).toMatchObject({ building: true });
+  });
+
+  it("any other error fails the slice, and a deletion, whole", () => {
+    // A reset inserts nothing, so it would go through.
+    const w = damaged(DAMAGES[0]!.sql);
+    run(w.db, "CREATE TRIGGER planted BEFORE INSERT ON graph_files BEGIN SELECT RAISE(ABORT, 'planted'); END");
+    const before = pathTables(w.db);
+    expect(() => slice(w.db, SESSION_PATHS, "changes")).toThrow("planted");
+    expect(() => w.store.deleteSession(w.id)).toThrow(expect.objectContaining({ code: "session_delete_failed" }));
+    expect(pathTables(w.db)).toEqual(before);
   });
 });
