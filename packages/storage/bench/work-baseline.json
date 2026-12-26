@@ -3069,6 +3069,18 @@
       },
       "issue": "#659",
       "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
+    },
+    {
+      "to": {
+        "executions": 160,
+        "rows": 27960,
+        "bytes": 1993572,
+        "vmSteps": 1184281,
+        "appliesToUnits": 6567860,
+        "result": "616d7f99822a07a98b6a22aae412f430"
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -3223,6 +3235,13 @@
       },
       "issue": "#659",
       "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
+    },
+    {
+      "to": {
+        "result": "26f3d5c4afa27959e44c98d430920cbb"
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -3415,6 +3434,16 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 134,
+        "rows": 24827,
+        "bytes": 1970527,
+        "result": "e362c7bed613bd5fba58325aff65d71e"
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -3564,6 +3593,18 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 144,
+        "rows": 24888,
+        "bytes": 1981267,
+        "vmSteps": 1169455,
+        "appliesToUnits": 6663716,
+        "result": "c052027419d17916fb82c7f556116f68"
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -4802,6 +4843,13 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "result": "2ee23b421d28525296df9f7170175de3"
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
     }
   ],
   "recall (synonym expansion)": [
@@ -4900,6 +4948,13 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "result": "3971551ab3bc06b65dacf726e16f618d"
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
     }
   ],
   "recall (paths, appliesTo)": [
@@ -4975,6 +5030,13 @@
       },
       "issue": "#659",
       "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
+    },
+    {
+      "to": {
+        "result": "b4c7addbe796cb5df8d53597a67daf2d"
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -5430,6 +5492,13 @@
       },
       "issue": "#659",
       "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
+    },
+    {
+      "to": {
+        "result": "8e1daafdc044826758a696ff7fb2f43b"
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -6424,6 +6493,17 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "executions": 285,
+        "rows": 1370,
+        "bytes": 189361,
+        "vmSteps": 141228,
+        "appliesToUnits": 2364453
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [
