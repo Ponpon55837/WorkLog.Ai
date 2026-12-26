@@ -11,6 +11,7 @@ interface Params {
   buildSwitches: void;
   reconnectAfterSchema: void;
   reconnectBeforeWrite: void;
+  reconnectAfterUpdate: void;
 }
 
 /** What the MCP server process says about itself, one entry per language. */
@@ -57,5 +58,9 @@ export const PROCESS_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (param
   reconnectBeforeWrite: {
     "zh-TW": () => "請重新連線 Work Intelligence MCP 後再寫入。",
     "en-US": () => "Reconnect Work Intelligence MCP before writing.",
+  },
+  reconnectAfterUpdate: {
+    "zh-TW": () => "若剛更新過，請重新連線 Work Intelligence MCP。",
+    "en-US": () => "If you have just updated, reconnect Work Intelligence MCP.",
   },
 };

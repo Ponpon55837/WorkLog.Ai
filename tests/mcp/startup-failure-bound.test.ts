@@ -50,9 +50,9 @@ async function answered(access: McpStoreAccess, projectRoot: string): Promise<Si
   });
   const text = JSON.stringify(answer);
   const [first] = answer.content as Array<{ text: string }>;
-  const error = (JSON.parse(first!.text) as { error?: string }).error ?? "";
+  const { code, error = "" } = JSON.parse(first!.text) as { code?: string; error?: string };
   return {
-    code: access.startupFailure?.code,
+    code,
     instructions: client.getInstructions() ?? "",
     answer: text,
     answerBytes: Buffer.byteLength(text),
@@ -105,22 +105,19 @@ describe("MCP startup failure size", () => {
     const runs = [await upgradeStopped(2, 10), await upgradeStopped(2, 100_000), await upgradeStopped(200, 1_000)];
     for (const run of runs) {
       expect(run.code).toBe("DATABASE_UNREADABLE_TIMES");
-      // Both exits name the command the owner runs, which lists every value, and none of them quotes a value.
-      for (const text of [run.instructions, run.answer]) {
-        expect(text).toContain("db:repair-instants");
-        expect(text).not.toContain("zzzzzzzz");
-      }
+      // The answer names the command the owner runs, which lists every value, and quotes none of them.
+      expect(run.answer).toContain("db:repair-instants");
+      expect(run.answer).not.toContain("zzzzzzzz");
       expect(run.error.length).toBeLessThanOrEqual(ceiling);
       expect(run.error.length).toBeLessThan(BOUNDED_MESSAGE_UNITS);
     }
     // The three databases hold 20, 200,000 and 200,000 units of bad text; the answers differ only by the count's digits.
-    const instructions = runs.map((run) => run.instructions.length);
+    expect(new Set(runs.map((run) => run.instructions)).size).toBe(1);
     const bytes = runs.map((run) => run.answerBytes);
-    expect(Math.max(...instructions) - Math.min(...instructions)).toBeLessThanOrEqual(16);
     expect(Math.max(...bytes) - Math.min(...bytes)).toBeLessThanOrEqual(16);
   }, 180_000);
 
-  it("holds the message of any other startup failure to the message bound at both exits", async () => {
+  it("holds the message of any other startup failure to the message bound", async () => {
     const huge = `${"x".repeat(1_000_000)} db:repair-instants`;
     const access = new McpStoreAccess(
       () => {
@@ -134,7 +131,7 @@ describe("MCP startup failure size", () => {
     expect(run.code).toBe("DATABASE_SCHEMA_VERSION_INVALID");
     expect(run.error.length).toBeLessThanOrEqual(BOUNDED_MESSAGE_UNITS);
     expect(run.error.length).toBeGreaterThan(0);
-    // `instructions` is the fixed server text, the version line and the same bounded message, nothing that follows the input.
+    // `instructions` is the fixed server text and the version line, nothing that follows the input.
     const bare = new McpStoreAccess(
       () => {
         throw new DatabaseInitializationError("DATABASE_SCHEMA_VERSION_INVALID", "short");
@@ -143,7 +140,7 @@ describe("MCP startup failure size", () => {
     );
     cleanups.push(() => bare.close());
     const small = await answered(bare, tmpdir());
-    expect(run.instructions.length - small.instructions.length).toBeLessThanOrEqual(BOUNDED_MESSAGE_UNITS);
+    expect(run.instructions).toBe(small.instructions);
     expect(run.answerBytes).toBeLessThanOrEqual(small.answerBytes + 4 * BOUNDED_MESSAGE_UNITS);
   });
 });
