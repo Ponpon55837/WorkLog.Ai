@@ -25,6 +25,11 @@ export const DERIVED_TABLES = [
   "search_fts",
   "session_texts",
   "session_text_fts",
+  "knowledge_page_state",
+  "knowledge_page_sources",
+  "knowledge_page_projects",
+  "knowledge_page_waiting",
+  "knowledge_page_counts",
 ] as const;
 
 /**

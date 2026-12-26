@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import {
   applySchemaMigrations,
+  changeTriggersSql,
   MIGRATION_76_CHANGES,
   schemaMigrationSql,
   stampedTableSql,
@@ -110,6 +111,35 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     })}`);
     // The path projection of schema 83 is an earlier version.
     db.exec("UPDATE projection_state SET version = 3 WHERE name = 'session_paths' AND version > 3");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 85) {
+    // The pages had no stamp before, one table had no queue trigger, and four were made again with more entries.
+    const { projects, sessions, session_links, knowledge_pages } = MIGRATION_76_CHANGES;
+    const changes = { projects, sessions, session_links, knowledge_pages };
+    for (const table of [...Object.keys(changes), "knowledge_page_versions"]) {
+      for (const operation of ["insert", "update", "delete"]) db.exec(`DROP TRIGGER trg_queue_${table}_${operation}`);
+    }
+    for (const name of ["given", "alone"]) db.exec(`DROP TRIGGER trg_stamp_knowledge_pages_${name}`);
+    db.exec(`DROP INDEX idx_sessions_readable;
+    DROP INDEX ux_knowledge_pages_walk_seq;
+    DROP INDEX idx_knowledge_pages_position;
+    DROP INDEX idx_knowledge_pages_project_walk;
+    DROP TABLE knowledge_page_state;
+    DROP TABLE knowledge_page_sources;
+    DROP TABLE knowledge_page_projects;
+    DROP TABLE knowledge_page_waiting;
+    DROP TABLE knowledge_page_counts;
+    ALTER TABLE knowledge_pages DROP COLUMN walk_seq;`);
+    // Generated from the tables as they are now.
+    db.exec(changeTriggersSql(db, changes));
+    for (const operation of ["insert", "update"])
+      db.exec(
+        `CREATE TRIGGER trg_stamp_knowledge_page_versions_${operation} BEFORE INSERT ON knowledge_page_versions BEGIN SELECT 1; END;`,
+      );
+    db.exec(stampedTableSql(db, { table: "knowledge_page_versions", stamps: ["walk_seq"], previous: ["walk_seq"] }));
+    db.exec(earlierDefinitionSql(db, version, "TRIGGER", "trg_data_revision_knowledge_page_versions_delete"));
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

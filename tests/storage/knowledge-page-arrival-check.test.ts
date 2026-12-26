@@ -487,7 +487,7 @@ function workload(pages: number, sessions: number) {
   const { store, db, project, source, arrive } = edges();
   for (let index = 0; index < sessions; index += 1) arrive("2030-02-01T10:00:00.000Z");
   const row = db.prepare("SELECT * FROM knowledge_pages WHERE slug = 'architecture'").get() as Record<string, unknown>;
-  const columns = Object.keys(row);
+  const columns = Object.keys(row).filter((column) => column !== "walk_seq");
   const insert = db.prepare(
     `INSERT INTO knowledge_pages (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
   );

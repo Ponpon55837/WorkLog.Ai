@@ -110,6 +110,10 @@ export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, s
   path_stats: {
     last_changed_at: "derived: the newest session_paths.completed_at of a path, in milliseconds",
   },
+  knowledge_page_state: {
+    requested_at: "derived: knowledge_pages.update_requested_at, written by the page state projection",
+    saved_at: "derived: created_at of the page's current version or of the page, written by the page state projection",
+  },
 };
 
 /**

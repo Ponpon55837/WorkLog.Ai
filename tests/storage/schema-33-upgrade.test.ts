@@ -218,7 +218,12 @@ describe("schema 31 to 33 upgrade", () => {
       "agent_review_submissions",
       "graph_files",
       "knowledge_applies",
+      "knowledge_page_counts",
       "knowledge_page_deletion_audit",
+      "knowledge_page_projects",
+      "knowledge_page_sources",
+      "knowledge_page_state",
+      "knowledge_page_waiting",
       "knowledge_waiting",
       "path_stats",
       "projection_skips",
@@ -258,7 +263,7 @@ describe("schema 31 to 33 upgrade", () => {
           `SELECT MAX(walk_seq) + (SELECT COUNT(*) FROM report_synthesis_requests) AS highest FROM (${stampedTables(
             reading,
           )
-            // Tables stamped after migration 59 (64 and 65) are numbered above the Evidence.
+            // Tables stamped after migration 59 (64, 65 and 85) are numbered above the Evidence.
             .filter(
               (table) =>
                 ![
@@ -266,6 +271,7 @@ describe("schema 31 to 33 upgrade", () => {
                   "outstanding_cleanup_requests",
                   "report_synthesis_requests",
                   "metadata_backfill_requests",
+                  "knowledge_pages",
                 ].includes(table),
             )
             .map((table) => `SELECT walk_seq FROM ${table}`)
@@ -276,8 +282,13 @@ describe("schema 31 to 33 upgrade", () => {
         reading.prepare("SELECT walk_seq FROM evidence ORDER BY rowid").all() as Array<{ walk_seq: number }>
       ).map((row) => row.walk_seq);
       expect(evidence).toEqual(evidence.map((_, index) => highest + 1 + index));
-      // Migrations 64 and 65 then number their tables' rows above the Evidence, one step each.
-      const later = ["outstanding_cleanup_requests", "report_synthesis_requests", "metadata_backfill_requests"]
+      // Migrations 64, 65 and 85 then number their tables' rows above the Evidence, one step each.
+      const later = [
+        "outstanding_cleanup_requests",
+        "report_synthesis_requests",
+        "metadata_backfill_requests",
+        "knowledge_pages",
+      ]
         .flatMap((table) =>
           (reading.prepare(`SELECT walk_seq FROM ${table}`).all() as Array<{ walk_seq: number }>).map(
             (row) => row.walk_seq,

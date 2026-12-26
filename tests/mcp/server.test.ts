@@ -917,7 +917,9 @@ describe("Work Intelligence MCP server", () => {
     initial.close();
     // A pending migration needs the write lock, which another process holds while this MCP server starts.
     const old = new DatabaseSync(databasePath);
-    // Migrations 58, 59, 82 and 83 index migration 55's `walk_seq` columns, so they are undone first.
+    // Migrations 58, 59, 82 and 83 index migration 55's `walk_seq` columns, and a trigger of 85 names a table of 76, so
+    // they are undone first.
+    undoSchemaMigration(old, 85);
     undoSchemaMigration(old, 83);
     undoSchemaMigration(old, 82);
     undoSchemaMigration(old, 76);

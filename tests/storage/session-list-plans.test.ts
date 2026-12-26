@@ -334,6 +334,17 @@ describe("Sessions list query plans", () => {
         opened.setSessionVoid({ sessionId: changed.session.id, voided: true, reason: "x" });
         buildProjections(opened);
       };
+      const followPages = (opened: WorkIntelligenceStore) => {
+        buildProjections(opened);
+        unreportedKnowledgeSave(opened, "pages");
+        opened.databaseHandle.exec(
+          "UPDATE knowledge_pages SET covered_through_completed_at = '2027-01-01T00:00:00.000Z'",
+        );
+        for (const change of ["title = title || '.'", "voided_at = '2026-01-05T00:00:00.000Z'", "voided_at = NULL"]) {
+          opened.databaseHandle.prepare(`UPDATE sessions SET ${change} WHERE id = ?`).run(cited);
+        }
+        buildProjections(opened);
+      };
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
         idx_sessions_project_voided_only: (opened) =>
@@ -523,6 +534,12 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
         },
+        // The state of the Knowledge pages follows the count of a project's Sessions, the pages of a project and the
+        // pages that cite a Session.
+        idx_sessions_readable: (opened) => followPages(opened),
+        idx_knowledge_pages_project_walk: (opened) => followPages(opened),
+        idx_knowledge_page_state_seen: (opened) => followPages(opened),
+        idx_knowledge_page_sources_session: (opened) => followPages(opened),
         idx_session_paths_narrow: (opened) => {
           const path = `src/narrow-${Math.random()}.ts`;
           saveChange(opened, path, 5);

@@ -269,6 +269,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (84, 'knowledge-waiting', 'fixture')",
   ).run();
+  // Migration 85 makes the queue triggers again, which an older schema has not.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (85, 'knowledge-page-state', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -1255,7 +1259,9 @@ describe("knowledge page Session coverage migration", () => {
           created_at, updated_at)
         VALUES ('page-1', 'meadow', 'architecture', 'Architecture', 'How is it built?', '[]', 2,
           '2026-11-02T00:00:00.000Z', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z');`);
-      const revisions = db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get();
+      const revisions = db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get() as {
+        data_revision: number;
+      };
 
       applyRuntimeMigrations(db, { timeHashes: null });
 
@@ -1280,7 +1286,11 @@ describe("knowledge page Session coverage migration", () => {
         covered_through_completed_at: "2026-11-02T00:00:00.000Z",
         covered_through_session_id: null,
       });
-      expect(db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get()).toEqual(revisions);
+      // Migration 85 stamps the one page above the counter, which follows it.
+      expect(db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get()).toEqual({
+        ...revisions,
+        data_revision: revisions.data_revision + 1,
+      });
     } finally {
       db.close();
     }

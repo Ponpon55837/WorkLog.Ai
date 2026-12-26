@@ -208,28 +208,80 @@ export const MIGRATION_84_CHANGES = {
   ],
 } as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
 
+/** A page of the row's project has a position at or after the row's completion, so the row is or was in its past. */
+const REACHED_BY_A_PAGE = (row: "NEW" | "OLD") => `EXISTS (
+        SELECT 1 FROM knowledge_pages reached
+        WHERE reached.project_id = ${row}.project_id AND reached.covered_through_completed_at >= ${row}.completed_at)`;
+
+/** A page whose state is derived cites the Session `column` names; one not derived yet reads the facts when it is. */
+const CITED_BY_A_PAGE = (column: string) => (row: "NEW" | "OLD") => `EXISTS (
+        SELECT 1 FROM knowledge_page_sources cited
+        WHERE cited.session_id = ${row}.${column})`;
+
+/**
+ * Migration 85 adds what the state of a Knowledge page depends on. `page_project`: the number of readable Sessions of a
+ * project. `page_inputs`: every page of a project, when a Session some page's position has passed changes. `page_source`:
+ * the pages that cite a Session, when it or a link of it changes. A version of a page dates its last save. Frozen, as
+ * `MIGRATION_84_CHANGES`.
+ */
+export const MIGRATION_85_CHANGES = {
+  ...MIGRATION_84_CHANGES,
+  projects: [...MIGRATION_84_CHANGES.projects, { type: "page_project", id: "id" }],
+  sessions: [
+    ...MIGRATION_84_CHANGES.sessions,
+    { type: "page_project", id: "project_id" },
+    {
+      type: "page_inputs",
+      id: "project_id",
+      columns: [
+        "project_id",
+        "completed_at",
+        "voided_at",
+        "verification_json",
+        "changed_files_json",
+        "changed_files_confirmed",
+        "receipt_revision",
+      ],
+      when: REACHED_BY_A_PAGE,
+    },
+    { type: "page_source", id: "id", when: CITED_BY_A_PAGE("id") },
+  ],
+  session_links: [
+    ...MIGRATION_84_CHANGES.session_links,
+    { type: "page_source", id: "session_id", when: CITED_BY_A_PAGE("session_id") },
+    { type: "page_source", id: "related_session_id", when: CITED_BY_A_PAGE("related_session_id") },
+  ],
+  knowledge_page_versions: [{ type: "knowledge_page", id: "page_id" }],
+} as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
+
 /**
  * The queue writes of one row event of `table`, after the counter has moved: one row per entity, keyed `(type, id)`, so
  * a later write replaces its revision and op. An entry that names the table's own primary key owns the entity, and only
- * its DELETE is a `delete`; every other entry says the entity changed, or with `of` that it is gone. An UPDATE that moves a row from one entity to
- * another queues both. Cost: at most two primary-key upserts per entry, O(log n) each.
+ * its DELETE is a `delete`; every other entry says the entity changed, or with `of` that it is gone. An UPDATE that
+ * moves a row from one entity to another queues both. Cost: at most two primary-key upserts per entry, O(log n) each.
  */
 function queueSql(
   entries: readonly ChangeEntry[],
   primaryKey: string,
   operation: "INSERT" | "UPDATE" | "DELETE",
 ): string[] {
-  return entries.flatMap(({ type, id, columns, of }) => {
+  return entries.flatMap(({ type, id, columns, when, of }) => {
     const opSql = (row: "NEW" | "OLD", op: "upsert" | "delete" | "input") =>
       of ? `CASE WHEN EXISTS (SELECT 1 FROM ${of} WHERE id = ${row}.${id}) THEN 'upsert' ELSE 'delete' END` : `'${op}'`;
     const upsert = (row: "NEW" | "OLD", op: "upsert" | "delete" | "input", condition = "") =>
       `INSERT INTO record_changes (entity_type, entity_id, revision, op)
       SELECT '${type}', ${row}.${id}, ${CURRENT_REVISION_SQL}, ${opSql(row, op)} WHERE ${row}.${id} IS NOT NULL${condition}
       ON CONFLICT (entity_type, entity_id) DO UPDATE SET revision = excluded.revision, op = excluded.op;`;
-    if (columns) {
-      const changed = columns.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(" OR ");
-      return operation === "UPDATE" ? [upsert("NEW", "input", ` AND (${changed})`)] : [];
+    const changed = columns
+      ? ` AND (${columns.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(" OR ")})`
+      : "";
+    if (when) {
+      // What a row was and what it is are judged apart: the queue keeps no old value, so a later look could not.
+      const rows = { INSERT: ["NEW"], UPDATE: ["NEW", "OLD"], DELETE: ["OLD"] } as const;
+      const moved = operation === "UPDATE" ? changed : "";
+      return rows[operation].map((row) => upsert(row, "input", `${moved} AND ${when(row)}`));
     }
+    if (columns) return operation === "UPDATE" ? [upsert("NEW", "input", changed)] : [];
     if (operation === "INSERT") return [upsert("NEW", "upsert")];
     if (operation === "DELETE") return [upsert("OLD", id === primaryKey ? "delete" : "upsert")];
     return [upsert("NEW", "upsert"), upsert("OLD", "upsert", ` AND OLD.${id} IS NOT NEW.${id}`)];
@@ -3070,6 +3122,73 @@ const MIGRATIONS: SchemaMigration[] = [
         stamps: ["walk_seq"],
         previous: ["walk_seq"],
         changes: MIGRATION_84_CHANGES.knowledge_feedback,
+      })}`,
+  },
+  {
+    version: 85,
+    name: "knowledge-page-state",
+    // The state of each Knowledge page (`projector/knowledge-page-state.ts`), derived: no row is filled in here. The
+    // page gets a `walk_seq`, the integer tail of its lists' keys.
+    sql: (db) => `
+      ${stampedTableSql(db, {
+        table: "knowledge_pages",
+        stamps: ["walk_seq"],
+        previous: [],
+        order: "created_at, id",
+        changes: MIGRATION_85_CHANGES.knowledge_pages,
+      })}
+      CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision)
+        WHERE voided_at IS NULL AND CASE CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END
+          WHEN 'passed' THEN CASE WHEN json_array_length(verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
+          WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
+          ELSE 'not_supplied' END <> 'in_progress';
+      CREATE INDEX idx_knowledge_pages_position
+        ON knowledge_pages(project_id, covered_through_completed_at, covered_through_session_id);
+      CREATE INDEX idx_knowledge_pages_project_walk ON knowledge_pages(project_id, walk_seq, id);
+      CREATE TABLE knowledge_page_state (
+        page_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        seen INTEGER,
+        late INTEGER NOT NULL,
+        apart INTEGER NOT NULL,
+        stale INTEGER NOT NULL CHECK (stale IN (0, 1)),
+        requested_at TEXT,
+        saved_at TEXT NOT NULL,
+        walk_seq INTEGER NOT NULL
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project_id, seen);
+      CREATE INDEX idx_knowledge_page_state_project_saved
+        ON knowledge_page_state(project_id, saved_at DESC, walk_seq DESC);
+      CREATE INDEX idx_knowledge_page_state_saved ON knowledge_page_state(saved_at DESC, walk_seq DESC, project_id);
+      CREATE TABLE knowledge_page_sources (
+        page_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        PRIMARY KEY (page_id, session_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_knowledge_page_sources_session ON knowledge_page_sources(session_id, page_id);
+      CREATE TABLE knowledge_page_projects (
+        project_id TEXT PRIMARY KEY,
+        readable INTEGER NOT NULL
+      ) WITHOUT ROWID;
+      CREATE TABLE knowledge_page_waiting (
+        page_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        reason INTEGER NOT NULL CHECK (reason IN (0, 3, 4)),
+        at TEXT NOT NULL,
+        walk_seq INTEGER NOT NULL
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_knowledge_page_waiting_project ON knowledge_page_waiting(project_id, reason, at, walk_seq);
+      CREATE INDEX idx_knowledge_page_waiting_all ON knowledge_page_waiting(reason, at, walk_seq, project_id);
+      CREATE TABLE knowledge_page_counts (
+        project_id TEXT PRIMARY KEY,
+        pages INTEGER NOT NULL,
+        waiting INTEGER NOT NULL
+      ) WITHOUT ROWID;
+      ${changeTriggersSql(db, {
+        projects: MIGRATION_85_CHANGES.projects,
+        sessions: MIGRATION_85_CHANGES.sessions,
+        session_links: MIGRATION_85_CHANGES.session_links,
+        knowledge_page_versions: MIGRATION_85_CHANGES.knowledge_page_versions,
       })}`,
   },
 ];

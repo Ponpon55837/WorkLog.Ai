@@ -609,6 +609,7 @@ describe("Session start and update times", () => {
     // Migration 57's stored-time triggers and migration 55's stamp guard name both columns; both are applied again
     // after version 6. Migrations 58, 59 and 83 index the `walk_seq` column migration 55 adds, so they go first, and
     // migration 82 indexes `started_at`.
+    undoSchemaMigration(database, 85);
     undoSchemaMigration(database, 83);
     undoSchemaMigration(database, 82);
     undoSchemaMigration(database, 76);
