@@ -122,6 +122,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 - **可攜式匯出遇到這類值時整份拒絕、不留檔**，一次列出所有超限處（前 20 筆附表、列序、欄、大小與上限，其餘計數）（#735）。
 - **沒有任何專案的資料庫「匯出全部」現在直接回「目前沒有可匯出的專案」、不留檔**；以前寫出的檔案同版匯入端會拒絕（#735）。
 - **兩條匯入路徑改用同一個量法與同一句訊息**，超過上限的值、層數或整列都指出資料表與第幾列（#735）。
+- Retrying a failed database update does not add backups or delete old ones (#676, #667): a pre-update backup that still matches the data is used again, nothing in the backup folder is removed unless the update is saved, and after it is saved the backup it used always stays. / 更新資料庫失敗後重試，不會多出備份，也不會刪掉舊的：仍與資料相符的更新前備份直接沿用；更新沒有存入時，備份資料夾裡的檔案一個都不刪；存入後，這次用到的備份一定留下。
+
 - **Search finds Japanese words with a long vowel mark, and words with combining marks (storage, Web, MCP).** `サーバー` was cut into single characters, and Thai or Hindi words lost their vowel marks or were not indexed. The index is rebuilt by the 1.8 upgrade. In a database that mixes Japanese, Thai or Hindi text, the order of search results may differ slightly from before.
 - **搜尋找得到含長音的日文詞和含組合記號的詞（儲存層、Web、MCP）。** 以前 `サーバー` 被切成單字，泰文、印地文的詞會掉母音記號或沒被索引。1.8 升級本來就會重建索引。資料庫混有日文、泰文、印地文時，搜尋結果的先後可能和以前略有不同。
 - **File history finds paths under a folder or project whose name grows when lowercased (storage, MCP).** With a name containing `İ`, one character too many was cut and the answer was "0 records". This came from 1.8 work and is in no released version.

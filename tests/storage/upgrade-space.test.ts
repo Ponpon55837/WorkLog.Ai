@@ -348,19 +348,24 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     compact.exec("VACUUM");
     compact.close();
     // Two snapshots of earlier upgrades: the failed attempt must not prune either.
-    const writer = new DatabaseSync(databasePath, { readOnly: true });
-    const earlier = [46, 47].map((schema) =>
-      backupDatabaseBeforeMigration(writer, databasePath, schema, { directory: backupDirectory }).keep(),
-    );
-    writer.close();
+    const earlier = [46, 47].map((schema) => {
+      const writer = new DatabaseSync(databasePath);
+      // Of two states: a copy of the same one is not written twice (#676).
+      writer.exec(`UPDATE projects SET name = 'Before schema ${schema}'`);
+      const backup = backupDatabaseBeforeMigration(writer, databasePath, schema, { directory: backupDirectory }).keep();
+      writer.close();
+      return backup;
+    });
     const before = readFileSync(databasePath);
 
     const thrown = initializeError(databasePath, backupDirectory, roomForNoGrowth(databasePath));
 
     expectRolledBack(databasePath, before, thrown);
-    expect((thrown as Error).message).toMatch(/刪除了這次寫出的更新前備份/);
-    // The backup this attempt wrote is gone, the earlier ones are all there, and the WAL is empty.
-    expect(sqliteFiles(backupDirectory).sort()).toEqual(earlier.map((backup) => backup.created.fileName).sort());
+    expect((thrown as Error).message).toMatch(/下次更新會直接沿用它/);
+    // The backup this attempt wrote is there beside the earlier ones (#676), and the WAL is empty.
+    const kept = sqliteFiles(backupDirectory);
+    expect(kept).toEqual(expect.arrayContaining(earlier.map((backup) => backup.created.fileName)));
+    expect(kept).toHaveLength(earlier.length + 1);
     expect(existsSync(`${databasePath}-wal`) ? statSync(`${databasePath}-wal`).size : 0).toBe(0);
     // The next attempt, with the room, upgrades the same file.
     expect(initializeError(databasePath, backupDirectory)).toBeUndefined();
@@ -522,6 +527,8 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
   });
 
   describe.skipIf(!canMountTmpfs)("on a real file system (Linux tmpfs)", () => {
+    const bytesOnDisk = (file: string): number => statSync(file).blocks * 512;
+
     /** The file on a fresh tmpfs with `free` bytes left, its backups beside it (one volume). */
     function onFullDisk(leave: (paths: { databasePath: string }) => number, before?: (databasePath: string) => void) {
       const mount = tryMount("256m")!;
@@ -554,8 +561,10 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
         const freeBefore = freeOn(mount);
         const thrown = initializeError(databasePath, backupDirectory);
         expectRolledBack(databasePath, before, thrown);
-        expect(freeOn(mount)).toBeGreaterThanOrEqual(freeBefore);
-        expect(sqliteFiles(backupDirectory)).toEqual([]);
+        // All but the backup, which the next attempt uses (#676).
+        const [backup, ...more] = sqliteFiles(backupDirectory);
+        expect(more).toEqual([]);
+        expect(freeOn(mount)).toBeGreaterThanOrEqual(freeBefore - bytesOnDisk(join(backupDirectory, backup!)));
       } finally {
         other?.close();
       }
@@ -610,12 +619,14 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
       expect(statSync(`${databasePath}-wal`).size).toBeGreaterThan(0);
       expect((thrown as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
       expect((thrown as Error).message).toMatch(/還沒有歸還：還有其他程式/);
-      expect(sqliteFiles(backupDirectory)).toEqual([]);
+      const [backup, ...more] = sqliteFiles(backupDirectory);
+      expect(more).toEqual([]);
       expect(version(databasePath)).toBe(INTERRUPTED_UPGRADE_FROM);
       // The reader has gone: the next attempt empties the WAL before it measures, then is refused or capped again.
       const again = initializeError(databasePath, backupDirectory);
       expect((again as DatabaseInitializationError).code).toBe("DATABASE_DISK_FULL");
-      expect(freeOn(mount)).toBeGreaterThanOrEqual(freeBefore);
+      expect(sqliteFiles(backupDirectory)).toEqual([backup]);
+      expect(freeOn(mount)).toBeGreaterThanOrEqual(freeBefore - bytesOnDisk(join(backupDirectory, backup!)));
       expect(existsSync(`${databasePath}-wal`) ? statSync(`${databasePath}-wal`).size : 0).toBe(0);
     });
   });

@@ -169,10 +169,12 @@ export function planUpgradeSpace(
   databasePath: string,
   backupDirectory: string,
   disk: UpgradeDisk = SYSTEM_DISK,
+  /** False when the upgrade uses a backup that is already there (`findReusableBackup`): it writes none. */
+  writesBackup = true,
 ): UpgradeSpacePlan {
   const pageSize = pragmaNumber(db, "page_size");
   const pages = pragmaNumber(db, "page_count");
-  const backupBytes = Math.max(0, pages - pragmaNumber(db, "freelist_count")) * pageSize;
+  const backupBytes = writesBackup ? Math.max(0, pages - pragmaNumber(db, "freelist_count")) * pageSize : 0;
   const databaseDirectory = dirname(resolve(databasePath));
   const temporaryDirectory = resolve(disk.temporaryDirectory());
   const databaseVolume = disk.volume(databaseDirectory);
@@ -252,8 +254,8 @@ export function upgradeVolumes(
  * The size of the transaction's journal next to the database, when one is there. Only the two kinds of journal count:
  * `-shm` is an index of the WAL, not a journal, so this is a subset of the side files on purpose.
  */
-export function journalBytesOnDisk(databasePath: string): number {
-  for (const suffix of ["-wal", "-journal"]) {
+export function journalBytesOnDisk(databasePath: string, suffixes = ["-wal", "-journal"]): number {
+  for (const suffix of suffixes) {
     try {
       const { size } = statSync(`${databasePath}${suffix}`);
       if (size > 0) return size;

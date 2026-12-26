@@ -424,8 +424,8 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
   for (const column of ["report", "renamed_report"]) {
     it(`stops the upgrade when a hash reads a column schema 56 lacks (${column})`, () => {
       const here = hiddenOutstanding();
-      // Two snapshots an earlier upgrade kept. An upgrade that rolls back removes the one it wrote, so starts that fail
-      // every time leave these (B32 round 8; before it, each start's snapshot pruned an earlier one).
+      // Two snapshots an earlier upgrade kept. An upgrade that rolls back removes nothing, and starts that fail every time
+      // use the one backup the first of them wrote (#676).
       const earlier = [
         "work-pre-migration-v46-20250101T000000Z.sqlite",
         "work-pre-migration-v56-20250201T000000Z.sqlite",
@@ -443,7 +443,9 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
       } finally {
         hashReads.column = undefined;
       }
-      expect(readdirSync(here.backups).sort()).toEqual(earlier);
+      const kept = readdirSync(here.backups);
+      expect(kept).toEqual(expect.arrayContaining(earlier));
+      expect(kept).toHaveLength(earlier.length + 1);
       const db = new DatabaseSync(here.path);
       try {
         expect(db.prepare("SELECT max(version) AS v FROM schema_migrations").get()).toEqual({ v: 56 });

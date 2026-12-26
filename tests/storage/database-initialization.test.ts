@@ -765,8 +765,8 @@ describe("database initialization", () => {
   });
 
   // L-1 (red team on B32 round 9): an upgrade whose outcome cannot be confirmed keeps its backup and prunes nothing, so
-  // older, different pre-upgrade backups are not pushed out by a copy that only duplicates the file. Only the prune
-  // before the next backup bounds the folder, to the kept count plus that attempt's copy.
+  // older, different pre-upgrade backups are not pushed out by a copy that only duplicates the file. The next attempt
+  // finds that copy and uses it again, so the folder does not grow either (#676).
   it("keeps older pre-upgrade backups when upgrades fail without a confirmed rollback", () => {
     const paths = createDatabasePaths();
     new WorkIntelligenceStore(paths.databasePath).close();
@@ -799,11 +799,8 @@ describe("database initialization", () => {
     // The first failure removes nothing: both older backups and its own are there.
     expect(left[0]).toEqual(expect.arrayContaining(older));
     expect(left[0]).toHaveLength(3);
-    // The second attempt's prune before its backup takes the folder to the kept count (2) first: the oldest goes, the
-    // other older backup stays beside the two copies of this file.
-    expect(left[1]).toContain(older[1]);
-    expect(left[1]).not.toContain(older[0]);
-    expect(left[1]).toHaveLength(3);
+    // The second attempt starts from the same state: it writes nothing and removes nothing.
+    expect(left[1]).toEqual(left[0]);
   });
 
   // L-2 (red team on B32 round 9): a transaction left open (here ROLLBACK fails and the error is swallowed) reads its own
@@ -942,8 +939,8 @@ describe("database initialization", () => {
     });
   }
 
-  // A full disk whose rollback is shown still gives the backup's space back.
-  it("removes the backup when the disk fills inside the upgrade and the rollback is shown", () => {
+  // The backup of the state the file still has is the next attempt's (#676), after a full disk too.
+  it("keeps the backup when the disk fills inside the upgrade and the rollback is shown", () => {
     const paths = rollbackJournalDatabaseBehind();
     const db = new DatabaseSync(paths.databasePath);
     interceptUpgrade(db, { failure: diskFull() });
@@ -951,10 +948,10 @@ describe("database initialization", () => {
       initializeWorkIntelligenceDatabase(db, paths.databasePath, { directory: paths.backupDirectory }),
     );
     db.close();
-    expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL", upgrade: { database: "unchanged", backup: "none" } });
+    expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL", upgrade: { database: "unchanged", backup: "kept" } });
     expect((failure as Error).message).toContain("沒有任何變更");
-    expect((failure as Error).message).toContain("刪除了這次寫出的更新前備份");
-    expect(migrationBackups(paths.backupDirectory)).toEqual([]);
+    expect((failure as Error).message).toContain("下次更新會直接沿用它");
+    expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
   });
 
   // L-2 (B32 round 9): a backup that cannot be removed (a scanner reading the file it just wrote) is kept, and the
@@ -991,7 +988,7 @@ describe("database initialization", () => {
   });
 
   // M-1 and N-1 (B32 round 9): a rollback that took is shown by reading the file's versions on the connection and by no
-  // hot journal beside it; then the backup, a copy of the file as it still is, is removed. An I/O error points at the
+  // hot journal beside it; the backup, a copy of the file as it still is, is the next attempt's. An I/O error points at the
   // disk: updating Work Intelligence would not help it.
   it.each([
     ["an error in the migration", new Error("injected migration failure"), "請更新 Work Intelligence"],
@@ -1000,7 +997,7 @@ describe("database initialization", () => {
       Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR", errcode: 778 }),
       "請確認資料庫所在的磁碟",
     ],
-  ])("removes the backup of an upgrade that rolled back on %s", (_name, injected, advice) => {
+  ])("keeps the backup of an upgrade that rolled back on %s for the next attempt", (_name, injected, advice) => {
     const paths = rollbackJournalDatabaseBehind();
     const db = new DatabaseSync(paths.databasePath);
     interceptUpgrade(db, { failure: injected });
@@ -1010,11 +1007,11 @@ describe("database initialization", () => {
     db.close();
     expect(failure).toMatchObject({
       code: "DATABASE_MIGRATION_FAILED",
-      upgrade: { database: "unchanged", backup: "none" },
+      upgrade: { database: "unchanged", backup: "kept" },
     });
-    expect((failure as Error).message).toContain("已刪除");
+    expect((failure as Error).message).toContain("更新前的備份已保留");
     expect((failure as Error).message).toContain(advice);
-    expect(migrationBackups(paths.backupDirectory)).toEqual([]);
+    expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
     expect(readVersionsAfterReopen(paths.databasePath)).toEqual({
       pending: true,
       integrity: { quick_check: "ok" },
