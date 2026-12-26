@@ -7,7 +7,7 @@ import process from "node:process";
 import console from "node:console";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { processLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage } from "../entry/display-language.mjs";
 import { buildStandalone } from "../build-standalone.mjs";
 import {
   DEFAULT_ELECTRON_VERSION,

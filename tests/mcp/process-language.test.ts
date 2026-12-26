@@ -16,13 +16,13 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { McpStoreAccess } from "../../apps/mcp/src/store-access.js";
 import { supervisedRestartStatus } from "../../apps/mcp/src/supervision.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import {
   exitUnlessSupportedNode,
   gateHookEntry,
   hookResponseForUnsupportedNode,
   unsupportedNodeMessage,
-} from "../../plugins/work-intelligence/scripts/node-range.mjs";
+} from "../../scripts/entry/node-range.mjs";
 
 // The server process keeps the language it first read, so this file records English before anything asks.
 writeDisplayLanguage("en-US");
@@ -122,7 +122,7 @@ describe("the gate's language", () => {
   const config = mkdtempSync(join(tmpdir(), "wi-gate-text-"));
   afterAll(() => rmSync(config, { recursive: true, force: true }));
   afterEach(() => vi.restoreAllMocks());
-  const gate = fileURLToPath(new URL("../../plugins/work-intelligence/scripts/node-range.mjs", import.meta.url));
+  const gate = fileURLToPath(new URL("../../scripts/entry/node-range.mjs", import.meta.url));
 
   it("is the recorded one in a fresh process", () => {
     writeFileSync(join(config, "display-language.json"), '{"language":"en-US"}\n');

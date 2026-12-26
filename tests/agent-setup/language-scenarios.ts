@@ -17,7 +17,7 @@ import {
   codexDesiredValues,
 } from "../../packages/agent-setup/src/codex-mcp.js";
 import { checkoutHookScriptConflict } from "../../packages/agent-setup/src/plan.js";
-import type { DisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { createFixture, readJson, writeJson, type SetupFixture } from "./fixture.js";
 
 const SHIM = "/opt/Work Intelligence/bin/work-intelligence-launcher";

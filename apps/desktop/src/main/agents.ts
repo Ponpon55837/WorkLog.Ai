@@ -46,7 +46,7 @@ import {
   type OperationCoordinator,
   type SetupAgentId,
 } from "@work-intelligence/desktop-core";
-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 import { configDirectory } from "@work-intelligence/shared/database-location";
 import { runAgentOperation } from "./agent-operation.js";
 import type { DesktopPaths } from "./config.js";

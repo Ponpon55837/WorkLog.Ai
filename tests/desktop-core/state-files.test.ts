@@ -32,7 +32,7 @@ const STATE_FILES: readonly StateFile[] = [
     name: "desktop-integration.json",
     marker: /desktop-integration\.json|INTEGRATION_RECORD_FILE_NAME/,
     writer: "packages/desktop-core/src/integration/record.ts",
-    reader: "plugins/work-intelligence/scripts/desktop-integration.mjs",
+    reader: "scripts/entry/desktop-integration.mjs",
   },
   {
     name: "desktop-settings.json",
@@ -50,7 +50,7 @@ const STATE_FILES: readonly StateFile[] = [
     name: "display-language.json",
     marker: /display-language\.json|readDisplayLanguage|writeDisplayLanguage/,
     writer: "apps/desktop/src/main/language.ts",
-    reader: "plugins/work-intelligence/scripts/display-language.mjs",
+    reader: "scripts/entry/display-language.mjs",
   },
   {
     name: "MCP process lease",

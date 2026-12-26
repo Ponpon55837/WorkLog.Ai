@@ -18,7 +18,7 @@ import {
   userServiceNodeProblem,
 } from "../../apps/server/src/user-service.js";
 import type { UserServiceStatus } from "../../packages/core/src/index.js";
-import type { DisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
 
 const temporaryRoots: string[] = [];
 

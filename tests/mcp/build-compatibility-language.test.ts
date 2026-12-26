@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { DisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { computeMcpCompatibility } from "../../apps/mcp/src/build-compatibility.js";
 
 const process_ = vi.hoisted(() => ({ language: "zh-TW" as DisplayLanguage }));

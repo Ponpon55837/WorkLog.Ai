@@ -33,7 +33,7 @@ import {
   type RevalidationFailureReason,
 } from "./database-preflight.js";
 import { StartApiError, startApi, type StartApiOptions, type StartedApi } from "./start-api.js";
-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 
 export interface DesktopChildHost {
   readonly pid: number;

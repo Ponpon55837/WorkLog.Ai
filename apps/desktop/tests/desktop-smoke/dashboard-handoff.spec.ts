@@ -22,7 +22,7 @@ import {
 } from "./helpers.js";
 
 const repositoryRoot = join(import.meta.dirname, "..", "..", "..", "..");
-const integrationScript = join(repositoryRoot, "plugins", "work-intelligence", "scripts", "desktop-integration.mjs");
+const integrationScript = join(repositoryRoot, "scripts", "entry", "desktop-integration.mjs");
 /** The hand-off of scripts/dashboard.mjs and the standalone package, without their check for a server of their own. */
 const HAND_OFF = `import { openDashboardInApp, resolveDesktopApp } from ${JSON.stringify(pathToFileURL(integrationScript).href)};
 const app = resolveDesktopApp();

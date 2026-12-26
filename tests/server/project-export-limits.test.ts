@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import type { DisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
 
 const byteLimit = vi.hoisted(() => ({ value: 256 * 1024 * 1024 }));
 

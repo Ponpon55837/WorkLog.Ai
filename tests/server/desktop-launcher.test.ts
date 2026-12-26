@@ -22,10 +22,10 @@ import {
   resolveDesktopApp,
   resolveDesktopLauncher,
   runDesktopLauncher,
-} from "../../plugins/work-intelligence/scripts/desktop-integration.mjs";
+} from "../../scripts/entry/desktop-integration.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const scriptsDirectory = join(repositoryRoot, "plugins/work-intelligence/scripts");
+const scriptsDirectory = join(repositoryRoot, "scripts/entry");
 const dashboardScript = join(repositoryRoot, "scripts/dashboard.mjs");
 const temporaryDirectories: string[] = [];
 

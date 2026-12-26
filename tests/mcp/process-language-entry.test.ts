@@ -1,7 +1,7 @@
 // The four lines index-main writes to stderr, in the process language (#724). Each failure is injected.
 import { rmSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { PROCESS_TEXT } from "../../apps/mcp/src/process-text.js";
 
 const lease = vi.hoisted(() => ({ fail: true }));

@@ -1,7 +1,7 @@
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { processLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage } from "../../../../scripts/entry/display-language.mjs";
 import { resolveDesktopDatabase } from "./desktop-database.js";
 import { createLease } from "./lease.js";
 import { runLauncher, type LauncherHost } from "./launcher-main.js";

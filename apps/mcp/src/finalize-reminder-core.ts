@@ -7,7 +7,7 @@ import { readInstant } from "@work-intelligence/core";
 import { truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import { openAttached } from "@work-intelligence/storage/database-open";
 import { followedCheckout } from "@work-intelligence/storage/followed-checkout";
-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { databasePathFor } from "./database-location.js";
 import { readRegularTextFile } from "./regular-file-read.js";
 import { REMINDER_TEXT } from "./reminder-text.js";

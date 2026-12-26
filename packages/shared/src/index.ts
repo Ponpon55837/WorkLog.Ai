@@ -1,5 +1,5 @@
 import { localTimeZone, sliceWholeCharacters } from "@work-intelligence/core";
-import { readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
+import { readEnginesNode } from "../../../scripts/entry/node-range.mjs";
 export * from "./backup-name.js";
 export * from "./rename-retry.js";
 export { boundedEditDistance } from "./edit-distance.js";
@@ -17,7 +17,7 @@ export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
  * The supported Node.js range, read from the package.json three levels above this file: the root package.json in a
  * checkout, and the one the builds write beside a bundle (with `engines.node` copied from the root). It is written in one
  * place, the root `engines.node`. Empty when unreadable, which unsupportedNodeMessage refuses for every version. The entry points check the same
- * value in their shells (plugins/work-intelligence/scripts/node-range.mjs) before this module loads.
+ * value in their shells (scripts/entry/node-range.mjs) before this module loads.
  */
 export const SUPPORTED_NODE_RANGE: string = readEnginesNode(new URL("../../../package.json", import.meta.url)) ?? "";
 

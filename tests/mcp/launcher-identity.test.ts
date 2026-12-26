@@ -14,6 +14,7 @@ const LAUNCHER_HASH_BY_VERSION: Record<number, string> = {
   1: "007863e5dfd4d72cd21d5121e114249dc2706c485332e222a87a21da63e958d0",
   2: "9b12249fae7c2f22e099bf729412c55f6bd5113dd272d7cae78ef9c27fc8f450",
   3: "3dca2c05528b96495a1977b158eecb4528627d2ba501863cf4c7eb00ab7a44b8",
+  4: "3ff11ff14726d57aca998009edbbb08e738c69516dee4717ddb7a66899a1b1e9",
 };
 
 const mcpDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "../../apps/mcp");

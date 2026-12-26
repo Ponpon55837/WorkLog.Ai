@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { isAbsolute, join } from "node:path";
 import { JSON_OBJECT, comparablePath, displayPath } from "./files.js";
 import { MANIFEST_FILENAME } from "./constants.js";

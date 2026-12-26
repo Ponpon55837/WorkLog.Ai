@@ -1,1 +1,1 @@
-export * from "../../plugins/work-intelligence/scripts/node-range.mjs";
+export * from "../entry/node-range.mjs";

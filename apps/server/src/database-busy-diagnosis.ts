@@ -3,7 +3,7 @@ import { commandName } from "@work-intelligence/shared";
 import { getMcpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
 import { resolveServerPort } from "./server-port.js";
 import { getUserServiceStatus, WINDOWS_TASK_NAME } from "./user-service.js";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import type { TextTable } from "./text-table.js";
 
 /** @internal test-only */

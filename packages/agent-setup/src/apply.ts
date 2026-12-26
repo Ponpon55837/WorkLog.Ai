@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, rmdirSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import {
   ABSENT_FINGERPRINT,
   FingerprintMismatchError,

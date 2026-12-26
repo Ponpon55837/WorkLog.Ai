@@ -5,8 +5,8 @@ import { createInterface } from "node:readline/promises";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runPnpm } from "./run-pnpm.mjs";
-import { processLanguage } from "../plugins/work-intelligence/scripts/display-language.mjs";
-import { satisfiesNodeRange, unsupportedNodeMessage } from "../plugins/work-intelligence/scripts/node-range.mjs";
+import { processLanguage } from "./entry/display-language.mjs";
+import { satisfiesNodeRange, unsupportedNodeMessage } from "./entry/node-range.mjs";
 
 // The logic of `pnpm bootstrap` (scripts/bootstrap.mjs starts it). Node built-ins only: it can run before `pnpm install`.
 

@@ -4,12 +4,9 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-export const DESKTOP_INTEGRATION_SCRIPT = join(
-  repositoryRoot,
-  "plugins/work-intelligence/scripts/desktop-integration.mjs",
-);
-export const DISPLAY_LANGUAGE_SCRIPT = join(repositoryRoot, "plugins/work-intelligence/scripts/display-language.mjs");
-export const NODE_RANGE_SCRIPT = join(repositoryRoot, "plugins/work-intelligence/scripts/node-range.mjs");
+export const DESKTOP_INTEGRATION_SCRIPT = join(repositoryRoot, "scripts/entry/desktop-integration.mjs");
+export const DISPLAY_LANGUAGE_SCRIPT = join(repositoryRoot, "scripts/entry/display-language.mjs");
+export const NODE_RANGE_SCRIPT = join(repositoryRoot, "scripts/entry/node-range.mjs");
 /** Copied beside the bundle at the paths apps/mcp/src/agent-resources.ts reads. */
 export const AGENT_RESOURCES = [
   ".agents/skills/work-intelligence/SKILL.md",

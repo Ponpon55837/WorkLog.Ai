@@ -1,5 +1,5 @@
 import { commandName } from "@work-intelligence/shared";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import type { TextTable } from "./text-table.js";
 
 /** @internal test-only */
