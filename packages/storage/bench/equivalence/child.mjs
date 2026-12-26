@@ -85,7 +85,17 @@ function validateProjection(projection) {
     )
   )
     throw new Error("Projection omissions need string `named` IDs and a non-negative integer `more`.");
+  for (const name of ["shown", "matched"]) {
+    const sets = projection[name];
+    if (sets !== undefined && !Object.values(sets).every((ids) => ids.every((id) => typeof id === "string")))
+      throw new Error(`Projection ${name} must be lists of string IDs.`);
+  }
+  if (projection.leftOut !== undefined && !Object.values(projection.leftOut).every(isCount))
+    throw new Error("Projection leftOut counts must be non-negative integers.");
   return {
+    shown: projection.shown,
+    matched: projection.matched,
+    leftOut: projection.leftOut,
     ids: projection.ids,
     facts,
     groups: projection.groups,
@@ -95,6 +105,8 @@ function validateProjection(projection) {
   };
 }
 
+const hashedSets = (sets) => Object.fromEntries(Object.entries(sets).map(([type, ids]) => [type, ids.map(hashed)]));
+
 function sealed(projection) {
   const valid = validateProjection(projection);
   return {
@@ -103,6 +115,9 @@ function sealed(projection) {
     ...(valid.groups ? { groups: valid.groups.map(hashed) } : {}),
     // Section names are labels the case chose, not data, so they stay readable.
     ...(valid.sections ? { sections: valid.sections } : {}),
+    ...(valid.shown ? { shown: hashedSets(valid.shown) } : {}),
+    ...(valid.matched ? { matched: hashedSets(valid.matched) } : {}),
+    ...(valid.leftOut ? { leftOut: valid.leftOut } : {}),
     // Keyed by the same section labels.
     ...(valid.popped ? { popped: valid.popped } : {}),
     ...(valid.omitted

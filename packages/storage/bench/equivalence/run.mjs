@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { assertBodyLedger, differingPaths, digestsToRecord, judgeBody } from "./body.mjs";
 import { classify, expectedOf, judge } from "./classify.mjs";
+import { withContextTotals } from "./context-truth.mjs";
 import {
   COMPONENTS,
   DIRECTIONS,
@@ -323,7 +324,8 @@ export function compareRuns({ base, branch, truth, ledger, tier, real, only, bod
       continue;
     }
     if (b.facts?.threw || n.facts?.threw || t?.facts?.threw) threw += 1;
-    const counts = classify({ base: b, branch: n, truth: t, compare: entry.compare });
+    const judged = withContextTotals({ base: b, branch: n, truth: t });
+    const counts = classify({ ...judged, compare: entry.compare });
     const verdict = judge({ counts, entry: ledger[entry.name], tier, real });
     const bodyProblems = bodyLedger
       ? judgeBody({ name: entry.name, tier, base: b, branch: n, entry: bodyLedger[entry.name] })
@@ -337,7 +339,7 @@ export function compareRuns({ base, branch, truth, ledger, tier, real, only, bod
       empty,
       base: b.ids.length,
       branch: n.ids.length,
-      truth: t ? t.ids.length : -1,
+      truth: t ? judged.truth.ids.length : -1,
       ...counts,
       forbidden: verdict.forbidden,
       mismatch: verdict.problems.length + bodyProblems.length,

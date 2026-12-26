@@ -2,6 +2,8 @@
  * What the data says, computed from the tables with plain SQL (a read-only handle) and no store code.
  * Each function takes the case input and returns a projection with the same ids as the case's own projection.
  */
+import { taskContextTruth } from "./context-truth.mjs";
+
 /** The store's own day bounds (hotspot-repository.ts), computed here so the truth does not import the code it checks. */
 function localDayStartIso(date) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -227,6 +229,8 @@ export const TRUTH = {
       .map((row) => row.item_id);
     return { ids, facts: { total: ids.length } };
   },
+  "getContext (task)": taskContextTruth,
+  "getContext (task, a week after the last candidate request)": taskContextTruth,
   timeline: timelineTruth,
   "timeline (window)": timelineTruth,
   "candidates.pending": candidateTruth("proposed", "c.created_at"),
