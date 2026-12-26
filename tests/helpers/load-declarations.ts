@@ -56,6 +56,11 @@ export const COMPUTED_LOADS: ReadonlyArray<{ file: string; argument: string; why
     why: "reads the desktop package.json by a path joined from its directory",
   },
   {
+    file: "packages/storage/bench/derived-data/build.mjs",
+    argument: "pathToFileURL(join(dist, file)).href",
+    why: "loads the storage build of the checkout under test, a path given at run time",
+  },
+  {
     file: "packages/storage/bench/equivalence/format-check.mjs",
     argument: 'pathToFileURL(join(option("build"), "packages", "storage", "dist", "index.js")).href',
     why: "loads the storage build of the checkout under test, a path given at run time",

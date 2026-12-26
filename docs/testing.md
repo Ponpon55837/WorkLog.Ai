@@ -567,6 +567,15 @@ CI 在 L 級開關成立時（`scale-bench-l.yml`）（整合線 `claude/backend
 - `tests/desktop-core/backend-supervisor.test.ts`「while an approved upgrade runs (G1)」：升級進行時不計時；`database-opened` 之後，到 `ready` 的步驟又受 `readyMs` 限制，卡住時以 `CHILD_START_TIMEOUT` 結束並停止子行程。
 - `tests/desktop-core/startup-recovery.test.ts`（M2）、`tests/storage/backup.test.ts` 與 `tests/storage/migration-interruption.test.ts`（升級備份自己的保留數 `MIGRATION_BACKUP_KEEP`）。
 
+### 衍生資料的空間與讀者（前後比較）
+
+`packages/storage/bench/derived-data/measure.mjs` 用同一份合成事實比較兩個建置：升級的時間與磁碟峰值、每個投影的建立時間與最長切片、收進一筆工作的時間、冷建與大量改寫後每個 B-tree 的位元組，以及每個讀取衍生資料的查詢（答案是否相同、VM steps、列數、冷熱毫秒，兩個建置交錯執行）。`histories.mjs` 在兩個建置上跑同一段隨機歷史，每一步逐筆比對所有讀者的答案，有差異就以 1 結束。兩者都不設門檻，執行時不要同時跑別的工作。
+
+```bash
+node packages/storage/bench/derived-data/measure.mjs --old=<另一個已建置的 checkout> --tier=S,M,L --report=derived.json
+node packages/storage/bench/derived-data/histories.mjs --old=<另一個已建置的 checkout> --seed=1 --histories=4 --steps=150
+```
+
 ### WAL 大小上限（#672）
 
 `packages/storage/bench/wal-limit.bench.mjs`（`pnpm run bench:wal-limit -- --check`，`--part=routine` 是預設，`--part=large` 是驗收，`--tier=` 選合成資料等級）只用合成資料，分兩部分：
