@@ -1287,7 +1287,7 @@ export class ReportSynthesisService {
         requestId: request.id,
         problems,
         reason:
-          "A report written by work keeps themes, verification, comparison and nextSteps empty, and every highlights block cites at least one source that no other highlights block cites. Nothing was saved and the request is still open: fix the listed section or block (blockIndex is 0-based) and resend with the same requestId.",
+          "A report written by work keeps themes, verification, comparison and nextSteps empty, every highlights block cites at least one source, and no source appears in two highlights blocks. Nothing was saved and the request is still open: fix the listed section or block (blockIndex is 0-based) and resend with the same requestId.",
       };
     }
 

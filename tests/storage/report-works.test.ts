@@ -350,6 +350,27 @@ describe("saving a report written by work", () => {
     expect(store.saveReportSummary(input(request.id, a, b)).outcome).toBe("report_summary_saved");
   });
 
+  it("says the rule it applies, so blocks fixed as the reason says are saved", () => {
+    const { store, add, ask } = world();
+    const [a, b, c] = [add("A", 8, "passed"), add("B", 9, "passed"), add("C", 10, "passed")];
+    const request = ask();
+    const overlapping = input(request.id, a, b);
+    overlapping.highlights[0]!.sourceSessionIds = [a, b];
+    overlapping.highlights[1]!.sourceSessionIds = [b, c];
+    overlapping.sourceSessionIds = [a, b, c];
+    const refused = store.saveReportSummary(overlapping);
+    // Each block has a source of its own, and it is still refused: the reason has to name the shared one.
+    expect(refused).toMatchObject({ problems: [{ code: "shared_source", blockIndex: 1 }] });
+    expect(refused).toHaveProperty(
+      "reason",
+      expect.stringContaining(
+        "every highlights block cites at least one source, and no source appears in two highlights blocks",
+      ),
+    );
+    overlapping.highlights[1]!.sourceSessionIds = [c];
+    expect(store.saveReportSummary(overlapping).outcome).toBe("report_summary_saved");
+  });
+
   it("names a section that must be empty and a block without a source (F21)", () => {
     const { store, a, b, request } = fresh();
     const filled = input(request.id, a, b);
