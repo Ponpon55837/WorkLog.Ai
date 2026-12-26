@@ -194,7 +194,7 @@ interface ContextRecallStoreReader {
   relatedPendingOutstandingItems(input: OutstandingItemFocus): {
     items: RelatedPendingItem[];
     total: number;
-    completeness: ScanCompleteness;
+    completeness: Completeness;
   };
   hotspotHints(projectId: string, paths: readonly string[]): BesideRead<HintAnswer>;
   withSharedReads<T>(read: () => T): T;
@@ -2138,7 +2138,7 @@ export class ContextRecallService {
   private outstandingItemDigest(result: {
     items: Array<OutstandingItem & { possiblyDone?: true; possibleDuplicateOf?: number }>;
     total: number;
-    completeness: ScanCompleteness;
+    completeness: Completeness;
   }): RelatedOutstandingItems {
     return {
       items: result.items.map((item) => {
@@ -2172,7 +2172,7 @@ export class ContextRecallService {
   private contextOutstandingItemDigest(result: {
     items: OutstandingItem[];
     total: number;
-    completeness: ScanCompleteness;
+    completeness: Completeness;
   }): ContextRelatedOutstandingItems {
     return {
       items: result.items.map((item) => {

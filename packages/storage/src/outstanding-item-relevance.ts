@@ -28,11 +28,11 @@ const PATH_WEIGHT = 10;
 const SOURCE_WEIGHT_STEPS = 20;
 const ASCII_UPPER = /[A-Z]/g;
 
-function foldAsciiCase(value: string): string {
+export function foldAsciiCase(value: string): string {
   return value.replace(ASCII_UPPER, (letter) => letter.toLowerCase());
 }
 
-function storedPaths(json: string): string[] {
+export function storedPaths(json: string): string[] {
   try {
     const value: unknown = JSON.parse(json);
     return Array.isArray(value)
@@ -57,12 +57,31 @@ function countTerms(value: string, terms: readonly string[]): number {
   return count;
 }
 
+/** The weight of each source Session, the first the heaviest. */
+export function sourceWeights(sources: readonly string[]): Map<string, number> {
+  return new Map(sources.map((id, index) => [id, (SOURCE_WEIGHT_STEPS - index) / SOURCE_WEIGHT_STEPS]));
+}
+
+/** The sum keeps its term order: equal inputs give bit-identical scores and ties. */
+export function relatedPendingScore(
+  terms: number,
+  session: { title: number; summary: number; source: number; paths: number } | undefined,
+): number {
+  return (
+    terms * TEXT_WEIGHT +
+    (session?.title ?? 0) * TITLE_WEIGHT +
+    (session?.summary ?? 0) * SUMMARY_WEIGHT +
+    (session?.source ?? 0) +
+    (session?.paths ?? 0) * PATH_WEIGHT
+  );
+}
+
 const ISSUE_REFERENCE = /(?<![\w&])#(\d{1,7})\b(?!\.\d)|\/(?:issues|pull)\/(\d{1,7})\b/g;
 const ISSUE_RANGE = /(?<![\w&])#(\d{1,7})\s*[-–—~～]\s*#(\d{1,7})\b(?!\.\d)/g;
 const MAX_ISSUE_RANGE_WIDTH = 50;
 const VERSION_REFERENCE = /(?<![\w.])v?(\d{1,3}\.\d{1,3}\.\d{1,3})(?!\w|\.\d)/g;
 
-type IssueSpan = readonly [first: number, last: number];
+export type IssueSpan = readonly [first: number, last: number];
 
 export function issueSpansIn(text: string): IssueSpan[] {
   const spans: IssueSpan[] = [];

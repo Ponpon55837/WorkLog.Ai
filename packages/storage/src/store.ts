@@ -861,6 +861,7 @@ export class WorkIntelligenceStore {
       touchSession: (sessionId, at) => this.sessionRecords.touchSession(sessionId, at, { content: false }),
     });
     this.outstandingItems = new OutstandingItemService(this.db, {
+      readOnly: this.readOnly,
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
     });

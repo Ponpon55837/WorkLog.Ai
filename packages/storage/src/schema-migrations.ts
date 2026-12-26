@@ -2931,6 +2931,45 @@ const MIGRATIONS: SchemaMigration[] = [
         ON related_work_paths(project_id, path, doc_id, path_count, doc_date);
     `,
   },
+  {
+    version: 91,
+    name: "pending-text",
+    // The projection `relatedPending` ranks by (projector/pending-text.ts), empty until it is built. The vocabulary
+    // table stores nothing: it reads the terms of `pending_text_fts`.
+    sql: `CREATE TABLE pending_items (
+        item_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        item_seq INTEGER NOT NULL,
+        session_seq INTEGER NOT NULL,
+        session_change INTEGER NOT NULL,
+        text_hash TEXT NOT NULL,
+        PRIMARY KEY (item_id, session_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_pending_items_session ON pending_items(session_id);
+      CREATE TABLE pending_sessions (
+        session_seq INTEGER PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        completed_at TEXT NOT NULL,
+        session_change INTEGER NOT NULL,
+        items INTEGER NOT NULL
+      );
+      CREATE TABLE pending_paths (
+        path_id INTEGER PRIMARY KEY,
+        path TEXT NOT NULL UNIQUE,
+        reversed TEXT NOT NULL UNIQUE
+      );
+      CREATE TABLE pending_path_sessions (
+        path_id INTEGER NOT NULL,
+        session_seq INTEGER NOT NULL,
+        PRIMARY KEY (path_id, session_seq)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_pending_path_sessions_session ON pending_path_sessions(session_seq);
+      CREATE VIRTUAL TABLE pending_text_fts USING fts5(
+        text, content='', contentless_delete=1, tokenize='trigram case_sensitive 1');
+      CREATE VIRTUAL TABLE pending_text_terms USING fts5vocab(pending_text_fts, instance);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

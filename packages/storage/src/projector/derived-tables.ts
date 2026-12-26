@@ -22,6 +22,11 @@ export const DERIVED_TABLES = [
   "search_fts",
   "session_texts",
   "session_text_fts",
+  "pending_items",
+  "pending_sessions",
+  "pending_paths",
+  "pending_path_sessions",
+  "pending_text_fts",
 ] as const;
 
 /**

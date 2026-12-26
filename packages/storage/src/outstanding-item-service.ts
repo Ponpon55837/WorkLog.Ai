@@ -20,7 +20,7 @@ import type {
   ResolveOutstandingItemsResult,
   OutstandingItemStatus,
   PolicyDecision,
-  ScanCompleteness,
+  Completeness,
   UpdateOutstandingItemStatusResult,
 } from "@work-intelligence/core";
 import {
@@ -35,18 +35,11 @@ import {
   type OutstandingItemListResult,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import {
-  compareBinary,
-  identifiersIn,
-  issueSpansIn,
-  rankRelatedPendingWithin,
-  RELATED_PENDING_UNIT_LIMIT,
-  sharesIdentifier,
-  spansOverlap,
-  type RelatedPendingCandidate,
-} from "./outstanding-item-relevance.js";
+import { identifiersIn, issueSpansIn, spansOverlap } from "./outstanding-item-relevance.js";
+import { relatedPendingItems } from "./related-pending.js";
+import { PENDING_TEXT } from "./projector/pending-text.js";
+import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import { advancedAtSql } from "./version-rank.js";
-import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
 import {
   applyMembership,
@@ -61,7 +54,7 @@ import { normalizePath, parseQueryWords } from "./search-text.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
-import { mergeInKeyOrder, runKeysetMerged } from "./query/keyset.js";
+import { runKeysetMerged } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
 import {
@@ -74,8 +67,7 @@ import {
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { windowHit, windowScan } from "./query/scan-window.js";
+import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import { refusal } from "./policy-helper.js";
 
 export interface OutstandingItemFocus {
@@ -138,18 +130,13 @@ type RejectionRow = {
   held_request_id: string | null;
 };
 
-type RelatedPendingRow = OutstandingItemRow & RelatedPendingCandidate;
-
 interface OutstandingItemDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   checkProjectRoot(projectRoot: string): PolicyDecision;
+  readonly readOnly: boolean;
 }
 
 const RELATED_PENDING_LIMIT = 5;
-const MAX_LEADING_DUPLICATES = 3;
-/** About 45 times the largest real project's pending items. */
-const RELATED_PENDING_CANDIDATE_LIMIT = 2_000;
-const RELATED_PENDING_WINDOW_ID = "outstanding.relatedPending";
 
 /** Web edits record the Session as actor but are a person's decision, so only source = 'agent' counts as the Session. A nextSteps removal by the source Session is always not_needed; its own later completion is a resolve like any other Session's. */
 const CLOSED_BY_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
@@ -264,19 +251,6 @@ const ITEM_COLUMNS = itemColumns("tracked_project.name", (column) => `s.${column
 
 /** The display order of items: their Sessions newest first, then position. */
 const ITEM_ORDER_SQL = "ORDER BY s.completed_at DESC, s.walk_seq DESC, i.position ASC, i.id ASC";
-
-/** The display order of `relatedPending`'s candidates: newest Session first (time, then ID), then position, then ID. */
-function compareForDisplay(
-  a: Pick<RelatedPendingRow, "source_session_completed_at" | "source_session_id" | "position" | "id">,
-  b: Pick<RelatedPendingRow, "source_session_completed_at" | "source_session_id" | "position" | "id">,
-): number {
-  return (
-    compareBinary(b.source_session_completed_at, a.source_session_completed_at) ||
-    compareBinary(b.source_session_id, a.source_session_id) ||
-    a.position - b.position ||
-    compareBinary(a.id, b.id)
-  );
-}
 
 /** The display order of one source Session's items. */
 const SESSION_ITEM_ORDER_SQL = "ORDER BY i.position ASC, i.id ASC";
@@ -636,10 +610,11 @@ export class OutstandingItemService {
     );
   }
 
+  /** Over every pending item in scope; what the projection has not applied or passed over makes it `pending`. */
   public relatedPending(input: OutstandingItemFocus): {
     items: RelatedPendingItem[];
     total: number;
-    completeness: ScanCompleteness;
+    completeness: Completeness;
   } {
     if (input.projectId) {
       const policy = this.dependencies.checkProjectById(input.projectId);
@@ -672,110 +647,47 @@ export class OutstandingItemService {
       !nextStepSpans.some((spans) => spans.length)
     )
       return { items: [], total: 0, completeness: COMPLETE };
-    const window = this.newestPending(input, excludedIds, terms.length > 0);
-    const read = window.slice(0, RELATED_PENDING_CANDIDATE_LIMIT).sort(compareForDisplay);
-    // Read once per source Session: copied into every item row, 2,000 rows of a 200 KB list were 400 MB.
-    const filesBySession = new Map<string, string | null>();
-    if (paths.length > 0 && read.length > 0) {
-      const rows = this.db
-        .prepare(
-          `SELECT s.id, CASE WHEN octet_length(s.changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                           THEN s.changed_files_json END AS changed_files_json
-           FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
-        )
-        .all(JSON.stringify([...new Set(read.map((row) => row.source_session_id))])) as Array<{
-        id: string;
-        changed_files_json: string | null;
-      }>;
-      for (const row of rows) filesBySession.set(row.id, row.changed_files_json);
-    }
-    const overBound = [...filesBySession.values()].some((json) => json === null);
-    const scoring = read.map((row) => ({
-      ...row,
-      changed_files_json: filesBySession.get(row.source_session_id) ?? "[]",
-    }));
-    const { ranked, exhausted } = rankRelatedPendingWithin(
-      scoring,
-      { terms, paths, sources },
-      RELATED_PENDING_UNIT_LIMIT,
+    const projectIds = new Set(
+      input.projectId
+        ? [input.projectId]
+        : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id),
     );
-    const completeness =
-      exhausted || overBound
-        ? windowHit(RELATED_PENDING_WINDOW_ID, read.length, RELATED_PENDING_CANDIDATE_LIMIT, "work_budget")
-        : windowScan(RELATED_PENDING_WINDOW_ID, window.length, RELATED_PENDING_CANDIDATE_LIMIT);
-    const rankedIds = new Set(ranked.map((row) => row.id));
-    const possiblyDone = new Set(read.filter((row) => sharesIdentifier(row.text, identifiers)).map((row) => row.id));
-    const possibleDuplicateOf = new Map<string, number>();
-    if (nextStepSpans.some((spans) => spans.length)) {
-      for (const row of read) {
-        const spans = issueSpansIn(row.text);
-        const index = nextStepSpans.findIndex((stepSpans) => spansOverlap(stepSpans, spans));
-        if (index >= 0) possibleDuplicateOf.set(row.id, index);
-      }
-    }
-    const prioritized = possiblyDone.size
-      ? [
-          ...ranked.filter((row) => possiblyDone.has(row.id)),
-          ...read.filter((row) => possiblyDone.has(row.id) && !rankedIds.has(row.id)),
-          ...ranked.filter((row) => !possiblyDone.has(row.id)),
-        ]
-      : ranked;
-    const leading = read.filter((row) => possibleDuplicateOf.has(row.id)).slice(0, MAX_LEADING_DUPLICATES);
-    const leadingIds = new Set(leading.map((row) => row.id));
-    const ordered = leading.length
-      ? [...leading, ...prioritized.filter((row) => !leadingIds.has(row.id))]
-      : prioritized;
-    return {
-      items: ordered.slice(0, RELATED_PENDING_LIMIT).map((row) => ({
-        ...toOutstandingItem(row),
-        ...(possiblyDone.has(row.id) ? { possiblyDone: true as const } : {}),
-        ...(possibleDuplicateOf.has(row.id) ? { possibleDuplicateOf: possibleDuplicateOf.get(row.id) } : {}),
-      })),
-      total: ordered.length,
-      completeness,
-    };
-  }
-
-  /**
-   * The newest pending items `relatedPending` may score, in `walk_seq` order (when they arrived here), one more than the
-   * limit when more qualify. Each project in scope is walked newest first through `(project_id, status, walk_seq)` to
-   * its own limit, and the walks are merged lazily, so the cost is the limit plus one head per project, plus the pending
-   * items passed over (voided source, the excluded Session or IDs), never every match. A row carries what scoring and
-   * display read, so no second read by ID follows; the text keys are read only when there are terms to match.
-   */
-  private newestPending(
-    input: OutstandingItemFocus,
-    excludedIds: readonly string[],
-    withTextKeys: boolean,
-  ): Array<Omit<RelatedPendingRow, "changed_files_json">> {
-    const projects = input.projectId
-      ? [input.projectId]
-      : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
-    const sql = `SELECT ${itemRowColumns()}, i.walk_seq AS walk_seq, tracked_project.name AS project_name,
-             s.title AS source_session_title, s.completed_at AS source_session_completed_at,
-             ${withTextKeys ? "lower(i.text)" : "''"} AS text_key,
-             ${withTextKeys ? "lower(s.title)" : "''"} AS title_key,
-             ${withTextKeys ? "lower(substr(s.summary, 1, 2000))" : "''"} AS summary_key
-      FROM ${throughIndex("idx_outstanding_items_project_status_walk", "i")}
-      CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")}
-        ON s.id = i.source_session_id AND s.project_id = +i.project_id
-      CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")} ON tracked_project.id = i.project_id
-      WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id <> ? AND s.voided_at IS NULL
-        ${excludedIds.length ? "AND i.id NOT IN (SELECT value FROM json_each(?))" : ""}
-      ORDER BY i.walk_seq DESC LIMIT ?`;
-    const take = RELATED_PENDING_CANDIDATE_LIMIT + 1;
-    const walks = projects.map(
-      (projectId) =>
-        this.db
-          .prepare(sql)
-          .iterate(
-            projectId,
-            input.excludeSourceSessionId ?? "",
-            ...(excludedIds.length ? [JSON.stringify(excludedIds)] : []),
-            take,
-          ) as Iterator<WalkKeyRow & Omit<RelatedPendingRow, "changed_files_json">>,
-    );
-    return mergeInKeyOrder(walks, (a, b) => b.walk_seq - a.walk_seq, take);
+    catchUpForRead(this.db, [PENDING_TEXT], { readOnly: this.dependencies.readOnly });
+    return runReadTransaction(this.db, () => {
+      const state = projectionReadState(this.db, [PENDING_TEXT], input.projectId ? [input.projectId] : "tracked");
+      const completeness = state.completeness;
+      if (!state.readable) return { items: [], total: 0, completeness };
+      const { items, total } = relatedPendingItems(this.db, {
+        terms,
+        paths,
+        sources,
+        projectIds,
+        excludeSourceSessionId: input.excludeSourceSessionId,
+        excludedIds,
+        identifiers,
+        nextStepSpans,
+        limit: RELATED_PENDING_LIMIT,
+      });
+      const rows = new Map(
+        (this.db.prepare(baseSelect("")).all(idListJson(items.map(({ id }) => id))) as OutstandingItemRow[]).map(
+          (row) => [row.id, row],
+        ),
+      );
+      return {
+        items: items.map(({ id, possiblyDone }) => {
+          const row = rows.get(id)!;
+          const spans = issueSpansIn(row.text);
+          const step = nextStepSpans.findIndex((stepSpans) => spansOverlap(stepSpans, spans));
+          return {
+            ...toOutstandingItem(row),
+            ...(possiblyDone ? { possiblyDone: true as const } : {}),
+            ...(step >= 0 ? { possibleDuplicateOf: step } : {}),
+          };
+        }),
+        total,
+        completeness,
+      };
+    });
   }
 
   public batchUpdateStatus(input: BatchUpdateOutstandingItemStatusInput): BatchUpdateOutstandingItemStatusResult {

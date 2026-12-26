@@ -368,6 +368,14 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: "CREATE UNIQUE INDEX ux_sessions_walk_seq ON sessions(walk_seq)",
   },
+  idx_pending_path_sessions_session: {
+    table: "pending_path_sessions",
+    sql: "CREATE INDEX idx_pending_path_sessions_session ON pending_path_sessions(session_seq)",
+  },
+  ux_outstanding_items_walk_seq: {
+    table: "outstanding_items",
+    sql: "CREATE UNIQUE INDEX ux_outstanding_items_walk_seq ON outstanding_items(walk_seq)",
+  },
   ux_knowledge_walk_seq: {
     table: "knowledge",
     sql: "CREATE UNIQUE INDEX ux_knowledge_walk_seq ON knowledge(walk_seq)",
@@ -581,6 +589,8 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_sessions_2: { table: "sessions", origin: "u" },
   // UNIQUE(project_id, kind, source_id), the table's second constraint.
   sqlite_autoindex_attention_preferences_2: { table: "attention_preferences", origin: "u" },
+  sqlite_autoindex_pending_paths_1: { table: "pending_paths", origin: "u" },
+  sqlite_autoindex_pending_paths_2: { table: "pending_paths", origin: "u" },
 } as const satisfies Record<string, { table: string; sql: string } | { table: string; origin: "pk" | "u" }>;
 
 export type NamedReadIndex = keyof typeof NAMED_READ_INDEXES;
