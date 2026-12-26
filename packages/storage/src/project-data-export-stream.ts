@@ -17,7 +17,6 @@ import {
   fileRows,
   ProjectDataTransferError,
   redactRow,
-  redactStoredColumn,
   ListProjection,
   runReadTransaction,
   SessionRedactionTally,
@@ -25,9 +24,19 @@ import {
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import type { DatabaseSync } from "node:sqlite";
 
-// A Session's redaction_count includes its later rows' redactions, so the tables after `sessions` go to a side file
-// first, then the Sessions, and the side file is appended.
+// The item rows need their Sessions' masked lists, and a Session's redaction_count includes its later rows'
+// redactions. So each Session is read and masked once, into a side file without its count; the tables after `sessions`
+// go to a second side file; then each Session is copied with its count, and the second side file is appended.
 const WRITE_BUFFER_BYTES = 1024 * 1024;
+const COUNT_KEY = '"redaction_count":';
+
+/** A Session's text in the side file, in two parts: up to where its count goes, and after it. */
+interface HeldSession {
+  id: ProjectDataRow["id"];
+  redaction_count: ProjectDataRow["redaction_count"];
+  headBytes: number;
+  tailBytes: number;
+}
 
 function exportTooLarge(limit: "rows" | "bytes"): ProjectDataTransferError {
   const message =
@@ -84,6 +93,33 @@ class ExportFileWriter {
     this.bytes += source.bytes;
   }
 
+  /** Reads this closed file back from its start, a given number of bytes at a time. */
+  public reader(): { take(length: number): string; close(): void } {
+    const fd = openSync(this.path, "r");
+    let chunk = Buffer.allocUnsafe(WRITE_BUFFER_BYTES);
+    let start = 0;
+    let end = 0;
+    return {
+      take: (length) => {
+        if (end - start < length) {
+          const held = chunk.subarray(start, end);
+          if (length > chunk.byteLength) chunk = Buffer.allocUnsafe(length);
+          held.copy(chunk);
+          start = 0;
+          end = held.byteLength;
+          while (end < length) {
+            const read = readSync(fd, chunk, end, chunk.byteLength - end, null);
+            if (read === 0) throw new Error("The export side file ended early.");
+            end += read;
+          }
+        }
+        start += length;
+        return chunk.toString("utf8", start - length, start);
+      },
+      close: () => closeSync(fd),
+    };
+  }
+
   public close(): void {
     if (this.closed) return;
     try {
@@ -114,6 +150,44 @@ class ExportFileWriter {
     let done = 0;
     while (done < length) done += writeSync(this.fd, bytes, done, length - done);
   }
+}
+
+/** A row is flat and its strings have their quotes escaped, so the key appears in its text once. */
+function holdSession(side: ExportFileWriter, row: ProjectDataRow): HeldSession {
+  const text = JSON.stringify(row);
+  const at = text.indexOf(COUNT_KEY) + COUNT_KEY.length;
+  const before = side.bytes;
+  side.write(text.slice(0, at));
+  const headBytes = side.bytes - before;
+  side.write(text.slice(at + JSON.stringify(row.redaction_count).length));
+  return {
+    id: row.id ?? null,
+    redaction_count: row.redaction_count ?? null,
+    headBytes,
+    tailBytes: side.bytes - before - headBytes,
+  };
+}
+
+function writeHeldSessions(
+  writer: ExportFileWriter,
+  side: ExportFileWriter,
+  held: readonly HeldSession[],
+  tally: SessionRedactionTally,
+): void {
+  writer.write(`,${JSON.stringify("sessions")}:[`);
+  const read = side.reader();
+  try {
+    held.forEach((session, index) => {
+      const head = read.take(session.headBytes);
+      const count = JSON.stringify(
+        tally.session({ id: session.id, redaction_count: session.redaction_count }).redaction_count,
+      );
+      writer.writeRow(`${index === 0 ? "" : ","}${head}${count}${read.take(session.tailBytes)}`);
+    });
+  } finally {
+    read.close();
+  }
+  writer.write("]");
 }
 
 function exportOutline(scope: ProjectDataExportScope): [string, string] {
@@ -156,6 +230,7 @@ export function writeProjectDataExport(
 ): { bytes: number } {
   const output = new ExportFileWriter(target);
   if (maxBytes !== undefined) output.limit = maxBytes;
+  let sessionSide: ExportFileWriter | undefined;
   let later: ExportFileWriter | undefined;
   try {
     runReadTransaction(db, () => {
@@ -165,18 +240,18 @@ export function writeProjectDataExport(
       const sources = exportRowSources(db, scope);
       const tally = new SessionRedactionTally();
       const projection = new ListProjection();
-      // The item rows are written before the Sessions, so each Session's masked list is read first.
-      for (const row of fileRows(db, sources.sessions)) {
-        const summary = row.work_summary_json;
-        if (typeof summary !== "string") continue;
-        const masked = redactStoredColumn("sessions", "work_summary_json", summary, row, redactArchitectureDiagram);
-        projection.session(row, { ...row, work_summary_json: masked.value });
-      }
       const mask = (table: ProjectDataTable) => (row: ProjectDataRow) => {
         const redacted = redactRow(table, row, redactArchitectureDiagram);
         tally.add(table, row, redacted.row, redacted.redactions);
+        if (table === "sessions") projection.session(row, redacted.row);
         return table === "outstanding_items" ? projection.row(row, redacted.row) : redacted.row;
       };
+      // No limit on this side file: its rows and bytes are counted as they are copied to their place.
+      sessionSide = new ExportFileWriter(`${target}.sessions`);
+      const held: HeldSession[] = [];
+      const maskSession = mask("sessions");
+      for (const row of fileRows(db, sources.sessions)) held.push(holdSession(sessionSide, maskSession(row)));
+      sessionSide.close();
       const [prefix, suffix] = exportOutline(scope);
       output.write(`${prefix}{`);
       writeTable(output, db, sources.projects, true, mask("projects"));
@@ -190,8 +265,7 @@ export function writeProjectDataExport(
       output.carried = later.bytes;
       output.carriedRows = later.rows;
       // Every later row is counted by now.
-      const maskSession = mask("sessions");
-      writeTable(output, db, sources.sessions, false, (row) => tally.session(maskSession(row)));
+      writeHeldSessions(output, sessionSide, held, tally);
       output.carried = 0;
       output.append(later);
       output.write(`}${suffix}`);
@@ -202,6 +276,7 @@ export function writeProjectDataExport(
     output.discard();
     throw error;
   } finally {
+    (sessionSide as ExportFileWriter | undefined)?.discard();
     (later as ExportFileWriter | undefined)?.discard();
   }
 }
