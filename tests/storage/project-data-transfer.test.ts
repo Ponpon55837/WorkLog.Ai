@@ -1919,7 +1919,7 @@ function createTwoMachines() {
       slug: "sync-notes",
       title: "同步筆記",
       question: "兩台電腦的進度？",
-      sections_json: JSON.stringify([{ heading: "進度", body: `版本 ${version}` }]),
+      sections_json: JSON.stringify([{ heading: "進度", content: `版本 ${version}` }]),
       version,
       sourced_through: null,
       update_requested_at: null,
@@ -1936,7 +1936,7 @@ function createTwoMachines() {
       version,
       title: "同步筆記",
       question: "兩台電腦的進度？",
-      sections_json: JSON.stringify([{ heading: "進度", body: id }]),
+      sections_json: JSON.stringify([{ heading: "進度", content: id }]),
       author: "agent",
       idempotency_key: `${id}-key`,
       created_at: createdAt,
@@ -1984,7 +1984,7 @@ function createTwoMachines() {
   runSql(
     machineA.store,
     "UPDATE knowledge_pages SET version = 2, sections_json = ?, updated_at = ? WHERE id = ?",
-    JSON.stringify([{ heading: "進度", body: "A 的版本 2" }]),
+    JSON.stringify([{ heading: "進度", content: "A 的版本 2" }]),
     later(4),
     pageId,
   );
@@ -2011,7 +2011,7 @@ function createTwoMachines() {
   runSql(
     machineB,
     "UPDATE knowledge_pages SET version = 2, sections_json = ?, updated_at = ? WHERE id = ?",
-    JSON.stringify([{ heading: "進度", body: "B 的版本 2" }]),
+    JSON.stringify([{ heading: "進度", content: "B 的版本 2" }]),
     later(6),
     pageId,
   );
@@ -2855,7 +2855,7 @@ describe("knowledge page checked cursor across machines", () => {
           slug: "cursor-notes",
           title: "檢查游標",
           question: "檢查到哪一筆？",
-          sections_json: JSON.stringify([{ heading: "進度", body: "原始內容" }]),
+          sections_json: JSON.stringify([{ heading: "進度", content: "原始內容" }]),
           version: 1,
           sourced_through: null,
           update_requested_at: null,
@@ -2875,7 +2875,7 @@ describe("knowledge page checked cursor across machines", () => {
           version: 1,
           title: "檢查游標",
           question: "檢查到哪一筆？",
-          sections_json: JSON.stringify([{ heading: "進度", body: "原始內容" }]),
+          sections_json: JSON.stringify([{ heading: "進度", content: "原始內容" }]),
           author: "agent",
           idempotency_key: "cursor-page-v1-key",
           created_at: "2026-10-01T00:00:00.000Z",
@@ -2925,7 +2925,7 @@ describe("knowledge page checked cursor across machines", () => {
     runSql(
       store,
       "UPDATE knowledge_pages SET sections_json = ?, updated_at = ?, checked_through_session_id = NULL WHERE id = ?",
-      JSON.stringify([{ heading: "進度", body }]),
+      JSON.stringify([{ heading: "進度", content: body }]),
       updatedAt,
       pageId,
     );
@@ -3015,7 +3015,7 @@ describe("knowledge page checked cursor across machines", () => {
     expect(total(machineA.store.previewProjectDataImport(intoA).conflicts)).toBe(0);
     machineA.store.importProjectData(intoA);
     expect(readRows(machineA.store, "SELECT sections_json FROM knowledge_pages WHERE id = ?", pageId)).toEqual([
-      { sections_json: JSON.stringify([{ heading: "進度", body: "B 的新內容" }]) },
+      { sections_json: JSON.stringify([{ heading: "進度", content: "B 的新內容" }]) },
     ]);
     expect(cursorOf(machineA.store)).toBe(first);
 
@@ -3026,7 +3026,7 @@ describe("knowledge page checked cursor across machines", () => {
     expect(total(machineB.previewProjectDataImport(intoB).conflicts)).toBe(0);
     machineB.importProjectData(intoB);
     expect(readRows(machineB, "SELECT sections_json FROM knowledge_pages WHERE id = ?", pageId)).toEqual([
-      { sections_json: JSON.stringify([{ heading: "進度", body: "B 的新內容" }]) },
+      { sections_json: JSON.stringify([{ heading: "進度", content: "B 的新內容" }]) },
     ]);
     expect(cursorOf(machineB)).toBe(first);
   });
@@ -3036,7 +3036,7 @@ describe("knowledge page checked cursor across machines", () => {
     runSql(
       machineB,
       "UPDATE knowledge_pages SET sections_json = ?, checked_through_session_id = ? WHERE id = ?",
-      JSON.stringify([{ heading: "進度", body: "同一時間的不同內容" }]),
+      JSON.stringify([{ heading: "進度", content: "同一時間的不同內容" }]),
       second,
       pageId,
     );

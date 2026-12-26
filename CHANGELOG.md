@@ -204,6 +204,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 - Two machines that exchange exports keep the latest Knowledge text and one retry of a report request, a closed Knowledge candidate request takes no late submission, and a cleanup or Agent review request no longer stays open after the Sessions of its last open items are deleted.
 - A Session's detail panel and its copied Markdown now say where each next step stands: pending, completed, no longer needed (with a note when a later Session replaced it), or status unknown when no open item holds the words (#627). The words stay as written. `GET /api/sessions/:id` answers the same statuses in `nextStepStatuses`; MCP answers are unchanged.
 - A Session's detail panel no longer shows a "Took" label without a duration, as for an old record whose start is after its completion (#670).
+- An import file whose Knowledge page, or page version, holds sections in another shape than this product writes (a list of sections with a text `heading` and `content`, and `sourceSessionIds` as a list of texts) is now refused with the row it is in, writing nothing. Before, the page was stored and the project's page list could no longer be read (#659). / 匯入檔裡的知識頁或歷史版本，章節格式不對（必須是清單，每個章節有文字的 `heading`、`content`，`sourceSessionIds` 是文字清單）時，現在整份拒絕並指出是哪一列，不寫入任何資料；以前會存進來，之後那個專案的知識頁清單就讀不出來（#659）。
 
 ## [1.7.36] - 2026-12-23
 
