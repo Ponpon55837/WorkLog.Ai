@@ -5,6 +5,7 @@ import {
   resetProjection,
   runProjectionSlice,
   type ProjectionDefinition,
+  projectionStanding,
 } from "../../packages/storage/src/projector/projector.js";
 import { PROJECTIONS } from "../../packages/storage/src/projector/projections.js";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
@@ -735,6 +736,59 @@ describe("build", () => {
     settle(db, S_MARKS);
     expect(skipRows(db)).toEqual([]);
     expect(stored(db).labels).toEqual(rebuilt(db).labels);
+  });
+
+  it("derive throws: the skip is of the owner's project where the projection tells it, else of every one", () => {
+    const db = facts();
+    const TOLD = {
+      ...S_MARKS,
+      projectOf: { toy_item: "SELECT 'project of ' || id AS project_id FROM toy_items WHERE id = ? AND id <> 'i2'" },
+    };
+    for (const id of ["i1", "i2"]) note(db, id, "!");
+    settle(db, TOLD);
+    expect(skipRows(db)).toEqual([
+      { id: "i1", reason: "derive_failed", project: "project of i1" },
+      { id: "i2", reason: "derive_failed", project: null },
+    ]);
+    const skipped = (project: string) => projectionStanding(db, TOLD, [project])?.skipped;
+    expect([skipped("project of i1"), skipped("another")]).toEqual([true, true]);
+    run(db, "DELETE FROM toy_items WHERE id = 'i2'");
+    settle(db, TOLD);
+    expect([skipped("project of i1"), skipped("another")]).toEqual([true, false]);
+  });
+
+  it("the product's projections tell the project of every owner", () => {
+    const db = toy();
+    const at = "2026-01-01T00:00:00.000Z";
+    const project = "INSERT INTO projects (id, name, root_path, status, created_at, updated_at)";
+    run(db, `${project} VALUES ('p', 'p', '/p', 'tracked', ?, ?)`, at, at);
+    run(
+      db,
+      `INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at)
+       VALUES ('session', 'p', 'k', 't', 's', 'finalized', ?, ?)`,
+      at,
+      at,
+    );
+    run(
+      db,
+      `INSERT INTO knowledge (id, project_id, idempotency_key, kind, title, body, status, created_at, updated_at)
+       VALUES ('knowledge', 'p', 'k', 'decision', 't', 'b', 'active', ?, ?)`,
+      at,
+      at,
+    );
+    run(
+      db,
+      `INSERT INTO knowledge_pages (id, project_id, slug, title, question, created_at, updated_at)
+       VALUES ('knowledge_page', 'p', 's', 't', 'q', ?, ?)`,
+      at,
+      at,
+    );
+    for (const { name, sourceKeys, projectOf } of PROJECTIONS) {
+      for (const type of Object.keys(sourceKeys)) {
+        const id = type === "page_project" ? "p" : type;
+        expect(all(db, projectOf![type]!, id), `${name} ${type}`).toEqual([{ project_id: "p" }]);
+      }
+    }
   });
 
   it("derive throws in the build: the build finishes around it", () => {

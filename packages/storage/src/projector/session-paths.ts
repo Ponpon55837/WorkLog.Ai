@@ -34,14 +34,15 @@ import {
   LATEST_COLUMNS,
 } from "./knowledge-waiting.js";
 import { pathHash, type PathHash } from "./path-hash.js";
-import type {
-  Derived,
-  EntityRef,
-  OwnerBatch,
-  PrepareOnce,
-  ProjectionDefinition,
-  ProjectionRow,
-  SkipReason,
+import {
+  PROJECT_OF_RECORD,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type PrepareOnce,
+  type ProjectionDefinition,
+  type ProjectionRow,
+  type SkipReason,
 } from "./projector.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 
@@ -355,6 +356,7 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
     maintained: { knowledge_waiting: LATEST_COLUMNS },
     sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
     derive: (db, owner) => (owner.type === "knowledge" ? deriveKnowledge(db, owner.id) : derive(db, hash, owner)),
+    projectOf: PROJECT_OF_RECORD,
     // A report counts from the completion of its Session, while that is not voided. A change of a report queues its Knowledge.
     dependents: (db, { type, id }) =>
       type === "session"

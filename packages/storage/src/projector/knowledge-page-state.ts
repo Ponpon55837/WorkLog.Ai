@@ -340,6 +340,10 @@ export const KNOWLEDGE_PAGE_STATE: ProjectionDefinition = {
   },
   namedIn: { session: "page_source" },
   derive: (db, { type, id }) => (type === "page_project" ? deriveProject(db, id) : derivePage(db, id)),
+  projectOf: {
+    knowledge_page: "SELECT project_id FROM knowledge_pages WHERE id = ?",
+    page_project: "SELECT id AS project_id FROM projects WHERE id = ?",
+  },
   enumerate,
   expand,
   onDifference(db, table, removed, added) {

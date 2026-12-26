@@ -19,7 +19,14 @@ import { throughIndex } from "../database-schema.js";
 import { listSearchRowCap, SESSION_SEARCH_ROW_BYTES } from "../list-search-scan.js";
 import { SESSION_TEXT_BYTES_SQL, SESSION_TEXT_VALUES_SQL } from "../session-text-predicate.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
-import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
+import {
+  PROJECT_OF_RECORD,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type ProjectionDefinition,
+  type ProjectionRow,
+} from "./projector.js";
 
 export const PLACE_SEQ_BITS = 28;
 /** The minutes are counted from here; the limit keeps every rowid an integer that JavaScript holds: 1937 to 2063. */
@@ -126,6 +133,7 @@ export const SESSION_TEXT: ProjectionDefinition = {
   aggregates: ["session_text_fts"],
   sourceKeys: { session: ["session_id"] },
   derive,
+  projectOf: PROJECT_OF_RECORD,
   enumerate,
   onDifference: indexTexts,
 };
