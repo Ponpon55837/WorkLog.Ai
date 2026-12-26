@@ -83,8 +83,10 @@ const SENT_HEADINGS = groupsOf(
 
 /** A token is at most what the input takes back, base64url and a dot, so its JSON text only adds the quotes. */
 const REVIEW_TOKEN: Leaf = { width: saveKnowledgePageInputSchemaBase.shape.reviewToken.unwrap().maxLength! + 2 };
-/** Why an answer that could carry a token has none; either way the page is read again for one. */
-const REVIEW_TOKEN_OMITTED = oneOf("too_wide", "replay");
+/** A token too wide to send: the page is read again for one. */
+const REVIEW_TOKEN_OMITTED = oneOf("too_wide");
+/** A section update gives no token: a further write or mark starts from another read. */
+const READ_AGAIN = oneOf("work_get_knowledge_page_context");
 
 /** The longest slug the input takes: 40 characters of `a-z0-9-`. */
 const SLUG: Leaf = { width: 42 };
@@ -142,8 +144,7 @@ const SAVE_SHAPES = {
     duplicate: BOOL,
     page: PAGE,
     sectionChanges: SECTION_CHANGES,
-    reviewToken: REVIEW_TOKEN,
-    reviewTokenOmitted: REVIEW_TOKEN_OMITTED,
+    next: READ_AGAIN,
     warnings: WARNINGS,
     unreadHistory: COUNT,
     droppedSources: SENT_SOURCES,
@@ -340,9 +341,7 @@ function savedReceipt(input: SaveRequest, result: SavedResult, around: ReceiptSu
   putPage(receipt, result.page);
   if (result.sectionChanges) {
     receipt.put("sectionChanges", sectionChangesOf(input, result.sectionChanges));
-    // The store issues a token with the section update it wrote, and none with a replay.
-    if (result.reviewToken !== undefined) putReviewToken(receipt, result.reviewToken);
-    else receipt.put("reviewTokenOmitted", "replay");
+    receipt.put("next", "work_get_knowledge_page_context");
   }
   const said = new Set(result.warningCodes);
   // A whole save without a token is a fact of the request, so the request sent again says it too.

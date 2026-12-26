@@ -397,6 +397,9 @@ const heldConditions = (basis: string | undefined, unreturned: CoveragePoint | u
   ...(unreturned ? { unreturned } : {}),
 });
 
+/** Sorts after every id. */
+const LAST_ID = "\u{10ffff}";
+
 /**
  * One project's live Sessions, read through the index that holds them in completion order. A date bound also fits the
  * project's completion index, and with statistics that called `sessions` small the planner scanned the table and
@@ -407,8 +410,6 @@ const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_compl
  * The Sessions a page position counts: the project's live, finished ones. The window of a read and the first Session
  * after a position share it, so a position never waits on a Session no read can list (#696).
  */
-/** Sorts after every id. */
-const LAST_ID = "\u{10ffff}";
 const READABLE_SESSIONS = `project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`;
 /** The first readable Session after a position: one seek on the project's completion index. */
 const FIRST_SESSION_AFTER_SQL = `SELECT id, completed_at FROM ${LIVE_SESSIONS_OF_PROJECT}
@@ -1091,7 +1092,7 @@ const CONTENT_CHANGED_RESULT = {
   outcome: "invalid_review_token" as const,
   code: "content_changed" as const,
   reason: "The page content changed after this read, so nothing was written.",
-  fix: "Read the page again and pass its reviewToken. After your own section update, pass the reviewToken that update returned.",
+  fix: "Read the page again and pass its reviewToken. A section update returns none: read after it before writing again.",
 };
 
 const CURSOR_PAST_READ_RESULT = {
@@ -2407,7 +2408,10 @@ export class KnowledgePageService {
         checked = cursor;
       }
       const redacted = storedSections(merged.sections);
-      if (!hasContentChange(merged.changes) && !this.needsSourceCheck(current, merged.changes.unchanged ?? [])) {
+      const stored = parseStoredSections(current.sections_json);
+      const unread = this.unreadSources(current, maskedHeadings(stored, read.hidden));
+      const stale = readStale(stored, merged.sections, unread);
+      if (!hasContentChange(merged.changes) && !this.clearsSourceCheck(current, merged, stale)) {
         const progress = checked
           ? this.advance(current, read, { cursor: checked, move: true, sections: publicSections(current) })
           : this.isStale(current, read, readPageBasis(this.db, current.project_id, publicSections(current)))
@@ -2416,7 +2420,6 @@ export class KnowledgePageService {
         return {
           changes: merged.changes,
           redactions: redacted.redactions,
-          reviewToken: this.receiptToken(current, read, progress === "advanced"),
           held: heldBy(progress),
         };
       }
@@ -2432,9 +2435,6 @@ export class KnowledgePageService {
         read.readStart,
       );
       const k = Math.min(token.readRevision, currentDataRevision(this.db));
-      const stored = parseStoredSections(current.sections_json);
-      const unread = this.unreadSources(current, maskedHeadings(stored, read.hidden));
-      const stale = readStale(stored, merged.sections, unread);
       this.db
         .prepare(
           `UPDATE knowledge_pages
@@ -2482,14 +2482,6 @@ export class KnowledgePageService {
       return {
         changes: merged.changes,
         redactions: redacted.redactions,
-        reviewToken: this.receiptToken(
-          current,
-          read,
-          progress === "advanced",
-          merged.sections.flatMap((section: MarkedSection, index) =>
-            section.mark ? [] : [{ heading: section.heading, unread: stale[index]!.length > 0 }],
-          ),
-        ),
         readStart: read.readStart,
         // Without a cursor only a read that no longer describes the page is worth saying.
         held: checked || progress === "stale" ? heldBy(progress) : undefined,
@@ -2511,7 +2503,6 @@ export class KnowledgePageService {
       duplicate: false,
       page,
       sectionChanges: written.changes,
-      reviewToken: written.reviewToken,
       ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
       ...codedWarnings(warnings),
       ...(unread > 0 ? { unreadHistory: unread } : {}),
@@ -2521,51 +2512,24 @@ export class KnowledgePageService {
   }
 
   /**
-   * The same read's claims over the content a section update stored, so the Agent's own update does not cost it another
-   * read. Call it in that write transaction, or it could vouch for content another process wrote since.
+   * Whether writing the sections sent unchanged would take a source off the ones the page names: a named source `s` of
+   * such a section σ with `s ∉ P′(σ)`. Without that nothing a reader sees differs, so no version is made.
    */
-  private receiptToken(
-    before: PageRow,
-    read: CheckedReviewToken,
-    advanced: boolean,
-    written: ReadonlyArray<{ heading: string; unread: boolean }> = [],
-  ): string {
-    // A token that did not move the progress keeps what it failed on, so reissuing it clears no condition.
-    const { basis, unreturned, hidden: unshown, ...claims } = read;
-    const page = this.findPageById(before.id)!;
-    const kept = advanced
-      ? { ...claims, ...(this.passesUnlisted(page, before, claims.revision) ? NOTHING_LISTED : {}) }
-      : { ...claims, ...heldConditions(basis, unreturned) };
-    // H′ = what this write set with a P′ ∪ what it did not write of H: rewriting over unread sources is not reading them.
-    const next = maskedHeadings(parseStoredSections(before.sections_json), unshown);
-    for (const { heading, unread } of written) {
-      if (unread) next.add(knowledgePageHeadingKey(heading));
-      else next.delete(knowledgePageHeadingKey(heading));
-    }
-    const hidden = headingMask(parseStoredSections(page.sections_json), next);
-    return this.issueReviewToken(page, { ...kept, hidden }, this.currentVersionId(page));
-  }
-
-  /**
-   * Whether a mark with the receipt would pass a Session its read did not list. The read judged by the basis the page
-   * had then, not by the stored one, and claims `R`: `∃ x : e(x) ≤ max(r′, R) ∧ candidate(x, N′) ∧ ¬candidate(x, N₀)`.
-   */
-  private passesUnlisted(row: PageRow, before: PageRow, claimed: number | undefined): boolean {
-    const read = readPageBasis(this.db, before.project_id, publicSections(before)).basis;
-    const now = readPageBasis(this.db, row.project_id, publicSections(row)).basis;
-    const passed: PageRow = {
-      ...row,
-      reviewed_through_revision: Math.max(row.reviewed_through_revision, claimed ?? 0),
-      review_basis_json: serializeBasis({ ...read, h: parseBasis(row.review_basis_json)?.h }),
-    };
-    return this.returnedSessions(passed, now).length > 0;
-  }
-
-  private needsSourceCheck(row: PageRow, headings: readonly string[]): boolean {
-    const keys = new Set(headings.map(knowledgePageHeadingKey));
-    return (this.recordFor(row).reviewSections ?? []).some((section) =>
-      keys.has(knowledgePageHeadingKey(section.heading)),
-    );
+  private clearsSourceCheck(
+    row: PageRow,
+    merged: Extract<SectionMerge, { changes: unknown }>,
+    stale: readonly (readonly string[])[],
+  ): boolean {
+    const unchanged = new Set((merged.changes.unchanged ?? []).map(knowledgePageHeadingKey));
+    if (unchanged.size === 0) return false;
+    const headings = merged.sections.map((section) => knowledgePageHeadingKey(section.heading));
+    return (this.recordFor(row).reviewSections ?? []).some(({ heading, sources }) => {
+      const key = knowledgePageHeadingKey(heading);
+      if (!unchanged.has(key)) return false;
+      // The section written under a heading is its first one (`mergeSections`).
+      const left = new Set(stale[headings.indexOf(key)]);
+      return sources.some(({ sourceSessionId }) => !left.has(sourceSessionId));
+    });
   }
 
   /**

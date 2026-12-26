@@ -3710,8 +3710,6 @@ export type SaveKnowledgePageResult =
       page: KnowledgePageRecord;
       redactions?: RedactionSummary;
       sectionChanges?: KnowledgePageSectionChanges;
-      /** Section update only, not on a replay: the read's token over the new content. */
-      reviewToken?: string;
       warnings?: string[];
       /** The code of each warning, in the same order. */
       warningCodes?: KnowledgePageWarningCode[];
