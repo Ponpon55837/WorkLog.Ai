@@ -167,6 +167,35 @@ describe("t()", () => {
     expect(t("knowledge.trustContradicted", { confirmed: 2, contradicted: 1 })).toContain("2 times and wrong 1 time.");
   });
 
+  // "Today" and "Yesterday" come with a capital, so an English message gives them a place of their own:
+  // its start, a bracket, or what follows a colon.
+  it.each([
+    ["knowledge.changed", "when"],
+    ["knowledge.staleRowWhy", "value"],
+    ["attention.detail.staleChanged", "when"],
+    ["attention.detail.staleReported", "when"],
+    ["manage.lastBackupDone", "time"],
+    ["manage.lastWorkStored", "time"],
+    ["threads.lead", "time"],
+    ["threads.leadAtLeast", "time"],
+    ["threads.fold", "day"],
+    ["threads.foldSmooth", "day"],
+    ["threads.foldWith", "day"],
+  ] as const)("puts a named day where English takes one: %s", (key, name) => {
+    locale.value = "en-US";
+    for (const count of [1, 2]) expect(t(key, { count, [name]: "Today 11:52" })).toMatch(/(?:^|\(|: )Today 11:52/);
+  });
+
+  it("counts work in English by the piece or the Session, never as “a work”", () => {
+    const broken = Object.entries(catalogEntries("en-US")).filter(([, text]) =>
+      /\ba work\b(?! (?:item|record|session|intelligence))/i.test(text),
+    );
+    expect(broken).toEqual([]);
+    locale.value = "en-US";
+    expect(t("manage.workCount", { n: 1 })).toBe("1 piece of work");
+    expect(t("manage.deleteThisProjectCountHint", { n: 1 })).toContain("its 1 piece of work,");
+  });
+
   it("gives words with two meanings their own keys", () => {
     locale.value = "en-US";
     expect(t("reports.unit.weeks")).toBe("weeks");
