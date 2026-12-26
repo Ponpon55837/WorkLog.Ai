@@ -81,7 +81,7 @@ export const MAX_STORED_APPLIES_TO_JSON_BYTES =
  * escaped. It is not a bound on what is stored: `changedFilesMode: "merge"` adds to the stored list with no total, and
  * one finalize stores up to 800 paths (changed files, provenance, renames and their previous paths). A read that meets
  * a longer list does not load it and says so (the staleness check marks the project unchecked, related outstanding
- * items return `work_budget`), and an import stores such a list as it is (compacted), never refusing it.
+ * items return `outstanding.changedFiles`), and an import stores such a list as it is (compacted), never refusing it.
  */
 export const MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * MAX_CHANGED_PATH_LENGTH + 3) + 2;
 

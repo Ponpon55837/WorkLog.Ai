@@ -804,12 +804,8 @@ async function loadRelatedTools() {
     const applies = await import("../../packages/storage/dist/applies-to-match.js");
     if (typeof searchText.parseQueryWords !== "function" || typeof searchText.normalizePath !== "function") return null;
     if (applies.MAX_STORED_CHANGED_FILES_JSON_BYTES !== MAX_FILES_JSON_BYTES) return null;
-    const rank =
-      typeof relevance.rankRelatedPendingWithin === "function"
-        ? (candidates, focus) => relevance.rankRelatedPendingWithin(candidates, focus, relevance.RELATED_PENDING_UNIT_LIMIT).ranked
-        : typeof relevance.rankRelatedPending === "function"
-          ? relevance.rankRelatedPending
-          : null;
+    // Storage that ranks while it reads exports no ranking; the replay is then null.
+    const rank = typeof relevance.rankRelatedPending === "function" ? relevance.rankRelatedPending : null;
     return rank ? { rank, parseQueryWords: searchText.parseQueryWords, normalizePath: searchText.normalizePath } : null;
   } catch {
     return null;

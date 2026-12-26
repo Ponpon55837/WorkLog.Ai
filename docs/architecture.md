@@ -70,7 +70,7 @@ Work Intelligence 的資料模型、Session metadata 契約、一致性保證、
 
 ### 儲存文字上的有界工作（1.6.27 盤點）
 
-Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞／路徑」成長的路徑，都限制「每一筆」的成本，而不是用固定總量截斷合法資料：每筆記錄（或每組樣式 × 檔案）能花的工作有上限，總量隨合法筆數線性成長；只有比對工作本身（appliesTo 的比對預算）與本來就有筆數上限的掃描（2,000 筆待辦）保留固定總量。超過單筆上限的記錄不讀、不比對，並告知呼叫端。上限的程式位置與理由寫在各常數旁（`list-search-scan.ts`、`applies-to-match.ts`、`outstanding-item-relevance.ts`）。在 20,000 個合成 Session、2,000 筆 Knowledge 的合法資料上，一般輸入沒有任何路徑截斷或警告，有固定總量的路徑最多用掉 20%。
+Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞／路徑」成長的路徑，都限制「每一筆」的成本，而不是用固定總量截斷合法資料：每筆記錄（或每組樣式 × 檔案）能花的工作有上限，總量隨合法筆數線性成長；只有比對工作本身（appliesTo 的比對預算）保留固定總量。超過單筆上限的記錄不讀、不比對，並告知呼叫端。上限的程式位置與理由寫在各常數旁（`list-search-scan.ts`、`applies-to-match.ts`）。在 20,000 個合成 Session、2,000 筆 Knowledge 的合法資料上，一般輸入沒有任何路徑截斷或警告，有固定總量的路徑最多用掉 20%。
 
 | 路徑 | 呼叫端上限 | 儲存端上限 | 計費與停止訊號 |
 | --- | --- | --- | --- |
@@ -80,7 +80,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `knowledgeToReview` 第二階段（之後的 Session） | 本次 changed files | 同專案之後的 Session；每筆 changed files 讀入上限約 1.2 MB | 所有候選共用一次掃描，每個不同樣式對每個 Session 比一次；每讀一筆先授予 3 倍一般成本（每 Session 最多 32 個不同樣式），總量隨 Session 數線性；`knowledgeToReviewTruncated` |
 | 過時判斷讀取之後的 Session（1.6.28 起以索引解析） | —（儲存資料對儲存資料） | 同上 | 每次呼叫、每個專案建一次「之後改過的不同路徑」索引（重複的儲存路徑只正規化一次；要解析超過兩個樣式時再依路徑段歸檔），每個 `appliesTo` 項目每次呼叫只解析一次：一般路徑只測試含其最少見路徑段的路徑與其尾段本身，glob 只測試含其前綴或後綴完整路徑段的路徑（沒有時才測試所有不同路徑），判斷仍用原本的比對規則。兩個固定上限：讀入索引 2,200,000,000 單位（合法最大 5,000 × 50 個不同路徑用 7.1 億，開發機到上限最多約 2.4 秒、380 MB；1.6.29 實測最長的 1,000 字元路徑：每個 Session 200 個不同路徑，約 800 個 Session 到上限，1.6 秒、行程峰值 RSS 330 MB）、解析樣式 300,000,000 單位（一般約 1M；含大量候選的目錄項目，一頁 50 筆在 2,000 × 50 個不同路徑上需要 5,000 萬到 1.5 億；以每單位約 4 ns 估計到上限約 1.2 秒）；到上限時受影響的項目標 `stalenessUnchecked` |
 | 送出 Knowledge 候選時的重疊提示（`work_submit_knowledge_candidates`、REST 候選送出） | 本次送出的候選 | 同專案最新 1,000 筆 Knowledge 與 1,000 筆候選，內文各取前 4,000 字元 | 每筆既有記錄只斷詞一次；筆數與每筆長度都有上限，不另設預算；只寫提示，不改其他資料 |
-| finalize／context 的相關未結項（`relatedPending`） | 24 詞、20 路徑 | 最多 2,000 筆候選；changed files 每個來源 Session 讀一次 | 每筆候選評分前計費（50M 單位）；`truncated` |
+| finalize／context 的相關未結項（`relatedPending`） | 24 詞、20 路徑 | 範圍內全部 pending 項目，`total` 是實際數字；來源 Session 的標題、摘要前 2,000 字與 changed files 每個 Session 只讀、只算一次 | 每筆項目成本固定（文字一次掃描，與詞數無關），總量隨筆數線性；changed files 大於讀入上限（約 1.2 MB）的 Session 不比對路徑，`completeness`（`outstanding.changedFiles`） |
 | FTS `MATCH`（recall、search、寬鬆搜尋） | 32 個 token | 索引驅動 | 與符合文件數成正比，不隨儲存文字長度重試 |
 | 回傳記錄的 JSON 欄位解析、metadata backfill 預覽、圖譜、時間軸、熱點 | 分頁或日期範圍 | 與合法歷史筆數成正比 | 未另設預算；見 1.6.27 發行說明「未納入」 |
 
@@ -103,7 +103,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 3 |
 | `knowledge.appliesTo.match` | `applies-to-match.ts` `APPLIES_TO_MATCH_UNIT_LIMIT` | 20,000,000 | completeness | 否 | 保留 |
-| `outstanding.relatedPending` | `outstanding-item-service.ts` `RELATED_PENDING_CANDIDATE_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |
+| `outstanding.changedFiles` | `applies-to-match.ts` `MAX_STORED_CHANGED_FILES_JSON_BYTES` | 1,200,602 | completeness | 否 | 保留 |
 | `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | completeness | 否 | 階段 3，階段 1 加標記 |
 | `sessions.list.tests` | `session-repository.ts` `SESSION_EXAMINE_LIMIT` | 2,000 | 精確 | 是 | 保留 |
 | `thread.walk` | `query/link-candidates.ts` `LINK_CANDIDATE_METER` | 2,000 | completeness | 否 | 保留 |
