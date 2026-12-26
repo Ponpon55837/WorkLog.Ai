@@ -3,22 +3,21 @@ import { isAppliesToGlob, type KnowledgeReviewHint } from "@work-intelligence/co
 import { truncateText } from "@work-intelligence/shared";
 import {
   APPLIES_TO_GRANT_FACTOR,
-  appliesToColumnSql,
   appliesToPairEstimate,
   chargeAppliesTo,
   chargeNormalizePath,
   chargeStoredJson,
   classifyAppliesTo,
   compileAppliesTo,
-  createAppliesToBudget,
   grantAppliesTo,
-  hasAppliesToSql,
   MAX_STORED_CHANGED_FILES_JSON_BYTES,
-  storedAppliesTo,
   type AppliesToBudget,
   type AppliesToMatcher,
 } from "./applies-to-match.js";
-import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
+import { AppliesToCandidates, type AppliesToCandidateRow } from "./query/applies-to-candidates.js";
+import { KNOWLEDGE_APPLIES } from "./projector/knowledge-applies.js";
+import { catchUpForRead } from "./projector/read-gate.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 import { LIST_SEARCH_CHARGE_FUNCTION, registerListSearchFunctions, runListSearchScan } from "./list-search-scan.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { parseChangedFiles } from "./session-record-codecs.js";
@@ -40,11 +39,9 @@ export interface KnowledgeToReview {
   truncated: boolean;
 }
 
-type KnowledgeAppliesToRow = {
+type KnowledgeAppliesToRow = AppliesToCandidateRow & {
   id: string;
   title: string;
-  /** NULL when the stored text is above MAX_STORED_APPLIES_TO_JSON_BYTES (not loaded). */
-  applies_to_json: string | null;
   updated_at: string;
   created_at: string;
   session_id: string | null;
@@ -278,30 +275,30 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
   if (files.size === 0) return { hints: [], truncated: false };
   // A broad Session does not set possiblyStale, so it puts nothing in doubt.
   if (focus.changedFiles.length > CHANGED_FILES_NORMAL) return { hints: [], truncated: false };
-  const rows = db
-    .prepare(
-      `SELECT k.id, k.title, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, k.updated_at,
-              k.created_at, k.session_id
-       FROM knowledge k
-       WHERE k.project_id = ? AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")}
-         AND (k.session_id IS NULL OR k.session_id <> ?)
-         AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f
-                         WHERE f.knowledge_id = k.id AND f.session_id = ? AND ${LIVE_FEEDBACK_SQL("f")})
-       ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
-    )
-    .iterate(
-      focus.projectId,
-      focus.sessionId,
-      focus.sessionId,
-      APPLIES_TO_FETCH_ROWS,
-    ) as Iterable<KnowledgeAppliesToRow>;
-  const budget = createAppliesToBudget();
-  const window = new AppliesToScanWindow(budget);
+  catchUpForRead(db, [KNOWLEDGE_APPLIES], { readOnly: false });
+  return runReadTransaction(db, () => reviewWithin(db, focus, contexts, files));
+}
+
+/** In one snapshot with the state of the projection the candidates come from. */
+function reviewWithin(
+  db: DatabaseSync,
+  focus: KnowledgeReviewFocus,
+  contexts: PathContext[],
+  files: ReadonlyMap<string, string>,
+): KnowledgeToReview {
+  const covering = new AppliesToCandidates(db, focus.projectId, contexts, [...files.keys()]);
+  const { budget } = covering;
   const candidates: Candidate[] = [];
-  for (const row of window.rows(rows)) {
+  for (const row of covering.rows<KnowledgeAppliesToRow>(
+    "k.id, k.title, k.updated_at, k.created_at, k.session_id",
+    `k.project_id = ? AND k.status = 'active' AND (k.session_id IS NULL OR k.session_id <> ?)
+       AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f
+                       WHERE f.knowledge_id = k.id AND f.session_id = ? AND ${LIVE_FEEDBACK_SQL("f")})`,
+    [focus.projectId, focus.sessionId, focus.sessionId],
+  )) {
     let best = { strength: 0, path: "", appliesTo: "" };
     const patterns: string[] = [];
-    for (const { raw, pattern } of storedAppliesTo(row.applies_to_json, contexts, budget)) {
+    for (const { raw, pattern } of covering.entries(row, contexts)) {
       patterns.push(pattern);
       const isGlob = classifyAppliesTo(pattern, budget);
       if (isGlob === undefined) break;
@@ -330,5 +327,5 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
     path: candidate.path,
     ...(candidate.appliesTo === candidate.path ? {} : { appliesTo: candidate.appliesTo }),
   }));
-  return { hints, truncated: truncated || window.cut || budget.exhausted };
+  return { hints, truncated: truncated || covering.completeness().state !== "complete" };
 }

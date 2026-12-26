@@ -20,8 +20,6 @@ export interface AppliesToBudget {
   limit: number;
   units: number;
   exhausted: boolean;
-  /** Rows whose stored text was above MAX_STORED_APPLIES_TO_JSON_BYTES, so they were not loaded or compared. */
-  unloadedRows: number;
 }
 
 export type AppliesToMatcher = (path: string, budget?: AppliesToBudget) => boolean;
@@ -59,9 +57,6 @@ interface BoundedCache<T> {
   clear(): void;
 }
 
-export const APPLIES_TO_SCAN_LIMIT = 2_000;
-
-/** @internal test-only */
 export const APPLIES_TO_MATCH_UNIT_LIMIT = 20_000_000;
 
 /**
@@ -75,7 +70,7 @@ export const APPLIES_TO_GRANT_FACTOR = 3;
  * import stores fits (it checks the import bound on the stored, compact value), and so does every list a write stores
  * (30 entries of 1,000 characters; redaction lengthened an entry at most 4.11 times in about 490,000 fuzzed rows, so
  * a write stores about a third of this at most: measured, not proved). Only a hand-edited row or one an older version imported is above it; such a row is never loaded
- * and is counted in `unloadedRows`.
+ * and the projection of the path scopes skips it as `oversized`.
  */
 export const MAX_STORED_APPLIES_TO_JSON_BYTES =
   MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2;
@@ -375,7 +370,7 @@ function plainStrength(stored: string, queried: string, budget: AppliesToBudget 
 }
 
 export function createAppliesToBudget(limit = APPLIES_TO_MATCH_UNIT_LIMIT): AppliesToBudget {
-  const budget = { limit, units: 0, exhausted: false, unloadedRows: 0 };
+  const budget = { limit, units: 0, exhausted: false };
   budgetProbe?.push(budget);
   return budget;
 }
@@ -417,16 +412,19 @@ export function setAppliesToWorkCounter(counter: AppliesToWorkCounter | undefine
   workCounter = counter;
 }
 
+/**
+ * The entries of one stored list. The ordinary cost of reading them and of comparing each with every one of `paths` is
+ * granted first, so the number of lists never spends the budget and only entries of an extraordinary cost do.
+ */
 export function storedAppliesTo(
   stored: string | null,
   contexts: PathContext[],
   budget: AppliesToBudget,
+  paths: { readonly count: number; readonly characters: number },
 ): Array<{ raw: string; pattern: string }> {
   // appliesToColumnSql found the text above MAX_STORED_APPLIES_TO_JSON_BYTES and did not load it.
-  if (stored === null) {
-    budget.unloadedRows += 1;
-    return [];
-  }
+  if (stored === null) return [];
+  grantAppliesTo(budget, APPLIES_TO_GRANT_FACTOR * (JSON_UNITS_PER_CHAR * stored.length + 1));
   if (!charge(budget, JSON_UNITS_PER_CHAR * stored.length + 1)) return [];
   let list: unknown;
   try {
@@ -434,7 +432,15 @@ export function storedAppliesTo(
   } catch {
     return [];
   }
-  return Array.isArray(list) ? normalizedAppliesTo(list, contexts, budget) : [];
+  if (!Array.isArray(list)) return [];
+  const context = contexts.reduce((total, item) => total + item.name.length + item.rootPath.length, 0);
+  for (const raw of list) {
+    if (typeof raw !== "string") continue;
+    const read = (NORMALIZE_UNITS_PER_CHAR + COMPILE_UNITS_PER_CHAR) * raw.length + NORMALIZE_UNITS_PER_CHAR * context;
+    const compared = paths.count * appliesToPairEstimate(0, raw.length) + paths.characters;
+    grantAppliesTo(budget, APPLIES_TO_GRANT_FACTOR * (read + compared));
+  }
+  return normalizedAppliesTo(list, contexts, budget);
 }
 
 export function normalizedAppliesTo(
@@ -488,10 +494,6 @@ export function chargeNormalizePath(
 
 export function classifyAppliesTo(pattern: string, budget: AppliesToBudget): boolean | undefined {
   return chargedIsGlob(pattern, budget);
-}
-
-export function appliesToEntries(stored: string | null, contexts: PathContext[], budget: AppliesToBudget): string[] {
-  return storedAppliesTo(stored, contexts, budget).map((entry) => entry.pattern);
 }
 
 export function compileAppliesToEntry(pattern: string, budget?: AppliesToBudget): CompiledAppliesTo {

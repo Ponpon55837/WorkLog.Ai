@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { FileHistoryQuery, FileHistoryQueryResult, SkippedResult } from "../../packages/core/src/index.js";
 import type { PolicyDecision } from "../../packages/core/src/index.js";
 import { FileHistoryService } from "../../packages/storage/src/file-history-service.js";
+import { KNOWLEDGE_APPLIES } from "../../packages/storage/src/projector/knowledge-applies.js";
 import { sessionPathsProjection } from "../../packages/storage/src/projector/session-paths.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { hashOf, pathTruth } from "./session-paths-truth.js";
@@ -36,7 +37,10 @@ export function world(bits: 3 | 48 = 48): World {
     paths: { projection, hash },
   });
   const projects: World["projects"] = [];
-  const settleTables = (): void => settle(db, projection);
+  const settleTables = (): void => {
+    settle(db, projection);
+    settle(db, KNOWLEDGE_APPLIES);
+  };
   settleTables();
   return {
     store,

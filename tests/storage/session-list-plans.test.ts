@@ -455,6 +455,10 @@ describe("Sessions list query plans", () => {
           return opened.getHotspots({});
         },
         // The path projection reads a key's newest time again when the Session that held it leaves.
+        idx_knowledge_applies_key: (opened) => {
+          buildProjections(opened);
+          opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
+        },
         idx_session_paths_narrow: (opened) => {
           const path = `src/narrow-${Math.random()}.ts`;
           const save = (day: number) => {

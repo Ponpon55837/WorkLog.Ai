@@ -17,14 +17,8 @@ import type {
 import { COMPLETE, KEYSET_CURSOR_SHAPES, combineCompleteness, pathKey } from "@work-intelligence/core";
 import { FILE_HISTORY_SESSION_LIMIT } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
-import {
-  appliesToColumnSql,
-  appliesToEntries,
-  appliesToStrength,
-  createAppliesToBudget,
-  hasAppliesToSql,
-} from "./applies-to-match.js";
-import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
+import { appliesToStrength } from "./applies-to-match.js";
+import { AppliesToCandidates, type AppliesToCandidateRow } from "./query/applies-to-candidates.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
   clampLimit,
@@ -42,6 +36,7 @@ import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { pathCandidates, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
+import { KNOWLEDGE_APPLIES } from "./projector/knowledge-applies.js";
 import { catchUpForRead, projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -103,11 +98,9 @@ interface SessionTextRow {
   changes: string | null;
 }
 
-interface KnowledgeAppliesToRow {
+interface KnowledgeAppliesToRow extends AppliesToCandidateRow {
   id: string;
   title: string;
-  /** NULL when the stored text is above MAX_STORED_APPLIES_TO_JSON_BYTES (not loaded). */
-  applies_to_json: string | null;
   updated_at: string;
 }
 
@@ -260,7 +253,7 @@ export class FileHistoryService {
       { name: project.name, rootPath: project.rootPath },
     ];
     // One bounded try outside the transaction, so a read right after a write holds it; the state is judged inside.
-    catchUpForRead(this.db, [this.projection], { readOnly: this.dependencies.readOnly });
+    catchUpForRead(this.db, [this.projection, KNOWLEDGE_APPLIES], { readOnly: this.dependencies.readOnly });
     return runReadTransaction(this.db, () => this.read(query, project, contexts));
   }
 
@@ -686,20 +679,16 @@ export class FileHistoryService {
     keys: string[],
   ): { items: FileHistoryResult["knowledge"]; omitted: number; scan: ScanCompleteness } {
     if (keys.length === 0) return { items: [], omitted: 0, scan: COMPLETE };
-    const rows = this.db
-      .prepare(
-        `SELECT k.id, k.title, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, k.updated_at
-         FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-         WHERE k.project_id = ? AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")}
-         ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
-      )
-      .iterate(projectId, APPLIES_TO_FETCH_ROWS) as Iterable<KnowledgeAppliesToRow>;
-    const budget = createAppliesToBudget();
-    const window = new AppliesToScanWindow(budget);
+    const candidates = new AppliesToCandidates(this.db, projectId, contexts, keys);
+    const { budget } = candidates;
     const matched: Array<{ row: KnowledgeAppliesToRow; strength: number }> = [];
-    for (const row of window.rows(rows)) {
+    for (const row of candidates.rows<KnowledgeAppliesToRow>(
+      "k.id, k.title, k.updated_at",
+      "k.project_id = ? AND k.status = 'active'",
+      [projectId],
+    )) {
       let strength = 0;
-      for (const pattern of appliesToEntries(row.applies_to_json, contexts, budget)) {
+      for (const { pattern } of candidates.entries(row, contexts)) {
         for (const key of keys) strength = Math.max(strength, appliesToStrength(pattern, key, budget));
       }
       if (budget.exhausted) break;
@@ -718,7 +707,7 @@ export class FileHistoryService {
         title: truncateText(row.title, KNOWLEDGE_TITLE_CHARS),
       })),
       omitted: Math.max(matched.length - KNOWLEDGE_LIMIT, 0),
-      scan: window.completeness(),
+      scan: candidates.completeness(),
     };
   }
 }

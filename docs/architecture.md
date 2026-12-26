@@ -96,7 +96,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `attention.sources` | `attention-service.ts` `SOURCE_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 3 |
-| `knowledge.appliesTo.scan` | `applies-to-match.ts` `APPLIES_TO_SCAN_LIMIT` | 2,000 | completeness | 否 | 階段 3，階段 1 加標記 |
+| `knowledge.appliesTo.match` | `applies-to-match.ts` `APPLIES_TO_MATCH_UNIT_LIMIT` | 20,000,000 | completeness | 否 | 保留 |
 | `outstanding.relatedPending` | `outstanding-item-service.ts` `RELATED_PENDING_CANDIDATE_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |
 | `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_SCAN_LIMIT` | 1,000 | completeness | 否 | 階段 3，階段 1 加標記 |
 | `thread.walk` | `query/link-candidates.ts` `LINK_CANDIDATE_METER` | 2,000 | completeness | 否 | 保留 |
@@ -120,7 +120,6 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
 | `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
-| `knowledge.appliesToRowBytes` | `applies-to-match.ts` `MAX_STORED_APPLIES_TO_JSON_BYTES` | 2,457,902 | completeness | 否 | 階段 3 |
 | `knowledgePages.search` | `knowledge-page-search.ts` `PAGE_SEARCH_WORK_BUDGET` | 12,000,000 | completeness | 否 | 保留 |
 <!-- window-registry:end -->
 

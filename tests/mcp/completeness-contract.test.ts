@@ -278,26 +278,23 @@ describe("MCP completeness contract", () => {
       handEdited,
     );
     const read = await call(client, "work_read", "work_get_context", { projectRoot: root, paths: ["src/other.ts"] });
-    expect(JSON.parse(read.text).completeness).toMatchObject({
-      state: "partial",
-      reason: "work_budget",
-      unresumable: { window: "knowledge.appliesToRowBytes", examined: 1 },
+    expect(JSON.parse(read.text).completeness).toEqual({
+      state: "pending",
+      projection: "knowledge_applies",
+      reason: "skipped",
     });
     const matched = (JSON.parse(read.text).relevant?.knowledge ?? []) as Array<{ id: string }>;
     expect(matched.map((item) => item.id)).toEqual([imported]);
     const resource = await readText(client, COMPLETENESS_RESOURCE_URI);
-    expect(resource).toContain(
-      `- knowledge.appliesToRowBytes: ${COMPLETENESS_WINDOW_ACTIONS["knowledge.appliesToRowBytes"]}`,
-    );
     expect(resource).not.toMatch(/overWriteLimits|over_write_limits|work_update_knowledge/);
     expect(resource.length).toBeLessThanOrEqual(COMPLETENESS_RESOURCE_CHARACTER_LIMIT);
   });
 
-  // Red team a4 M1: large stored lists spend the budget whatever the paths, so narrowing alone is not the action.
-  it("does not promise that fewer paths finish an appliesTo scan cut by the match budget (#659 mcp-a round 5)", () => {
-    const action = COMPLETENESS_WINDOW_ACTIONS["knowledge.appliesTo.scan"];
-    expect(action).toContain("unless stored appliesTo lists are very large");
-    expect(action).toMatch(/work_budget:[^]*work_search_knowledge/);
+  // Red team a4 M1: large stored lists spend the budget whatever the paths, so narrowing is not offered as an action.
+  it("does not promise that fewer paths finish a comparison cut by the match budget (#659 mcp-a round 5)", () => {
+    const action = COMPLETENESS_WINDOW_ACTIONS["knowledge.appliesTo.match"];
+    expect(action).not.toMatch(/fewer|narrow/);
+    expect(action).toContain("work_search_knowledge");
   });
 
   it("keeps the completeness rule in the index and out of the operation descriptions", async () => {

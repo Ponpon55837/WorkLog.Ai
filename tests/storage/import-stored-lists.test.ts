@@ -337,7 +337,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
       stored.push(storedText(db, "knowledge", "applies_to_json"));
       store.updateProject(store.listProjects()[0]!.id, { status: "tracked" });
       const history = store.getFileHistory({ projectRoot: ROOT, paths: ["src/a.ts"] });
-      expect(JSON.stringify(history), path).not.toContain("knowledge.appliesToRowBytes");
+      expect(history, path).toMatchObject({ completeness: { state: "complete" } });
     }
     expect(spelling(stored[0]!)).toBe(spelling(stored[1]!));
   });
@@ -448,7 +448,9 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
     store.updateProject(project.id, { status: "tracked" });
     const history = store.getFileHistory({ projectRoot: ROOT, paths: ["src/a.ts"] });
-    expect(JSON.stringify(history)).toContain("knowledge.appliesToRowBytes");
+    expect(history).toMatchObject({
+      completeness: { state: "pending", projection: "knowledge_applies", reason: "skipped" },
+    });
   });
 
   it("T8 (round 6, H-1): imports a Session's changed files above the read bound on both paths, as the file has them", () => {

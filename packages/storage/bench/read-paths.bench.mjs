@@ -95,12 +95,12 @@ const [
   recallEvaluation,
   mcpRuntime,
   {
-    appliesToEntries,
     appliesToStrength,
     clearAppliesToCaches,
     compileAppliesTo,
     createAppliesToBudget,
     setAppliesToBudgetProbe,
+    storedAppliesTo,
   },
   { findKnowledgeCandidateOverlaps },
   { findKnowledgeToReview },
@@ -2223,7 +2223,7 @@ try {
     "appliesTo stored entries (2 MB entry, distinct 1,000-char entries)": () => {
       const budget = createAppliesToBudget();
       const crafted = JSON.stringify([`src/*${"a".repeat(2_000_000)}*.ts`, "src/*.ts"]);
-      if (appliesToEntries(crafted, [], budget).length !== 2 || budget.unloadedRows !== 0)
+      if (storedAppliesTo(crafted, [], budget, { count: 0, characters: 0 }).length !== 2)
         throw new Error("A loaded entry is normalized and charged, whatever its length.");
       for (let entry = 0; !budget.exhausted; entry += 1)
         compileAppliesTo(`${entry}-*${"a".repeat(985)}*`, budget)("src/a.ts", budget);
