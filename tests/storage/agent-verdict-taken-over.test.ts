@@ -1,6 +1,6 @@
 // #608, #698: overturning a verdict does not take back the rule it created once that rule is someone else's decision:
 // a person stands behind it, or it was archived, restored or had its title or body changed by no Agent verdict.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentReviewItemKind } from "../../packages/core/src/index.js";
 import { expectedTokens } from "../helpers/agent-review-overturn.js";
 import { fakeClock, tick, verdictWorld } from "../helpers/agent-verdict-world.js";
@@ -240,5 +240,25 @@ describe("an overturn does not take back a rule that is someone else's by now", 
     const before = stored(c.w);
     expect(() => c.overturn()).toThrow();
     expect(stored(c.w)).toEqual(before);
+  });
+
+  it("rolls the whole overturn back when archiving the rule is answered with anything but an update", () => {
+    const c = given("supersede");
+    const before = stored(c.w);
+    const answer = vi.spyOn(c.w.store, "updateKnowledge").mockReturnValueOnce({ outcome: "not_found" } as never);
+    expect(() => c.overturn()).toThrow("Created Knowledge not archived");
+    expect(answer).toHaveBeenCalledOnce();
+    expect(stored(c.w)).toEqual(before);
+  });
+
+  it("does not count the audit row of an Agent verdict as a person's", () => {
+    const c = given("supersede");
+    const rule = c.created();
+    c.w.doubt(rule);
+    tick();
+    expect(c.w.open().submit("knowledge", rule, "archive").outcome).toBe("applied");
+    // Another computer's state can bring the rule back in use without an audit row of its own here.
+    c.w.db.prepare("UPDATE knowledge SET status = 'active' WHERE id = ?").run(rule);
+    expect(c.overturn().outcome).toBe("agent_review_overturned");
   });
 });

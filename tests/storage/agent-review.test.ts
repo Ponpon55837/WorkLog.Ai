@@ -1000,7 +1000,7 @@ describe("Overturning Agent verdicts", () => {
     });
   });
 
-  it("archives Knowledge that was edited afterwards without losing the edit", () => {
+  it("keeps Knowledge a person edited afterwards, and refuses the overturn whole", () => {
     const fixture = setup();
     const { decisionIds } = finalize(fixture, "a", ["Alpha decision"]);
     const request = openReview(fixture);
@@ -1015,10 +1015,10 @@ describe("Overturning Agent verdicts", () => {
         itemKind: "decision",
         itemId: decisionIds[0]!,
       }),
-    ).toMatchObject({ knowledge: { id: knowledgeId, action: "archived", status: "archived" } });
+    ).toMatchObject({ outcome: "rejected", reason: "created_knowledge_kept", knowledgeId });
     expect(fixture.db.prepare("SELECT title, status FROM knowledge WHERE id = ?").get(knowledgeId)).toEqual({
       title: "Alpha, edited by a person",
-      status: "archived",
+      status: "active",
     });
   });
 
@@ -1067,7 +1067,7 @@ describe("Overturning Agent verdicts", () => {
     });
   });
 
-  it("withdraws a convention of the promoted Knowledge as the user when the verdict is overturned", () => {
+  it("keeps a promoted convention, and overturns the verdict once the user has archived the rule", () => {
     const fixture = setup();
     const { decisionIds } = finalize(fixture, "a", ["Alpha decision"]);
     const request = openReview(fixture);
@@ -1078,10 +1078,17 @@ describe("Overturning Agent verdicts", () => {
       fixture.store.setKnowledgeConvention({ projectRoot: fixture.root, knowledgeId, confirmed: true }),
     ).toMatchObject({ outcome: "knowledge_updated" });
 
-    overturnAsListed(fixture.store, fixture.db, {
-      projectRoot: fixture.root,
-      itemKind: "decision",
-      itemId: decisionIds[0]!,
+    const overturn = () =>
+      overturnAsListed(fixture.store, fixture.db, {
+        projectRoot: fixture.root,
+        itemKind: "decision",
+        itemId: decisionIds[0]!,
+      });
+    expect(overturn()).toMatchObject({ outcome: "rejected", reason: "created_knowledge_kept", knowledgeId });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId, status: "archived" }, "user");
+    expect(overturn()).toMatchObject({
+      outcome: "agent_review_overturned",
+      knowledge: { id: knowledgeId, action: "unchanged", status: "archived" },
     });
     const row = fixture.db
       .prepare(
