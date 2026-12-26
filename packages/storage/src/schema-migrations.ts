@@ -2921,6 +2921,19 @@ const MIGRATIONS: SchemaMigration[] = [
       );
     },
   },
+  {
+    version: 81,
+    name: "knowledge-applies",
+    // The keys that find a Knowledge by a path its `appliesTo` may cover (#612). The table is derived
+    // (`DERIVED_TABLES`): no row is filled in here, the projection builds from the facts.
+    sql: `CREATE TABLE knowledge_applies (
+        knowledge_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        key_hash INTEGER NOT NULL,
+        PRIMARY KEY (knowledge_id, key_hash)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, project_id);`,
+  },
 ];
 
 /**

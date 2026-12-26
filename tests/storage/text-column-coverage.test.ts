@@ -120,7 +120,8 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
       "sessions.changed_files_json",
       "sessions.changed_file_changes_json",
     ],
-  "a projection's rows, read from the Session row and forgotten whole when it is redacted or restored": [
+  "a projection's rows, read from the record's own row and forgotten whole when it is redacted or restored": [
+    "knowledge_applies.project_id",
     "session_paths.path_key",
     "session_paths.project_id",
     "session_paths.verification_status",

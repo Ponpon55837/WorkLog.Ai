@@ -202,7 +202,7 @@ describe("file history over the path tables: the one try to catch up", () => {
     t.finalize(["a.ts"]);
     runImmediateTransaction(t.w.db, () => resetProjection(t.w.db, SESSION_PATHS));
     expect(t.read().completeness).toEqual(pending("rebuilding"));
-    expect(all(t.w.db, "SELECT * FROM projection_state")).toEqual([]);
+    expect(all(t.w.db, "SELECT * FROM projection_state WHERE name = 'session_paths'")).toEqual([]);
   });
 });
 

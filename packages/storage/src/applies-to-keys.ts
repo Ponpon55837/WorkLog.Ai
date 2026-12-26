@@ -1,0 +1,52 @@
+/*
+ * The keys that find a Knowledge by a path its `appliesTo` may cover (#612). They only narrow: every candidate still runs
+ * the matcher. For a stored entry P and a path Q, both normalized, `appliesToStrength(P, Q) > 0` implies one of
+ *   - P's anchor, its last whole segment without a wildcard, is a segment of Q (P is a glob, or a run of Q's segments);
+ *   - P has no such segment, so its anchor is the empty text, which every lookup asks for;
+ *   - Q is a run of P's segments that ends before P does, so Q's last segment is one of P's `inside` ones.
+ * Entries are keyed without a project (`normalizePath(raw)`), so a renamed or moved project changes no key. Within a
+ * project `normalizePath` also cuts a leading root or name C off P. An anchor cut off with it was C's own anchor, since
+ * nothing after it had one, so a lookup asks for the anchor of every C too.
+ */
+import { isAppliesToGlob } from "@work-intelligence/core";
+import { pathHash } from "./projector/session-paths.js";
+import { normalizePath, type PathContext } from "./search-text.js";
+
+type KeyKind = "anchor" | "inside";
+
+const keyOf = (kind: KeyKind, segment: string): number => pathHash(kind, segment);
+
+function segmentsOf(path: string): string[] {
+  return path.split("/").filter(Boolean);
+}
+
+function anchorOf(segments: readonly string[]): string {
+  return segments.filter((segment) => !isAppliesToGlob(segment)).at(-1) ?? "";
+}
+
+/** The keys of one stored entry; none for an entry that is empty once normalized. O(its length). */
+export function appliesToEntryKeys(raw: string): number[] {
+  const segments = segmentsOf(normalizePath(raw));
+  if (segments.length === 0) return [];
+  // The segments after the last wildcard one, whatever comes before: the wildcard may be in a root that is cut off.
+  const inside = segments.slice(segments.map(isAppliesToGlob).lastIndexOf(true) + 1, -1);
+  return [...new Set([keyOf("anchor", anchorOf(segments)), ...inside.map((segment) => keyOf("inside", segment))])];
+}
+
+/** The keys to seek for paths already normalized: at most one per segment, one per path and one per root or name. */
+export function appliesToLookupKeys(paths: readonly string[], contexts: readonly PathContext[]): number[] {
+  const anchors = new Set([""]);
+  const inside = new Set<string>();
+  for (const { name, rootPath } of contexts) {
+    for (const cut of [name, rootPath]) anchors.add(anchorOf(segmentsOf(cut.replace(/\\/g, "/").toLowerCase())));
+  }
+  for (const path of paths) {
+    const segments = segmentsOf(path);
+    for (const segment of segments) anchors.add(segment);
+    if (segments.length > 0) inside.add(segments.at(-1)!);
+  }
+  return [
+    ...[...anchors].map((segment) => keyOf("anchor", segment)),
+    ...[...inside].map((segment) => keyOf("inside", segment)),
+  ];
+}
