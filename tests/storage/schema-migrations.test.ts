@@ -248,6 +248,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (78, 'attention-seen-records', 'fixture')",
   ).run();
+  // Migration 79 indexes `sessions` columns these stubs lack; session-time-indexes.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (79, 'session-time-indexes', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

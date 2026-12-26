@@ -40,6 +40,8 @@ function world69(): DatabaseSync {
     (77, 'session-paths', 'fixture'),
     -- Migration 78 adds a column to knowledge_pages, which this file does not test.
     (78, 'attention-seen-records', 'fixture'),
+    -- Migration 79 only makes indexes of \`sessions\`, which this file does not test.
+    (79, 'session-time-indexes', 'fixture'),
     -- Migration 81 makes a table of the path projection, which an older schema has not.
     (81, 'knowledge-applies', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });

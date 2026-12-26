@@ -5,6 +5,7 @@
  */
 
 import { throughIndex } from "../database-schema.js";
+import { verificationStateSql } from "./verification-state-sql.js";
 
 type StateValue = string | number | null | undefined;
 
@@ -65,12 +66,4 @@ export function effectiveStart(row: { started_at: string | null; completed_at: s
  */
 export function SESSION_VERIFICATION_SQL(alias: string): string {
   return verificationStateSql(`${alias}.verification_json`);
-}
-
-/** `SESSION_VERIFICATION_SQL` over a column written as `json`: a bare column in an `UPDATE` or an index definition. */
-export function verificationStateSql(json: string): string {
-  return `CASE CASE WHEN json_valid(${json}) THEN json_extract(${json}, '$.status') END
-  WHEN 'passed' THEN CASE WHEN json_array_length(${json}, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
-  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
-  ELSE 'not_supplied' END`;
 }

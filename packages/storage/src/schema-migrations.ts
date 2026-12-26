@@ -2922,6 +2922,28 @@ const MIGRATIONS: SchemaMigration[] = [
     },
   },
   {
+    version: 79,
+    name: "session-time-indexes",
+    // Indexes only: the completion index also holds the verification state, and the live Sessions of a day or longer
+    // have an index of their own, by length class (under 2, 4, 8, 16 and 32 days, and the rest). The text is
+    // written out here: a later change of a definition is a later migration, and this step stays what was released.
+    sql: `DROP INDEX IF EXISTS idx_sessions_project_voided_completed;
+      CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC,
+        CASE CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END
+        WHEN 'passed' THEN CASE WHEN json_array_length(verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
+        WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
+        ELSE 'not_supplied' END);
+      CREATE INDEX idx_sessions_long_completed ON sessions(project_id,
+        CASE WHEN unixepoch(completed_at) - unixepoch(started_at) < 172800 THEN 0
+        WHEN unixepoch(completed_at) - unixepoch(started_at) < 345600 THEN 1
+        WHEN unixepoch(completed_at) - unixepoch(started_at) < 691200 THEN 2
+        WHEN unixepoch(completed_at) - unixepoch(started_at) < 1382400 THEN 3
+        WHEN unixepoch(completed_at) - unixepoch(started_at) < 2764800 THEN 4
+        ELSE 5 END,
+        completed_at DESC, walk_seq DESC, started_at)
+        WHERE voided_at IS NULL AND started_at < completed_at AND COALESCE(unixepoch(completed_at) - unixepoch(started_at), 86400) >= 86400;`,
+  },
+  {
     version: 81,
     name: "knowledge-applies",
     // The keys that find a Knowledge by a path its `appliesTo` may cover (#612). The table is derived
