@@ -1,4 +1,4 @@
-import { verificationStateSql } from "./query/verification-state-sql.js";
+import { LENGTH_CLASS_SQL, LONG_SESSION_SQL, verificationStateSql } from "./query/session-index-sql.js";
 
 export const DATABASE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS projects (
@@ -295,6 +295,12 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     // The last column is the verification state, so a count per state reads no Session row.
     sql: `CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC, ${verificationStateSql("verification_json")})`,
+  },
+  idx_sessions_long_completed: {
+    table: "sessions",
+    // Partial: a statement that names it states `LONG_SESSION_SQL`, and seeks one length class (`LENGTH_CLASS_SQL`).
+    sql: `CREATE INDEX idx_sessions_long_completed ON sessions(project_id, ${LENGTH_CLASS_SQL("")}, completed_at DESC, walk_seq DESC, started_at)
+        WHERE ${LONG_SESSION_SQL("")}`,
   },
   idx_sessions_id_project: {
     table: "sessions",

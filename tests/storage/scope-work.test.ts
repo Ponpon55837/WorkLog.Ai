@@ -94,6 +94,27 @@ function spread(projects: Project[]): (index: number) => Placement {
   });
 }
 
+/**
+ * Adds `count` Sessions of the paused project that are a year long and end after every range read here: the rows a
+ * period's long-Session walk would meet if it were not led by the project.
+ */
+function growLong(db: DatabaseSync, count: number) {
+  const seed = db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'seed-paused-0'").get() as Record<
+    string,
+    unknown
+  >;
+  const add = copyRows(db, "sessions", seed);
+  for (let index = 0; index < count; index += 1) {
+    const id = `long-paused-${index}`;
+    add({
+      id,
+      idempotency_key: id,
+      started_at: "2025-12-01T00:00:00.000Z",
+      completed_at: "2027-06-01T00:00:00.000Z",
+    });
+  }
+}
+
 /** Adds `count` rows of each kind from index `from`, by copying the rows a real write made. */
 function grow(db: DatabaseSync, from: number, count: number, place: (index: number) => Placement) {
   const session = db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'seed-alpha-0'").get() as Record<
@@ -771,6 +792,15 @@ describe("a read's work grows only with its scope (E1, E2)", () => {
       const [base, grown] = [before, after].map((path) => withoutSearchTables(observe(read, path).reads, searchTables));
       holdE1(name, grown!, base!);
     }
+  });
+
+  // One long Session before and 2,001 after: a seek in the long-Session index costs a few steps more where any row
+  // follows than in an empty one, which the number of rows does not change.
+  it.skipIf(!vmStepsAvailable())("E1: long Sessions of a paused project add no work to the timeline", () => {
+    const [before, after] = [1, 2001].map((count) => copyOf(`e1-long-${count}`, (_store, db) => growLong(db, count)));
+    const timeline = Object.entries(READS).filter(([name]) => name.startsWith("getTimeline"));
+    expect(timeline.length).toBeGreaterThan(0);
+    for (const [name, read] of timeline) holdE1(name, observe(read, after!).reads, observe(read, before!).reads);
   });
 
   it.skipIf(!vmStepsAvailable())(`E2: two batches of ${P} empty tracked projects each add the same work`, () => {

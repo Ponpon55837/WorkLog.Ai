@@ -5,7 +5,7 @@ import { schemaMigrationSql } from "../../packages/storage/src/schema-migrations
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
-const INDEXES = ["idx_sessions_project_voided_completed"] as const;
+const INDEXES = ["idx_sessions_project_voided_completed", "idx_sessions_long_completed"] as const;
 
 describe("the Session time indexes of migration 79", () => {
   // The migration's text is frozen; the open-time check restores a listed index that differs, so only the SQL itself
