@@ -6,11 +6,12 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
+  Completeness,
   FileHistoryEntry,
   FileHistoryQueryResult,
   FileHistorySessionDigest,
 } from "../../packages/core/src/index.js";
-import type { SkippedResult } from "../../packages/core/src/index.js";
+import { COMPLETE, type SkippedResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { FIXTURES, type Expected, type ListQuery, type Write } from "../helpers/file-history-fixtures.js";
@@ -101,24 +102,35 @@ function driver() {
       ...(cursor === undefined ? {} : { cursor }),
     });
 
+  /** The pages of one list from a cursor to its end. */
+  const rest = (query: ListQuery, limit: number, from: string) => {
+    const items: FileHistorySessionDigest[] = [];
+    let cursor: string | undefined = from;
+    let completeness: Completeness = COMPLETE;
+    while (cursor !== undefined) {
+      const page = read(query, [query.path], limit, cursor);
+      if (page.outcome !== "file_history_page") throw new Error(page.outcome);
+      items.push(...page.items);
+      completeness = page.completeness;
+      cursor = "nextCursor" in completeness ? completeness.nextCursor : undefined;
+    }
+    return { items, completeness };
+  };
+
   /** One list walked to its end: the first page's entry, and every digest listed. */
   const walk = (query: ListQuery, limit: number) => {
     const first = read(query, [query.path], limit);
     if (first.outcome !== "file_history") return { outcome: first.outcome };
     const file: FileHistoryEntry = first.files[0]!;
-    const items: FileHistorySessionDigest[] = [...file.recent.items];
-    let completeness = file.recent.completeness;
-    while ("nextCursor" in completeness && completeness.nextCursor !== undefined) {
-      const page = read(query, [query.path], limit, completeness.nextCursor);
-      if (page.outcome !== "file_history_page") throw new Error(page.outcome);
-      items.push(...page.items);
-      completeness = page.completeness;
-    }
-    return { outcome: first.outcome, file, items, completeness };
+    const { completeness } = file.recent;
+    const more = "nextCursor" in completeness ? completeness.nextCursor : undefined;
+    const after = more === undefined ? { items: [], completeness } : rest(query, limit, more);
+    const { items } = after;
+    return { outcome: first.outcome, file, items: [...file.recent.items, ...items], completeness: after.completeness };
   };
 
   const keys = (ids: ReadonlyArray<{ id?: string }>) => ids.map((each) => names.get(each.id!)!);
-  return { apply, read, walk, keys, names };
+  return { apply, read, walk, rest, keys, names };
 }
 
 type Driver = ReturnType<typeof driver>;
@@ -151,7 +163,20 @@ function check(d: Driver, expected: Expected) {
     }
     if (expected.hints) {
       const hints = Object.fromEntries(
-        items.filter((item) => item.renamedFrom).map((item) => [d.names.get(item.id!)!, item.renamedFrom]),
+        items.flatMap((item) => {
+          if (!item.renamedFrom || "omitted" in item.renamedFrom) return [];
+          const { cursor, ...hint } = item.renamedFrom;
+          const name = d.names.get(item.id!)!;
+          expect(cursor === undefined, label).toBe(hint.uncertain);
+          // What the cursor reads is the old path's own list after the renaming Session.
+          if (cursor !== undefined) {
+            const old = { ...query, path: hint.previousPaths[0]! };
+            const list = d.keys(d.walk(old, limit).items!);
+            expect(list, label).toContain(name);
+            expect(d.keys(d.rest(old, limit, cursor).items), label).toEqual(list.slice(list.indexOf(name) + 1));
+          }
+          return [[name, hint]];
+        }),
       );
       expect(hints, label).toEqual(expected.hints);
     }
@@ -159,14 +184,13 @@ function check(d: Driver, expected: Expected) {
   }
 }
 
-/** #572: with the hint's previous path and the Session that renamed, the older Sessions of the old name. */
+/** #572: the hint's path and cursor, copied, read the file's earlier Sessions and nothing of the name's later use. */
 function checkEarlier(d: Driver, expected: Expected) {
   const { via, members } = expected.earlier!;
   const all = d.walk(expected, 10) as Required<ReturnType<Driver["walk"]>>;
   const renamed = all.items.find((item) => d.names.get(item.id!) === via)!;
-  const hint = renamed.renamedFrom as { previousPaths: string[] };
-  const old = d.walk({ ...expected, path: hint.previousPaths[0]! }, 10) as Required<ReturnType<Driver["walk"]>>;
-  expect(d.keys(old.items.filter((item) => item.completedAt < renamed.completedAt))).toEqual(members);
+  const { previousPaths, cursor } = renamed.renamedFrom as { previousPaths: string[]; cursor: string };
+  expect(d.keys(d.rest({ ...expected, path: previousPaths[0]! }, 10, cursor).items)).toEqual(members);
 }
 
 describe("file history cases", () => {

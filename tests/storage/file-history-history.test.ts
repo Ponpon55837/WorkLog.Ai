@@ -2,7 +2,7 @@
 // that says complete is the facts computed plainly, a read of unreadable tables lists nothing, and any page lists only
 // live Sessions of its project.
 import { describe, expect, it } from "vitest";
-import type { FileHistoryEntry, FileHistoryQuery } from "../../packages/core/src/index.js";
+import type { FileHistoryEntry, FileHistoryQuery, FileRenameHint } from "../../packages/core/src/index.js";
 import { all, run } from "../helpers/projector-toy.js";
 import { truthOf, world, type Truth, type World } from "../helpers/file-history-world.js";
 
@@ -99,7 +99,26 @@ function history(seed: number, steps: number, bits: 3 | 48) {
     };
   };
 
-  const checkFirst = (file: FileHistoryEntry, truth: Truth, limit: number) => {
+  /** The Session ids of a path's pages from a cursor to the end. */
+  const rest = (query: FileHistoryQuery, from: string) => {
+    const listed: Array<string | undefined> = [];
+    let cursor: string | undefined = from;
+    while (cursor !== undefined) {
+      const page = w.read({ ...query, cursor });
+      if (page.outcome !== "file_history_page") throw new Error(page.outcome);
+      listed.push(...page.items.map((each) => each.id));
+      cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
+    }
+    return listed;
+  };
+
+  const checkFirst = (
+    { id: projectId, root }: World["projects"][number],
+    mode: "key" | "exact",
+    file: FileHistoryEntry,
+    truth: Truth,
+    limit: number,
+  ) => {
     const listed = truth.members.slice(0, limit);
     const late = truth.members.slice(limit).filter((each) => each.status === "failed" || each.status === "not_run");
     expect(file.totals).toMatchObject({
@@ -114,7 +133,24 @@ function history(seed: number, steps: number, bits: 3 | 48) {
     if (truth.spellings.length > 0) count("spellings");
     if ([...file.recent.items, ...file.attention].some((item) => item.renamedFrom)) count("hints");
     for (const item of [...file.recent.items, ...file.attention]) {
-      expect(item.renamedFrom, "rename hint").toEqual(truth.hints.get(item.id!));
+      const { cursor, ...hint } = (item.renamedFrom ?? {}) as Partial<Extract<FileRenameHint, { uncertain: boolean }>>;
+      expect(item.renamedFrom && hint, "rename hint").toEqual(truth.hints.get(item.id!));
+      expect(cursor !== undefined, "rename cursor").toBe(hint.uncertain === false);
+      if (cursor === undefined) continue;
+      // Copied, it reads the old path's Sessions recorded before the renaming one, and no other.
+      const old = truthOf(
+        w.db,
+        projectId,
+        mode,
+        mode === "exact" ? hint.previousPaths![0]! : keyOf(hint.previousPaths![0]!),
+      );
+      const members = old.members.map((each) => each.id);
+      const place = members.indexOf(item.id!);
+      expect(place, "the renaming Session names the old path").toBeGreaterThanOrEqual(0);
+      const earlier = rest({ projectRoot: root, paths: hint.previousPaths!, match: mode, limit }, cursor);
+      expect(earlier, "earlier Sessions").toEqual(members.slice(place + 1));
+      if (place > 0) count("reused");
+      if (earlier.length > 0) count("earlier");
     }
     expect(file.attention.map((each) => each.id)).toEqual(late.slice(0, 3).map((each) => each.id));
     expect(file.omitted).toEqual({
@@ -153,16 +189,12 @@ function history(seed: number, steps: number, bits: 3 | 48) {
       if (state === "current") {
         const truth = truthOf(w.db, project.id, mode, match);
         expect(complete).toBe(truth.complete);
-        checkFirst(file, truth, limit);
+        checkFirst(project, mode, file, truth, limit);
         // The pages after the first, to the end.
         const listed = file.recent.items.map((each) => each.id);
-        let completeness = file.recent.completeness;
-        while ("nextCursor" in completeness && completeness.nextCursor !== undefined) {
-          const page = w.read({ ...query, cursor: completeness.nextCursor });
-          if (page.outcome !== "file_history_page") throw new Error(page.outcome);
-          listed.push(...page.items.map((each) => each.id));
-          completeness = page.completeness;
-        }
+        const { completeness } = file.recent;
+        if ("nextCursor" in completeness && completeness.nextCursor)
+          listed.push(...rest(query, completeness.nextCursor));
         expect(listed).toEqual(truth.members.map((each) => each.id));
       }
       count(result.completeness.state === "pending" ? result.completeness.reason : "complete");
@@ -189,7 +221,17 @@ describe("file history over random histories", () => {
     (bits) => {
       const seen = history(SEED, STEPS / 2, bits);
       console.log(`file history reads by state: ${JSON.stringify(seen)}`);
-      for (const state of ["complete", "behind", "rebuilding", "newer", "skipped", "spellings", "hints"])
+      for (const state of [
+        "complete",
+        "behind",
+        "rebuilding",
+        "newer",
+        "skipped",
+        "spellings",
+        "hints",
+        "reused",
+        "earlier",
+      ])
         expect(seen[state] ?? 0, state).toBeGreaterThan(0);
     },
   );

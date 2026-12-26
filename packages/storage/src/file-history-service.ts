@@ -51,7 +51,7 @@ import { skippedByRoot } from "./policy-helper.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
-import { pathCandidates, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
+import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
@@ -150,6 +150,8 @@ interface PathHistory {
 
 /** The JSON text of the longest path without escapes: a wider one in `path` or `resolved` is cut and marked. */
 const PATH_WIDTH = REPOSITORY_PATH_MAX_LENGTH + 2;
+/** What `path` and `resolved` keep once nothing else of a file can go: the request names the path in full. */
+const SHORTEST_PATH_WIDTH = 202;
 const DEFAULT_SESSION_LIMIT = 5;
 const ATTENTION_LIMIT = 3;
 const ATTENTION_STATUSES = new Set<ReportVerificationStatus>(["failed", "not_run"]);
@@ -216,10 +218,14 @@ function pageCompleteness(
 }
 
 /** The path as written and, when the answer is about another one, that path. */
-function pathFields(path: string, shown: string | undefined): Pick<FileHistoryEntry, "path" | "resolved"> {
+function pathFields(
+  path: string,
+  shown: string | undefined,
+  width: number,
+): Pick<FileHistoryEntry, "path" | "resolved"> {
   return {
-    ...(answerLabel("path", path, PATH_WIDTH) as { path: string }),
-    ...answerLabel("resolved", shown === path ? undefined : shown, PATH_WIDTH),
+    ...(answerLabel("path", path, width) as { path: string }),
+    ...answerLabel("resolved", shown === path ? undefined : shown, width),
   };
 }
 
@@ -305,11 +311,14 @@ export class FileHistoryService {
     const texts = this.sessionTexts(project.id, shown);
     const pending = this.pendingItems(project.id, [...texts.keys()]);
 
+    let pathWidth = PATH_WIDTH;
     const render = (level: TextLevel): FileHistoryResult => ({
       outcome: "file_history",
       project: { id: project.id, name: project.name },
       relation: "changed_files",
-      files: histories.map((history) => this.entry(history, level, texts, pending, state.completeness, scope)),
+      files: histories.map((history) =>
+        this.entry(history, pathWidth, level, texts, pending, state.completeness, scope),
+      ),
       knowledge: knowledge.items,
       ...(knowledge.omitted > 0 ? { knowledgeOmitted: knowledge.omitted } : {}),
       completeness: combineCompleteness(state.completeness, [knowledge.scan]),
@@ -317,22 +326,23 @@ export class FileHistoryService {
       readArguments: { view: "handoff" },
     });
     // Attention goes before recent Sessions, from the path that shows the most; each path keeps one recent Session.
+    // Then spellings, the length of the path labels and Knowledge: with all of them gone, any answer fits.
     return fitToBudget(budgetFor(Math.max(histories.length, 1)), render, () => {
       const largest = [...histories].sort(
         (left, right) => right.attention.length + right.recent.length - (left.attention.length + left.recent.length),
       )[0];
-      if (!largest) return false;
-      if (largest.attention.length > 0) largest.attention.pop();
-      else if (largest.recent.length > 1) {
+      const spelled = histories.find((history) => history.spellings.length > 0);
+      if (largest && largest.attention.length > 0) largest.attention.pop();
+      else if (largest && largest.recent.length > 1) {
         const dropped = largest.recent.pop()!;
         largest.olderThanWindow += 1;
         if (ATTENTION_STATUSES.has(dropped.verification_status)) largest.attentionCandidates += 1;
-      } else {
-        const spelled = histories.find((history) => history.spellings.length > 0);
-        if (!spelled) return false;
+      } else if (spelled) {
         spelled.spellings.pop();
         spelled.moreSpellings = true;
-      }
+      } else if (pathWidth > SHORTEST_PATH_WIDTH) pathWidth = SHORTEST_PATH_WIDTH;
+      else if (knowledge.items.pop()) knowledge.omitted += 1;
+      else return false;
       return true;
     });
   }
@@ -362,23 +372,33 @@ export class FileHistoryService {
         if (index === 0) refusal = from.reason;
         continue;
       }
-      const answered = { outcome: "file_history_page" as const, ...pathFields(path, candidate.shown) };
+      let pathWidth = PATH_WIDTH;
+      const answered = () => ({
+        outcome: "file_history_page" as const,
+        ...pathFields(path, candidate.shown, pathWidth),
+      });
       if (!state.readable)
-        return { ...answered, items: [], completeness: { ...state.completeness, nextCursor: cursor } as Completeness };
+        return {
+          ...answered(),
+          items: [],
+          completeness: { ...state.completeness, nextCursor: cursor } as Completeness,
+        };
       const read = this.pathRows(this.pathScope(projectId, mode, candidate.match), from, limit + 1);
       const rows = read.slice(0, limit);
       let more = read.length > limit;
       const texts = this.sessionTexts(projectId, rows);
       const pending = this.pendingItems(projectId, [...texts.keys()]);
       const render = (level: TextLevel): FileHistoryPageResult => ({
-        ...answered,
-        items: this.digests(rows, level, texts, pending, filter),
+        ...answered(),
+        items: this.digests(rows, level, texts, pending, filter, scope),
         completeness: pageCompleteness(state.completeness, rows, more, from, filter, scope),
       });
       return fitToBudget(budgetFor(1), render, () => {
-        if (rows.length <= 1) return false;
-        rows.pop();
-        more = true;
+        if (rows.length > 1) {
+          rows.pop();
+          more = true;
+        } else if (pathWidth > SHORTEST_PATH_WIDTH) pathWidth = SHORTEST_PATH_WIDTH;
+        else return false;
         return true;
       });
     }
@@ -549,6 +569,7 @@ export class FileHistoryService {
 
   private entry(
     history: PathHistory,
+    pathWidth: number,
     level: TextLevel,
     texts: Map<string, SessionTextRow>,
     pending: Map<string, PendingItems>,
@@ -556,12 +577,12 @@ export class FileHistoryService {
     scope: KeysetScope,
   ): FileHistoryEntry {
     return {
-      ...pathFields(history.path, history.resolved),
+      ...pathFields(history.path, history.resolved, pathWidth),
       totals: history.totals,
       ...(history.spellings.length > 0 ? { spellings: history.spellings } : {}),
       ...(history.moreSpellings ? { moreSpellings: true as const } : {}),
       recent: {
-        items: this.digests(history.recent, level, texts, pending, history.filter),
+        items: this.digests(history.recent, level, texts, pending, history.filter, scope),
         completeness: pageCompleteness(
           state,
           history.recent,
@@ -571,7 +592,7 @@ export class FileHistoryService {
           scope,
         ),
       },
-      attention: this.digests(history.attention, level, texts, pending, history.filter),
+      attention: this.digests(history.attention, level, texts, pending, history.filter, scope),
       omitted: {
         older: history.olderThanWindow,
         attention: history.attentionCandidates - history.attention.length,
@@ -586,10 +607,11 @@ export class FileHistoryService {
     texts: Map<string, SessionTextRow>,
     pending: Map<string, PendingItems>,
     filter: KeysetFilter,
+    scope: KeysetScope,
   ): FileHistorySessionDigest[] {
     return rows.flatMap((row) => {
       const text = texts.get(row.session_id);
-      return text ? [this.digest(row, text, level, pending, filter)] : [];
+      return text ? [this.digest(row, text, level, pending, filter, scope)] : [];
     });
   }
 
@@ -599,6 +621,7 @@ export class FileHistoryService {
     level: TextLevel,
     pending: Map<string, PendingItems>,
     filter: KeysetFilter,
+    scope: KeysetScope,
   ): FileHistorySessionDigest {
     const title = text.title;
     const decisions = (parseWorkSummarySections(text.work_summary_json)?.decisions ?? [])
@@ -611,7 +634,7 @@ export class FileHistoryService {
       title.length > level.title ||
       shownDecisions.some((value) => value.length > level.decision) ||
       shownItems.some((item) => item.text.length > level.item);
-    const renamedFrom = this.hintOf(text, level, filter);
+    const renamedFrom = this.hintOf(row, text, level, filter, scope);
     return {
       ...answerRecordId("id", text.id),
       completedAt: text.completed_at,
@@ -637,14 +660,25 @@ export class FileHistoryService {
     };
   }
 
-  private hintOf(text: SessionTextRow, level: TextLevel, filter: KeysetFilter): FileRenameHint | undefined {
+  private hintOf(
+    row: PathRow,
+    text: SessionTextRow,
+    level: TextLevel,
+    filter: KeysetFilter,
+    scope: KeysetScope,
+  ): FileRenameHint | undefined {
     if (text.changes_over) return { omitted: true };
     if (text.changes === null) return undefined;
-    const hint = renameHint(text.changes, filter.mode as PathMatch, filter.path as string);
-    if (!hint || "omitted" in hint) return hint;
+    const mode = filter.mode as PathMatch;
+    const hint = renameHint(text.changes, mode, filter.path as string);
+    if (!hint) return undefined;
     // Its paths are given to be asked for next, so one that the read refuses (Git's own list may hold one) is not.
     const given = hint.previousPaths.every((path) => repositoryPathSchema.safeParse(path).success);
-    return given && JSON.stringify(hint).length <= level.hint ? hint : { omitted: true };
+    if (!given || JSON.stringify(hint).length > level.hint) return { omitted: true };
+    if (hint.uncertain) return hint;
+    // The renaming Session's place in the old path's own list: what follows it was recorded before the name moved.
+    const query = { filter: { ...filter, path: pathMatch(hint.previousPaths[0]!, mode) } };
+    return { ...hint, cursor: resumeCursor(FILE_HISTORY_SESSIONS, row, undefined, query, scope) };
   }
 
   /**

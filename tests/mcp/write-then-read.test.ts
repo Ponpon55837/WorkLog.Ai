@@ -98,7 +98,12 @@ describe("a value a write stores, copied from an answer into the next read", () 
       // At the bound the old name can be too wide to give; it is then marked, not cut.
       const previous = (digest.renamedFrom.previousPaths ?? []) as string[];
       if (previous.length === 0) expect(digest.renamedFrom, label).toEqual({ omitted: true });
-      else named += 1;
+      else {
+        named += 1;
+        const { cursor } = digest.renamedFrom;
+        const earlier = await read("work_get_file_history", { projectRoot: project.root, paths: previous, cursor });
+        expect(earlier.outcome, label).toBe("file_history_page");
+      }
       for (const path of [stored, ...previous]) {
         for (const match of ["key", "exact"]) {
           const answer = await history(path, match);
@@ -142,14 +147,27 @@ describe("a value a write stores, copied from an answer into the next read", () 
   });
 
   it("keeps a file history of the longest paths in its budget and marks a cut one", { timeout: 60_000 }, async () => {
-    const { world, project } = newWorld();
+    const { world } = newWorld();
+    const project = world.addProject("\u0001".repeat(120));
     const asked = FILLERS.map((filler, set) => [0, 1, 2].map((index) => longest(`./${set}${index}`, filler)));
     for (const path of asked.flat()) {
       for (let count = 0; count < 6; count += 1) {
         const texts = { decisions: ["\u0001".repeat(300)], nextSteps: ["\u0001".repeat(300)] };
-        world.session(project.root, "\u0001".repeat(200), { changedFiles: [path], ...texts });
+        // The widest old name each text level gives, so that the hint and its cursor count too.
+        const previousPath = `old/${"o".repeat(count % 2 ? 100 : 900)}`;
+        const changes = [{ path, status: "renamed", previousPath }];
+        const files = { changedFiles: [path], changedFileChanges: changes };
+        world.session(project.root, "\u0001".repeat(200), { ...files, ...texts });
       }
     }
+    for (let count = 0; count < 5; count += 1) {
+      world.knowledge(project.root, "\u0001".repeat(80), { appliesTo: ["**/*"] });
+    }
+    // The widest ids an import can bring and a read takes.
+    const db = world.store.databaseHandle;
+    db.exec("PRAGMA foreign_keys = OFF");
+    const wide = "replace(hex(zeroblob(82)), '0', char(1)) || id";
+    db.exec(`UPDATE knowledge SET id = ${wide}; UPDATE sessions SET id = ${wide}`);
     const { read } = await connect(world);
     for (const [set, paths] of asked.entries()) {
       const scope = { projectRoot: project.root };
@@ -162,9 +180,8 @@ describe("a value a write stores, copied from an answer into the next read", () 
         const answer = await read("work_get_file_history", { ...scope, paths: paths.slice(0, count) });
         expect(JSON.stringify(answer).length, `${label} ${count}`).toBeLessThanOrEqual(budget);
         for (const [index, file] of (answer.files as Answer[]).entries()) {
-          const escaped = JSON.stringify(paths[index]).length > PATH_BOUND + 2;
-          expect(file.pathTruncated, label).toBe(escaped ? true : undefined);
-          if (!escaped) expect(file.path).toBe(paths[index]);
+          expect(file.pathTruncated === undefined, label).toBe(file.path === paths[index]);
+          expect(file.recent.items[0].renamedFrom.cursor, label).toBeDefined();
           expect(file.recent.items.length, label).toBeGreaterThan(0);
         }
         if (count > 1) continue;

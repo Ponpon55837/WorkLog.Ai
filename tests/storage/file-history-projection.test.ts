@@ -30,7 +30,7 @@ function setup() {
   let serial = 0;
   const finalize = (
     files: string[],
-    more: { at?: number; status?: "passed" | "failed" | "not_run"; project?: typeof p } = {},
+    more: { at?: number; status?: "passed" | "failed" | "not_run"; project?: typeof p; from?: string } = {},
   ): string => {
     serial += 1;
     const result = w.store.finalizeSession({
@@ -40,6 +40,8 @@ function setup() {
       summary: "Synthetic.",
       completedAt: new Date(Date.UTC(2026, 0, more.at ?? serial, 12)).toISOString(),
       changedFiles: files,
+      changedFileChanges:
+        more.from === undefined ? [] : [{ path: files[0]!, previousPath: more.from, status: "renamed" as const }],
       verification: { status: more.status ?? "passed" },
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
@@ -463,6 +465,7 @@ describe("file history over the path tables: hints and spellings in a bounded an
     expect(t.read(["a.ts"]).files[0]!.recent.items[0]!.renamedFrom).toEqual({
       previousPaths: [from],
       uncertain: false,
+      cursor: expect.any(String),
     });
     for (let i = 0; i < 4; i += 1) rename(t.finalize(["a.ts"]));
     t.w.settle();
@@ -470,6 +473,85 @@ describe("file history over the path tables: hints and spellings in a bounded an
     expect(JSON.stringify(answer).length).toBeLessThanOrEqual(4_000);
     expect(answer.budgetTrimmed).toBe(true);
     expect(answer.files[0]!.recent.items[0]!.renamedFrom).toEqual({ omitted: true });
+  });
+
+  const renamedFrom = (file: FileHistoryResult["files"][number]) =>
+    file.recent.items.map((item) => item.renamedFrom).find((hint) => hint) as {
+      previousPaths: string[];
+      cursor: string;
+    };
+
+  it("rename cursor: reads the file's earlier Sessions first, however often the old name was used since", () => {
+    const t = setup();
+    const before = [1, 2, 3].map((at) => t.finalize(["old.ts"], { at }));
+    t.finalize(["new.ts"], { at: 4, from: "old.ts" });
+    for (let at = 5; at < 17; at += 1) t.finalize(["old.ts"], { at });
+    t.w.settle();
+    const { previousPaths, cursor } = renamedFrom(t.read(["new.ts"]).files[0]!);
+    // By the path alone, the newest ten are all of the file that took the name over.
+    for (const id of before) expect(ids(t.read(previousPaths, { limit: 10 }).files[0])).not.toContain(id);
+    const page = t.page(previousPaths, cursor, { limit: 10 });
+    expect(page.items.map((item) => item.id)).toEqual([...before].reverse());
+    expect(page.completeness).toEqual({ state: "complete" });
+  });
+
+  it("rename cursor: Sessions of one instant are split by the order they were recorded in", () => {
+    const t = setup();
+    const at = 1;
+    const before = [1, 2].map(() => t.finalize(["old.ts"], { at }));
+    const renaming = t.finalize(["new.ts"], { at, from: "old.ts" });
+    t.finalize(["old.ts"], { at });
+    t.w.settle();
+    const { previousPaths, cursor } = renamedFrom(t.read(["new.ts"]).files[0]!);
+    const earlier = () => t.page(previousPaths, cursor).items.map((item) => item.id);
+    expect(earlier()).toEqual([...before].reverse());
+    // It is a place in the list, not a row: voiding the renaming Session moves nothing.
+    t.void(renaming);
+    t.w.settle();
+    expect(t.read(["new.ts"]).files[0]!.recent.items).toEqual([]);
+    expect(earlier()).toEqual([...before].reverse());
+  });
+
+  it("rename cursor: belongs to the old path, the match and the project it was given for", () => {
+    const t = setup();
+    const other = t.w.addProject("p2");
+    for (const project of [t.p, other]) {
+      t.finalize(["old.ts"], { project });
+      t.finalize(["new.ts"], { project, from: "old.ts" });
+    }
+    t.w.settle();
+    const { cursor } = renamedFrom(t.read(["new.ts"]).files[0]!);
+    const query = { projectRoot: t.p.root, paths: ["old.ts"], cursor };
+    expect(t.w.read(query).outcome).toBe("file_history_page");
+    for (const change of [{ paths: ["new.ts"] }, { match: "exact" as const }, { projectRoot: other.root }]) {
+      expect(t.w.read({ ...query, ...change })).toEqual({ outcome: "invalid_cursor", reason: "other_query" });
+    }
+  });
+
+  it("rename cursor: none with two sources or in a chain of one Session", () => {
+    const t = setup();
+    const changes = (id: string, list: Array<[string, string]>) =>
+      run(
+        t.w.db,
+        "UPDATE sessions SET changed_file_changes_json = ? WHERE id = ?",
+        JSON.stringify(list.map(([previousPath, path]) => ({ path, previousPath, status: "renamed" }))),
+        id,
+      );
+    changes(t.finalize(["two.ts"]), [
+      ["a.ts", "two.ts"],
+      ["b.ts", "two.ts"],
+    ]);
+    changes(t.finalize(["end.ts"]), [
+      ["c.ts", "end.ts"],
+      ["d.ts", "c.ts"],
+    ]);
+    t.w.settle();
+    for (const [path, previousPaths] of [
+      ["two.ts", ["a.ts", "b.ts"]],
+      ["end.ts", ["c.ts"]],
+    ] as const) {
+      expect(renamedFrom(t.read([path]).files[0]!)).toEqual({ previousPaths, uncertain: true });
+    }
   });
 
   it("spellings: the most used five, then only that there are more", () => {
