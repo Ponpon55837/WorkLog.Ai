@@ -2897,14 +2897,15 @@ const MIGRATIONS: SchemaMigration[] = [
     version: 78,
     name: "attention-seen-records",
     // First each page section is landed by the released rules (`knowledge-page-source-landing.ts`), which read the stored
-    // content times; only then is a content time before `updated_at` cleared, since 1.7.x did not move it for every edit
-    // and the version of such a row is its `updated_at`. Both are written with the triggers off: they move no data
+    // content times; only then is a content time other than `updated_at` cleared, so the version of every row is its
+    // `updated_at`, which is what 1.7.x compared: it did not move the content time for every edit, and migration 42
+    // filled some from a completion time after `updated_at`. Both are written with the triggers off: they move no data
     // revision, stamp or queue.
     sql: "ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;",
     after: (db) => {
       withoutTableTriggers(db, "knowledge_pages", () => landSourceMarks(db));
       withoutTableTriggers(db, "sessions", () =>
-        db.exec("UPDATE sessions SET content_updated_at = NULL WHERE content_updated_at < updated_at"),
+        db.exec("UPDATE sessions SET content_updated_at = NULL WHERE content_updated_at <> updated_at"),
       );
     },
   },

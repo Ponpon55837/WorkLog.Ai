@@ -87,7 +87,12 @@ import {
 } from "@work-intelligence/project-policy";
 import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-timestamps.js";
 import { runImmediateTransaction as runImmediateSqlTransaction, withoutBusyWait } from "./sqlite-transaction.js";
-import { sessionColumns, sessionNotInProgressSql, type SessionRow } from "./session-repository.js";
+import {
+  sessionColumns,
+  sessionNotInProgressSql,
+  type SessionReadColumn,
+  type SessionRow,
+} from "./session-repository.js";
 import { readStartSource } from "./start-source.js";
 import { privateTagWarningsOf } from "./private-tag-warnings.js";
 import {
@@ -142,6 +147,7 @@ import {
 import { receiptRevisionAssignment } from "./session-receipt.js";
 import {
   alignSessionDecisionTexts,
+  decisionContent,
   replaceSessionDecisions,
   toDecision as toSessionDecision,
   type SessionDecisionDraft,
@@ -241,10 +247,18 @@ function stillThere<T>(value: T | undefined): T {
 type TextWriteSource = Exclude<OutstandingItemEventSource, "migration">;
 const prefixed = (prefix: string, tags: readonly UnpairedTags[]): UnpairedTags[] =>
   tags.map((tag) => ({ ...tag, path: tag.path ? `${prefix}.${tag.path}` : prefix }));
-/** What another computer compares of a Session, less the version time itself. */
-const SESSION_CONTENT_COLUMNS = PROJECT_DATA_EXPORT_COLUMNS.sessions.filter(
-  (column) => column !== "content_updated_at" && !(SESSION_UNCOMPARED_COLUMNS as readonly string[]).includes(column),
-) as readonly (keyof SessionRow)[];
+type SessionContentColumn = Exclude<
+  (typeof PROJECT_DATA_EXPORT_COLUMNS.sessions)[number],
+  "content_updated_at" | (typeof SESSION_UNCOMPARED_COLUMNS)[number]
+>;
+/**
+ * What another computer compares of a Session, less the version time itself. Typed as columns every read of a Session
+ * selects, so an exported column that no read selects fails the type check instead of comparing as equal.
+ */
+const SESSION_CONTENT_COLUMNS: readonly SessionReadColumn[] = PROJECT_DATA_EXPORT_COLUMNS.sessions.filter(
+  (column): column is SessionContentColumn =>
+    column !== "content_updated_at" && !(SESSION_UNCOMPARED_COLUMNS as readonly string[]).includes(column),
+);
 const WORK_SUMMARY_KEYS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
 
 /** The text each section a work summary request sends will hold, by field. */
@@ -581,7 +595,10 @@ export class SessionRecordService {
     return "outcome" in page ? page : { outcome: "session_links_page", sessionId: input.sessionId, ...page };
   }
 
-  /** Called before the write's own `UPDATE`, or once per transaction: it dates the content after the row as it stands. */
+  /**
+   * Dates the content after the row as it stands, so call it before the write changes `voided_at`. Each call for a
+   * content change advances again: a write of several fields advances several times.
+   */
   public touchSession(sessionId: string, at: string, options: { content: boolean }): void {
     const statement = this.db.prepare(
       options.content
@@ -589,6 +606,11 @@ export class SessionRecordService {
         : "UPDATE sessions SET content_updated_at = COALESCE(content_updated_at, updated_at), updated_at = ?1 WHERE id = ?2",
     );
     writeContentTime(() => statement.run(at, sessionId));
+  }
+
+  private readSessionRow(sessionId: string): SessionRow | undefined {
+    return this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(sessionId) as
+      SessionRow | undefined;
   }
 
   public hasConfirmedChangedFilesForSession(sessionId: string): boolean {
@@ -969,15 +991,14 @@ export class SessionRecordService {
     createdAt: string,
     viaWeb = false,
   ) {
-    const currentRow = this.db.prepare("SELECT summary FROM sessions WHERE id = ?").get(input.sessionId) as
-      { summary?: string } | undefined;
-    if (!currentRow) return { refused: { outcome: "not_found" as const, sessionId: input.sessionId } };
+    const held = this.readSessionRow(input.sessionId);
+    if (!held) return { refused: { outcome: "not_found" as const, sessionId: input.sessionId } };
     const revision = readSessionRevision(this.db, input.sessionId)!;
     const refuse = (reason: PrivateSelectionRejectedResult["reason"]) => ({
       refused: privateSelectionRejected(input.sessionId, input.idempotencyKey, reason, revision),
     });
     if (input.privateSelection && input.privateSelection.baseVersion !== revision) return refuse("stale_version");
-    const storedSummary = currentRow.summary ?? "";
+    const storedSummary = held.summary ?? "";
     let applied;
     let hidden: HiddenBlock[];
     if (mode === "append") {
@@ -996,7 +1017,8 @@ export class SessionRecordService {
     this.db
       .prepare("UPDATE sessions SET summary = ?, redaction_count = redaction_count + ? WHERE id = ?")
       .run(applied.value, applied.redactions.total, input.sessionId);
-    this.touchSession(input.sessionId, createdAt, { content: true });
+    const content = contentDiffers(held, stillThere(this.readSessionRow(input.sessionId)));
+    this.touchSession(input.sessionId, createdAt, { content });
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {
       refused: undefined,
@@ -1249,10 +1271,10 @@ export class SessionRecordService {
     source: TextWriteSource,
     createdAt: string,
   ) {
-    const currentRow = this.db.prepare("SELECT work_summary_json FROM sessions WHERE id = ?").get(sessionId) as
-      { work_summary_json?: string | null } | undefined;
-    if (!currentRow) return undefined;
-    const storedWorkSummary = parseWorkSummarySections(currentRow.work_summary_json ?? null);
+    const held = this.readSessionRow(sessionId);
+    if (!held) return undefined;
+    const heldDecisions = decisionContent(this.db, sessionId);
+    const storedWorkSummary = parseWorkSummarySections(held.work_summary_json);
     const merged = mergeWorkSummary(storedWorkSummary, sentPatch);
     const appliedResult = redactUpdatedValue(merged, undefined, selectedUnder(selected, "workSummary."));
     const appliedWorkSummary = appliedResult.value;
@@ -1288,7 +1310,10 @@ export class SessionRecordService {
       createdAt,
       asSent.nextSteps,
     );
-    this.touchSession(sessionId, createdAt, { content: true });
+    const content =
+      contentDiffers(held, stillThere(this.readSessionRow(sessionId))) ||
+      heldDecisions !== decisionContent(this.db, sessionId);
+    this.touchSession(sessionId, createdAt, { content });
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {
       previousWorkSummary: storedWorkSummary ? redactStoredValue(storedWorkSummary).value : undefined,

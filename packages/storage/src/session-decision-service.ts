@@ -174,6 +174,12 @@ function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
     .all(sessionId) as DecisionRow[];
 }
 
+/** What a Session's content holds of its decision rows: which row, where, its words, its source and whether it left. */
+export function decisionContent(db: DatabaseSync, sessionId: string): string {
+  const rows = readDecisionRows(db, sessionId);
+  return JSON.stringify(rows.map((row) => [row.id, row.position, row.text, row.origin, row.retired_at !== null]));
+}
+
 /** Among rows of one kind (live or retired) a shorter list keeps those that carry a verdict. */
 const verdictFirst = rankBy<DecisionRow>((row) => !row.verdict);
 

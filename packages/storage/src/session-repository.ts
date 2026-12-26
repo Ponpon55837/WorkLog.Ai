@@ -129,6 +129,9 @@ const SESSION_COLUMNS = [
   "agent_model",
 ] as const satisfies readonly (keyof SessionRow)[];
 
+/** A column every read of a Session selects. */
+export type SessionReadColumn = (typeof SESSION_COLUMNS)[number];
+
 /**
  * The select list of a Session read (`SessionRow` less the project's name): the columns the mapper uses, plus the
  * reader's own key where it pages by one (`sessionColumns("s", ["walk_seq"])`). Every read of Sessions names its

@@ -244,7 +244,7 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (77, 'session-paths', 'fixture')",
   ).run();
-  // Migration 78 reads `sessions.content_updated_at`, which these stubs lack; content-time-upgrade.test.ts covers it.
+  // Migration 78 reads `sessions.content_updated_at`, which these stubs lack; session-content-time.test.ts covers it.
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (78, 'attention-seen-records', 'fixture')",
   ).run();
