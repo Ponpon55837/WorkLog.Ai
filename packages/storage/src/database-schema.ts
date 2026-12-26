@@ -455,6 +455,14 @@ export const NAMED_READ_INDEXES = {
     table: "agent_read_audit",
     sql: "CREATE INDEX idx_agent_read_audit_project ON agent_read_audit(project_id, created_at)",
   },
+  idx_knowledge_feedback_against: {
+    table: "knowledge_feedback",
+    sql: "CREATE INDEX idx_knowledge_feedback_against ON knowledge_feedback(knowledge_id, session_id) WHERE kind = 'contradicted' AND reversed_at IS NULL",
+  },
+  idx_knowledge_feedback_person: {
+    table: "knowledge_feedback",
+    sql: "CREATE UNIQUE INDEX idx_knowledge_feedback_person ON knowledge_feedback(knowledge_id, occurred_at) WHERE session_id IS NULL",
+  },
   idx_knowledge_feedback_session: {
     table: "knowledge_feedback",
     sql: "CREATE UNIQUE INDEX idx_knowledge_feedback_session ON knowledge_feedback(knowledge_id, session_id, kind) WHERE session_id IS NOT NULL",

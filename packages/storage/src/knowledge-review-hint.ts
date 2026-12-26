@@ -24,6 +24,8 @@ import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { parseChangedFiles } from "./session-record-codecs.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
+import { LAST_CONFIRMATION_SQL, lastConfirmationOf } from "./knowledge-feedback.js";
 
 export interface KnowledgeReviewFocus {
   projectId: string;
@@ -249,6 +251,23 @@ function selectNewlyInDoubt(
   return { selected, truncated };
 }
 
+/** The latest confirmation is computed from the reports, so only of the records a changed path names. */
+function addLastConfirmations(db: DatabaseSync, candidates: readonly Candidate[]): void {
+  if (candidates.length === 0) return;
+  const rows = db
+    .prepare(
+      `SELECT k.id, ${LAST_CONFIRMATION_SQL("k")}
+       FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
+    )
+    .all(idListJson(candidates.map(({ row }) => row.id))) as Array<{ id: string; last_confirmation: string | null }>;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const { row } of candidates) {
+    const confirmed = lastConfirmationOf(byId.get(row.id)!);
+    row.last_confirmed_at = confirmed.at;
+    row.last_confirmed_session_id = confirmed.sessionId;
+  }
+}
+
 export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFocus): KnowledgeToReview {
   const contexts = [focus.project];
   const files = new Map<string, string>();
@@ -262,8 +281,7 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
   const rows = db
     .prepare(
       `SELECT k.id, k.title, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, k.updated_at,
-              k.created_at, k.session_id,
-              k.last_confirmed_at, k.last_confirmed_session_id
+              k.created_at, k.session_id
        FROM knowledge k
        WHERE k.project_id = ? AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")}
          AND (k.session_id IS NULL OR k.session_id <> ?)
@@ -298,6 +316,7 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
     if (budget.exhausted) break;
     if (best.strength > 0) candidates.push({ row, patterns, ...best });
   }
+  addLastConfirmations(db, candidates);
   candidates.sort(
     (left, right) =>
       right.strength - left.strength ||

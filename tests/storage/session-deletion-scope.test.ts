@@ -114,10 +114,7 @@ const CLAIMS: readonly DeletionClaim[] = [
     fate: "unlinked",
     tables: ["knowledge"],
     rows: [bySession("knowledge", "id = :confirmedKnowledge")],
-    linked: bySession(
-      "knowledge",
-      "id = :confirmedKnowledge AND (last_confirmed_session_id = :s OR last_confirmed_at IS NOT NULL)",
-    ),
+    linked: bySession("knowledge_feedback", "knowledge_id = :confirmedKnowledge AND session_id = :s"),
   },
   {
     name: "Knowledge confirmed later by a person keeps its confirmation time",
@@ -125,8 +122,8 @@ const CLAIMS: readonly DeletionClaim[] = [
     tables: ["knowledge"],
     rows: [
       bySession(
-        "knowledge",
-        "id = :manualKnowledge AND last_confirmed_session_id IS NULL AND last_confirmed_at = :manualAt",
+        "knowledge_feedback",
+        "knowledge_id = :manualKnowledge AND session_id IS NULL AND occurred_at = :manualAt",
       ),
     ],
   },
@@ -375,7 +372,9 @@ function seedDeletableSession(): { store: WorkIntelligenceStore; databasePath: s
     outcome: "session_void_updated",
   });
   const manualAt = withDb(databasePath, (db) =>
-    db.prepare("SELECT last_confirmed_at AS at FROM knowledge WHERE id = ?").get(manualKnowledge),
+    db
+      .prepare("SELECT occurred_at AS at FROM knowledge_feedback WHERE knowledge_id = ? AND session_id IS NULL")
+      .get(manualKnowledge),
   ) as { at: string };
 
   return {

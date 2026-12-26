@@ -37,6 +37,7 @@ import { LOCAL_FACT_KEYS } from "./server-facts.js";
 import { parseChangedFiles, parseJson } from "./stored-json.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
+import { KNOWLEDGE_ANSWERS_SQL, lastConfirmationOf, type KnowledgeAnswerRow } from "./knowledge-feedback.js";
 
 const MAX_OBSERVED_SEGMENT_MS = LONG_SEGMENT_WARNING_DAYS * 24 * 3_600_000;
 
@@ -88,7 +89,7 @@ export type EvidenceRow = {
   void_reason?: string | null;
 };
 
-export type KnowledgeRow = {
+export type KnowledgeRow = KnowledgeAnswerRow & {
   id: string;
   project_id: string;
   project_name: string | null;
@@ -103,10 +104,7 @@ export type KnowledgeRow = {
   created_at: string;
   updated_at: string;
   applies_to_json?: string | null;
-  last_confirmed_at?: string | null;
-  last_confirmed_session_id?: string | null;
   supersedes_id?: string | null;
-  review_json?: string | null;
   convention_confirmed_at?: string | null;
   convention_withdrawal_json?: string | null;
   /** The local write stamp (migration 53); present where the reader names it (`knowledgeColumns`). */
@@ -128,17 +126,15 @@ const KNOWLEDGE_COLUMNS = [
   "created_at",
   "updated_at",
   "applies_to_json",
-  "last_confirmed_at",
-  "last_confirmed_session_id",
   "supersedes_id",
-  "review_json",
   "convention_confirmed_at",
   "convention_withdrawal_json",
 ] as const satisfies readonly (keyof KnowledgeRow)[];
 
-/** The select list of a Knowledge read: the columns the mapper uses, plus the reader's own stamps (`knowledgeColumns("k", ["walk_seq"])`). */
+/** The select list of a Knowledge read: the columns the mapper uses and the computed answers, plus the reader's own stamps (`knowledgeColumns("k", ["walk_seq"])`). */
 export function knowledgeColumns(alias: string, stamps: readonly ("change_seq" | "walk_seq")[] = []): string {
-  return [...KNOWLEDGE_COLUMNS, ...stamps].map((column) => `${alias}.${column}`).join(", ");
+  const stored = [...KNOWLEDGE_COLUMNS, ...stamps].map((column) => `${alias}.${column}`);
+  return [...stored, KNOWLEDGE_ANSWERS_SQL(alias)].join(", ");
 }
 
 export type KnowledgeAuditRow = {
@@ -744,6 +740,7 @@ export function requireVoidReason(voided: boolean, reason: string | undefined): 
 }
 
 export function toKnowledge(row: KnowledgeRow): KnowledgeRecord {
+  const confirmed = lastConfirmationOf(row);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -759,8 +756,8 @@ export function toKnowledge(row: KnowledgeRow): KnowledgeRecord {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     appliesTo: parseJson<string[]>(row.applies_to_json ?? null, []),
-    ...(row.last_confirmed_at ? { lastConfirmedAt: row.last_confirmed_at } : {}),
-    ...(row.last_confirmed_session_id ? { lastConfirmedSessionId: row.last_confirmed_session_id } : {}),
+    ...(confirmed.at ? { lastConfirmedAt: confirmed.at } : {}),
+    ...(confirmed.sessionId ? { lastConfirmedSessionId: confirmed.sessionId } : {}),
     ...(row.supersedes_id ? { supersedesId: row.supersedes_id } : {}),
     ...(row.review_json
       ? { review: parseJson<KnowledgeReview>(row.review_json, { reason: "contradicted", at: "" }) }

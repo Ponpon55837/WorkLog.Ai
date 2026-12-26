@@ -519,7 +519,13 @@ describe("the upgrade lands every section by the released rules", () => {
       .all(),
     queued: db.prepare("SELECT * FROM record_changes").all(),
     pages: db.prepare("SELECT sections_json, sourced_through, updated_at FROM knowledge_pages").all(),
-    triggers: db.prepare("SELECT tbl_name, name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY rowid").all(),
+    // Migration 78 generates the report table's triggers again for its new column, so they are compared apart.
+    triggers: db
+      .prepare(
+        `SELECT tbl_name, name, sql FROM sqlite_master
+         WHERE type = 'trigger' AND tbl_name <> 'knowledge_feedback' ORDER BY rowid`,
+      )
+      .all(),
   });
 
   it("gives the same verdict for each section before and after, and moves nothing else", () => {

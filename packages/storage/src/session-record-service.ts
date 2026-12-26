@@ -150,6 +150,8 @@ import {
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import type { KnowledgeFeedbackResult } from "./knowledge-service.js";
 import { isLiveLink, LIVE_LINK_SQL } from "./query/validity.js";
+import { reportedKnowledgeIds } from "./knowledge-feedback.js";
+import { withdrawConventionsInDoubt } from "./knowledge-service.js";
 import { linkRemovedByPerson } from "./query/link-candidates.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
@@ -911,6 +913,10 @@ export class SessionRecordService {
         );
       }
       const feedback = this.dependencies.applyKnowledgeFeedback(project.id, input.sessionId, nextCompletedAt, input);
+      // A report's time is its Session's completion, so a moved completion can leave a contradiction unsettled.
+      if (nextCompletedAt !== current.completedAt) {
+        withdrawConventionsInDoubt(this.db, reportedKnowledgeIds(this.db, [input.sessionId]), updatedAt);
+      }
       const stored = this.db
         .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
         .get(input.sessionId) as SessionRow;
@@ -1797,6 +1803,7 @@ export class SessionRecordService {
             input.sessionId,
           );
         this.insertVoidAudit("session", input.sessionId, input.sessionId, projectId, input.voided, reason, occurredAt);
+        withdrawConventionsInDoubt(this.db, reportedKnowledgeIds(this.db, [input.sessionId]), occurredAt);
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(occurredAt, projectId);
       }
       const session = this.dependencies.getSessionById(input.sessionId);

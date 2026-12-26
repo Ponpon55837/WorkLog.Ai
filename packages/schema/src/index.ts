@@ -2685,7 +2685,7 @@ export const projectDataColumnDefaults: Partial<
   report_synthesis_requests: { time_zone: null, calendar_json: null, calendar_key: null },
   // Taken from the summary's request on import.
   report_summaries: { calendar_key: null },
-  knowledge_feedback: { reversed_at: null },
+  knowledge_feedback: { reversed_at: null, seen_json: null },
   // A format-1 audit row has no step number; 0 orders it after the numbered steps of its millisecond, then by ID.
   knowledge_audit: { sequence: 0 },
   projects: { repository_url: null },
@@ -2716,6 +2716,17 @@ export function projectDataColumnValue(
   column: string,
 ): string | number | null | undefined {
   return Object.hasOwn(row, column) ? row[column] : projectDataColumnDefaults[table]?.[column];
+}
+
+function validStoredSeen(value: string | number | null | undefined): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== "string") return false;
+  try {
+    const seen: unknown = JSON.parse(value);
+    return Array.isArray(seen) && seen.every((id) => typeof id === "string");
+  } catch {
+    return false;
+  }
 }
 
 function validStoredOverlaps(value: string | number | null | undefined): boolean {
@@ -2893,6 +2904,8 @@ export function createProjectDataRowChecker(
           message: "Invalid report presentation state or revision.",
         });
     }
+    if (table === "knowledge_feedback" && !validStoredSeen(row.seen_json))
+      addIssue({ path: [index, "seen_json"], message: "seen_json 必須是 Session ID 的 JSON 陣列。" });
     if (table === "knowledge_candidates" && !validStoredOverlaps(row.overlaps_json))
       addIssue({
         path: ["tables", table, index, "overlaps_json"],

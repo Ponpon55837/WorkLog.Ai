@@ -105,16 +105,6 @@ function replacedOnFirst(path: ImportPath, count: number) {
   return { a, others, x, y: record(a, "y", x) };
 }
 
-function withdrawConfirmation(m: Machine, id: string, since: string) {
-  tick();
-  const { knowledgeService } = m.store as unknown as {
-    knowledgeService: {
-      withdrawConfirmation(projectId: string, knowledgeId: string, since: string): { withdrawn: boolean };
-    };
-  };
-  expect(knowledgeService.withdrawConfirmation(m.projectId, id, since).withdrawn).toBe(true);
-}
-
 describe("what an import archives by itself", () => {
   it.each(IMPORT_PATHS)("keeps the latest text of two machines (%s)", (path) => {
     const { a, others, x } = replacedOnFirst(path, 2);
@@ -197,32 +187,5 @@ describe("what an import archives by itself", () => {
         .all(x)
         .map((audit) => audit.occurred_at),
     ).toContain(next);
-  });
-});
-
-describe("the confirmation an import withdraws by itself", () => {
-  it.each(IMPORT_PATHS)("does not outrank a later edit (%s)", (path) => {
-    const a = machine();
-    const x = record(a, "x");
-    update(a, x, { confirm: true });
-    const confirmedAt = String(knowledge(a, x).last_confirmed_at);
-    const b = machine(a.projectId);
-    load(b, a, path);
-    withdrawConfirmation(a, x, confirmedAt);
-    update(b, x, { body: "edit one" });
-    const older = fileOf(b);
-    const rank = String(knowledge(b, x).updated_at);
-    update(b, x, { body: "edit two" });
-    load(a, b, path, older);
-    const next = new Date(Date.parse(rank) + 1).toISOString();
-    expect(knowledge(a, x)).toMatchObject({ body: "edit one", last_confirmed_at: null, updated_at: next });
-    expect(
-      a.db.prepare("SELECT 1 FROM knowledge_audit WHERE knowledge_id = ? AND occurred_at = ?").all(x, next),
-    ).toHaveLength(1);
-    load(a, b, path);
-    exchange([a, b], path);
-
-    expect(compared(a, x)).toEqual(compared(b, x));
-    expect(knowledge(a, x)).toMatchObject({ body: "edit two", last_confirmed_at: null });
   });
 });

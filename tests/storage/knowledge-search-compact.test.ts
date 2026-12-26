@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgeCursorQuery } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -104,10 +105,7 @@ describe("compact Knowledge search", () => {
   it("flags review and tolerates a malformed appliesTo without reading the stored text", () => {
     const { store, root, db, ids } = setup();
     const [, , reviewed, malformed] = ids as [string, string, string, string];
-    db.prepare("UPDATE knowledge SET review_json = ? WHERE id = ?").run(
-      JSON.stringify({ reason: "contradicted", at: "2026-10-05T00:00:00.000Z" }),
-      reviewed,
-    );
+    contradictDirectly(store, db, root, reviewed);
     db.prepare("UPDATE knowledge SET applies_to_json = 'not json' WHERE id = ?").run(malformed);
     const statements: string[] = [];
     const prepare = db.prepare.bind(db);

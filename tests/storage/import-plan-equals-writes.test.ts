@@ -175,44 +175,20 @@ describe("the earlier content of a withdrawn confirmation", () => {
     return String(report.occurred_at);
   }
 
-  const NO_SNAPSHOT = [
-    "[]",
-    '{"review":null}',
-    '{"review":{"reason":"contradicted"}}',
-    '{"lastConfirmedAt":{}}',
-    '{"lastConfirmedSessionId":{"a":1}}',
-  ];
-  it.each(IMPORT_PATHS.flatMap((path) => NO_SNAPSHOT.map((before) => [path, before] as const)))(
-    "%s: %s is no snapshot, so the confirmation and the convention stay",
-    (path, before) => {
-      const { a, b, file, input } = pair();
-      const id = record(a, "k");
-      b.store.importProjectData(input(file()));
-      mark(b, id);
-      update(a, id, { confirm: true });
-      const bundle = file();
-      const confirmedAt = withdraw(bundle, before);
-      expect(b.store.previewProjectDataImport(input(bundle, path)).conventionsWithdrawn ?? 0).toBe(0);
-      expect(b.store.importProjectData(input(bundle, path)).conventionsWithdrawn ?? 0).toBe(0);
-      expect(
-        b.db.prepare("SELECT last_confirmed_at, convention_confirmed_at IS NULL AS gone FROM knowledge").get(),
-      ).toEqual({ last_confirmed_at: confirmedAt, gone: 0 });
-    },
-  );
-
-  it.each(IMPORT_PATHS)("%s: a snapshot with a review takes the convention with it, as the preview says", (path) => {
+  it.each(IMPORT_PATHS)("%s: stops counting it, whatever its audit row says of the time before", (path) => {
     const { a, b, file, input } = pair();
     const id = record(a, "k");
     b.store.importProjectData(input(file()));
     mark(b, id);
     update(a, id, { confirm: true });
     const bundle = file();
-    withdraw(bundle, JSON.stringify({ review: { reason: "contradicted", at: at(0) } }));
-    expect(b.store.previewProjectDataImport(input(bundle, path)).conventionsWithdrawn).toBe(1);
-    expect(b.store.importProjectData(input(bundle, path)).conventionsWithdrawn).toBe(1);
+    withdraw(bundle, '{"review":{"reason":"contradicted"}}');
+    expect(b.store.previewProjectDataImport(input(bundle, path)).conventionsWithdrawn ?? 0).toBe(0);
+    b.store.importProjectData(input(bundle, path));
     expect(
-      b.db.prepare("SELECT last_confirmed_at, convention_confirmed_at IS NULL AS gone FROM knowledge").get(),
-    ).toEqual({ last_confirmed_at: null, gone: 1 });
+      b.db.prepare("SELECT reversed_at IS NULL AS live FROM knowledge_feedback WHERE kind = 'manual_confirm'").all(),
+    ).toEqual([{ live: 0 }]);
+    expect(b.db.prepare("SELECT convention_confirmed_at IS NULL AS gone FROM knowledge").get()).toEqual({ gone: 0 });
   });
 
   it("frees no place among the five conventions of a project", () => {
