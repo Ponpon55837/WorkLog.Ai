@@ -176,8 +176,9 @@ const WAL_RETRY_MS = 50;
 /**
  * Rewrites the database file after a committed deletion or masking, so that what it removed is not left in the file or
  * its `-wal`. VACUUM waits for another writer as the connection does. A writer that waited for the VACUUM often goes
- * first and holds the WAL for a moment, so emptying it is tried a few times; a reader that stays keeps it. True only when both finished; a failure is an answer, never thrown. O(size of the file), with up to twice that in
- * free disk space.
+ * first and holds the WAL for a moment, so emptying it is tried a few times; a reader that stays keeps it. True only
+ * when both finished; a failure is an answer, never thrown. O(size of the file), with up to twice that in free disk
+ * space.
  */
 export function rewriteFile(db: DatabaseSync): boolean {
   // First, while there is room: a VACUUM that fills the disk leaves none for the main file to grow by the pages still in

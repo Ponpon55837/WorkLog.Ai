@@ -22,7 +22,10 @@ function listed(json: string): string[] {
   }
 }
 
-/** One file of a project however it is spelled: no root or project name, line, case or closing slash; "" for none, as `.` is. */
+/**
+ * One file of a project however it is spelled: no root or project name, line, case or closing slash; "" for none, which
+ * `.` and `..` are too.
+ */
 export function fileOf(path: string, name: string, root: string): string {
   let file = path.trim().split("\\").join("/");
   if (file.startsWith("./")) file = file.slice(2);
