@@ -34,17 +34,14 @@
       if (getComputedStyle(a).overflowX !== "visible") return a;
     return null;
   };
-  const pen = document.createElement("canvas").getContext("2d");
   for (const e of document.querySelectorAll("body *")) {
     if (!seen(e) || e.closest("svg, option")) continue;
     const c = getComputedStyle(e);
     if (e.tagName === "SELECT") {
-      // 下拉的字畫在瀏覽器自己的框裡，量不到位置，所以照同一個字型算；那個框裡 text-overflow 不作用
+      // 瀏覽器自己的框畫不出刪節號，所以選中的字要放在頁面自己的元素裡（下面照一般的字檢查），而且是同一項
       const chosen = e.selectedOptions[0]?.textContent.trim() ?? "";
-      pen.font = c.font;
-      const room = e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight);
-      if (pen.measureText(chosen).width > room + 0.5 && c.appearance === "base-select")
-        found.push(`少字沒有刪節號：下拉「${e.getAttribute("aria-label")}」的「${chosen}」`);
+      if (c.appearance === "base-select" && e.querySelector(":scope > button")?.textContent.trim() !== chosen)
+        found.push(`下拉框裡的字不是選中的那一項：「${e.getAttribute("aria-label")}」的「${chosen}」`);
       continue;
     }
     if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;

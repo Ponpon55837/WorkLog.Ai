@@ -192,6 +192,8 @@
   };
   for (const e of document.querySelectorAll("body *")) {
     if (e.closest("svg") && e.tagName.toLowerCase() !== "svg") continue;
+    // 下拉框裡顯示的字就是選中的那一項，已經記在下拉這個控制項上
+    if (e.tagName !== "SELECT" && e.closest("select")) continue;
     if (!vis(e)) continue;
     const q = e.getBoundingClientRect();
     if (hidden(q, e) || srOnly(e)) continue;

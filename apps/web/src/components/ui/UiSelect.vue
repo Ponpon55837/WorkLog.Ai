@@ -20,6 +20,8 @@ const props = withDefaults(
 const model = defineModel<T>({ required: true });
 const describedBy = useFieldDescription();
 const applied = computed(() => props.defaultValue !== undefined && model.value !== props.defaultValue);
+/* Bound, not the browser's <selectedcontent>, which keeps the old words when the language changes. */
+const chosen = computed(() => props.options.find((option) => option.value === model.value)?.label);
 </script>
 
 <template>
@@ -32,6 +34,13 @@ const applied = computed(() => props.defaultValue !== undefined && model.value !
   >
     <component :is="icon" v-if="icon" :size="18" class="ui-select__icon" aria-hidden="true" />
     <select v-model="model" :aria-label="label" :aria-describedby="describedBy" :disabled="disabled">
+      <!--
+        A customizable select draws its first button as its box: a place of our own, where an ellipsis can be drawn.
+        Written through <component> because Vue's compiler does not yet allow a button inside a select.
+      -->
+      <component :is="'button'" type="button">
+        <span class="ui-select__value">{{ chosen }}</span>
+      </component>
       <option v-for="option in options" :key="String(option.value)" :value="option.value">{{ option.label }}</option>
     </select>
     <PhCaretDown :size="16" class="ui-select__chevron" aria-hidden="true" />
@@ -122,13 +131,20 @@ const applied = computed(() => props.defaultValue !== undefined && model.value !
     appearance: base-select;
   }
 
-  /* The choice sits in the browser's own box, where text-overflow does nothing: cut it before the arrow. */
   .ui-select select {
     display: inline-flex;
     align-items: center;
-    overflow: clip;
-    overflow-clip-margin: content-box;
     white-space: nowrap;
+  }
+
+  .ui-select select > button {
+    display: contents;
+  }
+
+  .ui-select__value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .ui-select select::picker-icon {

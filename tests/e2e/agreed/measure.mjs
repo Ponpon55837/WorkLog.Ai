@@ -188,11 +188,19 @@ async function coveredArrows(page) {
   for (const select of await page.locator("select:visible").all()) {
     const box = await select.boundingBox();
     if (!box || box.x + box.width > page.viewportSize().width) continue;
-    const name = await select.evaluate((e) => {
-      e.selectedOptions[0].textContent = "Longer than any place for it ".repeat(3);
+    const { name, ellipsis } = await select.evaluate((e) => {
+      const long = "Longer than any place for it ".repeat(3);
+      const shown = e.querySelector(":scope > button > *");
+      e.selectedOptions[0].textContent = long;
+      if (shown) shown.textContent = long;
       e.style.transition = "none";
-      return e.getAttribute("aria-label");
+      const style = shown && getComputedStyle(shown);
+      return {
+        name: e.getAttribute("aria-label"),
+        ellipsis: style?.textOverflow === "ellipsis" && style.overflowX !== "visible",
+      };
     });
+    if (!ellipsis) covered.push(`下拉選到長的一項沒有刪節號：${name}`);
     const clip = { x: box.x + box.width - 22, y: box.y + 4, width: 18, height: box.height - 8 };
     const withText = await page.screenshot({ clip });
     await select.evaluate((e) => (e.style.color = "transparent"));
