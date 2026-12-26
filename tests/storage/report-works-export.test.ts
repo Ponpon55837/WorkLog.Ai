@@ -218,6 +218,49 @@ describe("a report written by work, as Markdown", () => {
   });
 });
 
+describe("an exported report written by work", () => {
+  const exported = (created: ReturnType<typeof world>, ids: string[][], locale: "zh-TW" | "en-US" = "zh-TW") => {
+    const request = created.ask();
+    const saved = created.store.saveReportSummary({
+      requestId: request.id,
+      title: "Week",
+      executiveSummary: "Fictional.",
+      highlights: created.blocks(...ids),
+      risks: [],
+      decisions: [],
+      nextSteps: [],
+      sourceSessionIds: ids.flat(),
+      generatedByAgent: "fixture",
+      promptVersion: "report-synthesis-v5",
+    });
+    if (saved.outcome !== "report_summary_saved") throw new Error(saved.outcome);
+    return () =>
+      created.store.exportReportPresentation({
+        summaryId: saved.summary.id,
+        revision: 0,
+        locale,
+        sources: "count",
+      }).content;
+  };
+
+  it("names what is in progress in the period and that no work leads to, and counts the rest", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed");
+    const running = Array.from({ length: 12 }, (_, index) => created.add(`Running ${index}`, 9, "in_progress"));
+    created.add("Led to", 9, "in_progress", { continues: a });
+    created.add("Outside the period", 15, "in_progress");
+    const content = exported(created, [[a]]);
+    const line = content()
+      .split("\n")
+      .find((row) => row.startsWith("現在還在進行的"))!;
+    expect(line).toBe(
+      `現在還在進行的 12 件：${[11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((n) => `Running ${n}`).join("、")}（另有 2 件）`,
+    );
+    for (const id of running) created.store.setSessionVoid({ sessionId: id, voided: true, reason: "Fictional" });
+    expect(content()).not.toContain("現在還在進行的");
+  });
+});
+
 describe("a report of the old layout, as Markdown", () => {
   const old = (highlights: ReportSummaryBlock[], ids: string[]) =>
     summaryOf(highlights, ids, { promptVersion: "report-synthesis-v4" });

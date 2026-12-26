@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  ClosedCalendarRange,
   ReportRecordWhen,
   ReportSummary,
   ReportWork,
@@ -11,6 +12,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { parseChangedFiles, parseJson } from "./stored-json.js";
 import {
   readReportProjectNames,
+  readReportRunning,
   readReportWorkDetails,
   readReportWorkItems,
   readReportWorkRows,
@@ -18,6 +20,7 @@ import {
   type ReportWorkRow,
 } from "./report-works-repository.js";
 import { readReportWorkEdges } from "./query/link-candidates.js";
+import { reportSessionFilter } from "./report-service.js";
 
 /**
  * The links one report follows past its own sources before it stops and says so. Each source may carry one link to
@@ -29,6 +32,7 @@ const LATER_RECORD_LINES = 20;
 const UNHANDLED_ITEM_LINES = 50;
 const WORK_ITEM_LINES = 50;
 const WORK_CLUE_LINES = 3;
+const RUNNING_TITLES = 10;
 
 const UNFINISHED: ReadonlySet<SessionVerificationFilter> = new Set(["failed", "in_progress"]);
 
@@ -38,6 +42,8 @@ export interface ReportWorksRequest {
   sourceSessionIds: readonly string[];
   /** NULL where this database did not see the report being read. */
   readRevision: number | null;
+  /** The report's period, to name what is in progress in it now; only an export asks. */
+  running?: ClosedCalendarRange;
 }
 
 /** Newest first: by completion, then by the order this database wrote them in. */
@@ -310,6 +316,16 @@ export function readReportWorks(
     unhandled: shownUnhandled.map((item) => ({ sessionTitle: titles.get(item.id)!, text: item.text })),
     unhandledOmitted: unhandled.length - shownUnhandled.length,
     sourceCount: sources.length,
+    ...(request.running
+      ? {
+          running: readReportRunning(
+            db,
+            reportSessionFilter(request.running, summary.projectId, "in_progress"),
+            [...seeds, ...reached],
+            RUNNING_TITLES,
+          ),
+        }
+      : {}),
     laterUnknown: read === null,
     readAt: nowIso(),
   };

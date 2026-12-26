@@ -110,6 +110,11 @@ export interface ReportWorks {
   unhandledOmitted: number;
   /** Every source the report was made from, each in exactly one block or counted above. */
   sourceCount: number;
+  /**
+   * The records of the report's period and scope that are in progress now and that no work or listed source leads to;
+   * answered for an export only.
+   */
+  running?: { titles: string[]; total: number };
   /** The database cannot tell which records came after the report. */
   laterUnknown: boolean;
   readAt: string;

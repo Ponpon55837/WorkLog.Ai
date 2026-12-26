@@ -53,7 +53,12 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { advancedAtSql } from "./version-rank.js";
-import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
+import {
+  reportPeriods,
+  reportPeriodsFromCalendar,
+  storedCalendar,
+  type StoredReportCalendar,
+} from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
 import { continuationsAmong } from "./query/link-candidates.js";
@@ -259,18 +264,6 @@ function resolveSynthesisRange(
   const periods = reportPeriods({ ...input, period: input.period === "custom" ? "day" : input.period, timeZone });
   if (isCalendarRangeIssue(periods)) return periods;
   return { period: periods.period, range: periods.range, instants: periods.instants };
-}
-
-/** A request's stored calendar, or undefined for a request from before stored calendars. */
-function storedCalendar(row: ReportSynthesisRequestRow): StoredReportCalendar | undefined {
-  if (row.calendar_json === null) return undefined;
-  if (row.time_zone === null) throw new Error(`Report synthesis request ${row.id} has a calendar without its zone.`);
-  return {
-    timeZone: row.time_zone,
-    period: row.period,
-    range: { from: row.range_from, to: row.range_to },
-    instants: JSON.parse(row.calendar_json) as number[],
-  };
 }
 
 /** The idempotency key of the one retry of a request: a function of the retried request alone. */

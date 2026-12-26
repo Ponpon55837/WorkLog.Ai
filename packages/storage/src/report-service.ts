@@ -85,6 +85,25 @@ export interface StoredReportCalendar {
   instants: readonly number[];
 }
 
+/** A request's stored calendar, or undefined for a request from before stored calendars. */
+export function storedCalendar(row: {
+  id: string;
+  time_zone: string | null;
+  period: WorkReportPeriod;
+  range_from: string;
+  range_to: string;
+  calendar_json: string | null;
+}): StoredReportCalendar | undefined {
+  if (row.calendar_json === null) return undefined;
+  if (row.time_zone === null) throw new Error(`Report synthesis request ${row.id} has a calendar without its zone.`);
+  return {
+    timeZone: row.time_zone,
+    period: row.period,
+    range: { from: row.range_from, to: row.range_to },
+    instants: JSON.parse(row.calendar_json) as number[],
+  };
+}
+
 /** A report's periods read from a calendar: the range and the previous range end at its instants. */
 export function reportPeriodsFromCalendar(stored: StoredReportCalendar): ReportPeriods {
   const calendar = reportCalendarParts(stored.instants, stored.period, stored.range);
@@ -129,6 +148,26 @@ export function reportPeriods(options: {
       "The previous period, which a report compares with, has no calendar date this early.",
     );
   return { ...reportPeriodsFromCalendar({ timeZone: range.timeZone, period, range: dates, instants }), instants };
+}
+
+/**
+ * The Sessions of a period: each tracked project's (or the one project's) live Sessions completed in the range, a
+ * range of its live-Session index (docs/architecture.md, "資料庫沒有規劃器統計"). Joined to `projects` and left to
+ * the planner, the statistics chose between the Session indexes, or a scan of `projects` per Session.
+ */
+export function reportSessionFilter(
+  range: ClosedCalendarRange,
+  projectId?: string,
+  state: "finished" | "in_progress" = "finished",
+): { from: string; sql: string; parameters: string[] } {
+  const progress = state === "finished" ? SESSION_NOT_IN_PROGRESS_SQL : `NOT (${SESSION_NOT_IN_PROGRESS_SQL})`;
+  const index = "idx_sessions_project_voided_completed";
+  return {
+    from: projectId ? throughIndex(index, "s") : perTrackedProject(index, "s"),
+    sql: `${projectId ? `s.project_id = ? AND ${GIVEN_PROJECT_TRACKED_SQL} AND` : ""} s.voided_at IS NULL
+         AND s.completed_at >= ? AND s.completed_at < ? AND ${progress}`,
+    parameters: [...(projectId ? [projectId, projectId] : []), range.start, range.end],
+  };
 }
 
 interface ReportStoreReader {
@@ -261,7 +300,7 @@ export class ReportReadService {
   }
 
   private getReportInProgress(range: ClosedCalendarRange, projectId?: string): ReportInProgressSessions {
-    const filter = this.getReportSessionFilter(range, projectId, "in_progress");
+    const filter = reportSessionFilter(range, projectId, "in_progress");
     const total = this.db
       .prepare(`SELECT COUNT(*) AS count FROM ${filter.from} WHERE ${filter.sql}`)
       .get(...filter.parameters) as { count: number };
@@ -521,29 +560,9 @@ export class ReportReadService {
     return { report, risks: riskFacts };
   }
 
-  /**
-   * The Sessions of a period: each tracked project's (or the one project's) live Sessions completed in the range, a
-   * range of its live-Session index (docs/architecture.md, "資料庫沒有規劃器統計"). Joined to `projects` and left to
-   * the planner, the statistics chose between the Session indexes, or a scan of `projects` per Session.
-   */
-  private getReportSessionFilter(
-    range: ClosedCalendarRange,
-    projectId?: string,
-    state: "finished" | "in_progress" = "finished",
-  ): { from: string; sql: string; parameters: string[] } {
-    const progress = state === "finished" ? SESSION_NOT_IN_PROGRESS_SQL : `NOT (${SESSION_NOT_IN_PROGRESS_SQL})`;
-    const index = "idx_sessions_project_voided_completed";
-    return {
-      from: projectId ? throughIndex(index, "s") : perTrackedProject(index, "s"),
-      sql: `${projectId ? `s.project_id = ? AND ${GIVEN_PROJECT_TRACKED_SQL} AND` : ""} s.voided_at IS NULL
-           AND s.completed_at >= ? AND s.completed_at < ? AND ${progress}`,
-      parameters: [...(projectId ? [projectId, projectId] : []), range.start, range.end],
-    };
-  }
-
   // Every Session of the period, not only the listed ones, so buckets always add up to the totals.
   private getReportTimeline(range: ClosedCalendarRange, projectId?: string): ReportTimelineRow[] {
-    const filter = this.getReportSessionFilter(range, projectId);
+    const filter = reportSessionFilter(range, projectId);
     const rows = this.db
       .prepare(
         `SELECT s.completed_at,
@@ -556,7 +575,7 @@ export class ReportReadService {
   }
 
   private getReportPeriodMetrics(range: ClosedCalendarRange, projectId?: string): ReportPeriodMetrics {
-    const { from: sessions, sql: sessionFilter, parameters } = this.getReportSessionFilter(range, projectId);
+    const { from: sessions, sql: sessionFilter, parameters } = reportSessionFilter(range, projectId);
     const rows = this.db
       .prepare(
         `SELECT project_id, project_name, COUNT(*) AS sessions,

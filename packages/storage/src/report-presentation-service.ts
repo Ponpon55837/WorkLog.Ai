@@ -30,6 +30,7 @@ import { throughIndex } from "./database-schema.js";
 import { TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { readReportSourceRows, reportSourceNotices } from "./report-source-states.js";
 import { readReportWorks } from "./report-works-service.js";
+import { reportPeriodsFromCalendar, storedCalendar } from "./report-service.js";
 
 type Base = { id: string; project_id: string | null; source_session_ids_json: string; request_id: string };
 export class ReportPresentationError extends Error {
@@ -115,7 +116,7 @@ export class ReportPresentationService {
       const { summary: base, sources } = this.base(parsed.data.summaryId);
       const current = this.read(base.id, sources);
       if (current.revision !== parsed.data.revision) throw new ReportPresentationError("conflict");
-      const presentation = { ...current, ...this.works(base) };
+      const presentation = { ...current, ...this.works(base, true) };
       return {
         outcome: "report_presentation_export",
         summaryId: base.id,
@@ -163,11 +164,16 @@ export class ReportPresentationService {
   }
 
   /** `works` for a report written by work; nothing for any other, whose answer keeps its shape. */
-  private works(summary: ReportSummary): { works?: ReportWorks } {
+  private works(summary: ReportSummary, forExport = false): { works?: ReportWorks } {
     if (!isWorkReport(summary)) return {};
     const request = this.db
-      .prepare("SELECT source_session_ids_json, read_revision FROM report_synthesis_requests WHERE id = ?")
-      .get(summary.requestId) as { source_session_ids_json: string; read_revision: number | null } | undefined;
+      .prepare(
+        `SELECT id, source_session_ids_json, read_revision, time_zone, period, range_from, range_to, calendar_json
+         FROM report_synthesis_requests WHERE id = ?`,
+      )
+      .get(summary.requestId) as
+      | (Parameters<typeof storedCalendar>[0] & { source_session_ids_json: string; read_revision: number | null })
+      | undefined;
     let ids: unknown;
     try {
       ids = JSON.parse(request?.source_session_ids_json ?? "");
@@ -176,8 +182,14 @@ export class ReportPresentationService {
     }
     if (!Array.isArray(ids) || ids.length > REPORT_SOURCE_SESSION_LIMIT || !ids.every((id) => typeof id === "string"))
       throw new ReportPresentationError("not_found");
+    // A request from before stored calendars does not say which instants its days are.
+    const calendar = forExport ? storedCalendar(request!) : undefined;
     return {
-      works: readReportWorks(this.db, summary, { sourceSessionIds: ids, readRevision: request!.read_revision }),
+      works: readReportWorks(this.db, summary, {
+        sourceSessionIds: ids,
+        readRevision: request!.read_revision,
+        ...(calendar ? { running: reportPeriodsFromCalendar(calendar).range } : {}),
+      }),
     };
   }
 
