@@ -23,7 +23,13 @@ import { reportedKnowledgeIds } from "../knowledge-feedback.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { COUNTED_PATH_SQL, isCountedPath } from "./counted-paths.js";
 import { deriveKnowledge } from "./knowledge-applies.js";
-import { afterSessionPaths, afterWaitingRow, forgetDeletedSources, LATEST_COLUMNS } from "./knowledge-waiting.js";
+import {
+  afterSessionPaths,
+  afterWaitingRow,
+  findAgain,
+  forgetDeletedSources,
+  LATEST_COLUMNS,
+} from "./knowledge-waiting.js";
 import { pathHash, type PathHash } from "./path-hash.js";
 import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow, SkipReason } from "./projector.js";
 
@@ -275,30 +281,6 @@ function maintainPathStats(db: DatabaseSync, removed: readonly ProjectionRow[], 
   }
 }
 
-/**
- * The Sessions by id, then the Knowledge by id. A position is the part and the last id of it: every owner of a part
- * that exists past a position is in a later batch, and a Session or Knowledge written meanwhile is queued.
- */
-function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
-  let part = after?.[0] ?? "s";
-  let from = after?.slice(2) ?? "";
-  for (;;) {
-    const [table, type] = part === "s" ? (["sessions", "session"] as const) : (["knowledge", "knowledge"] as const);
-    const ids = db
-      .prepare(`SELECT id FROM ${table} WHERE id > ? ORDER BY id LIMIT ?`)
-      .all(from, limit) as unknown as Array<{ id: string }>;
-    if (ids.length > 0) {
-      const done = part === "k" && ids.length < limit;
-      return {
-        owners: ids.map(({ id }) => ({ type, id })),
-        next: done ? null : `${part}:${ids.at(-1)!.id}`,
-      };
-    }
-    if (part === "k") return { owners: [], next: null };
-    [part, from] = ["k", ""];
-  }
-}
-
 /** The Knowledge of one project by `walk_seq`: whose rows hold the project's name and root. */
 function knowledgeOfProject(db: DatabaseSync, project: EntityRef, after: string | null, limit: number): OwnerBatch {
   const rows = db
@@ -310,6 +292,33 @@ function knowledgeOfProject(db: DatabaseSync, project: EntityRef, after: string 
   return {
     owners: rows.map(({ id }) => ({ type: "knowledge", id })),
     next: rows.length < limit ? null : String(rows.at(-1)!.walk_seq),
+  };
+}
+
+/** Where the Knowledge of the first project after `id` starts, as a position of `owners`; null after the last project. */
+function nextProject(db: DatabaseSync, id: string): string | null {
+  const next = db.prepare("SELECT id FROM projects WHERE id > ? ORDER BY id LIMIT 1").get(id) as
+    { id: string } | undefined;
+  return next ? `k:-1:${next.id}` : null;
+}
+
+/**
+ * The Sessions by id, then the Knowledge project by project, so that a slice finds its latest changes in few walks. A
+ * position is `s:<id>` or `k:<walk_seq>:<project id>`: every owner of a part that exists past a position is in a later
+ * batch, and a Session or Knowledge written meanwhile is queued.
+ */
+function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
+  if (after?.startsWith("k:")) {
+    const [seq, id] = [after.slice(2, after.indexOf(":", 2)), after.slice(after.indexOf(":", 2) + 1)];
+    const batch = knowledgeOfProject(db, { type: "project", id }, seq, limit);
+    return { owners: batch.owners, next: batch.next === null ? nextProject(db, id) : `k:${batch.next}:${id}` };
+  }
+  const ids = db
+    .prepare("SELECT id FROM sessions WHERE id > ? ORDER BY id LIMIT ?")
+    .all(after?.slice(2) ?? "", limit) as unknown as Array<{ id: string }>;
+  return {
+    owners: ids.map(({ id }) => ({ type: "session", id })),
+    next: ids.length < limit ? nextProject(db, "") : `s:${ids.at(-1)!.id}`,
   };
 }
 
@@ -339,11 +348,12 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
     enumerate: owners,
     expand: knowledgeOfProject,
     onDifference(db, table, removed, added) {
-      if (table === "knowledge_waiting") afterWaitingRow(db, hash, removed, added);
-      if (table !== "session_paths") return;
+      if (table === "knowledge_waiting") return afterWaitingRow(db, removed, added);
+      if (table !== "session_paths") return [];
       maintainPathStats(db, removed, added);
-      afterSessionPaths(db, hash, removed, added);
+      return afterSessionPaths(db, removed, added);
     },
+    finish: (db, knowledge) => findAgain(db, hash, [...knowledge]),
     afterDeletions: forgetDeletedSources,
   };
 }

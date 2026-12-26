@@ -103,13 +103,18 @@ export interface ProjectionDefinition {
   enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch;
   /** The same for the owners of an input group (a queue type that changes rows other entities own). */
   expand?(db: DatabaseSync, group: EntityRef, after: string | null, limit: number): OwnerBatch;
-  /** Rows that left and arrived in one table for one owner; a row whose value changed is in both. */
+  /**
+   * Rows that left and arrived in one table for one owner; a row whose value changed is in both. Returns what is left to
+   * `finish`, by keys of the projection's own.
+   */
   onDifference?(
     db: DatabaseSync,
     table: string,
     removed: readonly ProjectionRow[],
     added: readonly ProjectionRow[],
-  ): void;
+  ): readonly string[] | void;
+  /** Every key `onDifference` returned in a transaction, once before it commits: work that many owners can share. */
+  finish?(db: DatabaseSync, keys: ReadonlySet<string>): void;
   /**
    * After a permanent deletion has applied deletion rows of the projection's types, in the same transaction: what the
    * projection does so that nothing of the deleted is left in its storage.
@@ -148,6 +153,8 @@ function compareColumns(left: ProjectionRow, right: ProjectionRow, columns: read
 /** The connection of one slice with what it prepares once: the schema does not change inside its transaction. */
 interface Slice {
   readonly db: DatabaseSync;
+  /** What `onDifference` left to `finish`. */
+  readonly unfinished: Set<string>;
   statement(sql: string): StatementSync;
   table(name: string): { readonly columns: readonly string[]; readonly key: readonly string[] };
 }
@@ -157,6 +164,7 @@ function sliceOf(db: DatabaseSync): Slice {
   const tables = new Map<string, ReturnType<Slice["table"]>>();
   return {
     db,
+    unfinished: new Set(),
     statement(sql) {
       let found = statements.get(sql);
       if (!found) statements.set(sql, (found = db.prepare(sql)));
@@ -277,7 +285,8 @@ function applyRule(slice: Slice, projection: ProjectionDefinition, owner: Entity
     // A table left out is a fault of the projection, never "no rows": that would delete the owner's rows.
     if (!wanted) throw new Error(`Projection ${projection.name} derived nothing for its table ${table}.`);
     const { removed, added } = replaceRows(slice, table, owned, wanted, projection.maintained?.[table]);
-    if (removed.length + added.length > 0) projection.onDifference?.(slice.db, table, removed, added);
+    if (removed.length + added.length === 0) continue;
+    for (const key of projection.onDifference?.(slice.db, table, removed, added) ?? []) slice.unfinished.add(key);
   }
   // The skips of an owner are a set of reasons, kept like one more table of its rows.
   const skips = new Map(derived.skips?.map((skip) => [skip.reason, skip]));
@@ -293,6 +302,13 @@ function applyRule(slice: Slice, projection: ProjectionDefinition, owner: Entity
       project_id: projectId,
     })),
   );
+}
+
+/** After the last rule of a projection in the transaction. */
+function finish({ db, unfinished }: Slice, projection: ProjectionDefinition): void {
+  if (unfinished.size === 0) return;
+  projection.finish!(db, unfinished);
+  unfinished.clear();
 }
 
 /** Covers one queue row: passed for its type, recorded as a walk to start over, or the rule run for its entity. */
@@ -484,6 +500,7 @@ export function runProjectionSlice(
         work === "changes"
           ? applyChanges(slice, projection, state.last_revision, options)
           : applyWalk(slice, projection, options);
+      finish(slice, projection);
     }
     reclaim(db, options.maxEntities);
     return done;
@@ -536,6 +553,7 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
       )
       .all(state.last_revision) as unknown as QueueRow[];
     for (const row of rows) cover(slice, projection, row);
+    finish(slice, projection);
     // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
     if (rows.some((row) => projection.entityTypes.includes(row.type))) projection.afterDeletions?.(db);
   }
