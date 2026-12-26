@@ -527,7 +527,7 @@ describe("the depth refusal names a caller's column at most 64 units long", () =
       return messages[0] ?? "";
     };
     const long = messageFor(100_000);
-    expect(long).toContain(`work_events.${"c".repeat(64)}…`);
+    expect(long).toContain(`tables.work_events[0].${"c".repeat(64)}…`);
     expect(long).not.toContain("c".repeat(65));
     expect(long.length).toBe(messageFor(65).length);
   });

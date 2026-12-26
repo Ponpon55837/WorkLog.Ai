@@ -22,7 +22,13 @@ import {
   type ProjectDataRowChecker,
 } from "@work-intelligence/schema";
 import { ProjectDataSpill } from "./project-data-spill.js";
-import { importedRow, respelledKey, type RespelledTimes, type SessionLists } from "./project-data-stored-lists.js";
+import {
+  importedRow,
+  projectDataRowTooLargeMessage,
+  respelledKey,
+  type RespelledTimes,
+  type SessionLists,
+} from "./project-data-stored-lists.js";
 import { combineRedactionSummaries } from "./secret-redaction.js";
 import {
   ProjectDataTransferError,
@@ -43,8 +49,11 @@ export interface ProjectDataImportStreamOptions {
 export type ProjectDataImportSyntaxErrorKind = "invalid_json" | "row_too_large";
 
 export class ProjectDataImportSyntaxError extends Error {
-  public constructor(public readonly kind: ProjectDataImportSyntaxErrorKind) {
-    super(kind === "invalid_json" ? "Invalid JSON request body." : "匯入檔中有單筆資料過大，無法匯入。");
+  public constructor(
+    public readonly kind: ProjectDataImportSyntaxErrorKind,
+    message = "Invalid JSON request body.",
+  ) {
+    super(message);
     this.name = "ProjectDataImportSyntaxError";
   }
 }
@@ -498,7 +507,12 @@ class ProjectDataImportStreamReader {
   }
 
   private overLimit(capture: Capture): never {
-    if (capture.row) throw new ProjectDataImportSyntaxError("row_too_large");
+    const frame = this.frames.at(-1);
+    if (capture.row && frame?.kind === "rows")
+      throw new ProjectDataImportSyntaxError(
+        "row_too_large",
+        `匯入檔格式錯誤：${projectDataRowTooLargeMessage(frame.table, frame.index)}`,
+      );
     throw new ProjectDataTransferError("invalid_input", "匯入檔格式錯誤：內容結構異常或過於龐大。");
   }
 

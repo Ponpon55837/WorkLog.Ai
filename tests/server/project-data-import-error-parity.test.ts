@@ -574,7 +574,7 @@ describe("project-data import error parity", () => {
     expect(streamedAnswer(body)).toEqual({
       status: 413,
       code: "payload_too_large",
-      message: "匯入檔中有單筆資料過大，無法匯入。",
+      message: "匯入檔格式錯誤：tables.sessions[0] 超過單筆資料 32 MiB 的大小上限。",
     });
   }, 60_000);
 });
