@@ -2,10 +2,11 @@
 import { computed, onBeforeUnmount, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhArrowRight, PhFolder, PhPencilSimple, PhTrash } from "@phosphor-icons/vue";
+import { PhArrowRight, PhDotsThreeVertical, PhFolder, PhPencilSimple, PhProhibit, PhTrash } from "@phosphor-icons/vue";
 import type { ProjectListRecord, ProjectStatus } from "@work-intelligence/core";
 import ManagePage from "../layout/ManagePage.vue";
 import UiButton from "../ui/UiButton.vue";
+import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
@@ -22,13 +23,13 @@ const projectsStore = useProjectsStore();
 const { projectSessionCount } = storeToRefs(projectsStore);
 const { updateProjectStatus, updateProjectLocation } = projectsStore;
 
-/** The three the agreed screen offers, and the fourth a project can already be in. */
+/** Ignoring is rarer than the three a project moves between, so it is in the menu beside its name. */
 const statusOptions: { value: ProjectStatus; label: string }[] = [
   { value: "tracked", label: t("manage.recordOn") },
   { value: "paused", label: t("manage.recordPaused") },
   { value: "unregistered", label: t("manage.recordUnregistered") },
-  { value: "ignored", label: t("manage.recordIgnored") },
 ];
+const menuItems = [{ value: "ignore" as const, label: t("manage.ignoreProject"), icon: PhProhibit }];
 const statusSentences: Record<ProjectStatus, string> = {
   tracked: t("manage.recordOnHint"),
   paused: t("manage.recordPausedHint"),
@@ -59,6 +60,16 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 
 <template>
   <ManagePage class="project-detail" :title="project.name" :kicker="t('common.project')" data-testid="project-detail">
+    <template v-if="project.status !== 'ignored'" #tools>
+      <UiActionMenu
+        :label="t('manage.projectActions', { name: project.name })"
+        :items="menuItems"
+        :icon="PhDotsThreeVertical"
+        icon-only
+        align="end"
+        @select="status = 'ignored'"
+      />
+    </template>
     <p class="project-detail__path">
       <code>{{ project.rootPath }}</code>
     </p>
@@ -150,14 +161,14 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
         :to="{ name: 'projects', params: { tab: 'backfill' }, query: { project: project.id } }"
       >
         {{ t("projects.metadataBackfill") }}
-        <PhArrowRight :size="16" aria-hidden="true" />
+        <PhArrowRight :size="18" aria-hidden="true" />
       </RouterLink>
       <RouterLink
         class="project-detail__row project-detail__link"
         :to="{ name: 'projects', params: { tab: 'backup' } }"
       >
         {{ t("manage.backupAndExport") }}
-        <PhArrowRight :size="16" aria-hidden="true" />
+        <PhArrowRight :size="18" aria-hidden="true" />
       </RouterLink>
     </section>
 
@@ -172,6 +183,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
       </p>
       <UiButton
         variant="danger"
+        size="lg"
         :icon="PhTrash"
         :aria-label="t('projects.permanentlyDelete', { name: project.name })"
         :disabled="deleting"
@@ -228,6 +240,10 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 
 .project-detail__link {
   color: var(--fg);
+}
+
+.project-detail__link svg {
+  color: var(--fg-muted);
 }
 
 .project-detail__danger {

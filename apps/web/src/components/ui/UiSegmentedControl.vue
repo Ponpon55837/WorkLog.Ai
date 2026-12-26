@@ -19,6 +19,11 @@ let resizeObserver: ResizeObserver | undefined;
 
 const tabbed = computed(() => props.idPrefix !== undefined);
 
+/** The chosen button takes the keyboard; with a value none of them offers, the first one does. */
+const tabStop = computed(() =>
+  props.options.some((option) => option.value === model.value) ? model.value : props.options[0]?.value,
+);
+
 function updateFade(): void {
   const element = track.value;
   if (!element) return;
@@ -84,7 +89,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
         :aria-selected="tabbed ? model === option.value : undefined"
         :aria-checked="tabbed ? undefined : model === option.value"
         :aria-controls="tabbed ? `${idPrefix}-panel-${option.value}` : undefined"
-        :tabindex="model === option.value ? 0 : -1"
+        :tabindex="option.value === tabStop ? 0 : -1"
         :class="{ 'is-selected': model === option.value }"
         @click="model = option.value"
       >
@@ -141,9 +146,9 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
 .ui-segmented__track {
   display: flex;
   flex: 1;
-  gap: var(--space-1);
+  gap: 2px;
   min-width: 0;
-  padding: var(--space-1);
+  padding: 2px;
   border-radius: var(--radius);
   background: var(--bg-muted);
   overflow-x: auto;
@@ -157,8 +162,8 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  height: 28px;
-  padding: 0 var(--space-3);
+  height: 32px;
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -172,6 +177,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
 
 /* Tabs have no frame of their own: only the chosen one carries a fill. A segmented choice keeps its track. */
 .ui-segmented--tabs .ui-segmented__track {
+  gap: var(--space-1);
   padding: 0;
   background: none;
 }

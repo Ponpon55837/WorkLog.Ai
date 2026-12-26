@@ -29,7 +29,7 @@ defineProps<{ summary?: string }>();
 .ui-group-label__summary {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: 500;
 }
 
 .ui-group-label:first-child {

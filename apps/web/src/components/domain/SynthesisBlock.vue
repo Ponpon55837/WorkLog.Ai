@@ -6,7 +6,6 @@ import { t } from "../../i18n";
 
 defineProps<{
   title: string;
-  hint?: string;
   blocks: readonly (ReportSummaryBlock & { ordinal?: number; edited?: boolean })[];
   sessions: ReadonlyMap<string, WorkSessionRecord>;
 }>();
@@ -25,7 +24,6 @@ function isInsufficient(detail: string): boolean {
     <div v-for="(block, index) in blocks" :key="block.ordinal ?? index" class="synthesis-block__item">
       <div class="synthesis-block__head">
         <h3>{{ block.title || title }}</h3>
-        <span v-if="hint && index === 0" class="synthesis-block__hint">{{ hint }}</span>
         <slot name="labels" :block="block" />
         <span v-if="index === 0" class="synthesis-block__actions"><slot name="actions" /></span>
       </div>
@@ -64,6 +62,22 @@ function isInsufficient(detail: string): boolean {
 </template>
 
 <style scoped>
+/* Where a block came from is a footnote to it, not a heading of its own. */
+.synthesis-block__sources :deep(> summary) {
+  min-height: var(--control-height);
+}
+
+.synthesis-block__sources :deep(.ui-disclosure__title) {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.synthesis-block__sources :deep(> summary svg) {
+  width: 16px;
+  height: 16px;
+}
+
 .synthesis-block {
   display: grid;
   gap: var(--space-2);
@@ -90,7 +104,6 @@ function isInsufficient(detail: string): boolean {
   font-weight: 600;
 }
 
-.synthesis-block__hint,
 .synthesis-block__no-source {
   color: var(--fg-muted);
   font-size: var(--text-sm);

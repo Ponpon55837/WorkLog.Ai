@@ -58,14 +58,12 @@ function dayLabel(date: string): string {
         <UiIconButton
           :icon="PhCaretLeft"
           :label="t('dashboard.previousWeek')"
-          size="sm"
           :disabled="shift >= OLDEST_WEEK"
           @click="shift += 1"
         />
         <UiIconButton
           :icon="PhCaretRight"
           :label="t('dashboard.nextWeek')"
-          size="sm"
           :disabled="shift === 0"
           @click="shift -= 1"
         />

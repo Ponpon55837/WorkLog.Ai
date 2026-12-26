@@ -352,10 +352,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   display: flex;
 }
 
-/* Six choices share the column: their own padding gives way, so the English names fit without scrolling. */
+/* Six choices share the column. */
 .reports__periods :deep(button) {
   flex: 1 1 auto;
-  padding-inline: var(--space-1);
 }
 
 .reports__period {

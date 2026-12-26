@@ -165,7 +165,6 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   await finalize(request, `layout-late-${Date.now()}`, "Fictional late record", `${DATE}T12:00:00Z`);
   await announceChange(page);
   await written;
-  await expect(page.getByRole("tab", { name: new RegExp(`^${tt("labels.rawRecords")} ${RECORDS + 1}`) })).toBeVisible();
   await expect(panel).toContainText(tt("ui.showingOf", { from: 21, to: 30, total: RECORDS + 1 }));
   // The new record pushes one row down into this page; the rows being read stay where they were.
   await expect.poll(async () => Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
@@ -297,11 +296,10 @@ test("the summarized and original versions switch, and a past version is removed
   const first = card.getByRole("button", { name: /^Fictional first version/ });
   await first.click();
   await expect(first).toHaveAttribute("aria-pressed", "true");
-  const count = chapter(page, tt("labels.rawRecords"));
-  const counted = (await count.textContent())!;
+  const reread = page.waitForResponse((response) => response.url().includes("/api/reports?"));
   await finalize(request, `layout-reread-${Date.now()}`, "Fictional record after the report", `${DATE}T07:30:00Z`);
   await announceChange(page);
-  await expect(count).not.toHaveText(counted);
+  await reread;
   await page.waitForLoadState("networkidle");
   await expect(first).toHaveAttribute("aria-pressed", "true");
 

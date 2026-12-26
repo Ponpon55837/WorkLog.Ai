@@ -24,13 +24,12 @@ const hints: Record<(typeof keyHints.value)[number], { keys: string; label: Mess
 .shell-key-hints {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-4);
+  gap: 1em;
   flex: none;
   align-items: center;
   height: var(--shell-hints-height);
   overflow: hidden;
   padding: 0 var(--space-4);
-  border-top: 1px solid var(--border-muted);
   background: var(--bg-canvas);
   color: var(--fg-muted);
   font-size: var(--text-sm);

@@ -242,7 +242,7 @@ function choose(value: "open" | "hide" | "overview"): void {
 .attention-reader__tools {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   margin-left: auto;
 }
 
@@ -303,6 +303,11 @@ function choose(value: "open" | "hide" | "overview"): void {
 
 /* The wide window's two columns, the ones every reader splits into. */
 @container workbench-reader (min-width: 1100px) {
+  /* The bar reaches a little past the text on both sides, as far as the buttons' own padding. */
+  .attention-reader__bar {
+    padding-inline: calc(var(--space-6) - var(--space-1));
+  }
+
   .attention-reader__columns {
     grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
     justify-content: space-between;

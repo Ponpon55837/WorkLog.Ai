@@ -56,6 +56,17 @@ const shownIds = computed(() => (showAll.value ? props.sessionIds : props.sessio
   list-style: none;
 }
 
+/* A citation is a footnote: small and plain. */
+.page-sources__list :deep(.ui-button) {
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.page-sources__list :deep(.ui-button svg) {
+  width: 16px;
+  height: 16px;
+}
+
 .page-sources__list li {
   display: grid;
   grid-template-columns: minmax(0, max-content);

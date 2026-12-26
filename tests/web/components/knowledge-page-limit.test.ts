@@ -31,6 +31,10 @@ async function renderNotice(sections: Section[]): Promise<string> {
   return renderToString(createSSRApp({ render: () => h(KnowledgePageLimitNotice, { sections }) }));
 }
 
+async function renderLine(sections: Section[]): Promise<string> {
+  return renderToString(createSSRApp({ render: () => h(KnowledgePageLimitNotice, { sections, brief: true }) }));
+}
+
 async function renderEditor(sections: Section[]): Promise<string> {
   const page = {
     id: "page-1",
@@ -81,6 +85,25 @@ describe("KnowledgePageLimitNotice", () => {
     const html = await renderNotice(sectionsOf(1, 8_001));
     expect(html).toContain(t("knowledge.pageLimitOverTitle"));
     expect(html).toContain(t("knowledge.pageLimitOverSave"));
+  });
+});
+
+describe("KnowledgePageLimitNotice in the reader", () => {
+  it("says how full a filling page is in one line", async () => {
+    const html = await renderLine([
+      { heading: "Big", content: "x".repeat(4_000) },
+      { heading: "Medium", content: "x".repeat(3_360) },
+    ]);
+    expect(html).toContain(t("knowledge.pageLimitCharsNear", { percent: 92 }));
+    expect(html).not.toContain(t("knowledge.pageLimitNearTitle"));
+  });
+
+  it("names the sections when they are what is filling up", async () => {
+    expect(await renderLine(sectionsOf(11, 10))).toContain(t("knowledge.pageLimitSectionsNear", { percent: 91 }));
+  });
+
+  it("keeps the full notice once the page is over the limit", async () => {
+    expect(await renderLine(sectionsOf(1, 8_001))).toContain(t("knowledge.pageLimitOverTitle"));
   });
 });
 

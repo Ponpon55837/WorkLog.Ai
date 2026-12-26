@@ -79,6 +79,7 @@ summary::-webkit-details-marker {
 }
 
 .ui-disclosure__title {
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -99,7 +100,8 @@ summary::-webkit-details-marker {
 .ui-disclosure--flat > summary,
 .ui-disclosure--flat[open] > summary {
   min-height: 40px;
-  padding-inline: 0;
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius);
   background: none;

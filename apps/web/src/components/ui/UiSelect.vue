@@ -50,7 +50,7 @@ const applied = computed(() => props.defaultValue !== undefined && model.value !
 .ui-select select {
   width: 100%;
   height: var(--control-height);
-  padding: 0 28px 0 var(--space-3);
+  padding: 0 var(--space-6) 0 var(--space-2);
   /* Filled, not outlined; the clear border is what forced colours draw. */
   border: 1px solid transparent;
   border-radius: var(--radius);
@@ -110,7 +110,7 @@ const applied = computed(() => props.defaultValue !== undefined && model.value !
 
 .ui-select__chevron {
   position: absolute;
-  right: 9px;
+  right: var(--space-1);
   color: var(--fg-muted);
   pointer-events: none;
 }

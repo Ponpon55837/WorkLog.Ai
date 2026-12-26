@@ -5,7 +5,6 @@ import { storeToRefs } from "pinia";
 import type { ThreadOwedThing, ThreadSummary } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiCounter from "../ui/UiCounter.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -183,10 +182,7 @@ onBeforeUnmount(() => store.setActive(false));
           :placeholder="t('threads.searchPlaceholder')"
           :label="t('threads.search')"
         />
-        <p class="threads__order">
-          {{ t("threads.recentFirst") }}
-          <UiCounter :count="threads.length" />
-        </p>
+        <p class="threads__order">{{ t("threads.recentFirst") }}</p>
       </GraphListHead>
     </template>
 
@@ -350,11 +346,10 @@ onBeforeUnmount(() => store.setActive(false));
 }
 
 .threads__order {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-1);
   color: var(--fg-muted);
   font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .threads__list {
@@ -368,7 +363,9 @@ onBeforeUnmount(() => store.setActive(false));
   grid-template-columns: 18px minmax(0, 1fr) auto;
   gap: 0 var(--space-3);
   width: 100%;
-  padding: var(--space-3);
+  min-height: 64px;
+  align-content: center;
+  padding: var(--space-2);
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -384,12 +381,17 @@ onBeforeUnmount(() => store.setActive(false));
   background: var(--accent-soft);
 }
 
+.threads__row[aria-current="true"] :is(.threads__icon--success, .threads__icon--neutral) {
+  color: var(--fg);
+}
+
 .threads__icon {
-  margin-top: 2px;
+  align-self: center;
+  grid-row: 1 / span 2;
 }
 
 .threads__icon--success {
-  color: var(--fg);
+  color: var(--fg-muted);
 }
 .threads__icon--attention {
   color: var(--attention);
@@ -402,7 +404,7 @@ onBeforeUnmount(() => store.setActive(false));
 }
 
 .threads__title {
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 

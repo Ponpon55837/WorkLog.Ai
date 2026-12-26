@@ -25,7 +25,7 @@ defineProps<{ facts: readonly RecordFact[]; placement: "under" | "beside" }>();
 <style scoped>
 .record-facts {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-4);
   margin: 0;
 }
 

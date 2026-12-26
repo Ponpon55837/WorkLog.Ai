@@ -111,6 +111,7 @@ function statusOf(section: keyof WorkSummarySections, index: number): NextStepSt
   color: var(--fg);
   font-size: var(--text-lg);
   font-weight: 600;
+  line-height: 1.5;
 }
 
 .work-summary__note {

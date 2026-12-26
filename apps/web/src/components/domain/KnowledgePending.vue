@@ -203,10 +203,6 @@ function rootFor(id: string | undefined): string | undefined {
   return props.projectRoot ?? props.projects.find((project) => project.id === id)?.rootPath;
 }
 
-function listedCount(section: PendingSection): number {
-  return section.id === "stale" ? staleKnowledgeTotal.value : section.entries.length;
-}
-
 function sectionTestid(id: PendingSection["id"]): string {
   if (id === "decisions") return "agent-decision-review";
   if (id === "candidates") return "knowledge-candidates";
@@ -529,7 +525,6 @@ onBeforeUnmount(() => {
         <section v-if="isListed(section)" :data-testid="sectionTestid(section.id)">
           <h2 class="pending__group">
             {{ heading(section.id) }}
-            <span v-if="listedCount(section) > 0" class="pending__count">{{ listedCount(section) }}</span>
           </h2>
           <UiFlash v-if="sectionError(section.id)" tone="danger">{{ sectionError(section.id) }}</UiFlash>
           <UiSkeleton v-else-if="!isLoaded(section.id)" :count="2" :label="t('common.loading')" />
@@ -612,7 +607,7 @@ onBeforeUnmount(() => {
           :meta="openRequests.length > 0 ? t('knowledge.requestsWaiting', { count: openRequests.length }) : ''"
           @select="choose(ASK_REVIEW_KEY)"
         >
-          <template #trailing><PhCaretRight :size="16" aria-hidden="true" /></template>
+          <template #trailing><PhCaretRight :size="18" aria-hidden="true" /></template>
         </UiBoxRow>
         <UiBoxRow
           tag="li"
@@ -629,7 +624,7 @@ onBeforeUnmount(() => {
           "
           @select="choose(ASK_CANDIDATES_KEY)"
         >
-          <template #trailing><PhCaretRight :size="16" aria-hidden="true" /></template>
+          <template #trailing><PhCaretRight :size="18" aria-hidden="true" /></template>
         </UiBoxRow>
       </ul>
     </div>
@@ -827,7 +822,7 @@ onBeforeUnmount(() => {
   padding: var(--space-3) var(--space-2) var(--space-1);
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: 500;
 }
 
 .pending__rows {
@@ -860,13 +855,9 @@ onBeforeUnmount(() => {
 /* The same width on every row, so the titles stop at one edge. */
 .pending__time {
   min-width: 5em;
-  text-align: end;
-}
-
-.pending__time,
-.pending__count {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+  text-align: end;
 }
 
 .pending__empty {

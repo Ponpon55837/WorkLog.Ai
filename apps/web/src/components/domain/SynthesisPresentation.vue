@@ -37,7 +37,6 @@ import { t } from "../../i18n";
 
 const props = defineProps<{
   summary: ReportSummary;
-  themeHint?: string;
   /** The report's Sessions, which name the cited ones. */
   sessions: readonly WorkSessionRecord[];
   /** Off while the raw version is read: the adjustment history stays, the synthesis text hides. */
@@ -217,7 +216,6 @@ onBeforeUnmount(() => presentation.setSummary(""));
         data-testid="synthesis-block"
         :data-section="section.key"
         :title="t(keys[section.key])"
-        :hint="section.key === 'themes' ? themeHint : undefined"
         :blocks="section.blocks"
         :sessions="sessionsById"
         @open-sources="(ids, startId) => emit('openSources', ids, startId)"

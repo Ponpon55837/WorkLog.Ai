@@ -129,7 +129,6 @@ function reviewLabel(reviewStatus: string): string {
   padding: var(--space-4);
   border-radius: var(--radius-outer);
   background: var(--bg-muted);
-  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 

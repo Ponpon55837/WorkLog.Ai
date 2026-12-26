@@ -191,25 +191,8 @@ function createReportsViewModel() {
       label: option.shortLabel,
       hint: chapterHints[option.id],
       icon: tabIcons[option.id],
-      count: tabCount(option.id),
     })),
   );
-
-  function tabCount(id: ReportTab): number | undefined {
-    const current = report.value;
-    if (!current) {
-      return undefined;
-    }
-    const counts: Record<ReportTab, number | undefined> = {
-      overview: undefined,
-      work: current.totals.sessions,
-      trend: undefined,
-      risks: current.risks.length + current.decisions.length,
-      raw: reportSessionPageInfo.value.total,
-      evidence: reportEvidenceUnavailable.value ? undefined : current.evidencePageInfo.total,
-    };
-    return counts[id];
-  }
 
   const periodShortLabels: Record<ReportViewPeriod, string> = {
     day: t("common.day"),

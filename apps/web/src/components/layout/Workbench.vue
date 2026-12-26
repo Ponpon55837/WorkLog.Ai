@@ -159,6 +159,10 @@ onBeforeUnmount(release);
   color: var(--fg);
 }
 
+.workbench__find-key {
+  font-size: var(--text-sm);
+}
+
 .workbench__find span:not(.workbench__find-key) {
   flex: 1;
   min-width: 0;
@@ -176,8 +180,11 @@ onBeforeUnmount(release);
 }
 
 .workbench__head :deep(.page-header h1) {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
   padding-right: 0;
-  line-height: var(--control-height);
+  line-height: 1.3;
 }
 
 /* A list's rows take the column's whole width; a scrollbar takes its own when there is one. */

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import type { ReportTab } from "../../utils/labels";
 import type { IconComponent } from "../ui/types";
-import UiCounter from "../ui/UiCounter.vue";
 
 const props = defineProps<{
-  items: ReadonlyArray<{ value: ReportTab; label: string; hint: string; icon: IconComponent; count?: number }>;
+  items: ReadonlyArray<{ value: ReportTab; label: string; hint: string; icon: IconComponent }>;
   current: ReportTab;
   label: string;
   /** One column at a time: the arrow keys only move focus, so browsing the chapters does not leave the list. */
@@ -46,9 +45,7 @@ function move(event: KeyboardEvent): void {
     >
       <component :is="item.icon" :size="18" aria-hidden="true" />
       <span class="report-chapters__copy">
-        <span class="report-chapters__name"
-          >{{ item.label }} <UiCounter v-if="item.count !== undefined" :count="item.count"
-        /></span>
+        <span class="report-chapters__name">{{ item.label }}</span>
         <span class="report-chapters__hint">{{ item.hint }}</span>
       </span>
     </button>

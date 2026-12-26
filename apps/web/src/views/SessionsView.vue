@@ -65,7 +65,6 @@ const activityStore = useActivityStore();
 const { days: activityDays, activityLoaded, activityError } = storeToRefs(activityStore);
 const {
   sessions,
-  sessionsCreatedKnowledge,
   sessionsLoading,
   sessionsLoaded,
   sessionsAppliedScope,
@@ -451,7 +450,6 @@ onBeforeUnmount(() => {
             timeline
             :selected="selectedDetail?.session.id === item.id"
             :highlight="sessionsAppliedScope?.q"
-            :created-knowledge="sessionsCreatedKnowledge[item.id]"
             @open="openSession"
           />
         </template>

@@ -7,7 +7,7 @@ import UiSpinner from "./UiSpinner.vue";
 const props = withDefaults(
   defineProps<{
     variant?: "default" | "primary" | "invisible" | "danger" | "link";
-    size?: "md" | "sm";
+    size?: "lg" | "md" | "sm";
     icon?: IconComponent;
     trailingIcon?: IconComponent;
     loading?: boolean;
@@ -91,7 +91,7 @@ function refuseWhileLoading(event: MouseEvent): void {
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-surface);
+  background: transparent;
   color: var(--fg);
   font-size: var(--text-md);
   font-weight: 500;
@@ -153,8 +153,13 @@ function refuseWhileLoading(event: MouseEvent): void {
 
 .ui-button--sm {
   height: var(--control-height-sm);
-  padding: 0 var(--space-2);
-  font-size: var(--text-sm);
+  padding: 0 var(--space-3);
+}
+
+/* The buttons that act on what is being read, as against the ones on a toolbar. */
+.ui-button--lg {
+  height: 40px;
+  padding: 0 var(--space-4);
 }
 
 .ui-button--icon-only {
