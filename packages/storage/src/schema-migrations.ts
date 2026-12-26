@@ -204,14 +204,14 @@ export const MIGRATION_82_CHANGES = {
   ...MIGRATION_76_CHANGES,
   knowledge_feedback: [
     { type: "feedback", id: "id" },
-    { type: "knowledge", id: "knowledge_id" },
+    { type: "knowledge", id: "knowledge_id", of: "knowledge" },
   ],
 } as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
 
 /**
  * The queue writes of one row event of `table`, after the counter has moved: one row per entity, keyed `(type, id)`, so
  * a later write replaces its revision and op. An entry that names the table's own primary key owns the entity, and only
- * its DELETE is a `delete`; every other entry says the entity changed. An UPDATE that moves a row from one entity to
+ * its DELETE is a `delete`; every other entry says the entity changed, or with `of` that it is gone. An UPDATE that moves a row from one entity to
  * another queues both. Cost: at most two primary-key upserts per entry, O(log n) each.
  */
 function queueSql(
@@ -219,10 +219,12 @@ function queueSql(
   primaryKey: string,
   operation: "INSERT" | "UPDATE" | "DELETE",
 ): string[] {
-  return entries.flatMap(({ type, id, columns }) => {
+  return entries.flatMap(({ type, id, columns, of }) => {
+    const opSql = (row: "NEW" | "OLD", op: "upsert" | "delete" | "input") =>
+      of ? `CASE WHEN EXISTS (SELECT 1 FROM ${of} WHERE id = ${row}.${id}) THEN 'upsert' ELSE 'delete' END` : `'${op}'`;
     const upsert = (row: "NEW" | "OLD", op: "upsert" | "delete" | "input", condition = "") =>
       `INSERT INTO record_changes (entity_type, entity_id, revision, op)
-      SELECT '${type}', ${row}.${id}, ${CURRENT_REVISION_SQL}, '${op}' WHERE ${row}.${id} IS NOT NULL${condition}
+      SELECT '${type}', ${row}.${id}, ${CURRENT_REVISION_SQL}, ${opSql(row, op)} WHERE ${row}.${id} IS NOT NULL${condition}
       ON CONFLICT (entity_type, entity_id) DO UPDATE SET revision = excluded.revision, op = excluded.op;`;
     if (columns) {
       const changed = columns.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(" OR ");

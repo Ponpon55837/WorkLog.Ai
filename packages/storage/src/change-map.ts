@@ -3,12 +3,14 @@ import { MIGRATION_82_CHANGES } from "./schema-migrations.js";
 
 /**
  * What a write of one table changes: `type` is the queued entity and `id` the column of the table that holds its ID.
- * With `columns` the entry is an input group: queued, as `input`, only by an UPDATE that changes one of them.
+ * With `columns` the entry is an input group: queued, as `input`, only by an UPDATE that changes one of them. `of` names
+ * the entity's own table when this is another one: the op then says whether its row is there, whatever was written last.
  */
 export interface ChangeEntry {
   readonly type: string;
   readonly id: string;
   readonly columns?: readonly string[];
+  readonly of?: string;
 }
 
 type Missing = Exclude<ProjectDataTable, keyof typeof MIGRATION_82_CHANGES>;
