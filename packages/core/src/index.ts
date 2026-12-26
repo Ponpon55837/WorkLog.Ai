@@ -1036,6 +1036,17 @@ export interface KnowledgeRecord {
   broadChangesSince?: number;
   stalenessUnchecked?: true;
   evidence?: KnowledgeEvidence;
+  forkedWith?: KnowledgeForkMark;
+}
+
+/** What an active item says while other active items replaced the same one and the user has not decided. */
+export interface KnowledgeForkMark {
+  /** The nearest replaced item the user has to decide about. */
+  sourceId: string;
+  /** Up to 3 of the active items on its other branches, then of the undecided forks before it. */
+  ids: string[];
+  /** All of them. */
+  total: number;
 }
 
 export const KNOWLEDGE_FEEDBACK_KINDS = ["applied", "contradicted", "manual_confirm"] as const;
@@ -1315,6 +1326,8 @@ export interface CompactKnowledgeItem {
   updatedAt: string;
   appliesToCount?: number;
   needsReview?: true;
+  /** Another active item replaced the same one and the user has not decided; work_get_knowledge_history names it. */
+  forked?: true;
 }
 
 export interface KnowledgeQueryResult<Item = KnowledgeRecord> {
@@ -1351,6 +1364,7 @@ export interface RelaxedKnowledgeMatch {
   possiblyStale?: true;
   staleReason?: "broad_applies_to";
   broadChangesSince?: number;
+  forked?: true;
   needsReview?: true;
 }
 
@@ -3105,6 +3119,7 @@ export interface KnowledgeDigest {
   possiblyStale?: boolean;
   staleReason?: "broad_applies_to";
   broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
 }
 
@@ -3208,7 +3223,8 @@ export interface KnowledgeCandidateSourceSession {
 export type KnowledgeCandidateSection = "decisions" | "outcomes" | "nextSteps";
 
 export type ExistingKnowledge = Partial<
-  Record<"active" | "archived" | "rejected" | "proposed", Partial<Record<KnowledgeKind, string[]>>>
+  // `forked` holds the active items on an undecided fork; they are not listed under `active` again.
+  Record<"active" | "forked" | "archived" | "rejected" | "proposed", Partial<Record<KnowledgeKind, string[]>>>
 >;
 
 /** A candidate request as its context gives it: sources counted, an id too wide for an answer marked, names cut. */
@@ -3249,6 +3265,7 @@ export interface KnowledgeCandidateOverlap {
   status: "active" | "archived" | "proposed" | "rejected";
   /** Token overlap of title and body, 0–1, rounded to two decimals. */
   score: number;
+  forked?: true;
 }
 
 export type KnowledgeCandidateSkippedResult = Refused & {
@@ -3906,7 +3923,7 @@ export interface ContextResult {
   /** User-confirmed project conventions (at most 5, titles at most 60 characters); never trimmed by the budget. */
   conventions?: {
     readWith: "work_get_knowledge_history";
-    items: Array<{ id: string; title: string }>;
+    items: Array<{ id: string; title: string; forked?: true }>;
   };
   relevant?: RelevantContext;
   knowledgePages: KnowledgePageDigest[];
@@ -3930,6 +3947,7 @@ export interface ContextOmission {
     possiblyStale?: true;
     staleReason?: "broad_applies_to";
     broadChangesSince?: number;
+    forked?: true;
     needsReview?: true;
   }>;
   readWith: string;
@@ -3989,6 +4007,7 @@ export interface RecallHit {
   possiblyStale?: boolean;
   staleReason?: "broad_applies_to";
   broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
   evidence?: { confirmed: number; contradicted: number };
 }
@@ -4013,6 +4032,7 @@ export type ContextSupplementIndicator =
       possiblyStale?: boolean;
       staleReason?: "broad_applies_to";
       broadChangesSince?: number;
+      forked?: true;
       needsReview?: boolean;
     };
 

@@ -62,6 +62,7 @@ import {
 } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
+import { forkMarks, forkMarksOf } from "./knowledge-forks.js";
 import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
 import type { PathContext } from "./search-text.js";
 import type { ReminderFacts } from "./attention-facts.js";
@@ -946,16 +947,19 @@ export class KnowledgeService {
   }
 
   public withKnowledgeTrustMany(items: KnowledgeRecord[]): KnowledgeRecord[] {
+    const forks = forkMarksOf(this.db, items);
     const evidence = this.evidenceFor(items.map((item) => item.id));
     const staleness = this.stalenessOf(groupByProject(items.filter((item) => item.appliesTo.length > 0)));
     return items.map((item) => {
       const result = staleness.get(item.id);
       const counts = evidence.get(item.id);
+      const forkedWith = forks.get(item.id);
       const { laterSessions: _internal, ...signals } = result && result !== "unchecked" ? result : {};
       return {
         ...item,
         ...(result === "unchecked" ? { stalenessUnchecked: true as const } : signals),
         ...(counts ? { evidence: counts } : {}),
+        ...(forkedWith ? { forkedWith } : {}),
       };
     });
   }
@@ -1839,8 +1843,8 @@ export class KnowledgeService {
     return writeFor(this.db, decision, write);
   }
 
-  public listConventionPointers(projectId: string): Array<{ id: string; title: string }> {
-    return this.db
+  public listConventionPointers(projectId: string): Array<{ id: string; title: string; forked?: true }> {
+    const items = this.db
       .prepare(
         `SELECT k.id, k.title FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
          WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
@@ -1848,6 +1852,11 @@ export class KnowledgeService {
          ORDER BY k.convention_confirmed_at ASC, k.id ASC LIMIT ?`,
       )
       .all(projectId, KNOWLEDGE_CONVENTION_LIMIT) as Array<{ id: string; title: string }>;
+    const forks = forkMarks(
+      this.db,
+      items.map(({ id }) => id),
+    );
+    return items.map((item) => (forks.has(item.id) ? { ...item, forked: true } : item));
   }
 
   /** Only while it is still the record's latest confirmation: a later one by a person or a Session stands. */

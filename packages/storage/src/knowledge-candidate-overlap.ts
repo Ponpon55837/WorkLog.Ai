@@ -5,6 +5,7 @@ import {
   type StoredKnowledgeCandidateOverlap,
 } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
+import { forkMarks } from "./knowledge-forks.js";
 import { windowHit } from "./query/scan-window.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { tokenize } from "./search-text.js";
@@ -134,7 +135,7 @@ export function findKnowledgeCandidateOverlaps(
   const cut = knowledgeRows.length > OVERLAP_SCAN_LIMIT || candidateRows.length > OVERLAP_SCAN_LIMIT;
   const rows = [...knowledgeRows.slice(0, OVERLAP_SCAN_LIMIT), ...candidateRows.slice(0, OVERLAP_SCAN_LIMIT)];
   const existing = rows.map((row) => ({ row, tokens: tokensOf(row.title, row.body) }));
-  const overlaps = candidates.map((candidate) => {
+  const overlaps: KnowledgeCandidateOverlap[][] = candidates.map((candidate) => {
     const tokens = tokensOf(candidate.title, candidate.body);
     return existing
       .flatMap(({ row, tokens: other }) => {
@@ -154,7 +155,20 @@ export function findKnowledgeCandidateOverlaps(
         score: Math.round(score * 100) / 100,
       }));
   });
-  return { overlaps, scan: scanOf(cut) };
+  return { overlaps: withForks(db, overlaps), scan: scanOf(cut) };
+}
+
+/** Marks the Knowledge on an undecided fork as it is now, in one read for every list. */
+function withForks(db: DatabaseSync, lists: KnowledgeCandidateOverlap[][]): KnowledgeCandidateOverlap[][] {
+  const marks = forkMarks(db, [
+    ...new Set(lists.flatMap((list) => list.flatMap(({ type, id }) => (type === "knowledge" ? [id] : [])))),
+  ]);
+  if (marks.size === 0) return lists;
+  return lists.map((list) =>
+    list.map((overlap) =>
+      overlap.type === "knowledge" && marks.has(overlap.id) ? { ...overlap, forked: true as const } : overlap,
+    ),
+  );
 }
 
 /** Ids, statuses and scores only, never a title or other text. */
@@ -196,7 +210,7 @@ export function resolveStoredOverlaps(
       .all(JSON.stringify(pairs)) as Array<{ projectId: string; id: string; title: string }>;
     for (const row of rows) titles.set(`${type}:${row.projectId}:${row.id}`, row.title);
   }
-  return entries.map((entry) =>
+  const resolved = entries.map((entry) =>
     entry.overlaps.map((overlap) => {
       const title = titles.get(`${overlap.type}:${entry.projectId}:${overlap.id}`);
       return {
@@ -209,4 +223,5 @@ export function resolveStoredOverlaps(
       };
     }),
   );
+  return withForks(db, resolved);
 }

@@ -21,6 +21,7 @@ import { truncateText } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { coChangedEdges, MAX_DERIVED_EDGES, shortestPath } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
+import { forkMarks } from "./knowledge-forks.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
   changedFileEdge,
@@ -310,6 +311,20 @@ function knowledgeNode(row: Omit<KnowledgeRow, "anchor">): GraphNode {
   };
 }
 
+/** Marks the Knowledge nodes on an undecided fork, in one read for the list. */
+function withForkMarks(db: DatabaseSync, nodes: readonly GraphNode[]): GraphNode[] {
+  const marks = forkMarks(
+    db,
+    nodes.flatMap(({ id, kind }) => (kind === "knowledge" ? [id.slice("knowledge:".length)] : [])),
+  );
+  if (marks.size === 0) return [...nodes];
+  return nodes.map((node) =>
+    node.kind === "knowledge" && marks.has(node.id.slice("knowledge:".length))
+      ? { ...node, metadata: { ...node.metadata, forked: true } }
+      : node,
+  );
+}
+
 function emptyGraph(nodeLimit: number, edgeLimit: number, sessionLimit: number): RecordedGraphResult {
   return {
     outcome: "graph",
@@ -343,7 +358,8 @@ export class GraphBuilder {
     if (result.outcome !== "graph") {
       return result;
     }
-    const { pageSessions, ...page } = result;
+    const { pageSessions, ...recorded } = result;
+    const page = { ...recorded, nodes: withForkMarks(this.db, recorded.nodes) };
     const edges: GraphEdge[] = page.edges.map((edge) => ({ ...edge, provenance: "recorded" }));
     if (options.includeDerived) {
       const fileNodeIds = new Set(page.nodes.filter((node) => node.kind === "file").map((node) => node.id));
@@ -363,7 +379,16 @@ export class GraphBuilder {
   public findPath(query: GraphPathQuery): GraphPathResult {
     if (!query.includeDerived) {
       // Recorded relations are walked straight from the database, so a relay Session older than any display window is found.
-      return new GraphPathSearch(this.db, this.dependencies).run(query);
+      const found = new GraphPathSearch(this.db, this.dependencies).run(query);
+      if (found.outcome !== "graph_path" || !found.found) return found;
+      const ends = withForkMarks(
+        this.db,
+        found.steps.flatMap(({ from, to }) => [from, to]),
+      );
+      return {
+        ...found,
+        steps: found.steps.map((step, index) => ({ ...step, from: ends[2 * index]!, to: ends[2 * index + 1]! })),
+      };
     }
     // Derived co-change edges are computed over the loaded Sessions only, so that mode keeps one bounded page (Phase 2).
     // Every derived edge of the page is walked: the display limit would hide a path and still answer `complete`.

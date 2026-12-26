@@ -49,6 +49,7 @@ import {
 } from "@work-intelligence/core";
 import { nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
 import { DataRevisionCache } from "./data-revision-cache.js";
+import { forkMarks } from "./knowledge-forks.js";
 import { readCandidatePage } from "./knowledge-candidate-pages.js";
 import {
   type BacklogCounts,
@@ -84,7 +85,13 @@ const DECIDED_CANDIDATE_TITLES = {
 } as const;
 const EXISTING_KNOWLEDGE_CHAR_CAP = 12_000;
 const EXISTING_TITLE_LIMIT = 120;
-const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = ["active", "archived", "rejected", "proposed"];
+const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = [
+  "active",
+  "forked",
+  "archived",
+  "rejected",
+  "proposed",
+];
 /** The sections a Session shows, in the order its share is filled. */
 const CONTEXT_SECTIONS = ["decisions", "outcomes", "nextSteps"] as const satisfies readonly KnowledgeCandidateSection[];
 const SUMMARY_PREVIEW_LIMIT = 240;
@@ -128,7 +135,7 @@ type SourceSessionRow = {
   work_summary_json: string | null;
 };
 
-type TitleRow = { kind: KnowledgeKind; title: string };
+type TitleRow = { id: string; kind: KnowledgeKind; title: string };
 /** Where one status's titles live and the time its index orders them by (migrations 47 and 49). */
 interface TitleSource {
   index:
@@ -399,8 +406,14 @@ export function loadExistingKnowledge(
       ...loadTitles(db, projectId, DECIDED_CANDIDATE_TITLES, "rejected", EXISTING_KNOWLEDGE_LIMITS.rejected),
     },
   ] as const;
+  const forks = forkMarks(
+    db,
+    groups[0].rows.map(({ id }) => id),
+  );
   return {
-    entries: groups.flatMap(({ status, rows }) => rows.map((row) => toEntry(status, row))),
+    entries: groups.flatMap(({ status, rows }) =>
+      rows.map((row) => toEntry(status === "active" && forks.has(row.id) ? "forked" : status, row)),
+    ),
     omitted: groups.reduce((sum, { omitted }) => sum + omitted, 0),
   };
 }
@@ -484,7 +497,7 @@ function loadTitles(
 ): { rows: TitleRow[]; omitted: number } {
   const rows = db
     .prepare(
-      `SELECT t.kind, t.title FROM ${throughIndex(source.index, "t")} WHERE t.project_id = ? AND t.status = ?
+      `SELECT t.id, t.kind, t.title FROM ${throughIndex(source.index, "t")} WHERE t.project_id = ? AND t.status = ?
        ORDER BY t.${source.order} DESC, t.id DESC LIMIT ?`,
     )
     .all(projectId, status, limit) as TitleRow[];

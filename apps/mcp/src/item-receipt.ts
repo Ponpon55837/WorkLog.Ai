@@ -17,6 +17,7 @@ import {
 } from "./receipt-blocks.js";
 import {
   BOOL,
+  TRUE,
   COUNT,
   ID,
   INSTANT,
@@ -157,6 +158,7 @@ const WRITTEN_KNOWLEDGE = {
     createdAt: INSTANT,
     updatedAt: INSTANT,
     lastConfirmedAt: INSTANT,
+    forked: TRUE,
   },
   warnings: subsetOf(...KNOWLEDGE_WARNING_CODES),
   appliesToBreadth: { share: SHARE, sessions: COUNT, truncated: BOOL, broad: BOOL },
@@ -198,6 +200,7 @@ function putWrittenKnowledge(
   receipt.put("knowledge.createdAt", storedInstant(knowledge.createdAt));
   receipt.put("knowledge.updatedAt", storedInstant(knowledge.updatedAt));
   receipt.put("knowledge.lastConfirmedAt", storedInstant(knowledge.lastConfirmedAt));
+  if (knowledge.forkedWith) receipt.put("knowledge.forked", true);
   const said = new Set(result.warningCodes);
   const warnings = KNOWLEDGE_WARNING_CODES.filter((code) =>
     code === "supersedes_not_found" ? unknownSupersedes : said.has(code),

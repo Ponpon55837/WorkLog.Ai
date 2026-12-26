@@ -42,6 +42,7 @@ import { byIdList, idListJson } from "./query/single-candidate.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { pathCandidates, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
+import { forkMarks } from "./knowledge-forks.js";
 import { catchUpForRead, projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -711,11 +712,17 @@ export class FileHistoryService {
         right.row.updated_at.localeCompare(left.row.updated_at) ||
         left.row.id.localeCompare(right.row.id),
     );
+    const shown = matched.slice(0, KNOWLEDGE_LIMIT);
+    const forks = forkMarks(
+      this.db,
+      shown.map(({ row }) => row.id),
+    );
     return {
-      items: matched.slice(0, KNOWLEDGE_LIMIT).map(({ row }) => ({
+      items: shown.map(({ row }) => ({
         type: "knowledge" as const,
         id: row.id,
         title: truncateText(row.title, KNOWLEDGE_TITLE_CHARS),
+        ...(forks.has(row.id) ? { forked: true as const } : {}),
       })),
       omitted: Math.max(matched.length - KNOWLEDGE_LIMIT, 0),
       scan: window.completeness(),

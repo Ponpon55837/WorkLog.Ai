@@ -24,6 +24,7 @@ import {
 import { createPageInfo } from "./pagination.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
+import { forkMarksOf } from "./knowledge-forks.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
 import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
@@ -66,6 +67,7 @@ type CompactKnowledgeRow = {
   updated_at: string;
   applies_to_count: number;
   needs_review: number;
+  supersedes_id: string | null;
 };
 
 /** A row of the Agent's list: its columns and its key. */
@@ -96,7 +98,7 @@ const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "appl
 const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k.${column}), 0)`).join(" + ");
 
 const RECORD_COLUMNS = `${knowledgeColumns("k")}, tracked_project.name AS project_name`;
-const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at,
+const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at, k.supersedes_id,
   CASE WHEN json_valid(k.applies_to_json) THEN json_array_length(k.applies_to_json) ELSE 0 END AS applies_to_count,
   COALESCE(k.review_json, '') <> '' AS needs_review`;
 
@@ -143,7 +145,9 @@ export class KnowledgeRepository {
   public searchCompact(
     options: KnowledgeQuery = {},
   ): KnowledgeQueryResult<CompactKnowledgeItem> | KnowledgeSkippedResult {
-    return this.searchRows(options, COMPACT_COLUMNS, toCompactKnowledgeItem);
+    const { map, marked } = this.compactItems();
+    const result = this.searchRows(options, COMPACT_COLUMNS, map);
+    return result.outcome === "knowledge" ? { ...result, items: marked(result.items) } : result;
   }
 
   private searchRows<Row, Item>(
@@ -190,7 +194,37 @@ export class KnowledgeRepository {
   public searchCompactByCursor(
     options: KnowledgeCursorQuery<CompactKnowledgeItem>,
   ): KnowledgeCursorQueryResult<CompactKnowledgeItem> {
-    return this.cursorRows(options, `${COMPACT_COLUMNS}, k.walk_seq`, toCompactKnowledgeItem);
+    const { map, marked } = this.compactItems();
+    const { budget } = options;
+    const exact = (items: readonly CompactKnowledgeItem[]) =>
+      budget!.exact ? budget!.exact(marked(items)) : marked(items).map(budget!.weigh);
+    const result = this.cursorRows(
+      { ...options, ...(budget ? { budget: { ...budget, exact } } : {}) },
+      `${COMPACT_COLUMNS}, k.walk_seq`,
+      map,
+    );
+    return result.outcome === "knowledge" ? { ...result, items: marked(result.items) } : result;
+  }
+
+  /** The compact items of one read, and their fork marks: one read for the items of a page, none asked for twice. */
+  private compactItems() {
+    const unmarked = new Map<string, CompactKnowledgeRow>();
+    const forked = new Set<string>();
+    return {
+      map: (row: CompactKnowledgeRow): CompactKnowledgeItem => {
+        if (row.supersedes_id !== null) unmarked.set(row.id, row);
+        return toCompactKnowledgeItem(row);
+      },
+      marked: (items: readonly CompactKnowledgeItem[]): CompactKnowledgeItem[] => {
+        const asked = items.flatMap(({ id, status }) => {
+          const row = unmarked.get(id);
+          unmarked.delete(id);
+          return row ? [{ id, status, supersedesId: row.supersedes_id }] : [];
+        });
+        for (const id of forkMarksOf(this.db, asked).keys()) forked.add(id);
+        return items.map((item) => (forked.has(item.id) ? { ...item, forked: true as const } : item));
+      },
+    };
   }
 
   private cursorRows<Row, Item>(

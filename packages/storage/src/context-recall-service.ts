@@ -139,6 +139,7 @@ interface OmittedItem {
   possiblyStale?: boolean;
   staleReason?: StaleFlags["staleReason"];
   broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
   pathKnowledge?: Pick<PathKnowledge, "title" | "path" | "rank">;
 }
@@ -151,6 +152,7 @@ interface PathKnowledge {
   possiblyStale?: boolean;
   staleReason?: StaleFlags["staleReason"];
   broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
 }
 
@@ -172,7 +174,7 @@ interface ContextRecallStoreReader {
   openKnowledgeCandidateRequests(projectId?: string): KnowledgeCandidateRequest[];
   knowledgeCandidateBacklog(projectId: string): { uncoveredSessions: number; highValueSessions: number } | undefined;
   countPendingAgentDecisions(projectId?: string): number;
-  projectConventions(projectId: string): Array<{ id: string; title: string }>;
+  projectConventions(projectId: string): Array<{ id: string; title: string; forked?: true }>;
   knowledgePageDigests(projectId: string): KnowledgePageDigest[];
   knowledgePagesForContext(projectId?: string): KnowledgePageRecord[];
   pendingKnowledgePages(projectId?: string): ContextResult["pendingRequests"]["knowledgePages"];
@@ -315,6 +317,7 @@ interface InferredKnowledge {
   possiblyStale?: boolean;
   staleReason?: StaleFlags["staleReason"];
   broadChangesSince?: number;
+  forked?: true;
   needsReview?: boolean;
 }
 
@@ -406,7 +409,7 @@ function demotePathEntry(omission: ContextOmission, id: string): void {
   delete entry.title;
   delete entry.path;
   pathEntryRanks.get(omission)?.delete(id);
-  if (!entry.possiblyStale && !entry.needsReview) {
+  if (!entry.possiblyStale && !entry.forked && !entry.needsReview) {
     omission.entries = omission.entries!.filter((candidate) => candidate !== entry);
     if (omission.entries.length === 0) delete omission.entries;
     const ids = (omission.ids ??= []);
@@ -438,7 +441,7 @@ function addPathEntry(omission: ContextOmission, item: OmittedItem): boolean {
   }
   entry.title = title;
   entry.path = path;
-  if (item.possiblyStale) Object.assign(entry, staleFlags(item));
+  if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
   if (item.needsReview) entry.needsReview = true;
   ranks.set(item.id, rank);
   entries.sort((left, right) => {
@@ -478,14 +481,14 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
   const reasons = (omission.reasons ??= []);
   if (!reasons.includes(item.reason)) reasons.push(item.reason);
   if (item.pathKnowledge && addPathEntry(omission, item)) return;
-  if (item.possiblyStale || item.needsReview) {
+  if (item.possiblyStale || item.forked || item.needsReview) {
     const entries = (omission.entries ??= []);
     let entry = entries.find((candidate) => candidate.id === item.id);
     if (!entry) {
       entry = { id: item.id };
       entries.push(entry);
     }
-    if (item.possiblyStale) Object.assign(entry, staleFlags(item));
+    if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
     if (item.needsReview) entry.needsReview = true;
     omission.ids = omission.ids?.filter((id) => id !== item.id);
     if (omission.ids?.length === 0) delete omission.ids;
@@ -991,7 +994,12 @@ export class ContextRecallService {
           },
           DEFAULT_KNOWLEDGE_READ_WITH,
         );
-        if (!pathKnowledge.pathKnowledge && !recentKnowledge.possiblyStale && !recentKnowledge.needsReview) {
+        if (
+          !pathKnowledge.pathKnowledge &&
+          !recentKnowledge.possiblyStale &&
+          !recentKnowledge.forked &&
+          !recentKnowledge.needsReview
+        ) {
           const budgetOmitted = budgetOmittedRecentByContext.get(context) ?? new Set<string>();
           budgetOmittedRecentByContext.set(context, budgetOmitted);
           budgetOmitted.add(recentKnowledge.id);
@@ -1907,9 +1915,10 @@ export class ContextRecallService {
     const items = this.store
       .projectConventions(projectId)
       .filter(({ id }) => JSON.stringify(id).length - 2 <= CONTEXT_CONVENTION_ID_CHARS)
-      .map(({ id, title }) => ({
+      .map(({ id, title, forked }) => ({
         id,
         title: shortenTitle(title.replace(/\s+/gu, " ").trim(), CONTEXT_PATH_ENTRY_TITLE_CHARS),
+        ...(forked ? { forked } : {}),
       }));
     if (items.length === 0) return undefined;
     const conventions = { readWith: CONTEXT_CONVENTIONS_READ_WITH, items } as const;
