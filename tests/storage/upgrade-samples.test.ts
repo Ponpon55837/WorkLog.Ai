@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { pagesHeld, pagesTruth } from "../helpers/knowledge-page-truth.js";
 import { listViolations } from "../helpers/list-invariant.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant, stampedTables } from "../helpers/stamp-invariant.js";
@@ -477,6 +478,67 @@ describe("upgrading committed samples", () => {
         rows: before.rows,
         hash: before.hash,
       });
+    }
+  });
+
+  it("counts what waits for a page of a 1.7.36 file (schema 46) as the records say, through every write after the upgrade", () => {
+    const fixture = fixtures.find(({ schemaVersion: version }) => version === 46)!;
+    const store = openStore(copyFixture(fixture));
+    const db = store.databaseHandle;
+    const projectRoot = "/synthetic/alpha";
+    const page = { projectRoot, slug: "architecture" };
+    const check = (wrote: string) => {
+      const { pages } = pagesTruth(db);
+      const read = () => {
+        const list = store.listKnowledgePages({ projectRoot });
+        if (list.outcome !== "knowledge_pages") throw new Error(list.outcome);
+        return list.items.map((each) => [each.id, each.newSessionCount, each.lateSessionCount ?? 0]);
+      };
+      const wanted = pages.map(({ id, after, late }) => [id, after + late, late]);
+      expect(read(), `${wrote}, from the records`).toEqual(wanted);
+      buildProjections(store);
+      expect(pagesHeld(db), wrote).toEqual(pagesTruth(db));
+      expect(read(), `${wrote}, from the kept state`).toEqual(wanted);
+      return pages[0]!;
+    };
+    const finalize = (key: string, completedAt: string): string => {
+      const saved = store.finalizeSession({
+        projectRoot,
+        idempotencyKey: key,
+        title: `Session ${key}`,
+        summary: "Fictional summary.",
+        completedAt,
+        verification: { status: "passed" },
+      });
+      if (saved.outcome !== "finalized") throw new Error(saved.outcome);
+      return saved.session.id;
+    };
+    try {
+      // The first reads come before the state is ever built.
+      const upgraded = check("the upgrade");
+      const kept = finalize("kept", "2026-12-03T00:00:00.000Z");
+      const voided = finalize("voided", "2026-01-01T00:00:00.000Z");
+      expect(check("two Sessions").after).toBe(upgraded.after + 2);
+      store.setSessionVoid({ sessionId: voided, voided: true, reason: "Fictional." });
+      expect(check("a void").after).toBe(upgraded.after + 1);
+
+      const read = store.getKnowledgePageContext(page);
+      if (read.outcome !== "knowledge_page_context") throw new Error(read.outcome);
+      const saved = store.saveKnowledgePage({
+        ...page,
+        idempotencyKey: "after-upgrade",
+        sections: [{ heading: "Modules", content: "Valve driver, revision 3.", sourceSessionIds: [kept] }],
+        reviewToken: read.reviewToken,
+      });
+      expect(saved.outcome).toBe("knowledge_page_saved");
+      expect(check("the save")).toMatchObject({ after: 0, late: 0, stale: false, requestedAt: null });
+      const late = finalize("late", "2026-01-02T00:00:00.000Z");
+      expect(check("a late Session")).toMatchObject({ after: 0, late: 1 });
+      store.setSessionVoid({ sessionId: late, voided: true, reason: "Fictional." });
+      store.setSessionVoid({ sessionId: kept, voided: true, reason: "Fictional." });
+      expect(check("the void of it and of the source")).toMatchObject({ after: 0, late: 0, stale: true });
+    } finally {
+      store.close();
     }
   });
 
