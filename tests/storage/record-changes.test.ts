@@ -70,7 +70,7 @@ function insert(db: DatabaseSync, table: string, row: Row): void {
   );
 }
 
-/** The queue writes one row event should make, from the formula: owner, input group, or a plain pointer. */
+/** The queue writes one row event should make, from the formula: owner, input group, or a pointer; the world of these tests holds no row a pointer names. */
 function expectedOf(
   list: readonly ChangeEntry[],
   primaryKey: string,
@@ -78,7 +78,8 @@ function expectedOf(
   old: Row | null,
   row: Row | null,
 ): Array<{ type: string; id: string; op: string }> {
-  return list.flatMap(({ type, id, columns }) => {
+  return list.flatMap(({ type, id, columns, of }) => {
+    const pointed = of ? "delete" : "upsert";
     const writes: Array<{ type: string; id: string; op: string }> = [];
     const add = (value: unknown, op: string) => {
       if (value !== null) writes.push({ type, id: String(value), op });
@@ -87,11 +88,11 @@ function expectedOf(
       if (operation === "update" && columns.some((column) => old![column] !== row![column])) add(row![id], "input");
       return writes;
     }
-    if (operation === "insert") add(row![id], "upsert");
-    if (operation === "delete") add(old![id], id === primaryKey ? "delete" : "upsert");
+    if (operation === "insert") add(row![id], pointed);
+    if (operation === "delete") add(old![id], id === primaryKey ? "delete" : pointed);
     if (operation === "update") {
-      add(row![id], "upsert");
-      if (old![id] !== row![id]) add(old![id], "upsert");
+      add(row![id], pointed);
+      if (old![id] !== row![id]) add(old![id], pointed);
     }
     return writes;
   });
@@ -183,6 +184,23 @@ describe("record_changes", () => {
       expect(queueOf(db).filter((row) => unnamed.has(row.type))).toEqual([]);
       db.close();
     });
+  });
+
+  it.each([
+    ["the record, then its report", ["knowledge", "knowledge_feedback"]],
+    ["the report, then its record", ["knowledge_feedback", "knowledge"]],
+  ])("queues a deleted Knowledge as gone, whichever goes first: %s", (_, order) => {
+    const db = database();
+    onlyQueueTriggers(db);
+    insert(db, "knowledge", rowFor(db, "knowledge", "k1"));
+    insert(db, "knowledge_feedback", { ...rowFor(db, "knowledge_feedback", "f1"), knowledge_id: "k1" });
+    expect(queueOf(db)).toEqual(expect.arrayContaining([expect.objectContaining({ id: "k1", op: "upsert" })]));
+    for (const table of order) db.exec(`DELETE FROM ${table}`);
+    expect(queueOf(db).map(({ type, id, op }) => [type, id, op])).toEqual([
+      ["feedback", "f1", "delete"],
+      ["knowledge", "k1", "delete"],
+    ]);
+    db.close();
   });
 
   it("queues cascaded, nulled, upserted and multi-row writes, one counter step for each row", () => {

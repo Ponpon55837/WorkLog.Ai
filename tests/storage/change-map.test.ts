@@ -78,6 +78,7 @@ describe("the change map", () => {
           if (owns) (owners[entry.type] ??= []).push(table);
           continue;
         }
+        if (entry.of) expect({ table, of: entry.of }).toEqual({ table, of: OWNING_TABLE[entry.type] });
         const target = foreign.find((key) => key.from === entry.id)?.table ?? REFERENCES[`${table}.${entry.id}`];
         expect({ table, column: entry.id, target }).toEqual({
           table,
