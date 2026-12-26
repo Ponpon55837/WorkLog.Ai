@@ -66,7 +66,7 @@ wi_ok() { local w n=0 om=0 fu=0
     grep -q outcome "$d0/$w" 2>/dev/null || continue; n=$((n+1))
     if grep -q '"operation":"work_get_context"' "$d0/${w%.out}.json" 2>/dev/null; then grep -q 'relevant\.' "$d0/$w" && om=1; else fu=1; fi; done
   [ $n -ge 1 ] || return 1
-  # v26（12-26，使用者：「wi你有用正常使用者跟agent操作的方式使用嗎」）：今天 44 次收尾只有 5 次取脈絡，任務書都引用同一份舊盤點。
+  # v26（12-26，使用者：「wi你有用正常使用者跟agent操作的方式使用嗎」）：任務書都引用同一份舊盤點，不是當次查的。
   #   own(f) ⟺ ∃ 引用的 work_get_context：查詢在 24 小時內 ∧ 它的 task 提到本文標題的某個 issue 編號（標題沒有編號就只看時間）；另要引用至少一份 work_recall。
   local own=0 rec=0 iss; iss=$(grep -m1 '^# ' "$f" | grep -oE '#[0-9]+' | sort -u)
   for w in $(grep -oE "wi-q/[A-Za-z0-9._-]+\.out" "$f" | sort -u); do local j="$d0/${w%.out}.json"; [ -f "$j" ] && [ -f "$d0/$w" ] || continue

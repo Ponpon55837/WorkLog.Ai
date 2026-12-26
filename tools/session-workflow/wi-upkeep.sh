@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# wi-upkeep.sh (12-26; the user asked whether WI is used the way it is meant to be: 177 open items were added that day and 1 closed).
+# wi-upkeep.sh (12-26; the user asked whether WI is used the way it is meant to be: far more open items were added than closed).
 #   kept(day) <=> closed(day) >= opened(day), over open items, in Taiwan days; and every pending page or decision count is printed.
 #   Exit 1 while the day is behind. closeout-check.sh runs it, so no collection ends without seeing it.
 S=$(cd "$(dirname "$0")" && pwd); cd "$S"
