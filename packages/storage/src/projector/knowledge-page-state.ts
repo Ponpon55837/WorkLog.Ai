@@ -34,7 +34,7 @@ export const NEW_WORK_THRESHOLD = 3;
 /** Why a page needs an update, the first that holds; a smaller number is asked for first. */
 const WAITING_REASONS = { requested: 0, sourceCheck: 3, newWork: 4 } as const;
 
-interface StateRow {
+export interface StateRow {
   readonly page_id: string;
   readonly project_id: string;
   readonly seen: number | null;
@@ -113,7 +113,7 @@ function judge(
  *   late  = |{e > r ∧ candidate(N)}| + |{h < e ≤ r ∧ candidate(N) ∧ ¬candidate(W)}|
  *   apart = |{e > r ∧ uncited ∧ ¬candidate(N)}|
  *
- * O(rank), and the files of the Sessions with e > r, or e > h when some Session can come back. Undefined while a part of
+ * Cost: the Sessions with e > r, or e > h when some Session can come back, and their files. Undefined while a part of
  * those files is still to be read.
  */
 function passedSessions(
@@ -123,16 +123,16 @@ function passedSessions(
   position: PagePoint,
 ): Passed | undefined {
   const sessions = ReadableSessions.of(db, page.project_id);
-  const passed = sessions.through(position);
-  if (page.version === 0) return { rank: passed.length, late: 0, apart: 0 };
+  const rank = sessions.rank(position);
+  if (page.version === 0) return { rank, late: 0, apart: 0 };
   const reviewed = page.reviewed_through_revision;
   const { basis } = readPageBasis(db, page.project_id, sections);
   const before = parseBasis(page.review_basis_json);
   const horizon = before && mayReturn(basis, before) ? (before.h ?? -Infinity) : Infinity;
-  const judged = passed.filter(({ receipt_revision: e }) => e > reviewed || e > horizon);
+  const judged = sessions.receivedAfter(Math.min(reviewed, horizon), rank);
   const files = sessions.filesOf(basis.lack && horizon === Infinity ? [] : judged);
   if (!files) return undefined;
-  return { rank: passed.length, ...judge(judged, files, { basis, before, reviewed }) };
+  return { rank, ...judge(judged, files, { basis, before, reviewed }) };
 }
 
 /** The write order of each cited Session's content; a Session that is not in the project has none. */

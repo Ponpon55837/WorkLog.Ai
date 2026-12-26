@@ -52,7 +52,7 @@ export function readPagesInOrder(db: DatabaseSync, projectIds: readonly string[]
 /** Which of `rows` have a source to check: from the kept state, or from the sources while it is behind. */
 function pagesToReview(db: DatabaseSync, rows: readonly PageRow[]): (row: PageRow) => boolean {
   const kept = keptCounts(db, rows);
-  if (kept) return (row) => kept.get(row.id)?.stale === 1;
+  if (kept) return (row) => kept.get(row.id)?.stale === true;
   const sections = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
   const cited = readCitedSources(db, rows, sections);
   return (row) => reviewSectionsOf(row, sections.get(row.id)!, cited).length > 0;

@@ -39,6 +39,10 @@ const KINDS = [
   "late",
   "exactly two",
   "exactly three",
+  "read usable",
+  "read behind",
+  "read rebuilding",
+  "read skipped",
   "reminded",
   "not reminded",
 ];

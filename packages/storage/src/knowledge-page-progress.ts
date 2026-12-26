@@ -50,7 +50,7 @@ export interface ReviewBasis {
 }
 
 /** How far the page's sources can show that a Session does not matter. */
-export type PageEvidence = "none" | "partial" | "full";
+type PageEvidence = "none" | "partial" | "full";
 
 export interface PageBasis {
   basis: ReviewBasis;
