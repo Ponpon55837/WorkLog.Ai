@@ -1658,10 +1658,7 @@ export function createWorkIntelligenceMcpServer(
               outcome: "knowledge",
               ...frame,
               items: [],
-              completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList, [], {
-                ...WIDEST_LATER_CHANGE_PENDING,
-                alsoPending: [{ projection: "search", reason: "newer_version" }],
-              }),
+              completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList, [], WIDEST_LATER_CHANGE_PENDING),
             },
             compact,
           ),
