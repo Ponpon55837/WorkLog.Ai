@@ -54,6 +54,28 @@ describe("the state of one work", () => {
     expect(JSON.stringify(paused)).not.toContain("Title of another project");
   });
 
+  it("never calls a work done while something continues it that the report may not show", () => {
+    const { store, projects, add, ask, read } = world();
+    const passed = add("A", 8, "passed"),
+      request = ask(0);
+    const hidden = add("Elsewhere", 15, "failed", { project: 1, continues: passed });
+    const result = read(request, [[passed]]);
+    expect(result.works[0]).toMatchObject({ state: "unknown", later: [] });
+    expect(JSON.stringify(result)).not.toContain(hidden);
+    expect(read(request, []).others).toMatchObject([{ state: "unknown" }]);
+    // A void continuation that is not shown may be continued by one that is not void.
+    store.setSessionVoid({ sessionId: hidden, voided: true, reason: "Fictional" });
+    expect(read(request, [[passed]]).works[0]!.state).toBe("unknown");
+    const all = ask();
+    store.updateProject(projects[1]!.id, { status: "paused" });
+    expect(read(all, [[passed]]).works[0]!.state).toBe("unknown");
+    // Only done is lowered: a failure still reads as a failure.
+    store.updateProject(projects[1]!.id, { status: "tracked" });
+    const failed = add("B", 9, "failed");
+    add("Also elsewhere", 16, "passed", { project: 1, continues: failed });
+    expect(read(ask(0), [[failed]]).works[0]!.state).toBe("failed");
+  });
+
   it("tells a record made after the report from one changed after it (F4)", () => {
     const { store, add, ask, read } = world();
     const a = add("A", 8, "passed"),
