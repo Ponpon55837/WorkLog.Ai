@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { onCircle } from "../../packages/storage/src/knowledge-forks.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
@@ -385,12 +386,33 @@ describe("two replacements of one Knowledge item", () => {
     insert.run("ring-a", m.projectId, "ring-a", "active", null);
     insert.run("ring-b", m.projectId, "ring-b", "active", "ring-a");
     insert.run("ring-c", m.projectId, "ring-c", "active", "ring-a");
+    for (const id of ["out-a", "out-b"]) insert.run(id, m.projectId, id, "active", "ring-b");
     db.exec("UPDATE knowledge SET supersedes_id = 'ring-b' WHERE id = 'ring-a'");
     db.exec("COMMIT");
     expect(othersOf(m, "other")).toEqual([`line-${LINE - 1}`]);
     expect(othersOf(m, `line-${LINE - 1}`)).toEqual(["other"]);
-    expect(othersOf(m, "ring-c")).toEqual(["ring-b"]);
-    expect(forkReminders(m).map((item) => item.sourceId)).toEqual(expect.arrayContaining([first, "ring-a"]));
+    // The two links of the circle do not count: ring-a keeps the one branch ring-c, ring-b the two outside it.
+    for (const id of ["ring-a", "ring-b", "ring-c"]) expect(othersOf(m, id)).toBeUndefined();
+    expect(othersOf(m, "out-a")).toEqual(["out-b"]);
+    expect(othersOf(m, "out-b")).toEqual(["out-a"]);
+    expect(forkReminders(m).map((item) => item.sourceId)).toEqual(expect.arrayContaining([first, "ring-b"]));
+    expect(forkReminders(m)).toHaveLength(2);
+  });
+
+  it("finds the items on a circle, not those that lead to one, in whatever order they come", () => {
+    const replaced: Record<string, string> = {
+      a: "b",
+      b: "c",
+      c: "a",
+      self: "self",
+      far: "near",
+      near: "a",
+      last: "first",
+    };
+    const ids = [...Object.keys(replaced), "first"];
+    for (const order of [ids, [...ids].reverse()])
+      expect([...onCircle(order, (id) => replaced[id])].sort()).toEqual(["a", "b", "c", "self"]);
+    expect(onCircle([], () => undefined).size).toBe(0);
   });
 
   it.each(IMPORT_PATHS)(

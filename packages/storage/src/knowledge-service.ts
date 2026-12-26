@@ -64,7 +64,7 @@ import {
 } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
-import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, rulesOf } from "./knowledge-forks.js";
+import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
 import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
 import type { PathContext } from "./search-text.js";
 import type { ReminderFacts } from "./attention-facts.js";
@@ -292,18 +292,7 @@ export function supersededKnowledge(
   }
 
   // Nothing says which version of a cycle replaced which, so a head on one archives nothing.
-  const cyclic = new Set<string>();
-  const checked = new Set<string>();
-  for (const start of chain.keys()) {
-    const path = new Map<string, number>();
-    let id: string | undefined = start;
-    for (; id !== undefined && !checked.has(id) && !path.has(id); id = previous(id)) path.set(id, path.size);
-    const loop = id === undefined ? undefined : path.get(id);
-    for (const [member, position] of path) {
-      checked.add(member);
-      if (loop !== undefined && position >= loop) cyclic.add(member);
-    }
-  }
+  const cyclic = onCircle(chain.keys(), previous);
   const behind = new Set<string>();
   for (const head of heads) {
     if (cyclic.has(head)) continue;
