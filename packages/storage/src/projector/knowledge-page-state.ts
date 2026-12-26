@@ -71,7 +71,7 @@ const COUNT_READABLE = `SELECT COUNT(*) AS count FROM ${throughIndex("idx_sessio
     WHERE project_id = ? AND ${READABLE}`;
 
 /** The readable Sessions of a project, or those after a position. O(those), in the index alone. */
-function countReadable(db: DatabaseSync, projectId: string, after?: PagePoint): number {
+export function countReadable(db: DatabaseSync, projectId: string, after?: PagePoint): number {
   const [where, values] = !after
     ? ["", []]
     : after.id === undefined
