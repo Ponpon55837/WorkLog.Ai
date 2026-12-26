@@ -23,7 +23,7 @@
 
   /* Two worded actions and six icons stand on that row in both languages. */
   [data-reader-bar] :is(a, button).ui-button {
-    padding-inline: var(--space-2);
+    padding-inline: var(--space-1);
   }
 }
 

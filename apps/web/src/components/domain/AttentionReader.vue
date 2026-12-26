@@ -14,6 +14,7 @@ import { useRouter } from "vue-router";
 import type { AttentionItem, KnowledgeRecord, UpdateAttentionPreference } from "@work-intelligence/core";
 import AttentionDetail from "./AttentionDetail.vue";
 import AttentionFacts from "./AttentionFacts.vue";
+import ReaderTools from "./ReaderTools.vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -158,8 +159,7 @@ function choose(value: "open" | "hide" | "overview"): void {
       <UiButton v-if="restorable" :disabled="saving" @click="emit('preference', 'restore')">{{
         t("attention.restore")
       }}</UiButton>
-      <!-- One group, so a narrow bar moves it down whole instead of splitting the arrows. -->
-      <div class="attention-reader__tools">
+      <ReaderTools>
         <span v-if="position" class="reader-position">{{ t("attention.position", { index: position, total }) }}</span>
         <UiIconButton
           v-if="canReview && decision"
@@ -191,7 +191,7 @@ function choose(value: "open" | "hide" | "overview"): void {
           @next="emit('step', 1)"
         />
         <ReaderFullButton />
-      </div>
+      </ReaderTools>
     </div>
     <div class="attention-reader__body">
       <UiFlash v-if="error" tone="danger"
@@ -227,13 +227,6 @@ function choose(value: "open" | "hide" | "overview"): void {
   background: var(--bg-surface);
 }
 
-.attention-reader__tools {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-left: auto;
-}
-
 .attention-reader__body {
   padding-top: var(--space-3);
   overflow-wrap: anywhere;
@@ -246,10 +239,6 @@ function choose(value: "open" | "hide" | "overview"): void {
 /* One row on a phone: the arrows stay beside the actions. */
 @media (max-width: 767px) {
   .attention-reader__bar {
-    gap: var(--space-1);
-  }
-
-  .attention-reader__tools {
     gap: var(--space-1);
   }
 }

@@ -15,4 +15,11 @@
   gap: var(--space-1);
   margin-inline-start: auto;
 }
+
+/* A phone's one row: the icon buttons carry their own room, so none is added between them. */
+@media (max-width: 767px) {
+  .reader-tools {
+    gap: 0;
+  }
+}
 </style>
