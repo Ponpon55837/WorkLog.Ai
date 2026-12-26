@@ -17,12 +17,13 @@ const repositoryRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url
 const dist = (path) => import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", path)).href);
 const { isProjectionCurrent, runProjectionSlice } = await dist("projector/projector.js");
 const { SESSION_PATHS } = await dist("projector/session-paths.js");
+const { SWEEP_MAX_UNITS, SWEEP_SLICE_MS } = await dist("projector/sweep.js");
 
 const args = process.argv.slice(2);
 const tiers = (args.find((argument) => argument.startsWith("--tier="))?.slice(7) ?? "S,M").split(",");
 const RUNS = 15;
-// What `projections rebuild` gives each slice today: a walk slice of 500 owners, with no time budget.
-const SLICE_UNITS = 500;
+// What the sweep and `projections rebuild` give each slice, so the longest hold is the one the product has.
+const SLICE = { maxEntities: SWEEP_MAX_UNITS, budgetMs: SWEEP_SLICE_MS };
 
 /** Runs slices until the projection is current, as `projections rebuild` does; each is one write transaction. */
 function catchUp(db) {
@@ -32,7 +33,7 @@ function catchUp(db) {
   while (!isProjectionCurrent(db, SESSION_PATHS)) {
     for (const work of ["changes", "walk"]) {
       const before = performance.now();
-      const result = runProjectionSlice(db, SESSION_PATHS, work, { maxEntities: SLICE_UNITS });
+      const result = runProjectionSlice(db, SESSION_PATHS, work, SLICE);
       if (result.busy) throw new Error("Another connection holds the database.");
       longest = Math.max(longest, performance.now() - before);
       slices += 1;
