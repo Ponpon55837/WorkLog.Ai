@@ -56,7 +56,10 @@ const compareRanked = (a: Ranked, b: Ranked): number =>
   compareSqlText(b.row.completed_at, a.row.completed_at) ||
   compareSqlText(a.row.id, b.row.id);
 
-/** The files of a stored list as one project names them. A path outside the project's root is none of its files. */
+/** What `normalizePath` gives for no file of the project: nothing, only dot segments, or a path outside its root. */
+const NO_FILE = /^(?:\.{0,2}(?:\/\.{1,2})*$|\/|[a-z]:\/)/;
+
+/** The files of a stored list as one project names them. */
 function fileReader(context: PathContext): (listed: readonly string[]) => Set<string> {
   const known = new Map<string, string>();
   const nameOf = (path: string): string => {
@@ -64,7 +67,7 @@ function fileReader(context: PathContext): (listed: readonly string[]) => Set<st
     if (name === undefined) known.set(path, (name = normalizePath(path, [context])));
     return name;
   };
-  return (listed) => new Set(listed.map(nameOf).filter((path) => path !== "" && !/^(?:\/|[a-z]:\/)/.test(path)));
+  return (listed) => new Set(listed.map(nameOf).filter((path) => !NO_FILE.test(path)));
 }
 
 /** Where a key that starts with one of the characters `String.prototype.trim` removes can be. */

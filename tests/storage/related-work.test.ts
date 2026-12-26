@@ -57,7 +57,13 @@ function setup() {
     if (result.outcome !== "finalized") throw new Error("Expected fixture Session");
     return result.session;
   }
-  return { store, projectRoot, otherRoot, project, other, databasePath, finalize };
+  /** Its changed files as an import or an older version may have left them: the product's own writer tidies a list. */
+  function record(id: string, files: string[]) {
+    const db = new DatabaseSync(databasePath);
+    db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run(JSON.stringify(files), id);
+    db.close();
+  }
+  return { store, projectRoot, otherRoot, project, other, databasePath, finalize, record };
 }
 
 afterEach(() => {
@@ -141,6 +147,17 @@ describe("related work candidate boundaries", () => {
     store.setSessionVoid({ sessionId: other.id, voided: true, reason: "Fixture" });
     store.deleteSession(other.id);
     expect(store.getRelatedWork(focus.id)).toMatchObject({ coverage: { partial: false, examined: 0 }, items: [] });
+  });
+
+  it.each([".", "./.", "..", "../..", "./"])("does not take the folder %s for a file two Sessions share", (folder) => {
+    const { store, finalize, record } = setup();
+    const focus = finalize("focus", { files: ["src/a.ts"] });
+    const other = finalize("other", { files: ["src/b.ts"] });
+    record(focus.id, [folder, "src/a.ts"]);
+    record(other.id, [folder, "src/b.ts"]);
+    expect(store.getRelatedWork(focus.id)).toMatchObject({ state: "ready", items: [] });
+    record(focus.id, [folder]);
+    expect(store.getRelatedWork(focus.id)).toMatchObject({ state: "unavailable", items: [] });
   });
 
   // `normalizePath` strips a leading "<project name>/" from a changed file, so the name is an input of the answer (#672).

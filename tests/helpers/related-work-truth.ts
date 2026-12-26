@@ -22,7 +22,7 @@ function listed(json: string): string[] {
   }
 }
 
-/** One file of a project however it is spelled: no root or project name, line, case or closing slash; "" for none. */
+/** One file of a project however it is spelled: no root or project name, line, case or closing slash; "" for none, as `.` is. */
 export function fileOf(path: string, name: string, root: string): string {
   let file = path.trim().split("\\").join("/");
   if (file.startsWith("./")) file = file.slice(2);
@@ -34,7 +34,8 @@ export function fileOf(path: string, name: string, root: string): string {
   if (file === below[0]) return "";
   const prefix = below.find((start) => start !== "" && file.startsWith(`${start}/`));
   file = (prefix === undefined ? file : file.slice(prefix.length + 1)).replace(/\/+$/, "");
-  return /^(\/|[a-z]:\/)/.test(file) ? "" : file;
+  const folder = file.split("/").every((segment) => segment === "." || segment === "..");
+  return folder || /^(\/|[a-z]:\/)/.test(file) ? "" : file;
 }
 
 /**
