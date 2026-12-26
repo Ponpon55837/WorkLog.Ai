@@ -328,7 +328,7 @@ describe("a report's search of a Session's events", () => {
       ...filter,
       budget: {
         capacity: maxCharacters,
-        frame: (frame) => agentReportFrameLength(frame.report, maxCharacters),
+        frame: (frame) => agentReportFrameLength(frame, maxCharacters),
         weigh: agentSourceWeight,
       },
     });

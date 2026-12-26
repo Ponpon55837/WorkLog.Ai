@@ -183,7 +183,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       {
         "fixed": {
           "finalized": 1717,
-          "idempotency_conflict": 360,
+          "idempotency_conflict": 398,
           "private_selection_rejected": 365,
           "rejected": 261,
           "skipped": 253,

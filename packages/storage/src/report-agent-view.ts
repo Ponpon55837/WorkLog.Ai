@@ -7,7 +7,9 @@ import type {
   ReportDecision,
   ReportEvidence,
   ReportInsight,
+  ReportPageFrame,
   ReportProjectSummary,
+  ReportQueryArguments,
   ReportQueryResult,
   ReportSource,
   ReportSourcePreview,
@@ -50,7 +52,11 @@ export interface ReportAgentProjection {
   omittedFields: string[];
   /** Block entries left out so the block fits the answer; the sources are never cut here, they page. */
   budgetOmitted: Record<string, number>;
-  readWith: { source: "work_get_session"; details: "work_get_report"; view: "full" };
+  /** Beside `source` and `details`, every key is an argument of `details`: together they ask for this same report. */
+  readWith: { source: "work_get_session"; details: "work_get_report"; view: "full" } & WithRecordIds<
+    ReportQueryArguments,
+    "projectId"
+  >;
 }
 
 /** The context has one form, so its projection names no view; full text is one read of the Session away. */
@@ -225,21 +231,25 @@ function clampCharacters(maxCharacters: number): number {
   return Math.min(Math.max(Math.trunc(maxCharacters), MIN_CHARACTERS), MAX_CHARACTERS);
 }
 
-function projection(maxCharacters: number, omittedFields: string[]): ReportAgentProjection {
+function contextProjection(maxCharacters: number, omittedFields: string[]): ReportContextProjection {
   return {
     version: 2,
-    view: "agent",
     previewOnly: true,
     maxCharacters: clampCharacters(maxCharacters),
     omittedFields,
     budgetOmitted: {},
-    readWith: { source: "work_get_session", details: "work_get_report", view: "full" },
+    readWith: { source: "work_get_session" },
   };
 }
 
-function contextProjection(maxCharacters: number, omittedFields: string[]): ReportContextProjection {
-  const { view: _view, ...rest } = projection(maxCharacters, omittedFields);
-  return { ...rest, readWith: { source: "work_get_session" } };
+function reportProjection(maxCharacters: number, query: ReportQueryArguments): ReportAgentProjection {
+  const { readWith, version, ...rest } = contextProjection(maxCharacters, ["completedWork", "sessionDetails"]);
+  return {
+    version,
+    view: "agent",
+    ...rest,
+    readWith: { ...readWith, details: "work_get_report", view: "full", ...withRecordIds(query, "projectId") },
+  };
 }
 
 /**
@@ -363,6 +373,7 @@ function shownBlock({ project, ...block }: ReportBlock, sourceIdLimit = Infinity
 /** The first page's frame of `work_get_report`: the bounded block with empty sources. */
 function reportFrame(
   report: WorkReport,
+  query: ReportQueryArguments,
   maxCharacters: number,
 ): Omit<AgentReport, "completeness"> & { completeness: Completeness } {
   const { completeness: window, ...block } = shownBlock(blockOf(report));
@@ -371,25 +382,27 @@ function reportFrame(
     sessions: [],
     evidence: [],
     completeness: widestFor(window),
-    projection: projection(maxCharacters, ["completedWork", "sessionDetails"]),
+    projection: reportProjection(maxCharacters, query),
   };
   boundFrame(frame, blockFields(frame));
   return frame;
 }
 
-function cursorPageFrame(maxCharacters: number) {
+function cursorPageFrame(query: ReportQueryArguments, maxCharacters: number) {
   return {
     sessions: [],
     evidence: [],
     completeness: widestFor(undefined),
-    projection: projection(maxCharacters, ["completedWork", "sessionDetails"]),
+    projection: reportProjection(maxCharacters, query),
   };
 }
 
 /** F of a `work_get_report` page: the first page's bounded block, or a cursor page's envelope. */
-export function agentReportFrameLength(report: WorkReport | undefined, maxCharacters: number): number {
+export function agentReportFrameLength({ report, query }: ReportPageFrame, maxCharacters: number): number {
   return frameLength(
-    report ? reportFrame(report, maxCharacters) : { outcome: "report_page", ...cursorPageFrame(maxCharacters) },
+    report
+      ? reportFrame(report, query, maxCharacters)
+      : { outcome: "report_page", ...cursorPageFrame(query, maxCharacters) },
   );
 }
 
@@ -406,14 +419,14 @@ export function toAgentReport(input: ReportSourcesResult, maxCharacters: number)
     return fitAnswer(
       {
         outcome: "report_page" as const,
-        ...cursorPageFrame(maxCharacters),
+        ...cursorPageFrame(input.query, maxCharacters),
         ...page,
         completeness: input.completeness,
       },
       [],
     );
   }
-  const frame = reportFrame(input.report, maxCharacters);
+  const frame = reportFrame(input.report, input.query, maxCharacters);
   // The block's window (its lists cover the newest Sessions only) rides along with the sources' own cursor.
   const completeness = combineCompleteness(input.completeness, [input.report.completeness]);
   const answer = { ...frame, ...page, completeness };

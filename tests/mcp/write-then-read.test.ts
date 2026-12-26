@@ -206,6 +206,71 @@ describe("a value a write stores, copied from an answer into the next read", () 
     expect((await read("work_get_session", { sessionId: tooLong })).error).toBeDefined();
   });
 
+  it("reads the full report of the period the preview was for, whatever today is", async () => {
+    const { world, project } = newWorld();
+    const other = world.addProject("orchard");
+    for (const root of [project.root, other.root]) {
+      const changed = { changedFiles: ["src/gate.ts"] };
+      world.session(root, "Then, gate \u0001", { ...changed, completedAt: "2026-02-03T12:00:00.000Z" });
+      world.session(root, "Then, fence", { ...changed, completedAt: "2026-02-04T12:00:00.000Z" });
+      world.session(root, "Later, gate", { ...changed, completedAt: "2026-03-20T12:00:00.000Z" });
+    }
+    const { read } = await connect(world);
+    let cursorPages = 0;
+    for (const period of [
+      ...["day", "week", "month"].map((each) => ({ period: each, date: "2026-02-04" })),
+      { from: "2026-02-03", to: "2026-02-03" },
+    ]) {
+      for (const scope of [{}, { projectRoot: project.root }, { projectId: other.id }]) {
+        for (const filter of [{}, { evidenceKind: "changed-files" }, { evidenceQuery: "gate" }]) {
+          const query = { ...period, ...scope, ...filter };
+          const first = await read("work_get_report", { ...query, limit: 1 });
+          const cursor = first.completeness?.nextCursor;
+          const pages = [first, ...(cursor ? [await read("work_get_report", { ...query, limit: 1, cursor })] : [])];
+          cursorPages += pages.length - 1;
+          for (const { projection } of pages) {
+            const { source, details, ...args } = projection.readWith;
+            expect(source).toBe("work_get_session");
+            const full = await read(details, args);
+            expect(full, JSON.stringify(query)).toEqual(await read(details, { ...query, view: "full" }));
+            expect([full.period, full.range]).toEqual([first.period, first.range]);
+          }
+        }
+      }
+    }
+    expect(cursorPages).toBeGreaterThan(0);
+  });
+
+  it("names what the suggested tool of a conflict needs beside the session id", async () => {
+    const { world, project } = newWorld();
+    const { client, read } = await connect(world);
+    const write = async (name: string, operation: string, args: object): Promise<Answer> => {
+      const result = await client.callTool({ name, arguments: { operation, arguments: args } });
+      return JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as Answer;
+    };
+    const finalize = (args: object) => write("work_write_idempotent", "work_finalize_session", args);
+    const workSummary = { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] };
+    const request = {
+      projectRoot: project.root,
+      idempotencyKey: "gate",
+      title: "Gate",
+      changedFiles: [],
+      verification: { status: "not_run" },
+      workSummary,
+    };
+    await finalize({ ...request, summary: "Hung the gate." });
+    const summary = "Hung the gate again.";
+    const conflict = await finalize({ ...request, summary });
+    expect(conflict).toMatchObject({ outcome: "idempotency_conflict", suggestedToolNeeds: "idempotencyKey" });
+    const { sessionId, suggestedTool, suggestedToolNeeds } = conflict;
+    const update = (args: object) => write("work_write_overwrite", suggestedTool, { sessionId, summary, ...args });
+    expect(JSON.stringify(await update({}))).toContain(suggestedToolNeeds);
+    // The key of the refused request does: the keys of the two writes are apart.
+    const saved = await update({ [suggestedToolNeeds]: request.idempotencyKey });
+    expect(saved).toMatchObject({ outcome: "summary_updated" });
+    expect((await read("work_get_session", { sessionId })).session.summary).toBe(summary);
+  });
+
   it("has one bound for every cursor and one for every record id a read takes", async () => {
     const { world } = newWorld();
     const { client } = await connect(world);
