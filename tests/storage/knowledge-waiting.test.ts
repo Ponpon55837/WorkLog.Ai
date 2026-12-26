@@ -1,0 +1,339 @@
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
+import { all } from "../helpers/projector-toy.js";
+import { checkRebuilt, checkWaiting, waitingHeld, WaitingHistory } from "../helpers/knowledge-waiting-world.js";
+
+const HISTORIES = Number(process.env.WAITING_HISTORIES ?? 40);
+const FIRST = Number(process.env.WAITING_FIRST ?? 0);
+
+describe("what a Knowledge waits for", () => {
+  it("equals the truth found Session by Session, in random histories", { timeout: 600_000 }, () => {
+    const counts: Record<string, number> = {};
+    let checks = 0;
+    for (let seed = FIRST; seed < FIRST + HISTORIES; seed += 1) {
+      const history = new WaitingHistory(seed);
+      try {
+        history.run(25);
+      } catch (error) {
+        throw new Error(`seed ${seed}: ${(error as Error).message}`, { cause: error });
+      } finally {
+        history.close();
+      }
+      checks += history.checks;
+      for (const [kind, n] of Object.entries(history.counts)) counts[kind] = (counts[kind] ?? 0) + n;
+    }
+    if (process.env.WAITING_LOG)
+      appendFileSync(process.env.WAITING_LOG, `${JSON.stringify({ histories: HISTORIES, checks, counts })}\n`);
+    expect(checks).toBeGreaterThan(HISTORIES);
+    if (HISTORIES >= 40) expect(Object.keys(counts).length).toBeGreaterThanOrEqual(17);
+  });
+
+  const opened: Opened[] = [];
+  afterEach(() => opened.splice(0).forEach(closeStore));
+
+  function world() {
+    const o = openStore();
+    opened.push(o);
+    const root = join(o.directory, "app");
+    mkdirSync(root);
+    const { id } = o.store.addProject("app", root);
+    o.store.updateProject(id, { status: "tracked" });
+    let n = 0;
+    const at = (second: number) => new Date(Date.UTC(2031, 0, 1) + second * 1000).toISOString();
+    const w = {
+      ...o,
+      id,
+      root,
+      at,
+      session(second: number, files: string[]): string {
+        const saved = o.store.finalizeSession({
+          projectRoot: w.root,
+          idempotencyKey: `s${(n += 1)}`,
+          title: "S",
+          summary: "S.",
+          changedFiles: files,
+          completedAt: at(second),
+        });
+        return (saved as { session: { id: string } }).session.id;
+      },
+      rule(appliesTo: string[], sessionId?: string): string {
+        const saved = o.store.recordKnowledge({
+          projectRoot: w.root,
+          idempotencyKey: `r${(n += 1)}`,
+          kind: "gotcha",
+          title: `R${n}`,
+          body: "R.",
+          appliesTo,
+          ...(sessionId ? { sessionId } : {}),
+        });
+        return (saved as { knowledge: { id: string } }).knowledge.id;
+      },
+      metadata: (sessionId: string, fields: Record<string, unknown>) =>
+        o.store.updateSessionMetadata({ sessionId, ...fields }),
+      voided: (sessionId: string, voided: boolean) => o.store.setSessionVoid({ sessionId, voided, reason: "x" }),
+      /** The Session `latest` names, once the queue is read, and the whole table against the truth. */
+      latest(rule: string): string | undefined {
+        settle(o.db, SESSION_PATHS);
+        checkWaiting(o.db);
+        return waitingHeld(o.db).find((row) => row.knowledge_id === rule)?.latest_session_id ?? undefined;
+      },
+      /** The reason the Knowledge waits for, once the queue is read: 1 contradicted, 2 possibly stale. */
+      reason(rule: string): number | null {
+        settle(o.db, SESSION_PATHS);
+        checkWaiting(o.db);
+        return waitingHeld(o.db).find((row) => row.knowledge_id === rule)!.reason;
+      },
+      patterns: (rule: string, appliesTo: string[]) =>
+        o.store.updateKnowledge({ projectRoot: w.root, knowledgeId: rule, appliesTo }),
+      rename: (name: string) => o.store.updateProject(id, { name }),
+      move(folder: string): void {
+        w.root = join(o.directory, folder);
+        mkdirSync(w.root, { recursive: true });
+        o.store.updateProjectLocation(id, w.root, true);
+      },
+    };
+    return w;
+  }
+
+  it("keeps the newest when an older Session is added later", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const newest = w.session(9, ["src/a.ts"]);
+    expect(w.latest(rule)).toBe(newest);
+    w.session(3, ["src/a.ts"]);
+    expect(w.latest(rule)).toBe(newest);
+  });
+
+  it("takes the last of several in one millisecond, and the one before when it is voided", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const [, second, third] = [w.session(5, ["src/a.ts"]), w.session(5, ["src/b.ts"]), w.session(5, ["src/c.ts"])];
+    expect(w.latest(rule)).toBe(third);
+    w.voided(third!, true);
+    expect(w.latest(rule)).toBe(second);
+    w.voided(third!, false);
+    expect(w.latest(rule)).toBe(third);
+  });
+
+  it("follows corrected files and a changed completion time", () => {
+    const w = world();
+    const rule = w.rule(["src/*.ts"]);
+    const [low, high] = [w.session(1, ["src/a.ts"]), w.session(5, ["src/b.ts"])];
+    expect(w.latest(rule)).toBe(high);
+    w.metadata(high!, { changedFiles: ["docs/b.md"] });
+    expect(w.latest(rule)).toBe(low);
+    w.metadata(low!, { changedFiles: ["src/a.ts", ...Array.from({ length: 20 }, (_, i) => `w/${i}`)] });
+    expect(w.latest(rule)).toBeUndefined();
+    w.metadata(high!, { changedFiles: ["src/b.ts"] });
+    w.metadata(low!, { changedFiles: ["src/a.ts"] });
+    w.metadata(high!, { completedAt: w.at(0) });
+    expect(w.latest(rule)).toBe(low);
+    w.metadata(high!, { completedAt: w.at(7) });
+    expect(w.latest(rule)).toBe(high);
+  });
+
+  it("finds a Session again by a file it gained when its time went back", () => {
+    const w = world();
+    const rule = w.rule(["src/**"]);
+    const only = w.session(5, ["src/a.ts"]);
+    expect(w.latest(rule)).toBe(only);
+    w.metadata(only, { changedFiles: ["src/b.ts"], completedAt: w.at(1) });
+    expect(w.latest(rule)).toBe(only);
+  });
+
+  it("moves only the reason when a confirmation is made, withdrawn or voided", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const [before, after] = [w.session(1, ["src/a.ts"]), w.session(5, ["src/a.ts"])];
+    expect([w.latest(rule), w.reason(rule)]).toEqual([after, 2]);
+    w.metadata(before!, { appliedKnowledgeIds: [rule] });
+    expect([w.latest(rule), w.reason(rule)]).toEqual([after, 2]);
+    w.metadata(after!, { appliedKnowledgeIds: [rule] });
+    expect([w.latest(rule), w.reason(rule)]).toEqual([after, null]);
+    w.db.prepare("UPDATE knowledge_feedback SET reversed_at = occurred_at WHERE session_id = ?").run(after!);
+    expect([w.latest(rule), w.reason(rule)]).toEqual([after, 2]);
+    w.voided(after!, true);
+    expect([w.latest(rule), w.reason(rule)]).toEqual([before, null]);
+  });
+
+  it("keeps the change before the latest one only while it is after the baseline", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const [first, second, third] = [3, 5, 7].map((second) => w.session(second, ["src/a.ts"]));
+    const previous = () => {
+      expect(w.latest(rule)).toBe(third);
+      return waitingHeld(w.db)[0]!.previous_session_id;
+    };
+    expect(previous()).toBe(second);
+    w.voided(second!, true);
+    expect(previous()).toBe(first);
+    w.metadata(first!, { appliedKnowledgeIds: [rule] });
+    expect(previous()).toBeNull();
+    w.voided(second!, false);
+    expect(previous()).toBe(second);
+    w.voided(second!, true);
+    w.db.prepare("UPDATE knowledge_feedback SET reversed_at = occurred_at").run();
+    expect(previous()).toBe(first);
+    checkRebuilt(w.db);
+  });
+
+  it("gives one reason: contradicted before possibly stale, and none for an archived record", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const against = w.session(3, ["docs/a.md"]);
+    w.metadata(against, { contradictedKnowledgeIds: [rule] });
+    w.session(5, ["src/a.ts"]);
+    expect(w.reason(rule)).toBe(1);
+    // The contradiction counts from the completion of its Session, and not while that is voided.
+    w.metadata(against, { completedAt: w.at(4) });
+    expect(w.reason(rule)).toBe(1);
+    w.voided(against, true);
+    expect(w.reason(rule)).toBe(2);
+    w.voided(against, false);
+    expect(w.reason(rule)).toBe(1);
+    w.store.updateKnowledge({ projectRoot: w.root, knowledgeId: rule, status: "archived" });
+    expect(w.reason(rule)).toBeNull();
+    w.store.updateKnowledge({ projectRoot: w.root, knowledgeId: rule, status: "active" });
+    expect(w.reason(rule)).toBe(1);
+  });
+
+  it("finds every Knowledge that lost its latest change in one walk, whatever their patterns", () => {
+    const w = world();
+    const rules = [["src"], ["src/*.ts"], ["a.ts"], ["src/a.ts", "none"], ["**/*.ts"]].map((list) => w.rule(list));
+    const older = Array.from({ length: 6 }, (_, i) => w.session(i, [`src/${i}.ts`, `x/${i}.ts`]));
+    const holder = w.session(9, ["src/a.ts"]);
+    const own = w.rule(["src"], older[5]);
+    for (const rule of [...rules, own]) expect(w.latest(rule)).toBe(holder);
+    w.voided(holder, true);
+    expect([...rules, own].map((rule) => w.latest(rule))).toEqual([
+      older[5],
+      older[5],
+      undefined,
+      undefined,
+      older[5],
+      older[4],
+    ]);
+    checkRebuilt(w.db);
+  });
+
+  // Each change goes there and back with a Session written in between, the queue read before, between or after.
+  const THERE_AND_BACK: ReadonlyArray<
+    readonly [
+      string,
+      (w: ReturnType<typeof world>, rule: string) => readonly [there: () => unknown, back: () => unknown],
+    ]
+  > = [
+    ["patterns", (w, rule) => [() => w.patterns(rule, ["lib"]), () => w.patterns(rule, ["src"])]],
+    ["the project's name", (w) => [() => w.rename("src"), () => w.rename("app")]],
+    ["the project's root", (w) => [() => w.move("moved"), () => w.move("app")]],
+  ];
+  it.each(THERE_AND_BACK.flatMap(([name, change]) => [false, true].map((voids) => [name, voids, change] as const)))(
+    "follows %s there and back, voids: %s",
+    (_, voids, change) => {
+      for (let reads = 0; reads < 16; reads += 1) {
+        const w = world();
+        const rule = w.rule(["src"]);
+        const [there, back] = change(w, rule);
+        const first = w.session(1, ["src/a.ts"]);
+        const steps: Array<() => unknown> = [
+          there,
+          () => w.session(5, ["src/a.ts", "lib/b.ts", `${w.root}/src/c.ts`]),
+          () => (voids ? w.voided(first, true) : undefined),
+          back,
+          () => w.session(3, ["src/b.ts"]),
+          () => (voids ? w.voided(first, false) : undefined),
+        ];
+        steps.forEach((step, at) => {
+          step();
+          if (at < 4 && !(reads & (1 << at))) return;
+          settle(w.db, SESSION_PATHS, 1);
+          checkWaiting(w.db);
+        });
+        checkRebuilt(w.db);
+      }
+    },
+  );
+
+  it("leaves out the record's own Session, also when it completes after the record", () => {
+    const w = world();
+    const own = w.session(9, ["src/a.ts"]);
+    const other = w.session(2, ["src/a.ts"]);
+    expect(w.latest(w.rule(["src"], own))).toBe(other);
+    expect(w.latest(w.rule(["src"]))).toBe(own);
+  });
+
+  it("follows a project's name and root, also there and back before the queue is read", () => {
+    const w = world();
+    const rule = w.rule(["s*/a.ts"]);
+    // A write stores paths relative to the root; an older row can hold an absolute one.
+    const absolute = w.session(3, ["b.ts"]);
+    w.db
+      .prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?")
+      .run(JSON.stringify([`${w.root}/src/a.ts`]), absolute);
+    const named = w.session(5, ["app/src/a.ts"]);
+    expect(w.latest(rule)).toBe(named);
+    w.store.updateProject(w.id, { name: "other" });
+    expect(w.latest(rule)).toBe(absolute);
+    w.move("moved");
+    expect(w.latest(rule)).toBeUndefined();
+    // Applied while the project had another name, then the name is as it was: nothing of the record differs.
+    w.store.updateProject(w.id, { name: "app" });
+    const other = w.session(8, ["app/src/a.ts"]);
+    expect(w.latest(rule)).toBe(other);
+    w.store.updateProject(w.id, { name: "third" });
+    const between = w.session(9, ["third/src/a.ts"]);
+    for (let i = 0; i < 4; i += 1) slice(w.db, SESSION_PATHS, "changes", 1);
+    w.store.updateProject(w.id, { name: "app" });
+    expect(w.latest(rule)).toBe(other);
+    expect(between).not.toBe(other);
+  });
+
+  it("tells a decomposed spelling from no other", () => {
+    const w = world();
+    const rule = w.rule(["cafe\u0301/**"]);
+    const composed = w.session(5, ["caf\u00e9/a.ts"]);
+    expect(w.latest(rule)).toBe(composed);
+  });
+
+  it("matches a path that is the pattern's own tail, as the released matcher does", () => {
+    const w = world();
+    const rule = w.rule(["packages/app/src/a.ts"]);
+    const inside = w.session(5, ["src/a.ts"]);
+    expect(w.latest(rule)).toBe(inside);
+  });
+
+  it("keeps nothing of a deleted Session or project", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const [older, newest] = [w.session(1, ["src/a.ts"]), w.session(5, ["src/a.ts"])];
+    expect(w.latest(rule)).toBe(newest);
+    w.voided(newest!, true);
+    w.store.deleteSession(newest!);
+    expect(waitingHeld(w.db).map((row) => row.latest_session_id)).toEqual([older]);
+    w.store.deleteProject(w.id, "app");
+    expect(waitingHeld(w.db)).toEqual([]);
+  });
+
+  it.each([
+    ["no list", "{}", "invalid_json"],
+    ["no JSON", "[", "invalid_json"],
+    ["above the load bound", JSON.stringify(["src", "b".repeat(MAX_STORED_APPLIES_TO_JSON_BYTES)]), "oversized"],
+  ])("matches nothing by a stored list that is %s, and leaves the project's paths complete", (_, stored, reason) => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const session = w.session(5, ["src/a.ts"]);
+    w.metadata(session, { contradictedKnowledgeIds: [rule] });
+    expect(w.latest(rule)).toBeDefined();
+    w.db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(stored, rule);
+    settle(w.db, SESSION_PATHS);
+    expect(waitingHeld(w.db)).toMatchObject([{ reason: 1, latest_at: null }]);
+    expect(all(w.db, "SELECT entity_type, reason FROM projection_skips")).toEqual([
+      { entity_type: "knowledge", reason },
+    ]);
+    expect(w.store.getHotspots({ projectId: w.id })).toMatchObject({ completeness: { state: "complete" } });
+  });
+});

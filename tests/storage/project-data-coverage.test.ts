@@ -22,6 +22,7 @@ const DERIVED: Record<string, string> = {
   session_texts: "which Sessions the list's text search holds, read from the Session rows",
   session_text_fts: "full-text index of the Sessions' own text",
   knowledge_applies: "keys of the paths a Knowledge applies to, kept from knowledge",
+  knowledge_waiting: "why a Knowledge waits for a person, kept from knowledge, its reports and session_paths",
   search_chunks: "search index and derived raw-content hashes, built from the source rows",
   search_paths: "search index paths, built from the source rows",
   search_fts: "full-text index of the chunks",
@@ -88,6 +89,7 @@ describe("project data coverage", () => {
     expect(Object.keys(DERIVED).sort()).toEqual([
       "graph_files",
       "knowledge_applies",
+      "knowledge_waiting",
       "path_stats",
       "projection_skips",
       "projection_state",

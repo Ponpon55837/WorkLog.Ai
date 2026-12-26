@@ -129,13 +129,22 @@ function ifContradicted(knowledge: string, answer: string, otherwise: string): s
     WHERE ${againstSql(knowledge, "any_against")}) THEN ${answer} ELSE ${otherwise} END`;
 }
 
+/** The time of the latest contradiction that stands, NULL with none. */
+function latestDoubtSql(knowledge: string): string {
+  return `(SELECT MAX(${VALID_TIME_SQL("standing")}) ${STANDING_CONTRADICTIONS_SQL(knowledge)})`;
+}
+
+/** `review.at` alone: not NULL <=> in doubt. */
+export function DOUBTED_AT_SQL(knowledge: string): string {
+  return ifContradicted(knowledge, latestDoubtSql(knowledge), "NULL");
+}
+
 /** The latest contradiction that stands, the least Session id at one time: its time first, then who, and no sort. */
 function reviewSql(knowledge: string): string {
-  const latest = `(SELECT MAX(${VALID_TIME_SQL("standing")}) ${STANDING_CONTRADICTIONS_SQL(knowledge)})`;
   return ifContradicted(
     knowledge,
     `(SELECT json_object('reason', 'contradicted', 'sessionId', MIN(standing.session_id), 'at', newest.value)
-      FROM ${onceAs(latest, "newest")}
+      FROM ${onceAs(latestDoubtSql(knowledge), "newest")}
       CROSS JOIN ${throughIndex("idx_knowledge_feedback_against", "standing")}
       WHERE ${againstSql(knowledge, "standing")}
         AND ${VALID_TIME_SQL("standing")} = newest.value AND ${unseenSql(knowledge)}

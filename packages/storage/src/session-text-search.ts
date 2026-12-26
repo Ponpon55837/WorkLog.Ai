@@ -72,7 +72,7 @@ function unsettledIds(db: DatabaseSync): string[] {
   const rows = db
     .prepare(
       `SELECT entity_id AS id FROM record_changes
-       WHERE ${queuedAbove(SESSION_TEXT, "(SELECT last_revision FROM projection_state WHERE name = ?)")}
+       WHERE ${queuedAbove(SESSION_TEXT.entityTypes, "(SELECT last_revision FROM projection_state WHERE name = ?)")}
        UNION SELECT entity_id FROM projection_skips WHERE name = ?`,
     )
     .all(SESSION_TEXT.name, ...SESSION_TEXT.entityTypes, SESSION_TEXT.name) as Array<{ id: string }>;

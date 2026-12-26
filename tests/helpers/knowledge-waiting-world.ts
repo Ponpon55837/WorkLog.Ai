@@ -1,0 +1,536 @@
+// What each Knowledge waits for (#659): the truth, read plainly from the facts, and random histories over the product's
+// own writers. Whenever the path projection is current, `knowledge_waiting` must equal the truth.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import {
+  isProjectionCurrent,
+  resetProjection,
+  type ProjectionDefinition,
+} from "../../packages/storage/src/projector/projector.js";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { referenceGlobMatches } from "./glob-reference.js";
+import { all, run } from "./projector-toy.js";
+import { closeStore, openStore, settle, slice, type Opened } from "./session-paths-world.js";
+
+export interface Waiting {
+  knowledge_id: string;
+  project_id: string;
+  walk_seq: number;
+  reason: number | null;
+  at: number | null;
+  latest_at: number | null;
+  latest_walk_seq: number | null;
+  latest_session_id: string | null;
+  previous_at: number | null;
+  previous_walk_seq: number | null;
+  previous_session_id: string | null;
+}
+
+interface SessionFact {
+  id: string;
+  project_id: string;
+  completed_at: string;
+  walk_seq: number;
+  voided_at: string | null;
+  names: string[];
+}
+
+interface ReportFact {
+  knowledge_id: string;
+  session_id: string | null;
+  kind: string;
+  occurred_at: string;
+  reversed_at: string | null;
+  seen_json: string | null;
+}
+
+const folded = (text: string): string => text.normalize("NFC").toLowerCase().normalize("NFC");
+
+/** The one form both sides are compared in, written apart from the product's: no root, no name, no line, no case. */
+function formOf(text: string, name: string, root: string): string {
+  const path = folded(text)
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^\.\//, "")
+    .replace(/#l\d.*$/, "")
+    .replace(/:\d+(:\d+)?$/, "");
+  const base = folded(root).replaceAll("\\", "/").replace(/\/+$/, "");
+  const cut = `${path}/`.startsWith(`${base}/`)
+    ? path.slice(base.length + 1)
+    : path.startsWith(`${folded(name)}/`)
+      ? path.slice(folded(name).length + 1)
+      : path;
+  return cut.replace(/\/+$/, "");
+}
+
+/** Whole segments of the path anywhere in it, or the path is the pattern's own tail; a glob covers the whole path. */
+function covers(pattern: string, path: string): boolean {
+  if (/[*?]/.test(pattern)) return referenceGlobMatches(pattern, path);
+  return `/${path}/`.includes(`/${pattern}/`) || (path !== "" && `/${pattern}`.endsWith(`/${path}`));
+}
+
+/** The latest confirmation and the latest contradiction that stands, from the reports of one Knowledge. */
+function answersOf(reports: readonly ReportFact[], sessions: ReadonlyMap<string, SessionFact>) {
+  const valid = reports.flatMap((report) => {
+    const session = report.session_id === null ? undefined : sessions.get(report.session_id);
+    if (report.reversed_at !== null || (report.session_id !== null && (!session || session.voided_at !== null)))
+      return [];
+    return [{ ...report, time: session?.completed_at ?? report.occurred_at }];
+  });
+  const saysBoth = (id: string | null) =>
+    id !== null && new Set(valid.filter((report) => report.session_id === id).map(({ kind }) => kind)).size > 1;
+  const confirming = valid.filter(({ kind, session_id }) => kind !== "contradicted" && !saysBoth(session_id));
+  const uses = confirming.filter(({ session_id, seen_json }) => session_id !== null || seen_json === null);
+  const seen = new Set(
+    valid.flatMap(({ session_id, seen_json }) =>
+      session_id === null && seen_json !== null ? (JSON.parse(seen_json) as string[]) : [],
+    ),
+  );
+  const last = (list: ReadonlyArray<{ time: string }>) =>
+    list
+      .map(({ time }) => time)
+      .sort()
+      .at(-1);
+  const used = last(uses) ?? "";
+  return {
+    confirmedAt: last(confirming),
+    doubtedAt: last(
+      valid.filter(({ kind, session_id, time }) => kind === "contradicted" && !seen.has(session_id!) && time > used),
+    ),
+  };
+}
+
+/** O(Knowledge x Sessions x files): no index, no bound, nothing shared with the product. */
+export function waitingTruth(db: DatabaseSync): Waiting[] {
+  const projects = new Map(
+    all<{ id: string; name: string; root_path: string }>(db, "SELECT id, name, root_path FROM projects").map((row) => [
+      row.id,
+      row,
+    ]),
+  );
+  const sessions = all<SessionFact & { files: string }>(
+    db,
+    "SELECT id, project_id, completed_at, walk_seq, voided_at, changed_files_json AS files FROM sessions",
+  ).map((row) => ({ ...row, names: JSON.parse(row.files) as string[] }));
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const reports = all<ReportFact>(db, "SELECT * FROM knowledge_feedback");
+  return all<{
+    id: string;
+    project_id: string;
+    session_id: string | null;
+    patterns: string;
+    walk_seq: number;
+    status: string;
+    created_at: string;
+  }>(
+    db,
+    `SELECT id, project_id, session_id, applies_to_json AS patterns, walk_seq, status, created_at
+     FROM knowledge ORDER BY id`,
+  ).map((k) => {
+    const { name, root_path: root } = projects.get(k.project_id)!;
+    const patterns = (JSON.parse(k.patterns) as string[]).map((text) => formOf(text, name, root)).filter(Boolean);
+    const touching = sessions
+      .filter((s) => s.project_id === k.project_id && s.voided_at === null && s.id !== k.session_id)
+      .filter(({ names }) => names.length <= 20)
+      .filter(({ names }) =>
+        names.some((text) => patterns.some((pattern) => covers(pattern, formOf(text, name, root)))),
+      )
+      .sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at) || a.walk_seq - b.walk_seq);
+    const latest = touching.at(-1);
+    const next = touching.at(-2);
+    const answers = answersOf(
+      reports.filter((report) => report.knowledge_id === k.id),
+      byId,
+    );
+    const baseline = answers.confirmedAt && answers.confirmedAt > k.created_at ? answers.confirmedAt : k.created_at;
+    const stale = latest !== undefined && latest.completed_at > baseline;
+    const previous = next && next.completed_at > baseline ? next : undefined;
+    const since = k.status !== "active" ? undefined : (answers.doubtedAt ?? (stale ? latest.completed_at : undefined));
+    return {
+      knowledge_id: k.id,
+      project_id: k.project_id,
+      walk_seq: k.walk_seq,
+      reason: since === undefined ? null : answers.doubtedAt ? 1 : 2,
+      at: since === undefined ? null : Date.parse(since),
+      latest_at: latest ? Date.parse(latest.completed_at) : null,
+      latest_walk_seq: latest?.walk_seq ?? null,
+      latest_session_id: latest?.id ?? null,
+      previous_at: previous ? Date.parse(previous.completed_at) : null,
+      previous_walk_seq: previous?.walk_seq ?? null,
+      previous_session_id: previous?.id ?? null,
+    };
+  });
+}
+
+export function waitingHeld(db: DatabaseSync): Waiting[] {
+  return all<Waiting>(
+    db,
+    `SELECT knowledge_id, project_id, walk_seq, reason, at, latest_at, latest_walk_seq, latest_session_id,
+       previous_at, previous_walk_seq, previous_session_id
+     FROM knowledge_waiting ORDER BY knowledge_id`,
+  ).map((row) => ({ ...row }));
+}
+
+export function checkWaiting(db: DatabaseSync): void {
+  assert.deepStrictEqual(waitingHeld(db), waitingTruth(db));
+}
+
+/** Per record: the truth, what the changes left and what a rebuild gives, every stored column of it. */
+export function checkRebuilt(db: DatabaseSync, projection: ProjectionDefinition = SESSION_PATHS, units?: number): void {
+  settle(db, projection, units);
+  checkWaiting(db);
+  const rows = () => all(db, "SELECT * FROM knowledge_waiting ORDER BY knowledge_id");
+  const kept = rows();
+  runImmediateTransaction(db, () => resetProjection(db, projection));
+  settle(db, projection, units);
+  assert.deepStrictEqual(rows(), kept);
+}
+
+function random(seed: number): (n: number) => number {
+  let state = (Math.imul(seed + 1, 2_654_435_761) >>> 0) % 2_147_483_647 || 1;
+  return (n) => (state = Number((BigInt(state) * 48_271n) % 2_147_483_647n)) % n;
+}
+
+const FILES = [
+  "src/a.ts",
+  "src/b.ts",
+  "src/lib/a.ts",
+  "SRC/A.ts",
+  "lib/src/a.ts",
+  "docs/x.md",
+  "src/lib",
+  "caf\u00e9/a.ts",
+  "a.ts",
+];
+const PATTERNS = [
+  "src/a.ts",
+  "a.ts",
+  "src",
+  "src/lib",
+  "lib",
+  "src/*.ts",
+  "**/*.md",
+  "src/**",
+  "**/a.ts",
+  "s?c/b.ts",
+  "cafe\u0301",
+  "none/**",
+  "x.md",
+  "p1/**",
+  "p2/src",
+];
+const CLOCK = Date.UTC(2026, 0, 1);
+
+/** Two stores apart from `Date.now`: completion times fall before, among and after the records' own times. */
+export class WaitingHistory {
+  readonly counts: Record<string, number> = {};
+  checks = 0;
+  private readonly next: (n: number) => number;
+  private opened: Opened;
+  private readonly projects: Array<{ id: string; name: string; root: string }> = [];
+  private serial = 0;
+
+  constructor(
+    seed: number,
+    private readonly projection: ProjectionDefinition = SESSION_PATHS,
+  ) {
+    this.next = random(seed);
+    this.opened = openStore();
+    this.addProject();
+    this.addProject();
+    for (let i = 0; i < 4; i += 1) this.record();
+  }
+
+  run(steps: number): void {
+    for (let i = 0; i < steps; i += 1) this.step();
+    if (this.next(3) === 0) checkRebuilt(this.db, this.projection, 1 + this.next(9));
+    else {
+      settle(this.db, this.projection, 1 + this.next(9));
+      checkWaiting(this.db);
+    }
+    this.checks += 1;
+  }
+
+  close(): void {
+    closeStore(this.opened);
+  }
+
+  private get db(): DatabaseSync {
+    return this.opened.db;
+  }
+
+  private get store(): WorkIntelligenceStore {
+    return this.opened.store;
+  }
+
+  private step(): void {
+    const steps = this.steps();
+    let ticket = this.next(steps.reduce((sum, [weight]) => sum + weight, 0));
+    const [, kind, act] = steps.find(([weight]) => (ticket -= weight) < 0)!;
+    if (act() !== false) this.counts[kind] = (this.counts[kind] ?? 0) + 1;
+    for (let slices = this.next(3); slices > 0; slices -= 1) {
+      slice(this.db, this.projection, this.pick(["changes", "changes", "walk"]), 1 + this.next(3));
+    }
+    if (isProjectionCurrent(this.db, this.projection)) {
+      checkWaiting(this.db);
+      this.checks += 1;
+    }
+  }
+
+  private pick<T>(list: readonly T[]): T {
+    return list[this.next(list.length)]!;
+  }
+
+  /** Few instants, on both sides of now: ties and backdated Sessions are common. */
+  private instant(): string {
+    return new Date((this.next(2) ? CLOCK : Date.UTC(2031, 0, 1)) + this.next(4) * 1000).toISOString();
+  }
+
+  private files({ name, root }: { name: string; root: string }): string[] {
+    const spell = (file: string) => this.pick([file, file, file, `${root}/${file}`, `${name}/${file}`, `${file}:12`]);
+    const wide = this.next(8) === 0 ? 18 + this.next(5) : 0;
+    return [
+      ...new Set([
+        ...Array.from({ length: this.next(4) }, () => spell(this.pick(FILES))),
+        ...Array.from({ length: wide }, (_, i) => `wide/${i}.ts`),
+      ]),
+    ];
+  }
+
+  private patterns(): string[] {
+    return Array.from({ length: this.next(3) }, () => this.pick(PATTERNS));
+  }
+
+  private addProject(): void {
+    const name = `p${(this.serial += 1)}`;
+    const root = join(this.opened.directory, name);
+    mkdirSync(root);
+    const { id } = this.store.addProject(name, root);
+    this.store.updateProject(id, { status: "tracked" });
+    this.projects.push({ id, name, root });
+  }
+
+  private finalize(project = this.pick(this.projects)): string {
+    const saved = this.store.finalizeSession({
+      projectRoot: project.root,
+      idempotencyKey: `k${(this.serial += 1)}`,
+      title: "Synthetic",
+      summary: "Synthetic.",
+      changedFiles: this.files(project),
+      completedAt: this.instant(),
+    });
+    assert.equal(saved.outcome, "finalized");
+    return (saved as { session: { id: string } }).session.id;
+  }
+
+  private record(): void {
+    const project = this.pick(this.projects);
+    const own = this.next(2) ? this.some("sessions", "project_id = ? AND voided_at IS NULL", project.id) : undefined;
+    const saved = this.store.recordKnowledge({
+      projectRoot: project.root,
+      idempotencyKey: `r${(this.serial += 1)}`,
+      kind: "gotcha",
+      title: `Rule ${this.serial}`,
+      body: "Synthetic.",
+      appliesTo: this.patterns(),
+      ...(own ? { sessionId: own } : {}),
+    });
+    assert.equal(saved.outcome, "knowledge_recorded");
+  }
+
+  private some(table: "sessions" | "knowledge", where = "1", ...values: string[]): string | undefined {
+    const ids = all<{ id: string }>(this.db, `SELECT id FROM ${table} WHERE ${where} ORDER BY walk_seq`, ...values);
+    return ids.length ? this.pick(ids).id : undefined;
+  }
+
+  private onSession(
+    act: (id: string, project: { id: string; name: string; root: string }) => unknown,
+    where = "1",
+  ): unknown {
+    const id = this.some("sessions", where);
+    if (id === undefined) return false;
+    const [row] = all<{ project_id: string }>(this.db, "SELECT project_id FROM sessions WHERE id = ?", id);
+    return act(
+      id,
+      this.projects.find((project) => project.id === row!.project_id)!,
+    );
+  }
+
+  private onRecord(fields: () => Record<string, unknown>, where = "status = 'active'"): unknown {
+    const id = this.some("knowledge", where);
+    if (id === undefined) return false;
+    const [row] = all<{ project_id: string }>(this.db, "SELECT project_id FROM knowledge WHERE id = ?", id);
+    const { root } = this.projects.find((project) => project.id === row!.project_id)!;
+    return this.store.updateKnowledge({ projectRoot: root, knowledgeId: id, ...fields() });
+  }
+
+  private import(): void {
+    const target = this.pick(this.projects);
+    const other = openStore();
+    try {
+      const root = join(other.directory, "elsewhere");
+      mkdirSync(root);
+      const { id } = other.store.addProject("elsewhere", root);
+      other.store.updateProject(id, { status: "tracked" });
+      const save = () =>
+        other.store.finalizeSession({
+          projectRoot: root,
+          idempotencyKey: `o${(this.serial += 1)}`,
+          title: "S",
+          summary: "S.",
+          changedFiles: this.files({ name: "elsewhere", root }),
+          completedAt: this.instant(),
+        }) as { session: { id: string } };
+      const { session } = save();
+      const made = other.store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: `q${(this.serial += 1)}`,
+        kind: "gotcha",
+        title: "R",
+        body: "R.",
+        appliesTo: this.patterns(),
+        sessionId: session.id,
+      }) as { knowledge: { id: string } };
+      save();
+      const send = () =>
+        this.store.importProjectData({
+          bundle: JSON.parse(JSON.stringify(other.store.exportProjectData({ type: "project", projectId: id }))),
+          remap: [{ from: root, to: target.root }],
+          strategy: "newer-wins",
+        });
+      send();
+      // The same rows again, changed: a merge.
+      other.store.updateKnowledge({ projectRoot: root, knowledgeId: made.knowledge.id, appliesTo: this.patterns() });
+      other.store.updateSessionMetadata({ sessionId: session.id, completedAt: this.instant() });
+      send();
+    } finally {
+      closeStore(other);
+    }
+  }
+
+  private steps(): Array<readonly [number, string, () => unknown]> {
+    const metadata = (id: string, fields: Record<string, unknown>) =>
+      this.store.updateSessionMetadata({ sessionId: id, ...fields });
+    const voided = (id: string, value: boolean) =>
+      this.store.setSessionVoid({ sessionId: id, voided: value, reason: "x" });
+    const live = "voided_at IS NULL";
+    return [
+      [20, "finalize", () => this.finalize()],
+      [8, "record", () => this.record()],
+      [
+        8,
+        "files",
+        () =>
+          this.onSession(
+            (id, p) => metadata(id, { changedFiles: this.files(p), changedFilesMode: this.pick(["replace", "merge"]) }),
+            live,
+          ),
+      ],
+      [8, "retime", () => this.onSession((id) => metadata(id, { completedAt: this.instant() }), live)],
+      [8, "void", () => this.onSession((id) => voided(id, true), live)],
+      [6, "restore", () => this.onSession((id) => voided(id, false), "voided_at IS NOT NULL")],
+      [3, "delete session", () => this.onSession((id) => this.store.deleteSession(id), "voided_at IS NOT NULL")],
+      [7, "patterns", () => this.onRecord(() => ({ appliesTo: this.patterns() }))],
+      [3, "confirm", () => this.onRecord(() => ({ confirm: true }))],
+      [
+        3,
+        "applied",
+        () =>
+          this.onSession((id, p) => {
+            const k = this.some("knowledge", "project_id = ? AND status = 'active'", p.id);
+            return k ? metadata(id, { appliedKnowledgeIds: [k] }) : false;
+          }, live),
+      ],
+      [
+        3,
+        "contradicted",
+        () =>
+          this.onSession((id, p) => {
+            const k = this.some("knowledge", "project_id = ? AND status = 'active'", p.id);
+            return k ? metadata(id, { contradictedKnowledgeIds: [k] }) : false;
+          }, live),
+      ],
+      [
+        3,
+        "withdraw",
+        () => {
+          const at = "FROM knowledge_feedback WHERE session_id IS NULL AND reversed_at IS NULL";
+          if (all(this.db, `SELECT 1 ${at}`).length === 0) return false;
+          run(this.db, `UPDATE knowledge_feedback SET reversed_at = occurred_at WHERE id = (SELECT MAX(id) ${at})`);
+        },
+      ],
+      [2, "archive", () => this.onRecord(() => ({ status: "archived" }))],
+      [2, "unarchive", () => this.onRecord(() => ({ status: "active" }), "status = 'archived'")],
+      [
+        4,
+        "rename",
+        () => {
+          const p = this.pick(this.projects);
+          p.name = this.pick(["src", "lib", `n${this.serial}`, p.name]);
+          if (this.projects.some((q) => q !== p && q.name === p.name)) p.name = `n${(this.serial += 1)}`;
+          this.store.updateProject(p.id, { name: p.name });
+        },
+      ],
+      [
+        3,
+        "move",
+        () => {
+          const p = this.pick(this.projects);
+          const root = join(this.opened.directory, `m${(this.serial += 1)}`);
+          mkdirSync(root);
+          this.store.updateProjectLocation(p.id, root, true);
+          p.root = root;
+        },
+      ],
+      [1, "import", () => this.import()],
+      [
+        1,
+        "delete project",
+        () => {
+          if (this.projects.length < 2) return false;
+          const [p] = this.projects.splice(this.next(this.projects.length), 1);
+          this.store.deleteProject(p!.id, p!.name);
+          this.addProject();
+        },
+      ],
+      // The rename there and back before the queue is read: the facts are as before, what was applied between is not.
+      [
+        3,
+        "there and back",
+        () => {
+          const p = this.pick(this.projects);
+          this.store.updateProject(p.id, { name: "src" + this.serial });
+          const id = this.finalize(p);
+          slice(this.db, this.projection, "changes", 1);
+          this.store.updateProject(p.id, { name: p.name });
+          return id;
+        },
+      ],
+      [
+        2,
+        "patterns there and back",
+        () => {
+          const id = this.some("knowledge", "status = 'active'");
+          if (!id) return false;
+          const [k] = all<{ project_id: string; list: string }>(
+            this.db,
+            "SELECT project_id, applies_to_json AS list FROM knowledge WHERE id = ?",
+            id,
+          );
+          const p = this.projects.find((q) => q.id === k!.project_id)!;
+          const put = (appliesTo: string[]) =>
+            this.store.updateKnowledge({ projectRoot: p.root, knowledgeId: id, appliesTo });
+          this.finalize(p);
+          put(this.patterns());
+          slice(this.db, this.projection, "changes", 1);
+          put(JSON.parse(k!.list) as string[]);
+        },
+      ],
+      [1, "reset", () => runImmediateTransaction(this.db, () => resetProjection(this.db, this.projection))],
+    ];
+  }
+}

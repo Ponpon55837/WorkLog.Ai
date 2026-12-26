@@ -219,6 +219,7 @@ describe("schema 31 to 33 upgrade", () => {
       "graph_files",
       "knowledge_applies",
       "knowledge_page_deletion_audit",
+      "knowledge_waiting",
       "path_stats",
       "projection_skips",
       "projection_state",

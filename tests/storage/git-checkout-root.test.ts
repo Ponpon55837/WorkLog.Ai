@@ -45,7 +45,9 @@ function world69(): DatabaseSync {
     -- Migration 81 adds a column to knowledge_pages, which this file does not test.
     (81, 'attention-seen-records', 'fixture'),
     -- Migrations 82 and 83 only change indexes of \`sessions\`, which this file does not test.
-    (82, 'session-time-indexes', 'fixture'), (83, 'session-list-keys', 'fixture')`);
+    (82, 'session-time-indexes', 'fixture'), (83, 'session-list-keys', 'fixture'),
+    -- Migration 84 makes another one, and an index over a table of 77.
+    (84, 'knowledge-waiting', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
