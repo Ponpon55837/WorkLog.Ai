@@ -223,6 +223,22 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     expect(env.listed()).toContain(unrelated);
   });
 
+  it("a source linked to the page after the read keeps the read's token from marking past it", () => {
+    const env = setup();
+    const { a } = env.base();
+    const x = env.finalize(["src/z.ts"], at(1));
+    env.mark(env.read().reviewToken);
+    const context = env.read();
+    env.store.linkSessions({ sessionId: a, relatedSessionId: x, relation: "related", linked: true });
+    const before = env.stored();
+
+    const marked = env.mark(context.reviewToken);
+
+    expect(marked.warnings).toEqual([expect.stringContaining("changed after that read")]);
+    expect(env.stored()).toEqual(before);
+    expect(env.listed()).toContain(x);
+  });
+
   it.each([
     ["with a basis", false],
     ["on an upgraded page without one", true],

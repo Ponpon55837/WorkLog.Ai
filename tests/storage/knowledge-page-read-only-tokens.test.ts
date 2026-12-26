@@ -418,3 +418,58 @@ describe("a version conflict hands out no token", () => {
     expect(state()).toBe("shown");
   });
 });
+
+describe("sending a section back unchanged makes a version only when it takes a source off", () => {
+  const twice = (s: string, x: string) => [section("A", [s], "a"), section("A", [x], "a2")];
+
+  it("does not for a check named on another section of the same heading", () => {
+    const { s, x, correct, read, save, listed, flags } = page(twice);
+    correct(x);
+
+    save(read(), { upsertSections: [section("A", [s], "a")] });
+
+    expect(listed().version).toBe(1);
+    expect(flags()).toEqual({ A: ["x"] });
+  });
+
+  it("does not for a source corrected after the read", () => {
+    const { s, correct, read, save, listed, flags } = page(AB);
+    correct(s);
+    const token = read({ headings: ["A"] });
+    correct(s);
+
+    save(token, { upsertSections: [section("A", [s], "a")] });
+    // The read is older than the correction, so only a source read since can come off.
+    expect(flags()).toEqual({ A: ["s"] });
+    expect(listed().version).toBe(1);
+  });
+
+  it("does not when an unshown section with no known time leaves the written one unknown too", () => {
+    const { s, x, read, save, listed, flags } = page((s, x) => [
+      section("A", [s, x], "a"),
+      section("A", [x], "a2"),
+      section("B", [s], "b"),
+    ]);
+    // With no read behind it and A repeated, both A lose their time, and so does B, which gains a citation. The
+    // repeated A has no predecessor, so the x it cites may be the one B holds unread.
+    save(undefined, { sections: [section("A", [s, x], "a"), section("A", [x], "a2"), section("B", [x], "b")] });
+    const before = flags();
+    const version = listed().version;
+
+    save(read({ headings: ["A"] }), { upsertSections: [section("A", [s, x], "a")] });
+
+    expect(flags()).toEqual(before);
+    expect(listed().version).toBe(version);
+  });
+
+  it("does for the section it writes, whatever the other one of that heading names", () => {
+    const { s, x, correct, read, save, listed, flags } = page(twice);
+    correct(s);
+    correct(x);
+
+    save(read(), { upsertSections: [section("A", [s], "a")] });
+
+    expect(listed().version).toBe(2);
+    expect(flags()).toEqual({ A: ["x"] });
+  });
+});
