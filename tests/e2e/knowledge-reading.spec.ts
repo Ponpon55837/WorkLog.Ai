@@ -247,7 +247,7 @@ test.describe("Knowledge reading", () => {
       await page.goto(`/knowledge/list?project=${harbor.id}&q=${encodeURIComponent(title)}`);
       const row = page.getByTestId("knowledge-row").filter({ hasText: title });
       await expect(row).toBeVisible();
-      await expect(page.getByTestId("pending-notice")).toHaveText(tt("common.indexSkipped"));
+      await expect(page.getByTestId("pending-notice")).toHaveText(tt("knowledge.stalenessSkipped"));
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
       // Not `unrouteAll`: with two handlers still running, the first to end switches interception off, which answers the
