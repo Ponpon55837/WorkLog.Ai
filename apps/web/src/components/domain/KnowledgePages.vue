@@ -51,7 +51,9 @@ const {
   index,
   hasPrevious,
   hasNext,
+  refusal,
   choose,
+  refuse,
   step,
   back: backToList,
   wide,
@@ -109,6 +111,16 @@ watch(
     pagesStore.previewPage(id && !id.startsWith(MISSING) ? id : null);
     // The editor saves to the page on show, so a draft must not stay open when another page takes its place.
     editorOpen.value = false;
+  },
+  { immediate: true },
+);
+
+watch(
+  () => pagesStore.unopened,
+  (reason) => {
+    if (!reason) return;
+    refuse(reason);
+    pagesStore.unopened = "";
   },
   { immediate: true },
 );
@@ -236,7 +248,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
         @back="backToList"
       />
       <UiSkeleton v-else-if="shownId && pagesLoading" variant="text" :count="6" />
-      <UiEmptyState v-else :icon="PhArticle" :title="t('knowledge.chooseARecord')" />
+      <UiEmptyState v-else :icon="PhArticle" :title="refusal || t('knowledge.chooseARecord')" />
     </template>
 
     <template v-if="openPage" #side>

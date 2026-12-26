@@ -350,6 +350,8 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     if (result?.outcome === "skipped") return result.reason;
     return result?.outcome === "not_found" ? t("knowledge.knowledgeGone") : "";
   });
+  /** The history could not be read, which says nothing about whether the record exists. */
+  const knowledgeHistoryUnread = computed(() => Boolean(historyQuery.error.value));
   const candidates = computed<KnowledgeCandidate[]>(() =>
     candidatesQuery.data.value?.outcome === "knowledge_candidates"
       ? [...candidatesQuery.data.value.items, ...candidatePages.more.value]
@@ -580,6 +582,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     loadMoreKnowledgeHistory,
     knowledgeHistoryLoading,
     knowledgeHistoryError,
+    knowledgeHistoryUnread,
     loadKnowledgeHistory,
     closeKnowledgeHistory,
     candidates,

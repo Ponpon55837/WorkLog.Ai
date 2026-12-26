@@ -158,4 +158,41 @@ describe("useSelectedRecord", () => {
     await nextTick();
     expect(chosenId.value).toBe("b");
   });
+
+  it("shows nothing in place of a named record that cannot be opened, until one is picked", async () => {
+    const { record, ids, chosenId } = mount(["a", "b"], "gone", true);
+    record.refuse("Fictional reason");
+    ids.value = ["a", "b", "c"];
+    await nextTick();
+    await nextTick();
+    expect(chosenId.value).toBe("");
+    expect(record.shownId.value).toBe("");
+    expect(record.refusal.value).toBe("Fictional reason");
+    press("j");
+    await nextTick();
+    expect(record.shownId.value).toBe("a");
+    expect(record.refusal.value).toBe("");
+  });
+
+  it("forgets the refusal when the scope changes or another record is named", async () => {
+    const { record, chosenId, page } = mount(["a", "b"], "gone");
+    record.refuse("Fictional reason");
+    page.value = 2;
+    await nextTick();
+    expect(record.shownId.value).toBe("a");
+
+    record.refuse("Fictional reason");
+    chosenId.value = "b";
+    await nextTick();
+    expect(record.refusal.value).toBe("");
+    expect(record.shownId.value).toBe("b");
+  });
+
+  it("keeps a refusal that follows a change of scope in the same tick", async () => {
+    const { record, page } = mount(["a", "b"], "gone");
+    page.value = 2;
+    record.refuse("Fictional reason");
+    await nextTick();
+    expect(record.shownId.value).toBe("");
+  });
 });

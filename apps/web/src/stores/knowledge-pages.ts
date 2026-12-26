@@ -35,6 +35,8 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   const listEnabled = ref(false);
   const projectRoot = ref<string | undefined>();
   const openPageId = ref<string | null>(null);
+  /** Why the page that was asked for is not open; the list takes it and shows nothing in its place. */
+  const unopened = ref("");
   /** The page a wide screen shows beside the list before one is chosen; the address does not name it. */
   const previewPageId = ref<string | null>(null);
   /** The page being read: the chosen one, else the preview. */
@@ -230,8 +232,10 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
       state.data.outcome === "knowledge_pages" ? state.data.items.find((item) => item.id === wanted.pageId) : undefined;
     const { showToast } = useToast();
     if (!page) {
+      const reason = t(wanted.fromSearch ? "format.knowledgePageGone" : "format.knowledgePageNotListed");
+      unopened.value = reason;
       closePage();
-      showToast(t(wanted.fromSearch ? "format.knowledgePageGone" : "format.knowledgePageNotListed"), "danger");
+      showToast(reason, "danger");
       return;
     }
     if (!wanted.fromSearch) return;
@@ -333,7 +337,8 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
 
   /** The open page no longer exists (deleted elsewhere): say so, close it and read the list again. */
   async function pageGone(): Promise<void> {
-    useToast().showToast(t("format.knowledgePageNotFoundRefresh"), "danger");
+    unopened.value = t("format.knowledgePageNotFoundRefresh");
+    useToast().showToast(unopened.value, "danger");
     closePage();
     await invalidatePages();
   }
@@ -364,6 +369,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   return {
     listEnabled,
     openPageId,
+    unopened,
     shownVersionId,
     comparing,
     sectionTarget,
