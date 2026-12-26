@@ -4,8 +4,10 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Completeness, KnowledgeRecord } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { laterChanges } from "../../packages/storage/src/knowledge-staleness.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { WaitingHistory, waitingTruths } from "../helpers/knowledge-waiting-world.js";
@@ -330,6 +332,35 @@ describe("a reader of what later work says", () => {
       completedAt: "2031-03-01T00:00:00.000Z",
     });
     for (const read of Object.values(READERS)) expect(read(w.store, w).flagged).toBe(true);
+  });
+});
+
+describe("the later Sessions of records opened together", () => {
+  it("are those each has alone, by its own baseline, found in one walk", () => {
+    const w = world();
+    const at = (row: { id: string }) =>
+      (w.db.prepare("SELECT completed_at AS at FROM sessions WHERE id = ?").get(row.id) as { at: string }).at;
+    const answered = w.rule([PATH]);
+    // Answered in the very millisecond of the first change.
+    w.db.prepare("UPDATE knowledge SET created_at = ? WHERE id = ?").run(at(w.later), answered);
+    const next = w.session([PATH]);
+    buildProjections(w.store);
+    const { value, totals } = withReadProbe(w.db, () => laterChanges(w.db, [w.stale, answered]));
+    const sessionsOf = (rule: string) => value.get(rule)!.map(({ id }) => id);
+    expect([sessionsOf(w.stale), sessionsOf(answered)]).toEqual([[next.id, w.later.id], [next.id]]);
+    const walks = [...totals.bySql].filter(([sql]) => sql.includes("idx_path_stats_newest"));
+    expect(walks.map(([, { executions }]) => executions)).toEqual([1]);
+  });
+
+  it("count no broad change of the record's own Session", () => {
+    const w = world();
+    const broad = () => w.session([PATH, ...Array.from({ length: 20 }, (_, n) => `src/more-${n}.ts`)]).id;
+    const rule = w.rule([PATH]);
+    w.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?").run(broad(), rule);
+    buildProjections(w.store);
+    expect(openedKnowledge(w.store, w.root, rule)).not.toHaveProperty("broadChangesSince");
+    broad();
+    expect(openedKnowledge(w.store, w.root, rule)).toMatchObject({ broadChangesSince: 1 });
   });
 });
 

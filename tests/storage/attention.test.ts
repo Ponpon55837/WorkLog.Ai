@@ -316,6 +316,21 @@ describe("attention aggregate", () => {
     });
   });
 
+  it("answers a choice on Knowledge with a conflict while its doubt cannot be told, and takes it after", () => {
+    const { store, project, finalize } = setup();
+    seedKnowledge(store, project.id, "rule", 1, { appliesTo: true });
+    finalize("touch", { files: ["src/rule-0.ts"] });
+    const listed = store.getAttention({ projectId: project.id, kind: "knowledge" });
+    if (listed.outcome !== "attention") throw new Error("Expected aggregate");
+    const choice = intent(listed.items[0]!, "hide");
+    const restore = withholdStaleness(store.databaseHandle);
+    expect(() => store.updateAttentionPreference(choice)).toThrow(
+      expect.objectContaining({ name: "AttentionPreferenceError", code: "conflict" }),
+    );
+    restore();
+    expect(store.updateAttentionPreference(choice)).toMatchObject({ outcome: "attention_preference" });
+  });
+
   it("masks a failed source and continues to report the known coverage", () => {
     const db = new DatabaseSync(":memory:");
     try {
