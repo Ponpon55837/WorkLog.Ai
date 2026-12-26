@@ -184,7 +184,7 @@ Work Intelligence 的資料庫沒有規劃器統計：`sqlite_stat1` 不存在�
   - 一個專案的未結項計數，走它的條件能界定的那一側：有完成日期範圍時走範圍內的 Session，沒有時走該狀態的項目。
   - 兩段範圍的聯集寫成一段範圍加過濾：Knowledge「之後的 Session」要的是「`since` 之後的 Session」與「最新 200 個聚焦 Session」，兩者都在兩個下界中較早的那個之後，所以讀取是 live-Session 索引從那裡開始的一段範圍，兩個條件只當過濾（索引已由提示指定，欄位不必加 `+`）。寫成兩段範圍的 `OR` 時，規劃器在讀完專案所有有效 Session 與 `MULTI-INDEX OR` 後排序之間選。
   - 外層走訪寫成子查詢：一個專案的未結項列表依 Session 順序走，每個 Session 查一次項目索引。Session 走訪寫成帶 `LIMIT -1` 的子查詢：`LIMIT` 讓它不會被攤平進 join，以 co-routine 執行，迴圈順序固定。
-  - 計數走的索引與列表相同：Session 計數經 live-Session 索引（`idx_sessions_project_voided_completed`）讀，以專案開頭的索引有好幾個。依 Agent 篩選的計數仍交給規劃器（它會走 Agent 索引）。
+  - 計數走的索引與列表相同：Session 計數經 live-Session 索引（`idx_sessions_project_voided_completed`）讀，以專案開頭的索引有好幾個。這個索引的最後一欄是驗證狀態運算式（`verificationStateSql`），依狀態分組的計數不讀 Session 列；陳述式要寫同一個運算式才讀得到它。依 Agent 篩選的計數仍交給規劃器（它會走 Agent 索引）。
   - 整表計數（`SELECT COUNT(*) FROM t`）由規劃器挑最小的索引來數，`INDEXED BY` 不影響這個選擇；寫成 `NOT INDEXED` 時一律數資料表本身。
 - 只想要比對、不想要 SQLite 推導等式時，在欄位前加一元 `+`（例如 `s.id = +i.source_session_id`）：SQLite 會把 `ids.value` 的等式傳遞到其他表，再由規劃器選哪一個欄位當 seek 的鍵，計畫文字相同但工作量不同。
 - 指定單一專案的跨專案讀取，專案 id 寫在追蹤中專案清單自己的子查詢裡（`perTrackedProject(index, alias, true)`：`AND p.id = ?`），不寫成外層的 `tracked.value = ?`：外層的常數會被傳遞到每個等於 id 的欄位，每個 seek 由規劃器選用常數或欄位。不經清單的單一專案讀取，追蹤檢查寫成不相關的純量子查詢 `GIVEN_PROJECT_TRACKED_SQL`（以主鍵讀一列 `projects`）：子查詢每條語句只跑一次（`OP_Once`），保存的結果在第一層迴圈逐列比較，成本是一次主鍵 seek 加上第一層每列一次比較，所以只用在第一層就是該專案自己的 seek 的讀取。全文檢索的第一層是所有專案的命中，所以即使指定專案，也在 chunk 之後以主鍵 join 它的專案（`TRACKED_PROJECT_OF`）：寫成純量時每個命中都比較一次（15,564 個命中 141,602 步，join 是 79,645 步）。
