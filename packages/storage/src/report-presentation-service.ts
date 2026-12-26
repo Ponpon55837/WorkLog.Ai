@@ -121,7 +121,13 @@ export class ReportPresentationService {
         outcome: "report_presentation_export",
         summaryId: base.id,
         revision: presentation.revision,
-        filename: `report-${base.id.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80)}-r${presentation.revision}.md`,
+        // A copy without internal ids names its file by the report's days.
+        filename: `report-${(presentation.works && parsed.data.sources === "count"
+          ? `${base.range.from.slice(0, 10)}-${base.range.to.slice(0, 10)}`
+          : base.id
+        )
+          .replace(/[^a-zA-Z0-9_-]/g, "-")
+          .slice(0, 80)}-r${presentation.revision}.md`,
         content: reportPresentationMarkdown(base, presentation, parsed.data.locale, parsed.data.sources),
       };
     });
@@ -184,13 +190,14 @@ export class ReportPresentationService {
       throw new ReportPresentationError("not_found");
     // A request from before stored calendars does not say which instants its days are.
     const calendar = forExport ? storedCalendar(request!) : undefined;
-    return {
-      works: readReportWorks(this.db, summary, {
-        sourceSessionIds: ids,
-        readRevision: request!.read_revision,
-        ...(calendar ? { running: reportPeriodsFromCalendar(calendar).range } : {}),
-      }),
-    };
+    const works = readReportWorks(this.db, summary, {
+      sourceSessionIds: ids,
+      readRevision: request!.read_revision,
+      ...(calendar ? { running: reportPeriodsFromCalendar(calendar).range } : {}),
+    });
+    if (!forExport) return { works };
+    const notices = reportSourceNotices(this.db, summary.requestId, readReportSourceRows(this.db, ids));
+    return { works: { ...works, requested: { ids, notices } } };
   }
 
   private read(summaryId: string, sources: ReportSourceNotice[]): ReportPresentation {
