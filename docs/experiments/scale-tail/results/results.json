@@ -1,0 +1,2061 @@
+{
+ "timing": {
+  "fixture": {
+   "base": {
+    "overview": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "batches": {
+      "first": 522.4,
+      "second": 1147.8
+     },
+     "requests": {
+      "/api/outstanding-items?status=pending&page=1&pageSize=1": {
+       "alone": 43.6,
+       "slowest": 48.6,
+       "together": 48.2,
+       "bytes": 591
+      },
+      "/api/session-decisions?status=pending&limit=1": {
+       "alone": 11.3,
+       "slowest": 12.8,
+       "together": 58.7,
+       "bytes": 349
+      },
+      "/api/knowledge/candidates?limit=1": {
+       "alone": 5.2,
+       "slowest": 5.4,
+       "together": 61.7,
+       "bytes": 2756
+      },
+      "/api/dashboard": {
+       "alone": 59.1,
+       "slowest": 64.3,
+       "together": 114.1,
+       "bytes": 15193
+      },
+      "/api/projects": {
+       "alone": 2.3,
+       "slowest": 3,
+       "together": 115.6,
+       "bytes": 6731
+      },
+      "/api/health": {
+       "alone": 1.4,
+       "slowest": 2.3,
+       "together": 475.9,
+       "bytes": 189
+      },
+      "/api/attention?page=1&pageSize=10": {
+       "alone": 407.6,
+       "slowest": 475.4,
+       "together": 509,
+       "bytes": 6416
+      },
+      "/api/system/status": {
+       "alone": 23.7,
+       "slowest": 29.5,
+       "together": 520.9,
+       "bytes": 2205
+      },
+      "/api/agent-review-requests?status=pending&page=1&pageSize=20": {
+       "alone": 2.4,
+       "slowest": 3.5,
+       "together": 2.4,
+       "bytes": 180
+      },
+      "/api/agent-review-requests?status=processing&page=1&pageSize=20": {
+       "alone": 2.1,
+       "slowest": 2.8,
+       "together": 3.3,
+       "bytes": 180
+      },
+      "/api/reports?period=week&timeZone=UTC&evidencePageSize=1": {
+       "alone": 78.8,
+       "slowest": 88.1,
+       "together": 78.9,
+       "bytes": 1558
+      },
+      "/api/knowledge-pages": {
+       "alone": 1045.7,
+       "slowest": 1075.9,
+       "together": 1117,
+       "bytes": 496317
+      },
+      "/api/insights/activity?from=2025-12-22&to=2026-12-26&timeZone=UTC": {
+       "alone": 23.4,
+       "slowest": 26.6,
+       "together": 1141,
+       "bytes": 12430
+      },
+      "/api/insights/timeline?from=2026-12-21&to=2026-12-27&limit=1&timeZone=UTC": {
+       "alone": 15.4,
+       "slowest": 18.8,
+       "together": 1147.5,
+       "bytes": 1852
+      }
+     }
+    },
+    "agent": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "operations": {
+      "context, task": {
+       "median": 625.3,
+       "slowest": 692.9
+      },
+      "context, task and file": {
+       "median": 744.5,
+       "slowest": 809.9
+      },
+      "save, files others changed": {
+       "median": 695.2,
+       "slowest": 764.4
+      },
+      "save, files nobody changed": {
+       "median": 621.1,
+       "slowest": 652.9
+      }
+     },
+     "statements": {}
+    }
+   },
+   "patched": {
+    "overview": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "batches": {
+      "first": 403.4,
+      "second": 228.2
+     },
+     "requests": {
+      "/api/outstanding-items?status=pending&page=1&pageSize=1": {
+       "alone": 41.9,
+       "slowest": 51.5,
+       "together": 43.7,
+       "bytes": 591
+      },
+      "/api/session-decisions?status=pending&limit=1": {
+       "alone": 12.2,
+       "slowest": 14.4,
+       "together": 53.3,
+       "bytes": 349
+      },
+      "/api/knowledge/candidates?limit=1": {
+       "alone": 5.7,
+       "slowest": 7.6,
+       "together": 57.1,
+       "bytes": 2756
+      },
+      "/api/dashboard": {
+       "alone": 57.9,
+       "slowest": 69,
+       "together": 113.6,
+       "bytes": 15193
+      },
+      "/api/projects": {
+       "alone": 2.4,
+       "slowest": 2.7,
+       "together": 114.9,
+       "bytes": 6731
+      },
+      "/api/health": {
+       "alone": 1.4,
+       "slowest": 1.9,
+       "together": 115.2,
+       "bytes": 189
+      },
+      "/api/attention?page=1&pageSize=10": {
+       "alone": 266.5,
+       "slowest": 302.3,
+       "together": 388.4,
+       "bytes": 6416
+      },
+      "/api/system/status": {
+       "alone": 16.8,
+       "slowest": 25.2,
+       "together": 402.9,
+       "bytes": 2205
+      },
+      "/api/agent-review-requests?status=pending&page=1&pageSize=20": {
+       "alone": 2.3,
+       "slowest": 5.5,
+       "together": 3.2,
+       "bytes": 180
+      },
+      "/api/agent-review-requests?status=processing&page=1&pageSize=20": {
+       "alone": 1.8,
+       "slowest": 2,
+       "together": 3.8,
+       "bytes": 180
+      },
+      "/api/reports?period=week&timeZone=UTC&evidencePageSize=1": {
+       "alone": 69.3,
+       "slowest": 71.8,
+       "together": 82.2,
+       "bytes": 1558
+      },
+      "/api/knowledge-pages": {
+       "alone": 105.3,
+       "slowest": 113.8,
+       "together": 199.2,
+       "bytes": 496317
+      },
+      "/api/insights/activity?from=2025-12-22&to=2026-12-26&timeZone=UTC": {
+       "alone": 22.6,
+       "slowest": 27.6,
+       "together": 222.3,
+       "bytes": 12430
+      },
+      "/api/insights/timeline?from=2026-12-21&to=2026-12-27&limit=1&timeZone=UTC": {
+       "alone": 8.4,
+       "slowest": 9.4,
+       "together": 227.8,
+       "bytes": 1852
+      }
+     }
+    },
+    "agent": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "operations": {
+      "context, task": {
+       "median": 107.6,
+       "slowest": 152.7
+      },
+      "context, task and file": {
+       "median": 171.9,
+       "slowest": 215.4
+      },
+      "save, files others changed": {
+       "median": 94.3,
+       "slowest": 99.4
+      },
+      "save, files nobody changed": {
+       "median": 107.5,
+       "slowest": 112.1
+      }
+     },
+     "statements": {}
+    }
+   }
+  },
+  "reviewed": {
+   "base": {
+    "overview": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "batches": {
+      "first": 436.8,
+      "second": 495.5
+     },
+     "requests": {
+      "/api/outstanding-items?status=pending&page=1&pageSize=1": {
+       "alone": 44.3,
+       "slowest": 50.2,
+       "together": 43.3,
+       "bytes": 591
+      },
+      "/api/session-decisions?status=pending&limit=1": {
+       "alone": 10.5,
+       "slowest": 11.9,
+       "together": 52.4,
+       "bytes": 349
+      },
+      "/api/knowledge/candidates?limit=1": {
+       "alone": 4.8,
+       "slowest": 5.5,
+       "together": 56,
+       "bytes": 2756
+      },
+      "/api/dashboard": {
+       "alone": 55.1,
+       "slowest": 59.6,
+       "together": 107.6,
+       "bytes": 15193
+      },
+      "/api/projects": {
+       "alone": 2.5,
+       "slowest": 2.8,
+       "together": 108.9,
+       "bytes": 6731
+      },
+      "/api/health": {
+       "alone": 1.6,
+       "slowest": 1.8,
+       "together": 110,
+       "bytes": 189
+      },
+      "/api/attention?page=1&pageSize=10": {
+       "alone": 269.6,
+       "slowest": 304.2,
+       "together": 415.6,
+       "bytes": 6416
+      },
+      "/api/system/status": {
+       "alone": 17.1,
+       "slowest": 29.1,
+       "together": 436.3,
+       "bytes": 2205
+      },
+      "/api/agent-review-requests?status=pending&page=1&pageSize=20": {
+       "alone": 2.1,
+       "slowest": 2.9,
+       "together": 2.6,
+       "bytes": 180
+      },
+      "/api/agent-review-requests?status=processing&page=1&pageSize=20": {
+       "alone": 1.8,
+       "slowest": 5.1,
+       "together": 3.2,
+       "bytes": 180
+      },
+      "/api/reports?period=week&timeZone=UTC&evidencePageSize=1": {
+       "alone": 71.9,
+       "slowest": 74.7,
+       "together": 72.4,
+       "bytes": 1558
+      },
+      "/api/knowledge-pages": {
+       "alone": 393.7,
+       "slowest": 466.7,
+       "together": 473.4,
+       "bytes": 495957
+      },
+      "/api/insights/activity?from=2025-12-22&to=2026-12-26&timeZone=UTC": {
+       "alone": 21.5,
+       "slowest": 26.1,
+       "together": 490.1,
+       "bytes": 12430
+      },
+      "/api/insights/timeline?from=2026-12-21&to=2026-12-27&limit=1&timeZone=UTC": {
+       "alone": 7.7,
+       "slowest": 14.5,
+       "together": 495.1,
+       "bytes": 1852
+      }
+     }
+    },
+    "agent": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "operations": {
+      "context, task": {
+       "median": 205.8,
+       "slowest": 226.6
+      },
+      "context, task and file": {
+       "median": 263.7,
+       "slowest": 310.9
+      },
+      "save, files others changed": {
+       "median": 195.4,
+       "slowest": 252.6
+      },
+      "save, files nobody changed": {
+       "median": 196.8,
+       "slowest": 271.1
+      }
+     },
+     "statements": {}
+    }
+   },
+   "patched": {
+    "overview": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "batches": {
+      "first": 279.2,
+      "second": 181.9
+     },
+     "requests": {
+      "/api/outstanding-items?status=pending&page=1&pageSize=1": {
+       "alone": 39.5,
+       "slowest": 42.3,
+       "together": 38.8,
+       "bytes": 591
+      },
+      "/api/session-decisions?status=pending&limit=1": {
+       "alone": 9.4,
+       "slowest": 11.2,
+       "together": 47,
+       "bytes": 349
+      },
+      "/api/knowledge/candidates?limit=1": {
+       "alone": 4.8,
+       "slowest": 6,
+       "together": 49.5,
+       "bytes": 2756
+      },
+      "/api/dashboard": {
+       "alone": 44.9,
+       "slowest": 55.7,
+       "together": 94.3,
+       "bytes": 15193
+      },
+      "/api/projects": {
+       "alone": 2.3,
+       "slowest": 2.7,
+       "together": 95.1,
+       "bytes": 6731
+      },
+      "/api/health": {
+       "alone": 1.5,
+       "slowest": 1.8,
+       "together": 95.4,
+       "bytes": 189
+      },
+      "/api/attention?page=1&pageSize=10": {
+       "alone": 193.1,
+       "slowest": 240.7,
+       "together": 267.1,
+       "bytes": 6416
+      },
+      "/api/system/status": {
+       "alone": 13.1,
+       "slowest": 20.1,
+       "together": 278.6,
+       "bytes": 2205
+      },
+      "/api/agent-review-requests?status=pending&page=1&pageSize=20": {
+       "alone": 2.1,
+       "slowest": 5.5,
+       "together": 2.6,
+       "bytes": 180
+      },
+      "/api/agent-review-requests?status=processing&page=1&pageSize=20": {
+       "alone": 1.6,
+       "slowest": 2.1,
+       "together": 3.1,
+       "bytes": 180
+      },
+      "/api/reports?period=week&timeZone=UTC&evidencePageSize=1": {
+       "alone": 62.1,
+       "slowest": 64.4,
+       "together": 65.3,
+       "bytes": 1558
+      },
+      "/api/knowledge-pages": {
+       "alone": 107.5,
+       "slowest": 142.9,
+       "together": 157.6,
+       "bytes": 495957
+      },
+      "/api/insights/activity?from=2025-12-22&to=2026-12-26&timeZone=UTC": {
+       "alone": 19.7,
+       "slowest": 28.4,
+       "together": 176.7,
+       "bytes": 12430
+      },
+      "/api/insights/timeline?from=2026-12-21&to=2026-12-27&limit=1&timeZone=UTC": {
+       "alone": 6.8,
+       "slowest": 9.1,
+       "together": 181.6,
+       "bytes": 1852
+      }
+     }
+    },
+    "agent": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "operations": {
+      "context, task": {
+       "median": 94.4,
+       "slowest": 121.1
+      },
+      "context, task and file": {
+       "median": 150.5,
+       "slowest": 207.3
+      },
+      "save, files others changed": {
+       "median": 67.6,
+       "slowest": 72
+      },
+      "save, files nobody changed": {
+       "median": 65.9,
+       "slowest": 75.9
+      }
+     },
+     "statements": {}
+    }
+   }
+  },
+  "few": {
+   "base": {
+    "overview": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "batches": {
+      "first": 294.7,
+      "second": 166.6
+     },
+     "requests": {
+      "/api/outstanding-items?status=pending&page=1&pageSize=1": {
+       "alone": 41.2,
+       "slowest": 50.8,
+       "together": 42.6,
+       "bytes": 591
+      },
+      "/api/session-decisions?status=pending&limit=1": {
+       "alone": 10.5,
+       "slowest": 12.1,
+       "together": 51,
+       "bytes": 349
+      },
+      "/api/knowledge/candidates?limit=1": {
+       "alone": 4.4,
+       "slowest": 8.4,
+       "together": 53.8,
+       "bytes": 2756
+      },
+      "/api/dashboard": {
+       "alone": 51.2,
+       "slowest": 54.9,
+       "together": 98.4,
+       "bytes": 15193
+      },
+      "/api/projects": {
+       "alone": 2.2,
+       "slowest": 2.8,
+       "together": 99.6,
+       "bytes": 6731
+      },
+      "/api/health": {
+       "alone": 1.5,
+       "slowest": 1.7,
+       "together": 100.1,
+       "bytes": 189
+      },
+      "/api/attention?page=1&pageSize=10": {
+       "alone": 180.8,
+       "slowest": 211.1,
+       "together": 280.8,
+       "bytes": 6415
+      },
+      "/api/system/status": {
+       "alone": 17.9,
+       "slowest": 29.4,
+       "together": 294.2,
+       "bytes": 2211
+      },
+      "/api/agent-review-requests?status=pending&page=1&pageSize=20": {
+       "alone": 2,
+       "slowest": 2.2,
+       "together": 2.7,
+       "bytes": 180
+      },
+      "/api/agent-review-requests?status=processing&page=1&pageSize=20": {
+       "alone": 1.7,
+       "slowest": 2.5,
+       "together": 3.1,
+       "bytes": 180
+      },
+      "/api/reports?period=week&timeZone=UTC&evidencePageSize=1": {
+       "alone": 79.8,
+       "slowest": 81.8,
+       "together": 72,
+       "bytes": 1558
+      },
+      "/api/knowledge-pages": {
+       "alone": 81.1,
+       "slowest": 93.5,
+       "together": 139.8,
+       "bytes": 110724
+      },
+      "/api/insights/activity?from=2025-12-22&to=2026-12-26&timeZone=UTC": {
+       "alone": 22.2,
+       "slowest": 34.1,
+       "together": 158.9,
+       "bytes": 12430
+      },
+      "/api/insights/timeline?from=2026-12-21&to=2026-12-27&limit=1&timeZone=UTC": {
+       "alone": 7.5,
+       "slowest": 8.7,
+       "together": 165.6,
+       "bytes": 1852
+      }
+     }
+    },
+    "agent": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "operations": {
+      "context, task": {
+       "median": 89.5,
+       "slowest": 100.8
+      },
+      "context, task and file": {
+       "median": 157.3,
+       "slowest": 191.5
+      },
+      "save, files others changed": {
+       "median": 63,
+       "slowest": 77.3
+      },
+      "save, files nobody changed": {
+       "median": 62,
+       "slowest": 88.7
+      }
+     },
+     "statements": {}
+    }
+   },
+   "patched": {
+    "overview": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "batches": {
+      "first": 273.6,
+      "second": 146.9
+     },
+     "requests": {
+      "/api/outstanding-items?status=pending&page=1&pageSize=1": {
+       "alone": 41,
+       "slowest": 45.8,
+       "together": 41.3,
+       "bytes": 591
+      },
+      "/api/session-decisions?status=pending&limit=1": {
+       "alone": 10.1,
+       "slowest": 12,
+       "together": 50.1,
+       "bytes": 349
+      },
+      "/api/knowledge/candidates?limit=1": {
+       "alone": 4.9,
+       "slowest": 7.3,
+       "together": 53.2,
+       "bytes": 2756
+      },
+      "/api/dashboard": {
+       "alone": 47.9,
+       "slowest": 62.1,
+       "together": 99.1,
+       "bytes": 15193
+      },
+      "/api/projects": {
+       "alone": 2.1,
+       "slowest": 2.3,
+       "together": 100.2,
+       "bytes": 6731
+      },
+      "/api/health": {
+       "alone": 1.4,
+       "slowest": 2,
+       "together": 100.8,
+       "bytes": 189
+      },
+      "/api/attention?page=1&pageSize=10": {
+       "alone": 151.1,
+       "slowest": 165.2,
+       "together": 251.7,
+       "bytes": 6415
+      },
+      "/api/system/status": {
+       "alone": 13.8,
+       "slowest": 16.8,
+       "together": 272.5,
+       "bytes": 2211
+      },
+      "/api/agent-review-requests?status=pending&page=1&pageSize=20": {
+       "alone": 2.1,
+       "slowest": 7.1,
+       "together": 2.6,
+       "bytes": 180
+      },
+      "/api/agent-review-requests?status=processing&page=1&pageSize=20": {
+       "alone": 1.7,
+       "slowest": 2.2,
+       "together": 3,
+       "bytes": 180
+      },
+      "/api/reports?period=week&timeZone=UTC&evidencePageSize=1": {
+       "alone": 66.6,
+       "slowest": 81.9,
+       "together": 73.9,
+       "bytes": 1558
+      },
+      "/api/knowledge-pages": {
+       "alone": 46.1,
+       "slowest": 55.9,
+       "together": 124,
+       "bytes": 110724
+      },
+      "/api/insights/activity?from=2025-12-22&to=2026-12-26&timeZone=UTC": {
+       "alone": 22.2,
+       "slowest": 26.4,
+       "together": 141.7,
+       "bytes": 12430
+      },
+      "/api/insights/timeline?from=2026-12-21&to=2026-12-27&limit=1&timeZone=UTC": {
+       "alone": 7.9,
+       "slowest": 12.8,
+       "together": 146.5,
+       "bytes": 1852
+      }
+     }
+    },
+    "agent": {
+     "tier": "M",
+     "runs": 7,
+     "probed": false,
+     "operations": {
+      "context, task": {
+       "median": 76.8,
+       "slowest": 96.2
+      },
+      "context, task and file": {
+       "median": 181.9,
+       "slowest": 187.6
+      },
+      "save, files others changed": {
+       "median": 51.8,
+       "slowest": 69.6
+      },
+      "save, files nobody changed": {
+       "median": 68.8,
+       "slowest": 83.4
+      }
+     },
+     "statements": {}
+    }
+   }
+  }
+ },
+ "startup": {
+  "runs": 12,
+  "old": {
+   "ready": {
+    "median": 293.6,
+    "slowest": 321.5
+   },
+   "Node.js, before the server's own files": {
+    "median": 27,
+    "slowest": 31.1
+   },
+   "modules": {
+    "median": 246.9,
+    "slowest": 272.3
+   },
+   "open and build the services": {
+    "median": 5.7,
+    "slowest": 6.3
+   },
+   "of that, SQL": {
+    "median": 2.1,
+    "slowest": 2.3
+   },
+   "projection look": {
+    "median": 0,
+    "slowest": 0
+   }
+  },
+  "new": {
+   "ready": {
+    "median": 382,
+    "slowest": 434.9
+   },
+   "Node.js, before the server's own files": {
+    "median": 25.4,
+    "slowest": 29
+   },
+   "modules": {
+    "median": 323.6,
+    "slowest": 376.2
+   },
+   "open and build the services": {
+    "median": 13.5,
+    "slowest": 17.8
+   },
+   "of that, SQL": {
+    "median": 7.4,
+    "slowest": 9.9
+   },
+   "projection look": {
+    "median": 0,
+    "slowest": 0.1
+   }
+  },
+  "cached": {
+   "ready": {
+    "median": 285,
+    "slowest": 349.1
+   },
+   "Node.js, before the server's own files": {
+    "median": 22,
+    "slowest": 36.3
+   },
+   "modules": {
+    "median": 227.3,
+    "slowest": 275.4
+   },
+   "open and build the services": {
+    "median": 13.8,
+    "slowest": 18.2
+   },
+   "of that, SQL": {
+    "median": 7.4,
+    "slowest": 10
+   },
+   "projection look": {
+    "median": 0,
+    "slowest": 0.1
+   }
+  }
+ },
+ "sizes": {
+  "basename-knowledge-only": {
+   "variant": "basename-knowledge-only",
+   "asWritten": 611094528,
+   "rebuilt": 528293888,
+   "tables": [
+    {
+     "name": "sessions",
+     "bytes": 82198528,
+     "cells": 40038
+    },
+    {
+     "name": "session_paths",
+     "bytes": 62218240,
+     "cells": 407490
+    },
+    {
+     "name": "search_paths",
+     "bytes": 52396032,
+     "cells": 392340
+    },
+    {
+     "name": "search_chunks",
+     "bytes": 41529344,
+     "cells": 175050
+    },
+    {
+     "name": "related_work_paths",
+     "bytes": 41132032,
+     "cells": 392240
+    },
+    {
+     "name": "idx_related_work_project_path",
+     "bytes": 41033728,
+     "cells": 392240
+    },
+    {
+     "name": "idx_search_paths_path",
+     "bytes": 34168832,
+     "cells": 392340
+    },
+    {
+     "name": "knowledge_page_versions",
+     "bytes": 27381760,
+     "cells": 26688
+    },
+    {
+     "name": "sqlite_autoindex_session_paths_1",
+     "bytes": 17723392,
+     "cells": 392340
+    },
+    {
+     "name": "work_events",
+     "bytes": 16543744,
+     "cells": 204337
+    },
+    {
+     "name": "path_stats",
+     "bytes": 12648448,
+     "cells": 155638
+    },
+    {
+     "name": "idx_path_stats_rank",
+     "bytes": 12500992,
+     "cells": 155638
+    },
+    {
+     "name": "idx_session_paths_key",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_session_paths_exact",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_session_paths_narrow",
+     "bytes": 10629120,
+     "cells": 392240
+    },
+    {
+     "name": "idx_events_session_occurred",
+     "bytes": 8368128,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_data",
+     "bytes": 6725632,
+     "cells": 3345
+    },
+    {
+     "name": "idx_search_chunks_doc",
+     "bytes": 4247552,
+     "cells": 164944
+    },
+    {
+     "name": "sqlite_autoindex_work_events_1",
+     "bytes": 3686400,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_docsize",
+     "bytes": 2338816,
+     "cells": 165511
+    },
+    {
+     "name": "outstanding_items",
+     "bytes": 2035712,
+     "cells": 10515
+    },
+    {
+     "name": "outstanding_item_events",
+     "bytes": 1716224,
+     "cells": 12445
+    },
+    {
+     "name": "idx_knowledge_page_versions_list",
+     "bytes": 1601536,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_voided_completed",
+     "bytes": 1507328,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_completed_walk",
+     "bytes": 1474560,
+     "cells": 20020
+    },
+    {
+     "name": "knowledge",
+     "bytes": 1077248,
+     "cells": 4281
+    },
+    {
+     "name": "idx_sessions_id_project",
+     "bytes": 1069056,
+     "cells": 20020
+    },
+    {
+     "name": "related_work_dirty",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_related_work_dirty_project",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_walk",
+     "bytes": 970752,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_receipt",
+     "bytes": 958464,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_agent_client_project",
+     "bytes": 950272,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_project",
+     "bytes": 843776,
+     "cells": 12028
+    },
+    {
+     "name": "idx_sessions_completed",
+     "bytes": 733184,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_item",
+     "bytes": 638976,
+     "cells": 12028
+    },
+    {
+     "name": "idx_outstanding_items_project_status",
+     "bytes": 630784,
+     "cells": 10020
+    },
+    {
+     "name": "evidence",
+     "bytes": 581632,
+     "cells": 4148
+    },
+    {
+     "name": "idx_outstanding_items_project_status_walk",
+     "bytes": 577536,
+     "cells": 10020
+    },
+    {
+     "name": "knowledge_pages",
+     "bytes": 561152,
+     "cells": 555
+    },
+    {
+     "name": "idx_outstanding_items_id_project",
+     "bytes": 544768,
+     "cells": 10020
+    }
+   ]
+  },
+  "no-narrow-index": {
+   "variant": "no-narrow-index",
+   "asWritten": 611094528,
+   "rebuilt": 556253184,
+   "tables": [
+    {
+     "name": "sessions",
+     "bytes": 82198528,
+     "cells": 40038
+    },
+    {
+     "name": "session_paths",
+     "bytes": 62218240,
+     "cells": 407490
+    },
+    {
+     "name": "search_paths",
+     "bytes": 52396032,
+     "cells": 392340
+    },
+    {
+     "name": "search_chunks",
+     "bytes": 41529344,
+     "cells": 175050
+    },
+    {
+     "name": "related_work_paths",
+     "bytes": 41132032,
+     "cells": 392240
+    },
+    {
+     "name": "idx_related_work_project_path",
+     "bytes": 41033728,
+     "cells": 392240
+    },
+    {
+     "name": "idx_search_paths_basename",
+     "bytes": 38592512,
+     "cells": 392340
+    },
+    {
+     "name": "idx_search_paths_path",
+     "bytes": 34168832,
+     "cells": 392340
+    },
+    {
+     "name": "knowledge_page_versions",
+     "bytes": 27381760,
+     "cells": 26688
+    },
+    {
+     "name": "sqlite_autoindex_session_paths_1",
+     "bytes": 17723392,
+     "cells": 392340
+    },
+    {
+     "name": "work_events",
+     "bytes": 16543744,
+     "cells": 204337
+    },
+    {
+     "name": "path_stats",
+     "bytes": 12648448,
+     "cells": 155638
+    },
+    {
+     "name": "idx_path_stats_rank",
+     "bytes": 12500992,
+     "cells": 155638
+    },
+    {
+     "name": "idx_session_paths_key",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_session_paths_exact",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_events_session_occurred",
+     "bytes": 8368128,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_data",
+     "bytes": 6725632,
+     "cells": 3345
+    },
+    {
+     "name": "idx_search_chunks_doc",
+     "bytes": 4247552,
+     "cells": 164944
+    },
+    {
+     "name": "sqlite_autoindex_work_events_1",
+     "bytes": 3686400,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_docsize",
+     "bytes": 2338816,
+     "cells": 165511
+    },
+    {
+     "name": "outstanding_items",
+     "bytes": 2035712,
+     "cells": 10515
+    },
+    {
+     "name": "outstanding_item_events",
+     "bytes": 1716224,
+     "cells": 12445
+    },
+    {
+     "name": "idx_knowledge_page_versions_list",
+     "bytes": 1601536,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_voided_completed",
+     "bytes": 1507328,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_completed_walk",
+     "bytes": 1474560,
+     "cells": 20020
+    },
+    {
+     "name": "knowledge",
+     "bytes": 1077248,
+     "cells": 4281
+    },
+    {
+     "name": "idx_sessions_id_project",
+     "bytes": 1069056,
+     "cells": 20020
+    },
+    {
+     "name": "related_work_dirty",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_related_work_dirty_project",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_walk",
+     "bytes": 970752,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_receipt",
+     "bytes": 958464,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_agent_client_project",
+     "bytes": 950272,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_project",
+     "bytes": 843776,
+     "cells": 12028
+    },
+    {
+     "name": "idx_sessions_completed",
+     "bytes": 733184,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_item",
+     "bytes": 638976,
+     "cells": 12028
+    },
+    {
+     "name": "idx_outstanding_items_project_status",
+     "bytes": 630784,
+     "cells": 10020
+    },
+    {
+     "name": "evidence",
+     "bytes": 581632,
+     "cells": 4148
+    },
+    {
+     "name": "idx_outstanding_items_project_status_walk",
+     "bytes": 577536,
+     "cells": 10020
+    },
+    {
+     "name": "knowledge_pages",
+     "bytes": 561152,
+     "cells": 555
+    },
+    {
+     "name": "idx_outstanding_items_id_project",
+     "bytes": 544768,
+     "cells": 10020
+    }
+   ]
+  },
+  "no-rank-index": {
+   "variant": "no-rank-index",
+   "asWritten": 611094528,
+   "rebuilt": 554381312,
+   "tables": [
+    {
+     "name": "sessions",
+     "bytes": 82198528,
+     "cells": 40038
+    },
+    {
+     "name": "session_paths",
+     "bytes": 62218240,
+     "cells": 407490
+    },
+    {
+     "name": "search_paths",
+     "bytes": 52396032,
+     "cells": 392340
+    },
+    {
+     "name": "search_chunks",
+     "bytes": 41529344,
+     "cells": 175050
+    },
+    {
+     "name": "related_work_paths",
+     "bytes": 41132032,
+     "cells": 392240
+    },
+    {
+     "name": "idx_related_work_project_path",
+     "bytes": 41033728,
+     "cells": 392240
+    },
+    {
+     "name": "idx_search_paths_basename",
+     "bytes": 38592512,
+     "cells": 392340
+    },
+    {
+     "name": "idx_search_paths_path",
+     "bytes": 34168832,
+     "cells": 392340
+    },
+    {
+     "name": "knowledge_page_versions",
+     "bytes": 27381760,
+     "cells": 26688
+    },
+    {
+     "name": "sqlite_autoindex_session_paths_1",
+     "bytes": 17723392,
+     "cells": 392340
+    },
+    {
+     "name": "work_events",
+     "bytes": 16543744,
+     "cells": 204337
+    },
+    {
+     "name": "path_stats",
+     "bytes": 12648448,
+     "cells": 155638
+    },
+    {
+     "name": "idx_session_paths_key",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_session_paths_exact",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_session_paths_narrow",
+     "bytes": 10629120,
+     "cells": 392240
+    },
+    {
+     "name": "idx_events_session_occurred",
+     "bytes": 8368128,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_data",
+     "bytes": 6725632,
+     "cells": 3345
+    },
+    {
+     "name": "idx_search_chunks_doc",
+     "bytes": 4247552,
+     "cells": 164944
+    },
+    {
+     "name": "sqlite_autoindex_work_events_1",
+     "bytes": 3686400,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_docsize",
+     "bytes": 2338816,
+     "cells": 165511
+    },
+    {
+     "name": "outstanding_items",
+     "bytes": 2035712,
+     "cells": 10515
+    },
+    {
+     "name": "outstanding_item_events",
+     "bytes": 1716224,
+     "cells": 12445
+    },
+    {
+     "name": "idx_knowledge_page_versions_list",
+     "bytes": 1601536,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_voided_completed",
+     "bytes": 1507328,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_completed_walk",
+     "bytes": 1474560,
+     "cells": 20020
+    },
+    {
+     "name": "knowledge",
+     "bytes": 1077248,
+     "cells": 4281
+    },
+    {
+     "name": "idx_sessions_id_project",
+     "bytes": 1069056,
+     "cells": 20020
+    },
+    {
+     "name": "related_work_dirty",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_related_work_dirty_project",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_walk",
+     "bytes": 970752,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_receipt",
+     "bytes": 958464,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_agent_client_project",
+     "bytes": 950272,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_project",
+     "bytes": 843776,
+     "cells": 12028
+    },
+    {
+     "name": "idx_sessions_completed",
+     "bytes": 733184,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_item",
+     "bytes": 638976,
+     "cells": 12028
+    },
+    {
+     "name": "idx_outstanding_items_project_status",
+     "bytes": 630784,
+     "cells": 10020
+    },
+    {
+     "name": "evidence",
+     "bytes": 581632,
+     "cells": 4148
+    },
+    {
+     "name": "idx_outstanding_items_project_status_walk",
+     "bytes": 577536,
+     "cells": 10020
+    },
+    {
+     "name": "knowledge_pages",
+     "bytes": 561152,
+     "cells": 555
+    },
+    {
+     "name": "idx_outstanding_items_id_project",
+     "bytes": 544768,
+     "cells": 10020
+    }
+   ]
+  },
+  "no-related-work-table": {
+   "variant": "no-related-work-table",
+   "asWritten": 611094528,
+   "rebuilt": 482693120,
+   "tables": [
+    {
+     "name": "sessions",
+     "bytes": 82198528,
+     "cells": 40038
+    },
+    {
+     "name": "session_paths",
+     "bytes": 62218240,
+     "cells": 407490
+    },
+    {
+     "name": "search_paths",
+     "bytes": 52396032,
+     "cells": 392340
+    },
+    {
+     "name": "search_chunks",
+     "bytes": 41529344,
+     "cells": 175050
+    },
+    {
+     "name": "idx_search_paths_basename",
+     "bytes": 38592512,
+     "cells": 392340
+    },
+    {
+     "name": "idx_search_paths_path",
+     "bytes": 34168832,
+     "cells": 392340
+    },
+    {
+     "name": "knowledge_page_versions",
+     "bytes": 27381760,
+     "cells": 26688
+    },
+    {
+     "name": "sqlite_autoindex_session_paths_1",
+     "bytes": 17723392,
+     "cells": 392340
+    },
+    {
+     "name": "work_events",
+     "bytes": 16543744,
+     "cells": 204337
+    },
+    {
+     "name": "path_stats",
+     "bytes": 12648448,
+     "cells": 155638
+    },
+    {
+     "name": "idx_path_stats_rank",
+     "bytes": 12500992,
+     "cells": 155638
+    },
+    {
+     "name": "idx_session_paths_key",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_session_paths_exact",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_session_paths_narrow",
+     "bytes": 10629120,
+     "cells": 392240
+    },
+    {
+     "name": "idx_events_session_occurred",
+     "bytes": 8368128,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_data",
+     "bytes": 6725632,
+     "cells": 3345
+    },
+    {
+     "name": "idx_search_chunks_doc",
+     "bytes": 4247552,
+     "cells": 164944
+    },
+    {
+     "name": "sqlite_autoindex_work_events_1",
+     "bytes": 3686400,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_docsize",
+     "bytes": 2338816,
+     "cells": 165511
+    },
+    {
+     "name": "outstanding_items",
+     "bytes": 2035712,
+     "cells": 10515
+    },
+    {
+     "name": "outstanding_item_events",
+     "bytes": 1716224,
+     "cells": 12445
+    },
+    {
+     "name": "idx_knowledge_page_versions_list",
+     "bytes": 1601536,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_voided_completed",
+     "bytes": 1507328,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_completed_walk",
+     "bytes": 1474560,
+     "cells": 20020
+    },
+    {
+     "name": "knowledge",
+     "bytes": 1077248,
+     "cells": 4281
+    },
+    {
+     "name": "idx_sessions_id_project",
+     "bytes": 1069056,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_walk",
+     "bytes": 970752,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_receipt",
+     "bytes": 958464,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_agent_client_project",
+     "bytes": 950272,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_project",
+     "bytes": 843776,
+     "cells": 12028
+    },
+    {
+     "name": "idx_sessions_completed",
+     "bytes": 733184,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_item",
+     "bytes": 638976,
+     "cells": 12028
+    },
+    {
+     "name": "idx_outstanding_items_project_status",
+     "bytes": 630784,
+     "cells": 10020
+    },
+    {
+     "name": "evidence",
+     "bytes": 581632,
+     "cells": 4148
+    },
+    {
+     "name": "idx_outstanding_items_project_status_walk",
+     "bytes": 577536,
+     "cells": 10020
+    },
+    {
+     "name": "knowledge_pages",
+     "bytes": 561152,
+     "cells": 555
+    },
+    {
+     "name": "idx_outstanding_items_id_project",
+     "bytes": 544768,
+     "cells": 10020
+    },
+    {
+     "name": "sqlite_schema",
+     "bytes": 393216,
+     "cells": 564
+    },
+    {
+     "name": "sqlite_autoindex_knowledge_page_versions_1",
+     "bytes": 356352,
+     "cells": 20020
+    },
+    {
+     "name": "idx_knowledge_page_versions_page_version",
+     "bytes": 339968,
+     "cells": 20020
+    }
+   ]
+  },
+  "original": {
+   "variant": "original",
+   "asWritten": 611094528,
+   "rebuilt": 566882304,
+   "tables": [
+    {
+     "name": "sessions",
+     "bytes": 82198528,
+     "cells": 40038
+    },
+    {
+     "name": "session_paths",
+     "bytes": 62218240,
+     "cells": 407490
+    },
+    {
+     "name": "search_paths",
+     "bytes": 52396032,
+     "cells": 392340
+    },
+    {
+     "name": "search_chunks",
+     "bytes": 41529344,
+     "cells": 175050
+    },
+    {
+     "name": "related_work_paths",
+     "bytes": 41132032,
+     "cells": 392240
+    },
+    {
+     "name": "idx_related_work_project_path",
+     "bytes": 41033728,
+     "cells": 392240
+    },
+    {
+     "name": "idx_search_paths_basename",
+     "bytes": 38592512,
+     "cells": 392340
+    },
+    {
+     "name": "idx_search_paths_path",
+     "bytes": 34168832,
+     "cells": 392340
+    },
+    {
+     "name": "knowledge_page_versions",
+     "bytes": 27381760,
+     "cells": 26688
+    },
+    {
+     "name": "sqlite_autoindex_session_paths_1",
+     "bytes": 17723392,
+     "cells": 392340
+    },
+    {
+     "name": "work_events",
+     "bytes": 16543744,
+     "cells": 204337
+    },
+    {
+     "name": "path_stats",
+     "bytes": 12648448,
+     "cells": 155638
+    },
+    {
+     "name": "idx_path_stats_rank",
+     "bytes": 12500992,
+     "cells": 155638
+    },
+    {
+     "name": "idx_session_paths_key",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_session_paths_exact",
+     "bytes": 10633216,
+     "cells": 392340
+    },
+    {
+     "name": "idx_session_paths_narrow",
+     "bytes": 10629120,
+     "cells": 392240
+    },
+    {
+     "name": "idx_events_session_occurred",
+     "bytes": 8368128,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_data",
+     "bytes": 6725632,
+     "cells": 3345
+    },
+    {
+     "name": "idx_search_chunks_doc",
+     "bytes": 4247552,
+     "cells": 164944
+    },
+    {
+     "name": "sqlite_autoindex_work_events_1",
+     "bytes": 3686400,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_docsize",
+     "bytes": 2338816,
+     "cells": 165511
+    },
+    {
+     "name": "outstanding_items",
+     "bytes": 2035712,
+     "cells": 10515
+    },
+    {
+     "name": "outstanding_item_events",
+     "bytes": 1716224,
+     "cells": 12445
+    },
+    {
+     "name": "idx_knowledge_page_versions_list",
+     "bytes": 1601536,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_voided_completed",
+     "bytes": 1507328,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_completed_walk",
+     "bytes": 1474560,
+     "cells": 20020
+    },
+    {
+     "name": "knowledge",
+     "bytes": 1077248,
+     "cells": 4281
+    },
+    {
+     "name": "idx_sessions_id_project",
+     "bytes": 1069056,
+     "cells": 20020
+    },
+    {
+     "name": "related_work_dirty",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_related_work_dirty_project",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_walk",
+     "bytes": 970752,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_receipt",
+     "bytes": 958464,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_agent_client_project",
+     "bytes": 950272,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_project",
+     "bytes": 843776,
+     "cells": 12028
+    },
+    {
+     "name": "idx_sessions_completed",
+     "bytes": 733184,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_item",
+     "bytes": 638976,
+     "cells": 12028
+    },
+    {
+     "name": "idx_outstanding_items_project_status",
+     "bytes": 630784,
+     "cells": 10020
+    },
+    {
+     "name": "evidence",
+     "bytes": 581632,
+     "cells": 4148
+    },
+    {
+     "name": "idx_outstanding_items_project_status_walk",
+     "bytes": 577536,
+     "cells": 10020
+    },
+    {
+     "name": "knowledge_pages",
+     "bytes": 561152,
+     "cells": 555
+    }
+   ]
+  },
+  "path-ids": {
+   "variant": "path-ids",
+   "asWritten": 651001856,
+   "rebuilt": 493334528,
+   "tables": [
+    {
+     "name": "sessions",
+     "bytes": 82198528,
+     "cells": 40038
+    },
+    {
+     "name": "search_paths",
+     "bytes": 52396032,
+     "cells": 392340
+    },
+    {
+     "name": "search_chunks",
+     "bytes": 41529344,
+     "cells": 175050
+    },
+    {
+     "name": "related_work_paths",
+     "bytes": 41132032,
+     "cells": 392240
+    },
+    {
+     "name": "idx_related_work_project_path",
+     "bytes": 41033728,
+     "cells": 392240
+    },
+    {
+     "name": "idx_search_paths_basename",
+     "bytes": 38592512,
+     "cells": 392340
+    },
+    {
+     "name": "idx_search_paths_path",
+     "bytes": 34168832,
+     "cells": 392340
+    },
+    {
+     "name": "knowledge_page_versions",
+     "bytes": 27381760,
+     "cells": 26688
+    },
+    {
+     "name": "work_events",
+     "bytes": 16543744,
+     "cells": 204337
+    },
+    {
+     "name": "path_stats",
+     "bytes": 12648448,
+     "cells": 155638
+    },
+    {
+     "name": "idx_path_stats_rank",
+     "bytes": 12500992,
+     "cells": 155638
+    },
+    {
+     "name": "sp2",
+     "bytes": 11264000,
+     "cells": 392340
+    },
+    {
+     "name": "sp2_narrow",
+     "bytes": 8904704,
+     "cells": 392240
+    },
+    {
+     "name": "sp2_key",
+     "bytes": 8904704,
+     "cells": 392340
+    },
+    {
+     "name": "idx_events_session_occurred",
+     "bytes": 8368128,
+     "cells": 200310
+    },
+    {
+     "name": "sp2_exact",
+     "bytes": 7757824,
+     "cells": 392340
+    },
+    {
+     "name": "search_fts_data",
+     "bytes": 6725632,
+     "cells": 3345
+    },
+    {
+     "name": "idx_search_chunks_doc",
+     "bytes": 4247552,
+     "cells": 164944
+    },
+    {
+     "name": "sqlite_autoindex_work_events_1",
+     "bytes": 3686400,
+     "cells": 200310
+    },
+    {
+     "name": "search_fts_docsize",
+     "bytes": 2338816,
+     "cells": 165511
+    },
+    {
+     "name": "outstanding_items",
+     "bytes": 2035712,
+     "cells": 10515
+    },
+    {
+     "name": "outstanding_item_events",
+     "bytes": 1716224,
+     "cells": 12445
+    },
+    {
+     "name": "idx_knowledge_page_versions_list",
+     "bytes": 1601536,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_voided_completed",
+     "bytes": 1507328,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_completed_walk",
+     "bytes": 1474560,
+     "cells": 20020
+    },
+    {
+     "name": "knowledge",
+     "bytes": 1077248,
+     "cells": 4281
+    },
+    {
+     "name": "idx_sessions_id_project",
+     "bytes": 1069056,
+     "cells": 20020
+    },
+    {
+     "name": "related_work_dirty",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_related_work_dirty_project",
+     "bytes": 1011712,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_walk",
+     "bytes": 970752,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_project_receipt",
+     "bytes": 958464,
+     "cells": 20020
+    },
+    {
+     "name": "idx_sessions_agent_client_project",
+     "bytes": 950272,
+     "cells": 20020
+    },
+    {
+     "name": "idx_outstanding_item_events_project",
+     "bytes": 843776,
+     "cells": 12028
+    },
+    {
+     "name": "idx_sessions_completed",
+     "bytes": 733184,
+     "cells": 20020
+    },
+    {
+     "name": "sqlite_autoindex_path_names_1",
+     "bytes": 729088,
+     "cells": 20001
+    },
+    {
+     "name": "path_names",
+     "bytes": 729088,
+     "cells": 20177
+    },
+    {
+     "name": "idx_outstanding_item_events_item",
+     "bytes": 638976,
+     "cells": 12028
+    },
+    {
+     "name": "idx_outstanding_items_project_status",
+     "bytes": 630784,
+     "cells": 10020
+    },
+    {
+     "name": "evidence",
+     "bytes": 581632,
+     "cells": 4148
+    },
+    {
+     "name": "idx_outstanding_items_project_status_walk",
+     "bytes": 577536,
+     "cells": 10020
+    }
+   ]
+  }
+ }
+}
