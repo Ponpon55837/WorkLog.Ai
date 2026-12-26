@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import type { HotspotGroup, HotspotQuery, HotspotResult, PendingReason } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
@@ -9,9 +9,6 @@ import { useTodayStore } from "./today";
 import { t } from "../i18n";
 
 export type HotspotPeriod = "30" | "90" | "365" | "all";
-
-/** How long until an answer the index was not ready for is asked again. */
-const RETRY_MS = 2_000;
 
 function periodStart(period: HotspotPeriod, today: string): string | undefined {
   if (period === "all") return undefined;
@@ -26,7 +23,6 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   const projectId = ref("");
   const groupBy = ref<HotspotGroup>("file");
   const period = ref<HotspotPeriod>("90");
-  let retry: ReturnType<typeof setTimeout> | undefined;
 
   function scope(): HotspotQuery {
     return {
@@ -52,7 +48,7 @@ export const useHotspotsStore = defineStore("hotspots", () => {
     return { from, to, timeZone, groupBy: grouping };
   });
   const hotspotsPending = computed<PendingReason | undefined>(() => {
-    const result = query.data.value;
+    const result = query.error.value ? undefined : query.data.value;
     if (result?.outcome !== "hotspots" || result.completeness.state !== "pending") return undefined;
     return result.completeness.reason;
   });
@@ -67,13 +63,6 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   function setActive(active: boolean): void {
     enabled.value = active;
   }
-
-  // Behind and rebuilding pass by themselves; a skipped record or a newer index does not.
-  watch([enabled, () => query.data.value, () => query.asyncStatus.value], ([active, , status]) => {
-    clearTimeout(retry);
-    const passing = hotspotsPending.value === "behind" || hotspotsPending.value === "rebuilding";
-    if (active && passing && status === "idle") retry = setTimeout(() => void query.refetch(), RETRY_MS);
-  });
 
   return {
     projectId,

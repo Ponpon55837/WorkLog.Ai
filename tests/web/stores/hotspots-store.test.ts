@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
-import { createStoreHarness } from "../helpers/store-harness.js";
+import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useHotspotsStore } from "../../../apps/web/src/stores/hotspots.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
@@ -15,6 +15,15 @@ function responder({ url }: StoreRequest): unknown {
       : { outcome: "hotspots", groupBy: url.searchParams.get("groupBy"), items: [{ path: "src/a.ts" }], completeness };
   }
   return {};
+}
+
+const pending = (reason: string) => ({ state: "pending", projection: "session_paths", reason });
+
+/** Longer than any timer the store could ask by. */
+async function noFurtherCall(): Promise<void> {
+  const asked = harness.calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 2_500));
+  expect(harness.calls).toHaveLength(asked);
 }
 
 beforeEach(() => {
@@ -48,34 +57,38 @@ describe("hotspots store", () => {
     expect(store.hotspots).toEqual([]);
   });
 
-  it("asks again every two seconds while the index is behind or being built, and only while shown", async () => {
-    const pending = (reason: string) => ({ state: "pending", projection: "session_paths", reason });
+  it("asks again on the server's change event only, whatever the reason, and only while shown", async () => {
     states = [pending("rebuilding"), pending("behind"), { state: "complete" }];
     const store = useHotspotsStore();
     store.setActive(true);
     await vi.waitFor(() => expect(store.hotspotsPending).toBe("rebuilding"));
-    await vi.waitFor(() => expect(store.hotspotsPending).toBe("behind"), { timeout: 3_000 });
-    await vi.waitFor(() => expect(store.hotspotsPending).toBeUndefined(), { timeout: 3_000 });
-    const settled = harness.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
-    expect(harness.calls).toHaveLength(settled);
+    await noFurtherCall();
+    await harness.invalidateAll();
+    await vi.waitFor(() => expect(store.hotspotsPending).toBe("behind"));
+    await harness.invalidateAll();
+    await vi.waitFor(() => expect(store.hotspotsPending).toBeUndefined());
 
     states = [pending("behind")];
     store.period = "all";
     await vi.waitFor(() => expect(store.hotspotsPending).toBe("behind"));
     store.setActive(false);
     const left = harness.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    await harness.invalidateAll();
     expect(harness.calls).toHaveLength(left);
-  }, 20_000);
+  }, 10_000);
 
-  it.each(["skipped", "newer_version"])("does not ask again for an answer that is %s", async (reason) => {
-    states = [{ state: "pending", projection: "session_paths", reason }];
+  it("shows only the failure when the repeated read fails", async () => {
+    states = [pending("behind")];
     const store = useHotspotsStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.hotspotsPending).toBe(reason));
-    const asked = harness.calls.length;
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
-    expect(harness.calls).toHaveLength(asked);
+    await vi.waitFor(() => expect(store.hotspotsPending).toBe("behind"));
+    harness.setResponder(() => jsonResponse({ error: "Fictional outage" }, 503));
+    await harness.invalidateAll();
+    await vi.waitFor(() => expect(store.hotspotsError).not.toBe(""));
+    expect(store.hotspotsPending).toBeUndefined();
+    harness.setResponder(responder);
+    await harness.invalidateAll();
+    await vi.waitFor(() => expect(store.hotspotsPending).toBe("behind"));
+    expect(store.hotspotsError).toBe("");
   });
 });
