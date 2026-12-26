@@ -188,7 +188,7 @@ const MAX_CONFLICT_ID_LENGTH = 200;
 
 /** Columns an import never compares: each side derives or chooses its own. Exported for tests: @internal test-only. */
 export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  // An update still takes the imported updated_at, and the larger count.
+  // An update takes the later updated_at, and the larger count.
   sessions: SESSION_UNCOMPARED_COLUMNS,
   // A copy without one (submitted before schema 33) is the same candidate.
   knowledge_candidates: ["overlaps_json"],
@@ -2276,7 +2276,11 @@ function planExistingRow(
     const versions = importedPageVersions.get(String(row.id)) ?? [];
     if (planKnowledgePage(db, current, row, strategy, addPlan, versions, pages!)) return;
   }
-  if (equalRows(table, current, row, citations)) {
+  // A Session that reads alike but stands later in the file still takes that version: the comparison leaves out a content
+  // time one copy lacks, and the decision rows follow the Session.
+  const laterAlike =
+    table === "sessions" && strategy === "newer-wins" && versionRank(table, row)! > versionRank(table, current)!;
+  if (!laterAlike && equalRows(table, current, row, citations)) {
     addPlan(table, row, "skip");
     return;
   }
@@ -2346,8 +2350,14 @@ function planExistingRow(
       row[field] = projectDataColumnValue(table, current, field) ?? null;
     }
     // Either side may have masked values the other never saw; the count only grows, so the larger one never says fewer.
-    if (table === "sessions")
+    if (table === "sessions") {
       row.redaction_count = Math.max(Number(current.redaction_count ?? 0), Number(row.redaction_count ?? 0));
+      // `updated_at` does not go back past a write made beside the Session here; the version stays the file's.
+      if (laterTimestamp(row.updated_at, current.updated_at)) {
+        row.content_updated_at ??= row.updated_at ?? null;
+        row.updated_at = current.updated_at!;
+      }
+    }
     if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
       onConventionWithdrawn(String(row.id), String(current.project_id));
     }
