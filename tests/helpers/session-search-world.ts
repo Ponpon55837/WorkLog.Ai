@@ -17,7 +17,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import type { SessionListQuery } from "../../packages/storage/src/session-repository.js";
 import { randomFrom } from "./random-text.js";
 import { closeStore, openStore, settle, slice, type Opened } from "./session-paths-world.js";
-import { searchedValues, sessionFacts, sessionTextTables, sessionTextTruth } from "./session-text-truth.js";
+import { assertTextIndexMatchesFacts, searchedValues, sessionFacts } from "./session-text-truth.js";
 
 /** A list's words as typed, and the words they are read as. */
 interface Query {
@@ -190,7 +190,7 @@ class SearchHistory {
   /** Settled, the index is the one a build from the facts leaves, whatever order it was made in. */
   finish(): void {
     settle(this.db, SESSION_TEXT, 3);
-    assert.deepStrictEqual(sessionTextTables(this.db), sessionTextTruth(this.db));
+    assertTextIndexMatchesFacts(this.db);
     this.compare();
   }
 
