@@ -17,6 +17,7 @@ import {
 } from "../../packages/storage/src/list-search-scan.js";
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -33,6 +34,7 @@ function setup() {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   stores.push(store);
   const root = trackedProject(store, "Knowledge review fixture");
   const otherRoot = trackedProject(store, "Knowledge review neighbour");
@@ -226,6 +228,7 @@ describe("the walk back's read of the Sessions since a time", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-02T00:00:00.000Z"));
     const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
     stores.push(store);
     const root = trackedProject(store, "Sessions since fixture");
     const projectId = store.getProjectByRootPath(root)!.id;
@@ -319,6 +322,7 @@ describe("narrowing the walk back by a required fragment", () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
       const store = new WorkIntelligenceStore(":memory:");
+      buildProjections(store);
       stores.push(store);
       const root = trackedProject(store, "Narrowing fixture");
       const knowledge = store.recordKnowledge({
@@ -376,6 +380,7 @@ describe("narrowing the walk back by a required fragment", () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
       const store = new WorkIntelligenceStore(":memory:");
+      buildProjections(store);
       stores.push(store);
       const root = trackedProject(store, "Unicode narrowing fixture");
       const knowledge = store.recordKnowledge({
@@ -410,6 +415,7 @@ describe("narrowing the walk back by a required fragment", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
     const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
     stores.push(store);
     const root = trackedProject(store, "Relations fixture");
     const projectId = store.getProjectByRootPath(root)!.id;

@@ -4,10 +4,10 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  appliesToEntries,
   appliesToStrength,
   compileAppliesTo,
   createAppliesToBudget,
+  normalizedAppliesTo,
   setAppliesToWorkCounter,
   type AppliesToBudget,
 } from "../../packages/storage/src/applies-to-match.js";
@@ -121,7 +121,7 @@ function scan(record: HostileCase, budget: AppliesToBudget): { examined: number;
   setAppliesToWorkCounter(counter);
   try {
     const before = budget.units;
-    const patterns = appliesToEntries(JSON.stringify(record.patterns), CONTEXTS, budget);
+    const patterns = normalizedAppliesTo(record.patterns, CONTEXTS, budget).map((entry) => entry.pattern);
     const gateUnits = budget.units - before;
     for (const pattern of patterns) {
       const matcher = compileAppliesTo(pattern, budget);
@@ -254,10 +254,13 @@ describe("appliesTo accounting invariant", () => {
     expect(counter.examined).toBe(0);
     const fresh = createAppliesToBudget();
     const long = `${"b".repeat(MAX_PATTERN + 1)}*`;
-    expect(appliesToEntries(JSON.stringify([long, "src/*.ts"]), [], fresh)).toEqual([long, "src/*.ts"]);
+    expect(normalizedAppliesTo([long, "src/*.ts"], [], fresh).map((entry) => entry.pattern)).toEqual([
+      long,
+      "src/*.ts",
+    ]);
     const listed = Array.from({ length: MAX_ENTRIES + 5 }, (_, item) => `src/${item}/*.ts`);
-    expect(appliesToEntries(JSON.stringify(listed), [], fresh)).toHaveLength(MAX_ENTRIES + 5);
-    expect(fresh).toMatchObject({ exhausted: false, unloadedRows: 0 });
+    expect(normalizedAppliesTo(listed, [], fresh)).toHaveLength(MAX_ENTRIES + 5);
+    expect(fresh).toMatchObject({ exhausted: false });
     // Every case runs a scan until its budget is spent; under coverage instrumentation that is many seconds.
   }, 120_000);
 
@@ -438,7 +441,7 @@ describe("stored appliesTo above the write-time limits", () => {
       completeness: { state: "complete" },
     });
     const budget = createAppliesToBudget();
-    expect(appliesToEntries(JSON.stringify(atBound), [], budget)).toHaveLength(100);
-    expect(budget).toMatchObject({ exhausted: false, unloadedRows: 0 });
+    expect(normalizedAppliesTo(atBound, [], budget)).toHaveLength(100);
+    expect(budget).toMatchObject({ exhausted: false });
   });
 });

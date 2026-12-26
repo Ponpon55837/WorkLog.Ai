@@ -130,8 +130,8 @@ export function prepareFinalizeReferences(store, root, index) {
 /**
  * The data state the review's walk back is measured in, as problems (none when it holds): the Knowledge in doubt was
  * created before the oldest Session of the project, so the walk (selectNewlyInDoubt, from max(created_at, last
- * confirmation)) reads all of the project's Sessions, and the call listed it, so it was inside the newest-Knowledge
- * window the review reads (findKnowledgeToReview, by updated_at) and the walk ran for it.
+ * confirmation)) reads all of the project's Sessions, and the call listed it, so the review found it by its path key
+ * (findKnowledgeToReview) and the walk ran for it.
  * @param {import("node:sqlite").DatabaseSync} database
  * @param {FinalizeReferences} references
  * @param {{ knowledgeToReview?: ReadonlyArray<{ id: string }> }} result
@@ -247,9 +247,9 @@ export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
   // KnowledgePageService.pagesForProjects: every page of the project (#659 Phase 3, page_freshness).
   "project pages":
     "SELECT k.* FROM json_each(?) ids CROSS JOIN knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value ORDER BY k.project_id, k.created_at ASC, k.slug ASC",
-  // findKnowledgeToReview: the project's Knowledge with applies-to, newest first (#659 Phase 3).
+  // findKnowledgeToReview: the project's Knowledge that shares a path key with a changed file, newest first (#612).
   "Knowledge to review":
-    "SELECT k.id, k.title, CASE WHEN octet_length(k.applies_to_json) > 2457902 THEN NULL ELSE COALESCE(k.applies_to_json, '[]') END AS applies_to_json, k.updated_at, k.created_at, k.session_id FROM knowledge k WHERE k.project_id = ? AND k.status = 'active' AND octet_length(k.applies_to_json) <> 2 AND (k.session_id IS NULL OR k.session_id <> ?) AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = ? AND f.reversed_at IS NULL AND (f.session_id IS NULL OR EXISTS ( SELECT 1 FROM sessions reporting_session INDEXED BY sqlite_autoindex_sessions_1 WHERE reporting_session.id = f.session_id AND reporting_session.voided_at IS NULL))) ORDER BY k.updated_at DESC, k.id ASC LIMIT ?",
+    "SELECT k.id, k.title, k.updated_at, k.created_at, k.session_id, CASE WHEN octet_length(k.applies_to_json) > 2457902 THEN NULL ELSE COALESCE(k.applies_to_json, '[]') END AS applies_to_json FROM (SELECT DISTINCT a.knowledge_id AS id FROM json_each(?) wanted CROSS JOIN knowledge_applies a INDEXED BY idx_knowledge_applies_key ON a.key_hash = wanted.value AND a.status IN (?) AND a.project_id = ?) candidate CROSS JOIN knowledge k INDEXED BY sqlite_autoindex_knowledge_1 ON k.id = candidate.id WHERE k.project_id = ? AND k.status = 'active' AND (k.session_id IS NULL OR k.session_id <> ?) AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = ? AND f.reversed_at IS NULL AND (f.session_id IS NULL OR EXISTS ( SELECT 1 FROM sessions reporting_session INDEXED BY sqlite_autoindex_sessions_1 WHERE reporting_session.id = f.session_id AND reporting_session.voided_at IS NULL))) ORDER BY k.updated_at DESC, k.walk_seq DESC",
   // findKnowledgeToReview's walk back (selectNewlyInDoubt, sessionsSince): the project's Sessions since the Knowledge in
   // doubt was last confirmed, newest first, until one touched its path; costs the project's Sessions after that time,
   // which page_freshness does not bound (#659 Phase 3, the Knowledge review reminder). One text at every tier: the

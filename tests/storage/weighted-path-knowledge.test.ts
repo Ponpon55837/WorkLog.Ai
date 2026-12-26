@@ -211,7 +211,8 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     const budgets: AppliesToBudget[] = [];
     setAppliesToBudgetProbe({
       push: (budget: AppliesToBudget) => {
-        budget.limit = 1;
+        // No grant raises it: every row is cut short.
+        budget.limit = Number.NEGATIVE_INFINITY;
         budgets.push(budget);
         return budgets.length;
       },
@@ -246,56 +247,6 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
         : undefined,
     );
   });
-
-  // The scan reads rows by `ORDER BY updated_at DESC, id ASC`, so which of four records the budget cuts is the last one
-  // in that order, and when they share a millisecond the random id decides. The test therefore does not name the cut
-  // record: it counts them, in the real clock and with every record in one millisecond (red team round 6, L-2; the
-  // macOS runner hit the same millisecond).
-  it.each([
-    [0, false, false],
-    [1, true, false],
-    [0, false, true],
-    [1, true, true],
-  ])(
-    "says when the match budget runs out (knowledge.appliesTo.scan, work_budget), budget short by %i unit, one millisecond %s",
-    (short, cut, oneMillisecond) => {
-      if (oneMillisecond) {
-        vi.useFakeTimers({ toFake: ["Date"] });
-        vi.setSystemTime(new Date("2031-01-01T00:00:00.000Z"));
-      }
-      const { record, rank, scans } = setup();
-      const recorded = [record("Loom rule", ["src/loom/**"])];
-      for (let index = 0; index < 3; index += 1) recorded.push(record(`Other loom rule ${index}`, ["src/loom/**"]));
-      const weights: Array<[string, number]> = [["src/loom/a.ts", 1]];
-      const measured: AppliesToBudget[] = [];
-      setAppliesToBudgetProbe(measured);
-      rank(weights);
-      const needed = measured[0]!.units;
-      expect(measured[0]?.exhausted).toBe(false);
-      setAppliesToBudgetProbe({
-        push: (budget: AppliesToBudget) => {
-          budget.limit = needed - short;
-          return 1;
-        },
-      } as unknown as AppliesToBudget[]);
-
-      const ranked = rank(weights).map((item) => item.id);
-      expect(ranked.filter((id) => recorded.some((item) => item.id === id))).toHaveLength(cut ? 3 : 4);
-      expect(scans(weights).find((scan) => scan.state === "partial")).toEqual(
-        cut
-          ? {
-              state: "partial",
-              reason: "work_budget",
-              unresumable: {
-                window: "knowledge.appliesTo.scan",
-                examined: expect.any(Number),
-                limit: registryLimit("knowledge.appliesTo.scan"),
-              },
-            }
-          : undefined,
-      );
-    },
-  );
 
   it("equals the test-every-pair reference on seeded synthetic entries and files", () => {
     const { project, record, rank } = setup();

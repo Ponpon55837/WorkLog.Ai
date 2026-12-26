@@ -31,7 +31,7 @@ import {
 } from "../../packages/storage/src/list-search-scan.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
-import { builtBeforeReads } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 
 const ENTRY = "a".repeat(1_000);
 /** 30 entries of 1,000 characters; the last ends with every near-miss word's tail, so each word matches only there. */
@@ -48,6 +48,7 @@ const cleanups: Array<() => void> = [];
 
 function trackedStore(): { store: WorkIntelligenceStore; root: string; db: DatabaseSync; projectId: string } {
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
+  buildProjections(store);
   const root = mkdtempSync(join(tmpdir(), "wi-text-bounds-"));
   cleanups.push(
     () => rmSync(root, { recursive: true, force: true }),
@@ -404,6 +405,8 @@ describe("finalize knowledgeToReview", () => {
       finalize(store, root, `long${index}`, files, `2026-02-02T00:${String(index).padStart(2, "0")}:00.000Z`);
     }
     const session = finalize(store, root, "focus", ["src/lease.ts"], "2026-03-01T00:00:00.000Z").session;
+    // These lists are more than the one catch-up a finalize makes, and this is about the budget, not the lag.
+    buildProjections(store);
     const budgets: AppliesToBudget[] = [];
     setAppliesToBudgetProbe(budgets);
     cleanups.push(() => setAppliesToBudgetProbe(undefined));
@@ -459,21 +462,17 @@ describe("staleness check", () => {
 });
 
 describe("stored appliesTo above the load bound", () => {
-  it("is never loaded, never matches, and names its own window on every appliesTo scan", () => {
+  it("is never loaded, never matches, and every read by path says it was passed over", () => {
     const { store, root, db, projectId } = trackedStore();
     const id = recordKnowledge(store, root, "huge", ["src/lease.ts"]);
     const huge = JSON.stringify(["src/lease.ts", "b".repeat(MAX_STORED_APPLIES_TO_JSON_BYTES)]);
     db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(huge, id);
-    const rowBytes = {
-      state: "partial",
-      reason: "work_budget",
-      unresumable: { window: "knowledge.appliesToRowBytes", examined: 1, limit: MAX_STORED_APPLIES_TO_JSON_BYTES },
-    };
+    const skipped = { state: "pending", projection: "session_paths", reason: "skipped" };
     expect(store.getFileHistory({ projectRoot: root, paths: ["src/lease.ts"] })).toMatchObject({
       knowledge: [],
-      completeness: rowBytes,
+      completeness: skipped,
     });
-    expect(store.recall({ projectRoot: root, paths: ["src/lease.ts"] })).toMatchObject({ completeness: rowBytes });
+    expect(store.recall({ projectRoot: root, paths: ["src/lease.ts"] })).toMatchObject({ completeness: skipped });
     const session = finalize(store, root, "focus", ["src/lease.ts"], "2026-03-01T00:00:00.000Z").session;
     expect(
       findKnowledgeToReview(db, {
@@ -483,9 +482,9 @@ describe("stored appliesTo above the load bound", () => {
         changedFiles: ["src/lease.ts"],
         project: { name: "Synthetic Bounds", rootPath: root },
       }),
-    ).toEqual({ hints: [], truncated: false });
+    ).toEqual({ hints: [], truncated: true });
     expect(store.searchKnowledgeForAgent({ projectRoot: root, q: "unrelated src/lease.ts" })).toMatchObject({
-      completeness: rowBytes,
+      completeness: skipped,
     });
   });
 });

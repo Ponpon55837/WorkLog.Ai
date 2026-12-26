@@ -13,7 +13,7 @@ const cursorPartial = (nextCursor: string): Completeness => ({ state: "partial",
 const windowPartial = {
   state: "partial" as const,
   reason: "scan_window" as const,
-  unresumable: { window: "knowledge.appliesTo.scan", examined: 2000, limit: 2000 },
+  unresumable: { window: "knowledge.appliesTo.match", examined: 2000, limit: 2000 },
 } satisfies ScanCompleteness;
 const pending: Completeness = { state: "pending", projection: "search", reason: "behind" };
 
@@ -144,7 +144,7 @@ describe("completeness contract", () => {
     ]);
 
     expect(windowCut(both, "knowledge.breadth")).toEqual(breadth);
-    expect(windowCut(both, "knowledge.appliesTo.scan")).toEqual(windowPartial.unresumable);
+    expect(windowCut(both, "knowledge.appliesTo.match")).toEqual(windowPartial.unresumable);
     expect(windowCut(both, "report.sessions")).toBeUndefined();
     expect(windowCut(cursorPartial("next"), "knowledge.breadth")).toBeUndefined();
     expect(windowCut(COMPLETE, "knowledge.breadth")).toBeUndefined();
