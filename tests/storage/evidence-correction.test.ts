@@ -134,6 +134,66 @@ describe("correcting voided evidence", () => {
     expect(notes(m, request.sessionId)).toHaveLength(1);
   });
 
+  const missing = IMPORT_PATHS.flatMap((path) => (["newer-wins", "merge"] as const).map((s) => [path, s] as const));
+
+  // The other computer has the Session but not the evidence: it must not make a second record under the reference.
+  it.each(missing)("refuses a correction of evidence this computer lacks (%s, %s)", (path, strategy) => {
+    const a = machine();
+    const finalized = a.store.finalizeSession({
+      projectRoot: a.root,
+      idempotencyKey: "missing",
+      title: "Run the suite",
+      summary: "Ran it.",
+      changedFiles: [],
+      verification: { status: "passed" },
+    });
+    if (finalized.outcome !== "finalized") throw new Error(finalized.outcome);
+    const request = { sessionId: finalized.session.id, kind: "test", reference: "vitest:orchard" };
+    const b = machine(a.projectId);
+    send(a, b, path, strategy);
+    tick();
+    const attached = a.store.attachEvidence({ ...request, summary: WRONG });
+    if (attached.outcome !== "evidence_attached") throw new Error(attached.outcome);
+    const id = attached.evidence.id;
+    tick();
+    const voided = a.store.setEvidenceVoid({ evidenceId: id, voided: true, reason: "Misread." });
+    if (voided.outcome !== "evidence_void_updated") throw new Error(voided.outcome);
+    tick();
+    const correction = { ...request, summary: RIGHT, correctsVoidedAt: voided.evidence.voided!.at };
+    a.store.attachEvidence(correction);
+    expect(a.store.attachEvidence(correction)).toMatchObject({ duplicate: true, evidence: { id } });
+    const tables = () =>
+      JSON.stringify(
+        ["evidence", "void_audit", "work_events", "sessions", "projects"].map((t) =>
+          b.db.prepare(`SELECT * FROM ${t}`).all(),
+        ),
+      );
+    const before = tables();
+    for (const summary of [RIGHT, undefined]) {
+      expect(b.store.attachEvidence({ ...correction, summary })).toMatchObject({
+        outcome: "idempotency_conflict",
+        reason: expect.stringContaining("correctsVoidedAt"),
+      });
+    }
+    expect(tables()).toBe(before);
+    const ids = () => b.store.getSessionDetail(request.sessionId)!.evidence.map((e) => e.id);
+    expect(send(a, b, path, strategy)).toMatchObject({
+      outcome: "project_data_imported",
+      // The Session's later time is what "merge" lists and leaves; the evidence itself never conflicts.
+      conflicts: { evidence: 0, sessions: strategy === "merge" ? 1 : 0 },
+    });
+    expect(ids()).toEqual([id]);
+    tick();
+    a.store.setEvidenceVoid({ evidenceId: id, voided: true, reason: "Wrong again." });
+    send(a, b, path, strategy);
+    expect(ids()).toEqual([id]);
+    // "merge" only adds: the copy already here stays as it is.
+    const kept = strategy === "merge";
+    expect(shown(b, request.sessionId)).toEqual([[RIGHT, !kept]]);
+    expect(graphed(b, id)).toBe(kept);
+    expect(reported(b).includes(RIGHT)).toBe(kept);
+  });
+
   it.each(IMPORT_PATHS)("travels whole, and the later correction wins on both computers (%s)", (path) => {
     const { m: a, request, voidedAt } = voidedWorld();
     const b = machine(a.projectId);

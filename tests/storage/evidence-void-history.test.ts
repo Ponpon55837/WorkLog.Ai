@@ -47,6 +47,8 @@ interface Side {
   evidence: Copy | undefined;
   diagram: Copy | undefined;
   corrections: Set<string>;
+  /** Refused a correction for want of the original; then the original arrived from the other computer. */
+  refusedMissing: boolean;
 }
 
 type Kind = "evidence" | "diagram";
@@ -144,13 +146,27 @@ function wrongTimes(
     : `${JSON.stringify(found)}, expected ${JSON.stringify(expected)}`;
 }
 
-function history(seed: number) {
+/**
+ * `unheard` opens with voided evidence on A alone: B, which has only the Session, is sent the correction, then imports,
+ * A voids again and B imports again, before the random steps.
+ */
+function history(seed: number, unheard: boolean) {
   const dice = random(seed);
   let clock = NOON;
   let op = 0;
   const trail: string[] = [];
-  const counts = { corrected: 0, refusedStale: 0, imports: 0, taken: 0, sameTimeVoids: 0, blankRefused: 0 };
-  const fail = (message: string) => new Error(`seed ${seed}: ${message}\n  ${trail.join("\n  ")}`);
+  const counts = {
+    corrected: 0,
+    refusedStale: 0,
+    imports: 0,
+    taken: 0,
+    sameTimeVoids: 0,
+    blankRefused: 0,
+    missingRefused: 0,
+    revoidTaken: 0,
+  };
+  const fail = (message: string) =>
+    new Error(`seed ${seed}${unheard ? " unheard" : ""}: ${message}\n  ${trail.join("\n  ")}`);
   const must = (condition: boolean, message: string) => {
     if (!condition) throw fail(message);
   };
@@ -177,6 +193,7 @@ function history(seed: number) {
     evidence: undefined,
     diagram: undefined,
     corrections: new Set<string>(),
+    refusedMissing: false,
   }));
   const reads: Read[] = [];
 
@@ -244,21 +261,30 @@ function history(seed: number) {
 
   const correct = (side: Side, read: Read, text: string | undefined) => {
     const truth = side.evidence;
-    if (!truth) return;
     const before = rows(side);
+    const request = {
+      sessionId: side.sessionId,
+      kind: "test",
+      reference: "suite",
+      summary: text,
+      correctsVoidedAt: read.at,
+    };
+    // Nothing here to correct: the request is refused, not taken as a new attach.
+    if (!truth) {
+      const result = side.m.store.attachEvidence(request);
+      must(result.outcome === "idempotency_conflict", `correct ${text} without the original: ${result.outcome}`);
+      must(rows(side) === before, `correct ${text} without the original wrote`);
+      counts.missingRefused += 1;
+      side.refusedMissing = true;
+      return;
+    }
     const timesBefore = times(side, "evidence");
     // Two computers whose clocks are both behind can give two voids of one row the same time: the request names a time.
     // A request that sends no summary (left out or blank) corrects nothing.
     const sent = text?.trim() || undefined;
     const applies =
       truth.voidOp !== undefined && read.at === truth.voidedAt && sent !== undefined && sent !== truth.text;
-    const result = side.m.store.attachEvidence({
-      sessionId: side.sessionId,
-      kind: "test",
-      reference: "suite",
-      summary: text,
-      correctsVoidedAt: read.at,
-    });
+    const result = side.m.store.attachEvidence(request);
     const expected = applies
       ? "evidence_attached"
       : truth.voidOp !== undefined
@@ -306,6 +332,7 @@ function history(seed: number) {
       if (fileHasAll) {
         to[kind] = file;
         counts.taken += 1;
+        if (kind === "evidence" && to.refusedMissing && file.voidOp !== undefined) counts.revoidTaken += 1;
         continue;
       }
       // Both wrote since they last agreed: either copy may win, whole.
@@ -315,7 +342,27 @@ function history(seed: number) {
   };
 
   // Most histories start from a row both computers hold: independent attaches make two rows that never merge.
-  if (dice.below(4) > 0) {
+  if (unheard) {
+    const [first, second] = [sides[0]!, sides[1]!];
+    const travel = () => {
+      const path = dice.pick(IMPORT_PATHS);
+      const strategy = dice.pick(STRATEGIES);
+      trail.push(`A->B ${path} ${strategy}`);
+      carry(first, second, path, strategy);
+      agrees(second, "evidence", "opening import");
+    };
+    trail.push("A alone voids, B is sent the correction, then A voids again between two imports");
+    at(first.skew);
+    attach(first, "evidence", dice.pick(TEXTS));
+    setVoid(first, "evidence", true);
+    at(second.skew);
+    correct(second, reads[0]!, dice.pick(TEXTS));
+    travel();
+    at(first.skew);
+    setVoid(first, "evidence", false);
+    setVoid(first, "evidence", true);
+    travel();
+  } else if (dice.below(4) > 0) {
     at(sides[0]!.skew);
     const text = dice.pick(TEXTS);
     attach(sides[0]!, "evidence", text);
@@ -334,7 +381,9 @@ function history(seed: number) {
     const action = dice.pick(["attach", "attach", "void", "void", "restore", "correct", "correct", "import", "import"]);
     let label = `${"AB"[i]} ${action} ${kind} ${text}`;
     if (action === "correct" && reads.length > 0) {
-      const read = dice.below(3) === 0 ? dice.pick(reads) : { at: side.evidence?.voidedAt, voidOp: 0, text: "" };
+      // A computer without the row can only name a void it heard of from the other one.
+      const heard = dice.below(3) === 0 || !side.evidence;
+      const read = heard ? dice.pick(reads) : { at: side.evidence?.voidedAt, voidOp: 0, text: "" };
       const summary = dice.below(4) === 0 ? dice.pick([undefined, "", "   "]) : text;
       label = `${"AB"[i]} correct ${JSON.stringify(summary) ?? "without summary"} naming ${read.at ?? "nothing"}`;
       trail.push(label);
@@ -362,16 +411,33 @@ function history(seed: number) {
 }
 
 describe("random histories of voided items on two computers", () => {
-  it(`${HISTORIES} histories agree with the truth folded from their operations`, { timeout: 3_600_000 }, () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const totals = { corrected: 0, refusedStale: 0, imports: 0, taken: 0, sameTimeVoids: 0, blankRefused: 0 };
-    for (let seed = FIRST_SEED; seed < FIRST_SEED + HISTORIES; seed += 1) {
-      const counts = history(seed);
-      for (const key of Object.keys(totals) as Array<keyof typeof totals>) totals[key] += counts[key];
-      closeMachines();
-    }
-    console.info(`Evidence histories: ${JSON.stringify(totals)}`);
-    expect(totals.corrected).toBeGreaterThan(0);
-    expect(totals.taken).toBeGreaterThan(0);
-  });
+  it(
+    `${HISTORIES} histories from each start agree with the truth folded from their operations`,
+    { timeout: 3_600_000 },
+    () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const totals = {
+        corrected: 0,
+        refusedStale: 0,
+        imports: 0,
+        taken: 0,
+        sameTimeVoids: 0,
+        blankRefused: 0,
+        missingRefused: 0,
+        revoidTaken: 0,
+      };
+      for (let seed = FIRST_SEED; seed < FIRST_SEED + HISTORIES; seed += 1) {
+        for (const unheard of [false, true]) {
+          const counts = history(seed, unheard);
+          for (const key of Object.keys(totals) as Array<keyof typeof totals>) totals[key] += counts[key];
+          closeMachines();
+        }
+      }
+      console.info(`Evidence histories: ${JSON.stringify(totals)}`);
+      expect(totals.corrected).toBeGreaterThan(0);
+      expect(totals.taken).toBeGreaterThan(0);
+      expect(totals.missingRefused).toBeGreaterThan(0);
+      expect(totals.revoidTaken).toBeGreaterThan(0);
+    },
+  );
 });
