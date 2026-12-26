@@ -16,7 +16,7 @@
  * `findAgain` starts from nothing.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { KNOWLEDGE_STATUSES, pathKey } from "@work-intelligence/core";
+import { KNOWLEDGE_STATUSES, pathExact, pathKey } from "@work-intelligence/core";
 import { appliesToEntrySegments, appliesToLookupKeys, segmentsOf } from "../applies-to-keys.js";
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
 import { byRowid, throughIndex } from "../database-schema.js";
@@ -106,6 +106,17 @@ export function comparable(text: string, context: PathContext): string {
   return normalizePath(pathKey(text), [context]);
 }
 
+/** What a project's paths and patterns are cut by, in the form of `comparable`. */
+export function comparedContext({ name, rootPath }: PathContext): PathContext {
+  return { name: pathKey(name), rootPath: pathKey(rootPath) };
+}
+
+/** A path as a Session lists it, in the form its row of `session_paths` is compared in; empty when it is no path. */
+export function comparableFile(spelling: string, context: PathContext): string {
+  const exact = pathExact(spelling);
+  return exact === undefined ? "" : comparable(exact, context);
+}
+
 function isNewer(change: Change, than: Change | undefined): boolean {
   return !than || change.at > than.at || (change.at === than.at && change.seq > than.seq);
 }
@@ -128,7 +139,7 @@ function withChange(held: Held, change: Change, baseline: number): Held {
 
 /** What the paths of a project are compared by: its name and root, and the entries of an `appliesTo` that are text. */
 function comparedBy(project: PathContext, entries: readonly unknown[]): { context: PathContext; patterns: string[] } {
-  const context = { name: pathKey(project.name), rootPath: pathKey(project.rootPath) };
+  const context = comparedContext(project);
   const patterns = new Set(
     entries.flatMap((entry) => (typeof entry === "string" ? comparable(entry, context) || [] : [])),
   );

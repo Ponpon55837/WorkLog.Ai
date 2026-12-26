@@ -12,10 +12,11 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { catchUpStaleness, hasKnowledgeWithAppliesTo, readStalenessAsKept, STALE_SQL } from "./knowledge-staleness.js";
+import { comparable, comparableFile, comparedContext } from "./projector/knowledge-waiting.js";
 import { PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
-import { normalizePath, type PathContext } from "./search-text.js";
+import type { PathContext } from "./search-text.js";
 
 export interface KnowledgeReviewFocus {
   projectId: string;
@@ -59,11 +60,11 @@ const NEWLY_IN_DOUBT_SQL = `SELECT k.id, k.title, ${appliesToColumnSql("k.applie
   CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = doubted.id
   ORDER BY doubted.updated_at DESC, doubted.id`;
 
-/** The files by the form patterns are compared with; the first spelling of each. */
-function filesByKey({ changedFiles, project }: KnowledgeReviewFocus): Map<string, string> {
+/** The files by the form the path projection compares them in; the first spelling of each. */
+function filesByKey(changedFiles: readonly string[], context: PathContext): Map<string, string> {
   const files = new Map<string, string>();
   for (const file of changedFiles) {
-    const key = normalizePath(file, [project]);
+    const key = comparableFile(file, context);
     if (key && !files.has(key)) files.set(key, file);
   }
   return files;
@@ -72,16 +73,16 @@ function filesByKey({ changedFiles, project }: KnowledgeReviewFocus): Map<string
 /** The first best match in the order of the entries, then of the files; none when only a part of a plain path matches. */
 function coveredBy(
   row: DoubtedRow,
-  project: PathContext,
+  context: PathContext,
   files: ReadonlyMap<string, string>,
   budget: AppliesToBudget,
 ): Covered | undefined {
   const characters = [...files.keys()].reduce((total, key) => total + key.length, 0);
   let covered: Covered | undefined;
-  for (const { raw, pattern } of storedAppliesTo(row.applies_to_json, [project], budget, {
-    count: files.size,
-    characters,
-  })) {
+  const entries = storedAppliesTo(row.applies_to_json, [context], budget, { count: files.size, characters }, (raw) =>
+    comparable(raw, context),
+  );
+  for (const { raw, pattern } of entries) {
     if (isAppliesToGlob(pattern)) {
       if (covered) continue;
       const matches = compileAppliesTo(pattern, budget);
@@ -105,6 +106,7 @@ function toHint({ id, title }: DoubtedRow, { path, appliesTo }: Covered): Knowle
 
 /** Exact matches go first, so the rows after enough of those cannot be listed and are not read. */
 function newlyInDoubt(db: DatabaseSync, focus: KnowledgeReviewFocus, files: ReadonlyMap<string, string>) {
+  const context = comparedContext(focus.project);
   const budget = createAppliesToBudget();
   const exact: KnowledgeReviewHint[] = [];
   const others: KnowledgeReviewHint[] = [];
@@ -112,7 +114,7 @@ function newlyInDoubt(db: DatabaseSync, focus: KnowledgeReviewFocus, files: Read
     .prepare(NEWLY_IN_DOUBT_SQL)
     .iterate(focus.sessionId, focus.projectId, focus.sessionId) as Iterable<DoubtedRow>;
   for (const row of rows) {
-    const covered = coveredBy(row, focus.project, files, budget);
+    const covered = coveredBy(row, context, files, budget);
     if (budget.exhausted) break;
     if (!covered) continue;
     (covered.strength === EXACT_STRENGTH ? exact : others).push(toHint(row, covered));
@@ -133,7 +135,7 @@ function newlyInDoubt(db: DatabaseSync, focus: KnowledgeReviewFocus, files: Read
 }
 
 export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFocus): KnowledgeToReview {
-  const files = filesByKey(focus);
+  const files = filesByKey(focus.changedFiles, comparedContext(focus.project));
   // A Session with too many files to count puts nothing in doubt.
   if (files.size === 0 || focus.changedFiles.length > CHANGED_FILES_NORMAL) return NOTHING;
   // Without one there is nothing to answer about: no write after the finalize, and no state of the path tables to report.
