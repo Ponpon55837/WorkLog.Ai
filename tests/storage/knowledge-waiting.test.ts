@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
-import { resetProjection } from "../../packages/storage/src/projector/projector.js";
+import { projectionStanding, resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
@@ -90,8 +90,9 @@ describe("what a Knowledge waits for", () => {
         checkWaiting(o.db);
         return waitingHeld(o.db).find((row) => row.knowledge_id === rule)!.reason;
       },
+      /** Straight into the facts: an answered update takes its own change in, and the queue would never hold it. */
       patterns: (rule: string, appliesTo: string[]) =>
-        o.store.updateKnowledge({ projectRoot: w.root, knowledgeId: rule, appliesTo }),
+        o.db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(JSON.stringify(appliesTo), rule),
       rename: (name: string) => o.store.updateProject(id, { name }),
       move(folder: string): void {
         w.root = join(o.directory, folder);
@@ -179,6 +180,7 @@ describe("what a Knowledge waits for", () => {
     w.voided(second!, false);
     expect(previous()).toBe(second);
     w.voided(second!, true);
+    expect(previous()).toBeNull();
     w.db.prepare("UPDATE knowledge_feedback SET reversed_at = occurred_at").run();
     expect(previous()).toBe(first);
     checkRebuilt(w.db);
@@ -238,8 +240,7 @@ describe("what a Knowledge waits for", () => {
     slice(w.db, SESSION_PATHS, "walk", 1);
     expect(walks("walk")).toBe(1);
     checkWaiting(w.db);
-    // Straight into the facts: an answered update already takes its own change in.
-    w.db.prepare("UPDATE knowledge SET applies_to_json = ?").run('["src/1*.ts"]');
+    for (const { knowledge_id: rule } of waitingHeld(w.db)) w.patterns(rule, ["src/1*.ts"]);
     expect(walks("changes")).toBe(1);
     checkWaiting(w.db);
     w.rename("src");
@@ -293,6 +294,20 @@ describe("what a Knowledge waits for", () => {
     expect(w.latest(w.rule(["src"]))).toBe(own);
   });
 
+  it("compares a Session with the patterns as stored, not with facts that are ahead of the queue", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const session = w.session(5, ["docs/a.md"]);
+    expect(w.latest(rule)).toBeUndefined();
+    // As an import writes it: a finalize would take its own Session in.
+    w.db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run('["src/a.ts"]', session);
+    w.patterns(rule, ["lib"]);
+    slice(w.db, SESSION_PATHS, "changes", 1);
+    // Back before the record's own change is read: nothing of it differs, so nothing would find the Session again.
+    w.patterns(rule, ["src"]);
+    expect(w.latest(rule)).toBe(session);
+  });
+
   it("follows a project's name and root, also there and back before the queue is read", () => {
     const w = world();
     const rule = w.rule(["s*/a.ts"]);
@@ -335,12 +350,24 @@ describe("what a Knowledge waits for", () => {
 
   it("keeps nothing of a deleted Session or project", () => {
     const w = world();
-    const rule = w.rule(["src"]);
     const [older, newest] = [w.session(1, ["src/a.ts"]), w.session(5, ["src/a.ts"])];
-    expect(w.latest(rule)).toBe(newest);
+    const rule = w.rule(["src"]);
+    const [ofOlder, ofNewest] = [w.rule(["src"], older), w.rule(["src"], newest)];
+    expect([rule, ofOlder, ofNewest].map((each) => w.latest(each))).toEqual([newest, newest, older]);
     w.voided(newest!, true);
     w.store.deleteSession(newest!);
-    expect(waitingHeld(w.db).map((row) => row.latest_session_id)).toEqual([older]);
+    // Its own source is a number of no Session until the queue takes the Knowledge's change in.
+    settle(w.db, SESSION_PATHS);
+    const [left] = all<{ walk_seq: number }>(w.db, "SELECT walk_seq FROM sessions WHERE id = ?", older!);
+    const kept = all<{ latest_walk_seq: number | null; own_walk_seq: number | null }>(
+      w.db,
+      "SELECT latest_walk_seq, own_walk_seq FROM knowledge_waiting ORDER BY walk_seq",
+    );
+    expect(kept.map((row) => [row.latest_walk_seq, row.own_walk_seq])).toEqual([
+      [left!.walk_seq, null],
+      [null, left!.walk_seq],
+      [left!.walk_seq, null],
+    ]);
     w.store.deleteProject(w.id, "app");
     expect(waitingHeld(w.db)).toEqual([]);
   });
@@ -362,5 +389,30 @@ describe("what a Knowledge waits for", () => {
       { entity_type: "knowledge", reason },
     ]);
     expect(w.store.getHotspots({ projectId: w.id })).toMatchObject({ completeness: { state: "complete" } });
+  });
+
+  it("leaves the project's paths current while a pattern waits in the queue", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    settle(w.db, SESSION_PATHS);
+    w.patterns(rule, ["lib"]);
+    const behind = (rowsOf: string) => projectionStanding(w.db, SESSION_PATHS, [w.id], rowsOf)?.behind;
+    expect([behind("session"), behind("knowledge")]).toEqual([false, true]);
+  });
+
+  it("does not flag a change of the very millisecond of the confirmation", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const confirming = w.session(5, ["docs/a.md"]);
+    w.metadata(confirming, { appliedKnowledgeIds: [rule] });
+    const same = w.session(5, ["src/a.ts"]);
+    expect([w.latest(rule), w.reason(rule)]).toEqual([same, null]);
+    const flagged = () =>
+      (w.store.searchKnowledge({ projectRoot: w.root }) as { items: Array<{ possiblyStale?: unknown }> }).items.map(
+        (item) => item.possiblyStale !== undefined,
+      );
+    expect(flagged()).toEqual([false]);
+    w.metadata(same, { completedAt: new Date(Date.parse(w.at(5)) + 1).toISOString() });
+    expect(flagged()).toEqual([true]);
   });
 });
