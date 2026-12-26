@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import {
   DISPLAY_LANGUAGE_HEADER,
+  EVENT_STREAM_RETRY_SECONDS,
   type ApiErrorCode,
   type FolderPickResult,
   type SystemAgentConnections,
@@ -13,6 +14,7 @@ import {
   databaseUnavailableReason,
   type DatabaseUnavailableReason,
   isDatabaseSchemaChangedError,
+  type ProjectionDefinition,
   WorkIntelligenceStore,
   SWEEP_IDLE_MS,
 } from "@work-intelligence/storage";
@@ -153,6 +155,10 @@ export function parseRequestTarget(target: string): URL | undefined {
   }
 }
 
+type EventName = "changed" | "agent-reads-changed";
+/** Per projection, a number of answers that said it was behind or being built (`store.passingAnswerCounts`). */
+type AnswerCounts = Map<ProjectionDefinition, number>;
+
 /** @internal test-only */
 export interface ApiHandlerOptions {
   pickFolder?: () => Promise<FolderPickResult>;
@@ -244,7 +250,8 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
       });
     return pendingUserService;
   }
-  const eventClients = new Set<ServerResponse>();
+  /** Each open stream, and the answer counts it was told have caught up; one that has just opened was told of none. */
+  const eventClients = new Map<ServerResponse, AnswerCounts>();
   const eventPollIntervalMs = Math.max(1, options.eventPollIntervalMs ?? SWEEP_IDLE_MS);
   const requestedMaxEventClients = options.maxEventClients ?? DEFAULT_MAX_EVENT_CLIENTS;
   const maxEventClients = Number.isFinite(requestedMaxEventClients)
@@ -261,52 +268,91 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     }
   }
 
-  function publishEvent(event: "changed" | "agent-reads-changed"): void {
-    for (const client of eventClients) {
-      if (client.destroyed || client.writableEnded) {
-        eventClients.delete(client);
-        continue;
+  function sendEvent(client: ServerResponse, event: EventName): void {
+    if (client.destroyed || client.writableEnded) {
+      eventClients.delete(client);
+      return;
+    }
+    try {
+      // Both event types are deliberately data-free; the browser refetches through the normal API.
+      client.write(`event: ${event}\ndata:\n\n`);
+    } catch {
+      eventClients.delete(client);
+    }
+  }
+
+  function publishEvent(event: EventName): void {
+    for (const client of eventClients.keys()) sendEvent(client, event);
+    lastHeartbeatAt = Date.now();
+  }
+
+  function readChangeToken(): typeof lastChangeToken | undefined {
+    try {
+      return store.getChangeToken();
+    } catch {
+      return undefined;
+    }
+  }
+
+  function hasCaughtUp(projection: ProjectionDefinition): boolean {
+    try {
+      return store.hasCaughtUp(projection);
+    } catch {
+      return false;
+    }
+  }
+
+  function wasTold(told: AnswerCounts, projection: ProjectionDefinition, answers: number): boolean {
+    return (told.get(projection) ?? 0) >= answers;
+  }
+
+  /** The projections that have caught up since an answer some client was not told of. One look at each such one. */
+  function newlyCaughtUp(): AnswerCounts {
+    const clients = [...eventClients.values()];
+    const caughtUp = [...store.passingAnswerCounts()].filter(
+      ([projection, answers]) => clients.some((told) => !wasTold(told, projection, answers)) && hasCaughtUp(projection),
+    );
+    return new Map(caughtUp);
+  }
+
+  /** Only the clients not yet told; the heartbeat stays due for the others. */
+  function publishCaughtUp(caughtUp: AnswerCounts): void {
+    for (const [client, told] of eventClients) {
+      if ([...caughtUp].some(([projection, answers]) => !wasTold(told, projection, answers))) {
+        sendEvent(client, "changed");
       }
-      try {
-        // Both event types are deliberately data-free; the browser refetches through the normal API.
-        client.write(`event: ${event}\ndata:\n\n`);
-      } catch {
-        eventClients.delete(client);
+    }
+  }
+
+  function keepStreamsAlive(): void {
+    if (Date.now() - lastHeartbeatAt < EVENT_HEARTBEAT_INTERVAL_MS) return;
+    for (const client of eventClients.keys()) {
+      if (!client.destroyed && !client.writableEnded) {
+        client.write(": keep-alive\n\n");
       }
     }
     lastHeartbeatAt = Date.now();
   }
 
   function pollDatabaseChanges(): void {
-    try {
-      const changeToken = store.getChangeToken();
-      const databaseChanged =
-        changeToken.databaseId !== lastChangeToken.databaseId ||
-        changeToken.dataRevision !== lastChangeToken.dataRevision;
-      const agentReadsChanged = changeToken.auditRevision !== lastChangeToken.auditRevision;
-      if (databaseChanged || agentReadsChanged) {
-        lastChangeToken = changeToken;
-        if (databaseChanged) publishEvent("changed");
-        if (agentReadsChanged) publishEvent("agent-reads-changed");
-        return;
-      }
-    } catch {
-      return;
+    const changeToken = readChangeToken() ?? lastChangeToken;
+    const caughtUp = newlyCaughtUp();
+    const databaseChanged =
+      changeToken.databaseId !== lastChangeToken.databaseId ||
+      changeToken.dataRevision !== lastChangeToken.dataRevision;
+    if (databaseChanged) publishEvent("changed");
+    else publishCaughtUp(caughtUp);
+    if (changeToken.auditRevision !== lastChangeToken.auditRevision) publishEvent("agent-reads-changed");
+    for (const told of eventClients.values()) {
+      for (const [projection, answers] of caughtUp) told.set(projection, answers);
     }
-
-    if (Date.now() - lastHeartbeatAt >= EVENT_HEARTBEAT_INTERVAL_MS) {
-      for (const client of eventClients) {
-        if (!client.destroyed && !client.writableEnded) {
-          client.write(": keep-alive\n\n");
-        }
-      }
-      lastHeartbeatAt = Date.now();
-    }
+    lastChangeToken = changeToken;
+    keepStreamsAlive();
   }
 
   function startEventStream(response: ServerResponse): void {
     if (eventClients.size >= maxEventClients) {
-      response.setHeader("Retry-After", "5");
+      response.setHeader("Retry-After", String(EVENT_STREAM_RETRY_SECONDS));
       sendError(response, 503, "SSE connection limit reached.");
       return;
     }
@@ -319,7 +365,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
       "X-Content-Type-Options": "nosniff",
     });
     response.write(": connected\n\n");
-    eventClients.add(response);
+    eventClients.set(response, new Map());
     response.once("close", () => {
       eventClients.delete(response);
       if (eventClients.size === 0) {
@@ -487,7 +533,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
   return Object.assign(handler, {
     closeEventStreams(): void {
       stopEventPolling();
-      for (const client of eventClients) {
+      for (const client of eventClients.keys()) {
         if (client.destroyed || client.writableEnded) {
           continue;
         }
