@@ -130,6 +130,15 @@ function compareScreen(a, p) {
         offset += dy;
       }
       if (Math.abs(y.x - x.x) > TOL) rows.push({ ax: x, py: y, kind: "x", el: name, a: x.x, p: y.x });
+      if (Math.abs((x.cut ?? 0) - (y.cut ?? 0)) > TOL)
+        rows.push({
+          ax: x,
+          py: y,
+          kind: "截斷處",
+          el: name,
+          a: x.cut ? `右緣 ${x.cut}` : "沒有截斷",
+          p: y.cut ? `右緣 ${y.cut}` : "沒有截斷",
+        });
       if (x.lines === y.lines && Math.abs(y.h - x.h) > TOL)
         rows.push({ ax: x, py: y, kind: "高", el: name, a: x.h, p: y.h });
       for (const [field, label] of STYLE)

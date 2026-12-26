@@ -2,7 +2,7 @@
 
 截圖在 `shots/`。`<頁>-1440.webp` 左邊是定案畫面、右邊是成品；`<頁>-390.webp`、`<頁>-1024.webp`、`<頁>-1800.webp` 是成品，結尾是 `-en` 的是英文介面。頁名：`home` 今天、`log` 歷程、`know` 知識、`pages` 知識頁、`pending` 待確認、`graph` 關聯、`report` 報告、`manage` 管理。兩邊是同一份虛構資料：定案畫面吃產品實際回傳的值，並畫上已裁定的差異。
 
-八個畫面在 1440×900 的位置與字級由 `tests/e2e/agreed-screens.spec.ts` 量（容許 ±2，只量 chromium），同一支也確認工具列每顆按鈕按得到。
+八個畫面在 1440×900 的位置與字級由 `tests/e2e/agreed-screens.spec.ts` 量（容許 ±2，只量 chromium），同一支也確認工具列每顆按鈕按得到。每一段字、線、圖示和長條由 `tests/e2e/agreed-text.spec.ts` 逐項比（說明在 `text-match.md`），同一支也在 1440 和 1024 用英文介面確認導覽、標籤、工具列和下拉都放得下。
 
 ## 對照表：現有的欄位、按鈕、提示各在哪裡
 
@@ -152,6 +152,7 @@
 | 手機工具列的「第 N 筆，共 M 筆」 | 手機不顯示（清單上看得到）；平板與桌面照舊 |
 | 窄畫面的資料欄（專案、時間、分支等） | 內文後面；右側放得下時仍在右側 |
 | 英文「Ask Agent to update」 | 「Request update」 |
+| 英文同一件事的兩種說法（Read the whole work／session、Proposed／Raised、Agent 決定的那一句） | 各留一種 |
 
 ### 今天
 

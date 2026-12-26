@@ -24,3 +24,5 @@ export function measureMutants(
   urls: (screen: string) => string,
   mutants: Mutant[],
 ): Promise<Array<{ name: string; screen: string; result: unknown; after: unknown }>>;
+/** What does not fit on each screen in English at one width. */
+export function measureEnglish(browser: Browser, urls: (screen: string) => string, width: number): Promise<string[]>;

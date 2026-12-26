@@ -447,6 +447,10 @@ onBeforeUnmount(() => store.setActive(false));
   overflow-wrap: anywhere;
 }
 
+.threads__owed li > button:lang(en) {
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+}
+
 .threads__owed li > button:hover {
   background: var(--bg-muted);
 }

@@ -125,6 +125,14 @@
       region: region(q, e),
     };
   };
+  // 字太長被裁掉時，畫面上看得到的右緣；沒被裁就是 0
+  const cutAt = (e, right) => {
+    for (let a = e; a && a !== document.body; a = a.parentElement) {
+      const edge = a.getBoundingClientRect().right;
+      if (getComputedStyle(a).overflowX !== "visible") return right > edge + 1 ? r5(edge) : 0;
+    }
+    return 0;
+  };
   const texts = [],
     controls = [],
     icons = [];
@@ -276,6 +284,7 @@
         top = Math.min(...rects.map(middle)),
         bottom = Math.max(...rects.map(middle)),
         left = Math.min(...rects.map((b) => b.left));
+      s.cut = cutAt(e, Math.max(...rects.map((b) => b.right)));
       s.x = r5(left);
       s.y = r5(top - half);
       s.w = r5(Math.max(...rects.map((b) => b.right)) - left);
