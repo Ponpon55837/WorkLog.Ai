@@ -17,6 +17,7 @@ export type StoreResolution = { store: WorkIntelligenceStore } | { failure: McpS
 export interface McpStoreAccessOptions {
   /** Least milliseconds from a failed open to the next attempt; a longer attempt is waited out for as long as it took. */
   retryIntervalMs?: number;
+  /** Never the wall clock: one set back would hold the next attempt off for as long as it was moved. */
   now?: () => number;
   onFailure?: (failure: McpStartupFailure) => void;
 }
@@ -57,7 +58,7 @@ export class McpStoreAccess {
     private readonly options: McpStoreAccessOptions = {},
   ) {
     this.retryIntervalMs = options.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS;
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? (() => performance.now());
   }
 
   public resolve(): StoreResolution {
