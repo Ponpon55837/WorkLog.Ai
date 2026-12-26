@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import type { AgentSetupUnitId, AgentSkillReason } from "./types.js";
 
 type FileChange = "create" | "update" | "delete";

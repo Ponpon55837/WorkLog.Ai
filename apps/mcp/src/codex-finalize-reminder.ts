@@ -1,4 +1,4 @@
-import { gateHookEntry } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
+import { gateHookEntry } from "../../../scripts/entry/node-range.mjs";
 
 // A thin shell for the Codex hook: on an unsupported Node.js it answers the event itself and ends with 0; otherwise it runs the hook.
 gateHookEntry(import.meta.url);

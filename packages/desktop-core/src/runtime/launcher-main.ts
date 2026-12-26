@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { MCP_LEASE_SCOPE_ENVIRONMENT } from "@work-intelligence/shared/mcp-runtime";

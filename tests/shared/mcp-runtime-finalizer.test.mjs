@@ -40,13 +40,10 @@ function createFixture() {
     );
   }
   writeFileSync(join(root, "packages/shared/dist/mcp-runtime.js"), 'export const runtime = "shared-mcp-runtime";\n');
-  mkdirSync(join(root, "plugins/work-intelligence/scripts"), { recursive: true });
-  writeFileSync(
-    join(root, "plugins/work-intelligence/scripts/node-range.mjs"),
-    'export const runtime = "node-range";\n',
-  );
+  mkdirSync(join(root, "scripts/entry"), { recursive: true });
+  writeFileSync(join(root, "scripts/entry/node-range.mjs"), 'export const runtime = "node-range";\n');
   for (const module of ["display-language.mjs", "desktop-integration.mjs"])
-    writeFileSync(join(root, "plugins/work-intelligence/scripts", module), "export const fixture = true;\n");
+    writeFileSync(join(root, "scripts/entry", module), "export const fixture = true;\n");
   mkdirSync(join(root, "apps/mcp/dist"), { recursive: true });
   writeFileSync(join(root, "apps/mcp/dist/build-compatibility.js"), "export const fixture = true;\n");
   return root;

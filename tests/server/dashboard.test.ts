@@ -157,15 +157,12 @@ describe("pnpm dashboard", () => {
     const home = temporaryDirectory();
     const checkout = join(home, "old-node");
     mkdirSync(join(checkout, "scripts"), { recursive: true });
-    mkdirSync(join(checkout, "plugins/work-intelligence/scripts"), { recursive: true });
+    mkdirSync(join(checkout, "scripts/entry"), { recursive: true });
     mkdirSync(join(checkout, "apps/server/dist"), { recursive: true });
     mkdirSync(join(checkout, "apps/web/dist"), { recursive: true });
     cpSync(dashboardScript, join(checkout, "scripts/dashboard.mjs"));
     for (const module of ["node-range.mjs", "display-language.mjs", "desktop-integration.mjs"])
-      cpSync(
-        join(repositoryRoot, "plugins/work-intelligence/scripts", module),
-        join(checkout, "plugins/work-intelligence/scripts", module),
-      );
+      cpSync(join(repositoryRoot, "scripts/entry", module), join(checkout, "scripts/entry", module));
     writeFileSync(join(checkout, "package.json"), JSON.stringify({ type: "module", engines: { node: ">=999.0.0" } }));
     writeFileSync(join(checkout, "apps/server/dist/index.js"), "");
     writeFileSync(join(checkout, "apps/web/dist/index.html"), "");

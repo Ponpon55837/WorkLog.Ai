@@ -11,7 +11,7 @@ import {
   type AgentSetupPlanOptions,
   type AgentSetupUnit,
 } from "@work-intelligence/agent-setup";
-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage } from "../../../scripts/entry/display-language.mjs";
 import { AGENT_SETUP_CLI_TEXT } from "./agent-setup-text.js";
 
 /** @internal test-only */

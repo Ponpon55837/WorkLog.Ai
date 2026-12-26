@@ -23,7 +23,7 @@ import {
 import type { ExportOptions, WorkIntelligenceStore } from "@work-intelligence/storage";
 import type { McpLeaseDiagnosis } from "@work-intelligence/shared/agent-observations";
 import type { McpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 import { sendError, sendJson } from "../http.js";
 import type { StagedImports } from "../staged-imports.js";
 import type { UsageOperations } from "../usage-scan.js";

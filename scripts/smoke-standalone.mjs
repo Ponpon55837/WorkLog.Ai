@@ -21,7 +21,7 @@ import { clearTimeout, setTimeout } from "node:timers";
 import { gunzipSync } from "node:zlib";
 import { buildStandalone } from "./build-standalone.mjs";
 import { checkBundledSqlite } from "./check-sqlite-version.mjs";
-import { writeDisplayLanguage } from "../plugins/work-intelligence/scripts/display-language.mjs";
+import { writeDisplayLanguage } from "./entry/display-language.mjs";
 
 const results = [];
 

@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { mcpContractFingerprint } from "@work-intelligence/shared/mcp-contract-fingerprint";
 import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { COMPLETENESS_RESOURCE_URI } from "./completeness-windows.js";
 import { createWorkIntelligenceMcpServer } from "./server.js";
 

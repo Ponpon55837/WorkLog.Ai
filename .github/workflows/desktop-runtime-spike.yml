@@ -43,7 +43,7 @@ jobs:
             echo "No runtime input changed; nothing to build."
           fi
         env:
-          RELEVANT: ^(packages/(desktop-core|storage|shared)/|apps/(server|mcp)/|scripts/desktop-runtime-spike/|scripts/build-standalone\.mjs$|package\.json$|pnpm-lock\.yaml$|\.github/workflows/desktop-runtime-spike\.yml$)
+          RELEVANT: ^(packages/(desktop-core|storage|shared)/|apps/(server|mcp)/|scripts/entry/|scripts/desktop-runtime-spike/|scripts/build-standalone\.mjs$|package\.json$|pnpm-lock\.yaml$|\.github/workflows/desktop-runtime-spike\.yml$)
 
       - if: steps.scope.outputs.relevant == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

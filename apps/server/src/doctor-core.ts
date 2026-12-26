@@ -18,7 +18,7 @@ import type {
   SystemAgentConnections,
   UserServiceStatus,
 } from "@work-intelligence/core";
-import { satisfiesNodeRange, unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
+import { satisfiesNodeRange, unsupportedNodeMessage } from "../../../scripts/entry/node-range.mjs";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
 import { getSqliteRuntimeStatus } from "./sqlite-runtime.js";
 import {
@@ -49,7 +49,7 @@ import {
   targetPath,
   inspectMovedAgents,
 } from "@work-intelligence/agent-setup";
-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { DOCTOR_TEXT } from "./doctor-text.js";
 
 const ROOT_DIRECTORY = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");

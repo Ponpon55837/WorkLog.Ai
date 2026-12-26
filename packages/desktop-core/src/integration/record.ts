@@ -17,7 +17,7 @@ const WINDOWS_VERBATIM_PREFIX = "\\\\?\\";
 
 /**
  * A same-user writer of this record is no new privilege boundary, but it must not widen one: readers refuse anything
- * another user or a network share could control. The dependency-free reader is plugins/work-intelligence/scripts/desktop-integration.mjs.
+ * another user or a network share could control. The dependency-free reader is scripts/entry/desktop-integration.mjs.
  */
 
 /** Paths and a version only, never the database path or user data: any process of this user may read it. */
@@ -76,7 +76,7 @@ export function integrationRecordPath(inputs: IntegrationDirectoryInputs): strin
   return path.join(integrationConfigDirectory(inputs), INTEGRATION_RECORD_FILE_NAME);
 }
 
-/** Strict on purpose; plugins/work-intelligence/scripts/desktop-integration.mjs applies the same rules and tests feed both. */
+/** Strict on purpose; scripts/entry/desktop-integration.mjs applies the same rules and tests feed both. */
 function recordSchema(platform: NodeJS.Platform) {
   const paths = pathModule(platform);
   const absolute = z

@@ -13,12 +13,9 @@ import {
   windowsSystemTool,
 } from "@work-intelligence/shared/windows-system-tool";
 import type { UserServiceManager, UserServiceState, UserServiceStatus } from "@work-intelligence/core";
-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
-import {
-  unsupportedNodeMessage,
-  UNSUPPORTED_NODE_EXIT_CODE,
-} from "../../../plugins/work-intelligence/scripts/node-range.mjs";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage } from "../../../scripts/entry/display-language.mjs";
+import { unsupportedNodeMessage, UNSUPPORTED_NODE_EXIT_CODE } from "../../../scripts/entry/node-range.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { USER_SERVICE_TEXT, type TaskFieldName } from "./user-service-text.js";
 
 /** @internal test-only */

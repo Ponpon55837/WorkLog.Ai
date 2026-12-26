@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 
 type NoParams = Record<never, never>;
 

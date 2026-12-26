@@ -1,6 +1,6 @@
 import { commandName, STANDALONE_COMMAND_NAME } from "@work-intelligence/shared";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
 import type { TextTable } from "./text-table.js";
 

@@ -28,7 +28,7 @@ import {
   processLanguage,
   writeDisplayLanguage,
   type DisplayLanguage,
-} from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+} from "../../../scripts/entry/display-language.mjs";
 import { createFolderPicker } from "./folder-picker.js";
 import { BackupWorkerOutOfMemoryError, BackupWorkerTimeoutError } from "./backup-worker-errors.js";
 import { inspectAgentConnections } from "./doctor-core.js";

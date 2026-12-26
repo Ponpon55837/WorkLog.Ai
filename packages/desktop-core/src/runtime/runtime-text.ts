@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 
 /** A sentence whose language is chosen where it is shown. */
 export type LocalizedText = (language: DisplayLanguage) => string;

@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { transformSync } from "esbuild";
 import { afterAll, describe, expect, it } from "vitest";
-import { UNSUPPORTED_NODE_EXIT_CODE } from "../../plugins/work-intelligence/scripts/node-range.mjs";
+import { UNSUPPORTED_NODE_EXIT_CODE } from "../../scripts/entry/node-range.mjs";
 
 const ROOT = new URL("../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
-const NODE_RANGE = "plugins/work-intelligence/scripts/node-range.mjs";
+const NODE_RANGE = "scripts/entry/node-range.mjs";
 /** What the gate imports, so every installed layout carries it too. */
 const GATE_IMPORTS = ["display-language.mjs", "desktop-integration.mjs"];
 
@@ -76,12 +76,10 @@ function reachesOnlyBuiltIns(file: string, seen = new Set<string>()): string[] {
   return staticImports(read(file)).flatMap((specifier) => {
     if (specifier.startsWith("node:")) return [];
     if (specifier.startsWith(".") && specifier.endsWith(".mjs")) {
-      // The standalone bin's siblings are copied from the plugin scripts by the build.
+      // The standalone bin's siblings are copied from scripts/entry by the build.
       const sibling = join(dirname(file), specifier).replaceAll("\\", "/");
       return reachesOnlyBuiltIns(
-        existsSync(new URL(sibling, ROOT))
-          ? sibling
-          : `plugins/work-intelligence/scripts/${specifier.replace(/^\.\//, "")}`,
+        existsSync(new URL(sibling, ROOT)) ? sibling : `scripts/entry/${specifier.replace(/^\.\//, "")}`,
         seen,
       );
     }
@@ -166,13 +164,10 @@ describe("a shell on a Node.js without node:sqlite", () => {
     const name = file.split("/").pop()?.replace(/\.ts$/, ".js") ?? "";
     const source = read(file);
     mkdirSync(join(root, "apps/app/dist"), { recursive: true });
-    mkdirSync(join(root, "plugins/work-intelligence/scripts"), { recursive: true });
+    mkdirSync(join(root, "scripts/entry"), { recursive: true });
     cpSync(new URL(NODE_RANGE, ROOT), join(root, NODE_RANGE));
     for (const module of GATE_IMPORTS)
-      cpSync(
-        new URL(`plugins/work-intelligence/scripts/${module}`, ROOT),
-        join(root, `plugins/work-intelligence/scripts/${module}`),
-      );
+      cpSync(new URL(`scripts/entry/${module}`, ROOT), join(root, `scripts/entry/${module}`));
     writeFileSync(
       join(root, "package.json"),
       JSON.stringify({ type: "module", ...(engines === undefined ? {} : { engines: { node: engines } }) }),
@@ -247,8 +242,7 @@ describe("a shell on a Node.js without node:sqlite", () => {
     mkdirSync(join(root, "libexec/apps/server/dist"), { recursive: true });
     cpSync(new URL("scripts/standalone/work-intelligence.mjs", ROOT), join(root, "bin/work-intelligence.mjs"));
     cpSync(new URL(NODE_RANGE, ROOT), join(root, "bin/node-range.mjs"));
-    for (const module of GATE_IMPORTS)
-      cpSync(new URL(`plugins/work-intelligence/scripts/${module}`, ROOT), join(root, `bin/${module}`));
+    for (const module of GATE_IMPORTS) cpSync(new URL(`scripts/entry/${module}`, ROOT), join(root, `bin/${module}`));
     writeFileSync(
       join(root, "package.json"),
       JSON.stringify({ type: "module", ...(engines === undefined ? {} : { engines: { node: engines } }) }),

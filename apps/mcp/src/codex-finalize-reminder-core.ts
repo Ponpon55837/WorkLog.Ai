@@ -13,7 +13,7 @@ import {
 import { tmpdir, userInfo } from "node:os";
 import { resolve, sep } from "node:path";
 import { readInstant } from "@work-intelligence/core";
-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage } from "../../../scripts/entry/display-language.mjs";
 import {
   compactedSessionReminder,
   findTrackedRoot,

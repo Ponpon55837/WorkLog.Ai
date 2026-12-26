@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler, type ApiHandlerOptions } from "../../apps/server/src/server.js";
-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
 
 // The server reads its allowed origins when it is loaded, and a built web app would leave the list empty.
 vi.hoisted(() => {

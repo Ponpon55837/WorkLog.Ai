@@ -3,9 +3,9 @@ import { stdin, stdout } from "node:process";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
-import { unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
+import { unsupportedNodeMessage } from "../../../scripts/entry/node-range.mjs";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { resolveServerPort } from "./server-port.js";
 import type { TextTable } from "./text-table.js";
 import {

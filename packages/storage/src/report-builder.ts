@@ -1,6 +1,6 @@
 import type { ReportMetricComparison, WorkReport } from "@work-intelligence/core";
 import { calendarDateIn, reportMarkdownText } from "@work-intelligence/core";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { REPORT_MARKDOWN_TEXT, sourceIdLines } from "./report-summary-text.js";
 import { reportInLanguage, type ReportRiskFact } from "./report-wording.js";
 

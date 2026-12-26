@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import process from "node:process";
 import { clearInterval, setInterval } from "node:timers";
-import { UNSUPPORTED_NODE_EXIT_CODE } from "../plugins/work-intelligence/scripts/node-range.mjs";
+import { UNSUPPORTED_NODE_EXIT_CODE } from "./entry/node-range.mjs";
 
 // The fourth argument is the pnpm path. It is still accepted so service configs written by 1.7.31 and earlier keep
 // starting, and the desktop App still recognises them, but it is no longer run: `pnpm start` is only

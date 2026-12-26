@@ -23,7 +23,7 @@ import {
   type VerifiedDatabaseConfig,
 } from "./database-preflight.js";
 import type { DesktopHandlerOptions } from "./desktop-services.js";
-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage } from "../../../scripts/entry/display-language.mjs";
 import { describeListenError } from "./listen-error.js";
 import type { TextTable } from "./text-table.js";
 import { createApiHandler } from "./server.js";

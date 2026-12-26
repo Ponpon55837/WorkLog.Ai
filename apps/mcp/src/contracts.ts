@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 
 /**
  * The language a report or a Knowledge page is written in. It completes the sentence of its contract below, so an entry

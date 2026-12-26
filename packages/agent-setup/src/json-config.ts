@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { JSON_OBJECT, displayPath, readRegularFile } from "./files.js";
 import type { JsonMutationSpec, ManagedEntry } from "./types.js";
 import { entryIndex, removeEntry, setEntry } from "./manifest.js";

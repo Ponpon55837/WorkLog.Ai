@@ -215,7 +215,7 @@ import {
 } from "./request-receipt.js";
 import { PROCESS_TEXT } from "./process-text.js";
 import { PROMPT_TEXT } from "./prompt-text.js";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { serverLanguage } from "./server-language.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";

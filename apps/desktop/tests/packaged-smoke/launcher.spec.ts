@@ -22,7 +22,7 @@ import {
 
 const SESSION_TIMEOUT_MS = 60_000;
 const repositoryRoot = join(import.meta.dirname, "..", "..", "..", "..");
-const integrationScript = join(repositoryRoot, "plugins", "work-intelligence", "scripts", "desktop-integration.mjs");
+const integrationScript = join(repositoryRoot, "scripts", "entry", "desktop-integration.mjs");
 /** What the standalone package's `mcp` does with an installed App: find the launcher through the record and run it. */
 const THROUGH_RECORD = `import { resolveDesktopLauncher, runDesktopLauncher } from ${JSON.stringify(pathToFileURL(integrationScript).href)};
 runDesktopLauncher(resolveDesktopLauncher());`;

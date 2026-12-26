@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { processLanguage, writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 

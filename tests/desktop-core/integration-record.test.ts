@@ -12,10 +12,7 @@ import {
   publishIntegrationRecord,
   readIntegrationRecord,
 } from "../../packages/desktop-core/src/integration/index.js";
-import {
-  configDirectory,
-  parseDesktopIntegration,
-} from "../../plugins/work-intelligence/scripts/desktop-integration.mjs";
+import { configDirectory, parseDesktopIntegration } from "../../scripts/entry/desktop-integration.mjs";
 
 let directory = "";
 

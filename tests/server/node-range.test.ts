@@ -7,7 +7,7 @@ import {
   satisfiesNodeRange,
   UNSUPPORTED_NODE_EXIT_CODE,
   unsupportedNodeMessage,
-} from "../../plugins/work-intelligence/scripts/node-range.mjs";
+} from "../../scripts/entry/node-range.mjs";
 
 const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const ENGINES_NODE = (JSON.parse(read("package.json")) as { engines: { node: string } }).engines.node;
@@ -149,7 +149,7 @@ describe("the gate sites use the one evaluator", () => {
     const code = read("scripts/standalone/node-range.mjs")
       .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "")
       .trim();
-    expect(code).toBe('export * from "../../plugins/work-intelligence/scripts/node-range.mjs";');
+    expect(code).toBe('export * from "../entry/node-range.mjs";');
   });
 
   it("the builds copy engines.node beside each bundle, where its shells read it", () => {

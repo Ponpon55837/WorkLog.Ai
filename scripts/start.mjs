@@ -3,8 +3,8 @@ import { error, warn } from "node:console";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
-import { gateScriptEntry } from "../plugins/work-intelligence/scripts/node-range.mjs";
-import { processLanguage } from "../plugins/work-intelligence/scripts/display-language.mjs";
+import { gateScriptEntry } from "./entry/node-range.mjs";
+import { processLanguage } from "./entry/display-language.mjs";
 
 const TEXT = {
   "zh-TW": {

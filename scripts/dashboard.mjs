@@ -62,9 +62,8 @@ async function openInBrowser(url) {
 /** The refusal start.mjs would give this Node.js, or undefined. Optional like the desktop hand-off: a copy of this script without those modules beside it skips it. */
 async function unsupportedNodeRefusal(root) {
   try {
-    const { readEnginesNode, unsupportedNodeMessage } =
-      await import("../plugins/work-intelligence/scripts/node-range.mjs");
-    const { processLanguage } = await import("../plugins/work-intelligence/scripts/display-language.mjs");
+    const { readEnginesNode, unsupportedNodeMessage } = await import("./entry/node-range.mjs");
+    const { processLanguage } = await import("./entry/display-language.mjs");
     const range = readEnginesNode(join(root, "package.json"));
     return unsupportedNodeMessage(range, process.versions.node, processLanguage());
   } catch {
@@ -107,7 +106,7 @@ async function ensureDashboard({ root = repositoryRoot, environment = process.en
 async function handOffToDesktopApp(options) {
   let integration;
   try {
-    integration = await import("../plugins/work-intelligence/scripts/desktop-integration.mjs");
+    integration = await import("./entry/desktop-integration.mjs");
   } catch {
     return false;
   }

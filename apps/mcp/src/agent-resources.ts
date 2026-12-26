@@ -5,7 +5,7 @@ import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/serv
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { architectureDiagramSchema } from "@work-intelligence/schema";
 import { z } from "zod";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { COMPLETENESS_RESOURCE_URI, completenessResource } from "./completeness-windows.js";
 import { QUOTED_TEXT } from "./contracts.js";
 

@@ -28,7 +28,7 @@ import type {
   ProjectDataImportUpload,
   StagedProjectDataImportInspection,
 } from "./routes/router.js";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { hasTransferSpace, TRANSFER_DISK_FULL_MESSAGE } from "./transfer-workspace.js";
 
 /** @internal test-only */

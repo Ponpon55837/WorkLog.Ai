@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { realpathSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { satisfiesNodeRange } from "../../../../plugins/work-intelligence/scripts/node-range.mjs";
+import { satisfiesNodeRange } from "../../../../scripts/entry/node-range.mjs";
 import {
   attachLog,
   closeQuietly,
