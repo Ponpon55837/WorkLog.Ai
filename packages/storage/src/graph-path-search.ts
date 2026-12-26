@@ -489,138 +489,152 @@ export class GraphPathSearch {
    * or null. Each statement reads its index range in index order with no LIMIT and no sort, so the rows the search
    * pulls are the rows SQLite reads.
    */
-  private *candidates(id: string): Generator<Candidate> {
+  private candidates(id: string): IterableIterator<Candidate> {
     const parsed = parseNodeId(id);
-    if (!parsed) return;
-    if (parsed.kind === "project") {
-      const projectId = parsed.parts[0]!;
-      // Knowledge of the project that no live Session holds (a live Session's Knowledge is reached through it).
-      for (const row of this.db
-        .prepare(
-          `SELECT k.id,
-                  (SELECT s.voided_at IS NULL FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
-                   WHERE s.id = k.session_id) AS session_live
-             FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-            WHERE k.project_id = ? AND k.status = 'active'
-            ORDER BY k.updated_at DESC, k.walk_seq DESC`,
-        )
-        .iterate(projectId) as Iterable<{ id: string; session_live: number | null }>) {
-        yield row.session_live !== 1 ? this.knowledgeEdge(row.id, id) : null;
-      }
-      for (const row of this.db
-        .prepare(
-          `SELECT s.id FROM ${LIVE_SESSIONS_OF_PROJECT} WHERE s.project_id = ? AND s.voided_at IS NULL
-            ORDER BY s.completed_at DESC, s.walk_seq DESC`,
-        )
-        .iterate(projectId) as Iterable<{ id: string }>) {
-        yield {
-          next: `session:${row.id}`,
-          edge: recorded({
-            id: `contains:${projectId}:${row.id}`,
-            from: id,
-            to: `session:${row.id}`,
-            kind: "contains",
-          }),
-        };
-      }
-      return;
+    if (!parsed) return [].values();
+    const [first, path] = parsed.parts as [string, string];
+    switch (parsed.kind) {
+      case "project":
+        return this.projectCandidates(id, first);
+      case "session":
+        return this.sessionCandidates(id, first);
+      case "file":
+        return this.fileCandidates(first, path);
+      case "knowledge":
+        return this.knowledgeCandidates(id, first);
+      default:
+        return this.evidenceCandidates(id, first);
     }
-    if (parsed.kind === "session") {
-      const session = this.session(parsed.parts[0]!);
-      if (!session) return;
-      for (const file of session.changedFiles) {
-        yield {
-          next: fileNodeId(session.projectId, file),
-          edge: recorded(changedFileEdge(session.id, session.projectId, file)),
-        };
-      }
-      for (const row of this.db
-        .prepare(
-          `SELECT k.id, k.status FROM ${throughIndex("idx_knowledge_session_updated", "k")}
-           WHERE k.session_id = ? ORDER BY k.updated_at DESC`,
-        )
-        .iterate(session.id) as Iterable<{ id: string; status: string }>) {
-        yield row.status === "active" ? this.knowledgeEdge(row.id, id) : null;
-      }
-      for (const row of this.db
-        .prepare(
-          `SELECT e.id, e.voided_at FROM ${throughIndex("idx_evidence_session_captured", "e")}
-           WHERE e.session_id = ? ORDER BY e.captured_at ASC`,
-        )
-        .iterate(session.id) as Iterable<{ id: string; voided_at: string | null }>) {
-        yield row.voided_at === null
-          ? {
-              next: `evidence:${row.id}`,
-              edge: recorded({
-                id: `has-evidence:${session.id}:${row.id}`,
-                from: id,
-                to: `evidence:${row.id}`,
-                kind: "has_evidence",
-              }),
-            }
-          : null;
-      }
-      const links = linkCandidates(this.db, "all", session.id, 0);
-      try {
-        for (let row = links.next(); !row.done; row = links.next()) {
-          const link = row.value;
-          if (link.other_id === null || !this.sessionNodeAllowed(link)) {
-            yield null;
-            continue;
-          }
-          const [made, to] = link.direction === 0 ? [session.id, link.other_id] : [link.other_id, session.id];
-          yield {
-            next: `session:${link.other_id}`,
-            edge: recorded({
-              id: `session_link:${made}:${to}`,
-              from: `session:${to}`,
-              to: `session:${made}`,
-              kind: "session_link",
-            }),
-          };
-        }
-      } finally {
-        links.return?.();
-      }
+  }
+
+  private *projectCandidates(id: string, projectId: string): Generator<Candidate> {
+    // Knowledge of the project that no live Session holds (a live Session's Knowledge is reached through it).
+    for (const row of this.db
+      .prepare(
+        `SELECT k.id,
+                (SELECT s.voided_at IS NULL FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
+                 WHERE s.id = k.session_id) AS session_live
+           FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+          WHERE k.project_id = ? AND k.status = 'active'
+          ORDER BY k.updated_at DESC, k.walk_seq DESC`,
+      )
+      .iterate(projectId) as Iterable<{ id: string; session_live: number | null }>) {
+      yield row.session_live !== 1 ? this.knowledgeEdge(row.id, id) : null;
+    }
+    for (const row of this.db
+      .prepare(
+        `SELECT s.id FROM ${LIVE_SESSIONS_OF_PROJECT} WHERE s.project_id = ? AND s.voided_at IS NULL
+          ORDER BY s.completed_at DESC, s.walk_seq DESC`,
+      )
+      .iterate(projectId) as Iterable<{ id: string }>) {
       yield {
-        next: `project:${session.projectId}`,
+        next: `session:${row.id}`,
         edge: recorded({
-          id: `contains:${session.projectId}:${session.id}`,
-          from: `project:${session.projectId}`,
-          to: id,
+          id: `contains:${projectId}:${row.id}`,
+          from: id,
+          to: `session:${row.id}`,
           kind: "contains",
         }),
       };
-      return;
     }
-    if (parsed.kind === "file") {
-      const [projectId, path] = parsed.parts as [string, string];
-      for (const row of sessionsOfFile(this.db, projectId, path)) {
-        yield { next: `session:${row.id}`, edge: recorded(changedFileEdge(row.id, projectId, path)) };
-      }
-      return;
-    }
-    if (parsed.kind === "knowledge") {
-      const node = this.node(id);
-      if (!node) return;
-      const parentId = this.parentOfKnowledge(parsed.parts[0]!, node);
+  }
+
+  private *sessionCandidates(id: string, sessionId: string): Generator<Candidate> {
+    const session = this.session(sessionId);
+    if (!session) return;
+    for (const file of session.changedFiles) {
       yield {
-        next: parentId,
-        edge: recorded({
-          id: `has-knowledge:${parentId}:${parsed.parts[0]}`,
-          from: parentId,
-          to: id,
-          kind: "has_knowledge",
-        }),
+        next: fileNodeId(session.projectId, file),
+        edge: recorded(changedFileEdge(session.id, session.projectId, file)),
       };
-      return;
     }
+    for (const row of this.db
+      .prepare(
+        `SELECT k.id, k.status FROM ${throughIndex("idx_knowledge_session_updated", "k")}
+         WHERE k.session_id = ? ORDER BY k.updated_at DESC`,
+      )
+      .iterate(session.id) as Iterable<{ id: string; status: string }>) {
+      yield row.status === "active" ? this.knowledgeEdge(row.id, id) : null;
+    }
+    for (const row of this.db
+      .prepare(
+        `SELECT e.id, e.voided_at FROM ${throughIndex("idx_evidence_session_captured", "e")}
+         WHERE e.session_id = ? ORDER BY e.captured_at ASC`,
+      )
+      .iterate(session.id) as Iterable<{ id: string; voided_at: string | null }>) {
+      yield row.voided_at === null
+        ? {
+            next: `evidence:${row.id}`,
+            edge: recorded({
+              id: `has-evidence:${session.id}:${row.id}`,
+              from: id,
+              to: `evidence:${row.id}`,
+              kind: "has_evidence",
+            }),
+          }
+        : null;
+    }
+    const links = linkCandidates(this.db, "all", session.id, 0);
+    try {
+      for (let row = links.next(); !row.done; row = links.next()) {
+        const link = row.value;
+        if (link.other_id === null || !this.sessionNodeAllowed(link)) {
+          yield null;
+          continue;
+        }
+        const [made, to] = link.direction === 0 ? [session.id, link.other_id] : [link.other_id, session.id];
+        yield {
+          next: `session:${link.other_id}`,
+          edge: recorded({
+            id: `session_link:${made}:${to}`,
+            from: `session:${to}`,
+            to: `session:${made}`,
+            kind: "session_link",
+          }),
+        };
+      }
+    } finally {
+      links.return?.();
+    }
+    yield {
+      next: `project:${session.projectId}`,
+      edge: recorded({
+        id: `contains:${session.projectId}:${session.id}`,
+        from: `project:${session.projectId}`,
+        to: id,
+        kind: "contains",
+      }),
+    };
+  }
+
+  private *fileCandidates(projectId: string, path: string): Generator<Candidate> {
+    for (const row of sessionsOfFile(this.db, projectId, path)) {
+      yield { next: `session:${row.id}`, edge: recorded(changedFileEdge(row.id, projectId, path)) };
+    }
+  }
+
+  private *knowledgeCandidates(id: string, knowledgeId: string): Generator<Candidate> {
+    const node = this.node(id);
+    if (!node) return;
+    const parentId = this.parentOfKnowledge(knowledgeId, node);
+    yield {
+      next: parentId,
+      edge: recorded({
+        id: `has-knowledge:${parentId}:${knowledgeId}`,
+        from: parentId,
+        to: id,
+        kind: "has_knowledge",
+      }),
+    };
+  }
+
+  private *evidenceCandidates(id: string, evidenceId: string): Generator<Candidate> {
     const node = this.node(id);
     if (node?.sessionId) {
       yield {
         next: `session:${node.sessionId}`,
         edge: recorded({
-          id: `has-evidence:${node.sessionId}:${parsed.parts[0]}`,
+          id: `has-evidence:${node.sessionId}:${evidenceId}`,
           from: `session:${node.sessionId}`,
           to: id,
           kind: "has_evidence",
