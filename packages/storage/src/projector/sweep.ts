@@ -26,7 +26,7 @@ import {
 
 /** T: how often an idle sweep looks, the same beat as the API's event poll. */
 export const SWEEP_IDLE_MS = 2_000;
-// g0, τ and N are provisional: P2-10 sets them from measurements on real data.
+// g0, τ and N were measured on real data and kept (#659). They bound a sweep's share of the thread, not a request's wait.
 const SWEEP_MIN_GAP_MS = 20;
 /** @internal test-only until a reader uses the read gate. */
 export const SWEEP_SLICE_MS = 50;

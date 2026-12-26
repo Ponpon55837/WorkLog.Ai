@@ -161,7 +161,7 @@ Root `pnpm build` 在任何 runtime dist 清理前建立排他的進行標記，
 
 ## SQLite 多程序壓力測試（DT-07）
 
-`pnpm test:sqlite-stress`（不在 `pnpm test` 內；`WI_SQLITE_STRESS_SECONDS` 設負載秒數，預設 45，`WI_SQLITE_STRESS_SEED` 重用種子）。三個平台與打包 smoke 跑同一份 `tests/stress/`。角色：4 個寫入行程（0、1 同時跑投影掃動，2、3 像命令列一樣不跑）、1 個只跑掃動的 `sweeper`、2 個讀取行程、1 個 checkpoint 行程、快照行程、1 個 `churner`（不跑掃動；刪除 Session，並每三輪用一個交易改 600 個 Session，超過掃動一片的 500）；寫入行程與 `sweeper` 會被 SIGKILL 後重開。掃動的清單是產品的 `PROJECTIONS` 加一個測試投影（`tests/stress/stress-projection.ts`：每個 Session 一列，`seen` 是 derive 讀到的佇列 revision；聚合是每專案列數）。測試投影在建立任何 Session 前先追平，所以負載期間沒有 walk。
+`pnpm test:sqlite-stress`（不在 `pnpm test` 內；`WI_SQLITE_STRESS_SECONDS` 設負載秒數，預設 45，`WI_SQLITE_STRESS_SEED` 重用種子）。三個平台與打包 smoke 跑同一份 `tests/stress/`。角色：4 個寫入行程（0、1 同時跑投影掃動，2、3 像命令列一樣不跑）、1 個只跑掃動的 `sweeper`、2 個讀取行程、1 個 checkpoint 行程、快照行程、1 個 `api`（掃動之外每 20 ms 有一個列表請求到期）、1 個 `observer`（只讀佇列與檢查點）、1 個 `churner`（不跑掃動；刪除 Session，並每三輪用一個交易改 600 個 Session，超過掃動一片的 500）；寫入行程與 `sweeper` 會被 SIGKILL 後重開。掃動的清單是產品的 `PROJECTIONS` 加一個測試投影（`tests/stress/stress-projection.ts`：每個 Session 一列，`seen` 是 derive 讀到的佇列 revision；聚合是每專案列數）。測試投影在建立任何 Session 前先追平，所以負載期間沒有 walk。
 
 c 是測試投影的 `last_revision`，rev(e) 是 e 的佇列列 revision。每個完成的快照、每次 SIGKILL 之後、最終檔，在一個讀交易裡各用一句 SQL 檢查（檢查到的 `rev ≤ c` Session 總數必須大於 0）：
 
@@ -173,6 +173,8 @@ c 是測試投影的 `last_revision`，rev(e) 是 e 的佇列列 revision。每�
 寫入行程、讀者、checkpointer、snapshotter、`churner` 停止後，只剩 `sweeper`。測試先提交一次刪除與 600 列的積壓，再握住寫入鎖 3 秒後回滾：之後沒有任何提交會叫醒掃動，待處理列數（含已刪除實體還沒回收的佇列列）仍必須在 30 秒內變成 0（以唯讀連線輪詢）。全部行程結束後，清單的表與聚合必須等於重設再重建的結果；最後依序停用測試投影、停用全部投影（沒有狀態列），各刪一個 Session，剩下的掃動必須仍能回收那一列。還原比對排除 `DERIVED_TABLES` 與清單的表、聚合，還原後 `projection_state` 是 0 列。結果檔的 `projection.advancedDuringLoad` 是停止時與開始時的 c 之差（以 revision 計），`projection.pendingAtStop` 是停止時的待處理列數；兩者只報告。`sweeper` 的掃動會吞下忙碌與 SQLite 錯誤，`busyGate` 只數它丟出的部分（開啟資料庫時）。
 
 除了資料正確性，`busyGate` 也是門檻：寫入行程在 5 秒 `busy_timeout` 之後丟出的 `SQLITE_BUSY` 不得超過 max(5, 寫入次數的 2%)，其他角色一次也不行；checkpoint 的 `busy` 旗標只報告。
+
+**量測（只記錄，不設毫秒門檻）。** 主測試的結果檔 `measuredMs` 有事件迴圈延遲、請求延遲（從到期時刻算起）、前景寫入、含 COMMIT 的持鎖時間（寫入與推進分開）、最舊等待、提交到所有投影追上的時間，各列 p50、p95、p99 與最大值。第二條測試用同一個種子、同一個寫入排程跑兩次：一次照產品推進，一次完全沒有投影，寫進 `perf-results/sqlite-stress-placement-<平台>.json`。它在 p95、p99 與最大值各算一次「推進讓請求多等的時間 ≤ 沒有推進時一次前景寫入的時間」，回答推進能不能留在回應請求的執行緒；只記錄，不判定紅綠。
 
 ## 桌面版打包與煙霧測試（1.6.45）
 
