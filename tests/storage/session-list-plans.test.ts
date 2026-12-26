@@ -294,6 +294,19 @@ describe("Sessions list query plans", () => {
           },
           { agentClient: "codex" },
         );
+      const saveChange = (opened: WorkIntelligenceStore, path: string, day: number) => {
+        const saved = opened.finalizeSession({
+          projectRoot,
+          idempotencyKey: `named-indexes-path-${Math.random()}`,
+          title: "Path Session",
+          summary: "A Session that changed a file.",
+          completedAt: `2026-01-0${day}T00:00:00.000Z`,
+          changedFiles: [path],
+          verification: { status: "passed" },
+        });
+        if (saved.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+        return saved.session.id;
+      };
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
         idx_sessions_completed: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
@@ -303,7 +316,12 @@ describe("Sessions list query plans", () => {
         idx_knowledge_feedback_knowledge_occurred_walk: (opened) => opened.searchKnowledge({ projectRoot }),
         idx_sessions_project_voided_completed: (opened) =>
           opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true }, { limit: 5 }),
-        idx_sessions_id_project: (opened) => opened.getRelatedWork(cited),
+        idx_sessions_id_project: (opened) => {
+          saveChange(opened, "src/related.ts", 5);
+          const saved = saveChange(opened, "src/related.ts", 6);
+          buildProjections(opened);
+          return opened.getRelatedWork(saved);
+        },
         idx_sessions_project_receipt: (opened) => opened.getKnowledgePageContext({ projectRoot, slug: "architecture" }),
         idx_sessions_commit_sha: (opened) => opened.listSessionsForAgent({ commitSha: "abc", limit: 5 }),
         idx_outstanding_items_session: (opened) => opened.pendingOutstandingItemsForSessions([cited]),
@@ -458,20 +476,8 @@ describe("Sessions list query plans", () => {
         // The path projection reads a key's newest time again when the Session that held it leaves.
         idx_session_paths_narrow: (opened) => {
           const path = `src/narrow-${Math.random()}.ts`;
-          const save = (day: number) => {
-            const saved = opened.finalizeSession({
-              projectRoot,
-              idempotencyKey: `named-indexes-path-${Math.random()}`,
-              title: "Path Session",
-              summary: "A Session that changed a file.",
-              completedAt: `2026-01-0${day}T00:00:00.000Z`,
-              changedFiles: [path],
-            });
-            if (saved.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-            return saved.session.id;
-          };
-          save(5);
-          const newest = save(6);
+          saveChange(opened, path, 5);
+          const newest = saveChange(opened, path, 6);
           const catchUp = () => {
             while (!isProjectionCurrent(opened.databaseHandle, SESSION_PATHS)) {
               for (const work of ["changes", "walk"] as const) {

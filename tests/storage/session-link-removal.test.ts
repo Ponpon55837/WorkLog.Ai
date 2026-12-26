@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport, SessionLinkRelation } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { at, fixture } from "../helpers/repro-fixture.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 
@@ -83,6 +84,7 @@ describe("removing a Session link", () => {
       return timeline.outcome === "timeline" ? timeline.links.length : -1;
     };
     const relatedIds = () => f.store.getRelatedWork(sibling).items.map((item) => item.id);
+    buildProjections(f.store);
     expect(edgeCount()).toBe(2);
     expect(path()).toMatchObject({ found: true });
     expect(timelineLinks()).toBe(2);

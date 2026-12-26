@@ -30,7 +30,7 @@ export function rebuildSearch(db: DatabaseSync): void {
 }
 
 /**
- * For a test about what a report, hotspot or search answer holds, not about the states of the index: each such read of
+ * For a test about what a report, hotspot, search or related-work answer holds, not about the states of the index: each such read of
  * `store` finds the projections built and caught up, as after a sweep that has had time.
  */
 export function builtBeforeReads<Store extends WorkIntelligenceStore>(store: Store): Store {
@@ -45,6 +45,7 @@ export function builtBeforeReads<Store extends WorkIntelligenceStore>(store: Sto
     "getContext",
     "searchKnowledgeForAgent",
     "searchKnowledgeCompactForAgent",
+    "getRelatedWork",
   ] as const;
   for (const name of names) {
     const read = store[name] as (...args: unknown[]) => unknown;

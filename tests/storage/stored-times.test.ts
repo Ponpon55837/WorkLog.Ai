@@ -145,7 +145,7 @@ const YEAR_MINUS_ONE = [
 // `TIME_COLUMN_COPIES`; the upgrade and the trigger rebuild set each copy of a respelled source in the same transaction,
 // so no copy ever differs from its source and nothing is left for a read to rebuild.
 const SAMPLE_46 = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
-const DERIVED_TIME_TABLES = ["search_chunks", "search_paths", "related_work_paths"] as const;
+const DERIVED_TIME_TABLES = ["search_chunks", "search_paths"] as const;
 
 /** Per copy in the list, the rows whose text differs from their source's, dirty or not. */
 function copyMismatches(db: DatabaseSync): number[] {
@@ -236,31 +236,6 @@ function searchIndexDigest(db: DatabaseSync): string {
   db.exec("DROP TABLE temp.digest_vocab");
   return hash.digest("hex");
 }
-
-const relatedWorkRows = (db: DatabaseSync) =>
-  db.prepare("SELECT doc_id, project_id, path, doc_date FROM related_work_paths ORDER BY doc_id, path").all();
-
-/** Every Session's related-work paths rebuilt from the facts, one read per tracked project. */
-function rebuildRelatedWork(store: WorkIntelligenceStore, db: DatabaseSync): void {
-  db.exec(`INSERT OR IGNORE INTO related_work_dirty (session_id, project_id)
-    SELECT id, project_id FROM sessions WHERE project_id IS NOT NULL`);
-  const anchors = db
-    .prepare(
-      `SELECT min(s.id) AS id FROM sessions s JOIN projects p ON p.id = s.project_id
-       WHERE s.voided_at IS NULL GROUP BY s.project_id`,
-    )
-    .all() as Array<{ id: string }>;
-  for (const anchor of anchors) store.getRelatedWork(anchor.id);
-}
-
-const dirtyDocuments = (db: DatabaseSync) => ({
-  related: (
-    db.prepare("SELECT session_id, project_id FROM related_work_dirty ORDER BY session_id").all() as Array<{
-      session_id: string;
-      project_id: string;
-    }>
-  ).map((row) => `${row.session_id}:${row.project_id}`),
-});
 
 /** `iso` respelled with a +08:00 offset: the same instant, as a 1.7 writer could have stored it. */
 const plusEight = (iso: string) => `${new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(0, 23)}+08:00`;
@@ -1465,11 +1440,9 @@ function indexedAt56(
   for (const [table, column, id, value] of writes)
     db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`).run(value, id);
   indexSearch(db);
-  rebuildRelatedWork(store, db);
-  expect(dirtyDocuments(db)).toEqual({ related: [] });
   for (const [table, , id, value] of writes)
     if (table === "sessions")
-      expect(db.prepare("SELECT DISTINCT doc_date FROM related_work_paths WHERE doc_id = ?").all(id)).toEqual([
+      expect(db.prepare("SELECT DISTINCT doc_date FROM search_paths WHERE doc_id = ?").all(id)).toEqual([
         { doc_date: value },
       ]);
   undoMigrationsAfter(db, 56);
@@ -1494,7 +1467,6 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       "search_chunks.doc_date[knowledge] <- knowledge.updated_at",
       "search_paths.doc_date[session] <- sessions.completed_at",
       "search_paths.doc_date[knowledge] <- knowledge.updated_at",
-      "related_work_paths.doc_date[*] <- sessions.completed_at",
     ]);
     for (const copy of TIME_COLUMN_COPIES) expect(TIME_COLUMNS[copy.source.table]?.[copy.source.column]).toEqual({});
     const fresh = new WorkIntelligenceStore(":memory:");
@@ -1514,7 +1486,6 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     const store = open(here.path, here.backups);
     const db = handle(store);
     rebuildSearch(db);
-    rebuildRelatedWork(store, db);
     expect(copyMismatches(db)).toEqual(NO_MISMATCH);
     // Each copy has rows to compare, so a 0 above is a real check.
     for (const copy of TIME_COLUMN_COPIES) {
@@ -1529,7 +1500,8 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     expect(undeclaredTimeCopies(db)).toEqual([]);
     // A copy written apart from its source is found.
     db.exec(
-      "UPDATE related_work_paths SET doc_date = '1999-01-01T00:00:00.000Z' WHERE (doc_id, path) IN (SELECT doc_id, path FROM related_work_paths LIMIT 1)",
+      `UPDATE search_paths SET doc_date = '1999-01-01T00:00:00.000Z'
+       WHERE (doc_type, doc_id, path) = (SELECT doc_type, doc_id, path FROM search_paths WHERE doc_type = 'knowledge' LIMIT 1)`,
     );
     expect(copyMismatches(db).at(-1)).toBe(1);
     // So is a new kind of document in a copy table (today its CHECK allows two; a migration widening it would pass that
@@ -1555,17 +1527,15 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     const store = open(here.path, here.backups);
     const db = handle(store);
     expect(getAppliedSchemaVersions(db)).toContain(57);
-    expect(dirtyDocuments(db)).toEqual({ related: [] });
     expect(copyMismatches(db)).toEqual(NO_MISMATCH);
-    expect(
-      db.prepare("SELECT DISTINCT doc_date FROM related_work_paths WHERE doc_id = ?").all(here.sessions[0]),
-    ).toEqual([{ doc_date: "2026-01-01T00:00:00.000Z" }]);
     expect(db.prepare("SELECT name FROM sqlite_temp_master").all()).toEqual([]);
     indexSearch(db);
-    const upgraded = { search: searchIndexDigest(db), related: relatedWorkRows(db) };
+    expect(db.prepare("SELECT DISTINCT doc_date FROM search_chunks WHERE doc_id = ?").all(here.sessions[0]!)).toEqual([
+      { doc_date: "2026-01-01T00:00:00.000Z" },
+    ]);
+    const upgraded = searchIndexDigest(db);
     rebuildSearch(db);
-    rebuildRelatedWork(store, db);
-    expect({ search: searchIndexDigest(db), related: relatedWorkRows(db) }).toEqual(upgraded);
+    expect(searchIndexDigest(db)).toEqual(upgraded);
   });
 
   it("matches a full rebuild on the index 1.7 built, rebuilding in the upgrade only the Sessions whose event order changes (T1, F-1)", () => {
@@ -1670,7 +1640,6 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     expect(db.prepare("SELECT DISTINCT doc_date FROM search_chunks WHERE doc_id = ?").all(here.sessions[1])).toEqual([
       { doc_date: "2026-01-02T00:00:00.000Z" },
     ]);
-    expect(dirtyDocuments(db)).toEqual({ related: [] });
   });
 
   it("sets the copies of what the trigger rebuild respells at the next start, marking nothing (T2)", () => {
@@ -1681,11 +1650,9 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     db.exec("DROP TRIGGER trg_instant_sessions_update");
     db.prepare("UPDATE sessions SET completed_at = '2026-01-01T08:00:00+08:00' WHERE id = ?").run(here.sessions[0]);
     indexSearch(db);
-    expect(store.getRelatedWork(here.sessions[1]).outcome).toBe("related_work");
-    expect(
-      db.prepare("SELECT DISTINCT doc_date FROM related_work_paths WHERE doc_id = ?").all(here.sessions[0]),
-    ).toEqual([{ doc_date: "2026-01-01T08:00:00+08:00" }]);
-    expect(dirtyDocuments(db)).toEqual({ related: [] });
+    expect(db.prepare("SELECT DISTINCT doc_date FROM search_paths WHERE doc_id = ?").all(here.sessions[0])).toEqual([
+      { doc_date: "2026-01-01T08:00:00+08:00" },
+    ]);
     close(store);
 
     const reopenedStore = open(here.path, here.backups);
@@ -1693,14 +1660,12 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     expect(reopened.prepare("SELECT completed_at FROM sessions WHERE id = ?").get(here.sessions[0])).toEqual({
       completed_at: "2026-01-01T00:00:00.000Z",
     });
-    expect(dirtyDocuments(reopened)).toEqual({ related: [] });
     expect(copyMismatches(reopened)).toEqual(NO_MISMATCH);
     expect(reopened.prepare("SELECT name FROM sqlite_temp_master WHERE type = 'trigger'").all()).toEqual([]);
     indexSearch(reopened);
-    const upgraded = { search: searchIndexDigest(reopened), related: relatedWorkRows(reopened) };
+    const upgraded = searchIndexDigest(reopened);
     rebuildSearch(reopened);
-    rebuildRelatedWork(reopenedStore, reopened);
-    expect({ search: searchIndexDigest(reopened), related: relatedWorkRows(reopened) }).toEqual(upgraded);
+    expect(searchIndexDigest(reopened)).toEqual(upgraded);
   });
 
   it("converges a file the unreleased branch upgraded with instant triggers on the index tables (A7, N2)", () => {
@@ -1710,7 +1675,7 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     const db = handle(first);
     const derived: TimeColumn[] = DERIVED_TIME_TABLES.map((table) => ({ table, column: "doc_date" }));
     db.exec(storedTimeTriggersSql(derived));
-    expect(storedTimeTriggers(derived)).toHaveLength(6);
+    expect(storedTimeTriggers(derived)).toHaveLength(4);
     close(first);
     const backups = backupCount(here.backups);
 

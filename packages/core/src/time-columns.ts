@@ -118,7 +118,7 @@ export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, s
  * names this source). The copy is right when it equals its source's text, so it is not a stored time of its own: no
  * preflight, trigger or canonicalizer reads it. This is the one declaration of which copy follows which source. The
  * upgrade's copy step (`storedTimeCopyTriggers`), the "copy differs from its source" check, the tests and the bench are
- * generated from it, and a test holds the indexer (`SearchRepository`, `RelatedWorkService`) to it.
+ * generated from it, and a test holds the indexer (`SearchRepository`) to it.
  */
 export interface TimeColumnCopy {
   readonly table: string;
@@ -160,7 +160,6 @@ export const TIME_COLUMN_COPIES: readonly TimeColumnCopy[] = [
     docType: { column: "doc_type", value: "knowledge" },
     source: KNOWLEDGE_TIME,
   },
-  { table: "related_work_paths", column: "doc_date", key: "doc_id", source: SESSION_TIME },
 ];
 
 /**

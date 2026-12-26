@@ -95,6 +95,10 @@
     "packages/storage/src/projector/session-text.ts": {
       "PLACE_MINUTE_LIMIT": "input-cap"
     },
+    "packages/storage/src/related-work-service.ts": {
+      "FILE_LIMIT": "input-cap",
+      "ITEM_LIMIT": "ranked-top-n"
+    },
     "packages/storage/src/projector/session-paths.ts": {
       "SESSION_PATH_LIMIT": "input-cap",
       "STATS_FILE_LIMIT": "ranked-top-n"

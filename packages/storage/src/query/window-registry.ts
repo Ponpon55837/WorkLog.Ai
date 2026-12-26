@@ -103,15 +103,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "The preview before a Session void reads every report of the project; past either budget it answers a lower bound with `work_budget` (#571). It never blocks the void.",
   },
   {
-    id: "relatedWork.postings",
-    file: "packages/storage/src/related-work-service.ts",
-    constant: "POSTING_LIMIT",
-    limit: 1000,
-    signal: "legacy-flag",
-    resumable: false,
-    removedIn: 2,
-  },
-  {
     id: "knowledge.breadth",
     file: "packages/storage/src/knowledge-breadth.ts",
     constant: "BREADTH_SCAN_LIMIT",

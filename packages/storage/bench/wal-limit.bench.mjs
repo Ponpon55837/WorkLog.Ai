@@ -192,11 +192,10 @@ function routineWrites(store, refs, settle) {
     store.setSessionVoid({ sessionId, voided: true, reason: "Synthetic deletion." });
     return store.deleteSession(sessionId);
   };
-  // A finalize is followed by what indexes it: the search projection's catch-up and the related-work read.
+  // A finalize is followed by what indexes it: the projections' catch-up.
   const finalizeAndIndex = () => {
-    const sessionId = finalize();
+    finalize();
     settle(store);
-    store.getRelatedWork(sessionId);
   };
   return { finalize, finalizeAndIndex, updatePage, resolveOutstanding, deleteSession };
 }
@@ -231,7 +230,7 @@ async function routinePart(workspace) {
   for (let index = 0; index < 3; index += 1) writes.finalize();
   settle(store);
   const measured = [
-    ["finalize Session with its index and related-work syncs", RUNS.finalize, () => writes.finalizeAndIndex()],
+    ["finalize Session with its index sync", RUNS.finalize, () => writes.finalizeAndIndex()],
     ["Knowledge page update (12 sections × 8,000 chars)", RUNS.page, () => writes.updatePage()],
     ["outstanding items, one batch of 100", RUNS.outstanding, () => writes.resolveOutstanding()],
   ].map(([name, runs, operation]) => distribution(name, store, databasePath, runs, operation));
@@ -281,24 +280,6 @@ async function routinePart(workspace) {
     importAllRefused = error.message;
     large.push({ name: allName, refused: importAllRefused });
   }
-  const project = refs.projects.find((entry) => entry.id === largestProject.id);
-  const timedLarge = (name, operation) => {
-    const started = performance.now();
-    const { largest } = transactionWal(store, databasePath, operation);
-    large.push({ name, maxMiB: round(largest / MIB, 3), ms: round(performance.now() - started, 0) });
-  };
-  const anySession = store.databaseHandle
-    .prepare("SELECT id FROM sessions WHERE project_id = ? AND voided_at IS NULL LIMIT 1")
-    .get(project.id).id;
-  timedLarge(`rename the largest project (${largestProject.sessions} Sessions), then read related work`, () => {
-    store.updateProject(project.id, { name: "Synthetic project 0 renamed" });
-    store.getRelatedWork(anySession);
-  });
-  store.updateProject(project.id, { status: "paused" });
-  timedLarge("track the paused largest project again, then read related work", () => {
-    store.updateProject(project.id, { status: "tracked" });
-    store.getRelatedWork(anySession);
-  });
   const largestRoutineMiB = Math.max(...measured.map((entry) => entry.maxMiB));
   const neededMiB = round(thresholdMiB + largestRoutineMiB, 3);
 

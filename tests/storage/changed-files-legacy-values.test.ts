@@ -96,9 +96,9 @@ describe.each(LEGACY_VALUES)("changed_files_json holding $label", ({ value, file
 
   it("answers related work for the corrupt Session and for its neighbours", () => {
     const { store, ids } = setup(value);
+    buildProjections(store);
     for (const id of ids) expect(() => store.getRelatedWork(id)).not.toThrow();
-    const neighbour = store.getRelatedWork(ids[1]!);
-    expect(neighbour.outcome).toBe("related_work");
+    expect(store.getRelatedWork(ids[1]!).items.map((item) => item.id)).toEqual([ids[2]]);
   });
 
   it("answers file history, hotspots, reports and exports", () => {

@@ -427,7 +427,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 `GET /api/sessions/:sessionId/related` 為唯讀端點；未知 query 被拒絕。限記錄中專案、未作廢來源、已確認且 1–20 個檔案。缺失／停用／作廢來源回傳 `state: unavailable` 與 `reason: source_unavailable`，不洩漏標題。其他 reason 為 `files_unconfirmed`／`no_files`／`too_many_files`。
 
-最多五筆，排序為共同檔數、Jaccard、完成時間、ID；每筆最多三個共同路徑。既有雙向 Session 關聯排除，絕不新增關聯。每條檔案 posting 最多查閱 1,000 筆，`coverage.partial` 明示截短，`examined` 是已檢查候選數，並非全專案總數。沒有新增 MCP 操作。
+最多五筆，排序為共同檔數、Jaccard、完成時間、ID；每筆最多三個共同路徑。既有雙向 Session 關聯排除，絕不新增關聯。候選由檔案路徑索引（`session_paths`）取得，沒有筆數上限；`coverage.partial` 表示索引還沒收完這個專案的變更，答案可能不完整，`examined` 是索引指出可能共用檔案的 Session 數，全部列入比較。沒有新增 MCP 操作。
 
 
 ## 報告段落呈現

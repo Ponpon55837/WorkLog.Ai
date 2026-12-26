@@ -92,7 +92,6 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "project_data_import_audits.skipped_json",
     "project_data_import_audits.conflicts_json",
     "project_data_import_audits.remapped_paths_json",
-    "related_work_paths.doc_date",
     "report_summaries.range_from",
     "report_summaries.range_to",
     "report_summaries.calendar_key",
