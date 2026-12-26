@@ -77,9 +77,14 @@ export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[])
   return totals(db, idListJson(projectIds));
 }
 
-/** Whether a live Session of the project lists the file by this name, as far as the path projection has got. */
-export function hasFile(db: DatabaseSync, projectId: string, path: string): boolean {
-  return db.prepare("SELECT 1 FROM graph_files WHERE project_id = ? AND path = ?").get(projectId, path) !== undefined;
+/**
+ * How many entries of the lists of the project's live Sessions name the file so, as far as the path projection has got;
+ * 0 for a name none lists. One seek of the primary key.
+ */
+export function fileEntries(db: DatabaseSync, projectId: string, path: string): number {
+  const row = db.prepare("SELECT entries FROM graph_files WHERE project_id = ? AND path = ?").get(projectId, path) as
+    { entries: number } | undefined;
+  return row?.entries ?? 0;
 }
 
 /** A Session a file's index entry names: a relation only when `listed`. */
