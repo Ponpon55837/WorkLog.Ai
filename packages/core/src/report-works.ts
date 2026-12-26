@@ -17,14 +17,17 @@ export type WorkReportProblem =
  */
 export type ReportWorkState = "in_progress" | "failed" | "failure_left" | "open" | "done" | "unknown";
 
-/** Whether a record was made or changed after the report was started; `unknown` where this database cannot tell. */
-export type ReportLaterWhen = "new" | "changed" | "unknown";
+/**
+ * When a record came, against the start of the report: made after it, changed after it, already there, or `unknown`
+ * where this database cannot tell.
+ */
+export type ReportRecordWhen = "new" | "changed" | "before" | "unknown";
 
 export interface ReportLaterRecord {
   sessionId: string;
   title: string;
   verification: SessionVerificationFilter;
-  when: ReportLaterWhen;
+  when: ReportRecordWhen;
 }
 
 export interface ReportWork {
@@ -37,11 +40,14 @@ export interface ReportWork {
   leftCount: number;
   /** More records continue this work than were read, so what came later is not all here. */
   laterUnread: boolean;
-  /** When the newest record came after the report: its title, and the report's own newest record as it was then. */
-  since?: { title: string; then: SessionVerificationFilter };
-  /** The indexes of other works that records of this one continue into. */
-  continuedIn: number[];
-  /** The newest records of the work outside its block, newest first. */
+  /**
+   * When the newest record is not one the block cites: its title and when it came, and the state of the block's newest
+   * record as the report read it, left out where that record may have changed since.
+   */
+  since?: { title: string; when: ReportRecordWhen; then?: SessionVerificationFilter };
+  /** The index of the work whose block cites the record that follows this work's newest one. */
+  continuedIn?: number;
+  /** The newest records of the work outside its block that came or changed after the report, newest first. */
   later: ReportLaterRecord[];
   laterOmitted: number;
   /** Open items of the newest record. */
@@ -50,7 +56,8 @@ export interface ReportWork {
   /** Open items left on the work's earlier records. */
   earlierOpenItems: number;
   gaps: string[];
-  /** The newest record's branch and first files. */
+  gapCount: number;
+  /** The newest record's branch and first files, for a work that is not finished. */
   branch?: string;
   files: string[];
   fileCount: number;
@@ -63,6 +70,9 @@ export interface ReportOtherSource {
   title: string;
   projectName: string;
   verification: SessionVerificationFilter;
+  /** The newest record that continues this one. */
+  next?: { title: string; verification: SessionVerificationFilter };
+  /** Open items of that record, or of this one when nothing continues it. */
   openItems: number;
 }
 
@@ -76,11 +86,14 @@ export interface ReportWorks {
   works: ReportWork[];
   /** The report's sources that no work cites, newest first; the rest are counted below. */
   others: ReportOtherSource[];
-  othersOmitted: Array<{ projectName: string; count: number }>;
+  othersOmitted: Array<{ projectName: string; count: number; unfinished: number }>;
   voided: number;
   /** Sources whose record is not on this computer or whose project is not tracked. */
   unreadable: number;
-  /** Open items of sources no work cites that no later record continues. */
+  /**
+   * Open items no work states and no later record is recorded to take up; empty when the later records were not all
+   * read.
+   */
   unhandled: ReportUnhandledItem[];
   unhandledOmitted: number;
   /** Every source the report was made from, each in exactly one block or counted above. */

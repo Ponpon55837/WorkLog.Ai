@@ -4,7 +4,7 @@ import { throughIndex } from "../database-schema.js";
 import { mergedInKeyOrder } from "./keyset.js";
 import { PAGE_ANCHORS, type PageAnchors } from "./page-anchors.js";
 import { LIVE_LINK_SQL } from "./validity.js";
-import { byIdList, LIVE_SESSION_SQL, SESSION_COLUMN_SQL } from "./single-candidate.js";
+import { byIdList, idListJson, LIVE_SESSION_SQL, SESSION_COLUMN_SQL, TRACKED_PROJECT_SQL } from "./single-candidate.js";
 
 /**
  * One live link of a Session as the index hands it over, with the other Session and its project as they are now.
@@ -373,4 +373,37 @@ export function continuationsAmong(db: DatabaseSync, sessionIds: string): Array<
          WHERE ${LIVE_LINK_SQL("l")} AND l.related_session_id IN (SELECT value FROM json_each(?))`,
     )
     .all(sessionIds, sessionIds) as Array<{ later: string; earlier: string }>;
+}
+
+export interface ReportWorkEdge {
+  parent: string;
+  child: string;
+}
+
+/** `l` continues one of the reached Sessions, and `s`, which wrote it, may be shown in this report (`?2`). */
+const CONTINUING_SQL = `down CROSS JOIN ${throughIndex("idx_session_links_to_walk", "l")}
+    ON l.related_session_id = down.id AND l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}
+  CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = l.session_id
+    AND ${TRACKED_PROJECT_SQL("s")} AND (?2 IS NULL OR s.project_id = ?2)`;
+
+const EDGES_SQL = `WITH RECURSIVE down(id) AS (
+    SELECT value FROM json_each(?1)
+    UNION
+    SELECT l.session_id FROM ${CONTINUING_SQL}
+    LIMIT ?3
+  )
+  SELECT l.related_session_id AS parent, l.session_id AS child FROM ${CONTINUING_SQL}
+  LIMIT ?3`;
+
+/**
+ * The `continues` links that lead from the seeds to later Sessions, a void one included because what continues it still
+ * continues the work. At most `limit` of them, and of the Sessions they reach.
+ */
+export function readReportWorkEdges(
+  db: DatabaseSync,
+  seeds: readonly string[],
+  projectId: string | undefined,
+  limit: number,
+): ReportWorkEdge[] {
+  return db.prepare(EDGES_SQL).all(idListJson(seeds), projectId ?? null, limit) as unknown as ReportWorkEdge[];
 }
