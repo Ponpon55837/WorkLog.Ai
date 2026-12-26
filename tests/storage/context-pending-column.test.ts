@@ -99,9 +99,9 @@ const tagOf = (text: string): string => /^\[\d+\.\d+\]/.exec(text)![0];
 
 /** Every open item of the scope in list order: newest Session first, then position. */
 function openTags(sessions: readonly ModelSession[], project?: ModelProject): string[] {
-  return sessions
+  return [...sessions]
+    .reverse()
     .filter((made) => !made.voided && !made.project.paused && (!project || made.project === project))
-    .toReversed()
     .flatMap((made) => made.open.map(tagOf));
 }
 
