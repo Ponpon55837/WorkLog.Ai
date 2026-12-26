@@ -31,7 +31,12 @@ function page(sections: (s: string, x: string) => KnowledgePageSection[]) {
   vi.useFakeTimers({ toFake: ["Date"] });
   let now = Date.UTC(2030, 0, 1, 8);
   vi.setSystemTime(now);
-  const tick = () => vi.setSystemTime((now += 1000));
+  let skew = 0;
+  const tick = () => vi.setSystemTime((now += 1000) + skew);
+  /** Sets this computer's clock ahead of the true time by `ahead` milliseconds, for what follows. */
+  const clock = (ahead: number) => {
+    skew = ahead;
+  };
   const directory = mkdtempSync(join(tmpdir(), "wi-read-only-tokens-"));
   directories.push(directory);
   const projectRoot = join(directory, "apiary");
@@ -96,7 +101,24 @@ function page(sections: (s: string, x: string) => KnowledgePageSection[]) {
   };
   store.requestKnowledgePageUpdate({ projectRoot, slug: SLUG });
   save(read(), { sections: sections(s, x) });
-  return { store, projectRoot, s, x, key, tick, read, save, listed, flags, correct };
+  /** What a computer that imports the whole project names, the same way. */
+  const elsewhere = () => {
+    const to = new WorkIntelligenceStore(":memory:");
+    stores.push(to);
+    const projectId = store.listProjects()[0]!.id;
+    tick();
+    to.importProjectData({ bundle: store.exportProjectData({ type: "project", projectId }), strategy: "newer-wins" });
+    to.updateProject(projectId, { status: "tracked" });
+    const result = to.listKnowledgePages({ projectRoot });
+    if (result.outcome !== "knowledge_pages") throw new Error(result.outcome);
+    return Object.fromEntries(
+      (result.items[0]!.reviewSections ?? []).map(({ heading, sources }) => [
+        heading,
+        sources.map(({ sourceSessionId }) => (sourceSessionId === s ? "s" : "x")),
+      ]),
+    );
+  };
+  return { store, projectRoot, s, x, key, tick, clock, read, save, listed, flags, correct, elsewhere };
 }
 
 const AB = (s: string, x: string) => [section("A", [s], "a"), section("B", [x], "b")];
@@ -214,5 +236,84 @@ describe("writing again from another read", () => {
     save(read(B), { upsertSections: [section(masked, [s])] });
 
     expect(flags()).toEqual({ [masked]: ["s"] });
+  });
+});
+
+describe("a section written while it has sources the read did not show", () => {
+  it.each([
+    ["a section update", (s: string) => ({ upsertSections: [section("A", [s], "blind")] })],
+    [
+      "a whole save that keeps the unshown section",
+      (s: string, x: string) => ({ sections: [section("A", [s], "a"), section("B", [x, s], "b2")] }),
+    ],
+  ])("is no newer than them, so another computer names what this one does: %s", (_, body) => {
+    const { s, x, correct, read, save, flags, elsewhere } = page(AB);
+    correct(s);
+    expect(elsewhere()).toEqual({ A: ["s"] });
+
+    save(read(B), body(s, x));
+
+    expect(Object.keys(flags())).toContain("A");
+    expect(elsewhere()).toEqual(flags());
+  });
+
+  it("is no newer than the read, when the unshown section is from a faster clock", () => {
+    const { s, x, correct, read, save, flags, elsewhere, clock } = page(AB);
+    clock(7_200_000);
+    save(read(), { upsertSections: [section("A", [s], "from a fast clock")] });
+    clock(0);
+    // Corrected before the read, so A is unshown and needs a check; and again after it.
+    correct(s);
+    const token = read(B);
+    correct(s);
+
+    save(token, { upsertSections: [section("B", [x, s], "b2")] });
+
+    // A's time is after the correction; B is no newer than its read, so the other computer names the source in B.
+    expect(flags()).toEqual({ A: ["s"], B: ["s"] });
+    expect(elsewhere()).toEqual({ B: ["s"] });
+  });
+
+  it("has no known time when an unshown section has none", () => {
+    const { s, x, store, projectRoot, key, correct, read, save, listed } = page(AB);
+    // Saved without a read, under another heading: nothing says when its content was read.
+    store.saveKnowledgePage({
+      projectRoot,
+      slug: SLUG,
+      idempotencyKey: key(),
+      sections: [section("A renamed", [s], "a"), section("B", [x], "b")],
+    });
+    correct(s);
+
+    save(read(B), { upsertSections: [section("B", [x, s], "b2")] });
+
+    expect(
+      (listed().reviewSections ?? []).map(({ heading, sources }) => [heading, sources.flatMap((o) => o.reasons)]),
+    ).toEqual([
+      ["A renamed", ["source_state_unknown"]],
+      ["B", ["source_state_unknown", "source_state_unknown"]],
+    ]);
+  });
+});
+
+describe("a token is of the database that issued it", () => {
+  it("is refused by another database that holds the same page version", () => {
+    const { store, projectRoot, x, tick, read, key } = page(AB);
+    const projectId = store.listProjects()[0]!.id;
+    const to = new WorkIntelligenceStore(":memory:");
+    stores.push(to);
+    tick();
+    to.importProjectData({ bundle: store.exportProjectData({ type: "project", projectId }), strategy: "newer-wins" });
+    to.updateProject(projectId, { status: "tracked" });
+
+    const result = to.saveKnowledgePage({
+      projectRoot,
+      slug: SLUG,
+      idempotencyKey: key(),
+      reviewToken: read(),
+      upsertSections: [section("B", [x], "carried over")],
+    });
+
+    expect(result).toMatchObject({ outcome: "invalid_review_token", code: "content_changed" });
   });
 });
