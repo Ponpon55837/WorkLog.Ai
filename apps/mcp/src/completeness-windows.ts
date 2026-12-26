@@ -25,10 +25,6 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "search.pathRowBytes": "A stored path above 4 KiB was not compared; nothing to do, the answer may miss it.",
   "knowledge.appliesToRowBytes":
     "A Knowledge appliesTo above the stored-size limits (only a hand-edited database or an older version's import has one) was not compared; nothing to do, the answer may miss it.",
-  "search.weightedReferences":
-    "Inferred Knowledge read only the newest 2,000 path references. Pass the files you will change as paths to match Knowledge directly.",
-  "search.weightedPaths":
-    "Inferred Knowledge compared only the 100 heaviest inferred paths: as search.weightedReferences.",
   "outstanding.relatedPending":
     "Only the newest 2,000 pending items (or what the ranking budget allowed) were ranked; total counts those. List every pending item with work_list_outstanding_items.",
   "report.sessions":

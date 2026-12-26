@@ -86,7 +86,6 @@ describe("window registry", () => {
   });
 
   it("lowers the number of silent windows as batch C1 turns lists into cursors", () => {
-    // None left: search.weightedReferences reports its cut through the context's completeness.
     const MAX_SILENT_WINDOWS = 0;
     const silent = WINDOW_REGISTRY.filter((entry) => entry.signal === "none").map((entry) => entry.id);
     expect(silent.length, silent.join(", ")).toBeLessThanOrEqual(MAX_SILENT_WINDOWS);

@@ -6,11 +6,8 @@ import {
   MAX_APPLIES_TO_GLOB_STARS,
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
-  windowCut,
   type ContextResult,
 } from "../../packages/core/src/index.js";
-import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
-import { CHANGED_FILES_NORMAL } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 
@@ -360,29 +357,6 @@ describe("work_get_context inferred-path completeness", () => {
       return;
     }
     throw new Error("The match budget never ran out.");
-  });
-
-  it("cannot reach the inferred-path cut: at most 5 Sessions of at most 20 changed files are read", () => {
-    const { store, root, finalize } = setup();
-    const limit = WINDOW_REGISTRY.find((entry) => entry.id === "search.weightedPaths")!.limit;
-    // Six similar Sessions of 20 distinct files and one of 21 (above the ordinary change size, so never weighed).
-    for (let session = 0; session < 6; session += 1) {
-      finalize(
-        `wide-${session}`,
-        `Swarm frame splitting part ${session}`,
-        Array.from({ length: CHANGED_FILES_NORMAL }, (_, file) => `src/s${session}/f${file}.ts`),
-      );
-    }
-    finalize(
-      "too-wide",
-      "Swarm frame splitting everything",
-      Array.from({ length: CHANGED_FILES_NORMAL + 1 }, (_, file) => `src/wide/f${file}.ts`),
-    );
-
-    const context = contextOf(store, root, { task: TASK });
-
-    expect(5 * CHANGED_FILES_NORMAL).toBe(limit);
-    expect(windowCut(context.completeness, "search.weightedPaths")).toBeUndefined();
   });
 });
 
