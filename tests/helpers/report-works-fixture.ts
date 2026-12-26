@@ -13,6 +13,8 @@ interface AddOptions {
   project?: number;
   items?: string[];
   continues?: string;
+  /** What a `partial` record did not check. */
+  gaps?: string[];
 }
 
 /** A week of synthetic records in two tracked projects, with a report request over 7–13 September 2026 (UTC). */
@@ -42,7 +44,7 @@ export function reportWorksWorld() {
       changedFiles: ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"],
       git: { branch: "works-branch" },
       workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: options.items ?? [] },
-      verification: status === "partial" ? { status: "passed", gaps: ["Phone not tried"] } : { status },
+      verification: status === "partial" ? { status: "passed", gaps: options.gaps ?? ["Phone not tried"] } : { status },
     });
     if (result.outcome !== "finalized") throw new Error(JSON.stringify(result));
     if (options.continues) link(result.session.id, options.continues);

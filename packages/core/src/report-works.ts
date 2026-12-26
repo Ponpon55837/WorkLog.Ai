@@ -12,8 +12,9 @@ export type WorkReportProblem =
   | { code: "no_source" | "shared_source"; blockIndex: number };
 
 /**
- * Where one work stands now, read from its records: `failure_left` is a last record that passed or was not checked after
- * an earlier failed or unfinished one nothing later picks up, and `unknown` is a work whose records cannot all be read.
+ * Where one work stands now, read from all of its records: `failure_left` is a last record that passed or was not checked
+ * after an earlier failed or unfinished one nothing later picks up, and `unknown` is a work that would read as done but
+ * whose records cannot all be seen.
  */
 export type ReportWorkState = "in_progress" | "failed" | "failure_left" | "open" | "done" | "unknown";
 
@@ -34,7 +35,10 @@ export interface ReportWork {
   /** The index of this work's block in `highlights`. */
   ordinal: number;
   state: ReportWorkState;
-  /** The state of the newest record; absent where no record of the work can be read. */
+  /**
+   * The state of the newest record, `partial` where it passed but the work still has something nothing checked; absent
+   * where no record of the work can be read.
+   */
   verification?: SessionVerificationFilter;
   /** Earlier failed or unfinished records nothing later picks up. */
   leftCount: number;
@@ -47,16 +51,21 @@ export interface ReportWork {
   since?: { title: string; when: ReportRecordWhen; then?: SessionVerificationFilter };
   /** The index of the work whose block cites the record that follows this work's newest one. */
   continuedIn?: number;
-  /** The newest records of the work outside its block that came or changed after the report, newest first. */
+  /** The newest records of the work that came or changed after the report, its block's own included, newest first. */
   later: ReportLaterRecord[];
   laterOmitted: number;
-  /** Open items of the newest record. */
+  /**
+   * The open items of every record of the work, newest record first. A record another work states first is left to it, so
+   * each item is stated once in the report.
+   */
   openItems: string[];
   openItemsOmitted: number;
-  /** Open items left on the work's earlier records. */
-  earlierOpenItems: number;
+  /** What the newest record says was not checked. */
   gaps: string[];
   gapCount: number;
+  /** What only an earlier record says was not checked: nothing later mentions it. */
+  earlierGaps: string[];
+  earlierGapCount: number;
   /** The newest record's branch and first files, for a work that is not finished. */
   branch?: string;
   files: string[];
@@ -69,10 +78,16 @@ export interface ReportOtherSource {
   sessionId: string;
   title: string;
   projectName: string;
+  /** Its own state where a later record continues it (`next`); else the state of the work read as a block's is. */
   verification: SessionVerificationFilter;
-  /** The newest record that continues this one. */
+  /** The newest record that continues this one and no block cites, with the state of the work. */
   next?: { title: string; verification: SessionVerificationFilter };
-  /** Open items of that record, or of this one when nothing continues it. */
+  /** As a work's state, over this record and what continues it that no block cites. */
+  state: ReportWorkState;
+  leftCount: number;
+  /** The index of the work whose block cites what follows. */
+  continuedIn?: number;
+  /** The open items of those records that no work and no other line counts. */
   openItems: number;
 }
 
@@ -90,10 +105,7 @@ export interface ReportWorks {
   voided: number;
   /** Sources whose record is not on this computer or whose project is not tracked. */
   unreadable: number;
-  /**
-   * Open items no work states and no later record is recorded to take up; empty when the later records were not all
-   * read.
-   */
+  /** Open items no work states and no listed other source counts; empty when the later records were not all read. */
   unhandled: ReportUnhandledItem[];
   unhandledOmitted: number;
   /** Every source the report was made from, each in exactly one block or counted above. */

@@ -12,6 +12,8 @@ export interface ReportWorkRow {
   content_seq: number;
   completed_at: string;
   verification: SessionVerificationFilter;
+  /** Its verification names something that was not checked: the row whose details a work's gaps are read from. */
+  gaps: number;
 }
 
 export interface ReportWorkDetail {
@@ -30,7 +32,9 @@ export function readReportWorkRows(db: DatabaseSync, ids: Iterable<string>): Rep
   return db
     .prepare(
       `SELECT s.id, s.project_id, ${TRACKED_PROJECT_SQL("s")} AS tracked, s.voided_at IS NOT NULL AS voided,
-         s.walk_seq, s.content_seq, s.completed_at, ${SESSION_VERIFICATION_SQL("s")} AS verification
+         s.walk_seq, s.content_seq, s.completed_at, ${SESSION_VERIFICATION_SQL("s")} AS verification,
+         CASE WHEN json_valid(s.verification_json) THEN IFNULL(json_array_length(s.verification_json, '$.gaps'), 0) > 0
+           ELSE 0 END AS gaps
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
     .all(idListJson(ids)) as unknown as ReportWorkRow[];

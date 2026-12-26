@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ReportWorks, VerificationSummary } from "../../packages/core/src/index.js";
 import { reportWorksWorld, type FixtureStatus } from "../helpers/report-works-fixture.js";
 
-const WORLDS = Number(process.env.REPORT_WORKS_WORLDS ?? 150);
+const WORLDS = Number(process.env.REPORT_WORKS_WORLDS ?? 500);
 const SEED = Number(process.env.REPORT_WORKS_SEED ?? 734);
 
 function random(seed: number) {
@@ -25,6 +25,7 @@ interface Fact {
   born: number;
   changed: number;
   items: string[];
+  gaps: string[];
   links: string[];
   order: number;
 }
@@ -43,7 +44,7 @@ function expected({ facts, tracked, scope, requested, blocks, readAt }: Truth) {
   const visible = (fact: Fact) => tracked[fact.project]! && (scope === undefined || fact.project === scope);
   const shown = (fact: Fact) => visible(fact) && !fact.voided;
   const newer = (a: Fact, b: Fact) => (a.day !== b.day ? a.day > b.day : a.order > b.order);
-  const newest = (list: Fact[]) => list.find((fact) => list.every((other) => other === fact || newer(fact, other)));
+  const byNewest = (list: Fact[]) => [...list].sort((a, b) => (newer(a, b) ? -1 : 1));
   const owner = (id: string) => blocks.findIndex((block) => block.includes(id));
   const grow = (from: string[], enter: (fact: Fact) => boolean) => {
     const set = new Set(from);
@@ -55,62 +56,116 @@ function expected({ facts, tracked, scope, requested, blocks, readAt }: Truth) {
         grew = true;
       }
     }
-    return [...set].map((id) => facts.get(id)!);
+    return set;
   };
   const next = (fact: Fact) =>
-    newest(grow([fact.id], () => true).filter((other) => other !== fact && shown(other) && newer(other, fact)));
+    byNewest(
+      [...grow([fact.id], () => true)]
+        .map((id) => facts.get(id)!)
+        .filter((other) => other !== fact && shown(other) && newer(other, fact)),
+    )[0];
   const when = (fact: Fact) => {
     if (readAt === null) return "unknown";
     if (fact.born > readAt) return "new";
     return fact.changed > readAt ? "changed" : "before";
   };
-
-  const lasts: string[] = [];
-  const works = blocks.map((block, index) => {
-    const all = grow(block, (fact) => [-1, index].includes(owner(fact.id))).filter(shown);
-    const last = newest(all);
-    const later = all
-      .filter((fact) => !block.includes(fact.id) && ["new", "changed"].includes(when(fact)))
-      .map((fact) => `${fact.title} ${when(fact)}`)
-      .sort();
-    const complete = block.every((id) => visible(facts.get(id)!));
-    if (!last) return { state: "unknown", later };
-    lasts.push(last.id);
+  /** A work: what `own` leads to without entering a record another block cites, and where all of it stands. */
+  const work = (own: string[], index: number) => {
+    const elsewhere = (fact: Fact) => ![-1, index].includes(owner(fact.id)) && !fact.voided;
+    const walked = grow(own, (fact) => !elsewhere(fact));
+    const all = byNewest([...walked].map((id) => facts.get(id)!).filter(shown));
+    const last = all[0];
+    const complete = own.every((id) => visible(facts.get(id)!));
     const left = all.filter((fact) => fact !== last && ["failed", "in_progress"].includes(fact.status) && !next(fact));
-    let state: string = last.status === "failed" || last.status === "in_progress" ? last.status : "";
-    state ||= left.length ? "failure_left" : last.items.length ? "open" : complete ? "done" : "unknown";
-    const own = block.includes(last.id) ? undefined : newest(all.filter((fact) => block.includes(fact.id)));
-    const following = next(last);
+    const items = all.flatMap((fact) => fact.items);
+    let state = "unknown";
+    if (last) {
+      if (last.status === "failed" || last.status === "in_progress") state = last.status;
+      else if (left.length) state = "failure_left";
+      else if (items.length) state = "open";
+      else if (complete) state = "done";
+    }
+    // Each text goes to the newest record that names it; current only where that is the newest record of the work.
+    const current = new Set(last?.gaps ?? []);
+    const earlier = new Set(all.flatMap((fact) => fact.gaps).filter((gap) => !current.has(gap)));
+    const verification = last && last.status === "passed" && current.size + earlier.size > 0 ? "partial" : last?.status;
+    const stoppedAt = byNewest(
+      [...facts.values()].filter((fact) => shown(fact) && elsewhere(fact) && fact.links.some((id) => walked.has(id))),
+    ).at(-1);
     return {
+      walked,
+      all,
+      last,
       state,
-      verification: last.status,
+      verification,
       left: left.length,
-      into: following && owner(following.id) >= 0 ? owner(following.id) : undefined,
-      later,
-      open: [...last.items].sort(),
-      earlier: all.filter((fact) => fact !== last).reduce((sum, fact) => sum + fact.items.length, 0),
-      since: own && [last.title, when(last), when(own) === "before" ? own.status : undefined],
+      current: [...current].sort(),
+      earlier: [...earlier].sort(),
+      into: stoppedAt && owner(stoppedAt.id),
     };
-  });
+  };
+
+  const drafts = blocks.map((block, index) => ({ block, ...work(block, index) }));
   const rest = requested.filter((id) => owner(id) < 0).map((id) => facts.get(id)!);
+  const unfinished = (state: string) => (state === "done" || state === "unknown" ? 0 : 1);
+  const others = byNewest(rest.filter(shown))
+    .map((fact) => ({ fact, ...work([fact.id], -1) }))
+    .sort((a, b) => unfinished(b.state) - unfinished(a.state));
+
+  // Every open item is said once: by a block first, then by the line of the source itself, then by a line reaching it.
+  const claimed = new Set<Fact>();
+  const claim = (records: Fact[]) => {
+    const free = records.filter((fact) => !claimed.has(fact));
+    for (const fact of free) claimed.add(fact);
+    return free.flatMap((fact) => fact.items);
+  };
+  const stated = drafts.map((draft) => claim(draft.all));
+  const own = others.map((other) => claim([other.fact]).length);
+  const counts = others.map((other, index) => own[index]! + claim(other.all).length);
+  const reachable = [...grow(requested, () => true)].map((id) => facts.get(id)!).filter(shown);
+  const unhandled = reachable.filter((fact) => !claimed.has(fact)).flatMap((fact) => fact.items);
+
   return {
-    works,
-    others: rest
-      .filter(shown)
-      .map((fact) => `${fact.title} > ${next(fact)?.title ?? ""}`)
+    works: drafts.map((draft, index) => {
+      const later = draft.all
+        .filter((fact) => ["new", "changed"].includes(when(fact)))
+        .map((fact) => `${fact.title} ${when(fact)}`)
+        .sort();
+      const { last } = draft;
+      if (!last) return { state: draft.state, later };
+      const read = draft.block.includes(last.id) ? undefined : draft.all.find((fact) => draft.block.includes(fact.id));
+      return {
+        state: draft.state,
+        verification: draft.verification,
+        left: draft.left,
+        into: draft.into,
+        later,
+        open: [...stated[index]!].sort(),
+        gaps: draft.current,
+        earlierGaps: draft.earlier,
+        since: read && [last.title, when(last), when(read) === "before" ? read.status : undefined],
+      };
+    }),
+    others: others
+      .map((other, index) =>
+        [
+          other.fact.title,
+          other.last!.id === other.fact.id ? "" : other.last!.title,
+          other.state,
+          counts[index],
+          other.into ?? "",
+        ].join(" | "),
+      )
       .sort(),
-    unhandled: requested
-      .map((id) => facts.get(id)!)
-      .filter((fact) => shown(fact) && !lasts.includes(fact.id) && !next(fact))
-      .flatMap((fact) => fact.items)
-      .sort(),
+    unhandled: unhandled.sort(),
     voided: rest.filter((fact) => visible(fact) && fact.voided).length,
     unreadable: rest.filter((fact) => !visible(fact)).length,
-    beyond: requested.flatMap((id) => grow([id], () => true)).filter((fact) => !requested.includes(fact.id)).length,
+    items: reachable.flatMap((fact) => fact.items).length,
+    beyond: [...grow(requested, () => true)].filter((id) => !requested.includes(id)).length,
   };
 }
 
-function answered(result: ReportWorks, facts: Map<string, Fact>) {
+function answered(result: ReportWorks) {
   return {
     works: result.works.map((work) => {
       const later = work.later.map((record) => `${record.title} ${record.when}`).sort();
@@ -122,14 +177,14 @@ function answered(result: ReportWorks, facts: Map<string, Fact>) {
         into: work.continuedIn,
         later,
         open: [...work.openItems].sort(),
-        earlier: work.earlierOpenItems,
+        gaps: [...work.gaps].sort(),
+        earlierGaps: [...work.earlierGaps].sort(),
         since: work.since && [work.since.title, work.since.when, work.since.then],
       };
     }),
     others: result.others
-      .map(
-        (other) =>
-          `${other.title} > ${other.next ? [...facts.values()].find((f) => f.title === other.next!.title)!.title : ""}`,
+      .map((other) =>
+        [other.title, other.next?.title ?? "", other.state, other.openItems, other.continuedIn ?? ""].join(" | "),
       )
       .sort(),
     unhandled: result.unhandled.map((item) => item.text).sort(),
@@ -171,7 +226,8 @@ describe("report works over random records", () => {
         const items =
           next() < 0.35 ? [`Item ${facts.size}a`, `Item ${facts.size}b`].slice(0, next() < 0.5 ? 1 : 2) : [];
         const writable = tracked[project] ? project : 0;
-        const id = add(title, day, status, { project: writable, items });
+        const gaps = status === "partial" ? [pick(["Gap one", "Gap two"])] : [];
+        const id = add(title, day, status, { project: writable, items, gaps });
         const fact: Fact = {
           id,
           title,
@@ -182,6 +238,7 @@ describe("report works over random records", () => {
           born: ++clock,
           changed: clock,
           items,
+          gaps,
           links: [],
           order: facts.size,
         };
@@ -216,13 +273,16 @@ describe("report works over random records", () => {
         const act = next();
         if (act < 0.35) record(next() < 0.2 ? 9 : 16 + Math.floor(next() * 6), [...finished, "in_progress"]);
         else if (act < 0.6) {
-          const status = pick(["passed", "failed", "not_run"] as const);
-          const verification: VerificationSummary = { status };
+          // Checking again: the record itself is corrected; a later record that passes is the other way (record above).
+          const status = pick(["passed", "partial", "failed", "not_run"] as const);
+          const gaps = status === "partial" ? [pick(["Gap one", "Gap two"])] : [];
+          const verification: VerificationSummary = status === "partial" ? { status: "passed", gaps } : { status };
           if (
             fact.status !== status &&
             store.updateSessionVerification(fact.id, verification).outcome.includes("updated")
           ) {
             fact.status = status;
+            fact.gaps = gaps;
             fact.changed = ++clock;
           }
         } else if (act < 0.75) {
@@ -243,17 +303,24 @@ describe("report works over random records", () => {
             fact.items = fact.items.filter((text) => text !== row.text);
         } else if (act < 0.94) {
           const to = fact.links[0];
-          if (to) {
-            created.link(fact.id, to, false);
+          // A Session of a paused project keeps its links.
+          if (
+            to &&
+            store.linkSessions({ sessionId: fact.id, relatedSessionId: to, relation: "continues", linked: false })
+              .outcome === "session_link_updated"
+          )
             fact.links = fact.links.slice(1);
-          }
         } else {
           tracked[1] = !tracked[1];
           store.updateProject(projects[1]!.id, { status: tracked[1] ? "tracked" : "paused" });
         }
       }
 
-      const { beyond, ...truth } = expected({
+      const {
+        beyond,
+        items: total,
+        ...truth
+      } = expected({
         facts,
         tracked,
         scope,
@@ -263,7 +330,11 @@ describe("report works over random records", () => {
       });
       const result = read(request, blocks);
       const world = `world ${index} of seed ${SEED}`;
-      expect(answered(result, facts), world).toEqual(truth);
+      expect(answered(result), world).toEqual(truth);
+      // Every open item the report reaches is said once: listed by a work, counted by a line, or named as left.
+      const said = result.works.reduce((sum, work) => sum + work.openItems.length + work.openItemsOmitted, 0);
+      const counted = result.others.reduce((sum, other) => sum + other.openItems, 0);
+      expect(said + counted + result.unhandled.length + result.unhandledOmitted, world).toBe(total);
       const placed = blocks.flat().length + result.others.length + result.voided + result.unreadable;
       expect(placed, world).toBe(result.sourceCount);
       for (const work of result.works) {
@@ -287,5 +358,5 @@ describe("report works over random records", () => {
     expect([...seen].sort()).toEqual(
       ["changed", "done", "failed", "failure_left", "in_progress", "new", "open", "unknown"].sort(),
     );
-  }, 300_000);
+  }, 900_000);
 });
