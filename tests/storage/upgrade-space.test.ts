@@ -444,6 +444,10 @@ describe("the space around a backup copy that is compared first (#676)", () => {
       filling(disk(needed - 1, undefined, true), backupDirectory),
     );
     expect(tooSmall.code).toBe("DATABASE_DISK_FULL");
+    expect(tooSmall.message).toMatch(/更新前會先寫一份備份（約 [\d.]+ GiB）和現有的比對，相同就不會留下/);
+    // On one disk, removing the backup of this state gives no room: the next attempt would keep a new one.
+    expect(tooSmall.message).not.toContain("刪除");
+    expect(tooSmall.message).toContain("尚未修改資料庫，也沒有留下任何檔案");
     expect(contents(backupDirectory)).toEqual(before);
     const enough = attempt(databasePath, backupDirectory, filling(disk(needed, undefined, true), backupDirectory));
     expect(startedUpgrade(enough)).toBe(true);
@@ -471,7 +475,12 @@ describe("the space around a backup copy that is compared first (#676)", () => {
         ),
       );
     expect(attemptWith(databaseNeeds - 1, 1024 * MiB).message).toContain("請在資料庫所在磁碟再釋放");
-    expect(attemptWith(databaseNeeds, backupNeeds - 1).message).toContain("請在備份資料夾所在磁碟再釋放");
+    const { message } = attemptWith(databaseNeeds, backupNeeds - 1);
+    expect(message).toContain("請在備份資料夾所在磁碟再釋放");
+    expect(message).toMatch(/更新前會先寫一份備份（約 [\d.]+ GiB）和現有的比對，相同就不會留下/);
+    expect(message).toMatch(/備份資料夾裡已有 1 份這個資料庫的更新前備份，共約 [\d.]+ GiB/);
+    // Removing backups there helps only when it is their room that is short.
+    expect(message.includes("不再需要的可以刪除")).toBe(onBackup === 0);
     expect(startedUpgrade(attemptWith(databaseNeeds, backupNeeds))).toBe(true);
     expect(sqliteFiles(backupDirectory)).toHaveLength(1);
   });
@@ -488,6 +497,7 @@ describe("the space around a backup copy that is compared first (#676)", () => {
       upgrade: { database: "unchanged", backup: "none" },
     });
     expect(startedUpgrade(refused)).toBe(false);
+    expect(refused.message).toContain("剛才寫的備份已經刪除");
     expect(contents(backupDirectory)).toEqual(before);
     // With that room too, the copy is published and the upgrade starts.
     const enough = attempt(databasePath, backupDirectory, filling(disk(needed, undefined, true), backupDirectory));
@@ -584,7 +594,7 @@ describe("a failed upgrade gives back the space it took (B32 round 4, MF-A)", ()
     const thrown = initializeError(databasePath, backupDirectory, roomForNoGrowth(databasePath, backupDirectory));
 
     expectRolledBack(databasePath, before, thrown);
-    expect((thrown as Error).message).toMatch(/下次更新會直接沿用它/);
+    expect((thrown as Error).message).toMatch(/下次更新會沿用這一份，不會多留一份；比對時會暫時多用約 [\d.]+ GiB。/);
     // The backup this attempt wrote is there beside the earlier ones (#676), and the WAL is empty.
     const kept = sqliteFiles(backupDirectory);
     expect(kept).toEqual(expect.arrayContaining(earlier.map((backup) => backup.created.fileName)));

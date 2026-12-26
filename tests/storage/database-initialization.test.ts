@@ -952,7 +952,7 @@ describe("database initialization", () => {
     db.close();
     expect(failure).toMatchObject({ code: "DATABASE_DISK_FULL", upgrade: { database: "unchanged", backup: "kept" } });
     expect((failure as Error).message).toContain("沒有任何變更");
-    expect((failure as Error).message).toContain("下次更新會直接沿用它");
+    expect((failure as Error).message).toContain("下次更新會沿用這一份，不會多留一份");
     expect(migrationBackups(paths.backupDirectory)).toHaveLength(1);
   });
 
