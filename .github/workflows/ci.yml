@@ -27,6 +27,8 @@ env:
 jobs:
   # Each OS runs the suite in two legs on separate runners: the storage package (the longest suite) and the rest;
   # Ubuntu has a third leg for the performance and retrieval-quality gates, so the storage leg is not their wait.
+  # They run on 24.24.0, the lowest supported 24.x and the one the desktop App bundles, pinned exactly: a runner image's
+  # cached older 24.x would refuse to open the store.
   # Every test file runs in exactly one leg: `pnpm test` is `test:rest` plus `test:storage`. The primary Windows
   # platform plus macOS and Linux. One job per OS, the steps shared through a YAML anchor, so each OS's
   # `Quality (<OS>)` below reads its legs' result from `needs` (one value per job, not per matrix entry).
@@ -369,50 +371,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-report-work-cold-stable
-          path: test-reports/
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - if: github.run_attempt > 1
-        uses: ./.github/actions/note-rerun
-
-  # The supported minimum: 24.24.0 is the Node.js the desktop App bundles. Every job on 24 now pins this exact version
-  # (a runner image's cached older 24.x would refuse to open the store), so the Quality legs run on it as well and this
-  # job overlaps them.
-  node-minimum:
-    name: Storage, server, MCP (Node 24.24.0)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 11.16.0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.24.0
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm build
-
-      - name: Check bundled SQLite version
-        run: node scripts/check-sqlite-version.mjs
-
-      - run: pnpm --filter @work-intelligence/storage test
-
-      - run: pnpm --filter @work-intelligence/server test
-
-      - run: pnpm --filter @work-intelligence/mcp test
-
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-report-node-minimum
           path: test-reports/
           if-no-files-found: ignore
           retention-days: 14
