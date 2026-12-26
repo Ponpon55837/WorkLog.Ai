@@ -1,0 +1,15 @@
+import { it } from "vitest"; import { writeFileSync, mkdtempSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
+import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js"; import { readReportWorks } from "./report-works.js"; import { workReportMarkdown } from "./report-works-markdown.js"; import { PROJECTS } from "./week.js";
+const TOPICS = ["潮位計算", "匯出格式", "離線草稿", "搜尋索引", "舊筆記匯入", "地圖磚快取", "離線路線", "海拔剖面圖", "提醒通知", "字型與排版", "附件預覽", "多人共用清單", "路線分享連結", "指令補完"];
+for (const [name, from, days, per] of [["month", "2026-09-01", 30, 5], ["quarter", "2026-07-01", 92, 5]] as const) it(name, { timeout: 100_000 }, () => {
+  const store = new WorkIntelligenceStore(":memory:"), roots = PROJECTS.map((p) => { const root = mkdtempSync(join(tmpdir(), "wi-l-")); store.updateProject(store.addProject(p[0], root).id, { status: "tracked" }); return root; });
+  const by: string[][] = TOPICS.map(() => []), start = Date.parse(from + "T02:00:00Z"); let n = 0;
+  for (let d = 0; d < days; d++) for (let k = 0; k < per; k++) { const topic = (d * 3 + k * 5) % 16, late = d > days - 6; n++;
+    const got = store.finalizeSession({ projectRoot: roots[topic % 3]!, idempotencyKey: `${n}`, title: `${TOPICS[topic] ?? "小修正"}第 ${n} 步`, summary: "虛構", completedAt: new Date(start + (d * 24 + k) * 3_600_000).toISOString(), changedFiles: [`src/${topic}.ts`], workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: topic % 5 === 1 && late ? ["補上手機上的操作"] : [] }, verification: { status: topic % 4 === 3 && late ? "failed" : "passed" } } as any) as any;
+    if (topic < 14) { const prev = by[topic]!.at(-1); if (prev) store.linkSessions({ sessionId: got.session.id, relatedSessionId: prev, relation: "continues", linked: true } as any); by[topic]!.push(got.session.id); } }
+  const to = new Date(start + (days - 1) * 86_400_000).toISOString().slice(0, 10), rq = store.createReportSynthesisRequest({ period: "custom", from, to, timeZone: "UTC" } as any) as any; store.getReportSynthesisContext({ requestId: rq.request.id });
+  const saved = store.saveReportSummary({ requestId: rq.request.id, title: name === "month" ? "2026 年 9 月" : "2026 年 7 月至 9 月", executiveSummary: "三個專案都能在沒有網路時使用；寫這份報告時，搜尋索引和海拔剖面圖還沒通過驗證。", themes: [], verification: [], comparison: [], nextSteps: [], risks: [],
+    highlights: by.map((sourceSessionIds, i) => ({ title: TOPICS[i]!, detail: "使用者現在可以直接用這項功能，不需要另外設定。選這個做法是因為它在沒有網路時也能用。", sourceSessionIds: sourceSessionIds.slice(0, 100) })),
+    decisions: by.slice(0, 7).map((ids, i) => ({ title: `${TOPICS[i]}一律在本機處理`, detail: "沒有網路時也要能用。", sourceSessionIds: ids.slice(0, 2) })), sourceSessionIds: rq.request.sourceSessionIds, generatedByAgent: "t", promptVersion: "report-synthesis-v5" } as any) as any;
+  writeFileSync(`docs/experiments/report-reads/samples/${name}-zh-TW-count.md`, workReportMarkdown(saved.summary, store.getReportPresentation(saved.summary.id) as any, readReportWorks((store as any).db, saved.summary), "zh-TW", "count", "2026-10-01T00:00:00Z"));
+});

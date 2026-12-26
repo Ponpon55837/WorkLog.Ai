@@ -1,0 +1,4 @@
+new zh-TW count 1786 list 3787
+old zh-TW count 1037 list 5630
+new en-US count 4239 list 6317
+old en-US count 2377 list 7081
