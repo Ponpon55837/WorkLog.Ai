@@ -179,6 +179,11 @@ for (const locale of locales) {
       const panel = page.getByRole("region", { name: textIn(locale, "session.sessionDetails") });
       await expect(panel).toBeVisible();
       await expect(panel.getByText(sessionTitle).first()).toBeVisible();
+      // The files are folded with their count; opened, so that the check covers the list too.
+      await panel
+        .locator("summary")
+        .filter({ hasText: textIn(locale, "session.sectionChangedFiles") })
+        .click();
       await expect(panel.getByText("src/irrigation/schedule.ts").first()).toBeVisible();
       await expectNoSeriousViolations(page, `${locale} Session side panel`);
     });

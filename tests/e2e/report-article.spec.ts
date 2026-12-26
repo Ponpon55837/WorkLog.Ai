@@ -253,6 +253,21 @@ test("the version picked by hand and the reading position survive a refetch and 
   await expect(raw).toBeChecked();
 });
 
+test("Enter reads the chapter on show and Esc returns to its row, as the key line says @cross-browser", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const data = await fixture(request);
+  await open(page, data);
+  const chapter = page.getByRole("tab", { name: new RegExp(`^${tt("common.overview")}`) });
+  await chapter.focus();
+  await page.keyboard.press("Enter");
+  await expect(title(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(chapter).toBeFocused();
+});
+
 /** The preview of a copy, checked against what the server sent for it; the page adds and drops nothing. */
 async function expectCopy(page: Page, button: string, path: string, query: Record<string, string>): Promise<void> {
   const sent = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(path));

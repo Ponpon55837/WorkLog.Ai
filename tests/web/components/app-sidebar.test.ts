@@ -6,7 +6,7 @@ import AppSidebar from "../../../apps/web/src/components/layout/AppSidebar.vue";
 import { navItems, navTarget } from "../../../apps/web/src/components/layout/navigation.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
-async function render(path: string, counts: Record<string, number>): Promise<string> {
+async function render(path: string, counts: Record<string, number>, trouble?: string): Promise<string> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -17,7 +17,7 @@ async function render(path: string, counts: Record<string, number>): Promise<str
     ],
   });
   await router.push(path);
-  const app = createSSRApp({ render: () => h(AppSidebar, { counts }) });
+  const app = createSSRApp({ render: () => h(AppSidebar, { counts, ...(trouble ? { trouble } : {}) }) });
   app.use(router);
   return renderToString(app);
 }
@@ -92,10 +92,17 @@ describe("AppSidebar", () => {
     expect(menu(today, t("nav.more"))).not.toContain("aria-current");
   });
 
-  it("keeps the local-first status on Manage and offers search and refresh", async () => {
+  it("marks Manage only when something is wrong", async () => {
+    const quiet = await render("/", {});
+    expect(menu(quiet, t("nav.manage"))).not.toContain("status");
+    expect(menu(await render("/", {}, "The service does not answer"), t("nav.manage"))).toContain(
+      "The service does not answer",
+    );
+  });
+
+  it("offers search and refresh", async () => {
     const html = await render("/", {});
 
-    expect(menu(html, t("nav.manage"))).toContain(t("layout.localFirst"));
     expect(html).toContain(`aria-label="${t("layout.searchSessionsKnowledgeOrJump")}"`);
     expect(html).toContain(`aria-label="${t("common.refresh")}"`);
   });

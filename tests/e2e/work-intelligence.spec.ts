@@ -1230,7 +1230,7 @@ test.describe("Work Intelligence browser regression", () => {
         name: nameStartingWith(tt("knowledge.version", { version: 2 })),
       }),
     ).toBeVisible();
-    await expect(restoredPanel.getByText(tt("knowledge.citedSourcesNeedChecking"))).toHaveCount(0);
+    await expect(restoredPanel.getByText(tt("knowledge.pageSourcesChanged"))).toHaveCount(0);
     await versionsOf(restoredPanel)
       .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
       .click();
@@ -1757,7 +1757,7 @@ test.describe("Work Intelligence browser regression", () => {
     await row.getByRole("button").click();
     const reader = page.getByTestId("knowledge-page-reader");
     const checkedThrough = page.locator(".record-facts:visible").getByTestId("knowledge-page-checked");
-    await expect(reader).toContainText(ttPattern("knowledge.newSessionsToAssessCount"));
+    await expect(reader).toContainText(ttPattern("knowledge.pageHasNewWork"));
     await expect(checkedThrough).toHaveAttribute("title", ttPattern("knowledge.checkedThroughValue"));
     await expect(checkedThrough).toHaveAttribute("datetime", sourcedThrough);
 
@@ -1820,10 +1820,12 @@ test.describe("Work Intelligence browser regression", () => {
     // Design change: the counts are read in the record; the reports are folds of the column beside it.
     const panel = page.getByTestId("knowledge-reader");
     const reports = page.getByTestId("knowledge-record-history");
-    await panel
-      .getByRole("button", {
-        name: ttPattern("knowledge.trustUncontradicted", { confirmed: 1 }),
-      })
+    await expect(panel.getByTestId("knowledge-trust")).toHaveText(
+      tt("knowledge.trustUncontradictedByWork", { confirmed: 1 }),
+    );
+    await reports
+      .locator("summary")
+      .filter({ hasText: tt("knowledge.confirmationsAndContradictions") })
       .click();
     const feedback = reports.getByTestId("knowledge-feedback");
     await expect(feedback).toContainText(tt("knowledge.confirmedBySession"));
@@ -1878,10 +1880,12 @@ test.describe("Work Intelligence browser regression", () => {
     // Design change: the counts are read in the record; the reports are folds of the column beside it.
     const panel = page.getByTestId("knowledge-reader");
     const reports = page.getByTestId("knowledge-record-history");
-    await panel
-      .getByRole("button", {
-        name: ttPattern("knowledge.trustUncontradicted", { confirmed: 1 }),
-      })
+    await expect(panel.getByTestId("knowledge-trust")).toHaveText(
+      tt("knowledge.trustUncontradictedByWork", { confirmed: 1 }),
+    );
+    await reports
+      .locator("summary")
+      .filter({ hasText: tt("knowledge.confirmationsAndContradictions") })
       .click();
     const entries = reports.getByTestId("knowledge-feedback").getByRole("listitem");
     await expect(entries).toHaveCount(2);
@@ -4019,7 +4023,8 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto("/knowledge/list");
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
-    await expect(row).toContainText(tt("status.possiblyStale"));
+    const staleMark = row.getByRole("img", { name: tt("status.possiblyStale") });
+    await expect(staleMark).toBeVisible();
 
     // Design change: what the Agent processed is listed with what waits, on the pending tab.
     await expect(page.getByRole("tab", { name: entriesTab })).toBeInViewport();
@@ -4036,9 +4041,12 @@ test.describe("Work Intelligence browser regression", () => {
       .getByRole("button", { name: tt("knowledge.stillValid") })
       .first()
       .click();
-    await expect(row).not.toContainText(tt("status.possiblyStale"));
+    await expect(staleMark).toHaveCount(0);
     await expect(reader).not.toContainText(tt("status.possiblyStale"));
-    await expect(reader).toContainText(ttPattern("knowledge.confirmedValidAt"));
+    await expect(reader.getByTestId("knowledge-trust")).toHaveAttribute(
+      "title",
+      ttPattern("knowledge.confirmedValidAt"),
+    );
   });
 
   test("picks up a metadata backfill the Agent finishes while the page is open", async ({ page, request }) => {
@@ -4672,10 +4680,10 @@ test.describe("Work Intelligence browser regression", () => {
       const panel = sessionPanelOf(page, tt("session.sessionDetails"));
       await expect(panel).toBeVisible();
       await expectBoundedVirtualList(page, tt("session.list", { label: tt("labels.outcomes") }));
-      await expectBoundedVirtualList(page, tt("session.sessionChangedFilesList"));
+      // Design change: the changed files are closed until asked for.
       for (const [title, label] of [
+        [tt("session.sectionChangedFiles"), tt("session.sessionChangedFilesList")],
         [tt("session.sectionEvidence"), tt("session.sessionEvidenceList")],
-        [tt("session.sectionKnowledge"), tt("session.sessionKnowledgeList")],
         [tt("session.linkedSessions"), tt("session.linkedSessionsList")],
         [tt("session.sectionEvents"), tt("session.sessionEventsList")],
       ] as const) {
@@ -4837,11 +4845,11 @@ test("list pages show only the error state when their data fails to load", async
   await expect(page.getByText(tt("knowledge.noConfirmedKnowledgeYet"))).toHaveCount(0);
 
   await page.goto("/projects");
-  await expect(page.getByText(tt("common.couldNotLoadWorkIntelligence"))).toBeVisible();
+  await expect(page.getByRole("main").getByText(tt("common.couldNotLoadWorkIntelligence"))).toBeVisible();
   await expect(page.getByText(tt("projects.noProjectsYet"))).toHaveCount(0);
 
   await page.goto("/");
-  await expect(page.getByText(tt("common.couldNotLoadWorkIntelligence"))).toBeVisible();
+  await expect(page.getByRole("main").getByText(tt("common.couldNotLoadWorkIntelligence")).first()).toBeVisible();
   await expect(page.getByText(tt("common.noWorkRecordsYet"))).toHaveCount(0);
   await expect(page.getByText(tt("dashboard.noProjectsYet"))).toHaveCount(0);
   await page.unrouteAll({ behavior: "wait" });

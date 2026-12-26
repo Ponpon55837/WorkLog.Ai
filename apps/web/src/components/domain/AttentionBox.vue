@@ -208,14 +208,13 @@ function itemSub(item: AttentionItem, only?: OutstandingItem): string {
   return parts.filter(Boolean).join(" · ");
 }
 
-/** Open items say their time in the second line, so the right column would say it twice. */
-function itemSide(item: AttentionItem): string | undefined {
-  return item.kind === "outstanding" ? undefined : formatPointerTime(item.updatedAt);
+function itemSide(item: AttentionItem): string {
+  return formatPointerTime(item.updatedAt);
 }
 
 function itemTone(item: AttentionItem): string | undefined {
   if (item.reason === "failed") return "danger";
-  return isWaiting(item) ? "accent" : item.kind === "knowledge" ? "attention" : undefined;
+  return isWaiting(item) ? "accent" : undefined;
 }
 
 function canReview(item: AttentionItem): boolean {
@@ -277,7 +276,6 @@ defineExpose({ reveal });
         :class="['attention__toggle', { 'is-filtered': filtered }]"
         :icon="PhSlidersHorizontal"
         :label="filtered ? t('attention.filtersOn') : t('attention.filters')"
-        size="sm"
         :aria-expanded="filtersToggled"
         @click="filtersToggled = !filtersToggled"
       />
@@ -409,19 +407,17 @@ defineExpose({ reveal });
 
 <style scoped>
 .attention__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
-  align-items: center;
   gap: var(--space-2);
-  padding-right: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  background: var(--bg-canvas);
 }
 
 .attention__title {
-  display: flex;
-  align-items: center;
-  align-self: stretch;
-  min-height: 48px;
   margin: 0;
-  padding: var(--space-3) 0 var(--space-1) var(--space-2);
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -430,6 +426,7 @@ defineExpose({ reveal });
 .attention__count {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 

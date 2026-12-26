@@ -182,26 +182,50 @@ export const useThreadsStore = defineStore("threads", () => {
     );
   });
 
+  const shownMembers = computed<ThreadMember[]>(() => [
+    ...(thread.value?.rows ?? []).filter((row) => row.kind === "session"),
+    ...[...folds.value.values()].flatMap((fold) => fold.items),
+  ]);
+
+  /** The members the line says something about that the thread only counts: their records hold the words. */
+  const notedIds = computed(() =>
+    shownMembers.value
+      .filter(
+        (item) =>
+          item.verificationStatus === "failed" ||
+          item.rejectedDecisionCount > 0 ||
+          item.knowledgeCount > 0 ||
+          item.sessionId === thread.value?.latestSessionId,
+      )
+      .map((item) => item.sessionId),
+  );
+  const notedQuery = useQuery<SessionDetail[]>({
+    key: () => [...queryKeys.views.threads, "noted", ...notedIds.value],
+    enabled: () => active.value && notedIds.value.length > 0,
+    refetchOnMount: "always",
+    placeholderData: (previous) => previous,
+    query: ({ signal }) => Promise.all(notedIds.value.map((id) => useApi().client.getSessionDetail(id, signal))),
+  });
+  const noted = computed(() => new Map((notedQuery.data.value ?? []).map((detail) => [detail.session.id, detail])));
+
   /** The member read beside the line: the one the person chose, else where the thread stopped. */
   const selectedMember = computed<ThreadMember | undefined>(() => {
-    const rows = thread.value?.rows ?? [];
-    const members = [
-      ...rows.filter((row) => row.kind === "session"),
-      ...[...folds.value.values()].flatMap((fold) => fold.items),
-    ];
-    const byId = (id: string) => members.find((item) => item.sessionId === id);
+    const byId = (id: string) => shownMembers.value.find((item) => item.sessionId === id);
     return byId(memberId.value) ?? byId(thread.value?.latestSessionId ?? "");
   });
   const selectedMemberId = computed(() => selectedMember.value?.sessionId ?? "");
 
   const memberQuery = useQuery<SessionDetail>({
     key: () => [...queryKeys.views.threads, "member", selectedMemberId.value],
-    enabled: () => active.value && Boolean(selectedMemberId.value),
+    enabled: () => active.value && Boolean(selectedMemberId.value) && !notedIds.value.includes(selectedMemberId.value),
     placeholderData: (previous) => previous,
     query: ({ signal }) => useApi().client.getSessionDetail(selectedMemberId.value, signal),
   });
-  const member = computed(() =>
-    memberQuery.data.value?.session.id === selectedMemberId.value ? memberQuery.data.value : undefined,
+  /** A record the line already read for its words is not read again. */
+  const member = computed(
+    () =>
+      noted.value.get(selectedMemberId.value) ??
+      (memberQuery.data.value?.session.id === selectedMemberId.value ? memberQuery.data.value : undefined),
   );
 
   const listError = computed(() =>
@@ -211,9 +235,10 @@ export const useThreadsStore = defineStore("threads", () => {
     const failure = threadQuery.error.value ?? foldsQuery.error.value;
     return failure ? errorMessage(failure, t("threads.couldNotLoadThread")) : "";
   });
-  const memberError = computed(() =>
-    memberQuery.error.value ? errorMessage(memberQuery.error.value, t("threads.couldNotLoadMember")) : "",
-  );
+  const memberError = computed(() => {
+    const failure = notedIds.value.includes(selectedMemberId.value) ? notedQuery.error.value : memberQuery.error.value;
+    return failure ? errorMessage(failure, t("threads.couldNotLoadMember")) : "";
+  });
 
   function setActive(value: boolean): void {
     active.value = value;
@@ -257,6 +282,14 @@ export const useThreadsStore = defineStore("threads", () => {
         cursor = nextCursorOf(result.completeness);
       } while (cursor);
     }
+  }
+
+  /** Chooses a record of the open thread by name, opening the fold it is in. */
+  function openMember(sessionId: string): void {
+    const rows = thread.value?.rows ?? [];
+    const shown = shownMembers.value.some((item) => item.sessionId === sessionId);
+    selectMember(sessionId);
+    if (!shown) void reveal(sessionId, rows).catch(() => undefined);
   }
 
   function loadMoreOwed(): void {
@@ -344,6 +377,7 @@ export const useThreadsStore = defineStore("threads", () => {
     owedHasMore: computed(() => answer.value?.owedHasMore ?? false),
     missing,
     folds,
+    noted,
     member,
     listLoading: computed(() => listQuery.isLoading.value),
     listHasMore: listPages.hasMore,
@@ -356,6 +390,7 @@ export const useThreadsStore = defineStore("threads", () => {
     setActive,
     openThread,
     selectMember,
+    openMember,
     loadMoreList: listPages.loadMore,
     loadMoreOwed,
     toggleFold,

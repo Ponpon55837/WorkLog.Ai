@@ -38,6 +38,7 @@ defineProps<{ title: string; count?: number; note?: string }>();
   margin: 0;
   font-size: var(--text-lg);
   font-weight: 600;
+  line-height: 1.5;
 }
 
 .report-section__note {

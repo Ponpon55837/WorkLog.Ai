@@ -264,11 +264,11 @@ test.describe("Knowledge design", () => {
     await page.getByTestId("knowledge-page-row").getByRole("button", { name: PAGE_TITLE, exact: true }).click();
     const reader = page.getByTestId("knowledge-page-reader");
 
-    await expect(reader.getByText(tt("knowledge.citedSourcesNeedChecking"), { exact: true })).toBeVisible();
-    await expect(reader.getByText(tt("knowledge.newSessionsToAssessCount", { newSessionCount: 1 }))).toBeVisible();
+    await expect(reader.getByText(tt("knowledge.pageSourcesChanged"), { exact: true })).toBeVisible();
+    await expect(reader.getByText(tt("knowledge.pageHasNewWork", { count: 1 }), { exact: true })).toBeVisible();
     // A filling page is said in one line with how full it is, not in a box.
     await expect(reader.getByTestId("knowledge-page-limit")).toContainText("93%");
-    await expect(reader.getByText(tt("knowledge.updateRequested"), { exact: true })).toBeVisible();
+    await expect(reader.getByText(tt("knowledge.pageRequestedReason"), { exact: true })).toBeVisible();
   });
 
   test("snoozes a decision's reminder from the bell and leaves the decision waiting", async ({ page, request }) => {

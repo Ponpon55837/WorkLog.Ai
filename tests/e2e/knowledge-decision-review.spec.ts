@@ -95,9 +95,10 @@ test.describe("Agent decision review", () => {
 
     const background = (locator: typeof confirm) => locator.evaluate((node) => getComputedStyle(node).backgroundColor);
     expect(await background(confirm)).not.toBe(await background(reject));
-    // Saving it as Knowledge is one button of the toolbar, and the menu that held only it is gone.
+    // Saving it as Knowledge is one button of the toolbar, and also in the menu with what else it can be done with.
     await expect(item.getByRole("button", { name: tt("knowledge.turnIntoKnowledge") })).toHaveCount(1);
-    await expect(item.getByRole("button", { name: tt("knowledge.more") })).toHaveCount(0);
+    await item.getByRole("button", { name: tt("knowledge.more") }).click();
+    await expect(page.getByRole("menuitem", { name: tt("knowledge.turnIntoKnowledge") })).toBeVisible();
   });
 
   test("confirms at once without an undo and moves focus to the next decision", async ({ page, request }) => {

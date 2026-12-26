@@ -143,7 +143,7 @@ function legendName(label: string): string {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
-  margin: var(--space-2) 0 0;
+  margin: var(--space-1) 0 0;
   padding: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);

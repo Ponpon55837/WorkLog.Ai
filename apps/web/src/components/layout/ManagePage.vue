@@ -32,6 +32,8 @@ defineProps<{
 
 /* The rarer actions on what the page is about stand at the end of its heading. */
 .manage-page__tools {
+  --control-height-sm: var(--control-height);
+
   position: absolute;
   top: 0;
   right: 0;
@@ -42,8 +44,9 @@ defineProps<{
 }
 
 .manage-page__lead {
-  margin-top: var(--space-3);
-  color: var(--fg-muted);
+  margin-top: var(--space-4);
+  font-size: var(--text-lg);
+  line-height: 1.8;
 }
 
 .manage-page__actions {
@@ -51,17 +54,18 @@ defineProps<{
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-4);
+  margin-top: var(--space-6);
 }
 
 .manage-page :deep(.manage-section) {
-  margin-top: var(--space-6);
+  margin-top: var(--space-8);
 }
 
 .manage-page :deep(.manage-section > h2) {
   margin-bottom: var(--space-2);
   font-size: var(--text-lg);
   font-weight: 600;
+  line-height: 1.5;
 }
 
 .manage-page :deep(.manage-note) {

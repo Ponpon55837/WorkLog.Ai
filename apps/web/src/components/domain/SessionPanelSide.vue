@@ -8,8 +8,8 @@ import SessionPanelHistory from "./SessionPanelHistory.vue";
 import SessionPanelLinks from "./SessionPanelLinks.vue";
 import SessionPanelTiming from "./SessionPanelTiming.vue";
 
-/** Everything behind a record, folded; the facts head it when it stands beside the text. */
-defineProps<{ detail: SessionDetail; showFacts?: boolean }>();
+/** Everything behind a record, folded. The facts head it beside the text and close it under the text. */
+defineProps<{ detail: SessionDetail; beside?: boolean }>();
 const emit = defineEmits<{
   addLink: [session: WorkSessionRecord];
   removeLink: [sessionId: string, relatedSessionId: string, title: string];
@@ -20,8 +20,8 @@ const emit = defineEmits<{
 
 <template>
   <div class="session-side">
-    <SessionPanelFacts v-if="showFacts" :detail="detail" boxed />
-    <div>
+    <SessionPanelFacts v-if="beside" :detail="detail" boxed />
+    <div class="session-side__folds">
       <SessionPanelActivity
         :detail="detail"
         @void-record="emit('voidRecord', $event)"
@@ -36,6 +36,7 @@ const emit = defineEmits<{
       <SessionPanelTiming :detail="detail" />
       <SessionAgentReads />
     </div>
+    <SessionPanelFacts v-if="!beside" class="session-side__facts" :detail="detail" />
   </div>
 </template>
 
@@ -46,10 +47,30 @@ const emit = defineEmits<{
   gap: var(--space-6);
 }
 
-/* Folded sections keep to the text's column while the facts stand beside it. */
+.session-side__facts {
+  margin-top: var(--space-2);
+}
+
+.session-side__folds > :not(:first-child) {
+  margin-top: var(--space-1);
+}
+
+/* Folded sections keep to the text's column; the facts stand in the panel's right margin, level with the title. */
 @container side-panel (min-width: 900px) and (max-width: 1099.98px) {
   .session-side {
     padding-right: calc(176px + var(--space-12));
+  }
+
+  .session-side__facts {
+    position: absolute;
+    top: calc(var(--space-4) + var(--space-1));
+    right: max(var(--reader-gutter, var(--space-6)), (100% - var(--reader-measure, 864px)) / 2);
+    width: 176px;
+    margin-top: 0;
+  }
+
+  .session-side__facts :deep(dl) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

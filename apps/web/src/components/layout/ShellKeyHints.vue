@@ -30,7 +30,6 @@ const hints: Record<(typeof keyHints.value)[number], { keys: string; label: Mess
   height: var(--shell-hints-height);
   overflow: hidden;
   padding: 0 var(--space-4);
-  background: var(--bg-canvas);
   color: var(--fg-muted);
   font-size: var(--text-sm);
   white-space: nowrap;

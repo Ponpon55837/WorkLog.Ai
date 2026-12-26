@@ -84,6 +84,12 @@ export function formatReadableSummary(value: string): string {
   return normalized.replace(/\s+Status signals\s*:/i, "\n\nStatus signals:\n").replace(/\n{3,}/g, "\n\n");
 }
 
+/** The first sentence of a record's own words, without its closing full stop: a list has room for one. */
+export function firstSentence(value: string): string {
+  const [line = ""] = formatReadableSummary(value).split("\n");
+  return line.split(/(?<=[。！？])|(?<=[.!?])\s/)[0]!.replace(/。$/, "");
+}
+
 export function toDateInputValue(value: Date): string {
   const year = value.getFullYear();
   const month = String(value.getMonth() + 1).padStart(2, "0");
@@ -120,10 +126,15 @@ function namedDay(date: Date, now: Date): string | undefined {
   return undefined;
 }
 
+/** "Today", "Yesterday", then the date. */
+export function formatDay(value: string, now = new Date()): string {
+  const date = new Date(value);
+  return namedDay(date, now) ?? formatPeriodDay(date, now);
+}
+
 /** "Today 03:00", "Yesterday 03:00", then the date: how the management pages name a recent moment. */
 export function formatDayTime(value: string, now = new Date()): string {
-  const date = new Date(value);
-  return `${namedDay(date, now) ?? formatPeriodDay(date, now)} ${formatClock(value)}`;
+  return `${formatDay(value, now)} ${formatClock(value)}`;
 }
 
 /** "12 月 23 日"; the year is written only when it is not this one. */

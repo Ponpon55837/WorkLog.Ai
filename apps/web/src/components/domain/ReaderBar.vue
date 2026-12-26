@@ -63,6 +63,7 @@ const wide = useMediaQuery("(min-width: 768px)");
 }
 
 .reader-bar__position {
+  padding: 0 var(--space-2);
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }

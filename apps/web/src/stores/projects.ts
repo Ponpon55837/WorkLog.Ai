@@ -45,6 +45,7 @@ export const useProjectsStore = defineStore("projects", () => {
     enabled: projectsEnabled,
     query: ({ signal }) => useApi().client.listProjects(signal),
   });
+  const projects = computed(() => projectsQuery.data.value ?? []);
   /** The project whose own page is open: its recorded work is counted while it is. */
   const countedProjectId = ref("");
   // Under the Session list prefix, so whatever adds or removes a Session counts again.
@@ -54,6 +55,19 @@ export const useProjectsStore = defineStore("projects", () => {
     query: ({ signal }) => useApi().client.listSessions({ projectId: countedProjectId.value, pageSize: 1 }, signal),
   });
   const projectSessionCount = computed(() => projectSessionsQuery.data.value?.pageInfo.total);
+  const countedProject = computed(() =>
+    projects.value.find((project) => project.id === countedProjectId.value && project.status === "tracked"),
+  );
+  const projectGapsQuery = useQuery({
+    key: () => [...queryKeys.sessions.list, "gaps", countedProjectId.value],
+    enabled: () => countedProject.value !== undefined,
+    query: ({ signal }) => useApi().client.previewMetadataBackfill(1, signal, countedProject.value?.rootPath),
+  });
+  /** How many of its Sessions miss their changed files or their verification. */
+  const projectGapCount = computed(() => {
+    const preview = projectGapsQuery.data.value;
+    return preview?.outcome === "backfill_preview" ? preview.totals.needsBackfill : undefined;
+  });
   const projectDeletionAuditsQuery = useQuery({
     key: queryKeys.projects.deletionAudits,
     enabled: deletionAuditsEnabled,
@@ -61,7 +75,6 @@ export const useProjectsStore = defineStore("projects", () => {
   });
 
   const dashboard = computed(() => dashboardQuery.data.value ?? emptyDashboard);
-  const projects = computed(() => projectsQuery.data.value ?? []);
   const dashboardLoaded = computed(() => dashboardQuery.data.value !== undefined);
   const projectsLoaded = computed(() => projectsQuery.data.value !== undefined);
   const initialDataReady = computed(() => dashboardLoaded.value && projectsLoaded.value);
@@ -366,6 +379,7 @@ export const useProjectsStore = defineStore("projects", () => {
   return {
     countedProjectId,
     projectSessionCount,
+    projectGapCount,
     dashboard,
     projects,
     dashboardLoaded,

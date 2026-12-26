@@ -225,9 +225,11 @@ function refuseWhileLoading(event: MouseEvent): void {
   background: none;
   color: var(--accent);
   font-size: inherit;
-  font-weight: inherit;
   line-height: inherit;
   text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-border);
+  text-underline-offset: var(--space-1);
   white-space: normal;
 }
 
@@ -241,6 +243,7 @@ function refuseWhileLoading(event: MouseEvent): void {
   border-color: transparent;
   background: none;
   text-decoration: underline;
+  text-underline-offset: var(--space-1);
 }
 
 .ui-button--link:active:not(:disabled) {

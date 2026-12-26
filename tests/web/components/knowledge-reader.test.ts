@@ -1,5 +1,8 @@
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
+import { createPinia } from "pinia";
+import { PiniaColada } from "@pinia/colada";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { KnowledgeRecord } from "../../../packages/core/src/index.js";
 import type { SelectOption } from "../../../apps/web/src/components/ui/types.js";
@@ -30,7 +33,7 @@ vi.mock("../../../apps/web/src/components/domain/KnowledgeRecordHistory.vue", ()
 // The read of the source Session needs the query cache; these tests are about the record itself.
 vi.mock("../../../apps/web/src/composables/useSessionBrief", async () => {
   const { ref } = await import("vue");
-  return { useSessionBrief: () => ({ session: ref(undefined), failed: ref(false) }) };
+  return { useSessionBrief: () => ({ session: ref(undefined), detail: ref(undefined), failed: ref(false) }) };
 });
 
 function item(overrides: Partial<KnowledgeRecord> = {}): KnowledgeRecord {
@@ -54,6 +57,9 @@ function item(overrides: Partial<KnowledgeRecord> = {}): KnowledgeRecord {
 function render(props: { item: KnowledgeRecord; conventionFull?: boolean; conventionCount?: number }): Promise<string> {
   const all = { position: 1, total: 1, hasPrevious: false, hasNext: false, ...props };
   const app = createSSRApp({ render: () => h(KnowledgeReader, all) });
+  app.use(createPinia());
+  app.use(PiniaColada);
+  app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: "/", component: { render: () => null } }] }));
   app.component(
     "RouterLink",
     defineComponent({

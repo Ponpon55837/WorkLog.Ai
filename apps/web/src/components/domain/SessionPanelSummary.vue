@@ -27,7 +27,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
 </script>
 
 <template>
-  <header class="session-panel__heading">
+  <header>
     <h2 class="reader-title session-panel__title">{{ session.title }}</h2>
     <div class="session-panel__state">
       <span :class="['session-panel__status', `is-${verification.tone}`]">
@@ -53,9 +53,9 @@ const sessionTarget = computed<VoidTarget>(() => ({
       }}</UiButton></template
     >
   </UiFlash>
-  <p class="reader-text session-panel__summary">{{ formatReadableSummary(session.summary) }}</p>
-  <p v-if="redactionCount > 0" class="session-panel__redaction" role="status">
-    <PhWarning :size="16" aria-hidden="true" />{{ t("session.sensitiveValuesRedacted", { redactionCount }) }}
+  <p class="reader-lead session-panel__summary">{{ formatReadableSummary(session.summary) }}</p>
+  <p v-if="redactionCount > 0" class="reader-caution" role="status">
+    <PhWarning :size="18" aria-hidden="true" />{{ t("session.sensitiveValuesRedacted", { redactionCount }) }}
   </p>
 
   <WorkSummarySections
@@ -72,16 +72,12 @@ const sessionTarget = computed<VoidTarget>(() => ({
 </template>
 
 <style scoped>
-.session-panel__heading {
-  display: grid;
-  gap: var(--space-2);
-}
-
 .session-panel__state {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-3);
 }
 
 .session-panel__status {
@@ -108,19 +104,5 @@ const sessionTarget = computed<VoidTarget>(() => ({
 .session-panel__summary {
   color: var(--fg);
   white-space: pre-line;
-}
-
-.session-panel__redaction {
-  margin: calc(var(--space-2) * -1) 0 var(--space-4);
-  display: flex;
-  gap: var(--space-2);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.session-panel__redaction svg {
-  flex: none;
-  margin-top: 0.15em;
-  color: var(--attention);
 }
 </style>

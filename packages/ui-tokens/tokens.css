@@ -30,8 +30,9 @@
   --attention: oklch(0.83 0.14 82);
   --attention-soft: color-mix(in srgb, var(--attention) 10%, transparent);
   --attention-border: color-mix(in srgb, var(--attention) 48%, transparent);
-  --danger: oklch(0.72 0.17 25);
-  --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
+  --danger: oklch(0.7 0.17 25);
+  /* Fainter than the others: red text keeps 4.5:1 on it. */
+  --danger-soft: color-mix(in srgb, var(--danger) 7%, transparent);
   --danger-border: color-mix(in srgb, var(--danger) 48%, transparent);
   --done: oklch(0.78 0.11 305);
   --done-soft: color-mix(in srgb, var(--done) 10%, transparent);

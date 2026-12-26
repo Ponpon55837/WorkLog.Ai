@@ -43,7 +43,12 @@ vi.mock("../../../apps/web/src/components/domain/KnowledgePageRequestDialog.vue"
   default: { render: () => null },
 }));
 
-const project = { id: "project-1", name: "Orchard", rootPath: "/work/orchard" } as ProjectRecord;
+const project = {
+  id: "project-1",
+  name: "Orchard",
+  rootPath: "/work/orchard",
+  createdAt: "2030-01-02",
+} as ProjectRecord;
 
 function page(slug: string, updateRequestedAt?: string, projectId = "project-1"): KnowledgePageRecord {
   return {
@@ -55,8 +60,9 @@ function page(slug: string, updateRequestedAt?: string, projectId = "project-1")
     status: "fresh",
     version: 1,
     newSessionCount: 0,
+    sections: [],
     ...(updateRequestedAt ? { updateRequestedAt } : {}),
-  } as KnowledgePageRecord;
+  } as unknown as KnowledgePageRecord;
 }
 
 function render(projects = [project], projectId = "project-1"): Promise<string> {
@@ -120,8 +126,8 @@ describe("KnowledgePages handoff", () => {
     expect(button).toContain(`title="${t("projects.noTrackedProjects")}"`);
   });
 
-  it("groups pages under one heading per project, in name order", async () => {
-    const other = { ...project, id: "project-2", name: "Harbor" } as ProjectRecord;
+  it("groups pages under one heading per project, in the order the projects were added", async () => {
+    const other = { ...project, id: "project-2", name: "Harbor", createdAt: "2030-01-01" } as ProjectRecord;
     pages.value = [page("testing", undefined, "project-1"), page("testing", undefined, "project-2")];
 
     const html = await render([project, other], "");
@@ -131,7 +137,7 @@ describe("KnowledgePages handoff", () => {
   });
 
   it("tells projects with the same name apart by their folder", async () => {
-    const other = { ...project, id: "project-2", rootPath: "/other/orchard" } as ProjectRecord;
+    const other = { ...project, id: "project-2", rootPath: "/other/orchard", createdAt: "2030-01-01" } as ProjectRecord;
     pages.value = [page("testing", undefined, "project-1"), page("testing", undefined, "project-2")];
 
     expect(headings(await render([project, other], ""))).toEqual(["Orchard · other/orchard", "Orchard · work/orchard"]);

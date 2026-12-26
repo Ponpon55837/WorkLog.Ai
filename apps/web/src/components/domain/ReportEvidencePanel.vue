@@ -3,6 +3,7 @@ import { computed } from "vue";
 import UiSelect from "../ui/UiSelect.vue";
 import { PhInfo, PhLinkSimple } from "@phosphor-icons/vue";
 import type { ReportEvidence, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
+import { changedPaths } from "../../utils/changed-files";
 import type { ListPageSize } from "../../utils/labels";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -59,7 +60,7 @@ function evidenceTitle(item: ReportEvidence): string {
     return told ? `${result}：${told}` : result;
   }
   if (item.kind === "changed-files") {
-    const count = session?.changedFiles.length;
+    const count = session && changedPaths(session).length;
     return count ? t("reports.changedFilesCount", { count }) : t("reports.changedFiles");
   }
   return item.kind === "handoff" ? t("reports.handoffSaved") : item.detail;

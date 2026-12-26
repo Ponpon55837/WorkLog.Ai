@@ -4,9 +4,11 @@ import { RouterLink } from "vue-router";
 import { storeToRefs } from "pinia";
 import {
   PhArrowCounterClockwise,
+  PhArrowSquareOut,
   PhBellZ,
   PhBookmarkSimple,
   PhCaretRight,
+  PhDotsThreeVertical,
   PhLightbulb,
   PhListChecks,
   PhPencilSimple,
@@ -23,6 +25,7 @@ import {
 } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
+import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -177,6 +180,24 @@ const waitingCandidateRequests = computed(() => openCandidateRequests.value.leng
 const backlogTotal = computed(() =>
   candidateBacklog.value.reduce((total, entry) => total + entry.highValueSessions, 0),
 );
+/** The two ways to ask the Agent for a hand; how many wait is told on hover and where the request is made. */
+const asks = computed(() => {
+  const waiting = (count: number) => (count > 0 ? t("knowledge.requestsWaiting", { count }) : undefined);
+  const backlog = backlogTotal.value > 0 ? t("knowledge.candidateBacklogCount", { n: backlogTotal.value }) : undefined;
+  return [
+    { key: ASK_REVIEW_KEY, title: t("knowledge.askReviewRow"), hint: waiting(openRequests.value.length) },
+    {
+      key: ASK_CANDIDATES_KEY,
+      title: t("knowledge.askCandidatesRow"),
+      hint: waiting(waitingCandidateRequests.value) ?? backlog,
+    },
+  ];
+});
+const decisionMenu = [
+  { value: "promote" as const, label: t("knowledge.turnIntoKnowledge"), icon: PhBookmarkSimple },
+  { value: "snooze" as const, label: t("attention.snooze"), icon: PhBellZ },
+  { value: "source" as const, label: t("knowledge.viewSourceSession"), icon: PhArrowSquareOut },
+];
 /** Waiting records are numbered among everything waiting; what the Agent processed, among what is listed. */
 const readerTotal = computed(() => (agentView.value ? entries.value.length : props.total));
 /** The project and the time a decision or candidate was proposed; a Knowledge record brings its own. */
@@ -349,6 +370,12 @@ function promote(decision: SessionDecisionRecord): void {
     return;
   }
   openAgentDecisionEditor(decision, project);
+}
+
+function onDecisionMenu(value: "promote" | "snooze" | "source", decision: SessionDecisionRecord): void {
+  if (value === "promote") promote(decision);
+  else if (value === "snooze") void snooze("decision", decision.projectId, decision.id);
+  else openSource(decision.sessionId);
 }
 
 async function accept(candidate: KnowledgeCandidate): Promise<void> {
@@ -611,36 +638,20 @@ onBeforeUnmount(() => {
           </template>
         </section>
       </template>
-      <ul v-if="!agentView" class="pending__rows pending__asks knowledge-rows">
-        <UiBoxRow
-          tag="li"
-          data-pending-key="ask-review"
-          clickable
-          :selected="shownId === ASK_REVIEW_KEY"
-          :title="t('knowledge.askReviewRow')"
-          :meta="openRequests.length > 0 ? t('knowledge.requestsWaiting', { count: openRequests.length }) : ''"
-          @select="choose(ASK_REVIEW_KEY)"
+      <template v-if="!agentView">
+        <button
+          v-for="ask in asks"
+          :key="ask.key"
+          type="button"
+          class="list-entry"
+          :data-pending-key="ask.key"
+          :aria-pressed="shownId === ask.key"
+          :title="ask.hint"
+          @click="choose(ask.key)"
         >
-          <template #trailing><PhCaretRight :size="18" aria-hidden="true" /></template>
-        </UiBoxRow>
-        <UiBoxRow
-          tag="li"
-          data-pending-key="ask-candidates"
-          clickable
-          :selected="shownId === ASK_CANDIDATES_KEY"
-          :title="t('knowledge.askCandidatesRow')"
-          :meta="
-            waitingCandidateRequests > 0
-              ? t('knowledge.requestsWaiting', { count: waitingCandidateRequests })
-              : backlogTotal > 0
-                ? t('knowledge.candidateBacklogCount', { n: backlogTotal })
-                : ''
-          "
-          @select="choose(ASK_CANDIDATES_KEY)"
-        >
-          <template #trailing><PhCaretRight :size="18" aria-hidden="true" /></template>
-        </UiBoxRow>
-      </ul>
+          {{ ask.title }}<PhCaretRight :size="18" aria-hidden="true" />
+        </button>
+      </template>
     </div>
 
     <template #reader>
@@ -761,6 +772,16 @@ onBeforeUnmount(() => {
             :disabled="snoozing"
             @click="snooze('decision', shown.decision.projectId, shown.decision.id)"
           />
+          <UiActionMenu
+            :label="t('knowledge.more')"
+            :items="decisionMenu"
+            :icon="PhDotsThreeVertical"
+            icon-weight="bold"
+            icon-only
+            align="end"
+            :disabled="snoozing"
+            @select="onDecisionMenu($event, shown.decision)"
+          />
         </template>
 
         <PendingDecision
@@ -843,15 +864,6 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.pending__asks {
-  margin-top: var(--space-4);
-}
-
-/* Ways to ask the Agent, not records: their names are not set bold, chosen or not. */
-.pending__asks :deep(.ui-box-row__link) {
-  font-weight: 400;
 }
 
 /* The browser skips drawing rows out of sight; unlike a virtualized list it keeps the scroll position on refetch. */

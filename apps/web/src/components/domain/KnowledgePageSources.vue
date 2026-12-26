@@ -56,8 +56,16 @@ const shownIds = computed(() => (showAll.value ? props.sessionIds : props.sessio
   list-style: none;
 }
 
-/* A citation is a footnote: small and plain. */
+/* A citation is a footnote: small and plain, its mark level with the text above. */
+.page-sources {
+  margin-top: var(--space-1);
+}
+
 .page-sources__list :deep(.ui-button) {
+  min-height: var(--control-height);
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 400;
 }

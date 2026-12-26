@@ -151,7 +151,6 @@ test("keeps the page's own controls in place and the reader still, however long 
   const controls = [
     page.getByRole("combobox").first(),
     page.getByRole("button", { name: tt("dashboard.previousWeek") }),
-    page.getByRole("link", { name: ttPattern("dashboard.weekTotal") }),
   ];
   const before = [];
   for (const control of controls) before.push(await box(control));
@@ -164,7 +163,7 @@ test("keeps the page's own controls in place and the reader still, however long 
   await expect(page.getByTestId("attention-box")).toContainText("200");
   for (const [index, control] of controls.entries()) {
     const after = await box(control);
-    // The pagination joins the foot above the week's link; nothing above the list or below the pages moves.
+    // Nothing above the list moves.
     expect({ x: after.x, y: after.y }).toEqual({ x: before[index]!.x, y: before[index]!.y });
   }
 
@@ -181,6 +180,11 @@ test("keeps the page's own controls in place and the reader still, however long 
     lefts.add(bounds.x);
   }
   expect([tops.size, lefts.size]).toEqual([1, 1]);
+  // The week's link ends the list: it follows the last row and never lies over one.
+  await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
+  const last = await box(page.getByTestId("session-row").last());
+  const week = await box(page.getByRole("link", { name: ttPattern("dashboard.weekTotal") }));
+  expect(week.y).toBeGreaterThanOrEqual(last.y + last.height);
 
   // Picking another pointer half way down leaves the list where it was.
   await list.evaluate((element) => (element.scrollTop = 600));
@@ -256,7 +260,8 @@ test.describe("with a database of its own", () => {
       await page.goto(`/dashboard?attentionProject=${id}`);
       const done = page.getByRole("list", { name: tt("dashboard.completedTodayList") });
       await expect(done.getByTestId("session-row")).toHaveCount(2);
-      await expect(done).toContainText("Outcome of done-a");
+      // The second line is the project and the record's own summary.
+      await expect(done).toContainText("Today Done · Fictional summary.");
 
       await done.getByRole("button", { name: "Fictional work done-b" }).click();
       await expect(

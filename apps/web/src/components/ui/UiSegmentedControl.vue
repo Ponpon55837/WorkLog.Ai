@@ -183,8 +183,10 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
 }
 
 .ui-segmented--tabs button {
-  flex: 1 0 auto;
+  flex: 1 0 0;
+  min-width: max-content;
   height: 32px;
+  padding: 0;
 }
 
 .ui-segmented--sm button {
@@ -201,6 +203,10 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 500;
+}
+
+.ui-segmented button.is-selected .ui-counter {
+  color: inherit;
 }
 
 .ui-segmented button:focus-visible {

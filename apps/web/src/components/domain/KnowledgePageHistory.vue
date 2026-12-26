@@ -41,7 +41,8 @@ defineExpose({ reveal });
 <template>
   <UiDisclosure
     ref="historyFold"
-    class="page-history"
+    flat
+    heading
     data-testid="knowledge-page-history"
     :title="t('knowledge.versionHistory')"
     :count="versionsLoading || hasOlderVersions ? undefined : versions.length"
@@ -81,17 +82,6 @@ defineExpose({ reveal });
 </template>
 
 <style scoped>
-.page-history {
-  margin-top: var(--space-4);
-  border: 0;
-}
-
-.page-history :deep(summary) {
-  padding-inline: 0;
-  border-bottom: 0;
-  background: none;
-}
-
 .page-history__versions {
   display: grid;
   gap: var(--space-1);

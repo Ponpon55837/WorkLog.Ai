@@ -116,6 +116,6 @@ summary::-webkit-details-marker {
 }
 
 .ui-disclosure--heading > .ui-disclosure__body {
-  padding-left: var(--space-6);
+  padding-left: var(--space-8);
 }
 </style>

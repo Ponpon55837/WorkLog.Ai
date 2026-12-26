@@ -42,8 +42,8 @@ const advice = computed(() => {
 </script>
 
 <template>
-  <p v-if="brief && suggestion && !isOver" class="page-limit__line" data-testid="knowledge-page-limit">
-    <PhWarning :size="18" aria-hidden="true" />{{ nearLine }}
+  <p v-if="brief && suggestion && !isOver" class="reader-caution" data-testid="knowledge-page-limit">
+    <PhWarning :size="18" aria-hidden="true" /><span>{{ nearLine }}</span>
   </p>
   <UiFlash
     v-else-if="suggestion || isOver"
@@ -58,18 +58,6 @@ const advice = computed(() => {
 </template>
 
 <style scoped>
-.page-limit__line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--fg-muted);
-}
-
-.page-limit__line svg {
-  flex: none;
-  color: var(--attention);
-}
-
 .page-limit__usage {
   font-variant-numeric: tabular-nums;
 }

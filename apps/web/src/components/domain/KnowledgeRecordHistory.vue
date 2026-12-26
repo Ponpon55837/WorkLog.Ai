@@ -48,25 +48,25 @@ function openFeedbackSession(sessionId: string): void {
   });
 }
 
-/** The section asked for while the history was still on its way; it is opened once it is there. */
-let wanted: "feedback" | "history" | undefined;
+/** The changes were asked for while they were still on their way; they are opened once they are there. */
+let wanted = false;
 
 async function openWanted(): Promise<void> {
   await nextTick();
-  const details = wanted && root.value?.querySelector<HTMLDetailsElement>(`[data-section="${wanted}"]`);
+  const details = wanted && root.value?.querySelector<HTMLDetailsElement>('[data-section="history"]');
   if (!details) return;
-  wanted = undefined;
+  wanted = false;
   details.open = true;
   details.scrollIntoView?.({ block: "nearest" });
   details.querySelector("summary")?.focus();
 }
 
-async function reveal(section: "feedback" | "history"): Promise<void> {
-  wanted = section;
+async function reveal(): Promise<void> {
+  wanted = true;
   await openWanted();
 }
 
-watch([knowledgeHistoryLoading, knowledgeFeedback, knowledgeHistory], openWanted);
+watch([knowledgeHistoryLoading, knowledgeHistory], openWanted);
 
 defineExpose({ reveal });
 </script>
@@ -80,6 +80,8 @@ defineExpose({ reveal });
   >
     <UiDisclosure
       v-if="!knowledgeHistoryLoading && knowledgeFeedback.length > 0"
+      flat
+      heading
       data-section="feedback"
       :title="t('knowledge.confirmationsAndContradictions')"
       :count="knowledgeFeedbackTotal"
@@ -122,6 +124,8 @@ defineExpose({ reveal });
       >
     </UiDisclosure>
     <UiDisclosure
+      flat
+      heading
       data-section="history"
       :title="t('knowledge.changeHistory')"
       :count="knowledgeHistoryLoading ? undefined : knowledgeHistory.length"
@@ -177,22 +181,6 @@ defineExpose({ reveal });
 </template>
 
 <style scoped>
-.history {
-  margin-top: var(--space-4);
-}
-
-/* What was recorded about the Knowledge reads as folds under it, not as cards. */
-.history :deep(.ui-disclosure) {
-  border: 0;
-}
-
-.history :deep(summary) {
-  flex-wrap: wrap;
-  padding-inline: 0;
-  border-bottom: 0;
-  background: none;
-}
-
 .history__note {
   color: var(--fg-muted);
   font-size: var(--text-sm);

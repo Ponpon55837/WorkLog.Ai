@@ -4,7 +4,6 @@ import { storeToRefs } from "pinia";
 import {
   PhBookOpen,
   PhCircleDashed,
-  PhDotOutline,
   PhMagnifyingGlass,
   PhSlidersHorizontal,
   PhWarning,
@@ -17,6 +16,7 @@ import {
   type KnowledgeStatus,
 } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
+import { PhDotOutlineFill } from "../ui/filledIcons";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -39,6 +39,7 @@ import { useProjectsStore } from "../../stores/projects";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "../../utils/labels";
 import { stalenessUncheckedCount } from "../../utils/knowledge-trust";
 import { knowledgeTrustVisual } from "../../utils/status";
+import { firstSentence } from "../../utils/format";
 import { knowledgeFacts } from "../../utils/record-facts";
 import { t } from "../../i18n";
 
@@ -196,20 +197,31 @@ const conventionItems = computed(() => {
 });
 const uncheckedCount = computed(() => stalenessUncheckedCount(knowledgeItems.value));
 
-function rowStates(item: KnowledgeRecord): string[] {
+/** What the row's mark stands for; the words are on hover, for a screen reader and in the reader. */
+function rowMarkLabel(item: KnowledgeRecord): string {
   return [
-    item.conventionConfirmedAt ? t("knowledge.convention") : "",
-    item.status !== "active" ? knowledgeStatusLabels[item.status] : "",
     item.review ? knowledgeTrustVisual.needsReview.label : "",
     item.possiblyStale ? knowledgeTrustVisual.possiblyStale.label : "",
     item.stalenessUnchecked && !item.possiblyStale ? knowledgeTrustVisual.stalenessUnchecked.label : "",
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .join(t("common.listSeparator"));
+}
+
+function rowText(item: KnowledgeRecord): string {
+  return [
+    item.conventionConfirmedAt ? t("knowledge.convention") : "",
+    item.status !== "active" ? knowledgeStatusLabels[item.status] : "",
+    firstSentence(item.body),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function rowState(item: KnowledgeRecord) {
-  if (item.review || item.possiblyStale) return { icon: PhWarning, tone: "knowledge-row__state--attention" };
-  if (item.stalenessUnchecked) return { icon: PhCircleDashed, tone: "knowledge-row__state--attention" };
-  return { icon: PhDotOutline, tone: "" };
+  if (item.review || item.possiblyStale) return { icon: PhWarning, tone: "tone-attention" };
+  if (item.stalenessUnchecked) return { icon: PhCircleDashed, tone: "tone-attention" };
+  return { icon: PhDotOutlineFill, tone: "" };
 }
 
 function showFirstUnchecked(): void {
@@ -404,14 +416,16 @@ onBeforeUnmount(() => {
                 ><span class="knowledge-rows__title" :title="item.title">{{ item.title }}</span></template
               >
               <template #leading>
-                <component :is="rowState(item).icon" :size="18" :class="rowState(item).tone" aria-hidden="true" />
+                <component
+                  :is="rowState(item).icon"
+                  :size="18"
+                  :class="rowState(item).tone"
+                  :role="rowMarkLabel(item) ? 'img' : undefined"
+                  :aria-label="rowMarkLabel(item) || undefined"
+                  :aria-hidden="rowMarkLabel(item) ? undefined : true"
+                />
               </template>
-              <template #meta>
-                <template v-for="state in rowStates(item)" :key="state"
-                  ><span>{{ state }}</span> ·
-                </template>
-                {{ item.body.split("\n")[0] }}
-              </template>
+              <template #meta>{{ rowText(item) }}</template>
               <template #trailing>
                 <span class="entries__kind">{{ knowledgeKindLabels[item.kind] }}</span>
               </template>
@@ -462,16 +476,11 @@ onBeforeUnmount(() => {
 .entries__filters {
   display: flex;
   gap: var(--space-2);
-  margin-bottom: var(--space-2);
 }
 
 /* One line down to a phone's width: the choices give way, the two icons keep their size. */
-.entries__filters {
-  gap: var(--space-1);
-}
-
 .entries__filters > * {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -482,6 +491,10 @@ onBeforeUnmount(() => {
 
 .entries__filters > .entries__tool {
   flex: none;
+}
+
+.entries__search {
+  margin-top: var(--space-2);
 }
 
 .entries__search-input {
@@ -496,12 +509,16 @@ onBeforeUnmount(() => {
   line-height: 1.6;
 }
 
-.entries__group,
-.entries__summary {
+.entries__group {
   padding: var(--space-3) var(--space-2) var(--space-1);
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 500;
+}
+
+.entries__summary {
+  padding: var(--space-4) var(--space-2);
+  color: var(--fg-muted);
 }
 
 .entries__rows {
@@ -521,7 +538,7 @@ onBeforeUnmount(() => {
   font-size: var(--text-sm);
 }
 
-.knowledge-row__state--attention {
+.tone-attention {
   color: var(--attention);
 }
 </style>

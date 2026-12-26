@@ -10,6 +10,7 @@ import {
   PhGitDiff,
   PhPencilSimple,
   PhTrash,
+  PhWarning,
 } from "@phosphor-icons/vue";
 import { isDefaultKnowledgePageSlug, KNOWLEDGE_PAGE_INSUFFICIENT, type ProjectRecord } from "@work-intelligence/core";
 import { useKnowledgePageDownload } from "../../composables/useKnowledgePageDownload";
@@ -24,7 +25,6 @@ import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiLabel from "../ui/UiLabel.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import KnowledgePageHistory from "./KnowledgePageHistory.vue";
@@ -104,6 +104,36 @@ const sourceTitles = computed(() => {
     for (const source of section.sources) titles.set(source.sourceSessionId, source.title);
   }
   return titles;
+});
+/** What to know before relying on the page, the most pressing first. */
+const notes = computed(() => {
+  const page = openPage.value;
+  if (!page) return [];
+  return [
+    ...(page.updateRequestedAt
+      ? [{ text: t("knowledge.pageRequestedReason"), hint: undefined, testid: "knowledge-page-requested" }]
+      : []),
+    ...(page.newSessionCount > 0
+      ? [
+          {
+            text: t("knowledge.pageHasNewWork", { count: page.newSessionCount }),
+            hint: undefined,
+            testid: "knowledge-page-new-work",
+          },
+        ]
+      : []),
+    ...(page.needsReview
+      ? [
+          {
+            text: t("knowledge.pageSourcesChanged"),
+            hint: t("knowledge.sectionsToCheck", {
+              value: page.reviewSections?.map((section) => section.heading).join(t("common.listSeparator")),
+            }),
+            testid: "knowledge-page-review",
+          },
+        ]
+      : []),
+  ];
 });
 const menuItems = computed(() => [
   { value: "history" as const, label: t("knowledge.versionHistory"), icon: PhClockCounterClockwise },
@@ -211,7 +241,7 @@ defineExpose({ openAt });
         >{{ openPage?.updateRequestedAt ? t("knowledge.pageRequested") : t("knowledge.askAgentToUpdate") }}</UiButton
       >
       <ReaderTools>
-        <span class="page-reader__position">
+        <span class="reader-position">
           <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
         </span>
         <UiIconButton
@@ -250,27 +280,19 @@ defineExpose({ openAt });
     </div>
 
     <h2 class="reader-title">{{ shown?.title }}</h2>
-    <div v-if="openPage" class="page-reader__meta">
+    <template v-if="openPage && !viewingOlder">
       <StatusLabel
         v-if="openPage.status !== 'has_new_data' && openPage.status !== 'fresh'"
+        class="page-reader__status"
         :status="knowledgePageStatusVisual[openPage.status]"
       />
-      <UiLabel v-if="openPage.needsReview" tone="danger">{{ t("knowledge.citedSourcesNeedChecking") }}</UiLabel>
-      <UiLabel v-if="openPage.newSessionCount > 0" tone="accent">{{
-        t("knowledge.newSessionsToAssessCount", { newSessionCount: openPage.newSessionCount })
-      }}</UiLabel>
-      <UiLabel v-if="openPage.updateRequestedAt" tone="accent">{{ t("knowledge.updateRequested") }}</UiLabel>
-    </div>
-    <p v-if="openPage?.updateRequestedAt" class="page-reader__question">{{ t("knowledge.pageRequestedReason") }}</p>
-    <p v-if="openPage?.needsReview && !viewingOlder" class="page-reader__question">
-      {{
-        t("knowledge.sectionsToCheck", {
-          value: openPage.reviewSections?.map((section) => section.heading).join(t("common.listSeparator")),
-        })
-      }}
-    </p>
+      <p v-for="note in notes" :key="note.text" class="reader-caution" :title="note.hint" :data-testid="note.testid">
+        <PhWarning :size="18" aria-hidden="true" /><span>{{ note.text }}</span>
+      </p>
+      <KnowledgePageLimitNotice :sections="openPage.sections" brief />
+    </template>
 
-    <UiFlash v-if="viewingOlder" :tone="shownVersionUnavailable ? 'danger' : 'accent'">
+    <UiFlash v-if="viewingOlder" class="page-reader__flash" :tone="shownVersionUnavailable ? 'danger' : 'accent'">
       {{
         shownVersionUnavailable
           ? t("knowledge.versionUnavailable")
@@ -282,10 +304,6 @@ defineExpose({ openAt });
         }}</UiButton></template
       >
     </UiFlash>
-
-    <KnowledgePageLimitNotice v-if="!viewingOlder && openPage" :sections="openPage.sections" brief />
-
-    <RecordFacts :facts="facts" placement="under" />
 
     <UiSkeleton v-if="shownVersionLoading || previousVersionLoading" variant="text" :count="4" />
 
@@ -319,6 +337,7 @@ defineExpose({ openAt });
       </div>
       <UiFlash
         v-if="reviewSourcesForHeading(section.heading).length > 0"
+        class="page-reader__flash"
         tone="danger"
         :title="t('knowledge.theseSourcesChangedAfterThe')"
       >
@@ -344,17 +363,12 @@ defineExpose({ openAt });
         @open="openSource"
       />
     </section>
-    <KnowledgePageHistory ref="history" />
+    <div class="reader-folds"><KnowledgePageHistory ref="history" /></div>
+    <RecordFacts :facts="facts" placement="under" />
   </article>
 </template>
 
 <style scoped>
-.page-reader {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
 .page-reader__toolbar {
   position: sticky;
   top: calc(-1 * var(--space-4));
@@ -363,37 +377,24 @@ defineExpose({ openAt });
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-  margin: calc(-1 * var(--space-4)) 0 var(--space-1);
+  margin: calc(-1 * var(--space-4)) 0 var(--space-3);
   background: var(--bg-surface);
 }
 
-.page-reader__position {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
+.page-reader__status {
+  margin-top: var(--space-3);
 }
 
-.page-reader__question {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.page-reader__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
-.page-reader__meta:empty {
-  display: none;
+.page-reader__flash {
+  margin-top: var(--space-4);
 }
 
 .page-reader__section {
-  padding-block: var(--space-3);
+  margin-top: var(--space-8);
 }
 
 .page-reader__section h3 {
+  margin: 0 0 var(--space-2);
   font-size: var(--text-xl);
   font-weight: 600;
   line-height: 1.3;
@@ -401,9 +402,8 @@ defineExpose({ openAt });
 
 .page-reader__text {
   display: grid;
-  gap: var(--space-2);
-  max-width: 72ch;
-  margin-top: var(--space-1);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
 }
 
 .page-reader__text p,

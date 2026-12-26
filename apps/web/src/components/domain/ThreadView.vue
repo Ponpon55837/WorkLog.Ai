@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { PhCaretDown, PhDotsThree, PhGitBranch } from "@phosphor-icons/vue";
-import type { ThreadFold, ThreadMember, ThreadOwedThing, ThreadRow } from "@work-intelligence/core";
+import type { SessionDetail, ThreadFold, ThreadMember, ThreadOwedThing, ThreadRow } from "@work-intelligence/core";
 import type { FoldMembers } from "../../stores/threads";
-import { formatClock, formatShortDay } from "../../utils/format";
+import { formatClock, formatShortDay, formatShortDayTime } from "../../utils/format";
 import { shownVerificationStatus } from "../../utils/status";
 import { threadTimeline } from "../../utils/thread-timeline";
 import UiButton from "../ui/UiButton.vue";
 import { t } from "../../i18n";
 
-type Note = { label: string; text: string; tone?: "attention" };
+type Note = { label: string; text: string; tone?: "attention" | "danger" };
 
 const props = defineProps<{
   rows: ThreadRow[];
   folds: ReadonlyMap<string, FoldMembers>;
   owed: ThreadOwedThing[];
+  /** The records behind the members the thread only counts something of. */
+  noted: ReadonlyMap<string, SessionDetail>;
+  latestId: string;
   atLeast: boolean;
   selectedId: string;
 }>();
@@ -26,47 +29,72 @@ const emit = defineEmits<{
 
 const timeline = computed(() => threadTimeline(props.rows, props.folds, props.atLeast));
 
-/** The texts of what a member still owes, when the loaded part of the list holds all of them; else how many. */
-function owedText(member: ThreadMember, kind: "decision" | "outstanding", count: number): string {
-  const texts = props.owed.filter((item) => item.sessionId === member.sessionId && item.kind === kind);
-  return texts.length === count
-    ? texts.map((item) => item.text).join(t("common.listSeparator"))
-    : t("threads.things", { count });
+/** One note each when the texts are known, else one that counts them. */
+function listed(label: string, texts: string[], count: number, counted: string, tone?: Note["tone"]): Note[] {
+  if (count === 0) return [];
+  return texts.length === count ? texts.map((text) => ({ label, text, tone })) : [{ label, text: counted, tone }];
+}
+
+function owedTexts(member: ThreadMember, kind: "decision" | "outstanding"): string[] {
+  return props.owed
+    .filter((item) => item.sessionId === member.sessionId && item.kind === kind)
+    .map((item) => item.text);
 }
 
 function notes(member: ThreadMember): Note[] {
-  const found: Note[] = [];
-  if (member.alsoContinues.length > 0) {
-    found.push({
-      label: t("threads.alsoContinues"),
-      text: member.alsoContinues.map((item) => item.title).join(t("common.listSeparator")),
-    });
-  }
-  if (member.verificationStatus === "failed") {
-    found.push({ label: t("common.failed"), text: "" });
-  }
-  if (member.rejectedDecisionCount > 0) {
-    found.push({
-      label: t("threads.overturned"),
-      text: t("threads.decisions", { count: member.rejectedDecisionCount }),
-    });
-  }
-  if (member.pendingDecisionCount > 0) {
-    const text = owedText(member, "decision", member.pendingDecisionCount);
-    found.push({ label: t("threads.toConfirm"), text, tone: "attention" });
-  }
-  if (member.openItemCount > 0) {
-    const text = owedText(member, "outstanding", member.openItemCount);
-    found.push({ label: t("threads.notDone"), text, tone: "attention" });
-  }
-  if (member.knowledgeCount > 0) {
-    found.push({ label: t("threads.knowledge"), text: t("threads.knowledgeCount", { count: member.knowledgeCount }) });
-  }
-  return found;
+  const record = props.noted.get(member.sessionId);
+  const latest = member.sessionId === props.latestId;
+  const overturned = (record?.decisions ?? []).filter((decision) => decision.reviewStatus === "rejected");
+  const waiting = member.pendingDecisionCount;
+  const open = member.openItemCount;
+  return [
+    ...member.alsoContinues.map((item) => ({ label: t("threads.alsoContinues"), text: item.title })),
+    ...(member.verificationStatus === "failed"
+      ? [
+          {
+            label: t("common.failed"),
+            text: record?.session.summary ?? "",
+            tone: latest ? ("danger" as const) : undefined,
+          },
+        ]
+      : []),
+    ...listed(
+      t("threads.overturned"),
+      overturned.map(({ text }) => t("threads.overturnedDecision", { text })),
+      member.rejectedDecisionCount,
+      t("threads.decisions", { count: member.rejectedDecisionCount }),
+    ),
+    ...listed(
+      t("threads.toConfirm"),
+      owedTexts(member, "decision"),
+      waiting,
+      t("threads.things", { count: waiting }),
+      "attention",
+    ),
+    ...listed(
+      t("threads.notDone"),
+      owedTexts(member, "outstanding"),
+      open,
+      t("threads.things", { count: open }),
+      "attention",
+    ),
+    // What an earlier record left unchecked, a later one took up.
+    ...(latest ? (record?.session.verification?.gaps ?? []) : []).map((text) => ({
+      label: t("threads.notVerified"),
+      text,
+      tone: "attention" as const,
+    })),
+    ...listed(
+      t("threads.knowledge"),
+      (record?.knowledge ?? []).map((item) => item.title),
+      member.knowledgeCount,
+      t("threads.knowledgeCount", { count: member.knowledgeCount }),
+    ),
+  ];
 }
 
 function foldText(fold: ThreadFold): string {
-  const day = formatShortDay(fold.lastAt);
+  const day = formatShortDayTime(fold.lastAt);
   if (fold.allSmooth) return t("threads.foldSmooth", { count: fold.count, day });
   const parts = [
     fold.owedCount > 0 ? t("threads.foldOwed", { count: fold.owedCount }) : "",
@@ -128,18 +156,20 @@ function foldText(fold: ThreadFold): string {
           <span
             :class="[
               'thread-line__dot',
-              `thread-line__dot--${shownVerificationStatus[entry.member.verificationStatus].tone}`,
+              {
+                'thread-line__dot--danger':
+                  entry.member.verificationStatus === 'failed' && entry.member.sessionId === latestId,
+              },
             ]"
-            :title="shownVerificationStatus[entry.member.verificationStatus].label"
           >
             <component
               :is="shownVerificationStatus[entry.member.verificationStatus].icon"
               :size="16"
               aria-hidden="true"
             />
-            <span class="sr-only">{{ shownVerificationStatus[entry.member.verificationStatus].label }}</span>
           </span>
           <div class="thread-line__body">
+            <span class="sr-only">{{ shownVerificationStatus[entry.member.verificationStatus].label }}</span>
             <button
               type="button"
               class="thread-line__title"
@@ -149,8 +179,8 @@ function foldText(fold: ThreadFold): string {
               {{ entry.member.title }}
             </button>
             <dl v-if="notes(entry.member).length > 0" class="thread-line__notes">
-              <template v-for="note in notes(entry.member)" :key="note.label">
-                <dt :class="{ 'thread-line__note--attention': note.tone }">{{ note.label }}</dt>
+              <template v-for="(note, index) in notes(entry.member)" :key="index">
+                <dt :class="note.tone && `thread-line__note--${note.tone}`">{{ note.label }}</dt>
                 <dd>{{ note.text }}</dd>
               </template>
             </dl>
@@ -187,9 +217,14 @@ function foldText(fold: ThreadFold): string {
 }
 
 .thread-line__day {
-  padding: var(--space-3) 0 var(--space-1) 76px;
+  padding: var(--space-4) 0 var(--space-1) 76px;
   color: var(--fg-muted);
   font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.thread-line__day:first-child {
+  padding-top: 0;
 }
 
 .thread-line__day,
@@ -220,12 +255,12 @@ function foldText(fold: ThreadFold): string {
 }
 
 .thread-line__day:first-child + .thread-line__row::before {
-  top: var(--space-4);
+  top: 20px;
 }
 
 .thread-line__row:last-child::before {
   bottom: auto;
-  height: var(--space-4);
+  height: 20px;
 }
 
 .thread-line__move--worktree::before,
@@ -292,11 +327,13 @@ function foldText(fold: ThreadFold): string {
   display: grid;
   grid-template-columns: 40px 20px minmax(0, 1fr);
   column-gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-2) var(--space-3) 0;
   border-radius: var(--radius);
 }
 
 .thread-line__time {
+  padding-top: 1px;
   color: var(--fg-muted);
   font-size: var(--text-sm);
   text-align: right;
@@ -315,10 +352,6 @@ function foldText(fold: ThreadFold): string {
 
 .thread-line__dot--danger {
   color: var(--danger);
-}
-
-.thread-line__dot--attention {
-  color: var(--attention);
 }
 
 .thread-line__body {
@@ -370,12 +403,14 @@ function foldText(fold: ThreadFold): string {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr);
   gap: 2px var(--space-2);
-  margin: var(--space-1) 0 0 var(--space-1);
+  margin: var(--space-1) 0 0;
   font-size: var(--text-sm);
+  line-height: 1.5;
 }
 
 .thread-line__notes dt {
   color: var(--fg-muted);
+  font-weight: 500;
 }
 
 .thread-line__notes dd {
@@ -386,5 +421,9 @@ function foldText(fold: ThreadFold): string {
 
 .thread-line__notes dt.thread-line__note--attention {
   color: var(--attention);
+}
+
+.thread-line__notes dt.thread-line__note--danger {
+  color: var(--danger);
 }
 </style>

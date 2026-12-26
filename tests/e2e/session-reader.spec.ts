@@ -74,7 +74,7 @@ test("leaves empty sections out and opens the others from the keyboard", async (
   await expect(timing.getByText(sessionId)).toBeVisible();
 });
 
-test("puts the facts under the title until there is a column beside the text @cross-browser", async ({
+test("puts the facts after the text until there is a column beside it @cross-browser", async ({
   page,
   request,
 }, info) => {
@@ -87,13 +87,13 @@ test("puts the facts under the title until there is a column beside the text @cr
   await expect(beside).toBeVisible();
   await expect(facts).toHaveCount(1);
   await page.setViewportSize({ width: 1024, height: 900 });
-  await expect(beside).toHaveCount(0);
+  // The facts under the text are another element: wait for it, not for the one that is about to leave.
+  await expect(panel.locator(".session-side__facts")).toBeVisible();
   await expect(facts).toHaveCount(1);
   const top = async (locator: Locator) => (await locator.boundingBox())!.y;
-  const title = await top(panel.getByRole("heading", { level: 2 }));
   const card = await top(facts);
-  expect(card).toBeGreaterThan(title);
-  expect(card).toBeLessThan(await top(panel.getByTestId("session-work-summary")));
+  expect(card).toBeGreaterThan(await top(panel.getByTestId("session-work-summary")));
+  expect(card).toBeGreaterThan(await top(panel.getByTestId("session-timing")));
 });
 
 test("scrolling the reader to a section leaves the page and the list where they are @cross-browser", async ({

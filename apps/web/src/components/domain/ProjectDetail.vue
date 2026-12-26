@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhArrowRight, PhDotsThreeVertical, PhFolder, PhPencilSimple, PhProhibit, PhTrash } from "@phosphor-icons/vue";
+import { PhArrowRight, PhDotsThreeVertical, PhFolder, PhPencilSimple, PhProhibit } from "@phosphor-icons/vue";
 import type { ProjectListRecord, ProjectStatus } from "@work-intelligence/core";
 import ManagePage from "../layout/ManagePage.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -20,7 +20,7 @@ const props = defineProps<{ project: ProjectListRecord; deleting: boolean }>();
 const emit = defineEmits<{ gitSource: []; repository: []; delete: [] }>();
 
 const projectsStore = useProjectsStore();
-const { projectSessionCount } = storeToRefs(projectsStore);
+const { projectSessionCount, projectGapCount } = storeToRefs(projectsStore);
 const { updateProjectStatus, updateProjectLocation } = projectsStore;
 
 /** Ignoring is rarer than the three a project moves between, so it is in the menu beside its name. */
@@ -124,13 +124,14 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
       <div class="project-detail__row">
         <div class="project-detail__copy">
           <span>{{ t("manage.repositoryUrl") }}</span>
-          <a
-            v-if="project.repositoryUrl"
-            class="project-detail__sub project-detail__repository"
-            :href="project.repositoryUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            >{{ project.repositoryUrl }}</a
+          <span v-if="project.repositoryUrl" class="project-detail__sub"
+            ><a
+              class="project-detail__repository"
+              :href="project.repositoryUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              >{{ project.repositoryUrl }}</a
+            ></span
           >
           <span v-else class="project-detail__sub">{{ t("manage.repositoryUrlUnset") }}</span>
         </div>
@@ -148,9 +149,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
             <time :title="formatDate(project.lastIngestedAt)">{{ formatDayTime(project.lastIngestedAt) }}</time></span
           >
         </div>
-        <UiButton size="sm" :to="{ name: 'sessions', query: { project: project.id } }">{{
-          t("manage.seeWork")
-        }}</UiButton>
+        <UiButton :to="{ name: 'sessions', query: { project: project.id } }">{{ t("manage.seeWork") }}</UiButton>
       </div>
     </section>
 
@@ -160,7 +159,12 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
         class="project-detail__row project-detail__link"
         :to="{ name: 'projects', params: { tab: 'backfill' }, query: { project: project.id } }"
       >
-        {{ t("projects.metadataBackfill") }}
+        <span class="project-detail__copy">
+          <span>{{ t("projects.metadataBackfill") }}</span>
+          <span v-if="projectGapCount !== undefined" class="project-detail__sub">{{
+            projectGapCount ? t("manage.gapCount", { n: projectGapCount }) : t("manage.noGaps")
+          }}</span>
+        </span>
         <PhArrowRight :size="18" aria-hidden="true" />
       </RouterLink>
       <RouterLink
@@ -184,7 +188,6 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
       <UiButton
         variant="danger"
         size="lg"
-        :icon="PhTrash"
         :aria-label="t('projects.permanentlyDelete', { name: project.name })"
         :disabled="deleting"
         @click="emit('delete')"
@@ -196,7 +199,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 
 <style scoped>
 .project-detail__path {
-  margin: var(--space-3) 0;
+  margin: var(--space-3) 0 0;
   color: var(--fg-muted);
   overflow-wrap: anywhere;
 }
@@ -204,6 +207,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 .project-detail__sentence {
   margin: var(--space-2) 0 0;
   color: var(--fg-muted);
+  font-size: var(--text-lg);
   line-height: 1.8;
 }
 
@@ -220,6 +224,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 .project-detail__copy {
   display: grid;
   flex: 1;
+  justify-items: start;
   min-width: 0;
 }
 
@@ -235,23 +240,30 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 
 .project-detail__repository {
   color: var(--accent);
+  font-weight: 500;
   text-decoration: underline;
+  text-decoration-color: var(--accent-border);
+  text-underline-offset: var(--space-1);
 }
 
 .project-detail__link {
   color: var(--fg);
 }
 
+/* The arrow stands under the pencils above it, which are centred in their buttons. */
 .project-detail__link svg {
+  margin-right: 7px;
   color: var(--fg-muted);
 }
 
-.project-detail__danger {
+/* Set well apart from what is safe to press. */
+.manage-page .manage-section.project-detail__danger {
+  margin-top: var(--space-16);
   padding-top: var(--space-6);
-  border-top: 1px solid var(--border-muted);
+  border-top: 1px solid var(--border);
 }
 
 .project-detail__danger p {
-  margin-bottom: var(--space-3);
+  margin: 0 0 var(--space-6);
 }
 </style>

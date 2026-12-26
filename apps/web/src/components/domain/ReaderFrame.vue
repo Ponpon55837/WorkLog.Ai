@@ -36,7 +36,7 @@ defineExpose({ focusPrimary });
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
       <slot name="actions" />
       <ReaderTools>
-        <span class="reader-frame__position">
+        <span class="reader-position">
           <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
         </span>
         <slot name="tools" />
@@ -74,14 +74,9 @@ defineExpose({ focusPrimary });
   background: var(--bg-surface);
 }
 
-@container workbench-reader (min-width: 1100px) {
+@media (max-width: 767px) {
   .reader-frame__toolbar {
-    margin-inline: calc(-1 * var(--space-1));
+    gap: var(--space-1);
   }
-}
-
-.reader-frame__position {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 </style>

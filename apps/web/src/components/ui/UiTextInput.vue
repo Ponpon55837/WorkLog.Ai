@@ -36,7 +36,14 @@ defineExpose({ focus: () => input.value?.focus() });
 </script>
 
 <template>
-  <span :class="['ui-text-input', `ui-text-input--${size}`]" @click="focusFromWrapper">
+  <span
+    :class="[
+      'ui-text-input',
+      `ui-text-input--${size}`,
+      { 'ui-text-input--bare': !icon && !$slots.prefix && !$slots.suffix },
+    ]"
+    @click="focusFromWrapper"
+  >
     <component :is="icon" v-if="icon" :size="18" class="ui-text-input__icon" aria-hidden="true" />
     <slot name="prefix" />
     <input
@@ -63,7 +70,7 @@ defineExpose({ focus: () => input.value?.focus() });
   min-width: 0;
   height: var(--control-height);
   padding: 0 var(--space-3);
-  border: 1px solid transparent;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--bg-muted);
   color: var(--fg-muted);
@@ -79,11 +86,6 @@ defineExpose({ focus: () => input.value?.focus() });
   font-size: var(--text-sm);
 }
 
-.ui-text-input:focus-within {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
 .ui-text-input input {
   flex: 1;
   min-width: 0;
@@ -95,6 +97,31 @@ defineExpose({ focus: () => input.value?.focus() });
   color: var(--fg);
   font-size: var(--text-md);
   color-scheme: dark;
+}
+
+/* With nothing beside it, the field itself is the box. */
+.ui-text-input--bare,
+.ui-text-input--bare.ui-text-input--sm {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.ui-text-input--bare input {
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+}
+
+.ui-text-input--bare.ui-text-input--sm input {
+  padding: 0 var(--space-2);
+}
+
+.ui-text-input:not(.ui-text-input--bare):focus-within,
+.ui-text-input--bare input:focus {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .ui-text-input input::placeholder {

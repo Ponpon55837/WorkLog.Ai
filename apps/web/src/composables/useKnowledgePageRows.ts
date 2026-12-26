@@ -2,6 +2,7 @@ import { computed, ref, type Ref } from "vue";
 import { storeToRefs } from "pinia";
 import { KNOWLEDGE_PAGE_DEFAULTS, type KnowledgePageRecord, type ProjectRecord } from "@work-intelligence/core";
 import { useKnowledgePagesStore } from "../stores/knowledge-pages";
+import { inAddedOrder } from "../utils/project-order";
 import { t } from "../i18n";
 
 export interface PageRow {
@@ -17,7 +18,7 @@ export interface PageRow {
 /** A default page a project does not have yet is listed under this prefix; it has no id the address could name. */
 export const MISSING_PAGE = "missing-";
 
-/** The knowledge page list's rows: the saved pages, a filtered project's missing defaults, in project order. */
+/** The knowledge page list's rows: the saved pages, a filtered project's missing defaults, project by project. */
 export function useKnowledgePageRows(options: {
   pages: Ref<readonly KnowledgePageRecord[]>;
   projects: () => readonly ProjectRecord[];
@@ -33,6 +34,7 @@ export function useKnowledgePageRows(options: {
     { value: "missing", label: t("common.notCreatedYet") },
     { value: "update_requested", label: t("knowledge.updateRequested") },
   ];
+  const projectOrder = computed(() => inAddedOrder(options.projects()).map((project) => project.id));
   const projectsById = computed(() => new Map(options.projects().map((project) => [project.id, project])));
   const rows = computed<PageRow[]>(() => {
     const saved: PageRow[] = options.pages.value.map((page) => ({
@@ -66,7 +68,7 @@ export function useKnowledgePageRows(options: {
       return (row.page?.status ?? "missing") === status;
     }),
   );
-  /** Projects in name order; two of the same name are told apart by the end of their folder. */
+  /** Two projects of the same name are told apart by the end of their folder. */
   const labelledRows = computed(() => {
     const names = new Map(filteredRows.value.map((row) => [row.projectId, row.projectName]));
     const counts = new Map<string, number>();
@@ -77,7 +79,7 @@ export function useKnowledgePageRows(options: {
           ? { ...row, projectName: `${row.projectName} · ${projectHint(row.projectId)}` }
           : row,
       )
-      .sort((a, b) => a.projectName.localeCompare(b.projectName) || a.projectId.localeCompare(b.projectId));
+      .sort((a, b) => projectOrder.value.indexOf(a.projectId) - projectOrder.value.indexOf(b.projectId));
   });
 
   function projectName(id: string): string {
