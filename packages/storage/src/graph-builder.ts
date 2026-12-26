@@ -21,14 +21,10 @@ import { truncateText } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { coChangedEdges, MAX_DERIVED_EDGES, shortestPath } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
+import { catchUpForRead } from "./projector/read-gate.js";
+import { SESSION_PATHS } from "./projector/session-paths.js";
 import type { CursorValue } from "./query/cursor-codec.js";
-import {
-  changedFileEdge,
-  CHANGED_FILE_EDGE_COUNT_SQL,
-  fileNode,
-  fileNodeCountSql,
-  sessionFiles,
-} from "./query/graph-files.js";
+import { changedFileEdge, fileNode, graphFileTotals, sessionFiles } from "./query/graph-files.js";
 import {
   clampLimit,
   mergedInKeyOrder,
@@ -58,6 +54,8 @@ interface GraphBuilderDependencies {
   getProjectById(projectId: string): ProjectRecord | undefined;
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
+  /** A read-only store writes nothing, so its reads do not catch a projection up. */
+  readonly readOnly: boolean;
 }
 
 type RecordedEdge = Omit<GraphEdge, "provenance" | "reason">;
@@ -429,6 +427,11 @@ export class GraphBuilder {
     };
   }
 
+  /** One bounded try to apply what the path projection has not, before the transaction that reads it. */
+  private catchUp(): void {
+    catchUpForRead(this.db, [SESSION_PATHS], { readOnly: this.dependencies.readOnly });
+  }
+
   private buildRecorded(options: GraphQuery): RecordedGraphResult {
     let scopedProject: ProjectRecord | undefined;
     let projectId = options.projectId;
@@ -464,6 +467,8 @@ export class GraphBuilder {
       scopedProject = asked ? projectAsAsked(decision.project, asked) : decision.project;
     }
 
+    // Only the first page reads the projection, for its totals.
+    if (options.cursor === undefined) this.catchUp();
     return runReadTransaction(this.db, () => {
       // ID order, so a write between pages (which moves a project in the newest-updated list) moves no page's place.
       const projects = scopedProject
@@ -978,15 +983,13 @@ export class GraphBuilder {
     const list = idListJson(projects.map((project) => project.id));
     const liveSessions = `${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value`;
     const liveScope = "s.voided_at IS NULL";
-    const sessions = this.db
-      .prepare(
-        `SELECT COUNT(*) AS count, ${CHANGED_FILE_EDGE_COUNT_SQL} AS files
-         FROM ${liveSessions} WHERE ${liveScope}`,
-      )
-      .get(list) as { count: number; files: number };
     const count = (sql: string, lists = 1) =>
       (this.db.prepare(sql).get(...Array.from({ length: lists }, () => list)) as { count: number }).count;
-    const files = count(fileNodeCountSql(liveSessions, liveScope));
+    const sessions = count(`SELECT COUNT(*) AS count FROM ${liveSessions} WHERE ${liveScope}`);
+    const { files, edges: fileEdges } = graphFileTotals(
+      this.db,
+      projects.map((project) => project.id),
+    );
     const knowledge = count(`SELECT COUNT(*) AS count
       FROM ${byIdList("idx_knowledge_project_status_updated_walk", "k")} ON k.project_id = ids.value
       WHERE k.status = 'active'`);
@@ -996,9 +999,9 @@ export class GraphBuilder {
     // Each live link of the scope's live Sessions, then its other Session by its key, in the scope too.
     const links = count(liveLinkCountSql(liveSessions, liveScope), 2);
     return {
-      totalNodes: projects.length + sessions.count + files + knowledge + evidence,
-      totalEdges: links + sessions.count + sessions.files + knowledge + evidence,
-      totalNodesByKind: { project: projects.length, session: sessions.count, knowledge, evidence, file: files },
+      totalNodes: projects.length + sessions + files + knowledge + evidence,
+      totalEdges: links + sessions + fileEdges + knowledge + evidence,
+      totalNodesByKind: { project: projects.length, session: sessions, knowledge, evidence, file: files },
     };
   }
 }

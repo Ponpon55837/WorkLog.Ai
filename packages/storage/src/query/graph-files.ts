@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { GraphEdge, GraphNode } from "@work-intelligence/core";
-import { throughIndex } from "../database-schema.js";
+import { byRowid, throughIndex } from "../database-schema.js";
+import { projectionReadState } from "../projector/read-gate.js";
+import { SESSION_PATHS } from "../projector/session-paths.js";
 import { parseChangedFiles } from "../session-record-codecs.js";
+import { byIdList, idListJson } from "./single-candidate.js";
 
 /** `[]` for legacy rows whose JSON is malformed or not an array. */
 const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
@@ -9,16 +12,6 @@ const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
     ELSE '[]' END`;
 /** A project's live Sessions, newest first: `s.project_id = ? AND s.voided_at IS NULL` is the index's key. */
 const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_completed", "s");
-
-/** The aggregate, over the Sessions `s` of a count, of the files they list: one per `changed_file` edge. */
-export const CHANGED_FILE_EDGE_COUNT_SQL = `COALESCE(SUM(json_array_length(${CHANGED_FILES_ARRAY_SQL})), 0)`;
-
-/** The count of file nodes: the distinct (project, path) pairs of the Sessions `sessions` and `where` select. */
-export function fileNodeCountSql(sessions: string, where: string): string {
-  return `SELECT COUNT(*) AS count FROM (
-        SELECT DISTINCT s.project_id, f.value FROM ${sessions}, json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE ${where}
-      )`;
-}
 
 /** The files of a Session row the graph read, in recorded order. */
 export function sessionFiles(row: { changed_files_json: string }): string[] {
@@ -44,6 +37,46 @@ export function changedFileEdge(
     to: fileNodeId(projectId, path),
     kind: "changed_file",
   };
+}
+
+export interface GraphFileTotals {
+  /** File nodes: the distinct (project, name) pairs the projects' live Sessions list. */
+  readonly files: number;
+  /** `changed_file` edges: the entries of those lists. */
+  readonly edges: number;
+}
+
+/** From the counts the path projection keeps per name: one index range per project, a few steps per file. */
+function keptFileTotals(db: DatabaseSync, projectList: string): GraphFileTotals {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS files, COALESCE(SUM(g.entries), 0) AS edges
+       FROM json_each(?) ids CROSS JOIN ${byRowid("graph_files", "g")} ON g.project_id = ids.value`,
+    )
+    .get(projectList) as unknown as GraphFileTotals;
+}
+
+/** From the Sessions' own lists, every one of them expanded. */
+function countedFileTotals(db: DatabaseSync, projectList: string): GraphFileTotals {
+  const live = `${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value`;
+  const count = (sql: string) => (db.prepare(sql).get(projectList) as { count: number }).count;
+  return {
+    files: count(`SELECT COUNT(*) AS count FROM (
+        SELECT DISTINCT s.project_id, f.value FROM ${live}, json_each(${CHANGED_FILES_ARRAY_SQL}) f
+        WHERE s.voided_at IS NULL)`),
+    edges: count(`SELECT COALESCE(SUM(json_array_length(${CHANGED_FILES_ARRAY_SQL})), 0) AS count
+        FROM ${live} WHERE s.voided_at IS NULL`),
+  };
+}
+
+/**
+ * The exact totals either way, in the caller's read transaction: the kept counts equal the lists' only while the
+ * projection is complete for the projects, not while it is built, behind, or has passed over one of their Sessions.
+ */
+export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[]): GraphFileTotals {
+  const { completeness } = projectionReadState(db, [SESSION_PATHS], projectIds);
+  const totals = completeness.state === "complete" ? keptFileTotals : countedFileTotals;
+  return totals(db, idListJson(projectIds));
 }
 
 /** A file node exists when a live Session of the project changed it. The caller checks the project's scope. */

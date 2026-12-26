@@ -214,9 +214,16 @@ describe("permanent deletion", () => {
       if (code) w.store.setSessionVoid({ sessionId: w.session, voided: true, reason: "x" });
       const before = rowsNaming(w.db, [w.one.id, w.session, w.page]);
       const facts = () =>
-        ["projects", "sessions", "knowledge", "knowledge_pages", "session_paths", "path_stats", "search_chunks"].map(
-          (table) => w.db.prepare(`SELECT * FROM ${table}`).all(),
-        );
+        [
+          "projects",
+          "sessions",
+          "knowledge",
+          "knowledge_pages",
+          "session_paths",
+          "path_stats",
+          "graph_files",
+          "search_chunks",
+        ].map((table) => w.db.prepare(`SELECT * FROM ${table}`).all());
       const held = facts();
       expect(() => (code ? w.store.deleteSession(w.session) : remove(w))).toThrow(
         code ? expect.objectContaining({ code }) : Error,
