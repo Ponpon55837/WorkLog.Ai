@@ -633,7 +633,7 @@ interface ReportWorksWording {
   uncertain: string;
   notChecked: string;
   stillOpen: string;
-  earlierOpen: (count: number) => string;
+  earlierGaps: string;
   openItems: (count: number) => string;
   status: Record<SessionVerificationFilter, string>;
   done: Record<SessionVerificationFilter, string>;
@@ -696,7 +696,7 @@ export const REPORT_WORKS_TEXT: Record<DisplayLanguage, ReportWorksWording> = {
     uncertain: "不確定的事",
     notChecked: "沒驗到的：",
     stillOpen: "還沒做的：",
-    earlierOpen: (count) => `同一件工作較早的記錄上還有 ${count} 項待辦沒關。`,
+    earlierGaps: "較早的紀錄寫過沒驗到、之後沒再提：",
     openItems: (count) => `${count} 項待辦沒關`,
     status: {
       passed: "通過",
@@ -761,7 +761,7 @@ export const REPORT_WORKS_TEXT: Record<DisplayLanguage, ReportWorksWording> = {
     uncertain: "Still uncertain",
     notChecked: "Not checked: ",
     stillOpen: "Still to do: ",
-    earlierOpen: (count) => `Earlier records of this work still have ${counted(count, "open item", "open items")}.`,
+    earlierGaps: "An earlier record left this unchecked and nothing later mentions it: ",
     openItems: (count) => counted(count, "open item", "open items"),
     status: {
       passed: "passed",

@@ -146,14 +146,14 @@ describe("the state of one work", () => {
     expect(read(request, [[a]], 5).works[0]).toMatchObject({ state: "unknown", laterUnread: true });
   });
 
-  it("does not list an open item as left when a later record continues it (F10)", () => {
+  it("does not call a work done while an earlier record has an open item, nor list it as left (F10)", () => {
     const { add, ask, read } = world();
     const a = add("A", 8, "passed", { items: ["Do X"] }),
       b = add("B", 9, "passed", { continues: a }),
       request = ask();
     const result = read(request, [[a, b]]);
     expect(result.unhandled).toEqual([]);
-    expect(result.works[0]).toMatchObject({ state: "done", earlierOpenItems: 1, openItems: [] });
+    expect(result.works[0]).toMatchObject({ state: "open", openItems: ["Do X"] });
   });
 
   it("walks through a voided record without showing it (F11)", () => {
@@ -222,6 +222,118 @@ describe("the state of one work", () => {
   });
 });
 
+describe("a work read as a whole", () => {
+  it("keeps an earlier record's open item and unchecked part beside a newer passing one", () => {
+    const { add, ask, read } = world();
+    const a = add("A", 8, "partial", { items: ["Do X"] }),
+      b = add("B", 9, "passed", { continues: a }),
+      request = ask();
+    const work = read(request, [[a, b]]).works[0]!;
+    expect(work).toMatchObject({
+      state: "open",
+      verification: "partial",
+      openItems: ["Do X"],
+      gaps: [],
+      earlierGaps: ["Phone not tried"],
+      earlierGapCount: 1,
+    });
+  });
+
+  it("drops an unchecked part once its record is corrected, and keeps one the newest repeats as current", () => {
+    const { store, add, ask, read } = world();
+    const a = add("A", 8, "partial"),
+      b = add("B", 9, "passed", { continues: a }),
+      c = add("C", 8, "partial"),
+      d = add("D", 9, "partial", { continues: c }),
+      request = ask();
+    store.updateSessionVerification(a, { status: "passed" });
+    const { works } = read(request, [
+      [a, b],
+      [c, d],
+    ]);
+    expect(works[0]).toMatchObject({ verification: "passed", earlierGaps: [], state: "done" });
+    expect(works[1]).toMatchObject({ gaps: ["Phone not tried"], gapCount: 1, earlierGaps: [], earlierGapCount: 0 });
+  });
+
+  it("never makes a record that was not verified read as better because an earlier one had gaps", () => {
+    const { add, ask, read } = world();
+    const a = add("A", 8, "partial"),
+      b = add("B", 9, "not_run", { continues: a }),
+      request = ask();
+    expect(read(request, [[a, b]]).works[0]).toMatchObject({ verification: "not_run", state: "done" });
+  });
+
+  it("names a record of the block that was changed after the report", () => {
+    const { store, add, ask, read } = world();
+    const a = add("A", 8, "passed"),
+      b = add("B", 9, "passed", { continues: a }),
+      request = ask();
+    store.updateSessionVerification(a, { status: "not_run" });
+    expect(read(request, [[a, b]]).works[0]!.later).toMatchObject([{ sessionId: a, when: "changed" }]);
+  });
+
+  it("still says which block it carries on in once later records follow that block", () => {
+    const { add, ask, read } = world();
+    const a = add("A", 8, "failed"),
+      b = add("B", 9, "passed", { continues: a }),
+      request = ask();
+    add("C", 15, "passed", { continues: b });
+    expect(read(request, [[a], [b]]).works[0]!.continuedIn).toBe(1);
+  });
+
+  it("answers one block for a record that two blocks continue: the earliest of them", () => {
+    const { add, ask, read } = world();
+    const a = add("A", 8, "failed"),
+      c = add("C", 10, "passed", { continues: a }),
+      b = add("B", 9, "passed", { continues: a }),
+      request = ask();
+    expect(read(request, [[a], [c], [b]]).works[0]!.continuedIn).toBe(2);
+  });
+
+  it("states each open item once, whichever line states it", () => {
+    const { add, link, ask, read } = world();
+    const a = add("A", 8, "passed", { items: ["a"] }),
+      b = add("B", 9, "passed", { items: ["b"] }),
+      other = add("Other", 8, "passed", { items: ["other"] }),
+      beyond = add("Beyond", 15, "passed", { items: ["beyond"], continues: other }),
+      shared = add("Shared", 10, "passed", { items: ["shared"], continues: a }),
+      request = ask();
+    link(shared, b);
+    const result = read(request, [[a], [b]]);
+    const said = [
+      ...result.works.flatMap((work) => work.openItems),
+      ...result.unhandled.map((item) => item.text),
+    ].sort();
+    expect(said).toEqual(["a", "b", "shared"]);
+    // "Shared" is a source no block cites, but block 0 leads to it and states its item: its own line counts nothing.
+    expect(result.others).toMatchObject([
+      { sessionId: shared, openItems: 0 },
+      { sessionId: other, openItems: 2, state: "open" },
+    ]);
+    expect(beyond).toBeDefined();
+  });
+
+  it("does not let an other source's item vanish when what continues it is not a source", () => {
+    const { add, ask, read } = world();
+    const a = add("A", 8, "passed", { items: ["Left"] }),
+      request = ask();
+    add("B", 15, "passed", { continues: a });
+    const result = read(request, []);
+    expect(result.others).toMatchObject([{ openItems: 1, state: "open", next: { title: "B" } }]);
+    expect(result.unhandled).toEqual([]);
+  });
+
+  it("reads an other source by the records that continue it, and names the block that takes it up", () => {
+    const { add, ask, read } = world();
+    const a = add("A", 8, "failed"),
+      b = add("B", 9, "passed", { continues: a }),
+      request = ask();
+    expect(read(request, [[b]]).others).toMatchObject([
+      { sessionId: a, verification: "failed", state: "failed", continuedIn: 0 },
+    ]);
+  });
+});
+
 describe("the sources no work cites", () => {
   it("lists or counts every source exactly once (F15)", () => {
     const { store, add, ask, read } = world();
@@ -250,8 +362,9 @@ describe("the sources no work cites", () => {
     expect(result.others.every((other) => other.openItems > 0 || other.verification === "failed")).toBe(true);
     expect(1 + result.others.length + result.othersOmitted.reduce((sum, line) => sum + line.count, 0)).toBe(130);
     expect(result.othersOmitted[0]!.unfinished).toBe(15);
-    expect(result.unhandled).toHaveLength(50);
-    expect(result.unhandledOmitted).toBe(14);
+    // 64 records outside the block have an item; a listed line counts its own, the rest are named as left.
+    const counted = result.others.reduce((sum, other) => sum + other.openItems, 0);
+    expect(result.unhandled.length + result.unhandledOmitted + counted).toBe(64);
   });
 
   it("says what continued an unplaced record, and what it left open", () => {
@@ -266,7 +379,8 @@ describe("the sources no work cites", () => {
       { sessionId: b },
       { sessionId: a, verification: "failed", next: { title: "B", verification: "passed" }, openItems: 0 },
     ]);
-    expect(result.unhandled).toEqual([{ sessionTitle: "C", text: "Left" }]);
+    // The line of C counts its item, so it is not listed a second time among those left.
+    expect(result.unhandled).toEqual([]);
   });
 });
 

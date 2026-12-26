@@ -180,13 +180,17 @@ export function reportWorksMarkdown(
       for (const decision of decisions)
         if (workOf(decision.sourceSessionIds)?.block === block)
           lines.push("", `- ${line(decision.title)}${t.colon}${line(decision.detail)}`);
-      if (work.gapCount)
-        lines.push(
-          "",
-          `${t.notChecked}${work.gaps.map(line).join(t.list)}${
-            work.gapCount > work.gaps.length ? t.aside(t.moreItems(work.gapCount - work.gaps.length)) : ""
-          }`,
-        );
+      for (const [label, gaps, count] of [
+        [t.notChecked, work.gaps, work.gapCount],
+        [t.earlierGaps, work.earlierGaps, work.earlierGapCount],
+      ] as const)
+        if (count)
+          lines.push(
+            "",
+            `${label}${gaps.map(line).join(t.list)}${
+              count > gaps.length ? t.aside(t.moreItems(count - gaps.length)) : ""
+            }`,
+          );
       if (work.openItems.length)
         lines.push(
           "",
@@ -194,7 +198,6 @@ export function reportWorksMarkdown(
             work.openItemsOmitted ? t.aside(t.moreItems(work.openItemsOmitted)) : ""
           }`,
         );
-      if (work.earlierOpenItems) lines.push("", t.earlierOpen(work.earlierOpenItems));
       const stopped = [...(work.branch ? [code(work.branch)] : []), ...work.files.map(code)];
       if (stopped.length)
         lines.push(
@@ -234,13 +237,21 @@ export function reportWorksMarkdown(
     );
 
   const other = [
-    ...works.slice(WORK_PARAGRAPHS).map(({ block, work }) => `- ${line(block.title)} · ${label(work)}`),
+    // A work past the paragraphs has a line, so it counts the open items its paragraph would have named.
+    ...works.slice(WORK_PARAGRAPHS).map(({ block, work }) => {
+      const open = work.openItems.length + work.openItemsOmitted;
+      return `- ${line(block.title)} · ${label(work)}${open ? t.aside(t.openItems(open)) : ""}`;
+    }),
     ...facts.others.map((source) => {
+      const stands = source.next
+        ? `${t.status[source.verification]} → ${t.after(line(source.next.title), t.status[source.next.verification])}`
+        : t.status[source.verification];
+      const verification = source.next?.verification ?? source.verification;
       const about = [
         line(source.projectName),
-        source.next
-          ? `${t.status[source.verification]} → ${t.after(line(source.next.title), t.status[source.next.verification])}`
-          : t.status[source.verification],
+        source.state === "failure_left" ? t.failureLeft(verification, source.leftCount) : stands,
+        ...(source.state === "unknown" ? [t.state.unknown] : []),
+        ...(source.continuedIn === undefined ? [] : [t.continuedIn(titleOf(source.continuedIn))]),
         ...(source.openItems ? [t.openItems(source.openItems)] : []),
       ];
       const id = form === "list" ? ` ${text(source.sessionId)}` : "";
