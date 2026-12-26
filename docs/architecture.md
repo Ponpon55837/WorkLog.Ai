@@ -74,7 +74,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | --- | --- | --- | --- |
 | Knowledge／Session 列表 `q`（REST 列表、`work_search_knowledge` 嚴格搜尋與其他狀態計數、`work_list_sessions`） | 8 詞 × 200 字元 | 每筆被搜尋欄位最多 256 KiB（Knowledge）／4 MiB（Session），高於寫入上限允許的最大列 | `instr()` 取代 `LIKE`，每詞每位元組成本固定；總量隨筆數線性。超過單筆上限的列不讀，`warnings` 與 `searchSkippedRecords`（Web 列表顯示提示） |
 | `work_recall`／`work_get_context` 路徑、寬鬆搜尋的路徑詞（`search_paths`） | 20 個 × 1,000 字元（寬鬆搜尋 5 個） | 每筆儲存路徑最多 4 KiB | `instr()`；超過的路徑不比對，recall 與寬鬆搜尋的 `completeness`（`search.pathRowBytes`；1.8.0 起 recall 不再另帶 `warnings`） |
-| `appliesTo` 比對（寬鬆搜尋、檔案歷史、`knowledgeToReview` 第一階段） | 20 路徑 × 1,000 字元 | 只讀與查詢路徑有共同鍵的 Knowledge（`knowledge_applies`，見下），不限筆數；讀入的項目不論筆數、長度、星號數都比對 | 每個字元操作計費，20M 單位加上每一列一般成本的 3 倍；JSON 解析 4 單位／字元；`completeness`（`session_paths` 未追平為 `pending`，預算用完為 `knowledge.appliesTo.match`）／`knowledgeToReviewTruncated` |
+| `appliesTo` 比對（寬鬆搜尋、檔案歷史、`knowledgeToReview` 第一階段） | 20 路徑 × 1,000 字元 | 只讀與查詢路徑有共同鍵的 Knowledge（`knowledge_applies`，見下），不限筆數；讀入的項目不論筆數、長度、萬用字元數都比對 | 每個字元操作計費，20M 單位加上每一列一般成本的 3 倍；JSON 解析 4 單位／字元；`completeness`（`session_paths` 未追平為 `pending`，預算用完為 `knowledge.appliesTo.match`）／`knowledgeToReviewTruncated` |
 | `knowledgeToReview` 第二階段（讓它開始可能過時的那次 Session） | 本次 changed files | 只讀 `knowledge_waiting` 裡最近改動正是這次 Session、而且之前沒有其他改動的 Knowledge（以索引取得） | 每筆只與本次 changed files 比對；完全相符的滿 3 筆就停止讀取。比對共用一份 20M 單位的預算；預算用完或路徑投影未追平時回 `knowledgeToReviewTruncated` |
 | 過時判斷（寫入時存好最近一次改動） | —（儲存資料對儲存資料） | 同上 | 路徑投影的 `knowledge_waiting` 每筆 Knowledge 一列。Session 進來時只比對與其路徑有共同鍵的 Knowledge；Session 離開、`appliesTo`、專案名稱或位置改變時，失去最近改動的 Knowledge 留到批次結尾（投影的 `finish`），每個專案一起在一次由新到舊的走訪裡重找，最多走完專案的不同路徑。編譯樣式只在有共同鍵時才做。清單與提示只讀這一列；單獨打開一筆才逐一讀取之後的 Session |
 | 送出 Knowledge 候選時的重疊提示（`work_submit_knowledge_candidates`、REST 候選送出） | 本次送出的候選 | 同專案最新 1,000 筆 Knowledge 與 1,000 筆候選，內文各取前 4,000 字元 | 每筆既有記錄只斷詞一次；筆數與每筆長度都有上限，不另設預算；只寫提示，不改其他資料 |
@@ -88,7 +88,9 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 
 「現行停止訊號」為「精確」的視窗只限制工作量，不限制答案：例如 `search.continuation` 只在前 100 筆排序結果內依接續關係調整順序，其後的結果照原排序全部回傳。「無」表示讀取被截斷時回應沒有任何訊號；目前沒有這樣的視窗：推論路徑的 Knowledge 有三處截斷，都併入 context 的 `completeness`，分別是 `search.weightedPaths`（只比對權重最高的 100 條路徑）、`knowledge.appliesTo.match`（比對預算用完，`work_budget`）與 `search.weightedReferences`（多讀一筆）。`search.weightedPaths` 目前無法從 `work_get_context` 觸發：推論最多讀 5 個 Session、每個最多 20 個變更檔案。
 
-已存的 `appliesTo` 只要讀得進來就全部比對，不再套用寫入上限（30 項、每項 1,000 字元）或星號上限（1.8.0 起）。比對的每一步都先扣預算，所以成本的上界是預算，不是項目的筆數或長度；所以寫入時遮蔽憑證讓項目變長、`İ` 小寫後變長，或匯入檔存了較多較長的項目，都照常比對。
+已存的 `appliesTo` 只要讀得進來就全部比對，不再套用寫入上限（30 項、每項 1,000 字元，每個 glob 最多 16 段萬用字元，連續的 `?` 也算一段）（1.8.0 起）。比對的每一步都先扣預算，所以成本的上界是預算，不是項目的筆數或長度；所以寫入時遮蔽憑證讓項目變長、`İ` 小寫後變長，或匯入檔存了較多較長的項目，都照常比對。
+
+glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字，逐層算出路徑中到得了的位置，每一層把路徑走一次，不回溯。一對的成本最多是 `(層數 + 1) × 路徑長` 的常數倍。
 
 **找出要比對的 Knowledge**（#612、#659）：投影 `session_paths` 同時維護 `knowledge_applies`，每個儲存項目存下幾個鍵（`applies-to-keys.ts`）：不含萬用字元的最後一個完整路徑段（沒有時是空字串），以及最後一個萬用字元段之後、尾段之前的各段。查詢端取每個路徑段、空字串、專案名稱與根目錄的錨段，以及查詢尾段。不變式：比對強度大於 0 ⟹ 兩邊至少有一個共同鍵，所以鍵只縮小候選，判斷仍由原本的比對函式做。兩端同一順序：先 `normalizePath`（含小寫），再逐段 NFC；比對本身不做 NFC。鍵不含專案，改名或搬移專案不必重建。封存的 Knowledge 只在查詢要它的狀態時才讀。結果完整 ⟺ 投影已追平、沒有略過的 Knowledge，而且比對預算沒用完。預算包含載入每一列的固定成本（讀列、JSON 解析、正規化、編譯 glob），每一列依自己的大小取得一般成本的 3 倍，所以合法資料的筆數不會用完它，只有比對成本異常的項目會，回 `work_budget`。
 

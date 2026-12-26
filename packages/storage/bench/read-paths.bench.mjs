@@ -2204,12 +2204,12 @@ try {
       const pattern = "a*".repeat(500);
       for (let entry = 0; entry < 30; entry += 1)
         for (let path = 0; path < 20; path += 1) appliesToStrength(pattern, "a".repeat(1_000), budget);
-      if (!budget.exhausted) throw new Error("A stored glob above the star bound is simulated and charged.");
+      if (!budget.exhausted) throw new Error("A stored glob above the wildcard bound is compared and charged.");
     },
     "appliesTo scan (16-star patterns until the match budget runs out)": () => {
       const budget = createAppliesToBudget();
       const matches = compileAppliesTo(`${`**${"a".repeat(62)}`.repeat(15)}**`);
-      for (let pair = 0; pair < 600 && !budget.exhausted; pair += 1) matches("a".repeat(1_000), budget);
+      for (let pair = 0; pair < 2_000 && !budget.exhausted; pair += 1) matches("a".repeat(1_000), budget);
       if (!budget.exhausted) throw new Error("The scan must stop at its match budget.");
     },
     "appliesTo scan (near-miss literal runs, 2,000 rows x 30 x 20 paths)": () => {

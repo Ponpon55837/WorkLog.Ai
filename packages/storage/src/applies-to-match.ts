@@ -4,9 +4,9 @@
  * imports, so the weights per operation are measured costs and must not be lowered without re-measuring.
  */
 import {
+  APPLIES_TO_TOKEN_ANY,
   APPLIES_TO_TOKEN_FOLDERS,
   APPLIES_TO_TOKEN_LITERAL,
-  APPLIES_TO_TOKEN_ONE,
   APPLIES_TO_TOKEN_SEGMENT,
   isAppliesToGlob,
   isAppliesToStarToken,
@@ -34,15 +34,37 @@ export interface AppliesToWorkCounter {
   examined: number;
 }
 
+/** A text with its KMP failure table. */
+interface SearchWord {
+  readonly word: string;
+  readonly failure: Uint32Array;
+}
+
+/** An atom, a run of literals or of `?`, and the wildcards before it. */
+interface GlobLayer {
+  readonly gap: number;
+  readonly size: number;
+  /** Absent for a run of `?`. */
+  readonly word?: SearchWord;
+  /** The atom ends in the path segment where the layer before it did. */
+  readonly staysInSegment: boolean;
+}
+
+/** `prefix` layers `tail` `suffix`, with `tail` the wildcards after the last atom. */
 interface CompiledGlob {
-  prefix: string;
-  suffix: string;
-  kinds: Uint8Array;
-  codes: Uint16Array;
-  literals: string[];
-  failures: Uint16Array[];
-  minLength: number;
-  size: number;
+  readonly prefix: string;
+  readonly suffix: string;
+  readonly layers: readonly GlobLayer[];
+  readonly tail: number;
+  readonly minLength: number;
+  readonly size: number;
+}
+
+/** What the layers of one comparison share: the path, up to where the suffix starts. */
+interface GlobWalk {
+  readonly path: string;
+  readonly end: number;
+  readonly budget: AppliesToBudget | undefined;
 }
 
 interface CacheEntry<T> {
@@ -88,23 +110,40 @@ const JSON_UNITS_PER_CHAR = 4;
 const NORMALIZE_UNITS_PER_CHAR = 4;
 const COMPILE_UNITS_PER_CHAR = 16;
 const PAIR_UNITS = 12;
+/** A character read, at most one fallback in the word and one step along the places reached before. */
+const LAYER_UNITS_PER_CHAR = 3;
+/** The steps of a binary search over any path. */
+const LAYER_UNITS = 32;
 
 // Second-chance eviction: a scan of many distinct long patterns evicts one entry per (charged) miss instead of
 // clearing the cache, and a hit costs no reordering.
 const CACHE_LIMIT = 512;
 const CACHE_CHARACTERS = 256_000;
 const globCache = createBoundedCache<CompiledGlob>();
-const segmentCache = createBoundedCache<{ word: string; failure: Uint16Array }>();
+const segmentCache = createBoundedCache<SearchWord>();
 
-// A state reached at the start of a segment may skip its wildcard; one inside a folder of `**/` may not.
-const AT_BOUNDARY = 1;
-const IN_FOLDER = 2;
+// What a layer's gap is, besides the star tokens.
+const NO_GAP = APPLIES_TO_TOKEN_LITERAL;
+const ANY_THEN_SEGMENT = 5;
 
-let activeStates = new Uint8Array(64);
-let nextStates = new Uint8Array(64);
+/**
+ * `lowest[gap][s]`: the first place of the path read last from which `gap` reaches s, never lower for a greater s.
+ *   NO_GAP: s; SEGMENT: the start of the segment of s; ANY, FOLDERS: after the last line terminator before s;
+ *   ANY_THEN_SEGMENT: after the last line terminator before the segment of s, since after one no `/` can follow.
+ * It follows from the path alone, so every glob compared with the path uses it.
+ */
+let lowest = emptyLowest(1_024);
+let lastPath: string | undefined;
+/** The places the layers so far reach, ascending, and those the next one reaches. */
+let reached = new Uint32Array(1_024);
+let reachedNext = new Uint32Array(1_024);
 
 let workCounter: AppliesToWorkCounter | undefined;
 let budgetProbe: AppliesToBudget[] | undefined;
+
+function emptyLowest(places: number): Uint32Array[] {
+  return Array.from({ length: ANY_THEN_SEGMENT + 1 }, () => new Uint32Array(places));
+}
 
 /** Characters `.` in a RegExp without the `s` flag does not match; `**` has always excluded them. */
 function isLineTerminatorCode(code: number): boolean {
@@ -157,8 +196,8 @@ function count(examined: number): void {
   if (workCounter) workCounter.examined += examined;
 }
 
-function failureTable(word: string): Uint16Array {
-  const table = new Uint16Array(word.length);
+function searchWord(word: string): SearchWord {
+  const table = new Uint32Array(word.length);
   let examined = 0;
   let matched = 0;
   for (let index = 1; index < word.length; index += 1) {
@@ -172,27 +211,43 @@ function failureTable(word: string): Uint16Array {
     table[index] = matched;
   }
   count(examined);
-  return table;
+  return { word, failure: table };
 }
 
-function findWord(text: string, from: number, end: number, word: string, failure: Uint16Array): number {
+/**
+ * Where the next occurrence of the word ends, at most at `end`, or -1 (KMP): `at` characters are read and the last
+ * `matched` of them are a start of the word, all of it after an occurrence.
+ */
+function nextWordEnd(text: string, at: number, end: number, { word, failure }: SearchWord, matched: number): number {
   let examined = 0;
-  let matched = 0;
-  for (let at = from; at < end; at += 1) {
+  let found = -1;
+  while (at < end && found < 0) {
     const code = text.charCodeAt(at);
+    at += 1;
+    if (matched === word.length) matched = failure[matched - 1]!;
     while (matched > 0 && word.charCodeAt(matched) !== code) {
       matched = failure[matched - 1]!;
       examined += 1;
     }
     examined += 1;
     if (word.charCodeAt(matched) === code) matched += 1;
-    if (matched === word.length) {
-      count(examined);
-      return at - word.length + 1;
-    }
+    if (matched === word.length) found = at;
   }
   count(examined);
-  return -1;
+  return found;
+}
+
+/** The same for a run of `size` characters without a `/`. */
+function nextRunEnd(text: string, at: number, end: number, size: number, matched: number): number {
+  const from = at;
+  let found = -1;
+  while (at < end && found < 0) {
+    matched = text.charCodeAt(at) === 47 ? 0 : Math.min(matched + 1, size);
+    at += 1;
+    if (matched === size) found = at;
+  }
+  count(at - from);
+  return found;
 }
 
 function hasAt(text: string, at: number, word: string): boolean {
@@ -207,40 +262,41 @@ function chargedHasAt(text: string, at: number, word: string, budget: AppliesToB
   return charge(budget, word.length) && hasAt(text, at, word);
 }
 
+function layerOf(gap: number, size: number, text: string | undefined): GlobLayer {
+  return {
+    gap,
+    size,
+    ...(text === undefined ? {} : { word: searchWord(text) }),
+    staysInSegment: gap === APPLIES_TO_TOKEN_SEGMENT && !text?.includes("/"),
+  };
+}
+
 function compileGlob(pattern: string): CompiledGlob {
-  const tokens = tokenizeAppliesToGlobCompact(pattern);
+  const { kinds, codes, length } = tokenizeAppliesToGlobCompact(pattern);
   count(pattern.length);
-  const { kinds, codes, length } = tokens;
-  let first = 0;
-  while (first < length && kinds[first] === APPLIES_TO_TOKEN_LITERAL) first += 1;
-  let last = length - 1;
-  while (last >= 0 && kinds[last] === APPLIES_TO_TOKEN_LITERAL) last -= 1;
-  count(first + (length - last) + 1);
-  const text = (from: number, to: number): string => String.fromCharCode(...codes.subarray(from, to));
-  const literals: string[] = [];
-  let runStart = -1;
-  let minLength = 0;
-  for (let index = 0; index < length; index += 1) {
-    if (!isAppliesToStarToken(kinds[index]!)) minLength += 1;
-    if (index < first || index > last) continue;
-    if (kinds[index] === APPLIES_TO_TOKEN_LITERAL) {
-      if (runStart < 0) runStart = index;
-    } else if (runStart >= 0) {
-      literals.push(text(runStart, index));
-      runStart = -1;
+  const layers: GlobLayer[] = [];
+  let [prefix, suffix, minLength] = ["", "", 0];
+  let gap = NO_GAP;
+  for (let from = 0, to = 1; from < length; from = to, to += 1) {
+    const kind = kinds[from]!;
+    if (isAppliesToStarToken(kind)) {
+      gap = gap === NO_GAP || kind !== APPLIES_TO_TOKEN_SEGMENT ? kind : ANY_THEN_SEGMENT;
+      continue;
+    }
+    while (to < length && kinds[to] === kind) to += 1;
+    minLength += to - from;
+    const text =
+      kind === APPLIES_TO_TOKEN_LITERAL
+        ? Array.from(codes.subarray(from, to), (code) => String.fromCharCode(code)).join("")
+        : undefined;
+    if (text !== undefined && from === 0) prefix = text;
+    else if (text !== undefined && to === length) suffix = text;
+    else {
+      layers.push(layerOf(gap, to - from, text));
+      gap = NO_GAP;
     }
   }
-  count(length);
-  return {
-    prefix: text(0, first),
-    suffix: text(last + 1, length),
-    kinds: kinds.slice(first, last + 1),
-    codes: codes.slice(first, last + 1),
-    literals,
-    failures: literals.map(failureTable),
-    minLength,
-    size: pattern.length,
-  };
+  return { prefix, suffix, layers, tail: gap, minLength, size: pattern.length };
 }
 
 function cachedGlob(pattern: string, budget: AppliesToBudget | undefined): CompiledGlob | undefined {
@@ -258,91 +314,114 @@ function chargedIsGlob(pattern: string, budget: AppliesToBudget | undefined): bo
   return isAppliesToGlob(pattern);
 }
 
-function segmentWord(
-  word: string,
-  budget: AppliesToBudget | undefined,
-): { word: string; failure: Uint16Array } | undefined {
+function segmentWord(word: string, budget: AppliesToBudget | undefined): SearchWord | undefined {
   const cached = segmentCache.get(word);
   if (cached) return charge(budget, 1) ? cached : undefined;
   if (!charge(budget, COMPILE_UNITS_PER_CHAR * (word.length + 2) + 1)) return undefined;
-  const segment = `/${word}/`;
-  const compiled = { word: segment, failure: failureTable(segment) };
-  segmentCache.set(word, compiled, segment.length);
+  const compiled = searchWord(`/${word}/`);
+  segmentCache.set(word, compiled, compiled.word.length);
   return compiled;
 }
 
-/** An NFA walk over every pattern position at once, so a star-heavy pattern costs O(tokens x characters), never exponential. */
-function simulate(glob: CompiledGlob, path: string, start: number, end: number, budget?: AppliesToBudget): boolean {
-  const { kinds, codes } = glob;
-  const accept = kinds.length;
-  if (!charge(budget, accept + 1)) return false;
-  if (activeStates.length < accept + 1) {
-    activeStates = new Uint8Array(accept + 1);
-    nextStates = new Uint8Array(accept + 1);
+/** Fills `lowest` for a path. */
+function readPath(path: string): void {
+  if (path === lastPath) return;
+  if (reached.length <= path.length) {
+    lowest = emptyLowest(2 * path.length);
+    reached = new Uint32Array(2 * path.length);
+    reachedNext = new Uint32Array(2 * path.length);
   }
-  let active = activeStates;
-  let next = nextStates;
-  active.fill(0, 0, accept + 1);
-  next.fill(0, 0, accept + 1);
-  active[0] = AT_BOUNDARY;
-  for (let index = 0; index < accept; index += 1)
-    if (active[index]! & AT_BOUNDARY && isAppliesToStarToken(kinds[index]!)) active[index + 1]! |= AT_BOUNDARY;
-  let examined = accept + 1;
-  let result = false;
-  for (let offset = start; ; offset += 1) {
-    if (offset === end) {
-      result = active[accept] !== 0;
-      break;
+  let segment = 0;
+  let line = 0;
+  let lineOfSegment = 0;
+  for (let at = 0; at <= path.length; at += 1) {
+    lowest[NO_GAP]![at] = at;
+    lowest[APPLIES_TO_TOKEN_SEGMENT]![at] = segment;
+    lowest[APPLIES_TO_TOKEN_ANY]![at] = line;
+    lowest[APPLIES_TO_TOKEN_FOLDERS]![at] = line;
+    lowest[ANY_THEN_SEGMENT]![at] = lineOfSegment;
+    const code = path.charCodeAt(at);
+    if (code === 47) {
+      segment = at + 1;
+      lineOfSegment = line;
+    } else if (isLineTerminatorCode(code)) {
+      line = at + 1;
     }
-    if (!charge(budget, accept + 1)) break;
-    const code = path.charCodeAt(offset);
-    let alive = false;
-    for (let index = 0; index < accept; index += 1) {
-      examined += 1;
-      if (active[index]) {
-        active[index] = 0;
-        const kind = kinds[index]!;
-        if (kind === APPLIES_TO_TOKEN_LITERAL) {
-          if (codes[index] === code) next[index + 1]! |= AT_BOUNDARY;
-        } else if (kind === APPLIES_TO_TOKEN_ONE) {
-          if (code !== 47) next[index + 1]! |= AT_BOUNDARY;
-        } else if (kind === APPLIES_TO_TOKEN_SEGMENT) {
-          if (code !== 47) next[index]! |= AT_BOUNDARY;
-        } else if (!isLineTerminatorCode(code)) {
-          next[index]! |= kind === APPLIES_TO_TOKEN_FOLDERS && code !== 47 ? IN_FOLDER : AT_BOUNDARY;
-        }
-      }
-      if (next[index]) {
-        alive = true;
-        if (next[index]! & AT_BOUNDARY && isAppliesToStarToken(kinds[index]!)) next[index + 1]! |= AT_BOUNDARY;
-      }
-    }
-    examined += 1;
-    active[accept] = 0;
-    if (next[accept]) alive = true;
-    if (!alive) break;
-    [active, next] = [next, active];
   }
-  count(examined);
-  return result;
+  count(path.length + 1);
+  lastPath = path;
 }
 
-/** The rejections before the simulation are exact, never heuristics: a failed check proves there is no match. */
-function globMatches(glob: CompiledGlob, path: string, budget: AppliesToBudget | undefined): boolean {
-  if (path.length < glob.minLength) return false;
-  if (!chargedHasAt(path, 0, glob.prefix, budget)) return false;
-  if (!chargedHasAt(path, path.length - glob.suffix.length, glob.suffix, budget)) return false;
-  const start = glob.prefix.length;
-  const end = path.length - glob.suffix.length;
-  let from = start;
-  for (const [index, literal] of glob.literals.entries()) {
-    if (end - from < literal.length) return false;
-    if (!charge(budget, 2 * (end - from))) return false;
-    const at = findWord(path, from, end, literal, glob.failures[index]!);
-    if (at < 0) return false;
-    from = at + literal.length;
+/** Whether `gap` reaches `to` from `from`, a place not after it; `**\/` ends only where a segment starts. */
+function gapReaches(gap: number, from: number, to: number): boolean {
+  return (
+    from >= lowest[gap]![to]! && (gap !== APPLIES_TO_TOKEN_FOLDERS || lowest[APPLIES_TO_TOKEN_SEGMENT]![to] === to)
+  );
+}
+
+/** The last place up to `end` that `gap` can reach from `from`: a binary search, as `lowest` never falls. */
+function lastReached(gap: number, from: number, end: number): number {
+  let [low, high] = [from, end];
+  let examined = 0;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (lowest[gap]![middle]! <= from) low = middle;
+    else high = middle - 1;
+    examined += 1;
   }
-  return simulate(glob, path, start, end, budget);
+  count(examined);
+  return low;
+}
+
+/**
+ * One layer: from the `places` first of `reached` to those after its atom, whose number it returns.
+ *   R(i + 1) = { s + |atom| : the atom stands at s, some r of R(i) has lowest[gap][s] <= r <= s }
+ * The greatest r up to s decides, so both sides are walked once. A place is left out when an earlier one reaches all
+ * that it does through the gap after it; the walk ends where that holds for all places to come.
+ */
+function walkLayer({ path, end, budget }: GlobWalk, layer: GlobLayer, gapAfter: number, places: number): number {
+  const { gap, size, word } = layer;
+  const lastStart = lastReached(gap, reached[places - 1]!, end);
+  const stop = layer.staysInSegment ? lastStart : Math.min(end, lastStart + size);
+  if (!charge(budget, LAYER_UNITS_PER_CHAR * (stop - reached[0]!))) return 0;
+  const covered = lowest[gapAfter === ANY_THEN_SEGMENT ? APPLIES_TO_TOKEN_ANY : gapAfter]!;
+  const next = (at: number, matched: number): number =>
+    word ? nextWordEnd(path, at, stop, word, matched) : nextRunEnd(path, at, stop, size, matched);
+  let from = 0;
+  let made = 0;
+  for (let at = next(reached[0]!, 0); at >= 0; at = next(at, size)) {
+    while (from + 1 < places && reached[from + 1]! <= at - size) from += 1;
+    if (!gapReaches(gap, reached[from]!, at - size)) continue;
+    if (made === 0 || reachedNext[made - 1]! < covered[at]!) {
+      reachedNext[made] = at;
+      made += 1;
+    }
+    if (covered[stop]! <= at) break;
+  }
+  count(from);
+  [reached, reachedNext] = [reachedNext, reached];
+  return made;
+}
+
+/**
+ * Layered reachability: O(min(layers + 1, path) x path) for a pair. The checks before the layers are exact, never
+ * heuristics: a failed one proves there is no match.
+ */
+function globMatches(glob: CompiledGlob, path: string, budget: AppliesToBudget | undefined): boolean {
+  const { prefix, suffix, layers, tail } = glob;
+  if (path.length < glob.minLength) return false;
+  if (!chargedHasAt(path, 0, prefix, budget)) return false;
+  if (!chargedHasAt(path, path.length - suffix.length, suffix, budget)) return false;
+  if (!charge(budget, path.length + 1 + LAYER_UNITS * layers.length)) return false;
+  readPath(path);
+  const walk = { path, end: path.length - suffix.length, budget };
+  reached[0] = prefix.length;
+  let places = 1;
+  for (const [index, layer] of layers.entries()) {
+    places = walkLayer(walk, layer, layers[index + 1]?.gap ?? tail, places);
+    if (places === 0) return false;
+  }
+  return gapReaches(tail, reached[places - 1]!, walk.end);
 }
 
 function plainStrength(stored: string, queried: string, budget: AppliesToBudget | undefined): number {
@@ -366,7 +445,7 @@ function plainStrength(stored: string, queried: string, budget: AppliesToBudget 
   if (stored.charCodeAt(queriedLength) === 47 && chargedHasAt(stored, 0, queried, budget)) return 0.6;
   const segment = segmentWord(queried, budget);
   if (!segment || !charge(budget, 2 * storedLength)) return 0;
-  return findWord(stored, 0, storedLength, segment.word, segment.failure) >= 0 ? 0.6 : 0;
+  return nextWordEnd(stored, 0, storedLength, segment, 0) >= 0 ? 0.6 : 0;
 }
 
 export function createAppliesToBudget(limit = APPLIES_TO_MATCH_UNIT_LIMIT): AppliesToBudget {
