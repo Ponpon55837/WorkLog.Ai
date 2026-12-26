@@ -270,7 +270,8 @@ function history(seed) {
     }
     const committed = versionOf(databasePath) > 46;
     const after = files();
-    const gone = [...before.keys()].filter((name) => !after.has(name));
+    // A staging folder is not a backup: the next attempt clears the one a killed attempt left.
+    const gone = [...before.keys()].filter((name) => !after.has(name) && before.get(name) !== "directory");
     const changed = [...before].filter(([name, hash]) => after.has(name) && after.get(name) !== hash);
     const fresh = [...after.keys()].filter((name) => !before.has(name) && name.endsWith(".sqlite"));
     if (changed.length > 0) bad("R2", `a backup's bytes changed: ${changed}`);
