@@ -2857,6 +2857,7 @@ const MIGRATIONS: SchemaMigration[] = [
       changes: MIGRATION_76_CHANGES.sessions,
       content: MIGRATION_77_SESSION_CLASSES,
     })}
+      CREATE INDEX idx_sessions_walk_place ON sessions(walk_seq, voided_at, project_id, completed_at, id);
       ${stampedTableSql(db, { table: "report_synthesis_requests", stamps: ["walk_seq"], previous: ["walk_seq"] })}
       CREATE TABLE session_paths (
         session_id TEXT NOT NULL,
@@ -2911,16 +2912,10 @@ const MIGRATIONS: SchemaMigration[] = [
     // the postings it kept for itself go, with the triggers that marked them.
     sql: `CREATE TABLE session_texts (
         session_id TEXT NOT NULL,
-        completed_minute INTEGER NOT NULL,
-        walk_seq INTEGER NOT NULL,
-        project_id TEXT NOT NULL,
-        completed_at TEXT NOT NULL,
-        voided_at TEXT,
-        text_hash TEXT NOT NULL,
+        place INTEGER NOT NULL,
+        text_hash BLOB NOT NULL,
         PRIMARY KEY (session_id)
       ) WITHOUT ROWID;
-      CREATE UNIQUE INDEX idx_session_texts_place
-        ON session_texts(completed_minute, walk_seq, voided_at, project_id, completed_at, session_id);
       CREATE VIRTUAL TABLE session_text_fts USING fts5(
         text, content='', contentless_delete=1, tokenize='trigram case_sensitive 1');
       CREATE VIRTUAL TABLE session_text_terms USING fts5vocab(session_text_fts, instance);

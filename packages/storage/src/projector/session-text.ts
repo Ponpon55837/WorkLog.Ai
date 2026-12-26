@@ -2,12 +2,13 @@
  * The Session text projection (#659): what the Sessions list searches, one full-text row of trigrams per Session. A
  * phrase of trigrams is found exactly where the substring is, so for a word of three or more characters
  *   MATCH(word) = { s | instr(text(s), word) > 0 }
- * and the count and the page need no second look at the Session. `session_texts` holds one row per indexed Session with
- * the columns the common filters name, under the names they have in `sessions`.
+ * and the count and the page need no second look at the text. `session_texts` holds, per indexed Session, only what
+ * finds and compares its full-text row; the filters read the Session itself, through `idx_sessions_walk_place`.
  *
- * The full-text rowid is the Session's place in display order, minute(completed_at) * 2^28 + walk_seq, so a page is read
- * from the index newest first and stops at its limit. Two Sessions of one minute are ordered by the reader. A Session
- * whose place does not fit is passed over, like an oversized one, and the search reads its text.
+ * The full-text rowid is week(completed_at) * 2^28 + walk_seq: a page is read from the index newest week first and stops
+ * after the week that fills it, whose Sessions the reader orders. The unit decides the size, because every place of a
+ * trigram stores the distance to the one before it: walk_seq apart within a unit, 2^28 between two. A finer unit costs a
+ * step of 2^28 per Session; without one the newest matches could not be told from the oldest.
  *
  * text(s) = every value the substring predicate reads (`SESSION_TEXT_VALUES_SQL`), folded by SQLite's LOWER, each followed by
  * U+001F, and one more at the end: no word can match across two values, and every character starts a trigram.
@@ -22,28 +23,23 @@ import { mergeFtsSegments, runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 
 export const PLACE_SEQ_BITS = 28;
-/** The minutes are counted from here; the limit keeps every rowid an integer that JavaScript holds: 1937 to 2063. */
-const PLACE_EPOCH_MS = Date.UTC(2000, 0, 1);
-const PLACE_MINUTE_LIMIT = 2 ** (53 - PLACE_SEQ_BITS);
+const WEEK_MS = 7 * 24 * 60 * 60_000;
+/** Compared only with the hash of the same Session's text before a change. */
+const TEXT_HASH_BYTES = 8;
 const SEPARATOR = "\x1f";
 
-/** A place in display order as the full-text rowid. */
-export function textRowid(minute: number, walkSeq: number): bigint {
-  return (BigInt(minute) << BigInt(PLACE_SEQ_BITS)) + BigInt(walkSeq);
-}
-
-export function placeMinute(instant: string): number {
-  return Math.floor((Date.parse(instant) - PLACE_EPOCH_MS) / 60_000);
+/** Any four-digit year is within 2^19 weeks of 1970, so a rowid is an integer JavaScript holds too. */
+export function textRowid(completedAt: string, walkSeq: number): number {
+  return Math.floor(Date.parse(completedAt) / WEEK_MS) * 2 ** PLACE_SEQ_BITS + walkSeq;
 }
 
 function derive(db: DatabaseSync, { id }: EntityRef): Derived {
   const row = db
     .prepare(
-      `SELECT s.project_id, s.completed_at, s.walk_seq, s.voided_at, ${SESSION_TEXT_BYTES_SQL} AS bytes
+      `SELECT s.project_id, s.completed_at, s.walk_seq, ${SESSION_TEXT_BYTES_SQL} AS bytes
        FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
     )
-    .get(id) as
-    { project_id: string; completed_at: string; walk_seq: number; voided_at: string | null; bytes: number } | undefined;
+    .get(id) as { project_id: string; completed_at: string; walk_seq: number; bytes: number } | undefined;
   if (!row) return { rows: { session_texts: [] } };
   const skipped = (reason: "oversized" | "invalid_instant"): Derived => ({
     rows: { session_texts: [] },
@@ -51,26 +47,20 @@ function derive(db: DatabaseSync, { id }: EntityRef): Derived {
   });
   if (row.bytes > listSearchRowCap(SESSION_SEARCH_ROW_BYTES) || row.walk_seq >= 2 ** PLACE_SEQ_BITS)
     return skipped("oversized");
-  const minute = placeMinute(row.completed_at);
-  if (parseInstant(row.completed_at) !== row.completed_at || !(Math.abs(minute) < PLACE_MINUTE_LIMIT))
-    return skipped("invalid_instant");
+  if (parseInstant(row.completed_at) !== row.completed_at) return skipped("invalid_instant");
   const values = db.prepare(SESSION_TEXT_VALUES_SQL).all({ $id: id }) as Array<{ value: string | null }>;
   // A NUL would end the text for the tokenizer; a word with one is never looked up in the index.
   const text = `${values.map(({ value }) => `${(value ?? "").replaceAll("\0", SEPARATOR)}${SEPARATOR}`).join("")}${SEPARATOR}`;
   const stored = {
     session_id: id,
-    completed_minute: minute,
-    walk_seq: row.walk_seq,
-    project_id: row.project_id,
-    completed_at: row.completed_at,
-    voided_at: row.voided_at,
-    text_hash: createHash("sha256").update(text, "utf8").digest("base64url").slice(0, 22),
+    place: textRowid(row.completed_at, row.walk_seq),
+    text_hash: createHash("sha256").update(text, "utf8").digest().subarray(0, TEXT_HASH_BYTES),
   };
   // Not a column of the table, so it is not stored: `indexTexts` reads it.
   return { rows: { session_texts: [{ ...stored, text }] } };
 }
 
-/** In display order, oldest first: the full-text index takes rowids that rise within a transaction in one segment. */
+/** Oldest first, and by rowid within a batch: the full-text index takes rowids that rise in a transaction in one segment. */
 function enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
   const [, walkSeq, completedAt] = after?.match(/^(\d+):(.*)$/s) ?? [null, "-1", ""];
   const rows = db
@@ -84,23 +74,23 @@ function enumerate(db: DatabaseSync, after: string | null, limit: number): Owner
     walk_seq: number;
   }>;
   const last = rows.at(-1);
+  const placed = rows.map(({ id, completed_at, walk_seq }) => ({ id, place: textRowid(completed_at, walk_seq) }));
   return {
-    owners: rows.map(({ id }) => ({ type: "session", id })),
+    owners: placed.sort((a, b) => a.place - b.place).map(({ id }) => ({ type: "session", id })),
     next: last && rows.length === limit ? `${last.walk_seq}:${last.completed_at}` : null,
   };
 }
 
-/** The full-text rows follow `session_texts`; a row whose place and text stay (a void) keeps its full-text row. */
+/** The full-text rows follow `session_texts`; a change that keeps the place and the text (a void) is no difference. */
 function indexTexts(
   db: DatabaseSync,
   _table: string,
   removed: readonly ProjectionRow[],
   added: readonly ProjectionRow[],
 ): void {
-  const rowid = (row: ProjectionRow) => textRowid(row.completed_minute as number, row.walk_seq as number);
+  const rowid = (row: ProjectionRow) => BigInt(row.place as number);
   const [old] = removed;
   const [next] = added;
-  if (old && next && rowid(old) === rowid(next) && old.text_hash === next.text_hash) return;
   withFtsWrites(db, () => {
     if (old) runFtsWrite(db.prepare("DELETE FROM session_text_fts WHERE rowid = ?"), rowid(old));
     if (next) {

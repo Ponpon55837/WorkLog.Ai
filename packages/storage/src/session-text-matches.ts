@@ -38,8 +38,6 @@ export interface SessionTextQuery {
   readonly source: string;
   /** The source already names a few Sessions, so their text is read rather than looked up. */
   readonly sourceIsNarrow: boolean;
-  /** `session_texts` has every column the filter reads besides the words. */
-  readonly indexHoldsFilter: boolean;
   readonly completed: { readonly from?: string; readonly before?: string };
   /** The list's filter besides the words. */
   readonly filter: SessionConditions;

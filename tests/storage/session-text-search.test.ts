@@ -57,6 +57,14 @@ function world(directory?: string) {
   };
   const write = (id: string, column: "title" | "summary" | "completed_at", value: string) =>
     db.prepare(`UPDATE sessions SET ${column} = ? WHERE id = ?`).run(value, id);
+  /** The index says it does not hold this Session, as it does of one whose text is past the cap. */
+  const passOver = (id: string) =>
+    db
+      .prepare(
+        `INSERT INTO projection_skips (name, entity_type, entity_id, reason, project_id)
+         SELECT ?, 'session', id, 'oversized', project_id FROM sessions WHERE id = ?`,
+      )
+      .run(SESSION_TEXT.name, id);
   const walk = (query: string, limit: number): string[] => {
     const ids: string[] = [];
     let cursor: string | undefined;
@@ -81,7 +89,7 @@ function world(directory?: string) {
     expect(walk(query, pageSize)).toEqual(paged);
     return paged;
   };
-  return { ...made, add, write, search, build: () => settle(db, SESSION_TEXT) };
+  return { ...made, add, write, passOver, search, build: () => settle(db, SESSION_TEXT) };
 }
 
 /** What the store ran for one page: its statements and their steps. */
@@ -135,7 +143,7 @@ describe("what a word finds", () => {
     for (const word of ["endstart", "dst", "ds"]) expect(search(word), word).toEqual([]);
   });
 
-  it("holds at the edges of the index: a text past the cap, a time it has no place for, look-alike characters", () => {
+  it("holds at the edges of the index: a text past the cap, a time before 1970, look-alike characters", () => {
     const { add, write, search, build } = world();
     const composed = add("caf\u00e9");
     const decomposed = add("cafe\u0301");
@@ -155,6 +163,19 @@ describe("what a word finds", () => {
     write(huge, "summary", "word ".repeat(900_000));
     build();
     expect(search("ancient word")).toEqual([far]);
+  });
+
+  it("leaves a Session numbered past what a rowid holds to the scan, and takes the last one that fits", () => {
+    const { db, add, search, build } = world();
+    db.exec("DROP TRIGGER trg_stamp_sessions_alone");
+    const number = (id: string, walkSeq: number) =>
+      db.prepare("UPDATE sessions SET walk_seq = ? WHERE id = ?").run(walkSeq, id);
+    const [last, past] = [add("quince last"), add("quince past")];
+    number(last, 2 ** 28 - 1);
+    number(past, 2 ** 28);
+    build();
+    expect(db.prepare("SELECT session_id FROM session_texts").all()).toMatchObject([{ session_id: last }]);
+    expect(search("quince")).toEqual([past, last]);
   });
 
   it("says that a text past the cap was not compared, as it does without an index", () => {
@@ -186,7 +207,7 @@ describe("changes the index has not taken in", () => {
   });
 
   it.each(["behind", "being built", "without some Sessions"] as const)("while the index is %s", (state) => {
-    const { store, db, directory, add, write, search, build } = world();
+    const { store, db, directory, add, passOver, search, build } = world();
     const ids = Array.from({ length: 6 }, (_, n) =>
       add(`pear ${n}`, { completedAt: `2026-03-0${n + 1}T00:00:00.000Z` }),
     );
@@ -198,8 +219,7 @@ describe("changes the index has not taken in", () => {
       runImmediateTransaction(db, () => resetProjection(db, SESSION_TEXT));
       slice(db, SESSION_TEXT, "walk", 2);
     }
-    if (state === "without some Sessions") write(ids[0]!, "completed_at", "1901-01-01T00:00:00.000Z");
-    if (state === "without some Sessions") build();
+    if (state === "without some Sessions") passOver(ids[0]!);
     writer.exec("BEGIN IMMEDIATE");
     try {
       const started = performance.now();
@@ -244,6 +264,65 @@ describe("the order of the list", () => {
   });
 });
 
+describe("the weeks the index is read by", () => {
+  const WEEK = 7 * 24 * 60 * 60_000;
+  /** A Session on each side of the edges of two weeks, one of them before 1970, saved out of order. */
+  function edges() {
+    const made = world();
+    const instants = [-1_500, 2_900].flatMap((week) =>
+      [-WEEK, -1, 0, 1, WEEK - 1, WEEK].map((offset) => week * WEEK + offset),
+    );
+    const saved = [...instants, instants[2]!].map((at, n) => ({ n, at, order: (n * 5) % 13 }));
+    const ids = new Map<number, string>();
+    for (const { n, at } of [...saved].sort((a, b) => a.order - b.order)) {
+      ids.set(n, made.add("pear"));
+      made.write(ids.get(n)!, "completed_at", new Date(at).toISOString());
+    }
+    made.build();
+    const newest = [...saved].sort((a, b) => b.at - a.at || b.order - a.order);
+    return { ...made, sessions: newest.map(({ n, at }) => ({ id: ids.get(n)!, at })) };
+  }
+
+  it("give the order of the list across their edges, before 1970 too", () => {
+    const { db, search, sessions } = edges();
+    for (const pageSize of [1, 2, 5, 50]) expect(search("pear", {}, pageSize)).toEqual(sessions.map(({ id }) => id));
+    assertTextIndexMatchesFacts(db);
+  });
+
+  it("keep both ends of a range of completion times", () => {
+    const { db, sessions } = edges();
+    for (const from of sessions) {
+      for (const before of sessions) {
+        const completed = { from: new Date(from.at).toISOString(), before: new Date(before.at).toISOString() };
+        const query: SessionTextQuery = {
+          words: ["pear"],
+          source: "sessions s",
+          sourceIsNarrow: false,
+          completed,
+          filter: {
+            clauses: ["s.completed_at >= ?", "s.completed_at < ?"],
+            parameters: [completed.from, completed.before],
+          },
+        };
+        const found = runReadTransaction(db, () => sessionTextMatches(db, query).first(50));
+        expect(found).toEqual(sessions.filter(({ at }) => at >= from.at && at < before.at).map(({ id }) => id));
+      }
+    }
+  });
+
+  it("end the first page's walk: older weeks are not passed", () => {
+    const steps = (older: number) => {
+      const { db, store, add, build } = world();
+      for (let n = 0; n < 5; n += 1) add("pear");
+      for (let n = 0; n < older; n += 1)
+        add("pear", { completedAt: new Date(Date.parse(INSTANT) - (n + 2) * WEEK).toISOString() });
+      build();
+      return withReadProbe(db, () => store.listSessionsByCursor({ query: "pear" }, { limit: 3 })).totals.vmSteps!;
+    };
+    expect(steps(60)).toBe(steps(10));
+  });
+});
+
 describe("the work of a search", () => {
   it("does not read the texts when the index is whole, and reads only those it lacks", () => {
     /** The steps one Session outside the index adds to a search among `count` others. */
@@ -253,8 +332,9 @@ describe("the work of a search", () => {
       made.build();
       const whole = work(made, "pear");
       expect(readsTexts(whole.statements)).toBe(false);
-      made.write(made.add("pear late"), "completed_at", "1901-01-01T00:00:00.000Z");
+      const late = made.add("pear late");
       made.build();
+      made.passOver(late);
       const lacking = work(made, "pear");
       expect(readsTexts(lacking.statements)).toBe(true);
       return lacking.vmSteps - whole.vmSteps;
@@ -316,7 +396,6 @@ describe("the index and the substring test in one snapshot", () => {
           words,
           source: "sessions s",
           sourceIsNarrow: false,
-          indexHoldsFilter: true,
           completed: {},
           filter: { clauses: ["s.voided_at IS NULL"], parameters: [] },
         };

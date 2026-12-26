@@ -11,7 +11,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { PageInfo } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
-import { PLACE_SEQ_BITS, placeMinute, SESSION_TEXT, textRowid } from "./projector/session-text.js";
+import { PLACE_SEQ_BITS, SESSION_TEXT, textRowid } from "./projector/session-text.js";
 import { projectionStanding, queuedAbove, unreadableReason } from "./projector/projector.js";
 import type { SessionKeyRow } from "./query/keyset-specs.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
@@ -56,6 +56,10 @@ function lookUp(words: readonly string[]): { long: string[]; short: string[]; le
   return found;
 }
 
+/** The first and the last rowid a Session of the week of `instant` can have. FTS5 takes a bound only as an integer. */
+const weekStart = (instant: string) => BigInt(textRowid(instant, 0));
+const weekEnd = (instant: string) => BigInt(textRowid(instant, SEQ_MASK));
+
 /** U, in the caller's snapshot. */
 function unsettledIds(db: DatabaseSync): string[] {
   const rows = db
@@ -71,8 +75,6 @@ function unsettledIds(db: DatabaseSync): string[] {
 class IndexedTextMatches implements SessionTextMatches {
   /** The rowids come from the full-text index in their order; otherwise from a short word's places, in none. */
   private readonly ordered: boolean;
-  /** Whether the index has every column the search reads, so that no `sessions` row is read. */
-  private readonly narrow: boolean;
   private readonly from: string;
   private readonly parameters: readonly SQLInputValue[];
   private readonly scanned: SessionConditions;
@@ -86,8 +88,6 @@ class IndexedTextMatches implements SessionTextMatches {
     this.ordered = long.length > 0;
     this.scanned = withWords(query.filter, query.words);
     const rows = withWords(query.filter, left);
-    this.narrow = query.indexHoldsFilter && left.length === 0;
-    const row = this.narrow ? "s" : "t";
     // The short words that filter the rows; without a longer word the first of them gives the rows.
     const filters = this.ordered ? short : short.slice(1);
     const places = (word: string) => [word, word + LAST_CHARACTERS];
@@ -96,22 +96,21 @@ class IndexedTextMatches implements SessionTextMatches {
       ...(this.ordered ? ["session_text_fts MATCH ?"] : []),
       // `+`: as a bound on the rowid, FTS5 would run the MATCH once per place of the short word.
       ...filters.map(() => `+f.rowid IN (${SHORT_WORD_SQL})`),
-      ...(unsettled.length > 0 ? [`${row}.session_id NOT IN (SELECT value FROM json_each(?))`] : []),
+      ...(unsettled.length > 0 ? ["s.id NOT IN (SELECT value FROM json_each(?))"] : []),
       ...(from === undefined ? [] : ["f.rowid >= ?"]),
       ...(before === undefined ? [] : ["f.rowid <= ?"]),
       ...rows.clauses,
     ];
+    // A filter on the columns of this index alone reads no `sessions` row.
     this.from = `FROM ${this.ordered ? "session_text_fts f" : `(SELECT DISTINCT doc AS rowid FROM (${SHORT_WORD_SQL})) f`}
-      CROSS JOIN ${throughIndex("idx_session_texts_place", row)}
-        ON ${row}.completed_minute = f.rowid >> ${PLACE_SEQ_BITS} AND ${row}.walk_seq = f.rowid & ${SEQ_MASK}
-      ${this.narrow ? "" : `CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = t.session_id`}
+      CROSS JOIN ${throughIndex("idx_sessions_walk_place", "s")} ON s.walk_seq = f.rowid & ${SEQ_MASK}
       WHERE ${where.join(" AND ") || "1"}`;
     this.parameters = [
       ...(this.ordered ? [long.map(phrase).join(" AND ")] : places(short[0]!)),
       ...filters.flatMap(places),
       ...(unsettled.length > 0 ? [idListJson(unsettled)] : []),
-      ...(from === undefined ? [] : [textRowid(placeMinute(from), 0)]),
-      ...(before === undefined ? [] : [textRowid(placeMinute(before), SEQ_MASK)]),
+      ...(from === undefined ? [] : [weekStart(from)]),
+      ...(before === undefined ? [] : [weekEnd(before)]),
       ...rows.parameters,
     ];
   }
@@ -174,7 +173,7 @@ class IndexedTextMatches implements SessionTextMatches {
 
   /**
    * The first `limit` matches of the index inside `bound`, newest first (`desc`) or oldest first. The full-text rows come
-   * in the order of their minute, so the walk ends with the minute that holds the `limit`-th match; that minute is read
+   * in the order of their week, so the walk ends with the week that holds the `limit`-th match; that week is read
    * whole and ordered by the key. The places of a short word have no order: all of its matches are sorted.
    */
   private indexed(
@@ -188,8 +187,8 @@ class IndexedTextMatches implements SessionTextMatches {
     const parameters = [
       ...this.parameters,
       ...bound.parameters,
-      ...(notBefore === undefined ? [] : [textRowid(placeMinute(notBefore), 0)]),
-      ...(notAfter === undefined ? [] : [textRowid(placeMinute(notAfter), SEQ_MASK)]),
+      ...(notBefore === undefined ? [] : [weekStart(notBefore)]),
+      ...(notAfter === undefined ? [] : [weekEnd(notAfter)]),
     ];
     // The place of the last of the first `limit` matches, or of the last match when there are fewer.
     const last = `(SELECT ${down ? "MIN" : "MAX"}(place) FROM (SELECT f.rowid AS place ${inside}
@@ -199,7 +198,7 @@ class IndexedTextMatches implements SessionTextMatches {
       : `AND f.rowid <= ${last} | ${SEQ_MASK}`;
     return this.db
       .prepare(
-        `SELECT ${this.narrow ? "s.session_id" : "s.id"} AS id, ${KEY} ${inside} ${this.ordered ? cut : ""}
+        `SELECT s.id, ${KEY} ${inside} ${this.ordered ? cut : ""}
          ORDER BY s.completed_at ${direction}, s.walk_seq ${direction} LIMIT ?`,
       )
       .all(...parameters, ...(this.ordered ? [...parameters, limit] : []), limit) as Match[];
