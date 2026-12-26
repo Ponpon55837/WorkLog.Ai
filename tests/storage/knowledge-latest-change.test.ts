@@ -2,6 +2,7 @@ import { appendFileSync } from "node:fs";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
 import { latestChanges } from "../../packages/storage/src/projector/latest-change.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
@@ -218,16 +219,18 @@ describe("the newest change after a rule", () => {
     expect(all(w.db, "SELECT * FROM knowledge_match")).toEqual([]);
   });
 
-  it("reads a stored list that is no list as no pattern, and says so", () => {
+  it.each([
+    ["no list", "{}"],
+    ["no JSON", "["],
+    ["above the load bound", JSON.stringify(["src", "b".repeat(MAX_STORED_APPLIES_TO_JSON_BYTES)])],
+  ])("matches nothing by a stored list that is %s, and leaves the project's paths complete", (_, stored) => {
     const w = world();
     const rule = w.rule(["src"]);
     w.session(5, ["src/a.ts"]);
     expect(w.latest(rule)).toBeDefined();
-    w.db.prepare("UPDATE knowledge SET applies_to_json = '{}' WHERE id = ?").run(rule);
+    w.db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(stored, rule);
     settle(w.db, SESSION_PATHS);
     expect(all(w.db, "SELECT * FROM knowledge_latest")).toEqual([]);
-    expect(all(w.db, "SELECT entity_id, reason FROM projection_skips WHERE entity_type = 'knowledge'")).toEqual([
-      { entity_id: rule, reason: "invalid_json" },
-    ]);
+    expect(all(w.db, "SELECT * FROM projection_skips")).toEqual([]);
   });
 });

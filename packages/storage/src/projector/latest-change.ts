@@ -54,6 +54,10 @@ function comparable(text: string, contexts: PathContext[]): string {
 
 const newer = (a: Change, b: Change | undefined): boolean => !b || a.at > b.at || (a.at === b.at && a.seq > b.seq);
 
+/**
+ * A list that is above the load bound or is no list matches nothing and leaves no skip: a skip says that the project's
+ * paths are incomplete, which every reader of `session_paths` would report. A read that returns the record names the bound.
+ */
 export function deriveMatch(db: DatabaseSync, { id }: EntityRef): Derived {
   const row = db
     .prepare(
@@ -65,18 +69,13 @@ export function deriveMatch(db: DatabaseSync, { id }: EntityRef): Derived {
     | undefined;
   const rows = (match: ProjectionRow[]) => ({ session_paths: [], knowledge_match: match });
   if (!row) return { rows: rows([]) };
-  const skipped = (reason: "oversized" | "invalid_json"): Derived => ({
-    rows: rows([]),
-    skips: [{ reason, projectId: row.project_id }],
-  });
-  if (row.patterns === null) return skipped("oversized");
   let list: unknown;
   try {
-    list = JSON.parse(row.patterns);
+    list = JSON.parse(row.patterns ?? "[]");
   } catch {
-    return skipped("invalid_json");
+    return { rows: rows([]) };
   }
-  if (!Array.isArray(list)) return skipped("invalid_json");
+  if (!Array.isArray(list)) return { rows: rows([]) };
   const context = { name: pathKey(row.name), rootPath: pathKey(row.root_path) };
   const patterns = new Set(
     list.filter((item) => typeof item === "string").map((item: string) => comparable(item, [context])),
