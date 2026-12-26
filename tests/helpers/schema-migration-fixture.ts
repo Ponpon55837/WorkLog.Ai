@@ -10,6 +10,13 @@ import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 79) {
+    db.exec(`DROP INDEX idx_sessions_long_completed;
+    DROP INDEX idx_sessions_project_voided_completed;
+    CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC);`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 27) {
     db.exec(`CREATE TABLE session_diagrams_v26 (
       id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,

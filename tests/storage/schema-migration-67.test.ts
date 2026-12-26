@@ -44,7 +44,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 77 makes the tables of a projection, which an older schema has not.
     (77, 'session-paths', 'fixture'),
     -- Migration 78 adds a column to knowledge_pages, which this file does not test.
-    (78, 'attention-seen-records', 'fixture')`);
+    (78, 'attention-seen-records', 'fixture'),
+    -- Migration 79 only makes indexes of \`sessions\`, which this file does not test.
+    (79, 'session-time-indexes', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);

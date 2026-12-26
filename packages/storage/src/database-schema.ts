@@ -1,3 +1,5 @@
+import { verificationStateSql } from "./query/verification-state-sql.js";
+
 export const DATABASE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
@@ -291,7 +293,8 @@ export const NAMED_READ_INDEXES = {
   },
   idx_sessions_project_voided_completed: {
     table: "sessions",
-    sql: "CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC)",
+    // The last column is the verification state, so a count per state reads no Session row.
+    sql: `CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC, ${verificationStateSql("verification_json")})`,
   },
   idx_sessions_id_project: {
     table: "sessions",
