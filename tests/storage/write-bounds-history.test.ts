@@ -41,12 +41,16 @@ type Random = ReturnType<typeof random>;
 
 const UNITS = ["w", "\u6f22", "\u0001", "\u{1f600}", "e\u0301", '"\\', "token=abcdefgh ", "cookie:a=\n", "line\n"];
 
+const BLOCK = "<private>a</private>";
+
 interface Tally {
   refused: number;
   written: number;
   exported: number;
   listed: number;
   limits: Record<string, number>;
+  /** How often each kind of write was stored. */
+  stored: Record<string, number>;
 }
 
 /** One write of a random kind; the limits the product refused it for, or undefined when it stored. */
@@ -56,9 +60,15 @@ function write(
   sessionId: string,
   r: Random,
   step: number,
+  stored: Record<string, number>,
 ): StoredValueTooLargeError | "schema" | undefined {
   const unit = r.pick(UNITS);
-  const kind = r.pick([
+  const { voided } = f.db
+    .prepare("SELECT voided_at IS NOT NULL AS voided FROM sessions WHERE id = ?")
+    .get(sessionId) as {
+    voided: number;
+  };
+  const picked = r.pick([
     "append",
     "append",
     "replace",
@@ -66,10 +76,16 @@ function write(
     "provenance",
     "changes",
     "title",
+    "title",
+    "hide",
+    "hide",
+    "void",
     "work",
     "finalize",
     "finalize",
   ]);
+  // A voided Session takes no edit until it is restored.
+  const kind = voided ? "void" : picked;
   try {
     if (kind === "append" || kind === "replace")
       f.store.updateSessionSummary({
@@ -79,8 +95,27 @@ function write(
         summary: `x${textOf(unit, r.int(1, 19_000))}x`,
       });
     else if (kind === "title")
-      f.store.updateSessionTitle({ sessionId, idempotencyKey: `t${step}`, title: `T${step}` } as never);
-    else if (kind === "work")
+      f.store.updateSessionTitle({
+        sessionId,
+        idempotencyKey: `t${step}`,
+        title: `T${step}${textOf(unit, r.int(1, 290))}`,
+      } as never);
+    else if (kind === "hide") {
+      const baseVersion = (f.store.getSessionById(sessionId) as unknown as { writeRevision: string }).writeRevision;
+      f.store.updateSessionSummary({
+        sessionId,
+        idempotencyKey: `h${step}`,
+        mode: "replace",
+        summary: `${BLOCK} h${step}`,
+        privateSelection: { baseVersion, blocks: [{ field: "summary", start: 0, end: BLOCK.length }] },
+      } as never);
+    } else if (kind === "void") {
+      try {
+        f.store.setSessionVoid({ sessionId, voided: !voided, reason: textOf(unit, 1_000) });
+      } catch (error) {
+        throw new Error("A void or a restore was refused.", { cause: error });
+      }
+    } else if (kind === "work")
       f.store.updateSessionWorkSummary({
         sessionId,
         idempotencyKey: `w${step}`,
@@ -125,6 +160,7 @@ function write(
         updateSessionMetadataInputSchema.parse({ sessionId, changedFilesMode: "merge", ...metadata }) as never,
       );
     }
+    stored[kind] = (stored[kind] ?? 0) + 1;
     return undefined;
   } catch (error) {
     if (error instanceof StoredValueTooLargeError) return error;
@@ -177,12 +213,28 @@ function history(seedNumber: number, tally: Tally) {
   const legacy = seedNumber % 5 === 4;
   const nearRow = seedNumber % 25 === 3 || seedNumber % 50 === 4;
   if (legacy || seedNumber % 5 !== 0) seed(f, sessionId, r, legacy, nearRow);
+  // Copies of a block, whose marker is a fifth longer, and a title an import took.
+  if (r.next() < 0.5)
+    f.db
+      .prepare(
+        "INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at) VALUES (?, ?, 'note', 'E', ?, ?)",
+      )
+      .run(
+        `copies-${seedNumber}`,
+        sessionId,
+        JSON.stringify({ log: BLOCK.repeat(r.int(60_000, 99_000)) }),
+        "2026-03-01T00:00:00.000Z",
+      );
+  if (!nearRow && r.next() < 0.3)
+    f.db
+      .prepare("UPDATE sessions SET title = ? WHERE id = ?")
+      .run(textOf(r.pick(["t", '"']), V - r.int(0, 60)), sessionId);
   const steps = nearRow ? 3 : r.int(2, 6);
   // A history that starts within the limits may never leave them.
   const before = legacy ? oracle(f.store.exportProjectData({ type: "project", projectId: id })) : [];
   for (let step = 0; step < steps; step += 1) {
     const held = contentOf(f);
-    const refused = write(f, root, sessionId, r, step);
+    const refused = write(f, root, sessionId, r, step, tally.stored);
     if (refused === undefined) {
       tally.written += 1;
       continue;
@@ -257,7 +309,7 @@ function importInto(path: (typeof IMPORT_PATHS)[number], bundle: ProjectDataExpo
 
 describe("write bounds: random data", () => {
   it(`written, exported and imported over ${HISTORIES} histories`, () => {
-    const tally: Tally = { refused: 0, written: 0, exported: 0, listed: 0, limits: {} };
+    const tally: Tally = { refused: 0, written: 0, exported: 0, listed: 0, limits: {}, stored: {} };
     let ran = 0;
     for (let seedNumber = 0; seedNumber < HISTORIES; seedNumber += 1) {
       if (seedNumber % SHARDS !== SHARD) continue;
