@@ -121,21 +121,70 @@ describe("write bounds: one write", () => {
     const add = copyRows(f.db, "sessions", f.db.prepare("SELECT * FROM sessions").get() as Record<string, unknown>);
     f.db.exec("BEGIN");
     for (let i = 0; i < 51_400; i += 1)
-      add({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, idempotency_key: `k${i}` });
+      add({
+        id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+        idempotency_key: `k${i}`,
+        completed_at: `2026-03-${i % 2 ? "01" : "20"}T00:00:00.000Z`,
+      });
     f.db.exec("COMMIT");
-    const error = refusalOf(() =>
+    const ask = (period: "month" | "day") =>
       f.store.createReportSynthesisRequest(
         createReportSynthesisRequestInputSchema.parse({
           idempotencyKey: "r",
-          period: "month",
+          period,
           date: "2026-03-01",
           timeZone: "UTC",
         }) as never,
-      ),
-    );
+      );
+    const error = refusalOf(() => ask("month"));
     expect(error.field).toBe("sourceSessionIds");
     expect(error.describe("zh-TW")).toContain("請改用較短的期間");
     expect(f.db.prepare("SELECT count(*) AS n FROM report_synthesis_requests").get()).toEqual({ n: 0 });
+    ask("day");
+    expect(f.db.prepare("SELECT count(*) AS n FROM report_synthesis_requests").get()).toEqual({ n: 1 });
+  }, 60_000);
+
+  it("refuses a report summary over a limit by the field of the request, and takes it shortened", () => {
+    const f = fixture();
+    const { root, id } = f.project("report");
+    session(f, root);
+    const asked = f.store.createReportSynthesisRequest(
+      createReportSynthesisRequestInputSchema.parse({
+        idempotencyKey: "r",
+        period: "month",
+        date: "2026-03-01",
+        timeZone: "UTC",
+      }) as never,
+    ) as unknown as { request: { id: string } };
+    const blocks = (n: number, unit = "w") => [{ title: "T", content: textOf(unit, n), sourceSessionIds: [] }];
+    const publish = (more: object) =>
+      f.store.saveReportSummary({
+        requestId: asked.request.id,
+        title: "Report",
+        executiveSummary: "Fine.",
+        highlights: [],
+        risks: [],
+        decisions: [],
+        nextSteps: [],
+        sourceSessionIds: [],
+        generatedByAgent: "agent",
+        promptVersion: "1",
+        ...more,
+      } as never);
+    const wide = blocks(V - 1_000, "\u6f22");
+    for (const [field, more] of [
+      ["themes", { themes: blocks(V) }],
+      ["nextSteps", { nextSteps: blocks(V) }],
+      ["executiveSummary", { executiveSummary: "w".repeat(V + 1) }],
+      ["report", { themes: wide, highlights: wide, risks: wide, decisions: wide, nextSteps: wide, comparison: wide }],
+    ] as const) {
+      const error = refusalOf(() => publish(more));
+      expect(error.field).toBe(field);
+      expect(error.message).toContain("Shorten the blocks and publish again.");
+      expect(f.db.prepare("SELECT count(*) AS n FROM report_summaries").get()).toEqual({ n: 0 });
+    }
+    expect(publish({ themes: blocks(100) })).toMatchObject({ outcome: "report_summary_saved" });
+    expect(overAfter(f, id)).toEqual([]);
   }, 60_000);
 });
 
