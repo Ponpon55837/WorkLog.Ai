@@ -138,7 +138,6 @@ describe("a red CI job", () => {
         "quality-part-macos-latest",
         "storage-node-next",
         "work-cold-stable",
-        "node-minimum",
         "sqlite-stress",
       ]),
     );
