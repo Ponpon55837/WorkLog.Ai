@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { PROJECTIONS, type WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { rebuildProjectionOn } from "../../packages/storage/src/projector/maintenance.js";
 import { isProjectionCurrent, runProjectionSlice } from "../../packages/storage/src/projector/projector.js";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { SEARCH } from "../../packages/storage/src/projector/search.js";
 
 export function buildProjections(store: WorkIntelligenceStore): void {
@@ -17,10 +18,12 @@ export function buildProjections(store: WorkIntelligenceStore): void {
   }
 }
 
-/** The search index of a database opened by hand: built if it is not, then caught up, as the sweep does. */
+/** What a search reads of a database opened by hand: built if it is not, then caught up, as the sweep does. */
 export function indexSearch(db: DatabaseSync): void {
-  while (!isProjectionCurrent(db, SEARCH)) {
-    for (const work of ["changes", "walk"] as const) runProjectionSlice(db, SEARCH, work, { maxEntities: 500 });
+  for (const projection of [SEARCH, SESSION_PATHS]) {
+    while (!isProjectionCurrent(db, projection)) {
+      for (const work of ["changes", "walk"] as const) runProjectionSlice(db, projection, work, { maxEntities: 500 });
+    }
   }
 }
 

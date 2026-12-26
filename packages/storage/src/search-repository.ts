@@ -14,14 +14,7 @@ import type {
 } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { AppliesToFileIndex } from "./applies-to-file-index.js";
-import {
-  appliesToColumnSql,
-  appliesToEntries,
-  appliesToStrength,
-  compileAppliesToStrengthEntry,
-  createAppliesToBudget,
-  hasAppliesToSql,
-} from "./applies-to-match.js";
+import { appliesToStrength, compileAppliesToStrengthEntry } from "./applies-to-match.js";
 import {
   CJK_CLASS,
   excerptAround,
@@ -36,7 +29,7 @@ import {
   type QueryWord,
 } from "./search-text.js";
 import { LIST_SEARCH_CHARGE_FUNCTION, PATH_SEARCH_ROW_BYTES, runListSearchScan } from "./list-search-scan.js";
-import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
+import { AppliesToCandidates, type AppliesToCandidateRow } from "./query/applies-to-candidates.js";
 import { rangeClauses } from "./query/calendar-range.js";
 import { windowHit, windowScan } from "./query/scan-window.js";
 import { compareSqlText } from "./sql-text-order.js";
@@ -44,6 +37,7 @@ import type { DocType } from "./search-documents.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
+import { SESSION_PATHS } from "./projector/session-paths.js";
 import { SEARCH } from "./projector/search.js";
 import { COUNTED_FEEDBACK_SQL, IN_DOUBT_SQL } from "./knowledge-feedback.js";
 import { continuationsAmong } from "./query/link-candidates.js";
@@ -51,9 +45,7 @@ import { byRowid, throughIndex } from "./database-schema.js";
 import {
   byIdList,
   idListJson,
-  givenTrackedProject,
   PROJECT_NAME_SQL,
-  perTrackedProjectRow,
   TRACKED_PROJECT_OF,
   leadingProjects,
 } from "./query/single-candidate.js";
@@ -62,8 +54,11 @@ export { CHANGED_FILES_NORMAL } from "./search-documents.js";
 
 /** The name and root of a Knowledge row's project, each by the project's primary key. */
 const KNOWLEDGE_PROJECT_COLUMNS = "tracked_project.name AS name, tracked_project.root_path AS root_path";
-/** The order of a path scan's Knowledge: newest first, the write sequence breaking ties, as their project index holds it. */
-const KNOWLEDGE_WALK_ORDER = "k.updated_at DESC, k.walk_seq DESC";
+type CoveringKnowledgeRow = AppliesToCandidateRow & { id: string; name: string; root_path: string };
+
+/** The project of a Knowledge row `k`, while it is tracked. */
+const TRACKED_PROJECT_JOIN = `CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")}
+  ON tracked_project.id = k.project_id AND tracked_project.status = 'tracked'`;
 const DUPLICATE_RAW_WEIGHT_FACTOR = 0.1;
 const PATH_WEIGHT = 4;
 const WEIGHTED_PATH_LIMIT = 100;
@@ -416,7 +411,7 @@ export class SearchRepository {
 
   /** One bounded try to apply what the index has not, before the transaction that reads it. */
   public catchUp(beside: readonly ProjectionDefinition[] = []): void {
-    catchUpForRead(this.db, [SEARCH, ...beside], { readOnly: this.readOnly });
+    catchUpForRead(this.db, [...new Set([SEARCH, SESSION_PATHS, ...beside])], { readOnly: this.readOnly });
   }
 
   /**
@@ -629,31 +624,22 @@ export class SearchRepository {
     };
     const scope = { projectId, types: ["knowledge" as DocType], limit: 0 };
 
-    const source = this.knowledgeScanSource(projectId);
-    // The source confines the walk to the project.
-    const appliesToScope = this.scopeClause("k", { ...scope, types: undefined, projectId: undefined });
-    const rows = this.db
-      .prepare(
-        `SELECT k.id, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, ${KNOWLEDGE_PROJECT_COLUMNS}
-         FROM ${source.from}
-         WHERE ${hasAppliesToSql("k.applies_to_json")} AND ${appliesToScope.clause}
-         ORDER BY ${KNOWLEDGE_WALK_ORDER} LIMIT ?`,
-      )
-      .iterate(...source.parameters, ...appliesToScope.parameters, APPLIES_TO_FETCH_ROWS) as Iterable<{
-      id: string;
-      applies_to_json: string | null;
-      name: string;
-      root_path: string;
-    }>;
-    const budget = createAppliesToBudget();
-    const index = new AppliesToFileIndex(files.map(([file]) => file));
+    const appliesToScope = this.scopeClause("k", { ...scope, types: undefined });
+    const paths = files.map(([file]) => file);
+    const covering = new AppliesToCandidates(this.db, projectId, contexts, paths, ["active"]);
+    const { budget } = covering;
+    const index = new AppliesToFileIndex(paths);
     const strengths = new Float64Array(files.length);
-    const scan = new AppliesToScanWindow(budget);
-    for (const row of scan.rows(rows)) {
+    for (const row of covering.rows<CoveringKnowledgeRow>(
+      `k.id, ${KNOWLEDGE_PROJECT_COLUMNS}`,
+      appliesToScope.clause,
+      appliesToScope.parameters,
+      TRACKED_PROJECT_JOIN,
+    )) {
       const rowContexts = [{ name: row.name, rootPath: row.root_path }];
-      const entries = appliesToEntries(row.applies_to_json, rowContexts, budget).map(
-        (pattern) => [compileAppliesToStrengthEntry(pattern, budget), pattern] as const,
-      );
+      const entries = covering
+        .entries(row, rowContexts)
+        .map(({ pattern }) => [compileAppliesToStrengthEntry(pattern, budget), pattern] as const);
       const touched = new Set<number>();
       strengths.fill(0);
       for (const [entry, pattern] of entries) {
@@ -698,7 +684,7 @@ export class SearchRepository {
       ) as unknown as Array<{ doc_id: string; path: string; weight: number }>;
     // The row past the window only tells that older references were left unread.
     scans?.push(
-      scan.completeness(),
+      covering.completeness(),
       windowScan("search.weightedReferences", references.length, WEIGHTED_REFERENCE_ROW_LIMIT),
     );
     const bestPerFile = new Map<string, { id: string; contribution: number; file: string }>();
@@ -1312,38 +1298,27 @@ export class SearchRepository {
     options: RecallOptions,
     share: number,
   ): ScanCompleteness {
-    const source = this.knowledgeScanSource(options.projectId);
-    const { clause, parameters } = this.scopeClause("k", {
-      ...options,
-      types: undefined,
-      range: undefined,
-      projectId: undefined,
-    });
+    const { clause, parameters } = this.scopeClause("k", { ...options, types: undefined, range: undefined });
     // The knowledge table has no doc_date: a Knowledge is dated by updated_at, as in the text and path matches.
     const { clauses: dateClauses, parameters: dateParameters } = rangeClauses("k.updated_at", options.range);
-    const rows = this.db
-      .prepare(
-        `SELECT k.id, k.project_id, k.updated_at, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json,
-                ${KNOWLEDGE_PROJECT_COLUMNS}
-         FROM ${source.from}
-         WHERE ${hasAppliesToSql("k.applies_to_json")} AND ${[clause, ...dateClauses].join(" AND ")}
-         ORDER BY ${KNOWLEDGE_WALK_ORDER} LIMIT ?`,
-      )
-      .iterate(...source.parameters, ...parameters, ...dateParameters, APPLIES_TO_FETCH_ROWS) as Iterable<{
-      id: string;
-      project_id: string;
-      updated_at: string;
-      applies_to_json: string | null;
-      name: string;
-      root_path: string;
-    }>;
-    const budget = createAppliesToBudget();
-    const window = new AppliesToScanWindow(budget);
-    for (const row of window.rows(rows)) {
+    const covering = new AppliesToCandidates(
+      this.db,
+      options.projectId,
+      this.pathContexts(options.projectId),
+      queriedPaths,
+      options.knowledgeStatuses ?? ["active"],
+    );
+    const { budget } = covering;
+    for (const row of covering.rows<CoveringKnowledgeRow & { project_id: string; updated_at: string }>(
+      `k.id, k.project_id, k.updated_at, ${KNOWLEDGE_PROJECT_COLUMNS}`,
+      [clause, ...dateClauses].join(" AND "),
+      [...parameters, ...dateParameters],
+      TRACKED_PROJECT_JOIN,
+    )) {
       const contexts = [{ name: row.name, rootPath: row.root_path }];
       let best = 0;
       let bestPattern = "";
-      for (const pattern of appliesToEntries(row.applies_to_json, contexts, budget)) {
+      for (const { pattern } of covering.entries(row, contexts)) {
         for (const queried of queriedPaths) {
           const strength = appliesToStrength(pattern, queried, budget);
           if (strength > best) {
@@ -1353,29 +1328,14 @@ export class SearchRepository {
         }
       }
       // A row the budget cut short is left out whole, so a partial best never ranks it.
-      if (budget.exhausted) return window.completeness();
+      if (budget.exhausted) return covering.completeness();
       if (best > 0) {
         const doc = accumulator("knowledge", row.id, row.project_id, row.updated_at);
         doc.pathScore += best * PATH_WEIGHT * share;
         doc.matchedPaths.add(bestPattern);
       }
     }
-    return window.completeness();
-  }
-
-  /**
-   * The Knowledge a path scan reads, each project's row (`tracked_project`, for `KNOWLEDGE_PROJECT_COLUMNS`) read once
-   * before its Knowledge: one tracked project's through its project index (`givenTrackedProject`, bound to the project
-   * id first), otherwise every tracked project's (`perTrackedProjectRow`). The order is the index's own
-   * (`KNOWLEDGE_WALK_ORDER`), so one project's rows stream from the seek with no sort and a scan the budget stops reads
-   * no further; across projects the statement merges them in a sort. Ordered by id within a time, the index order
-   * needed a sort of every row with that time (2,000 rows of one time: 56,029 VM steps, the sort-free walk 32,026).
-   */
-  private knowledgeScanSource(projectId: string | undefined): { from: string; parameters: string[] } {
-    const index = "idx_knowledge_project_status_updated_walk";
-    return projectId === undefined
-      ? { from: perTrackedProjectRow(index, "k"), parameters: [] }
-      : { from: givenTrackedProject(index, "k"), parameters: [projectId, projectId] };
+    return covering.completeness();
   }
 
   /**

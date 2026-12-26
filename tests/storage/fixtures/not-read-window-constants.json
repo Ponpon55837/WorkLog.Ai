@@ -19,7 +19,6 @@
       "SIBLING_DECISION_LIMIT": "text"
     },
     "packages/storage/src/applies-to-match.ts": {
-      "APPLIES_TO_MATCH_UNIT_LIMIT": "work-budget",
       "CACHE_LIMIT": "cache"
     },
     "packages/storage/src/context-recall-service.ts": {

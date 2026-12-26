@@ -47,16 +47,15 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
   },
   {
-    id: "knowledge.appliesTo.scan",
+    id: "knowledge.appliesTo.match",
     file: "packages/storage/src/applies-to-match.ts",
-    constant: "APPLIES_TO_SCAN_LIMIT",
-    limit: 2000,
+    constant: "APPLIES_TO_MATCH_UNIT_LIMIT",
+    limit: 20_000_000,
     signal: "completeness",
     resumable: false,
-    removedIn: 3,
-    markerIn: 1,
+    removedIn: "kept",
     reason:
-      "Each read binds LIMIT + 1; the extra row sets a partial `scan_window` completeness on recall, work_get_context (including inferred-path Knowledge), the relaxed work_search_knowledge and file history (#612). A spent match budget is `work_budget` on the same window. Every entry a write or an import stores is compared; there is no per-entry skip.",
+      "Every Knowledge whose appliesTo may cover a path is found by its key (knowledge_applies), whatever their number (#612). Each row is granted the ordinary cost of its own list, so only entries of an extraordinary matching cost spend the budget; the answer is then `work_budget`.",
   },
   {
     id: "outstanding.relatedPending",
@@ -316,18 +315,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: "kept",
     reason:
       "A per-path byte cap of the recall path comparison; only a hand-written path above the write limits is skipped, with a partial completeness on recall and a relaxed Knowledge search. In `unresumable`, `examined` is the number of skipped paths and `limit` the byte cap.",
-  },
-  {
-    id: "knowledge.appliesToRowBytes",
-    file: "packages/storage/src/applies-to-match.ts",
-    constant: "MAX_STORED_APPLIES_TO_JSON_BYTES",
-    expression: "MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2",
-    limit: 2457902,
-    signal: "completeness",
-    resumable: false,
-    removedIn: 3,
-    reason:
-      "The load bound of a stored appliesTo list; every list a write or an import stores is within it (an import checks the import bound on the stored, compact value), so only a hand-edited row, or one an older version imported, is above it and not loaded, beside whatever cut the appliesTo scan. Phase 3 drops it: knowledge_applies reads no stored list, and such a row becomes a projection skip with its ID. In `unresumable`, `examined` is the number of such rows and `limit` the byte bound.",
   },
   {
     id: "knowledgePages.search",

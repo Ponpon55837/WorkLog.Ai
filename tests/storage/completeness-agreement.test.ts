@@ -169,9 +169,9 @@ const CASES: readonly AgreementCase[] = [
     coveredBy: "tests/storage/weighted-path-knowledge.test.ts",
   },
   {
-    window: "knowledge.appliesTo.scan",
-    limit: registryLimit("knowledge.appliesTo.scan"),
-    coveredBy: "tests/storage/applies-to-scan-window.test.ts",
+    window: "knowledge.appliesTo.match",
+    limit: registryLimit("knowledge.appliesTo.match"),
+    coveredBy: "tests/storage/applies-to-candidates.test.ts",
   },
 ];
 

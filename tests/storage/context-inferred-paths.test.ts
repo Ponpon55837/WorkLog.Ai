@@ -12,7 +12,7 @@ import {
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { CHANGED_FILES_NORMAL } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { builtBeforeReads } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 
 interface ServiceInternals {
   inferTaskPaths: boolean;
@@ -33,6 +33,7 @@ const LONG_FILLER = "x ".repeat(60);
 function setup() {
   const root = FIXTURE_ROOT;
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
+  buildProjections(store);
   stores.push(store);
   const project = store.addProject("Fictional Lantern Works", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -327,39 +328,19 @@ describe("work_get_context inferred-path budget yield", () => {
 });
 
 describe("work_get_context inferred-path completeness", () => {
-  it("turns partial (work_budget) on the record whose appliesTo comparison spends the match budget, and not before", () => {
+  it("stays complete behind 100 newer Knowledge of 30 long entries each, whose cost once hid the older one", () => {
     const { store, root, scoped, record } = lanternFixture();
-    const pointerIds = (context: ContextResult) => (context.relevant?.supplements ?? []).map((item) => item.id);
-    let before = contextOf(store, root, { task: TASK });
-    expect(before.completeness).toEqual({ state: "complete" });
-    expect(pointerIds(before)).toContain(scoped.id);
-    // Newer valid Knowledge with 30 long entries each: the newest-first scan compares them before the scoped record.
-    for (let heavy = 0; heavy < 400; heavy += 1) {
+    for (let heavy = 0; heavy < 100; heavy += 1) {
       record(
         `heavy-${heavy}`,
         `Synthetic heavy rule ${heavy}`,
         "Fictional.",
-        Array.from(
-          { length: 30 },
-          (_, entry) => `docs/${String(heavy).padStart(3, "0")}-${entry}-${"a".repeat(960)}.md`,
-        ),
+        Array.from({ length: 30 }, (_, entry) => `**/${heavy}-${entry}-${"a".repeat(960)}*.md`),
       );
-      const after = contextOf(store, root, { task: TASK });
-      if (after.completeness.state === "complete") {
-        expect(pointerIds(after)).toContain(scoped.id);
-        before = after;
-        continue;
-      }
-      expect(before.completeness).toEqual({ state: "complete" });
-      expect(after.completeness).toMatchObject({
-        state: "partial",
-        reason: "work_budget",
-        unresumable: { window: "knowledge.appliesTo.scan" },
-      });
-      expect(pointerIds(after)).not.toContain(scoped.id);
-      return;
     }
-    throw new Error("The match budget never ran out.");
+    const context = contextOf(store, root, { task: TASK });
+    expect(context.completeness).toEqual({ state: "complete" });
+    expect((context.relevant?.supplements ?? []).map((item) => item.id)).toContain(scoped.id);
   });
 
   it("cannot reach the inferred-path cut: at most 5 Sessions of at most 20 changed files are read", () => {

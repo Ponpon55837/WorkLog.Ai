@@ -9,8 +9,8 @@ export const COMPLETENESS_RESOURCE_URI = "work-intelligence://agent/completeness
  * @internal test-only (exported so tests compare its keys with WINDOW_REGISTRY)
  */
 export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
-  "knowledge.appliesTo.scan":
-    "scan_window: only the newest 2,000 Knowledge with appliesTo were compared; other paths read the same rows, so find older Knowledge by title with work_search_knowledge. work_budget: the match budget ran out; fewer, more specific paths help unless stored appliesTo lists are very large, in which case nothing in this request helps; find the Knowledge by title with work_search_knowledge.",
+  "knowledge.appliesTo.match":
+    "The match budget ran out on stored appliesTo entries of an extraordinary cost, and the Knowledge after them was not compared. Find it by title with work_search_knowledge.",
   "candidates.overlap":
     "The overlap check compared only the newest 1,000 Knowledge or candidates. Search the title with work_search_knowledge before proposing.",
   "graph.pathSearch":
@@ -23,8 +23,6 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "sessions.searchRowBytes":
     "A record above the stored-size limits was skipped by the text search; nothing to do, the answer may miss it.",
   "search.pathRowBytes": "A stored path above 4 KiB was not compared; nothing to do, the answer may miss it.",
-  "knowledge.appliesToRowBytes":
-    "A Knowledge appliesTo above the stored-size limits (only a hand-edited database or an older version's import has one) was not compared; nothing to do, the answer may miss it.",
   "search.weightedReferences":
     "Inferred Knowledge read only the newest 2,000 path references. Pass the files you will change as paths to match Knowledge directly.",
   "search.weightedPaths":

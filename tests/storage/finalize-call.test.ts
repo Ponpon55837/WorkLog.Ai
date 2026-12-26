@@ -23,6 +23,7 @@ import {
 import { finalizeSessionInputSchema } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { ledgerKeyProblems } from "../helpers/ledger-key.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 /** A zod schema as this check reads it: its definition (zod 4's `_zod.def`) and `safeParse`. */
 type Schema = { _zod: { def: Def }; safeParse(value: unknown): { success: boolean } };
@@ -152,6 +153,8 @@ describe("the write benchmark's finalize input", () => {
     try {
       store.updateProject(store.addProject("Synthetic", root).id, { status: "tracked" });
       const references = prepareFinalizeReferences(store, root, 0);
+      // As the app's sweep does: the Knowledge hint reads the path tables.
+      buildProjections(store);
       const full = finalizeInput(root, 0, references);
       const started = store.finalizeSession({
         projectRoot: root,
@@ -184,6 +187,8 @@ describe("the write benchmark's finalize input", () => {
     try {
       store.updateProject(store.addProject("Synthetic", root).id, { status: "tracked" });
       const references = prepareFinalizeReferences(store, root, 0);
+      // As the app's sweep does: the Knowledge hint reads the path tables.
+      buildProjections(store);
       const result = store.finalizeSession(finalizeInput(root, 0, references));
       if (result.outcome !== "finalized") throw new Error(`Expected a finalized Session, got ${result.outcome}.`);
       expect(result.resolvedOutstandingItemIds).toEqual([references.resolvedItemId]);
@@ -208,6 +213,8 @@ describe("the write benchmark's finalize input", () => {
     try {
       store.updateProject(store.addProject("Long ago", root).id, { status: "tracked" });
       const references = prepareFinalizeReferences(store, root, 0);
+      // As the app's sweep does: the Knowledge hint reads the path tables.
+      buildProjections(store);
       const times = store.databaseHandle
         .prepare("SELECT created_at, updated_at FROM knowledge WHERE id = ?")
         .get(references.reviewKnowledgeId) as { created_at: string; updated_at: string };
