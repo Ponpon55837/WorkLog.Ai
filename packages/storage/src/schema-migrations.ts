@@ -26,6 +26,7 @@ import {
   missingItemId,
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
+import { MIGRATION_90_SQL } from "./attention-walk-schema.js";
 import { clearDerived } from "./projector/derived-tables.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
@@ -2920,6 +2921,18 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE update_requested_at IS NOT NULL`,
       );
     },
+  },
+  // Prototype: a temporary number, for the implementing change to replace.
+  {
+    version: 90,
+    name: "attention-walk",
+    sql: (db) => `${stampedTableSql(db, {
+      table: "attention_preferences",
+      stamps: ["walk_seq"],
+      previous: [],
+      order: "updated_at, rowid",
+    })}
+      ${MIGRATION_90_SQL}`,
   },
 ];
 

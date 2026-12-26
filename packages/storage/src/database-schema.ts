@@ -1,3 +1,5 @@
+import { ATTENTION_INDEXES } from "./attention-walk-schema.js";
+
 export const DATABASE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
@@ -197,6 +199,13 @@ CREATE INDEX IF NOT EXISTS idx_session_work_summary_updates_session ON session_w
  * dropped, and that no product statement names an index another way.
  */
 export const NAMED_READ_INDEXES = {
+  ...ATTENTION_INDEXES,
+  idx_outstanding_item_events_item: {
+    table: "outstanding_item_events",
+    sql: `CREATE INDEX idx_outstanding_item_events_item ON outstanding_item_events(item_id, created_at, id)`,
+  },
+  // UNIQUE(kind, session_id).
+  sqlite_autoindex_open_sessions_1: { table: "open_sessions", origin: "u" },
   idx_session_paths_key: {
     table: "session_paths",
     sql: `CREATE INDEX idx_session_paths_key ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC)`,
