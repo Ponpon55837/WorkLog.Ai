@@ -12,7 +12,10 @@ defineProps<{ facts: readonly RecordFact[]; placement: "under" | "beside" }>();
   <dl :class="['record-facts', `record-facts--${placement}`]">
     <div v-for="fact in facts" :key="fact.label">
       <dt>{{ fact.label }}</dt>
-      <dd>
+      <dd v-for="line in fact.code" :key="line">
+        <code>{{ line }}</code>
+      </dd>
+      <dd v-if="!fact.code?.length">
         <time v-if="fact.datetime" :data-testid="fact.testid" :datetime="fact.datetime" :title="fact.title">{{
           fact.text
         }}</time>
@@ -27,6 +30,7 @@ defineProps<{ facts: readonly RecordFact[]; placement: "under" | "beside" }>();
   display: grid;
   column-gap: var(--space-4);
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .record-facts--under {
@@ -45,7 +49,10 @@ defineProps<{ facts: readonly RecordFact[]; placement: "under" | "beside" }>();
 
 .record-facts dd {
   margin: 0 0 var(--space-4);
-  overflow-wrap: anywhere;
+}
+
+.record-facts dd:not(:last-child) {
+  margin-bottom: 0;
 }
 
 /* The width where Workbench puts the column beside the record. */

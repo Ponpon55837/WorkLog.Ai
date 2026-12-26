@@ -7,6 +7,8 @@ import { t } from "../i18n";
 export interface RecordFact {
   label: string;
   text: string;
+  /** Paths or patterns, one to a line; `text` is what is said when there are none. */
+  code?: readonly string[];
   datetime?: string;
   title?: string;
   testid?: string;

@@ -193,26 +193,23 @@ function choose(value: "open" | "hide" | "overview"): void {
         <ReaderFullButton />
       </div>
     </div>
-    <div class="attention-reader__columns">
-      <div class="attention-reader__body">
-        <UiFlash v-if="error" tone="danger"
-          >{{ error
-          }}<template #actions
-            ><UiButton size="sm" @click="emit('retry')">{{ t("common.refresh") }}</UiButton></template
-          ></UiFlash
-        >
-        <UiFlash v-if="!position" tone="attention">{{ t("attention.leftTheList") }}</UiFlash>
-        <div class="reader-head">
-          <p class="reader-kicker">
-            <component :is="attentionKindIcons[item.kind]" :size="18" aria-hidden="true" />{{ kind }}
-          </p>
-          <h2 class="reader-title reader-title--major">{{ title }}</h2>
-        </div>
-        <p v-if="reason" class="reader-lead attention-reader__reason">{{ reason }}{{ t("common.sentenceEnd") }}</p>
-        <AttentionDetail :item="item" />
-        <AttentionFacts class="attention-reader__facts" :item="item" />
+    <div class="attention-reader__body">
+      <UiFlash v-if="error" tone="danger"
+        >{{ error
+        }}<template #actions
+          ><UiButton size="sm" @click="emit('retry')">{{ t("common.refresh") }}</UiButton></template
+        ></UiFlash
+      >
+      <UiFlash v-if="!position" tone="attention">{{ t("attention.leftTheList") }}</UiFlash>
+      <div class="reader-head">
+        <p class="reader-kicker">
+          <component :is="attentionKindIcons[item.kind]" :size="18" aria-hidden="true" />{{ kind }}
+        </p>
+        <h2 class="reader-title reader-title--major">{{ title }}</h2>
       </div>
-      <aside class="attention-reader__side"><AttentionFacts :item="item" /></aside>
+      <p v-if="reason" class="reader-lead attention-reader__reason">{{ reason }}{{ t("common.sentenceEnd") }}</p>
+      <AttentionDetail :item="item" />
+      <AttentionFacts :item="item" placement="under" />
     </div>
   </article>
 </template>
@@ -238,63 +235,12 @@ function choose(value: "open" | "hide" | "overview"): void {
 }
 
 .attention-reader__body {
-  width: 100%;
-  max-width: 640px;
-  min-width: 0;
-  margin: 0 auto;
   padding-top: var(--space-3);
   overflow-wrap: anywhere;
 }
 
 .attention-reader__reason {
   color: var(--fg-muted);
-}
-
-.attention-reader__facts {
-  margin-top: var(--space-8);
-}
-
-.attention-reader__side {
-  display: none;
-}
-
-/* Wide enough, the facts stand beside the title and stay while the text scrolls; the toolbar spans both. */
-@container workbench-reader (min-width: 950px) {
-  .attention-reader__columns {
-    display: grid;
-    grid-template-columns: minmax(0, 640px) 176px;
-    justify-content: center;
-    column-gap: var(--space-12);
-  }
-
-  .attention-reader__side {
-    display: block;
-    position: sticky;
-    top: 56px;
-    align-self: start;
-    padding-top: calc(var(--space-4) + var(--space-1));
-  }
-
-  .attention-reader__side :deep(.attention-facts) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .attention-reader__facts {
-    display: none;
-  }
-}
-
-/* The wide window's two columns, the ones every reader splits into. */
-@container workbench-reader (min-width: 1100px) {
-  .attention-reader__columns {
-    grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
-    justify-content: space-between;
-  }
-
-  .attention-reader__body {
-    max-width: 800px;
-    margin: 0;
-  }
 }
 
 /* One row on a phone: the arrows stay beside the actions. */

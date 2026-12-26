@@ -12,6 +12,7 @@ import type {
 import { ATTENTION_KINDS } from "@work-intelligence/core";
 import Workbench from "../components/layout/Workbench.vue";
 import AttentionBox from "../components/domain/AttentionBox.vue";
+import AttentionFacts from "../components/domain/AttentionFacts.vue";
 import AttentionReader from "../components/domain/AttentionReader.vue";
 import FirstRunChecklist from "../components/domain/FirstRunChecklist.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
@@ -336,7 +337,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Workbench :reading="reading" :reader-label="t('dashboard.readerLabel')" :fullable="Boolean(readerItem)">
+  <Workbench facts :reading="reading" :reader-label="t('dashboard.readerLabel')" :fullable="Boolean(readerItem)">
     <template #head>
       <div class="today__heading">
         <h1>{{ todayHeading }}</h1>
@@ -479,6 +480,10 @@ onBeforeUnmount(() => {
           <UiButton size="sm" @click="showOverview">{{ t("dashboard.openOverview") }}</UiButton>
         </template>
       </UiEmptyState>
+    </template>
+
+    <template v-if="readerItem && !overview" #side>
+      <AttentionFacts :item="readerItem" placement="beside" />
     </template>
   </Workbench>
 </template>

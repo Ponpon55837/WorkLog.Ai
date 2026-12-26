@@ -289,6 +289,40 @@ test("puts the facts beside the text where the reader is wide, and after it wher
   expect(narrow.y).toBeGreaterThanOrEqual(text.y + text.height);
 });
 
+/** Where the text column and the facts column of the record on screen begin and end. */
+async function columnEdges(page: Page): Promise<number[]> {
+  const head = page.locator(".workbench__reader .reader-head");
+  const facts = page.locator(".workbench__reader dl:is(.record-facts, .attention-facts):visible");
+  await expect(head).toBeVisible();
+  await expect(facts).toHaveCount(1);
+  const boxes = [(await head.boundingBox())!, (await facts.boundingBox())!];
+  return boxes.flatMap(({ x, width }) => [x, x + width]);
+}
+
+for (const locale of ["zh-TW", "en-US"] as const) {
+  test.describe(`one record read on two pages, ${locale}`, () => {
+    test.use({ locale });
+    test(`has the same columns on Today as among the waiting ones (${locale})`, async ({ page, request }) => {
+      const { id, root } = await project(request, `Reader Edges ${locale}`);
+      await finalize(request, root, "Edges source", { decisions: ["Edges decision"] });
+      for (const width of [1024, 1280, 1440, 1800]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`/dashboard?attentionProject=${id}&attentionKind=decision`);
+        const today = await columnEdges(page);
+        await page.goto(`/knowledge/candidates?project=${id}`);
+        const waiting = await columnEdges(page);
+        for (const [index, edge] of today.entries())
+          expect
+            .soft(
+              Math.abs(edge - waiting[index]!),
+              `${width}px, edge ${index}: ${today.join()} against ${waiting.join()}`,
+            )
+            .toBeLessThanOrEqual(1);
+      }
+    });
+  });
+}
+
 test("settles knowledge and a single open item from the toolbar", async ({ page, request }) => {
   const { id, root } = await project(request, "Reader Settle");
   const saved = await post<{ knowledge: { id: string } }>(request, "/api/knowledge", {

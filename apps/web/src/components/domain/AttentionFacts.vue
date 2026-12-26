@@ -4,11 +4,13 @@ import { storeToRefs } from "pinia";
 import type { AttentionItem } from "@work-intelligence/core";
 import { useAttentionDetailStore } from "../../stores/attention-detail";
 import { useProjectsStore } from "../../stores/projects";
-import { formatDate, formatDayTime } from "../../utils/format";
+import RecordFacts from "./RecordFacts.vue";
+import { formatDate } from "../../utils/format";
+import { datedFact, type RecordFact } from "../../utils/record-facts";
 import { t } from "../../i18n";
 
 /** Where a pointer comes from and when it last changed; known from the pointer alone. */
-const props = defineProps<{ item: AttentionItem }>();
+const props = defineProps<{ item: AttentionItem; placement: "under" | "beside" }>();
 
 const { projects } = storeToRefs(useProjectsStore());
 const { answer } = storeToRefs(useAttentionDetailStore());
@@ -32,57 +34,28 @@ const timeLabel = computed(() =>
     ? t("attention.raisedLabel")
     : t("attention.updatedLabel"),
 );
+const facts = computed<RecordFact[]>(() => {
+  const { count = 1, preference, updatedAt } = props.item;
+  return [
+    { label: t("common.project"), text: projectName.value },
+    datedFact(timeLabel.value, updatedAt),
+    ...(count > 1 ? [{ label: t("attention.countLabel"), text: String(count) }] : []),
+    ...(paths.value
+      ? [
+          {
+            label: t("knowledge.appliesToPaths"),
+            text: t("attention.detail.noPaths"),
+            code: paths.value,
+          },
+        ]
+      : []),
+    ...(preference?.snoozedUntil
+      ? [{ label: t("attention.snoozedLabel"), text: formatDate(preference.snoozedUntil) }]
+      : []),
+  ];
+});
 </script>
 
 <template>
-  <dl class="attention-facts" data-testid="attention-facts">
-    <div>
-      <dt>{{ t("common.project") }}</dt>
-      <dd>{{ projectName }}</dd>
-    </div>
-    <div>
-      <dt>{{ timeLabel }}</dt>
-      <dd>
-        <time :datetime="item.updatedAt" :title="formatDate(item.updatedAt)">{{ formatDayTime(item.updatedAt) }}</time>
-      </dd>
-    </div>
-    <div v-if="(item.count ?? 1) > 1">
-      <dt>{{ t("attention.countLabel") }}</dt>
-      <dd>{{ item.count }}</dd>
-    </div>
-    <div v-if="paths">
-      <dt>{{ t("knowledge.appliesToPaths") }}</dt>
-      <dd v-for="pattern in paths" :key="pattern">
-        <code>{{ pattern }}</code>
-      </dd>
-      <dd v-if="!paths.length">{{ t("attention.detail.noPaths") }}</dd>
-    </div>
-    <div v-if="item.preference?.snoozedUntil">
-      <dt>{{ t("attention.snoozedLabel") }}</dt>
-      <dd>{{ formatDate(item.preference.snoozedUntil) }}</dd>
-    </div>
-  </dl>
+  <RecordFacts :facts="facts" :placement="placement" data-testid="attention-facts" />
 </template>
-
-<style scoped>
-.attention-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  gap: var(--space-4);
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.attention-facts dt {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.attention-facts time {
-  display: block;
-}
-
-.attention-facts dd {
-  margin: 0;
-}
-</style>
