@@ -376,6 +376,10 @@ export class WaitingHistory {
     return this.store.updateKnowledge({ projectRoot: root, knowledgeId: id, ...fields() });
   }
 
+  private writePatterns(id: string, appliesTo: string[]): unknown {
+    return this.db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(JSON.stringify(appliesTo), id);
+  }
+
   private import(): void {
     const target = this.pick(this.projects);
     const other = openStore();
@@ -442,7 +446,15 @@ export class WaitingHistory {
       [8, "void", () => this.onSession((id) => voided(id, true), live)],
       [6, "restore", () => this.onSession((id) => voided(id, false), "voided_at IS NOT NULL")],
       [3, "delete session", () => this.onSession((id) => this.store.deleteSession(id), "voided_at IS NOT NULL")],
-      [7, "patterns", () => this.onRecord(() => ({ appliesTo: this.patterns() }))],
+      [4, "patterns", () => this.onRecord(() => ({ appliesTo: this.patterns() }))],
+      [
+        4,
+        "patterns queued",
+        () => {
+          const id = this.some("knowledge", "status = 'active'");
+          return id === undefined ? false : this.writePatterns(id, this.patterns());
+        },
+      ],
       [3, "confirm", () => this.onRecord(() => ({ confirm: true }))],
       [
         3,
@@ -530,9 +542,15 @@ export class WaitingHistory {
             id,
           );
           const p = this.projects.find((q) => q.id === k!.project_id)!;
-          const put = (appliesTo: string[]) =>
-            this.store.updateKnowledge({ projectRoot: p.root, knowledgeId: id, appliesTo });
-          this.finalize(p);
+          // Straight into the facts, as an import writes them: an answered write takes its own change in, and the queue
+          // would hold neither.
+          const put = (appliesTo: string[]) => this.writePatterns(id, appliesTo);
+          const changed = this.some("sessions", "project_id = ? AND voided_at IS NULL", p.id);
+          if (changed) {
+            this.db
+              .prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?")
+              .run(JSON.stringify(this.files(p)), changed);
+          }
           put(this.patterns());
           slice(this.db, this.projection, "changes", 1);
           put(JSON.parse(k!.list) as string[]);
