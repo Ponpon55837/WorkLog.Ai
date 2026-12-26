@@ -2,14 +2,14 @@
 // of a path, sharing nothing with the service or `normalizePath`.
 import type { DatabaseSync } from "node:sqlite";
 
-interface Row {
+type Row = {
   id: string;
   project_id: string;
   completed_at: string;
   changed_files_json: string;
   changed_files_confirmed: number;
   voided_at: string | null;
-}
+};
 
 const bytes = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
 

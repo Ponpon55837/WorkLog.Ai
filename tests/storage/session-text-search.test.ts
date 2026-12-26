@@ -1,0 +1,376 @@
+// The edges of the Sessions text search and its index (#659), one named case each; `session-text-history.test.ts` asks
+// the same of random histories.
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Completeness } from "../../packages/core/src/index.js";
+import {
+  isProjectionCurrent,
+  resetProjection,
+  runProjectionSlice,
+} from "../../packages/storage/src/projector/projector.js";
+import { SESSION_TEXT } from "../../packages/storage/src/projector/session-text.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import type { SessionListQuery } from "../../packages/storage/src/session-repository.js";
+import { ScannedTextMatches, type SessionTextQuery } from "../../packages/storage/src/session-text-matches.js";
+import { sessionTextMatches } from "../../packages/storage/src/session-text-search.js";
+import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { randomFrom } from "../helpers/random-text.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
+import { sessionTextTables, sessionTextTruth } from "../helpers/session-text-truth.js";
+
+const opened: Opened[] = [];
+const directories: string[] = [];
+afterEach(() => {
+  for (const world of opened.splice(0)) closeStore(world);
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+const INSTANT = "2026-03-02T10:20:30.000Z";
+
+const nextCursor = (completeness: Completeness) => ("nextCursor" in completeness ? completeness.nextCursor : undefined);
+
+function world(directory?: string) {
+  const made = openStore(directory);
+  opened.push(made);
+  const { store, db } = made;
+  const root = join(made.directory, "orchard");
+  mkdirSync(root, { recursive: true });
+  store.updateProject(store.addProject("Orchard", root).id, { status: "tracked" });
+  let serial = 0;
+  const add = (title: string, { summary = "", completedAt = INSTANT } = {}): string => {
+    const result = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: `key-${(serial += 1)}`,
+      title,
+      summary,
+      completedAt,
+      changedFiles: [],
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+      verification: { status: "passed" },
+    });
+    if (result.outcome !== "finalized") throw new Error(result.outcome);
+    return result.session.id;
+  };
+  const write = (id: string, column: "title" | "summary" | "completed_at", value: string) =>
+    db.prepare(`UPDATE sessions SET ${column} = ? WHERE id = ?`).run(value, id);
+  const walk = (query: string, limit: number): string[] => {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const answer = store.listSessionsByCursor({ query }, { limit, ...(cursor ? { cursor } : {}) });
+      if (answer.outcome !== "sessions") throw new Error(JSON.stringify(answer));
+      ids.push(...answer.items.map(({ id }) => id));
+      cursor = nextCursor(answer.completeness);
+    } while (cursor);
+    return ids;
+  };
+  /** The whole list for `query` by page, checked against the walk by cursor and the total. */
+  const search = (query: string, options: SessionListQuery = {}, pageSize = 2): string[] => {
+    const paged: string[] = [];
+    for (let page = 1, total = 1; paged.length < total; page += 1) {
+      const answer = store.listSessionsPage({ ...options, query, page, pageSize });
+      if (answer.outcome !== "sessions") throw new Error(answer.outcome);
+      ({ total } = answer.pageInfo);
+      if (answer.items.length === 0) break;
+      paged.push(...answer.items.map(({ id }) => id));
+    }
+    expect(walk(query, pageSize)).toEqual(paged);
+    return paged;
+  };
+  return { ...made, add, write, search, build: () => settle(db, SESSION_TEXT) };
+}
+
+/** What the store ran for one page: its statements and their steps. */
+function work({ db, store }: Opened, query: string) {
+  const { totals } = withReadProbe(db, () => store.listSessionsPage({ query, pageSize: 5 }));
+  return { statements: [...totals.bySql.keys()], vmSteps: totals.vmSteps!, rows: totals.rows };
+}
+
+const readsTexts = (statements: readonly string[]) => statements.some((sql) => sql.includes("instr(LOWER(s.title)"));
+
+describe("what a word finds", () => {
+  it("is every place the substring occurs, whatever the characters", () => {
+    const { add, search, build } = world();
+    const titles = {
+      timezone: add("Fix the timeZone picker"),
+      cjk: add("修正時區選單"),
+      path: add("src/Lib/clock.ts"),
+      percent: add("50% of a_b and a*b"),
+      quoted: add('say "hello there" twice'),
+      plain: add("50 of axb"),
+    };
+    build();
+    const found = Object.fromEntries(
+      ["zone", "時", "時區", "區選", "lib/clo", "k.ts", "50%", "%", "a_b", "_", "a*b", "*", "xb"].map((word) => [
+        word,
+        search(word),
+      ]),
+    );
+    expect(found).toEqual({
+      zone: [titles.timezone],
+      時: [titles.cjk],
+      時區: [titles.cjk],
+      區選: [titles.cjk],
+      "lib/clo": [titles.path],
+      "k.ts": [titles.path],
+      "50%": [titles.percent],
+      "%": [titles.percent],
+      a_b: [titles.percent],
+      _: [titles.percent],
+      "a*b": [titles.percent],
+      "*": [titles.percent],
+      xb: [titles.plain],
+    });
+    expect(search('"hello there"')).toEqual([titles.quoted]);
+  });
+
+  it("does not join the end of one text to the start of the next", () => {
+    const { add, search, build } = world();
+    add("the end", { summary: "start here" });
+    build();
+    for (const word of ["endstart", "dst", "ds"]) expect(search(word), word).toEqual([]);
+  });
+
+  it("holds at the edges of the index: a text past the cap, a time it has no place for, look-alike characters", () => {
+    const { add, write, search, build } = world();
+    const composed = add("caf\u00e9");
+    const decomposed = add("cafe\u0301");
+    const kelvin = add("\u212aelvin and kelvin");
+    const last = add("\u{10ffff}x");
+    const beforeLast = add("\u{10fffe}\u{10ffff}");
+    const far = add("ancient word");
+    write(far, "completed_at", "1901-05-05T00:00:00.000Z");
+    build();
+    expect(search("caf\u00e9")).toEqual([composed]);
+    expect(search("cafe\u0301")).toEqual([decomposed]);
+    expect(search("kelvin")).toEqual([kelvin]);
+    expect(search("\u{10ffff}")).toEqual([beforeLast, last]);
+    expect(search("\u{10fffe}\u{10ffff}")).toEqual([beforeLast]);
+    expect(search("ancient")).toEqual([far]);
+    const huge = add("huge");
+    write(huge, "summary", "word ".repeat(900_000));
+    build();
+    expect(search("ancient word")).toEqual([far]);
+  });
+
+  it("says that a text past the cap was not compared, as it does without an index", () => {
+    const { store, add, write, build } = world();
+    write(add("huge"), "summary", "word ".repeat(900_000));
+    const ask = () => store.listSessionsPage({ query: "nowhere" });
+    const before = ask();
+    build();
+    expect(ask()).toEqual(before);
+    expect(before).toMatchObject({ outcome: "sessions", warnings: [expect.anything()] });
+  });
+});
+
+describe("changes the index has not taken in", () => {
+  it("are in the answer at once: void, restore, a new title, a new time", () => {
+    const { store, add, search, build } = world();
+    const first = add("pear tree", { completedAt: "2026-03-01T00:00:00.000Z" });
+    const second = add("pear jam", { completedAt: "2026-03-02T00:00:00.000Z" });
+    build();
+    store.setSessionVoid({ sessionId: second, voided: true, reason: "x" });
+    expect(search("pear")).toEqual([first]);
+    store.setSessionVoid({ sessionId: second, voided: false, reason: "x" });
+    expect(search("pear")).toEqual([second, first]);
+    store.updateSessionTitle({ sessionId: second, title: "plum jam" });
+    expect([search("pear"), search("plum")]).toEqual([[first], [second]]);
+    store.updateSessionMetadata({ sessionId: first, completedAt: "2026-03-03T00:00:00.000Z" });
+    store.updateSessionTitle({ sessionId: second, title: "pear jam" });
+    expect(search("pear")).toEqual([first, second]);
+  });
+
+  it.each(["behind", "being built", "without some Sessions"] as const)("while the index is %s", (state) => {
+    const { store, db, directory, add, write, search, build } = world();
+    const ids = Array.from({ length: 6 }, (_, n) =>
+      add(`pear ${n}`, { completedAt: `2026-03-0${n + 1}T00:00:00.000Z` }),
+    );
+    build();
+    // Another connection holds the write lock, so the read cannot catch the index up.
+    const writer = new DatabaseSync(join(directory, "w.sqlite"));
+    if (state === "behind") store.updateSessionTitle({ sessionId: ids[5]!, title: "plum" });
+    if (state === "being built") {
+      runImmediateTransaction(db, () => resetProjection(db, SESSION_TEXT));
+      slice(db, SESSION_TEXT, "walk", 2);
+    }
+    if (state === "without some Sessions") write(ids[0]!, "completed_at", "1901-01-01T00:00:00.000Z");
+    if (state === "without some Sessions") build();
+    writer.exec("BEGIN IMMEDIATE");
+    try {
+      const started = performance.now();
+      expect(search("pear")).toEqual([...(state === "behind" ? ids.slice(0, 5) : ids)].reverse());
+      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(isProjectionCurrent(db, SESSION_TEXT)).toBe(state === "without some Sessions");
+    } finally {
+      writer.exec("ROLLBACK");
+      writer.close();
+    }
+  });
+});
+
+describe("the order of the list", () => {
+  it("holds for more Sessions of one minute than a page, forward and backward", () => {
+    const { store, add, search, build } = world();
+    const early = add("pear", { completedAt: "2026-03-02T10:19:59.999Z" });
+    // Written out of order, two of them of the same instant: the later written comes first.
+    const inMinute = [30, 5, 30, 59, 0, 5].map((second) => ({
+      second,
+      id: add("pear", { completedAt: `2026-03-02T10:20:${String(second).padStart(2, "0")}.000Z` }),
+    }));
+    const late = add("pear", { completedAt: "2026-03-02T10:21:00.000Z" });
+    build();
+    const wanted = [
+      late,
+      ...inMinute
+        .map((session, at) => ({ ...session, at }))
+        .sort((a, b) => b.second - a.second || b.at - a.at)
+        .map(({ id }) => id),
+      early,
+    ];
+    for (const pageSize of [1, 2, 3, 50]) expect(search("pear", {}, pageSize)).toEqual(wanted);
+    const backward: string[] = [];
+    for (let id: string | null = early; id;) {
+      backward.push(id);
+      const beside = store.getAdjacentSessions({ query: "pear", sessionId: id });
+      if (beside.outcome !== "adjacent") throw new Error(beside.outcome);
+      id = beside.previousId;
+    }
+    expect(backward).toEqual([...wanted].reverse());
+  });
+});
+
+describe("the work of a search", () => {
+  it("does not read the texts when the index is whole, and reads only those it lacks", () => {
+    /** The steps one Session outside the index adds to a search among `count` others. */
+    const added = (count: number): number => {
+      const made = world();
+      for (let n = 0; n < count; n += 1) made.add(`pear ${n}`);
+      made.build();
+      const whole = work(made, "pear");
+      expect(readsTexts(whole.statements)).toBe(false);
+      made.write(made.add("pear late"), "completed_at", "1901-01-01T00:00:00.000Z");
+      made.build();
+      const lacking = work(made, "pear");
+      expect(readsTexts(lacking.statements)).toBe(true);
+      return lacking.vmSteps - whole.vmSteps;
+    };
+    // Each match is looked up once more, among the Sessions outside; none of its text is read.
+    expect((added(60) - added(10)) / 50).toBeLessThan(25);
+  });
+
+  it("reads no more rows for voided Sessions, and the answer and its continuation stay", () => {
+    const made = world();
+    const { store, add, search, build } = made;
+    const kept = Array.from({ length: 7 }, (_, n) => add("pear", { completedAt: `2026-03-02T10:20:0${n}.000Z` }));
+    build();
+    const answer = search("pear");
+    const before = work(made, "pear");
+    const first = store.listSessionsByCursor({ query: "pear" }, { limit: 3 });
+    if (first.outcome !== "sessions") throw new Error(first.outcome);
+    // The same word in older and newer Sessions, in the same minute too, all voided.
+    for (let n = 0; n < 300; n += 1) {
+      const id = add("fig pear", { completedAt: n % 3 === 0 ? INSTANT : `2026-0${1 + (n % 5)}-11T00:00:00.000Z` });
+      store.setSessionVoid({ sessionId: id, voided: true, reason: "x" });
+    }
+    build();
+    expect(search("pear")).toEqual(answer);
+    expect(answer).toEqual([...kept].reverse());
+    const next = store.listSessionsByCursor({ query: "pear" }, { limit: 3, cursor: nextCursor(first.completeness)! });
+    if (next.outcome !== "sessions") throw new Error(next.outcome);
+    expect(next.items.map(({ id }) => id)).toEqual(answer.slice(3, 6));
+    const after = work(made, "pear");
+    expect(after.rows).toBe(before.rows);
+    expect(readsTexts(after.statements)).toBe(false);
+    // Each voided match is one entry of each index, passed twice: for the total and for the page.
+    expect((after.vmSteps - before.vmSteps) / 300).toBeLessThan(40);
+  });
+});
+
+describe("the index and the substring test in one snapshot", () => {
+  it("find the same Sessions for random words cut from the texts", () => {
+    const { db, add, build } = world();
+    const next = randomFrom(659);
+    const pieces = ["timezone", "時區", "src/a.ts", "50%", "a_b", "caf\u00e9", "\u{1F333}", "\ufffd", "Zz", " "];
+    const text = () => Array.from({ length: 6 }, () => pieces[next(pieces.length)]!).join("");
+    const texts = Array.from({ length: 60 }, (_, n) => {
+      const title = text().trim() || "blank";
+      add(title, { completedAt: `2026-03-02T10:2${n % 4}:${10 + (n % 7)}.000Z` });
+      return title.toLowerCase();
+    });
+    build();
+    let matches = 0;
+    runReadTransaction(db, () => {
+      for (let asked = 0; asked < 400; asked += 1) {
+        const words = Array.from({ length: 1 + next(2) }, () => {
+          const from = [...texts[next(texts.length)]!];
+          const start = next(from.length);
+          return from.slice(start, start + 1 + next(6)).join("");
+        }).filter((word) => word.trim() !== "");
+        if (words.length === 0) continue;
+        const query: SessionTextQuery = {
+          words,
+          source: "sessions s",
+          sourceIsNarrow: false,
+          indexHoldsFilter: true,
+          completed: {},
+          filter: { clauses: ["s.voided_at IS NULL"], parameters: [] },
+        };
+        const found = sessionTextMatches(db, query).first(100);
+        expect(found, JSON.stringify(words)).toEqual(new ScannedTextMatches(db, query).first(100));
+        matches += found.length;
+      }
+    });
+    expect(matches).toBeGreaterThan(400);
+  });
+});
+
+describe("the build of the index", () => {
+  /** The files as they are now, as a computer that lost its power would find them. */
+  function crashed(directory: string): string {
+    const copy = mkdtempSync(join(tmpdir(), "work-intelligence-crash-"));
+    directories.push(copy);
+    for (const name of ["w.sqlite", "w.sqlite-wal"]) {
+      if (existsSync(join(directory, name))) copyFileSync(join(directory, name), join(copy, name));
+    }
+    return copy;
+  }
+
+  it("upgrades a database of the schema before it, stopped in the middle of the build and opened again", () => {
+    const before = world();
+    const ids = Array.from({ length: 30 }, (_, n) => before.add(`pear ${n}`, { summary: "long text ".repeat(200) }));
+    undoMigrationsAfter(before.db, 77);
+    expect(before.db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'session_text%'").all()).toEqual([]);
+    before.store.close();
+    opened.pop();
+    const { db, search } = world(before.directory);
+    expect(search("pear", {}, 50)).toHaveLength(30);
+    slice(db, SESSION_TEXT, "walk", 10);
+    // Changed in the middle: one Session the walk has passed, one it has not come to.
+    db.prepare("UPDATE sessions SET title = 'plum' WHERE id IN (?, ?)").run(ids[0]!, ids[29]!);
+    db.exec("PRAGMA cache_size = 1");
+    let copy = "";
+    const stopped = {
+      ...SESSION_TEXT,
+      onDifference: (...given: Parameters<NonNullable<typeof SESSION_TEXT.onDifference>>) => {
+        SESSION_TEXT.onDifference!(...given);
+        if (given[0].prepare("SELECT COUNT(*) AS n FROM session_texts").get()!.n === 15) {
+          copy = crashed(before.directory);
+        }
+      },
+    };
+    runProjectionSlice(db, stopped, "walk", { maxEntities: 10 });
+    expect(copy).not.toBe("");
+    const after = world(copy);
+    expect(after.db.prepare("SELECT COUNT(*) AS n FROM session_texts").get()!.n).toBe(10);
+    expect(isProjectionCurrent(after.db, SESSION_TEXT)).toBe(false);
+    expect(after.search("pear", {}, 50)).toHaveLength(28);
+    after.build();
+    expect(sessionTextTables(after.db)).toEqual(sessionTextTruth(after.db));
+    expect(after.search("plum", {}, 50).sort()).toEqual([ids[0]!, ids[29]!].sort());
+  });
+});
