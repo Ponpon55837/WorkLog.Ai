@@ -8,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { AttentionService, AttentionPreferenceError } from "../../packages/storage/src/attention-service.js";
 import { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
+import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
@@ -91,15 +92,18 @@ function seedKnowledge(
       `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ? - 1)
        INSERT INTO knowledge (
          id, project_id, idempotency_key, kind, title, body, tags_json, references_json, status,
-         created_at, updated_at, applies_to_json, review_json
+         created_at, updated_at, applies_to_json
        )
        SELECT ? || '-' || i, ?, ? || '-' || i, 'pattern', 'Rule ' || ? || i, 'Fictional source.', '[]', '[]', 'active',
          '2026-01-01T00:00:00.000Z', strftime('%Y-%m-%dT%H:%M:%fZ', '2026-02-01', '+' || i || ' minutes'),
-         CASE WHEN ? THEN json_array('src/' || ? || '-' || i || '.ts') ELSE '[]' END,
-         CASE WHEN i < ? THEN '{"reason":"contradicted","at":"2026-03-01T00:00:00.000Z"}' END
+         CASE WHEN ? THEN json_array('src/' || ? || '-' || i || '.ts') ELSE '[]' END
        FROM n`,
     )
-    .run(count, prefix, projectId, prefix, prefix, options.appliesTo ? 1 : 0, prefix, options.reviewed ?? 0);
+    .run(count, prefix, projectId, prefix, prefix, options.appliesTo ? 1 : 0, prefix);
+  const db = (store as unknown as { db: DatabaseSync }).db;
+  const root = (db.prepare("SELECT root_path FROM projects WHERE id = ?").get(projectId) as { root_path: string })
+    .root_path;
+  for (let i = 0; i < (options.reviewed ?? 0); i += 1) contradictDirectly(store, db, root, `${prefix}-${i}`);
 }
 
 afterEach(() => {

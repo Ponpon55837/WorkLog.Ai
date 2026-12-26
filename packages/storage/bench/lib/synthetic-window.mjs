@@ -363,7 +363,13 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
        VALUES (?, ?, ?, NULL, 'manual_confirm', ?)`,
     );
     for (let index = 0; index < WINDOW_COUNTS.historyFeedback; index += 1)
-      addFeedback.run(`wkf-${String(index).padStart(4, "0")}`, historyId, historyProject.id, pairStamp(index));
+      // Two person's reports of one record never share a time, so the pair is a millisecond apart.
+      addFeedback.run(
+        `wkf-${String(index).padStart(4, "0")}`,
+        historyId,
+        historyProject.id,
+        new Date(Date.parse(pairStamp(index)) + (index % 2)).toISOString(),
+      );
 
     // Candidates also come in pairs of one creation time. Rejected ones were decided in the reverse order of creation,
     // so a list ordered by creation and one ordered by decision disagree.

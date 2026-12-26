@@ -74,6 +74,12 @@ function confirmationsBeforeTheFix() {
 
   const db = new DatabaseSync(databasePath);
   db.exec("PRAGMA foreign_keys = ON");
+  // The columns as 1.7 wrote them beside each report.
+  db.exec(
+    `UPDATE knowledge SET (last_confirmed_at, last_confirmed_session_id) =
+       (SELECT f.occurred_at, f.session_id FROM knowledge_feedback f
+        WHERE f.knowledge_id = knowledge.id AND f.reversed_at IS NULL)`,
+  );
   db.exec("DELETE FROM knowledge_feedback WHERE reversed_at IS NOT NULL");
   db.prepare("DELETE FROM knowledge_feedback WHERE knowledge_id = ?").run(notImported);
   undoMigrationsAfter(db, 47);
@@ -135,11 +141,9 @@ describe("kept-record-states migration", () => {
         occurred_at: withdrawnAt,
         reversed_at: reversedAt,
       });
-      expect(
-        db.prepare("SELECT last_confirmed_at IS NOT NULL AS shown FROM knowledge WHERE id = ?").get(ids.notImported),
-      ).toEqual({ shown: 1 });
-      expect(byKnowledge.has(ids.notImported)).toBe(false);
-      expect(rows()).toHaveLength(3);
+      // Migration 78 keeps a confirmation only the columns held, as a report.
+      expect(byKnowledge.get(ids.notImported)).toMatchObject({ reversed_at: null });
+      expect(rows()).toHaveLength(4);
 
       const again = rows();
       undoMigrationsAfter(db, 47);

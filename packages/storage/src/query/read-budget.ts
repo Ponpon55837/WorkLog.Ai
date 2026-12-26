@@ -233,12 +233,4 @@ export const UNBOUNDED_PLAN_ALLOWANCES: ReadonlyArray<{ step: RegExp; sql: RegEx
     reason:
       "The Sessions one Knowledge page version cites, each sought by its primary key, are sorted by time; bounded by that version's citations (the read's items, at most the section limit times the per-section source limit).",
   },
-  {
-    step: /^USE TEMP B-TREE FOR GROUP BY$/,
-    sql: new RegExp(
-      `FROM json_each\\(\\?\\) ids CROSS JOIN ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON`,
-    ),
-    reason:
-      "The trust counts of the listed Knowledge: each ID's live feedback, a range of idx_knowledge_feedback_knowledge_occurred_walk sought from the ID list, is grouped by ID; bounded by those IDs' feedback, which any plan reads. The list drives the read so that no statistics can turn it into a scan of all feedback (as `IN (...)` did with statistics of different ages).",
-  },
 ];

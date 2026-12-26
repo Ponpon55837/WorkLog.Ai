@@ -4,6 +4,8 @@
  * `tests/storage/validity.test.ts` checks that each SQL form and its in-memory form agree.
  */
 
+import { throughIndex } from "../database-schema.js";
+
 type StateValue = string | number | null | undefined;
 
 /** A decision still in its Session's summary (`retired_at` is set when a rewrite no longer contains a reviewed one). */
@@ -16,13 +18,14 @@ export function isLiveDecision(row: { retired_at?: StateValue }): boolean {
   return row.retired_at === null || row.retired_at === undefined;
 }
 
-/** A Knowledge confirmation or contradiction that still counts (`reversed_at` is set when a person withdraws it). */
+/**
+ * valid(f) ⟺ f is not withdrawn (`reversed_at`) ∧ its Session is neither voided nor gone. A person's report has no
+ * Session, so only its withdrawal counts.
+ */
 export function LIVE_FEEDBACK_SQL(alias: string): string {
-  return `${alias}.reversed_at IS NULL`;
-}
-
-export function isLiveFeedback(row: { reversed_at?: StateValue }): boolean {
-  return row.reversed_at === null || row.reversed_at === undefined;
+  return `${alias}.reversed_at IS NULL AND (${alias}.session_id IS NULL OR EXISTS (
+    SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "reporting_session")}
+    WHERE reporting_session.id = ${alias}.session_id AND reporting_session.voided_at IS NULL))`;
 }
 
 /** A Session link a person has not removed (`removed_at` is set by an unlink; a later link clears it). */

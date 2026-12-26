@@ -550,6 +550,9 @@ describe("the definition of the stored times (B18)", () => {
         const names = (db.prepare(`PRAGMA index_info("${index.name}")`).all() as Array<{ name: string }>).map(
           (row) => row.name,
         );
+        // A person's Knowledge report is named by its time. The index is made after migration 57 has respelled the
+        // stored times, and every later write is held to that spelling.
+        if (index.name === "idx_knowledge_feedback_person") continue;
         expect(
           names.filter((name) => TIME_COLUMNS[table]?.[name]),
           index.name,
@@ -763,6 +766,8 @@ describe("import and export of stored times (B20)", () => {
         )?.value;
         if (TIME_JSON_FIELDS.some((field) => field.table === table && field.column === column))
           expect(String(value), `${path} ${table}.${column}`).toContain(`"${stored}"`);
+        // An imported confirmation time becomes a report; the column is no longer written.
+        else if (table === "knowledge" && column === "last_confirmed_at") expect(value, `${path}`).toBeNull();
         else expect(value, `${path} ${table}.${column}`).toBe(stored);
       }
     }

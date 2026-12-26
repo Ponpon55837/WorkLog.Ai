@@ -7,6 +7,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { projectDataExportSchema } from "../../packages/schema/src/index.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -229,10 +230,7 @@ describe("project conventions when an import updates an existing row", () => {
     const db = new DatabaseSync(store.databasePath);
     try {
       db.prepare("UPDATE knowledge SET status = 'archived' WHERE id = ?").run(ids[0]!);
-      db.prepare("UPDATE knowledge SET review_json = ? WHERE id = ?").run(
-        JSON.stringify({ reason: "contradicted", at: "2030-01-01T00:00:00.000Z" }),
-        ids[1]!,
-      );
+      contradictDirectly(store, db, directory, ids[1]!);
     } finally {
       db.close();
     }
@@ -318,11 +316,7 @@ describe("project conventions when the import is a streamed file", () => {
     const { directory, store, other, ids, bundle } = pair();
     const db = new DatabaseSync(store.databasePath);
     try {
-      db.prepare("UPDATE knowledge SET review_json = ?, updated_at = ? WHERE id = ?").run(
-        JSON.stringify({ reason: "contradicted", at: "2030-01-01T00:00:00.000Z" }),
-        new Date(Date.now() + 1000).toISOString(),
-        ids[0]!,
-      );
+      contradictDirectly(store, db, directory, ids[0]!);
     } finally {
       db.close();
     }
@@ -336,10 +330,7 @@ describe("project conventions when the import is a streamed file", () => {
     flagDirectly(store, ids);
     const db = new DatabaseSync(store.databasePath);
     try {
-      db.prepare("UPDATE knowledge SET review_json = ? WHERE id = ?").run(
-        JSON.stringify({ reason: "contradicted", at: "2030-01-01T00:00:00.000Z" }),
-        ids[0]!,
-      );
+      contradictDirectly(store, db, directory, ids[0]!);
     } finally {
       db.close();
     }

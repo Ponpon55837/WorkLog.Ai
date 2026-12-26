@@ -9,6 +9,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { readingStoredAnswers } from "../../packages/storage/src/knowledge-feedback.js";
 
 /*
  * Migration 57 respells stored times without changing the instants (B32). Two stored hashes taken over time text must
@@ -174,19 +175,32 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
     handle(here.store)
       .prepare("UPDATE knowledge SET last_confirmed_at = ? WHERE id = ?")
       .run(OFFSET_SPELLING, recorded.knowledge.id);
-    const requested = here.store.requestAgentReview({ projectRoot: root, idempotencyKey: "review" });
+    // The doubt as 1.7 stored it beside the report.
+    handle(here.store)
+      .prepare(
+        `UPDATE knowledge SET review_json = (SELECT json_object('reason', 'contradicted', 'sessionId', f.session_id,
+           'at', f.occurred_at) FROM knowledge_feedback f WHERE f.knowledge_id = knowledge.id AND f.kind = 'contradicted')
+         WHERE id = ?`,
+      )
+      .run(recorded.knowledge.id);
+    // As 1.7 asked: its fingerprint is of the stored columns.
+    const requested = readingStoredAnswers(() =>
+      here.store.requestAgentReview({ projectRoot: root, idempotencyKey: "review" }),
+    );
     if (requested.outcome !== "agent_review_request") throw new Error(`Expected a request, got ${requested.outcome}.`);
     const states = (store: WorkIntelligenceStore) => {
       const context = store.getAgentReviewContext({ requestId: requested.request.id });
       if (context.outcome !== "agent_review_context") throw new Error("Expected the context.");
       return context.items.map((item) => `${item.itemKind}: ${item.state}`).sort();
     };
-    expect(states(here.store)).toEqual(["decision: open", "knowledge: open"]);
+    expect(readingStoredAnswers(() => states(here.store))).toEqual(["decision: open", "knowledge: open"]);
 
     const upgraded = upgradeFrom56(here, here.store);
     expect(
-      handle(upgraded).prepare("SELECT last_confirmed_at FROM knowledge WHERE id = ?").get(recorded.knowledge.id),
-    ).toEqual({ last_confirmed_at: "2026-01-01T00:00:00.000Z" });
+      handle(upgraded)
+        .prepare("SELECT occurred_at FROM knowledge_feedback WHERE knowledge_id = ? AND kind = 'manual_confirm'")
+        .get(recorded.knowledge.id),
+    ).toEqual({ occurred_at: "2026-01-01T00:00:00.000Z" });
     expect(states(upgraded)).toEqual(["decision: open", "knowledge: open"]);
   });
 
