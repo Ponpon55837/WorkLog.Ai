@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { windowsCommandShell } from "@work-intelligence/shared/windows-system-tool";
 import {
   appEnvironment,
@@ -21,7 +22,10 @@ import {
 
 const SESSION_TIMEOUT_MS = 60_000;
 const repositoryRoot = join(import.meta.dirname, "..", "..", "..", "..");
-const pluginLauncher = join(repositoryRoot, "plugins", "work-intelligence", "scripts", "launch.mjs");
+const integrationScript = join(repositoryRoot, "plugins", "work-intelligence", "scripts", "desktop-integration.mjs");
+/** What the standalone package's `mcp` does with an installed App: find the launcher through the record and run it. */
+const THROUGH_RECORD = `import { resolveDesktopLauncher, runDesktopLauncher } from ${JSON.stringify(pathToFileURL(integrationScript).href)};
+runDesktopLauncher(resolveDesktopLauncher());`;
 
 let sandbox: PackagedSandbox | undefined;
 let app: RunningApp | undefined;
@@ -159,9 +163,9 @@ test("after the App has quit, the fixed launcher still completes MCP initialize 
 
   // Nothing of the App runs now; the shim alone starts the runtime it left behind.
   expectCompleteSession(await mcpSession(sandbox, record.launcherPath, ["mcp"]));
-  const throughPlugin = await mcpSession(sandbox, process.execPath, [pluginLauncher, "mcp"]);
-  expectCompleteSession(throughPlugin);
-  expect(throughPlugin.code).toBe(0);
+  const throughRecord = await mcpSession(sandbox, process.execPath, ["--input-type=module", "--eval", THROUGH_RECORD]);
+  expectCompleteSession(throughRecord);
+  expect(throughRecord.code).toBe(0);
 });
 
 test("a warm start does not rewrite the integration record", async () => {

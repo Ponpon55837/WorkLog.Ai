@@ -413,8 +413,6 @@ jobs:
           # No dependency cache in the publishing job: a poisoned cache must not reach release artifacts.
           node-version: 24.24.0
       - run: pnpm install --frozen-lockfile
-      - name: Build the plugin and Claude Desktop extension
-        run: pnpm build:plugin
       # The standalone package serves the built Web UI, so it needs the workspace build first.
       - name: Build the standalone package
         run: pnpm build && pnpm build:standalone
@@ -475,8 +473,6 @@ jobs:
           assets=(
             "$RUNNER_TEMP/$TAG.tar.gz"
             "$RUNNER_TEMP/$TAG.zip"
-            "dist/plugin/work-intelligence-plugin-$RELEASE_VERSION.zip"
-            "dist/plugin/work-intelligence-$RELEASE_VERSION.mcpb"
             "dist/standalone/work-intelligence-$RELEASE_VERSION.tgz"
           )
           while IFS= read -r installer; do assets+=("$installer"); done < <(find "$RUNNER_TEMP/desktop-installers" -type f | sort)
@@ -502,8 +498,6 @@ jobs:
             --notes-file "$RELEASE_NOTES_FILE" \
             "$RUNNER_TEMP/$TAG.tar.gz" \
             "$RUNNER_TEMP/$TAG.zip" \
-            "dist/plugin/work-intelligence-plugin-$RELEASE_VERSION.zip" \
-            "dist/plugin/work-intelligence-$RELEASE_VERSION.mcpb" \
             "dist/standalone/work-intelligence-$RELEASE_VERSION.tgz" \
             "${installers[@]}" \
             "$RUNNER_TEMP/SHA256SUMS.txt"

@@ -1,12 +1,12 @@
 /**
- * How plugin scripts use the Work Intelligence desktop App, when one is installed. The App writes
- * `desktop-integration.json` (see packages/desktop-core/src/integration/record.ts) into the config directory; this file
- * reads it with no dependencies, because it ships inside the plugin, the MCPB and the standalone package, none of which
- * carry node_modules (so it cannot import @work-intelligence/shared or the zod schema of record.ts). The record rules are
- * the App's; tests/desktop-core/integration-record.test.ts feeds one table of cases to both parsers to keep them equal.
+ * How the standalone package and scripts/dashboard.mjs use the Work Intelligence desktop App, when one is installed. The
+ * App writes `desktop-integration.json` (see packages/desktop-core/src/integration/record.ts) into the config directory;
+ * this file reads it with no dependencies, because it ships inside the standalone package, which carries no node_modules
+ * (so it cannot import @work-intelligence/shared or the zod schema of record.ts). The record rules are the App's;
+ * tests/desktop-core/integration-record.test.ts feeds one table of cases to both parsers to keep them equal.
  *
  * Threat model. A process running as the same OS user can already rewrite the Agents' own configs (~/.claude.json,
- * ~/.codex/config.toml) and `plugin-link.json`, so a same-user writer of the record is not a new privilege boundary.
+ * ~/.codex/config.toml) and `plugin-link.json` (which names a linked checkout), so a same-user writer of the record is not a new privilege boundary.
  * The record must not widen it either: it is refused when another user or a network share could control what it names.
  * It is used only when it is exactly what the App writes (strict fields, normalized absolute paths, launcher path =
  * `<runtimeRoot>/bin/<shim>`; on Windows only drive-letter paths, never `\\server\share`, `\\?\` or `\\.\`, which would
@@ -16,7 +16,7 @@
  * pass when the install or the user data folder is reached through a symlink (macOS `/var` -> `/private/var`). The
  * runtime pointer `current` must exist and the App executable is a regular file. Windows file ACLs are checked by the
  * launcher itself (runtime/windows-acl.ts), not here. Anything else means "no desktop App": the caller falls back to
- * its own way and the plugin keeps working.
+ * its own way and keeps working.
  */
 import { spawn } from "node:child_process";
 import console from "node:console";
@@ -24,18 +24,10 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix, win32 } from "node:path";
 import process from "node:process";
-import { clearTimeout, setTimeout } from "node:timers";
 
 export const INTEGRATION_RECORD_FILE_NAME = "desktop-integration.json";
 /** Asks the App to open the Dashboard (see packages/desktop-core/src/shell/launch-command.ts). */
 export const OPEN_DASHBOARD_FLAG = "--open-dashboard";
-/** Plugin command -> action of the fixed launcher shim. The dashboard is not an action: the App itself opens it. */
-export const LAUNCHER_ACTIONS = {
-  mcp: "mcp",
-  "finalize-reminder": "claude-finalize-reminder",
-  "codex-finalize-reminder": "codex-finalize-reminder",
-};
-
 const RECORD_KEYS = ["version", "launcherPath", "runtimeRoot", "appExecutable", "appVersion", "writtenAt"];
 const MAX_PATH_LENGTH = 4096;
 const MAX_TEXT_LENGTH = 128;
@@ -50,19 +42,12 @@ const RUNTIME_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
  * umask-002 system with a private user group creates the App's folders as 775.
  */
 const WORLD_WRITABLE = 0o002;
-/** A hook run through the launcher is stopped after this long; the launcher verifies a runtime in well under a second. */
-export const HOOK_TIMEOUT_MS = 25_000;
 /** Set by an Electron host (an Agent app may be one); the App must start as an App, and the shim sets them itself. */
 const ELECTRON_VARIABLES = ["ELECTRON_RUN_AS_NODE", "ELECTRON_NO_ASAR"];
 
-/** `WORK_INTELLIGENCE_CONFIG_DIR`, else `~/.work-intelligence`; also where `plugin-link.json` lives. */
+/** `WORK_INTELLIGENCE_CONFIG_DIR`, else `~/.work-intelligence`. */
 export function configDirectory(environment = process.env, home = homedir()) {
   return environment.WORK_INTELLIGENCE_CONFIG_DIR?.trim() || join(home, ".work-intelligence");
-}
-
-/** Written by `pnpm plugin:link`; read when the plugin runs from an agent's plugin cache outside the repository. */
-export function linkFilePath(environment = process.env, home = homedir()) {
-  return join(configDirectory(environment, home), "plugin-link.json");
 }
 
 function isNonEmptyText(value, limit) {
@@ -204,27 +189,26 @@ function windowsSystemTool(name, environment) {
 }
 
 /**
- * How to run the desktop launcher for a plugin command: `{ command, args, windowsVerbatimArguments }` for `spawn` with
- * no shell, or undefined when the command has no launcher action, no usable desktop App is installed, or its runtime is
- * not ready (then `onProblem` gets the reason, so the caller can say why it fell back). A `.cmd` cannot be spawned
- * directly on Windows, so it runs through System32's cmd.exe with the quoting `/s` expects; a path with `%` (cmd would
- * expand it) is refused rather than escaped.
+ * How to run the desktop launcher's MCP server: `{ command, args, windowsVerbatimArguments }` for `spawn` with no
+ * shell, or undefined when no usable desktop App is installed or its runtime is not ready (then `onProblem` gets the
+ * reason, so the caller can say why it fell back). A `.cmd` cannot be spawned directly on Windows, so it runs through
+ * System32's cmd.exe with the quoting `/s` expects; a path with `%` (cmd would expand it) is refused rather than
+ * escaped.
  */
-export function resolveDesktopLauncher(command, options = {}) {
-  const action = LAUNCHER_ACTIONS[command];
+export function resolveDesktopLauncher(options = {}) {
   const platform = options.platform ?? process.platform;
-  const record = action === undefined ? undefined : readDesktopIntegration({ ...options, platform });
+  const record = readDesktopIntegration({ ...options, platform });
   if (record === undefined || !isGenuineShim(record, platform, options.uid)) return undefined;
   const problem = launcherProblem(record);
   if (problem !== undefined) {
     options.onProblem?.(problem);
     return undefined;
   }
-  if (platform !== "win32") return { command: record.launcherPath, args: [action], windowsVerbatimArguments: false };
+  if (platform !== "win32") return { command: record.launcherPath, args: ["mcp"], windowsVerbatimArguments: false };
   if (record.launcherPath.includes("%")) return undefined;
   return {
     command: windowsSystemTool("cmd.exe", options.environment ?? process.env),
-    args: ["/d", "/s", "/c", `""${record.launcherPath}" ${action}"`],
+    args: ["/d", "/s", "/c", `""${record.launcherPath}" mcp"`],
     windowsVerbatimArguments: true,
   };
 }
@@ -297,30 +281,21 @@ function stopLauncher(child, { platform, environment, spawnProcess }, signal) {
 }
 
 /**
- * Runs the launcher with stdin and stdout passed through (for `mcp`, stdout stays the MCP protocol alone) and sets the
- * exit code of `host` (this process) from it. A hook never blocks the Agent: its stderr is dropped, it is stopped after
- * {@link HOOK_TIMEOUT_MS}, and it exits 0 whatever the launcher did, including when it cannot even be started. For `mcp`
- * a start failure exits 1 with one line on stderr.
+ * Runs the launcher with stdin and stdout passed through (stdout stays the MCP protocol alone) and sets the exit code
+ * of `host` (this process) from it. A start failure exits 1 with one line on stderr.
  */
 export function runDesktopLauncher(
   launcher,
-  {
-    hook,
-    timeoutMs = HOOK_TIMEOUT_MS,
-    platform = process.platform,
-    environment = process.env,
-    spawnProcess = spawn,
-    host = process,
-  },
+  { platform = process.platform, environment = process.env, spawnProcess = spawn, host = process } = {},
 ) {
   const fail = (message) => {
-    if (!hook) console.error(`Work Intelligence plugin: ${message}`);
-    host.exitCode = hook ? 0 : 1;
+    console.error(`Work Intelligence: ${message}`);
+    host.exitCode = 1;
   };
   let child;
   try {
     child = spawnProcess(launcher.command, launcher.args, {
-      stdio: ["inherit", "inherit", hook ? "ignore" : "inherit"],
+      stdio: "inherit",
       windowsHide: true,
       windowsVerbatimArguments: launcher.windowsVerbatimArguments,
     });
@@ -329,16 +304,11 @@ export function runDesktopLauncher(
     return;
   }
   const context = { platform, environment, spawnProcess };
-  const timer = hook ? setTimeout(() => stopLauncher(child, context), timeoutMs) : undefined;
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     host.on(signal, () => stopLauncher(child, context, signal));
   }
-  child.on("error", (error) => {
-    clearTimeout(timer);
-    fail(error.message);
-  });
+  child.on("error", (error) => fail(error.message));
   child.on("exit", (code, signal) => {
-    clearTimeout(timer);
-    host.exitCode = hook ? 0 : (code ?? (signal ? 1 : 0));
+    host.exitCode = code ?? (signal ? 1 : 0);
   });
 }

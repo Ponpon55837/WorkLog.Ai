@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "work-intelligence": {
-      "command": "node",
-      "args": ["./scripts/launch.mjs", "mcp"],
-      "cwd": "."
-    }
-  }
-}

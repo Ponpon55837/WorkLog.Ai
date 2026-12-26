@@ -2,6 +2,7 @@ import { expect, test, type ElectronApplication } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { publishIntegrationRecord } from "@work-intelligence/desktop-core";
 import {
   appEnvironment,
@@ -21,7 +22,11 @@ import {
 } from "./helpers.js";
 
 const repositoryRoot = join(import.meta.dirname, "..", "..", "..", "..");
-const launchScript = join(repositoryRoot, "plugins", "work-intelligence", "scripts", "launch.mjs");
+const integrationScript = join(repositoryRoot, "plugins", "work-intelligence", "scripts", "desktop-integration.mjs");
+/** The hand-off of scripts/dashboard.mjs and the standalone package, without their check for a server of their own. */
+const HAND_OFF = `import { openDashboardInApp, resolveDesktopApp } from ${JSON.stringify(pathToFileURL(integrationScript).href)};
+const app = resolveDesktopApp();
+process.exitCode = app !== undefined && (await openDashboardInApp(app)) ? 0 : 1;`;
 const RUNS = 3;
 const OPENED = /^(\S+) \[shell\] dashboard opened$/gm;
 
@@ -55,18 +60,16 @@ async function installIntegration(current: Sandbox): Promise<void> {
   });
 }
 
-function runPluginDashboard(current: Sandbox): Promise<{ startedAt: number; code: number | null; stdout: string }> {
+function handOffDashboard(current: Sandbox): Promise<{ startedAt: number; code: number | null }> {
   const startedAt = Date.now();
-  const child = spawn(process.execPath, [launchScript, "dashboard"], {
+  const child = spawn(process.execPath, ["--input-type=module", "--eval", HAND_OFF], {
     cwd: current.root,
     env: appEnvironment(current),
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: "ignore",
   });
-  let stdout = "";
-  child.stdout.on("data", (chunk) => (stdout += chunk));
   return new Promise((resolveRun, rejectRun) => {
     child.once("error", rejectRun);
-    child.once("close", (code) => resolveRun({ startedAt, code, stdout }));
+    child.once("close", (code) => resolveRun({ startedAt, code }));
   });
 }
 
@@ -84,7 +87,7 @@ function median(values: readonly number[]): number {
   return [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] as number;
 }
 
-test("the plugin hands the dashboard to a running App, which opens it once at its port", async ({
+test("a script hands the dashboard to a running App, which opens it once at its port", async ({
   browserName: _browserName,
 }, testInfo) => {
   sandbox = await createSandbox({ withDatabase: true });
@@ -95,9 +98,8 @@ test("the plugin hands the dashboard to a running App, which opens it once at it
 
   const samples: number[] = [];
   for (let run = 1; run <= RUNS; run += 1) {
-    const handOff = await runPluginDashboard(sandbox);
+    const handOff = await handOffDashboard(sandbox);
     expect(handOff.code).toBe(0);
-    expect(handOff.stdout).toContain("desktop App");
     samples.push((await openedAt(sandbox, run)) - handOff.startedAt);
   }
   const after = await waitForSnapshot(app, (state) => state.openedExternal.length >= 1 + RUNS);
@@ -111,14 +113,14 @@ test("the plugin hands the dashboard to a running App, which opens it once at it
   console.log(`dashboard hand-off, App running: ${samples.join(", ")} ms (median ${median(samples)})`);
 });
 
-test("the plugin starts an App that is not running, which opens the dashboard once its backend is ready", async ({
+test("a script starts an App that is not running, which opens the dashboard once its backend is ready", async ({
   browserName: _browserName,
 }, testInfo) => {
   const samples: number[] = [];
   for (let run = 1; run <= RUNS; run += 1) {
     sandbox = await createSandbox({ withDatabase: true });
     await installIntegration(sandbox);
-    const handOff = await runPluginDashboard(sandbox);
+    const handOff = await handOffDashboard(sandbox);
     expect(handOff.code).toBe(0);
     samples.push((await openedAt(sandbox, 0)) - handOff.startedAt);
     await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));

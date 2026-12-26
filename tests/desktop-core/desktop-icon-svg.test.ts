@@ -6,7 +6,6 @@ import { verifyIconFiles } from "../../apps/desktop/scripts/icon-files.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const favicon = readFileSync(resolve(root, "apps/web/public/favicon.svg"), "utf8");
-const pluginIcon = readFileSync(resolve(root, "plugins/work-intelligence/assets/icon.svg"), "utf8");
 const desktopIcon = readFileSync(resolve(root, "apps/desktop/build/icon.svg"), "utf8");
 
 // Favicon units to desktop pixels: the 32-unit mark fills the 824 px square that starts 100 px inside the 1024 px canvas.
@@ -29,10 +28,6 @@ function text(source: string, tag: string, name: string): string {
 }
 
 describe("desktop icon", () => {
-  it("keeps the plugin icon and the favicon identical, so the favicon is the one brand source", () => {
-    expect(pluginIcon).toBe(favicon);
-  });
-
   it("is the favicon geometry scaled into the 824 px square at offset 100", () => {
     const mark = readFavicon(favicon);
     expect(desktopIcon).toContain('viewBox="0 0 1024 1024"');
