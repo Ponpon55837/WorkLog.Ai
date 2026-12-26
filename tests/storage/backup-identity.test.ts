@@ -6,6 +6,8 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -134,6 +136,73 @@ describe("an upgrade uses the backup of the same state again (#676)", () => {
     damaged.close();
     expect(failedUpgrade(old)).toHaveLength(2);
   });
+
+  it("writes another when a byte past the first block of the backup changed", () => {
+    const old = oldFile();
+    edit(old, "CREATE TABLE padding (x); INSERT INTO padding VALUES (zeroblob(3145728))");
+    const [name] = failedUpgrade(old);
+    const file = join(old.directory, name!);
+    const bytes = readFileSync(file);
+    // The middle of a page of zeros, 1 MiB before the end.
+    const at = Math.floor((bytes.length - MiB) / 4096) * 4096 + 2048;
+    expect(at).toBeGreaterThan(MiB);
+    expect(bytes[at]).toBe(0);
+    bytes[at] = 1;
+    writeFileSync(file, bytes);
+    expect(failedUpgrade(old)).toHaveLength(2);
+  });
+
+  it("writes one beside a backup of another kind, even with the same bytes", () => {
+    const old = oldFile();
+    const [name] = failedUpgrade(old);
+    const manual = name!.replace(/-pre-migration-v\d+-/, "-manual-");
+    expect(manual).not.toBe(name);
+    renameSync(join(old.directory, name!), join(old.directory, manual));
+    expect(failedUpgrade(old)).toHaveLength(2);
+  });
+
+  it("writes another when the name of the backup it read was given to another file meanwhile", () => {
+    const old = oldFile();
+    const [name] = failedUpgrade(old);
+    const file = join(old.directory, name!);
+    const other = Buffer.from("not the backup that was read");
+    let swapped = false;
+    const close = DatabaseSync.prototype.close;
+    // After the last look inside the backup: its check has closed it, and the name is read once more.
+    vi.spyOn(DatabaseSync.prototype, "close").mockImplementation(function (this: DatabaseSync) {
+      const checked = !swapped && this.location()?.endsWith(name!);
+      close.call(this);
+      if (!checked) return;
+      swapped = true;
+      renameSync(file, join(old.directory, "..", "moved.sqlite"));
+      writeFileSync(file, other);
+    });
+    const after = failedUpgrade(old);
+    expect(swapped).toBe(true);
+    expect(after).toHaveLength(2);
+    expect(readFileSync(file).equals(other)).toBe(true);
+  });
+
+  it.runIf(process.platform === "linux").each(["the same", "another"])(
+    "holds no backup open after an upgrade of %s state failed",
+    (state) => {
+      const old = oldFile();
+      for (const name of ["one", "two", "three"]) {
+        edit(old, `UPDATE projects SET name = '${name}'`);
+        failedUpgrade(old);
+      }
+      if (state === "another") edit(old, "UPDATE projects SET name = 'four'");
+      expect(failedUpgrade(old)).toHaveLength(state === "another" ? 4 : 3);
+      const open = readdirSync("/proc/self/fd").flatMap((fd) => {
+        try {
+          return [readlinkSync(`/proc/self/fd/${fd}`)];
+        } catch {
+          return [];
+        }
+      });
+      expect(open.filter((path) => path.startsWith(old.directory))).toEqual([]);
+    },
+  );
 
   it("keeps two after the upgrade commits, one of them the backup it used", () => {
     const old = oldFile();
