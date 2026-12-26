@@ -1339,6 +1339,11 @@ const updatedKnowledgeAppliesToSchema = z
   .max(MAX_APPLIES_TO_ENTRIES)
   .describe("Project-relative paths or globs (*, **, ?) this Knowledge is about.");
 
+const knowledgeVerdictInputSchema = z
+  .object({ seen: z.string().trim().min(1).max(200), reason: z.string().trim().min(1).max(2_000) })
+  .strict()
+  .describe("For Knowledge a person confirmed: seen from work_get_knowledge_history view current, and the evidence.");
+
 export const recordKnowledgeInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
   idempotencyKey: z.string().trim().min(1).max(300),
@@ -1350,6 +1355,7 @@ export const recordKnowledgeInputSchema = z.object({
   references: z.array(z.string().trim().min(1).max(1_000)).max(30).optional(),
   appliesTo: knowledgeAppliesToSchema.optional(),
   supersedesId: z.string().trim().min(1).max(200).optional(),
+  review: knowledgeVerdictInputSchema.optional(),
 });
 
 const AGENT_SAVE_SOURCE_INPUT_MAX = 200;
@@ -1737,6 +1743,7 @@ export const updateKnowledgeInputSchemaBase = z.object({
   status: knowledgeStatusSchema.optional(),
   appliesTo: updatedKnowledgeAppliesToSchema.optional(),
   confirm: z.literal(true).optional().describe("Record that the Knowledge was checked and still holds."),
+  review: knowledgeVerdictInputSchema.optional(),
 });
 
 export const updateKnowledgeInputSchema = updateKnowledgeInputSchemaBase.superRefine((value, context) => {
@@ -2099,10 +2106,17 @@ const agentReviewKnowledgeSchema = z
   })
   .strict();
 
+const agentReviewSeenSchema = z
+  .string({ error: "Copy seen from the item in work_get_agent_review_context; an item without it was sent cut." })
+  .min(1)
+  .max(200)
+  .describe("The item's seen, unchanged.");
+
 const agentReviewDecisionVerdictSchema = z
   .object({
     itemKind: z.literal("decision"),
     itemId: agentReviewIdSchema,
+    seen: agentReviewSeenSchema,
     verdict: z.enum(["confirm", "reject", "promote"]),
     reason: agentReviewReasonSchema,
     knowledge: agentReviewKnowledgeSchema.optional(),
@@ -2125,6 +2139,7 @@ const agentReviewCandidateVerdictSchema = z
   .object({
     itemKind: z.literal("candidate"),
     itemId: agentReviewIdSchema,
+    seen: agentReviewSeenSchema,
     verdict: z.enum(["accept", "reject"]),
     reason: agentReviewReasonSchema,
     edits: knowledgeCandidateEditsSchema.optional(),
@@ -2140,6 +2155,7 @@ const agentReviewKnowledgeVerdictSchema = z
   .object({
     itemKind: z.literal("knowledge"),
     itemId: agentReviewIdSchema,
+    seen: agentReviewSeenSchema,
     verdict: z.enum(["confirm", "archive", "supersede"]),
     reason: agentReviewReasonSchema,
     knowledge: agentReviewKnowledgeSchema.extend({ kind: knowledgeKindSchema.optional() }).strict().optional(),

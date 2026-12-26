@@ -1,0 +1,607 @@
+// Random histories on two computers: reads, edits, verdicts, general tools, people and imports interleaved. The truth is
+// kept beside the product, from what each step was and what the rows show after it; it reads no link, stamp or seen.
+// HISTORIES (default 600) split over the cases below; SEED moves them; MUTANT applies one wrong version (mutants.ts).
+import { appendFileSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentReviewItemKind, AgentReviewVerdict } from "../../packages/core/src/index.js";
+import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { fixture } from "../helpers/repro-fixture.js";
+import { MCP_BUDGET } from "./mcp-budget.js";
+
+const TOTAL = Number(process.env.HISTORIES ?? 600);
+const SEED = Number(process.env.SEED ?? 1);
+const PARTS = 12;
+const STEPS = 28;
+const counts: Record<string, number> = {};
+const count = (name: string) => (counts[name] = (counts[name] ?? 0) + 1);
+
+function random(seed: number) {
+  let state = (seed * 2654435761) >>> 0 || 1;
+  const next = () => {
+    state ^= state << 13;
+    state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return state / 2 ** 32;
+  };
+  return {
+    chance: (p: number) => next() < p,
+    pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!,
+  };
+}
+
+type Row = Record<string, unknown>;
+interface Truth {
+  /** The row last seen, and the step its content last changed in. */
+  row: string;
+  changed: number;
+  status: string;
+  /** The request whose verdict made the status, or the step that did. */
+  by: string;
+}
+interface Read {
+  requestId: string;
+  kind: AgentReviewItemKind;
+  id: string;
+  whole: boolean;
+  step: number;
+  seen: string | undefined;
+}
+interface Computer {
+  name: string;
+  store: WorkIntelligenceStore;
+  db: DatabaseSync;
+  root: string;
+  projectId: string;
+  truth: Map<string, Truth>;
+  /** Steps in which a person confirmed the Knowledge, here or in a file imported since. */
+  person: Map<string, number>;
+  verdictStep: Map<string, number>;
+  reads: Read[];
+}
+interface Outcome {
+  named?: string;
+  by?: string;
+  actor: "agent" | "person" | "import";
+  seenStep?: number;
+  note?: string;
+}
+
+const CONTENT = ["kind", "title", "body", "status", "tags_json", "references_json", "applies_to_json"];
+const TABLES = { knowledge: "knowledge", decision: "session_decisions", candidate: "knowledge_candidates" } as const;
+
+function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
+  const { chance, pick } = random(seed);
+  const log: string[] = [];
+  const fail = (rule: string, detail: unknown) => {
+    throw new Error(`${rule} seed=${seed}\n${log.join("\n")}\n${JSON.stringify(detail)}`);
+  };
+  const owner = pair[0]!.project(`p${seed}`);
+  let step = 0;
+  let keys = 0;
+  const key = () => `h${seed}-${++keys}`;
+  const computer = (name: string, f: ReturnType<typeof fixture>, projectId: string): Computer => ({
+    name,
+    store: f.store,
+    db: f.db,
+    root: owner.root,
+    projectId,
+    truth: new Map(),
+    person: new Map(),
+    verdictStep: new Map(),
+    reads: [],
+  });
+  const a = computer("A", pair[0]!, owner.id);
+  const rows = (c: Computer, kind: keyof typeof TABLES): Row[] =>
+    kind === "decision"
+      ? (c.db
+          .prepare("SELECT * FROM session_decisions WHERE session_id IN (SELECT id FROM sessions WHERE project_id = ?)")
+          .all(c.projectId) as Row[])
+      : (c.db.prepare(`SELECT * FROM ${TABLES[kind]} WHERE project_id = ?`).all(c.projectId) as Row[]);
+  const statusOf = (row: Row) => String(row.status ?? row.review_status);
+  const plain = (row: Row) => JSON.stringify({ ...row, change_seq: 0, walk_seq: 0, content_seq: 0 });
+  const all = (c: Computer) => (["knowledge", "decision", "candidate"] as const).flatMap((kind) => rows(c, kind));
+  const snapshot = (c: Computer) => new Map(all(c).map((row) => [String(row.id), row]));
+  const overturned = (c: Computer) =>
+    new Set(
+      (
+        c.db
+          .prepare("SELECT item_id FROM agent_review_request_items WHERE project_id = ? AND overturned_at IS NOT NULL")
+          .all(c.projectId) as Array<{ item_id: string }>
+      ).map((r) => r.item_id),
+    );
+  const verdicts = (c: Computer) =>
+    c.db
+      .prepare(
+        "SELECT id, request_id, item_id, verdict FROM agent_review_request_items WHERE project_id = ? AND outcome = 'applied'",
+      )
+      .all(c.projectId) as Array<{ id: string; request_id: string; item_id: string; verdict: string }>;
+  const stands = (c: Computer, row: Row) =>
+    c.person.has(String(row.id)) || (row as { convention_confirmed_at?: unknown }).convention_confirmed_at != null;
+
+  const version = (row: string) => {
+    const parsed = JSON.parse(row) as Row;
+    return String(parsed.updated_at ?? parsed.reviewed_at ?? parsed.decided_at);
+  };
+  /** Brings the truth up to what the step wrote; `from`: an import, whose rows bring the other computer's truth. */
+  const observe = (c: Computer, outcome: Outcome, from?: Computer) => {
+    for (const row of all(c)) {
+      const id = String(row.id);
+      const now = plain(row);
+      const held = c.truth.get(id);
+      if (held?.row === now) continue;
+      const status = statusOf(row);
+      let by = held?.by ?? `create`;
+      if (from) {
+        // The other computer's row, or this one's, which the import may have archived behind an imported replacement.
+        const theirs = from.truth.get(id);
+        if (theirs && version(theirs.row) === version(now)) by = theirs.by;
+        else if (held && held.status !== status) by = `import ${step}`;
+      } else if (held ? held.status !== status : false)
+        by = outcome.named === id && outcome.by ? outcome.by : `step ${step}`;
+      c.truth.set(id, { row: now, changed: step, status, by });
+    }
+  };
+
+  const long = () => pick(["short", "short", "x ".repeat(1_400) + "TAIL", '"'.repeat(16_000) + "TAIL"]);
+  const finalize = (c: Computer, input: { decisions?: string[]; contradicted?: string[] } = {}) => {
+    const result = c.store.finalizeSession({
+      projectRoot: c.root,
+      idempotencyKey: key(),
+      title: "Session",
+      summary: "Session.",
+      workSummary: {
+        outcomes: ["Outcome"],
+        scope: [],
+        verification: [],
+        nextSteps: [],
+        decisions: (input.decisions ?? []).map((text) => ({ text, origin: "agent_autonomous" as const })),
+      },
+      changedFiles: [],
+      verification: { status: "passed" },
+      ...(input.contradicted ? { contradictedKnowledgeIds: input.contradicted } : {}),
+    });
+    if (result.outcome !== "finalized") throw new Error(result.outcome);
+    return result.session.id;
+  };
+  const propose = (c: Computer) => {
+    const sourceSessionId = finalize(c);
+    const asked = c.store.requestKnowledgeCandidates(c.root);
+    if (asked.outcome !== "knowledge_candidate_request") return;
+    c.store.submitKnowledgeCandidates({
+      requestId: asked.request.id,
+      candidates: [
+        {
+          sourceSessionId,
+          kind: "gotcha",
+          title: `Candidate ${key()}`,
+          body: long(),
+          appliesTo: [],
+          rationale: "Seen.",
+        },
+      ],
+    });
+  };
+  const readAll = (c: Computer) => {
+    const opened = c.store.requestAgentReview({ projectRoot: c.root, idempotencyKey: key() });
+    if (opened.outcome !== "agent_review_request") return;
+    let cursor: string | undefined;
+    // Now and then the Agent stops after a page.
+    do {
+      const context = c.store.getAgentReviewContext({
+        requestId: opened.request.id,
+        budget: MCP_BUDGET,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (context.outcome !== "agent_review_context") throw new Error(context.outcome);
+      const held = snapshot(c);
+      for (const item of context.items) {
+        if (item.state !== "open") continue;
+        const row = held.get(item.id)!;
+        const whole =
+          item.itemKind === "decision"
+            ? item.text === row.text
+            : item.title === row.title &&
+              item.body === row.body &&
+              JSON.stringify(item.appliesTo ?? []) === row.applies_to_json;
+        const seen = (item as { seen?: string }).seen;
+        if (!whole) count("read cut");
+        if (!whole && seen !== undefined) fail("F1 seen on a cut item", item.id);
+        c.reads.push({ requestId: opened.request.id, kind: item.itemKind, id: item.id, whole, step, seen });
+      }
+      cursor = (context.completeness as { nextCursor?: string }).nextCursor;
+    } while (cursor && chance(0.8));
+  };
+
+  const general = (c: Computer, id: string, change: object, actor: "user" | "agent") => {
+    const result = c.store.updateKnowledge({ projectRoot: c.root, knowledgeId: id, ...change } as never, actor);
+    return result.outcome === "rejected" ? `rejected ${result.reason}` : result.outcome;
+  };
+  const heldSeen = new Map<string, { seen: string; step: number }>();
+  const readOne = (c: Computer, id: string) => {
+    const read = c.store.getKnowledgeHistory({ knowledgeId: id, view: "current" } as never) as { seen?: string };
+    if (read.seen) heldSeen.set(`${c.name}/${id}`, { seen: read.seen, step });
+  };
+
+  for (const title of ["One", "Two", "Three"]) {
+    const result = a.store.recordKnowledge({
+      projectRoot: a.root,
+      idempotencyKey: key(),
+      kind: "gotcha",
+      title: `${title} ${seed}`,
+      body: long().slice(0, 20_000),
+      appliesTo: [],
+    });
+    if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
+  }
+  finalize(a, { decisions: [`Decision one ${seed}`, `Decision two ${seed} ${"y ".repeat(1_200)}`] });
+  propose(a);
+  observe(a, { actor: "person" });
+
+  const move = (from: Computer, to: ReturnType<typeof fixture>, strategy: "newer-wins" | "merge") => {
+    const result = to.store.importProjectData({
+      bundle: from.store.exportProjectData({ type: "project", projectId: from.projectId }),
+      strategy,
+    } as never) as { outcome: string };
+    if (result.outcome !== "project_data_imported") throw new Error(JSON.stringify(result).slice(0, 1_500));
+  };
+  move(a, pair[1]!, "newer-wins");
+  const other = pair[1]!.db.prepare("SELECT id FROM projects WHERE root_path = ?").get(a.root) as { id: string };
+  pair[1]!.store.updateProject(other.id, { status: "tracked" });
+  const b = computer("B", pair[1]!, other.id);
+  observe(b, { actor: "import" }, a);
+
+  const operations: Record<string, (c: Computer) => Outcome | undefined> = {
+    read: (c) => {
+      readAll(c);
+      return { actor: "agent" };
+    },
+    propose: (c) => {
+      if (chance(0.5)) propose(c);
+      else finalize(c, { decisions: [`Decision ${key()}`] });
+      return { actor: "agent" };
+    },
+    doubt: (c) => {
+      finalize(c, { contradicted: [String(pick(rows(c, "knowledge")).id)] });
+      return { actor: "agent" };
+    },
+    verdict: (c) => {
+      const known0 = overturned(c);
+      const open = new Set(
+        (
+          c.db
+            .prepare(
+              "SELECT request_id || item_id AS k FROM agent_review_request_items WHERE project_id = ? AND outcome IS NULL",
+            )
+            .all(c.projectId) as Array<{ k: string }>
+        ).map((r) => r.k),
+      );
+      // Mostly items still undecided, Knowledge first.
+      const undecided = c.reads.filter((read) => open.has(read.requestId + read.id));
+      const items = chance(0.9)
+        ? undecided.filter((read) => (read.kind === "knowledge" && !known0.has(read.id)) || chance(0.4))
+        : c.reads;
+      if (items.length === 0) return undefined;
+      const read = chance(0.7) ? items.at(-1)! : pick(items);
+      const row = snapshot(c).get(read.id);
+      const verdict =
+        read.kind === "decision"
+          ? pick(["confirm", "reject", "promote"])
+          : read.kind === "candidate"
+            ? pick(["accept", "reject"])
+            : pick(["confirm", "archive", "supersede"]);
+      const draft =
+        verdict === "promote" || verdict === "supersede"
+          ? { knowledge: { kind: "gotcha", title: `Draft ${key()}`, body: "Draft." } }
+          : {};
+      const before = c.truth.get(read.id);
+      const known = overturned(c).has(read.id) && read.kind === "knowledge";
+      const answer = c.store.submitAgentReviewVerdicts({
+        requestId: read.requestId,
+        idempotencyKey: key(),
+        verdicts: [
+          {
+            itemKind: read.kind,
+            itemId: read.id,
+            verdict,
+            reason: "Evidence.",
+            seen: read.seen ?? "none",
+            ...draft,
+          } as unknown as AgentReviewVerdict,
+        ],
+      });
+      if (answer.outcome !== "agent_review_verdicts_submitted") return { actor: "agent", note: answer.outcome };
+      const outcome = answer.results[0]!.outcome;
+      const applied = outcome === "applied" && !answer.duplicate;
+      count(`${read.kind} ${outcome}`);
+      const unchanged = before !== undefined && before.changed <= read.step;
+      if (applied && !(read.whole && unchanged)) fail("F1 decided what it did not read", { read, before, outcome });
+      if (applied && known) fail("F2 decided what a person overturned", { read });
+      if (
+        !applied &&
+        read.whole &&
+        unchanged &&
+        read.kind !== "knowledge" &&
+        row &&
+        ["pending", "proposed"].includes(statusOf(row)) &&
+        !overturned(c).has(read.id) &&
+        outcome === "not_read"
+      )
+        fail("F1 refused what it read", { read, outcome });
+      if (applied) c.verdictStep.set(`${read.requestId}/${read.id}`, step);
+      return {
+        actor: "agent",
+        note: `${read.kind} ${verdict} ${outcome}`,
+        ...(applied ? { named: read.id, by: read.requestId } : {}),
+      };
+    },
+    agentUpdate: (c) => {
+      const id = String(pick(rows(c, "knowledge")).id);
+      if (chance(0.5)) readOne(c, id);
+      const held = heldSeen.get(`${c.name}/${id}`);
+      const review = held && chance(0.7) ? { review: { seen: held.seen, reason: "Evidence." } } : {};
+      const change = pick<object>([
+        { status: "archived" },
+        { status: "archived" },
+        { status: "active" },
+        { confirm: true },
+        { body: `Edited ${key()}` },
+        { status: "archived", body: `Edited ${key()}` },
+      ]);
+      const earlier = new Set(verdicts(c).map((row) => row.id));
+      const note = general(c, id, { ...change, ...review }, "agent");
+      const made = verdicts(c).find((row) => !earlier.has(row.id));
+      if (made) c.verdictStep.set(`${made.request_id}/${id}`, step);
+      return {
+        actor: "agent",
+        named: id,
+        note: `${id.slice(0, 4)} ${JSON.stringify(change)} ${note}`,
+        ...(made ? { by: made.request_id } : {}),
+        ...("review" in review ? { seenStep: held!.step } : {}),
+      };
+    },
+    agentReplace: (c) => {
+      const id = String(pick(rows(c, "knowledge")).id);
+      if (chance(0.5)) readOne(c, id);
+      const held = heldSeen.get(`${c.name}/${id}`);
+      const review = held && chance(0.7) ? { review: { seen: held.seen, reason: "Evidence." } } : {};
+      const earlier = new Set(verdicts(c).map((row) => row.id));
+      const result = c.store.recordKnowledge({
+        projectRoot: c.root,
+        idempotencyKey: key(),
+        kind: "gotcha",
+        title: `Replacement ${key()}`,
+        body: "Replacement.",
+        appliesTo: [],
+        supersedesId: id,
+        ...review,
+      } as never);
+      const made = verdicts(c).find((row) => !earlier.has(row.id));
+      if (made) c.verdictStep.set(`${made.request_id}/${id}`, step);
+      return {
+        actor: "agent",
+        named: id,
+        note: `${id.slice(0, 4)} ${result.outcome}`,
+        ...(made ? { by: made.request_id } : {}),
+        ...("review" in review ? { seenStep: held!.step } : {}),
+      };
+    },
+    personUpdate: (c) => {
+      const id = String(pick(rows(c, "knowledge")).id);
+      const change = pick<object>([
+        { status: "archived" },
+        { status: "active" },
+        { status: "active" },
+        { confirm: true },
+        { body: `Written ${key()}` },
+      ]);
+      const note = general(c, id, change, "user");
+      if ("confirm" in change && note === "knowledge_updated") c.person.set(id, step);
+      return { actor: "person", note: `${id.slice(0, 4)} ${JSON.stringify(change)} ${note}` };
+    },
+    convention: (c) => {
+      c.store.setKnowledgeConvention({
+        projectRoot: c.root,
+        knowledgeId: String(pick(rows(c, "knowledge")).id),
+        confirmed: chance(0.7),
+      });
+      return { actor: "person" };
+    },
+    personDecide: (c) => {
+      const decision = pick(rows(c, "decision"));
+      c.store.reviewSessionDecision({
+        projectRoot: c.root,
+        sessionId: String(decision.session_id),
+        decisionId: String(decision.id),
+        reviewStatus: pick(["confirmed", "rejected"]),
+      } as never);
+      return { actor: "person" };
+    },
+    overturn: (c) => {
+      const before = snapshot(c);
+      const kind = pick<AgentReviewItemKind>(["knowledge", "knowledge", "knowledge", "decision", "candidate"]);
+      const effective =
+        kind === "knowledge"
+          ? new Set(
+              (
+                c.store.listAgentReviewedKnowledge({ projectRoot: c.root }) as {
+                  items: Array<{ knowledge: { id: string } }>;
+                }
+              ).items.map((item) => item.knowledge.id),
+            )
+          : new Set(
+              rows(c, kind)
+                .filter((row) => row.reviewed_by === "agent")
+                .map((row) => String(row.id)),
+            );
+      if (effective.size === 0) return undefined;
+      const id = pick([...effective]);
+      const marked = new Set(
+        verdicts(c)
+          .filter((row) => row.item_id === id)
+          .map((row) => row.id),
+      );
+      const isOverturned = c.db.prepare("SELECT overturned_at FROM agent_review_request_items WHERE id = ?");
+      const was = new Map(
+        [...marked].map((d) => [d, (isOverturned.get(d) as { overturned_at: unknown }).overturned_at]),
+      );
+      const result = overturnAsListed(c.store, c.db, { projectRoot: c.root, itemKind: kind, itemId: id });
+      count(`overturn ${kind} ${result.outcome === "rejected" ? result.reason : result.outcome}`);
+      const undone = verdicts(c).find(
+        (row) =>
+          row.item_id === id &&
+          was.get(row.id) === null &&
+          (isOverturned.get(row.id) as { overturned_at: unknown }).overturned_at !== null,
+      );
+      const after = snapshot(c);
+      const truth = c.truth.get(id)!;
+      const note = `${kind} ${id.slice(0, 4)} ${undone?.verdict} by=${truth.by} d=${undone?.request_id} ${result.outcome}`;
+      const created =
+        undone && undone.verdict !== "confirm" && undone.verdict !== "archive" && undone.verdict !== "reject";
+      const was2 = statusOf(before.get(id)!);
+      const is = statusOf(after.get(id)!);
+      if (!undone) {
+        for (const [other, row] of after)
+          if (statusOf(before.get(other)!) !== statusOf(row)) fail("F3 a refused overturn wrote", { note, result });
+        if (kind !== "knowledge" && truth.by !== "create" && before.get(id)!.review_request_id !== null)
+          fail("F3 cannot be overturned", { note, result });
+        return { actor: "person", note };
+      }
+      if (kind === "knowledge" && undone.verdict !== "confirm") {
+        const active = [...after.values()].some((row) => row.supersedes_id === id && row.status === "active");
+        const own = truth.by === undone.request_id && was2 === "archived";
+        if (own && is !== "active" && !hasActiveSuccessor(after, id))
+          fail("F3 did not restore its own state", { note, active });
+        if (!own && is !== was2) fail("F3 took back a state it did not make", { note });
+        if (own && is === "active") count("overturn restored");
+        else count("overturn left another state");
+      }
+      if (kind === "knowledge" && undone.verdict === "confirm") {
+        const mine = c.verdictStep.get(`${undone.request_id}/${id}`);
+        const theirs = c.person.get(id);
+        if (is !== was2) fail("F3 a confirmation changed the status", { note });
+        if (mine !== undefined && theirs !== undefined && theirs > mine && after.get(id)!.last_confirmed_at === null)
+          fail("F3 took back a person's confirmation", { note });
+        count("overturn of a confirmation");
+      }
+      if (kind !== "knowledge") {
+        if (truth.by !== undone.request_id) fail("F3 took back another verdict", { note });
+        if (!["pending", "proposed"].includes(is)) fail("F3 did not put it back", { note });
+      }
+      for (const [other, row] of after) {
+        if (other === id || statusOf(before.get(other)!) === statusOf(row)) continue;
+        if (!created) fail("F3 changed another record", { note, other });
+      }
+      return { actor: "person", note };
+    },
+    move: (c) => {
+      const from = c === a ? b : a;
+      const strategy = pick<"newer-wins" | "merge">(["newer-wins", "newer-wins", "merge"]);
+      move(from, { store: c.store } as never, strategy);
+      observe(c, { actor: "import" }, from);
+      // Feedback rows are only ever added, so a person's confirmation arrives with either strategy.
+      const has = c.db.prepare("SELECT 1 FROM knowledge WHERE id = ?");
+      for (const [id, when] of from.person) if (has.get(id)) c.person.set(id, Math.max(when, c.person.get(id) ?? 0));
+      for (const [verdict, when] of from.verdictStep) c.verdictStep.set(verdict, when);
+      return { actor: "import", note: strategy };
+    },
+  };
+  function hasActiveSuccessor(held: Map<string, Row>, id: string): boolean {
+    return [...held.values()].some(
+      (row) => row.supersedes_id === id && (row.status === "active" || hasActiveSuccessor(held, String(row.id))),
+    );
+  }
+
+  const plan = [
+    "read",
+    "read",
+    "read",
+    "propose",
+    "doubt",
+    "doubt",
+    "verdict",
+    "verdict",
+    "verdict",
+    "verdict",
+    "verdict",
+    "verdict",
+    "agentUpdate",
+    "agentUpdate",
+    "agentUpdate",
+    "agentReplace",
+    "agentReplace",
+    "personUpdate",
+    "personUpdate",
+    "personUpdate",
+    "personUpdate",
+    "convention",
+    "personDecide",
+    "overturn",
+    "overturn",
+    "overturn",
+    "overturn",
+    "move",
+    "move",
+  ];
+  for (step = 1; step <= STEPS; step += 1) {
+    const c = chance(0.6) ? a : b;
+    vi.setSystemTime(Date.now() + pick([0, 0, 1, 60_000]));
+    const name = pick(plan);
+    const before = snapshot(c);
+    const standing = new Set([...before.values()].filter((row) => stands(c, row)).map((row) => String(row.id)));
+    const gone = overturned(c);
+    const listedBefore = verdicts(c).length;
+    // Computer B's clock is five minutes behind.
+    const real = Date.now();
+    if (c === b) vi.setSystemTime(real - 300_000);
+    log.push(`${step} ${c.name} ${name}`);
+    const outcome = operations[name]!(c);
+    vi.setSystemTime(real);
+    log[log.length - 1] += ` ${outcome?.note ?? ""}`;
+    if (!outcome) continue;
+    count(name);
+    if (outcome.actor === "agent" && name !== "read") {
+      const after = snapshot(c);
+      for (const [id, row] of before) {
+        const now = after.get(id)!;
+        if (row.supersedes_id === undefined || !CONTENT.some((column) => row[column] !== now[column])) continue;
+        if (gone.has(id)) fail("F2 wrote over a person's reversal", { id });
+        if (!standing.has(id)) continue;
+        count("person-confirmed record judged");
+        if (id !== outcome.named || !outcome.by)
+          fail("F2 changed a person's record without a verdict", { id, outcome });
+        if (verdicts(c).length !== listedBefore + 1) fail("F2 not on the list", { id });
+        if (name !== "verdict" && !(outcome.seenStep !== undefined && c.truth.get(id)!.changed <= outcome.seenStep))
+          fail("F1 a general tool judged what it did not read", { id, outcome });
+      }
+      if (standing.has(outcome.named ?? "") && outcome.note?.includes("review_needed")) count("review_needed");
+    }
+    if (outcome.actor !== "import") observe(c, outcome);
+  }
+}
+
+describe("a verdict is bounded by what was read, an overturn by what its verdict made", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2030, 0, 1));
+  });
+  afterEach(() => vi.useRealTimers());
+  // How often each case came up: a rule that never met its case proves nothing.
+  afterAll(() => void (process.env.COUNTS && appendFileSync(process.env.COUNTS, `${JSON.stringify(counts)}\n`)));
+  const [part, parts] = (process.env.PART ?? "0/1").split("/").map(Number) as [number, number];
+  for (let block = 0; block < PARTS; block += 1) {
+    if (block % parts !== part) continue;
+    it(`histories, block ${block}`, () => {
+      const pair = [fixture(), fixture()];
+      const each = Math.ceil(TOTAL / PARTS);
+      for (let index = 0; index < each; index += 1) {
+        vi.setSystemTime(Date.UTC(2030, 0, 1 + index));
+        history(SEED * 100_000 + block * each + index, pair);
+      }
+      expect(true).toBe(true);
+    }, 110_000);
+  }
+});
