@@ -3,6 +3,7 @@ import type { UnreportedKnowledge } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
+import { forkMarks } from "./knowledge-forks.js";
 
 interface UnreportedKnowledgeFocus {
   projectId: string;
@@ -73,8 +74,16 @@ export function findUnreportedKnowledge(
       limit: UNREPORTED_KNOWLEDGE_ITEMS,
     }) as unknown as UnreportedKnowledgeRow[];
   if (rows.length === 0) return undefined;
+  const forks = forkMarks(
+    db,
+    rows.map(({ id }) => id),
+  );
   return {
-    items: rows.map((row) => ({ id: row.id, title: truncateText(row.title, UNREPORTED_KNOWLEDGE_TITLE_CHARS) })),
+    items: rows.map(({ id, title }) => ({
+      id,
+      title: truncateText(title, UNREPORTED_KNOWLEDGE_TITLE_CHARS),
+      ...(forks.has(id) ? { forked: true } : {}),
+    })),
     total: rows[0]!.total,
   };
 }

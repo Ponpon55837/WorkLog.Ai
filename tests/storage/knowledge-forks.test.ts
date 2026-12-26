@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { onCircle } from "../../packages/storage/src/knowledge-forks.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -19,6 +19,7 @@ const stores: WorkIntelligenceStore[] = [];
 let sequence = 0;
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const store of stores.splice(0)) store.close();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -321,6 +322,12 @@ describe("two replacements of one Knowledge item", () => {
     // One new rule for both: it replaces one of them and the other is archived.
     const both = record(m, "Both", x);
     expect(othersOf(m, both)).toEqual([y]);
+    // Back to X, then to the rule that replaced it: the branch has one active rule at a time.
+    setStatus(m, both, "archived");
+    setStatus(m, x, "active");
+    expect(othersOf(m, y)).toEqual([x]);
+    setStatus(m, both, "active");
+    expect(othersOf(m, y)).toEqual([both]);
     setStatus(m, y, "archived");
     expect([othersOf(m, both), forkReminders(m)]).toEqual([undefined, []]);
   });
@@ -365,6 +372,108 @@ describe("two replacements of one Knowledge item", () => {
     expect(keep(m, rule, ids)).toMatchObject({ outcome: "skipped" });
     m.store.updateProject(m.projectId, { status: "tracked" });
     expect(forkReminders(m)).toHaveLength(1);
+  });
+
+  it("says so where a finalize, a review or the pending list names one of the rules, and nowhere without a fork", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) });
+    const tick = () => vi.setSystemTime(Date.now() + 60_000);
+    const m = machine();
+    const rule = record(m, "Old rule", undefined, { appliesTo: ["src/orchard/prune.ts"] });
+    const work = (key: string, startedAt: string) => {
+      tick();
+      const result = m.store.finalizeSession(
+        {
+          projectRoot: m.root,
+          idempotencyKey: key,
+          title: "Prune the orchard",
+          summary: "Pruned the orchard.",
+          changedFiles: ["src/orchard/prune.ts"],
+          verification: { status: "passed" },
+          startedAt,
+        },
+        { agentClient: "orchard-agent" },
+      );
+      if (result.outcome !== "finalized") throw new Error(result.outcome);
+      return result;
+    };
+    // The Agent replaces the item it was asked about, which makes the first branch.
+    work("doubt", new Date().toISOString());
+    const asked = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: "review" });
+    if (asked.outcome !== "agent_review_request") throw new Error(asked.outcome);
+    tick();
+    const verdict = m.store.submitAgentReviewVerdicts({
+      requestId: asked.request.id,
+      idempotencyKey: "verdict",
+      verdicts: [
+        {
+          itemKind: "knowledge",
+          itemId: rule,
+          verdict: "supersede",
+          reason: "The orchard moved.",
+          knowledge: { title: "Prune in winter", body: "Prune in winter." },
+        },
+      ],
+    });
+    if (verdict.outcome !== "agent_review_verdicts_submitted") throw new Error(verdict.outcome);
+    const x = verdict.results[0]!.knowledgeId!;
+    tick();
+    const z = record(m, "Water at dawn");
+    let y: string | undefined;
+    let saves = 0;
+    const said = () => {
+      tick();
+      const startedAt = new Date().toISOString();
+      m.store.recordAgentRead({
+        tool: "work_get_context",
+        agentClient: "orchard-agent",
+        projectId: m.projectId,
+        result: {
+          items: [z, y].flatMap((id) =>
+            id ? [{ id, projectId: m.projectId, kind: "decision", title: id, body: id }] : [],
+          ),
+        },
+        now: startedAt,
+      });
+      const saved = work(`save-${(saves += 1)}`, startedAt);
+      const reviewed = m.store.listAgentReviewedKnowledge({ projectRoot: m.root });
+      if (reviewed.outcome !== "agent_reviewed_knowledge") throw new Error(reviewed.outcome);
+      const pending = m.store.getAttention({ kind: "knowledge" });
+      if (pending.outcome !== "attention") throw new Error(pending.outcome);
+      const request = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: `review-${saves}` });
+      if (request.outcome !== "agent_review_request") throw new Error(request.outcome);
+      const context = m.store.getAgentReviewContext({ requestId: request.request.id });
+      if (context.outcome !== "agent_review_context") throw new Error(context.outcome);
+      m.store.cancelAgentReviewRequest(request.request.id);
+      return {
+        review: saved.knowledgeToReview?.map(({ id, forked }) => [id, forked]),
+        unreported: saved.unreportedKnowledge?.items.map(({ id, forked }) => [id, forked]).sort(),
+        successor: reviewed.items.map(({ successor }) => [successor?.id, successor?.forked]),
+        pending: pending.items
+          .filter(({ reason }) => reason !== "forked")
+          .map(({ sourceId, forked }) => [sourceId, forked]),
+        asked: context.items.map(({ id, forked }) => [id, forked]),
+      };
+    };
+    expect(said()).toEqual({
+      review: [[x, undefined]],
+      unreported: [[z, undefined]],
+      successor: [[x, undefined]],
+      pending: [[x, undefined]],
+      asked: [[x, undefined]],
+    });
+    m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: x, confirm: true });
+    tick();
+    y = record(m, "Prune in summer", rule);
+    expect(said()).toEqual({
+      review: [[x, true]],
+      unreported: [
+        [y, true],
+        [z, undefined],
+      ].sort(),
+      successor: [[x, true]],
+      pending: [[x, true]],
+      asked: [[x, true]],
+    });
   });
 
   it("answers for a line of 20,000 replacements and for items that replaced one another in a circle", () => {

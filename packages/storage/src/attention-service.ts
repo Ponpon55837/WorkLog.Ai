@@ -459,9 +459,12 @@ export class AttentionService {
     const forks = new Map(
       this.forks.get(projectId ?? "*", () => openForks(this.db, projectId)).map((fork) => [fork.id, fork]),
     );
-    const items = [
+    const rules = new Set([...forks.values()].flatMap(({ ruleIds }) => ruleIds));
+    const items: Reminder[] = [
       ...[...forks.values()].map(forkPointer),
-      ...[...listed.values()].filter(({ id }) => !forks.has(id)).map(knowledgePointer),
+      ...[...listed.values()]
+        .filter(({ id }) => !forks.has(id))
+        .map((item): Reminder => ({ ...knowledgePointer(item), ...(rules.has(item.id) ? { forked: true } : {}) })),
     ];
     const inDoubt = (item: Reminder) => !forks.has(item.sourceId);
     const complete = result.unchecked === 0;

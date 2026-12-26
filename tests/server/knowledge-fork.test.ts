@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { apiRoutes } from "../../apps/server/src/routes/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { withoutForkMark } from "../helpers/without-fork-mark.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -41,7 +44,7 @@ async function forked() {
     });
     return { status: response.status, body: (await response.json()) as Record<string, unknown> };
   };
-  return { call, record, root, rule, ids, base: `/api/knowledge/${rule}/fork` };
+  return { store, call, record, root, rule, ids, base: `/api/knowledge/${rule}/fork` };
 }
 
 afterEach(async () => {
@@ -97,5 +100,95 @@ describe("/api/knowledge/:knowledgeId/fork", () => {
       expect((await call(`${base}/keep`, body)).status).toBe(400);
     }
     expect((await call(base)).status).toBe(400);
+  });
+});
+
+describe("every REST answer that names a rule of an undecided fork", () => {
+  /** What is not an answer about Knowledge as it is now, and why it carries no mark. */
+  const UNMARKED: Record<string, string> = {
+    "/api/graph/path .steps[].reason": "a sentence about the two nodes beside it, which are marked",
+    "/api/insights/timeline .knowledgeEvents[].title": "what was recorded that day, linked to the item by its id",
+    ...Object.fromEntries(
+      ["before.title", "before.body", "after.title", "after.body"].map((part) => [
+        `/api/knowledge/:knowledgeId/history .history.items[].${part}`,
+        "a version as it was; the item beside it is marked",
+      ]),
+    ),
+  };
+  /** About the computer, its files and usage. */
+  const ELSEWHERE = /^\/api\/(health|events|system|backups|usage|import|desktop|export)/;
+
+  it("says so", async () => {
+    const { store, call, root, rule } = await forked();
+    const projectId = store.listProjects()[0]!.id;
+    const finalized = await call("/api/work/finalize", {
+      projectRoot: root,
+      idempotencyKey: "pruning",
+      title: "Rule work",
+      summary: "Worked by the rule.",
+      changedFiles: ["src/rule.ts"],
+      verification: { status: "passed" },
+    });
+    const sessionId = (finalized.body as { session: { id: string } }).session.id;
+    const saved = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: "swept",
+      kind: "pattern",
+      title: "Rule Marker",
+      body: "Rule Marker.",
+      supersedesId: rule,
+      sessionId,
+      appliesTo: ["src/rule.ts"],
+    });
+    if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
+    const knowledgeId = saved.knowledge.id;
+    const requested = store.requestKnowledgeCandidates(root);
+    if (requested.outcome !== "knowledge_candidate_request") throw new Error(requested.outcome);
+    store.submitKnowledgeCandidates({
+      requestId: requested.request.id,
+      candidates: [
+        { sourceSessionId: sessionId, kind: "pattern", title: "rule marker", body: "Marked rule.", rationale: "Seen." },
+      ],
+    });
+    // A Session after the rule was recorded puts it in doubt.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const doubted = await call("/api/work/finalize", {
+      projectRoot: root,
+      idempotencyKey: "pruning again",
+      title: "Rule work again",
+      summary: "Worked by the rule.",
+      changedFiles: ["src/rule.ts"],
+      verification: { status: "passed" },
+    });
+    store.setKnowledgeConvention({ projectRoot: root, knowledgeId, confirmed: true });
+    buildProjections(store);
+    const params: Record<string, string> = { knowledgeId, sessionId, projectId };
+    const query = new URLSearchParams({
+      projectRoot: root,
+      q: "Marker",
+      from: `knowledge:${knowledgeId}`,
+      to: `session:${sessionId}`,
+    });
+    const naming = [JSON.stringify(doubted.body).includes("Rule Marker") ? "finalize" : "no finalize"];
+    const found = withoutForkMark(doubted.body, "Rule Marker").map((at) => `finalize ${at}`);
+    for (const { method, pattern } of apiRoutes) {
+      if (method !== "GET" || ELSEWHERE.test(pattern)) continue;
+      const path = pattern.replace(/:(\w+)\*?/g, (_, name: string) => params[name] ?? "none");
+      // A strict query refuses a parameter it does not know, so each is asked with and without them.
+      for (const asked of [
+        path,
+        `${path}?${query}`,
+        `${path}?projectRoot=${encodeURIComponent(root)}`,
+        `${path}?projectId=${projectId}`,
+      ]) {
+        const { body } = await call(asked);
+        if (JSON.stringify(body).includes("Rule Marker")) naming.push(pattern);
+        found.push(...withoutForkMark(body, "Rule Marker").map((at) => `${pattern} ${at}`));
+      }
+    }
+    expect([...new Set(found)].sort()).toEqual(Object.keys(UNMARKED).sort());
+    expect(naming).toEqual(
+      expect.arrayContaining(["finalize", "/api/attention", "/api/context", "/api/graph", "/api/knowledge/candidates"]),
+    );
   });
 });

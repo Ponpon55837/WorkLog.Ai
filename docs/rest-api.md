@@ -426,7 +426,9 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 兩條 Knowledge 取代同一筆時（兩台電腦各自取代再互相匯入，或在同一台取代兩次），兩條都保留有效，原本那筆維持封存；沒有任何流程會依時間自動封存其中一條。
 
 - 分支：直接取代原記錄、而且自己或後續改版仍有效的那一條。有兩個以上分支，而且沒有一次「都保留」涵蓋全部分支時，就是還沒裁決。
-- 提醒：`GET /api/attention` 的 `kind` 是 `knowledge`、`reason` 是 `forked`，`sourceId` 是原記錄，`count` 是目前有效的規則數，`target.knowledgeIds` 列出其中最多 3 筆。可以延後或隱藏；出現沒看過的規則（包括其中一條改版）才會再出現。原記錄同時需要核對時，先列分岔。
+- 提醒：`GET /api/attention` 的 `kind` 是 `knowledge`、`reason` 是 `forked`，`sourceId` 是原記錄，`count` 是目前有效的規則數，`target.knowledgeIds` 列出其中最多 3 筆。可以延後或隱藏；出現沒看過的規則（包括其中一條改版）才會再出現。原記錄同時需要核對時，先列分岔；分岔裡的某一條自己需要核對時，那則提醒帶 `forked: true`。
+- 只列標題的回應也會說：`POST /api/work/finalize` 的 `knowledgeToReview` 與 `unreportedKnowledge.items`，以及 `GET /api/agent-review-knowledge` 的 `successor`，那一筆在未裁決的分岔上時帶 `forked: true`，否則沒有這個欄位。
+- 幾條記錄互相取代成一圈時（只有手動改過的檔案才會這樣），圈上的取代關係不算，圈外的照算。
 - `GET /api/knowledge/:id/fork` 回 `{ outcome: "knowledge_fork", replaced, open, branches, ruleIds, rules }`。`replaced` 是原記錄；`open` 表示還沒裁決；`branches` 每項是 `{ id, ruleIds }`，一個分支可能有不只一條有效規則；`ruleIds` 是全部有效規則的 id；`rules` 是前 20 筆的完整內容。找不到回 `not_found`。
 - 裁決有三種。封存其中一條：`PATCH /api/knowledge/:id`。寫一條新的取代兩者：`POST /api/knowledge` 以 `supersedesId` 指向其中一條，再封存其他幾條。都保留：`POST /api/knowledge/:id/fork/keep`，`ruleIds`（2–1,000 筆）要和目前全部有效規則完全相同，順序不限。
 - 「都保留」成功回 `{ outcome: "knowledge_fork_kept", knowledgeId, ruleIds, duplicate }`；已經裁決過時 `duplicate: true`，不寫入。清單不同回 409 `knowledge_fork_changed`，不寫入。
