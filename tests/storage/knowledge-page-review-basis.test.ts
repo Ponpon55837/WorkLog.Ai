@@ -242,12 +242,12 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     expect(env.listed()).toContain(x);
   });
 
-  it("the receipt token of a section update marks; the read token does not", () => {
+  it("after a section update the old read token marks nothing; another read's does", () => {
     const env = setup();
     env.base();
     const y = env.finalize(["src/a.ts"], at(13));
     const context = env.read();
-    const saved = env.save({ reviewToken: context.reviewToken, upsertSections: [section("Y", [y])] });
+    env.save({ reviewToken: context.reviewToken, upsertSections: [section("Y", [y])] });
 
     expect(
       env.store.markKnowledgePageChecked({
@@ -259,88 +259,11 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     ).toBe("invalid_review_token");
     expect(env.state()).toBe("has_new_data/1");
 
-    expect(env.mark(saved.reviewToken!, y).warnings).toBeUndefined();
+    expect(env.mark(env.read().reviewToken, y).warnings).toBeUndefined();
     expect(env.state()).toBe("fresh/0");
   });
 
-  it.each([
-    ["without a cursor", false],
-    ["with a cursor", true],
-  ])("a receipt token issued after a source changed does not advance, %s", (_, cursor) => {
-    const env = setup();
-    const { a, b } = env.base();
-    const x = env.finalize(["src/z.ts"], at(1));
-    const y = env.finalize(["src/q.ts"], at(13));
-    const context = env.read();
-    env.setFiles(b, ["src/b.ts", "src/z.ts"]);
-    const saved = env.save({
-      reviewToken: context.reviewToken,
-      upsertSections: [section("A", [a], "Again.")],
-      ...(cursor ? { checkedThroughSessionId: y } : {}),
-    });
-
-    env.mark(saved.reviewToken!);
-
-    expect(env.listed()).toContain(x);
-    expect(env.state()).toMatch(/^has_new_data/);
-  });
-
-  it("a receipt token issued after another reader advanced does not advance", () => {
-    const env = setup();
-    const { a } = env.base();
-    many(env, 60, ["src/a.ts"], 5);
-    const context = env.read();
-    env.finalize(["src/a.ts"], at(5, 58));
-    env.finalize(["src/a.ts"], at(5, 58));
-    env.markRead(env.read());
-    const saved = env.save({ reviewToken: context.reviewToken, upsertSections: [section("A", [a], "Again.")] });
-    const before = env.stored();
-
-    const marked = env.mark(saved.reviewToken!);
-
-    expect(marked.warnings).toHaveLength(1);
-    expect(env.stored()).toEqual(before);
-  });
-
-  it("a receipt token issued before the returned Sessions were all listed loses none", () => {
-    const env = setup();
-    const { a, b } = env.base();
-    const returned = many(env, 90, ["src/z.ts"], 2);
-    env.finalize(["src/a.ts"], at(13));
-    env.drain();
-    env.setFiles(b, ["src/b.ts", "src/z.ts"]);
-    const context = env.read();
-    const saved = env.save({ reviewToken: context.reviewToken, upsertSections: [section("A", [a], "Again.")] });
-
-    env.mark(saved.reviewToken!);
-
-    const given = env.drain();
-    for (const id of returned) expect(new Set([...env.listed(context), ...given])).toContain(id);
-  });
-
-  it("a receipt token of a read that listed none of the returned Sessions does not advance", () => {
-    const env = setup();
-    const { a, b } = env.base();
-    const returned = many(env, 3, ["src/z.ts"], 2);
-    env.finalize(["src/a.ts"], at(13));
-    env.drain();
-    env.setFiles(b, ["src/b.ts", "src/z.ts"]);
-    env.tick();
-    const focused = env.store.getKnowledgePageContext({
-      projectRoot: env.projectRoot,
-      slug: SLUG,
-      headings: ["A"],
-    });
-    if (focused.outcome !== "knowledge_page_context") throw new Error(focused.outcome);
-    const saved = env.save({ reviewToken: focused.reviewToken, upsertSections: [section("A", [a], "Again.")] });
-
-    env.mark(saved.reviewToken!);
-
-    expect(env.state()).toBe("has_new_data/3");
-    expect(env.listed()).toEqual(expect.arrayContaining(returned));
-  });
-
-  /** The retry token of a save that lost to another writer's section update, then that save made again with it. */
+  /** The retry token of a save that lost to another writer's section update. */
   const retried = (env: Env, stale: string, sourceId: string) => {
     const other = env.store.getKnowledgePageContext({ projectRoot: env.projectRoot, slug: SLUG, headings: ["B"] });
     if (other.outcome !== "knowledge_page_context") throw new Error(other.outcome);
@@ -355,7 +278,7 @@ describe("the basis a Knowledge page's progress is judged against", () => {
       upsertSections,
     });
     if (conflict.outcome !== "version_conflict" || !conflict.reviewToken) throw new Error(conflict.outcome);
-    return env.save({ reviewToken: conflict.reviewToken, upsertSections });
+    return conflict.reviewToken;
   };
 
   it("a retry token does not list the returned Sessions its read left out", () => {
@@ -367,8 +290,7 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     env.setFiles(b, ["src/b.ts", "src/z.ts"]);
     const context = env.read();
 
-    const saved = retried(env, context.reviewToken, a);
-    env.mark(saved.reviewToken!);
+    env.mark(retried(env, context.reviewToken, a));
 
     const given = env.drain();
     for (const id of returned) expect(new Set([...env.listed(context), ...given])).toContain(id);
@@ -382,8 +304,7 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     const context = env.read();
     env.setFiles(a, ["src/a.ts", "src/z.ts"]);
 
-    const saved = retried(env, context.reviewToken, a);
-    const marked = env.mark(saved.reviewToken!);
+    const marked = env.mark(retried(env, context.reviewToken, a));
 
     expect(marked.warnings).toEqual([expect.stringContaining("changed after that read")]);
     expect(env.listed()).toContain(x);
@@ -1152,10 +1073,10 @@ describe("a write that marks nothing", () => {
     const context = env.read();
     expect(waiting(context)).toEqual(late);
 
-    const saved = env.save({ reviewToken: context.reviewToken, upsertSections: [section("A", [a], "Other.")] });
+    env.save({ reviewToken: context.reviewToken, upsertSections: [section("A", [a], "Other.")] });
 
     expect(waiting()).toEqual(late);
-    env.mark(saved.reviewToken!);
+    env.mark(env.read().reviewToken);
     expect(env.state()).toBe("fresh/0");
   });
 
