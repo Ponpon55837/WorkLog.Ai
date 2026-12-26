@@ -93,7 +93,8 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     return;
   }
   if (version === 78) {
-    db.exec("ALTER TABLE knowledge_pages DROP COLUMN source_marks_json");
+    db.exec(`DROP INDEX IF EXISTS idx_knowledge_pages_update_requested;
+    ALTER TABLE knowledge_pages DROP COLUMN source_marks_json;`);
     // The guard names the column; the empty one is the stand-in for the generator's own first DROP.
     db.exec(`DROP INDEX idx_knowledge_feedback_person;
     DROP INDEX idx_knowledge_feedback_against;

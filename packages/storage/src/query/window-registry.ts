@@ -243,7 +243,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 3,
     reason:
-      "The list returns an exact `total`, so a caller can see that `items` is shorter; there is no cursor (#654).",
+      "Bounds only what is worked out from a page (a source to check, new Sessions): beyond it the source is `partial` and has no cursor. A page with a stored update request is listed wherever it stands, read through its partial index (#654).",
   },
   {
     id: "cleanup.completedAfterRequest",

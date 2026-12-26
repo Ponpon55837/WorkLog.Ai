@@ -245,6 +245,12 @@ export const NAMED_READ_INDEXES = {
     table: "knowledge_pages",
     sql: "CREATE UNIQUE INDEX idx_knowledge_pages_project_slug ON knowledge_pages(project_id, slug)",
   },
+  // Partial: a statement that names it states `update_requested_at IS NOT NULL` as written here.
+  idx_knowledge_pages_update_requested: {
+    table: "knowledge_pages",
+    sql: `CREATE INDEX idx_knowledge_pages_update_requested ON knowledge_pages(project_id, id, update_requested_at)
+        WHERE update_requested_at IS NOT NULL`,
+  },
   idx_report_synthesis_requests_status: {
     table: "report_synthesis_requests",
     sql: "CREATE INDEX idx_report_synthesis_requests_status ON report_synthesis_requests(status, requested_at DESC)",

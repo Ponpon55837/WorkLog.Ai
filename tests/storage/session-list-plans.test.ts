@@ -428,6 +428,7 @@ describe("Sessions list query plans", () => {
         idx_knowledge_candidate_requests_processing: (opened) => opened.listKnowledgeCandidates({}),
         idx_knowledge_candidate_requests_project: (opened) => opened.requestKnowledgeCandidates(projectRoot),
         idx_knowledge_pages_project_slug: (opened) => opened.getAttention({ kind: "knowledge_page" }),
+        idx_knowledge_pages_update_requested: (opened) => opened.getAttention({ kind: "knowledge_page" }),
         // Each project's pending count leaves out the decisions a person overturned.
         idx_agent_review_items_overturned: (opened) => opened.listAgentReviewPending(),
         idx_agent_review_requests_date: (opened) => opened.listAgentReviewRequests({}),

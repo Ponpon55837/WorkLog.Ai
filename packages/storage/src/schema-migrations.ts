@@ -2905,6 +2905,8 @@ const MIGRATIONS: SchemaMigration[] = [
     // filled some from a completion time. From here on the column has a value <=> this schema or a later one wrote the
     // content, and the upgraded rows are ordered among themselves by `updated_at`, as 1.7.x did (`compareVersions`).
     // Both are written with the triggers off: they move no data revision, stamp or queue.
+    // Last, the partial index of the pages with an update request, with the request time: the waiting list reads them
+    // without reading a page's sections.
     sql: `ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;
       ALTER TABLE knowledge_feedback ADD COLUMN seen_json TEXT CHECK (seen_json IS NULL OR json_valid(seen_json));`,
     after: (db) => {
@@ -2913,6 +2915,10 @@ const MIGRATIONS: SchemaMigration[] = [
         db.exec("UPDATE sessions SET content_updated_at = NULL WHERE content_updated_at IS NOT NULL"),
       );
       deriveKnowledgeAnswers(db);
+      db.exec(
+        `CREATE INDEX idx_knowledge_pages_update_requested ON knowledge_pages(project_id, id, update_requested_at)
+        WHERE update_requested_at IS NOT NULL`,
+      );
     },
   },
 ];
