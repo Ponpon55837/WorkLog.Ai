@@ -245,10 +245,6 @@ export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
   // required fragments are one JSON parameter.
   "Knowledge to review: Sessions since confirmation":
     "SELECT id, completed_at, CASE WHEN octet_length(changed_files_json) <= 1200602 THEN changed_files_json END AS changed_files_json FROM sessions WHERE project_id = ? AND voided_at IS NULL AND completed_at > ? AND id <> ? AND (? = 0 OR CASE WHEN NOT wi_list_search_charge(octet_length(changed_files_json)) OR EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(changed_files_json), value) > 0) THEN 1 ELSE 0 END) ORDER BY completed_at DESC, id DESC",
-  // findKnowledgeToReview: the last confirmation of each Knowledge its query returned (#659 Phase 3, the Knowledge
-  // review reminder).
-  "Knowledge to review: last confirmations":
-    "SELECT k.id, (SELECT MAX((CASE WHEN last.session_id IS NULL THEN last.occurred_at ELSE (SELECT finished.completed_at FROM sessions finished INDEXED BY sqlite_autoindex_sessions_1 WHERE finished.id = last.session_id AND finished.voided_at IS NULL) END) || COALESCE(' ' || last.session_id, '~')) FROM knowledge_feedback last INDEXED BY idx_knowledge_feedback_knowledge_occurred_walk WHERE last.knowledge_id = k.id AND last.reversed_at IS NULL AND last.kind <> 'contradicted' AND NOT (last.session_id IS NOT NULL AND EXISTS (SELECT 1 FROM knowledge_feedback opposite INDEXED BY idx_knowledge_feedback_session WHERE opposite.knowledge_id = last.knowledge_id AND opposite.session_id = last.session_id AND opposite.kind <> last.kind AND opposite.reversed_at IS NULL))) AS last_confirmation FROM json_each(?) ids CROSS JOIN knowledge k INDEXED BY sqlite_autoindex_knowledge_1 ON k.id = ids.value",
   // OutstandingItemService's related pending items: the newest pending items of the project, at most W + 1 (#659,
   // P2-7), read newest first and scored in JS.
   "related pending items":

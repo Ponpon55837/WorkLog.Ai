@@ -41,6 +41,7 @@ const upgradable = fixtures.filter((fixture) => fixture.schemaVersion < LATEST_S
 const FIRST_BRANCH_MIGRATION = 47;
 
 const BACKFILLED_COLUMNS = [
+  "knowledge_pages.walk_seq",
   "sessions.content_updated_at",
   "evidence.state_changed_at",
   "session_diagrams.state_changed_at",
@@ -241,7 +242,9 @@ describe("migration 68 on a real sample", () => {
     const after = read();
     expect(after.hasCheckout).toBe(true);
     expect(after.sessions).toEqual(before.sessions);
-    expect(after.counter).toEqual(before.counter);
+    // Migration 90 stamps the sample's one page above the counter, which follows it; 68 moves nothing.
+    const { data_revision } = before.counter as { data_revision: number };
+    expect(after.counter).toEqual({ ...before.counter, data_revision: data_revision + 1 });
   });
 });
 
