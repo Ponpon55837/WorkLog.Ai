@@ -160,6 +160,22 @@ export default [
     languageOptions: { globals: { process: "readonly" } },
   },
   {
+    // The comparison with the agreed screens: Node scripts, with callbacks Playwright evaluates in the page.
+    files: ["tests/e2e/agreed/*.{mjs,js}"],
+    languageOptions: {
+      globals: {
+        process: "readonly",
+        URL: "readonly",
+        fetch: "readonly",
+        document: "readonly",
+        window: "readonly",
+        getComputedStyle: "readonly",
+        innerWidth: "readonly",
+        innerHeight: "readonly",
+      },
+    },
+  },
+  {
     // Experiment scripts run under Node and use its globals directly.
     files: ["docs/experiments/**/*.mjs"],
     languageOptions: {
