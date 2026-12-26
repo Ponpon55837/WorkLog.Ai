@@ -229,7 +229,6 @@ describe("unknown argument errors", () => {
 
   it.each([
     ["projectId", "use `projectRoot`"],
-    ["sessionId", "use `projectRoot`"],
     ["verdict", "use `status`"],
     ["kind", "use `status`"],
     ["id", "use `requestId`"],
@@ -249,8 +248,10 @@ describe("unknown argument errors", () => {
     const { client } = await connect();
     const finalize = await call(client, "work_finalize_session", { projectId: "p" });
     expect(JSON.stringify(finalize.json)).toContain("use `projectRoot`");
+    // No key of this operation takes a Session's id, so none is named and the accepted ones are listed.
     const update = await call(client, "work_update_knowledge", { projectRoot: "/p", knowledgeId: "k", sessionId: "s" });
-    expect(JSON.stringify(update.json)).toContain("use `projectRoot`");
+    expect(JSON.stringify(update.json)).not.toContain("is not a key here");
+    expect(JSON.stringify(update.json)).toContain("Accepted keys: ");
     const proposal = await call(client, "work_submit_outstanding_cleanup_proposals", {
       requestId: "r",
       idempotencyKey: "k",
@@ -258,7 +259,7 @@ describe("unknown argument errors", () => {
       proposals: [{ itemId: "i", verdict: "completed", reason: "r", evidenceSessionIds: ["s"] }],
     });
     expect(JSON.stringify(proposal.json)).toContain("use `status`");
-    expect(JSON.stringify(proposal.json)).toContain("Accepted keys: itemId, status, reason, evidenceSessionIds.");
+    expect(JSON.stringify(proposal.json)).not.toContain("Accepted keys");
     const review = await call(client, "work_submit_agent_review_verdicts", {
       requestId: "r",
       idempotencyKey: "k",
