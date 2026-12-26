@@ -62,61 +62,57 @@ export function limitKnowledgePageReviewSections(
   });
 }
 
-function renderKnowledgePage(sections: readonly KnowledgePageSection[], includeSourceIds = true): string {
-  return sections
-    .map((section) => {
-      const sources =
-        includeSourceIds && section.sourceSessionIds.length > 0
-          ? `\n\n來源：${section.sourceSessionIds.join("、")}`
-          : "";
-      return `## ${section.heading}\n\n${section.content}${sources}`;
-    })
-    .join("\n\n");
+function renderKnowledgePage(sections: readonly KnowledgePageSection[]): string {
+  return sections.map((section) => `## ${section.heading}\n\n${section.content}`).join("\n\n");
 }
 
-/** `pages` in the order they are shown, written ones only. */
-export function digestKnowledgePages(pages: readonly KnowledgePageRecord[]): KnowledgePageDigest[] {
+/** The source ids the pages shown have room for, those of a page with a source to check first. */
+function sourceIdsOf(
+  pages: readonly KnowledgePageRecord[],
+): Map<string, Pick<KnowledgePageDigest, "sourceSessionIds" | "sourceSessionIdsOmittedCount">> {
+  let remaining = DIGEST_SOURCE_SESSION_LIMIT;
+  const inTurn = [...pages.filter((page) => page.needsReview), ...pages.filter((page) => !page.needsReview)];
+  return new Map(
+    inTurn.map((page) => {
+      const cited = citedSessionIds(page.sections);
+      const sourceSessionIds = cited.slice(0, remaining);
+      const omitted = cited.length - sourceSessionIds.length;
+      remaining -= sourceSessionIds.length;
+      return [page.id, { sourceSessionIds, ...(omitted > 0 ? { sourceSessionIdsOmittedCount: omitted } : {}) }];
+    }),
+  );
+}
+
+/** `pages` in the order they are shown, written ones only. No page is taken once the text is full. */
+export function digestKnowledgePages(pages: Iterable<KnowledgePageRecord>): KnowledgePageDigest[] {
+  const shown: Array<{ page: KnowledgePageRecord; content: string; truncated: boolean }> = [];
   let remaining = DIGEST_TOTAL_CHARS;
-  let remainingReviewSources = DIGEST_REVIEW_SOURCE_LIMIT;
-  const digests: KnowledgePageDigest[] = [];
-  const sourceIdsByPage = new Map<string, { sourceSessionIds: string[]; omittedCount: number }>();
-  let remainingSourceIds = DIGEST_SOURCE_SESSION_LIMIT;
-  const sourceIdOrder = [...pages.filter((page) => page.needsReview), ...pages.filter((page) => !page.needsReview)];
-  for (const page of sourceIdOrder) {
-    const sourceSessionIds = citedSessionIds(page.sections);
-    const included = sourceSessionIds.slice(0, remainingSourceIds);
-    remainingSourceIds -= included.length;
-    sourceIdsByPage.set(page.id, {
-      sourceSessionIds: included,
-      omittedCount: sourceSessionIds.length - included.length,
-    });
-  }
   for (const page of pages) {
-    if (remaining <= 0) {
-      break;
-    }
-    const rendered = renderKnowledgePage(page.sections, false);
-    const limit = Math.min(DIGEST_PAGE_CHARS, remaining);
-    const bounded = truncateAtSentenceBoundary(rendered, limit);
-    const content = bounded.text;
-    remaining -= content.length;
+    const { text, truncated } = truncateAtSentenceBoundary(
+      renderKnowledgePage(page.sections),
+      Math.min(DIGEST_PAGE_CHARS, remaining),
+    );
+    shown.push({ page, content: text, truncated });
+    remaining -= text.length;
+    if (remaining <= 0) break;
+  }
+  const sourceIds = sourceIdsOf(shown.map(({ page }) => page));
+  let remainingReviewSources = DIGEST_REVIEW_SOURCE_LIMIT;
+  return shown.map(({ page, content, truncated }) => {
     const reviewSections = page.needsReview
       ? limitKnowledgePageReviewSections(page.reviewSections ?? [], remainingReviewSources)
       : undefined;
     remainingReviewSources -= reviewSections?.reduce((count, section) => count + section.sources.length, 0) ?? 0;
-    const sourceIds = sourceIdsByPage.get(page.id)!;
-    digests.push({
+    return {
       slug: page.slug,
       title: page.title,
       status: page.status,
       newSessionCount: page.newSessionCount,
       updatedAt: page.updatedAt,
       content,
-      sourceSessionIds: sourceIds.sourceSessionIds,
-      ...(sourceIds.omittedCount > 0 ? { sourceSessionIdsOmittedCount: sourceIds.omittedCount } : {}),
-      truncated: bounded.truncated,
+      ...sourceIds.get(page.id)!,
+      truncated,
       ...(page.needsReview ? { needsReview: true, reviewSections } : {}),
-    });
-  }
-  return digests;
+    };
+  });
 }

@@ -363,27 +363,18 @@ describe("join-order rewrites", () => {
   });
 });
 
-describe("page records shared within one context read", () => {
-  it("builds a project's page records once per getContext and reads them again on the next call", () => {
+describe("the text of the pages shared within one context read", () => {
+  it("is read once per getContext and again on the next call", () => {
     const { store, roots } = seedCorpus();
-    const db = searchIndexOf(store).db;
-    const prepare = vi.spyOn(db, "prepare");
-    const pageReads = () =>
-      prepare.mock.calls.filter(([sql]) =>
+    const prepare = vi.spyOn(searchIndexOf(store).db, "prepare");
+    const texts = () => {
+      prepare.mockClear();
+      expect(store.getContext(roots[0], { task: "kiln vent" }).outcome).toBe("context");
+      return prepare.mock.calls.filter(([sql]) =>
         sql.includes("knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value"),
       ).length;
-    const pending = () => {
-      const context = store.getContext(roots[0]);
-      return context.outcome === "context" ? context.pendingRequests.knowledgePages : [];
     };
-
-    expect(pending()).toEqual([]);
-    const firstReads = pageReads();
-    expect(store.requestKnowledgePageUpdate({ projectRoot: roots[0]!, slug: "pitfalls" }).outcome).not.toBe("skipped");
-    prepare.mockClear();
-    expect(pending().map((page) => page.slug)).toEqual(["pitfalls"]);
-    expect(pageReads()).toBe(1);
-    expect(firstReads).toBeLessThanOrEqual(1);
+    expect([texts(), texts()]).toEqual([1, 1]);
     prepare.mockRestore();
   });
 });

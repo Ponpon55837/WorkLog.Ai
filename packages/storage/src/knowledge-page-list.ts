@@ -234,7 +234,10 @@ export class KnowledgePageList {
     });
   }
 
-  /** Which of a project's pages, named by slug, need an update; while the state cannot be read, the requested ones. One seek of the page and one of its row each. */
+  /**
+   * Which of a project's pages, named by slug, need an update; while the state cannot be read, the requested ones. One
+   * seek of the page and one of its row each.
+   */
   public waitingOf(projectId: string, slugs: readonly string[]): { slugs: Set<string>; state: Completeness } {
     if (slugs.length === 0) return { slugs: new Set(), state: COMPLETE };
     return this.reading([projectId], ({ readable, state }) => {

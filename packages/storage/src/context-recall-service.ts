@@ -12,6 +12,7 @@ import type {
   KnowledgePageDigest,
   KnowledgePageRecord,
   KnowledgePageReviewSection,
+  KnowledgePageSection,
   KnowledgeDigest,
   KnowledgeQuery,
   KnowledgeQueryResult,
@@ -80,6 +81,7 @@ import { listedItemIds, openItemsShownUnder, PENDING_COLUMN_SIZE, PendingColumn 
 import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
+import type { KnowledgePageText } from "./knowledge-context-pages.js";
 import { limitKnowledgePageReviewSections } from "./knowledge-page-digest.js";
 import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
@@ -184,7 +186,8 @@ interface ContextRecallStoreReader {
   countPendingAgentDecisions(projectId?: string): number;
   projectConventions(projectId: string): Array<{ id: string; title: string; forked?: true }>;
   knowledgePageDigests(projectId: string): KnowledgePageDigest[];
-  knowledgePagesForContext(projectId?: string): KnowledgePageRecord[];
+  knowledgePageTexts(projectId?: string): KnowledgePageText[];
+  knowledgePageRecords(ids: readonly string[]): ReadonlyMap<string, KnowledgePageRecord>;
   pendingKnowledgePages(projectId?: string): ReturnType<KnowledgePageList["pendingRequests"]>;
   listOutstandingItems(input: {
     projectId?: string;
@@ -1026,7 +1029,7 @@ export class ContextRecallService {
     context.recentDecisions = rehead(remainingDecisions, decisionHeaders);
 
     const selectedPageIds = new Set((context.relevant.knowledgePages ?? []).map((page) => page.id));
-    for (const page of this.store.knowledgePagesForContext(context.project?.id)) {
+    for (const page of this.store.knowledgePageTexts(context.project?.id)) {
       addOmission(
         context,
         "knowledgePages",
@@ -1958,8 +1961,8 @@ export class ContextRecallService {
     const pairTerms = taskPairTerms(focus, exactTerms);
     const terms = [...exactTerms, ...pairTerms];
     if (terms.length === 0) return [];
-    const pages = this.store.knowledgePagesForContext(projectId);
-    const matches = pages
+    const texts = this.store.knowledgePageTexts(projectId);
+    const matches = texts
       .flatMap((page) =>
         page.sections.flatMap((section) => {
           const text = `${page.title} ${page.question} ${section.heading} ${section.content}`;
@@ -1975,31 +1978,30 @@ export class ContextRecallService {
           left.page.slug.localeCompare(right.page.slug) ||
           left.section.heading.localeCompare(right.section.heading),
       );
-    const uniqueMatches: typeof matches = [];
+    const uniqueMatches: Array<{ pageId: string; section: KnowledgePageSection }> = [];
     const sectionKeys = new Set<string>();
     for (const match of matches) {
       const key = `${match.section.heading}\u0000${match.section.content}\u0000${[...match.section.sourceSessionIds].sort().join("\u0000")}`;
       if (sectionKeys.has(key)) continue;
       sectionKeys.add(key);
-      uniqueMatches.push(match);
+      uniqueMatches.push({ pageId: match.page.id, section: match.section });
       if (uniqueMatches.length >= CONTEXT_PAGE_SECTION_LIMIT) break;
     }
-    const matchedPageIds = new Set(uniqueMatches.map((match) => match.page.id));
-    for (const page of pages) {
-      if (!matchedPageIds.has(page.id) || !page.needsReview) continue;
+    const records = this.store.knowledgePageRecords(uniqueMatches.map(({ pageId }) => pageId));
+    const pagesToReview = texts.flatMap(({ id }) => records.get(id) ?? []).filter((page) => page.needsReview);
+    for (const page of pagesToReview) {
       for (const reviewSection of page.reviewSections ?? []) {
         const section = page.sections.find((item) => item.heading === reviewSection.heading);
         if (!section) continue;
         const key = `${section.heading}\u0000${section.content}\u0000${[...section.sourceSessionIds].sort().join("\u0000")}`;
         if (sectionKeys.has(key)) continue;
         sectionKeys.add(key);
-        uniqueMatches.push({ page, section, score: 0 });
+        uniqueMatches.push({ pageId: page.id, section });
       }
     }
     const reviewSectionsByPage = new Map<string, KnowledgePageReviewSection[]>();
     let remainingReviewSources = CONTEXT_REVIEW_SOURCE_LIMIT;
-    for (const page of pages) {
-      if (!matchedPageIds.has(page.id) || !page.needsReview) continue;
+    for (const page of pagesToReview) {
       const reviewSections = limitKnowledgePageReviewSections(page.reviewSections ?? [], remainingReviewSources);
       remainingReviewSources -= reviewSections.reduce((count, section) => count + section.sources.length, 0);
       reviewSectionsByPage.set(page.id, reviewSections);
@@ -2007,24 +2009,24 @@ export class ContextRecallService {
     const pageDigests = new Map<string, RelevantKnowledgePageDigest>();
     let remainingSourceIds = CONTEXT_SOURCE_SESSION_LIMIT;
     for (const match of uniqueMatches) {
-      let digest = pageDigests.get(match.page.id);
+      const page = records.get(match.pageId);
+      if (!page) continue;
+      let digest = pageDigests.get(page.id);
       if (!digest) {
         digest = {
-          id: match.page.id,
-          ...(projectId ? {} : { projectId: match.page.projectId }),
-          slug: match.page.slug,
-          title: match.page.title,
-          status: match.page.status,
-          newSessionCount: match.page.newSessionCount,
-          ...(match.page.needsReview ? { needsReview: true } : {}),
+          id: page.id,
+          ...(projectId ? {} : { projectId: page.projectId }),
+          slug: page.slug,
+          title: page.title,
+          status: page.status,
+          newSessionCount: page.newSessionCount,
+          ...(page.needsReview ? { needsReview: true } : {}),
           sections: [],
         };
-        pageDigests.set(match.page.id, digest);
+        pageDigests.set(page.id, digest);
       }
       const bounded = windowExcerpt(match.section.content, terms, CONTEXT_PAGE_SECTION_CHARS);
-      const reviewSection = reviewSectionsByPage
-        .get(match.page.id)
-        ?.find((item) => item.heading === match.section.heading);
+      const reviewSection = reviewSectionsByPage.get(page.id)?.find((item) => item.heading === match.section.heading);
       const sourceSessionIds = match.section.sourceSessionIds.slice(0, remainingSourceIds);
       remainingSourceIds -= sourceSessionIds.length;
       digest.sections.push({
