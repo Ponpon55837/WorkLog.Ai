@@ -3,13 +3,15 @@
  * depends on the clock (backup file names carry the time), so a single seed does not always reproduce it.
  * `no-quick-check` is equivalent to the product (a file with the bytes of a copy that passed passes too), so it must
  * not fail.
- * After `pnpm build`: node tests/backup-identity/run-mutants.mjs   (needs python3; about 2 minutes on 4 cores)
+ * After `pnpm build`: node tests/backup-identity/run-mutants.mjs   (needs python3; about a minute on 4 cores)
  */
 import console from "node:console";
 import process from "node:process";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { availableParallelism } from "node:os";
 import { rmSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
+import { promisify } from "node:util";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const dist = here("../../packages/storage/dist");
@@ -38,13 +40,12 @@ const CAUGHT_FROM = {
   "violations-without-row-key": 9021,
 };
 
-const failures = (version, first, count) => {
-  const run = spawnSync(
+const failures = async (version, first, count) => {
+  const run = await promisify(execFile)(
     process.execPath,
     [here("histories.mjs"), `${out}/dist-${version}`, String(first), String(count), "--stop-at-first"],
     { encoding: "utf8", maxBuffer: 2 ** 26 },
   );
-  if (run.status !== 0) throw new Error(`${version}: ${run.stderr}`);
   const [, seed, rule] = /SEED (\d+) (\S+)/.exec(run.stdout) ?? [];
   return { failed: JSON.parse(run.stdout.trim().split("\n").at(-1)).failures > 0, seed, rule };
 };
@@ -59,11 +60,18 @@ clean();
 try {
   const made = spawnSync("python3", [here("mutants.py"), dist, out], { encoding: "utf8" });
   if (made.status !== 0) throw new Error(made.stderr);
-  for (const [version, first] of Object.entries(CAUGHT_FROM)) {
-    const { failed, seed, rule } = failures(version, first, 100);
+  const checks = Object.entries(CAUGHT_FROM).map(([version, first]) => async () => {
+    const { failed, seed, rule } = await failures(version, first, 100);
     report(version, first, failed, failed ? `caught at ${seed} (${rule})` : "not caught");
-  }
-  report("no-quick-check", "9000..9019", !failures("no-quick-check", 9000, 20).failed, "equivalent, passes");
+  });
+  checks.unshift(async () => {
+    const { failed } = await failures("no-quick-check", 9000, 20);
+    report("no-quick-check", "9000..9019", !failed, "equivalent, passes");
+  });
+  const work = async () => {
+    for (let check = checks.shift(); check; check = checks.shift()) await check();
+  };
+  await Promise.all(Array.from({ length: availableParallelism() }, work));
 } finally {
   clean();
 }
