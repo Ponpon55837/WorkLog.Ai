@@ -2462,6 +2462,43 @@ function takesCitation(
   return disposition === "update" && emptied.some((column) => local?.[column] != null);
 }
 
+/** What an import leaves out whole: the held groups of rules, and what was deleted for good here. */
+interface LeftOutWhole {
+  held: ReadonlySet<string>;
+  pages: ReadonlySet<string>;
+  sessions: ReadonlySet<string>;
+  decisions: ReadonlySet<string>;
+}
+
+/** The Knowledge a row is, or is the history of. */
+function knowledgeItemOf(table: ProjectDataTable, row: ProjectDataRow): string | undefined {
+  if (table === "knowledge") return String(row.id);
+  if (table === "knowledge_audit" || table === "knowledge_feedback") return String(row.knowledge_id);
+  return undefined;
+}
+
+/** The verdict on a row of something the import leaves out whole; undefined when it belongs to none. */
+function leftOutVerdict(
+  table: ProjectDataTable,
+  row: ProjectDataRow,
+  current: ProjectDataRow | undefined,
+  columns: readonly string[],
+  { held, pages, sessions, decisions }: LeftOutWhole,
+): [PlannedRow["disposition"], string?, ProjectDataImportConflictCategory?] | undefined {
+  const item = knowledgeItemOf(table, row);
+  if (item !== undefined && held.has(item)) {
+    if (table === "knowledge") return ["conflict", OPPOSED_REASON, "content"];
+    // Not available to the rows that cite it unless it is stored: a new row of a held group is never written.
+    if (!current) return ["conflict", UNAVAILABLE_KNOWLEDGE_REASON, "dependency"];
+    return [equalRows(table, current, row, columns) ? "skip" : "keep"];
+  }
+  if (current) return undefined;
+  const page = knowledgePageIdOf(table, row);
+  if (page !== undefined && pages.has(page)) return ["conflict", DELETED_PAGE_REASON, "deleted"];
+  const ofDeletedSession = isDeletedSessionRow(table, row, String(row.id), sessions, decisions);
+  return ofDeletedSession ? ["conflict", DELETED_SESSION_REASON, "deleted"] : undefined;
+}
+
 /** `held` are the items of the groups this plan leaves as they are here, with their history (`importForks`). */
 function makePlan(
   db: DatabaseSync,
@@ -2829,7 +2866,12 @@ function makePlan(
   const conventionsWithdrawn: string[] = [];
   const pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
   const parentOwners = collectParentOwners(db, selectedBundle.tables, projectIds);
-  const deletedPageIds = deletedKnowledgePageIds(db, selectedBundle.tables);
+  const leftOutWhole: LeftOutWhole = {
+    held,
+    pages: deletedKnowledgePageIds(db, selectedBundle.tables),
+    sessions: deletedSessions,
+    decisions: deletedDecisionIds,
+  };
   // An audit event depends on the proposal as it will be stored, so a kept local proposal keeps its local state.
   onProposalStored = (row) => {
     const sourceProjectId = String(row.project_id);
@@ -3000,26 +3042,9 @@ function makePlan(
         plan(table, row, !equalRows(table, current, row, columns) ? "keep" : moved ? "update" : "skip");
         continue;
       }
-      const heldItem =
-        table === "knowledge"
-          ? id
-          : table === "knowledge_audit" || table === "knowledge_feedback"
-            ? String(row.knowledge_id)
-            : undefined;
-      // Not available to the rows that cite it unless it is stored: a new row of a held group is never written.
-      if (heldItem !== undefined && held.has(heldItem)) {
-        if (table === "knowledge") plan(table, row, "conflict", OPPOSED_REASON, "content");
-        else if (!current) plan(table, row, "conflict", UNAVAILABLE_KNOWLEDGE_REASON, "dependency");
-        else plan(table, row, equalRows(table, current, row, columns) ? "skip" : "keep");
-        continue;
-      }
-      const pageId = current ? undefined : knowledgePageIdOf(table, row);
-      if (pageId !== undefined && deletedPageIds.has(pageId)) {
-        plan(table, row, "conflict", DELETED_PAGE_REASON, "deleted");
-        continue;
-      }
-      if (!current && isDeletedSessionRow(table, row, id, deletedSessions, deletedDecisionIds)) {
-        plan(table, row, "conflict", DELETED_SESSION_REASON, "deleted");
+      const leftOut = leftOutVerdict(table, row, current, columns, leftOutWhole);
+      if (leftOut) {
+        plan(table, row, ...leftOut);
         continue;
       }
       if (dependencyError) {

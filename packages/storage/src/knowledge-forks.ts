@@ -463,6 +463,35 @@ interface Judged extends Linked<Judged> {
   root?: Judged;
 }
 
+/** The rows of the projects concerned here (L), in the file (F) and after the row rules (M). */
+interface Sides {
+  here: ReadonlyMap<string, ChainRow>;
+  there: ReadonlyMap<string, ChainRow>;
+  merged: ReadonlyMap<string, ChainRow>;
+}
+
+/** The trees of the three sides joined, each item knowing on which side it or a replacement of it is active. O(n). */
+function judgedTrees(sides: Sides) {
+  const union = new Map([...sides.there, ...sides.here, ...sides.merged]);
+  const side = (): Side => ({ tree: false, below: false });
+  const trees = replacementTrees<Judged>(union.values(), (row) => ({
+    row,
+    children: [],
+    here: side(),
+    there: side(),
+    merged: side(),
+  }));
+  for (const node of trees.order) node.root = node.parent?.root ?? node;
+  for (let at = trees.order.length - 1; at >= 0; at -= 1) {
+    const node = trees.order[at]!;
+    for (const name of ["here", "there", "merged"] as const) {
+      node[name].tree = node[name].below || sides[name].get(node.row.id)?.status === "active";
+      if (node.parent && node[name].tree) node.parent[name].below = true;
+    }
+  }
+  return trees;
+}
+
 /**
  * The groups, items joined by replacements, where what one computer keeps is gone after the import and the other did not
  * reject it knowingly. With L, F and M the rows here, in the file and after the row rules, K a "keep them all" decision
@@ -477,43 +506,17 @@ interface Judged extends Linked<Judged> {
  */
 function opposedGroups(
   db: DatabaseSync,
-  imported: ImportedKnowledge,
-  stored: ReadonlyMap<string, ChainRow>,
-  after: ReadonlyMap<string, ChainRow>,
+  history: readonly ProjectDataRow[],
+  sides: Sides,
   dying: readonly string[],
 ): Set<string> {
-  const file = new Map(imported.file.map((row) => [row.id, row]));
-  const union = new Map([...file, ...stored, ...imported.planned]);
-  const side = (): Side => ({ tree: false, below: false });
-  const { nodes, order } = replacementTrees<Judged>(union.values(), (row) => ({
-    row,
-    children: [],
-    here: side(),
-    there: side(),
-    merged: side(),
-  }));
-  const sides = [
-    ["here", stored],
-    ["there", file],
-    ["merged", after],
-  ] as const;
-  for (const node of order) node.root = node.parent?.root ?? node;
-  for (let at = order.length - 1; at >= 0; at -= 1) {
-    const node = order[at]!;
-    for (const [name, rows] of sides) {
-      node[name].tree = node[name].below || rows.get(node.row.id)?.status === "active";
-      if (node.parent && node[name].tree) node.parent[name].below = true;
-    }
-  }
-
+  const { nodes, order } = judgedTrees(sides);
   const doubtful = new Set(dying.map((id) => nodes.get(id)!.root));
   const forked = new Set(
     order.filter((node) => node.children.length > 1 && doubtful.has(node.root)).map((node) => node.row.id),
   );
   const local = [...keptDecisions(db, [...forked]).values()].flat();
-  const carried = imported.history.flatMap((row) =>
-    forked.has(String(row.knowledge_id)) ? (fileDecision(row) ?? []) : [],
-  );
+  const carried = history.flatMap((row) => (forked.has(String(row.knowledge_id)) ? (fileDecision(row) ?? []) : []));
   const opposed = new Set<Judged>();
   for (const [decisions, others, name] of [
     [local, carried, "here"],
@@ -534,38 +537,54 @@ function opposedGroups(
   return new Set(order.filter((node) => opposed.has(node.root!)).map((node) => node.row.id));
 }
 
-/**
- * What an import does to the forks, read before the write: one scan of the Knowledge of the projects concerned, and only
- * when a written row replaces another or a replacement active in the file is not active after the plan. `judge` is off
- * for a plan that already leaves the held groups out.
- */
-export function importForks(db: DatabaseSync, imported: ImportedKnowledge, judge: boolean): ImportForks {
-  const { planned, archived, file } = imported;
-  const none = { held: new Set<string>(), opened: new Set<string>() };
+/** The projects where a written row replaces another, or a replacement active in the file is not active after the plan. */
+function projectsConcerned({ planned, file, storedStatus }: ImportedKnowledge): Set<string> {
   const projects = new Set<string>();
   for (const row of planned.values()) if (row.supersedesId !== null) projects.add(row.projectId);
   for (const row of file) {
     if (row.supersedesId === null || row.status !== "active") continue;
-    if ((planned.get(row.id)?.status ?? imported.storedStatus(row.id)) !== "active") projects.add(row.projectId);
+    if ((planned.get(row.id)?.status ?? storedStatus(row.id)) !== "active") projects.add(row.projectId);
   }
-  if (projects.size === 0) return none;
-  const stored = db.prepare(FAMILIES_IN_SQL).all(idListJson([...projects])) as unknown as ChainRow[];
+  return projects;
+}
+
+/** The rows of the projects as the plan leaves them. */
+function rowsAfter(
+  stored: readonly ChainRow[],
+  { planned, archived }: ImportedKnowledge,
+  projects: ReadonlySet<string>,
+): Map<string, ChainRow> {
   const after = new Map(stored.map((row) => [row.id, row]));
   for (const row of planned.values()) if (projects.has(row.projectId)) after.set(row.id, row);
   for (const id of archived) {
     const row = after.get(id);
     if (row) after.set(id, { ...row, status: "archived" });
   }
+  return after;
+}
+
+/**
+ * What an import does to the forks, read before the write: one scan of the Knowledge of the projects concerned, and only
+ * when a written row replaces another or a replacement active in the file is not active after the plan. `judge` is off
+ * for a plan that already leaves the held groups out.
+ */
+export function importForks(db: DatabaseSync, imported: ImportedKnowledge, judge: boolean): ImportForks {
+  const none = { held: new Set<string>(), opened: new Set<string>() };
+  const projects = projectsConcerned(imported);
+  if (projects.size === 0) return none;
+  const stored = db.prepare(FAMILIES_IN_SQL).all(idListJson([...projects])) as unknown as ChainRow[];
+  const after = rowsAfter(stored, imported, projects);
 
   if (judge) {
     const here = new Map(stored.map((row) => [row.id, row]));
-    const offered = file.filter((row) => projects.has(row.projectId));
+    const offered = imported.file.filter((row) => projects.has(row.projectId));
     // A unit that dies has an item that was active on a side, and only replacements are units.
     const dying = [...here.values(), ...offered].flatMap((row) =>
       row.supersedesId !== null && row.status === "active" && after.get(row.id)?.status !== "active" ? [row.id] : [],
     );
     if (dying.length > 0) {
-      const held = opposedGroups(db, { ...imported, file: offered }, here, after, dying);
+      const there = new Map(offered.map((row) => [row.id, row]));
+      const held = opposedGroups(db, imported.history, { here, there, merged: after }, dying);
       if (held.size > 0) return { ...none, held };
     }
   }
