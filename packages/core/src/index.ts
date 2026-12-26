@@ -20,6 +20,7 @@ export * from "./list-search-terms.js";
 export * from "./path-key.js";
 export * from "./private-selection.js";
 export * from "./project-data-columns.js";
+export * from "./project-data-limits.js";
 export * from "./query-contract.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
@@ -40,6 +41,7 @@ export const API_ERROR_CODES = [
   "not_found",
   "conflict",
   "payload_too_large",
+  "stored_value_too_large",
   "unsupported_media_type",
   "host_not_allowed",
   "origin_not_allowed",

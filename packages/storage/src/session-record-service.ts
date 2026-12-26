@@ -125,6 +125,7 @@ import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
 import { hideSessionCopies } from "./database-redaction.js";
+import { runSessionWrite } from "./stored-value-limits.js";
 import {
   hiddenBlocks,
   type HiddenBlock,
@@ -426,7 +427,7 @@ export class SessionRecordService {
     }
 
     const project = decision.project;
-    const { written, session } = runImmediateSqlTransaction(this.db, () => {
+    const { written, session } = runSessionWrite(this.db, sessionId, () => {
       const written = this.applyVerification(sessionId, project.id, verification, new Map(), source, nowIso());
       // Read back inside: a write that is reported as failed leaves nothing behind.
       const session = this.dependencies.getSessionById(sessionId);
@@ -696,9 +697,9 @@ export class SessionRecordService {
     const askedGit =
       headBefore !== undefined ||
       (commitRead !== undefined && !(commitRead.ok && commitRead.commit.given !== undefined));
-    const written = runImmediateSqlTransaction<
+    const written = runSessionWrite<
       { answer: UpdateSessionMetadataResult } | { feedback: KnowledgeFeedbackResult; session: WorkSessionRecord }
-    >(this.db, () => {
+    >(this.db, input.sessionId, () => {
       const gate = atWrite(this.db, { ...decision, project });
       if ("moved" in gate) return { answer: refusal(gate.moved, { sessionId: input.sessionId }) };
       const { holds } = gate;
@@ -1043,7 +1044,7 @@ export class SessionRecordService {
     ]);
     const legacyRequest = input.privateSelection ? undefined : redactText(sent).value;
 
-    return runImmediateSqlTransaction(this.db, (): UpdateSessionSummaryResult => {
+    return runSessionWrite(this.db, input.sessionId, (): UpdateSessionSummaryResult => {
       const existingUpdate = this.db
         .prepare(
           `SELECT session_id, mode, summary AS entry, resulting_summary <> '' AS kept_copies
@@ -1193,7 +1194,7 @@ export class SessionRecordService {
       throw new Error("Session title must not be empty.");
     }
 
-    return runImmediateSqlTransaction(this.db, (): UpdateSessionTitleResult => {
+    return runSessionWrite(this.db, input.sessionId, (): UpdateSessionTitleResult => {
       const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
         { voided_at: string | null } | undefined;
       if (!current) {
@@ -1355,7 +1356,7 @@ export class SessionRecordService {
       : JSON.stringify(withOrigins(redactValue(sentPatch).value));
     const project = decision.project;
 
-    const result = runImmediateSqlTransaction(this.db, (): UpdateSessionWorkSummaryResult => {
+    const result = runSessionWrite(this.db, input.sessionId, (): UpdateSessionWorkSummaryResult => {
       const currentSession = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
         { voided_at: string | null } | undefined;
       if (!currentSession) {
@@ -1548,7 +1549,7 @@ export class SessionRecordService {
       printedSelection(selection),
     ]);
 
-    return runImmediateSqlTransaction(this.db, (): SaveSessionEditsResult => {
+    return runSessionWrite(this.db, input.sessionId, (): SaveSessionEditsResult => {
       const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
         { voided_at: string | null } | undefined;
       if (!current) return { outcome: "not_found", sessionId: input.sessionId };
@@ -1766,7 +1767,7 @@ export class SessionRecordService {
     const { projectId } = admission;
     const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");
     const reason = reasonResult.value || undefined;
-    return runImmediateSqlTransaction(this.db, () => {
+    return runSessionWrite(this.db, input.sessionId, () => {
       const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as {
         voided_at: string | null;
       };

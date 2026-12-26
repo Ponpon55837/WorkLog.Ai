@@ -1,0 +1,178 @@
+import {
+  MAX_PROJECT_DATA_ROW_BYTES,
+  MAX_PROJECT_DATA_VALUE_LENGTH,
+  PROJECT_DATA_EXPORT_COLUMNS,
+  projectDataRowExcess,
+  type ProjectDataExcess,
+  type ProjectDataTable,
+} from "@work-intelligence/core";
+import { runImmediateTransaction } from "./sqlite-transaction.js";
+import type { DatabaseSync } from "node:sqlite";
+
+type MessageLanguage = "zh-TW" | "en-US";
+/** What the caller can do about a refused write. */
+export type OversizeRemedy = "session" | "event" | "report_request" | "report_summary";
+
+const SESSION_FIELDS: Readonly<Record<string, string>> = {
+  summary: "summary",
+  work_summary_json: "workSummary",
+  changed_files_json: "changedFiles",
+  changed_files_provenance_json: "changedFilesProvenance",
+  changed_file_changes_json: "changedFileChanges",
+  verification_json: "verification",
+};
+const TEXT: Record<
+  MessageLanguage,
+  {
+    wholeRow: string;
+    named: (field: string) => string;
+    units: Record<ProjectDataExcess["limit"], string>;
+    say: (field: string, size: string, unit: string, max: string, held?: string) => string;
+    remedy: Record<OversizeRemedy, string>;
+  }
+> = {
+  "en-US": {
+    wholeRow: "The whole Session",
+    named: (field: string) => field,
+    units: { length: "characters", depth: "levels of nesting", bytes: "bytes" },
+    say: (field, size, unit, max, held) =>
+      `${field} would be ${size} ${unit}; the limit is ${max}${held === undefined ? "" : ` and it now holds ${held}`}. Nothing was stored. `,
+    remedy: {
+      session:
+        "Send a shorter value to replace it (mode `replace`, or changedFilesMode `replace` for file lists), or record the rest in another Session linked to this one.",
+      event:
+        "Shorten it (keep the conclusion, not the whole output) and send the call again with the same idempotencyKey.",
+      report_request: "Ask for a shorter range, or for one project.",
+      report_summary: "Shorten the blocks and publish again.",
+    },
+  },
+  "zh-TW": {
+    wholeRow: "這筆工作記錄整筆",
+    named: (field: string) => `${field} `,
+    units: { length: "字元", depth: "層巢狀", bytes: "位元組" },
+    say: (field, size, unit, max, held) =>
+      `${field}會變成 ${size} ${unit}，上限是 ${max}${held === undefined ? "" : `，目前是 ${held}`}。這次沒有寫入任何資料。`,
+    remedy: {
+      session:
+        "請用取代的方式寫入較短的內容（摘要用 mode `replace`，檔案清單用 changedFilesMode `replace`），或另開一筆接續這筆的工作記下其餘部分。",
+      event: "請縮短內容（留下結論，不必貼整段輸出），用同一個 idempotencyKey 重送。",
+      report_request: "請改用較短的期間，或只選一個專案。",
+      report_summary: "請縮短各段落後再發布。",
+    },
+  },
+};
+
+const TEXT_COLUMNS: readonly string[] = PROJECT_DATA_EXPORT_COLUMNS.sessions;
+const OCTETS = TEXT_COLUMNS.map((column) => `coalesce(octet_length(${column}), 0)`);
+// octet_length reads the record's header alone, and is at least the UTF-16 length; a unit is at most six JSON bytes.
+const MAY_EXCEED = `SELECT max(${OCTETS.join(", ")}) > ${MAX_PROJECT_DATA_VALUE_LENGTH}
+    OR (${OCTETS.join(" + ")}) * 6 + ${TEXT_COLUMNS.length * 64} > ${MAX_PROJECT_DATA_ROW_BYTES} AS over
+  FROM sessions WHERE id = ?`;
+
+/**
+ * A write that would store what no import takes (`projectDataRowExcess`). It is thrown inside the write's transaction,
+ * so nothing of the write is stored, and the same call can be sent again under its idempotency key.
+ */
+export class StoredValueTooLargeError extends Error {
+  public readonly code = "stored_value_too_large";
+
+  public constructor(
+    /** The field of the request, or undefined for the Session's row as a whole. */
+    public readonly field: string | undefined,
+    public readonly excess: ProjectDataExcess,
+    public readonly remedy: OversizeRemedy,
+    /** What the field holds now, in the unit of `excess.size`. */
+    public readonly held?: number,
+  ) {
+    super();
+    this.name = "StoredValueTooLargeError";
+    this.message = this.describe("en-US");
+  }
+
+  public describe(language: MessageLanguage): string {
+    const text = TEXT[language];
+    const number = (value: number) => value.toLocaleString("en-US");
+    const field = this.field === undefined ? text.wholeRow : text.named(this.field);
+    const said = text.say(
+      field,
+      number(this.excess.size),
+      text.units[this.excess.limit],
+      number(this.excess.max),
+      this.held === undefined ? undefined : number(this.held),
+    );
+    return `${said}${text.remedy[this.remedy]}`;
+  }
+}
+
+const sizeIn = (list: readonly ProjectDataExcess[], one: ProjectDataExcess) =>
+  list.find((other) => other.column === one.column && other.limit === one.limit)?.size ?? 0;
+
+function sessionRow(db: DatabaseSync, sessionId: string): Record<string, unknown> | undefined {
+  return db.prepare(`SELECT ${TEXT_COLUMNS.join(", ")} FROM sessions WHERE id = ?`).get(sessionId) as
+    Record<string, unknown> | undefined;
+}
+
+/** Refuses a new row a write is about to store. */
+export function refuseOversizedRow(
+  table: ProjectDataTable,
+  row: Readonly<Record<string, unknown>>,
+  field: (column: string | undefined) => string,
+  remedy: OversizeRemedy,
+): void {
+  const [excess] = projectDataRowExcess(table, row);
+  if (excess) throw new StoredValueTooLargeError(field(excess.column), excess, remedy);
+}
+
+/** over(row) of the stored Session; the row is read only when its sizes say it may be over a limit. */
+export function sessionExcess(db: DatabaseSync, sessionId: string): ProjectDataExcess[] {
+  const may = db.prepare(MAY_EXCEED).get(sessionId) as { over: number } | undefined;
+  return may?.over ? projectDataRowExcess("sessions", sessionRow(db, sessionId)!) : [];
+}
+
+/**
+ * Whether a Session written with `values` could be over a limit, without a read. With T the units of all its texts,
+ * T ≤ V ⟹ every |v| ≤ V, and M ≤ 6T + the short columns < R.
+ */
+export function mayExceedLimits(values: Readonly<Record<string, unknown>>): boolean {
+  const units = Object.values(values).reduce<number>(
+    (sum, value) => sum + (typeof value === "string" ? value.length : 0),
+    0,
+  );
+  return units > MAX_PROJECT_DATA_VALUE_LENGTH;
+}
+
+/**
+ * Refuses a write that left the Session over a limit it was not already as far over, so a Session an older version
+ * stored over a limit can still be read, edited and made smaller:
+ *
+ *   refuse(w) ⟺ ∃ x ∈ over(row'): size(x, row') > size(x, row)
+ */
+export function refuseGrownSession(
+  db: DatabaseSync,
+  sessionId: string,
+  before: readonly ProjectDataExcess[] = [],
+): void {
+  const grown = sessionExcess(db, sessionId).find((excess) => excess.size > sizeIn(before, excess));
+  if (!grown) return;
+  const field = grown.column === undefined ? undefined : (SESSION_FIELDS[grown.column] ?? grown.column);
+  throw new StoredValueTooLargeError(field, grown, "session");
+}
+
+/** One write of a Session, in its transaction, refused by `refuseGrownSession`. */
+export function runSessionWrite<T>(db: DatabaseSync, sessionId: string, write: () => T): T {
+  try {
+    return runImmediateTransaction(db, () => {
+      const before = sessionExcess(db, sessionId);
+      const result = write();
+      refuseGrownSession(db, sessionId, before);
+      return result;
+    });
+  } catch (error) {
+    if (!(error instanceof StoredValueTooLargeError) || error.excess.limit !== "length") throw error;
+    // The write is rolled back, so the row again holds what the caller can replace: its size is part of the answer.
+    const column = Object.keys(SESSION_FIELDS).find((name) => SESSION_FIELDS[name] === error.field);
+    const held = column === undefined ? undefined : sessionRow(db, sessionId)?.[column];
+    if (typeof held !== "string") throw error;
+    throw new StoredValueTooLargeError(error.field, error.excess, error.remedy, held.length);
+  }
+}

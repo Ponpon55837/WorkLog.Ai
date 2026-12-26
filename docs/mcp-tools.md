@@ -55,6 +55,8 @@ MCP 寫入會在同一個 SQLite write transaction 核對 schema。報告儲存�
 - `mode: "append"` 會遮蔽這次送出文字裡的區塊；區塊在已保存的摘要裡開頭時才需要選取。
 - 隱藏區塊是照內容比對：選取的區塊隱藏後，這個 Session 其他欄位、以及由欄位長出的列（未結事項、決定、標題與 verification 的歷史列）裡文字相同的區塊也一併隱藏；改寫過字句的內容不會被找到。沒被選取、但文字相同的區塊在別的欄位也會被隱藏。
 
+**寫入上限**：寫得進去的值，匯出檔就匯得回來。每個文字值最多 2,000,000 個 UTF-16 單位、JSON 最多 100 層、一列最多 32 MiB，量的是遮蔽憑證、正規化、合併之後實際要存下的值（所以合併多次累加、遮蔽讓文字變長也會被量到）。會讓某個值超過或更大時整筆拒絕、什麼都不寫，回應為 `code: "stored_value_too_large"`，帶 `field`、`size`、`limit`（只是附加時另帶目前的 `stored`）與可照做的 `error`；縮短後用同一個 `idempotencyKey` 重送即可。`events[].details` 超過 100 層在輸入檢查就回錯誤。修正前已存下的超限值仍可讀、可改、可縮短，只擋讓它變得更大的寫入。
+
 ## 更新與重新連線
 
 `pnpm setup:agents`、plugin 與 `pnpm start:mcp` 都會透過穩定的 MCP launcher（`apps/mcp/dist/launcher.js`）啟動 server。launcher 以子行程執行 `apps/mcp/dist/index.js`，在 Agent 與子行程之間逐行轉送 JSON-RPC；`pnpm build` 寫出新建置後，同一個 MCP 連線會自動改用新版，Agent 不必重新連線：

@@ -181,3 +181,4 @@ export {
   type ReadProbeSqlTotals,
   type ReadProbeTotals,
 } from "./query/read-probe.js";
+export { StoredValueTooLargeError } from "./stored-value-limits.js";

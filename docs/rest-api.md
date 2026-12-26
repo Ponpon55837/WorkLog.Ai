@@ -33,6 +33,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 | 404 | `not_found` | 找不到 API 路由或一般資源。 |
 | 409 | `conflict` | 一般資源狀態衝突。 |
 | 413 | `payload_too_large` | 請求或匯出資料超過大小上限。背景工作記憶體不足時改用 `backup_worker_out_of_memory`。 |
+| 413 | `stored_value_too_large` | 這次寫入會讓某個已存內容超過匯入能接受的上限，什麼都沒寫；`error` 依請求語言說明欄位、大小、上限與做法。 |
 | 415 | `unsupported_media_type` | 寫入請求未使用 JSON 格式。 |
 | 421 | `host_not_allowed` | `Host` 不在允許清單。 |
 | 503 | `service_unavailable` | 服務暫時無法完成請求。 |

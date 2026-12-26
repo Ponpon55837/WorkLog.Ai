@@ -13,6 +13,7 @@ import {
   databaseUnavailableReason,
   type DatabaseUnavailableReason,
   isDatabaseSchemaChangedError,
+  StoredValueTooLargeError,
   WorkIntelligenceStore,
   SWEEP_IDLE_MS,
 } from "@work-intelligence/storage";
@@ -433,6 +434,12 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     } catch (error) {
       if (error instanceof RequestBodyError) {
         sendError(response, error.statusCode, error.message);
+        return;
+      }
+
+      if (error instanceof StoredValueTooLargeError && !response.headersSent) {
+        const language = requestLanguage(request, parseRequestTarget(request.url || "/")!);
+        sendError(response, 413, error.describe(language), undefined, error.code);
         return;
       }
 
