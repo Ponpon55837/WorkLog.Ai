@@ -74,6 +74,7 @@ import { cleanList, knowledgeColumns, parseJson, toKnowledge, withKnowledgeDefau
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
+import type { VerdictId } from "./agent-verdicts.js";
 import { isLiveFeedback, LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import {
@@ -306,6 +307,8 @@ export function archiveKnowledge(
   db: DatabaseSync,
   ids: readonly string[],
   now?: string,
+  /** The Agent verdict that archives one of them, whose audit row takes its ID. */
+  verdict?: { id: VerdictId; knowledgeId: string },
 ): { conventionsWithdrawn: number } {
   let conventionsWithdrawn = 0;
   for (const id of ids) {
@@ -329,6 +332,7 @@ export function archiveKnowledge(
       ) as { updated_at: string };
     after.updatedAt = written.updated_at;
     insertKnowledgeAuditRow(db, {
+      ...(verdict?.knowledgeId === id ? { id: verdict.id } : {}),
       knowledge: after,
       before,
       action: "archived",
@@ -560,6 +564,8 @@ function inDoubtWith(
 const STALENESS_CACHE_KEYS = 512;
 
 interface KnowledgeAuditInput {
+  /** The Agent verdict behind the change (`agent-verdicts.ts`); a new ID otherwise. */
+  id?: string;
   knowledge: KnowledgeRecord;
   before?: KnowledgeRecord;
   action: KnowledgeAuditAction;
@@ -569,7 +575,7 @@ interface KnowledgeAuditInput {
 
 function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): string {
   const audit: KnowledgeAuditRecord = {
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     knowledgeId: input.knowledge.id,
     projectId: input.knowledge.projectId,
     action: input.action,
@@ -1261,7 +1267,8 @@ export class KnowledgeService {
     return index;
   }
 
-  public recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult {
+  /** `verdictId`: the Agent review verdict this replaces `supersedesId` for. */
+  public recordKnowledge(input: RecordKnowledgeInput, verdictId?: VerdictId): RecordKnowledgeResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
@@ -1379,7 +1386,12 @@ export class KnowledgeService {
           occurredAt: createdAt,
         });
         if (superseded) {
-          const archived = archiveKnowledge(this.db, supersededKnowledge(this.db, [knowledge.id]), createdAt);
+          const archived = archiveKnowledge(
+            this.db,
+            supersededKnowledge(this.db, [knowledge.id]),
+            createdAt,
+            verdictId ? { id: verdictId, knowledgeId: superseded.id } : undefined,
+          );
           if (archived.conventionsWithdrawn > 0) warnings.push(["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]);
         }
 
@@ -1442,6 +1454,8 @@ export class KnowledgeService {
   public updateKnowledge(
     input: UpdateKnowledgeInput,
     actor: KnowledgeConventionActor = "agent",
+    /** The Agent review verdict behind the update. */
+    verdictId?: VerdictId,
   ): UpdateKnowledgeResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
@@ -1575,6 +1589,7 @@ export class KnowledgeService {
         next.updatedAt = written.updated_at;
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
         const auditId = this.insertKnowledgeAudit({
+          ...(verdictId ? { id: verdictId } : {}),
           knowledge: next,
           before: cleanCurrent,
           action,
@@ -1703,6 +1718,8 @@ export class KnowledgeService {
     projectId: string,
     knowledgeId: string,
     confirmedSince: string,
+    /** The verdict being taken back: its own report, when it left one, else the first from `confirmedSince`. */
+    verdictId: VerdictId = "",
   ): WithdrawnConfirmation | undefined {
     return runImmediateSqlTransaction(this.db, (): WithdrawnConfirmation | undefined => {
       const row = knowledgeRowById(this.db, knowledgeId);
@@ -1714,15 +1731,18 @@ export class KnowledgeService {
                   EXISTS (SELECT 1 FROM knowledge_feedback later
                           WHERE later.knowledge_id = f.knowledge_id AND later.kind = 'manual_confirm'
                             AND (later.occurred_at > f.occurred_at
-                                 OR (later.occurred_at = f.occurred_at AND later.id > f.id))
+                                 OR (later.occurred_at = f.occurred_at AND a.sequence <
+                                     (SELECT b.sequence FROM knowledge_audit b WHERE b.id = later.id)))
                             AND ${LIVE_FEEDBACK_SQL("later")}) AS confirmed_again
            FROM knowledge_feedback f JOIN knowledge_audit a ON a.id = f.id
-           WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.occurred_at >= ? AND ${LIVE_FEEDBACK_SQL("f")}
-           ORDER BY f.occurred_at ASC, f.id ASC LIMIT 1`,
+           WHERE f.knowledge_id = @knowledgeId AND f.kind = 'manual_confirm' AND ${LIVE_FEEDBACK_SQL("f")}
+             AND CASE WHEN EXISTS (SELECT 1 FROM knowledge_feedback own WHERE own.id = @verdictId)
+                      THEN f.id = @verdictId ELSE f.occurred_at >= @since END
+           ORDER BY f.occurred_at ASC, a.sequence ASC LIMIT 1`,
         )
-        .get(knowledgeId, confirmedSince) as
+        .get({ knowledgeId, verdictId, since: confirmedSince }) as
         { id: string; occurred_at: string; before_json: string | null; confirmed_again: number } | undefined;
-      const before = priorConfirmation(confirmation?.before_json);
+      const before = confirmation && this.confirmedBefore(knowledgeId, confirmation);
       const stillLatest =
         confirmation !== undefined &&
         !confirmation.confirmed_again &&
@@ -1737,6 +1757,26 @@ export class KnowledgeService {
       this.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(updatedAt, confirmation.id);
       return { knowledge: this.withKnowledgeTrust(next), withdrawn: true };
     });
+  }
+
+  /**
+   * The confirmation that stands without this one: the latest other live manual confirmation, or what the audit row
+   * recorded when that is as late. The row does not know of one an import brought from another computer since.
+   */
+  private confirmedBefore(
+    knowledgeId: string,
+    confirmation: { id: string; before_json: string | null },
+  ): PriorConfirmation | undefined {
+    const recorded = priorConfirmation(confirmation.before_json);
+    const { latest } = this.db
+      .prepare(
+        `SELECT MAX(f.occurred_at) AS latest FROM knowledge_feedback f
+         WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.id <> ? AND ${LIVE_FEEDBACK_SQL("f")}`,
+      )
+      .get(knowledgeId, confirmation.id) as { latest: string | null };
+    return recorded && latest !== null && latest > (recorded.lastConfirmedAt ?? "")
+      ? { lastConfirmedAt: latest }
+      : recorded;
   }
 
   public getKnowledgeHistory(input: KnowledgeHistoryQuery): KnowledgeHistoryResult {

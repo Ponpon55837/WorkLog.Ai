@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  PROJECT_DATA_EXPORT_COLUMNS,
   AGENT_ANSWER_CHARACTERS,
   SERVER_STATUS_RESERVE,
   KEYSET_CURSOR_SHAPES,
@@ -79,7 +80,7 @@ import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
-import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
+import { CONVENTION_WITHDRAWN_WARNING, supersededKnowledge, type WithdrawnConfirmation } from "./knowledge-service.js";
 import { runReadUpkeep } from "./read-upkeep.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
@@ -90,6 +91,7 @@ import {
   readEffectiveDecision,
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
+import { standsAsArchivedBy, type VerdictId } from "./agent-verdicts.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import type { InDoubtResult } from "./knowledge-service.js";
@@ -109,8 +111,8 @@ import { settledStatus } from "./request-settlement.js";
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult;
-  updateKnowledge(input: UpdateKnowledgeInput, actor?: "user" | "agent"): UpdateKnowledgeResult;
+  recordKnowledge(input: RecordKnowledgeInput, verdictId?: VerdictId): RecordKnowledgeResult;
+  updateKnowledge(input: UpdateKnowledgeInput, actor: "user" | "agent", verdictId?: VerdictId): UpdateKnowledgeResult;
   pagesCitingSessions(projectId: string, sessionIds: ReadonlySet<string>): Array<{ slug: string; title: string }>;
   pendingPages(projectId: string): Array<{ slug: string; title: string }>;
   withKnowledgeTrustMany(items: KnowledgeRecord[]): KnowledgeRecord[];
@@ -120,6 +122,7 @@ interface Dependencies {
     projectId: string,
     knowledgeId: string,
     confirmedSince: string,
+    verdictId: VerdictId,
   ): WithdrawnConfirmation | undefined;
 }
 
@@ -714,7 +717,7 @@ export class AgentReviewService {
         if (!named || named.outcome !== "applied") return { outcome: "rejected", reason: "not_agent_reviewed" };
         if (named.overturned_at)
           return this.overturnAnswer(projectId, input.itemKind, input.itemId, { duplicate: true });
-        const effective = readEffectiveDecision<ItemRow>(this.db, projectId, input.itemKind, input.itemId);
+        const effective = this.standingDecision(projectId, input.itemKind, input.itemId);
         if (effective?.id !== named.id)
           return {
             outcome: "rejected",
@@ -765,7 +768,7 @@ export class AgentReviewService {
     itemId: string,
     extra: OverturnDetail,
   ): OverturnAgentReviewResult {
-    const standing = readEffectiveDecision<ItemRow>(this.db, projectId, itemKind, itemId);
+    const standing = this.standingDecision(projectId, itemKind, itemId);
     const item: OverturnDetail =
       itemKind === "decision"
         ? { decision: toDecision(this.decisionRow(projectId, itemId)!) }
@@ -797,6 +800,22 @@ export class AgentReviewService {
           }
         : {}),
     };
+  }
+
+  /**
+   * The Agent decision that stands on an item. A decision or candidate row names the request whose verdict it holds, so
+   * that one stands even beside a later one an import brought without its state; Knowledge has no such column.
+   */
+  private standingDecision(projectId: string, itemKind: AgentReviewItemKind, itemId: string): ItemRow | undefined {
+    if (itemKind === "knowledge") return readEffectiveDecision<ItemRow>(this.db, projectId, itemKind, itemId);
+    const reviewed = this.reviewedByAgent(projectId, itemKind, itemId);
+    if ("outcome" in reviewed || !reviewed.requestId) return undefined;
+    return this.db
+      .prepare(
+        `SELECT ${PROJECT_DATA_EXPORT_COLUMNS.agent_review_request_items.join(", ")} FROM agent_review_request_items
+         WHERE request_id = ? AND item_kind = ? AND item_id = ? AND outcome = 'applied' AND overturned_at IS NULL`,
+      )
+      .get(reviewed.requestId, itemKind, itemId) as ItemRow | undefined;
   }
 
   private itemExists(projectId: string, itemKind: AgentReviewItemKind, itemId: string): boolean {
@@ -1426,7 +1445,7 @@ export class AgentReviewService {
     if (!current) return { outcome: "skipped_stale" };
     if (!current.pending) return { outcome: "skipped_reviewed" };
     if (current.fingerprint !== item.fingerprint) return { outcome: "skipped_stale" };
-    if (verdict.itemKind === "knowledge") return this.decideKnowledge(request, rootPath, pending, verdict);
+    if (verdict.itemKind === "knowledge") return this.decideKnowledge(request, rootPath, item, pending, verdict);
     if (verdict.itemKind === "decision") {
       const row = pending.decisions.get(item.item_id)!;
       let status: "confirmed" | "rejected" | "promoted" = verdict.verdict === "confirm" ? "confirmed" : "rejected";
@@ -1497,16 +1516,24 @@ export class AgentReviewService {
   private decideKnowledge(
     request: RequestRow,
     rootPath: string,
+    item: ItemRow,
     pending: PendingRows,
     verdict: Extract<NormalizedVerdict, { itemKind: "knowledge" }>,
   ): Decided {
+    // The verdict's audit row is already here without its item: it was given in a copy of this data imported since.
+    if (this.db.prepare("SELECT 1 FROM knowledge_audit WHERE id = ?").get(item.id))
+      return { outcome: "skipped_reviewed" };
     const old = pending.knowledge.get(verdict.itemId)!.record;
     if (verdict.verdict !== "supersede") {
-      const updated = this.dependencies.updateKnowledge({
-        projectRoot: rootPath,
-        knowledgeId: old.id,
-        ...(verdict.verdict === "confirm" ? { confirm: true } : { status: "archived" as const }),
-      });
+      const updated = this.dependencies.updateKnowledge(
+        {
+          projectRoot: rootPath,
+          knowledgeId: old.id,
+          ...(verdict.verdict === "confirm" ? { confirm: true } : { status: "archived" as const }),
+        },
+        "agent",
+        item.id,
+      );
       return updated.outcome === "knowledge_updated"
         ? {
             outcome: "applied",
@@ -1516,17 +1543,20 @@ export class AgentReviewService {
     }
     const draft = verdict.knowledge;
     if (!draft) return { outcome: "skipped_stale" };
-    const recorded = this.dependencies.recordKnowledge({
-      projectRoot: rootPath,
-      idempotencyKey: `agent-review-${request.id}-${old.id}`,
-      kind: draft.kind ?? old.kind,
-      title: draft.title,
-      body: draft.body,
-      tags: draft.tags ?? old.tags,
-      references: draft.references ?? old.references,
-      appliesTo: draft.appliesTo ?? old.appliesTo,
-      supersedesId: old.id,
-    });
+    const recorded = this.dependencies.recordKnowledge(
+      {
+        projectRoot: rootPath,
+        idempotencyKey: `agent-review-${request.id}-${old.id}`,
+        kind: draft.kind ?? old.kind,
+        title: draft.title,
+        body: draft.body,
+        tags: draft.tags ?? old.tags,
+        references: draft.references ?? old.references,
+        appliesTo: draft.appliesTo ?? old.appliesTo,
+        supersedesId: old.id,
+      },
+      item.id,
+    );
     if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
     return {
       outcome: "applied",
@@ -1636,13 +1666,16 @@ export class AgentReviewService {
     let action: "confirmation_withdrawn" | "restored" | "unchanged" = "unchanged";
     let created: ReturnType<AgentReviewService["archiveCreated"]> | undefined;
     if (decision.verdict === "confirm") {
-      const withdrawn = this.dependencies.withdrawConfirmation(projectId, knowledgeId, decision.decided_at ?? "");
+      const since = decision.decided_at ?? "";
+      const withdrawn = this.dependencies.withdrawConfirmation(projectId, knowledgeId, since, decision.id);
       if (withdrawn?.withdrawn) action = "confirmation_withdrawn";
     } else {
       if (decision.verdict === "supersede") {
         created = this.archiveCreated(projectId, projectRoot, decision.knowledge_id ?? undefined);
       }
-      action = this.restoreArchived(projectId, projectRoot, knowledgeId);
+      action = standsAsArchivedBy(this.db, knowledgeId, decision)
+        ? this.restoreArchived(projectId, projectRoot, knowledgeId)
+        : "unchanged";
     }
     const knowledge = this.knowledgeRows(projectId, [knowledgeId])[0]!;
     return {
@@ -1651,10 +1684,16 @@ export class AgentReviewService {
     };
   }
 
+  /**
+   * Not when an earlier version is active again: that can only have been chosen after the verdict, and restoring this one
+   * would archive it.
+   */
   private restoreArchived(projectId: string, projectRoot: string, knowledgeId: string): "restored" | "unchanged" {
     const [row] = this.knowledgeRows(projectId, [knowledgeId]);
     if (row?.status !== "archived") return "unchanged";
-    const restored = this.dependencies.updateKnowledge({ projectRoot, knowledgeId, status: "active" });
+    const restoredRow = { id: row.id, projectId, status: "active", supersedesId: row.supersedes_id ?? null };
+    if (supersededKnowledge(this.db, [row.id], new Map([[row.id, restoredRow]])).length > 0) return "unchanged";
+    const restored = this.dependencies.updateKnowledge({ projectRoot, knowledgeId, status: "active" }, "user");
     return restored.outcome === "knowledge_updated" ? "restored" : "unchanged";
   }
 

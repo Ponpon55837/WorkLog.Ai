@@ -102,6 +102,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- **Overturning an Agent verdict takes back only what that verdict did (#608).** After the Agent archived Knowledge, a person could restore it and archive it again, and overturning the old verdict restored it once more. It now stays archived: the response says `unchanged`. The same holds when an earlier version was chosen again, when another computer's verdict or confirmation arrived by import, and for a decision or candidate whose row holds another verdict. A verdict whose audit record an import already brought is no longer given a second time (`skipped_reviewed`). / **推翻 Agent 的裁決只撤回那次裁決造成的狀態。** Agent 封存後，人還原又重新封存，推翻舊裁決不再把它還原（回應 `unchanged`）。人改選回前一版、匯入帶來另一台的裁決或人工確認、決策與候選列上持有的是另一筆裁決時，也只動自己造成的部分。裁決的稽核紀錄已由匯入帶來時，不會再裁決一次（`skipped_reviewed`）。
 - `verification.gaps` is accepted with any verification status, and the Web editor no longer drops the gaps of a Session that is in progress or not run. / 任何驗證狀態都可以帶 `verification.gaps`，網頁編輯器不再清掉進行中或未執行 Session 的未驗證範圍。
 - **Search finds Japanese words with a long vowel mark, and words with combining marks (storage, Web, MCP).** `サーバー` was cut into single characters, and Thai or Hindi words lost their vowel marks or were not indexed. The index is rebuilt by the 1.8 upgrade. In a database that mixes Japanese, Thai or Hindi text, the order of search results may differ slightly from before.
 - **搜尋找得到含長音的日文詞和含組合記號的詞（儲存層、Web、MCP）。** 以前 `サーバー` 被切成單字，泰文、印地文的詞會掉母音記號或沒被索引。1.8 升級本來就會重建索引。資料庫混有日文、泰文、印地文時，搜尋結果的先後可能和以前略有不同。

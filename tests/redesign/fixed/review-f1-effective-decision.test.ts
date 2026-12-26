@@ -54,7 +54,8 @@ describe("review F1: one effective Agent decision", () => {
     // Written first with the greater ID, then the archive with the smaller ID: IDs and write order disagree.
     verdict("rq1", "z-first-written", "confirm", time);
     verdict("rq2", "a-second-written", "archive", time);
-    f.db.prepare("UPDATE knowledge SET status = 'archived' WHERE id = 'rk-0'").run();
+    // The archive leaves its audit row, as every write of one does: without it no verdict can be said to have made it.
+    f.store.updateKnowledge({ projectRoot: owner.root, knowledgeId: "rk-0", status: "archived" });
     const list = f.store.listAgentReviewedKnowledge({ projectRoot: owner.root }) as unknown as Listed;
     expect(list.items.map((item) => item.verdict)).toEqual(["archive"]);
     overturnListed(list.items[0]!);
