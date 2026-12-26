@@ -92,7 +92,7 @@ test("Next from a Session opened in a single-project report stays in that report
   await expect(
     page
       .locator(".ui-side-panel")
-      .getByText(new RegExp(`^${textIn("zh-TW", "session.readerPosition", { index: "[12]", total: 2 })}$`)),
+      .getByText(new RegExp(`^${textIn("zh-TW", "attention.position", { index: "[12]", total: 2 })}$`)),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]session=/);

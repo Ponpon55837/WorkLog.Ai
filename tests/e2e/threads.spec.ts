@@ -377,7 +377,7 @@ test("keeps the chosen record when an earlier one becomes the thread's start", a
   await expect(listRows(page).first()).toContainText("Reed beginning");
   await expect(listRows(page).first()).toHaveAttribute("aria-current", "true");
   await expect(page.getByTestId("thread-detail")).toContainText("Fictional summary of Reed middle.");
-  await expect(page.getByTestId("reader-toolbar")).toContainText(tt("threads.position", { index: 1, total: 1 }));
+  await expect(page.getByTestId("reader-toolbar")).toContainText(tt("attention.position", { index: 1, total: 1 }));
   await expect(page).not.toHaveURL(new RegExp(`thread=${start}`));
   rmSync(harbour, { recursive: true, force: true });
 });

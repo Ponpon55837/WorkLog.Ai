@@ -75,7 +75,7 @@ const selected = computed(
 const selectedKey = computed(() => (selected.value ? hotspotKey(selected.value) : ""));
 const position = computed(() => hotspots.value.findIndex((item) => hotspotKey(item) === selectedKey.value));
 const positionText = computed(() =>
-  position.value < 0 ? "" : t("threads.position", { index: position.value + 1, total: hotspots.value.length }),
+  position.value < 0 ? "" : t("attention.position", { index: position.value + 1, total: hotspots.value.length }),
 );
 const periodLabel = computed(() => periodOptions.find((option) => option.value === period.value)?.label ?? "");
 const showAllSessions = computed(() => hotspotsPeriod.value?.groupBy === "file");

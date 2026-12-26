@@ -194,7 +194,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
       <ReaderBackButton v-if="backable" :label="t('knowledge.backToList')" @click="emit('back')" />
       <ReaderTools>
         <span class="reader-position">
-          <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
+          <template v-if="position > 0">{{ t("attention.position", { index: position, total }) }}</template>
         </span>
         <UiIconButton :icon="PhPencilSimple" :label="t('knowledge.edit')" @click="emit('action', 'edit', item)" />
         <UiIconButton :icon="PhSealCheck" :label="t('knowledge.stillValid')" @click="emit('action', 'confirm', item)" />

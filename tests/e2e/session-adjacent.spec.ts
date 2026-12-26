@@ -52,7 +52,7 @@ function heading(page: Page, batch: number, tag: string) {
 }
 
 function position(index: number, total: number) {
-  return textIn("zh-TW", "session.readerPosition", { index, total });
+  return textIn("zh-TW", "attention.position", { index, total });
 }
 
 function place(page: Page, text: string) {

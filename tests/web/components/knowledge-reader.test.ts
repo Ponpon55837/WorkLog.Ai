@@ -208,7 +208,7 @@ describe("KnowledgeReader content", () => {
   it("names its place in the list only when the list holds it", async () => {
     const shown = (position: number) => render({ item: item(), position, total: 3 } as never);
 
-    expect(await shown(2)).toContain(t("knowledge.recordPosition", { position: 2, total: 3 }));
-    expect(await shown(0)).not.toContain(t("knowledge.recordPosition", { position: 0, total: 3 }));
+    expect(await shown(2)).toContain(t("attention.position", { index: 2, total: 3 }));
+    expect(await shown(0)).not.toContain(t("attention.position", { index: 0, total: 3 }));
   });
 });
