@@ -413,7 +413,7 @@ REST JSON 寫入要求 `Content-Type: application/json`，HTTP body 與 MCP stdi
 
 ### 私密區塊的副本遮罩
 
-寫入時遮住使用者選取的區塊之後，同一個交易裡要把該 Session 其他儲存格的副本一起遮掉（`hideSessionCopies`）。比對用的文字是套用內容規則之後的區塊（先遮過的憑證才對得上），以整個區塊的字面值在整個 Session 的副本裡找。
+寫入時遮住使用者選取的區塊之後，同一個交易裡要把該 Session 其他儲存格的副本一起遮掉（`hideSessionCopies`）。比對用的文字是套用內容規則之後的區塊（先遮過的憑證才對得上），以整個區塊的字面值在整個 Session 的副本裡找。標記比短的區塊長，所以每一列寫回前用 `projectDataRowExcess` 量一次：會讓那一列超過寫入上限或超得更多時，整次寫入拒絕、什麼都不存。
 
 清單（`nextSteps`、`decisions`）在 `outstanding_items`、`outstanding_cleanup_request_items`、`session_decisions` 一項一列，歷史列夾在其中、沒有可用的順序，所以逐列判定。清單文字是各項以一個換行相連，第 j 項的起點是 o_j = Σ_{t<j}(len_t + 1)，區塊 [s_i, e_i) 落在第 j 項的片段是 [max(s_i, o_j), min(e_i, o_j + len_j)) − o_j（core 的 `cutToItems`，寫入時遮罩與副本遮罩共用）。橫跨兩項以上的區塊，在來源清單的那幾張表裡：列尾等於首段就遮列尾、整列等於中段就遮整列、列首等於末段就遮列首，不要求其他段同時存在。已接受的取捨：同一來源範圍內，與中段同字的歷史列一律遮。欄位目前仍寫著的文字不是副本。成本是每列 O(跨項區塊數) 次字串比較。
 

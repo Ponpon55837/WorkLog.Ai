@@ -4,8 +4,11 @@ import {
   cutToItems,
   listTextOf,
   privateBlocksOf,
+  PROJECT_DATA_EXPORT_COLUMNS,
   projectListRow,
   type PrivateSelectionField,
+  type ProjectDataExcess,
+  type ProjectDataTable,
   type RedactionSummary,
   type SensitiveDataKind,
 } from "@work-intelligence/core";
@@ -21,6 +24,7 @@ import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
 import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redaction.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 import { rewriteFile } from "./sqlite-transaction.js";
+import { grownExcess, mayExceedLimits, StoredValueTooLargeError } from "./stored-value-limits.js";
 
 export type DatabaseRedactionErrorCode =
   | "DATABASE_MISSING"
@@ -28,7 +32,8 @@ export type DatabaseRedactionErrorCode =
   | "DATABASE_INVALID"
   | "DATABASE_BACKUP_FAILED"
   | "DATABASE_REDACTION_FAILED"
-  | "PRIVATE_BLOCK_SCOPE_INVALID";
+  | "PRIVATE_BLOCK_SCOPE_INVALID"
+  | "PRIVATE_BLOCK_TOO_LARGE";
 
 export class DatabaseRedactionError extends Error {
   public constructor(
@@ -362,6 +367,32 @@ function liveTexts(own: OwnFields | undefined): Set<string> {
   return live;
 }
 
+const isExported = (table: DataTable): table is DataTable & ProjectDataTable => table in PROJECT_DATA_EXPORT_COLUMNS;
+
+/** The read of one row of `table` as an export holds it. */
+function exportedRowRead(database: DatabaseSync, table: ProjectDataTable): StatementSync {
+  const stored = columnsFor(database, table);
+  const columns = PROJECT_DATA_EXPORT_COLUMNS[table].filter((column) => stored.has(column));
+  return database.prepare(`SELECT ${columns.join(", ")} FROM ${table} WHERE rowid = ?`);
+}
+
+/** Refuses the write when a marker longer than its block takes a copy over a limit. */
+function refuseGrownCopy(
+  database: DatabaseSync,
+  table: DataTable,
+  row: Readonly<Record<string, unknown>>,
+  cells: ReadonlyMap<string, string>,
+): void {
+  const written = Object.fromEntries(cells);
+  // The Session's own row is measured once, after the whole write (`refuseGrownSession`).
+  if (table === "sessions" || !isExported(table) || !mayExceedLimits({ ...row, ...written })) return;
+  const before = exportedRowRead(database, table).get(Number(row.__rowid__)) as Record<string, unknown>;
+  const excess = grownExcess(table, before, { ...before, ...written });
+  if (!excess) return;
+  const held = excess.limit === "length" ? String(before[excess.column!]).length : undefined;
+  throw new StoredValueTooLargeError(excess.column ? `${table}.${excess.column}` : table, excess, "copy", held);
+}
+
 /**
  * Inside the transaction of a write that hid blocks of Session s, after the write stored its fields: hides every copy
  * of those blocks in C(s), by the same masking as the write. With `hidden` the blocks as the written fields held them
@@ -379,7 +410,8 @@ function liveTexts(own: OwnFields | undefined): Set<string> {
  *
  * A copy authorises nothing new: the stretches are exactly the occurrences of the blocks the writer selected, or of
  * their parts in the rows of their own section. Reads the rows of s by σ in each table (prepared once per
- * connection); writes only the cells that change.
+ * connection); writes only the cells that change. Throws `StoredValueTooLargeError` for a row the markers would take
+ * over a limit of an import.
  */
 export function hideSessionCopies(
   database: DatabaseSync,
@@ -438,6 +470,7 @@ export function hideSessionCopies(
       }
     }
     for (const [row, cells] of masked) {
+      refuseGrownCopy(database, table, row, cells);
       for (const [field, value] of cells) hide(read, Number(row.__rowid__), field, value);
       changed.rows += 1;
     }
@@ -476,6 +509,57 @@ function addSummary(target: RedactionSummary, source: RedactionSummary): void {
 
 function scopeError(message: string): DatabaseRedactionError {
   return new DatabaseRedactionError("PRIVATE_BLOCK_SCOPE_INVALID", message);
+}
+
+const MAX_NAMED_TOO_LARGE = 20;
+const TOO_LARGE_UNITS: Record<ProjectDataExcess["limit"], string> = {
+  length: "字元",
+  depth: "層巢狀",
+  bytes: "位元組",
+};
+
+/** The rows a cleanup's markers would take over a limit of an import. */
+class RowsTooLarge {
+  private readonly lines: string[] = [];
+  private readonly reads = new Map<DataTable, StatementSync>();
+  private total = 0;
+
+  public constructor(private readonly database: DatabaseSync) {}
+
+  /** Judges one row before it is written, against what an export makes of it without the cleanup. */
+  public judge(table: DataTable, rowid: number, owner: string, cells: Readonly<Record<string, unknown>>): void {
+    if (!isExported(table)) return;
+    const read = this.reads.get(table) ?? exportedRowRead(this.database, table);
+    this.reads.set(table, read);
+    const stored = read.get(rowid) as Record<string, unknown>;
+    if (
+      !Object.entries(cells).some(([field, value]) => String(value ?? "").length > String(stored[field] ?? "").length)
+    )
+      return;
+    const masked = { ...stored };
+    for (const field of REDACTED_TEXT_FIELDS[table]) {
+      const value = stored[field];
+      if (typeof value === "string") masked[field] = redactCell(table, field, value, stored, false).value;
+    }
+    const excess = grownExcess(table, masked, { ...masked, ...cells });
+    if (!excess) return;
+    this.total += 1;
+    if (this.lines.length === MAX_NAMED_TOO_LARGE) return;
+    const place = owner ? `工作記錄 ${owner}` : `記錄 ${String(stored.id ?? "")}`;
+    const number = (value: number) => value.toLocaleString("en-US");
+    this.lines.push(
+      `- ${place}，${table}${excess.column ? `.${excess.column}` : ""}：${number(excess.size)} ${TOO_LARGE_UNITS[excess.limit]}（上限 ${number(excess.max)}）`,
+    );
+  }
+
+  public refuse(): void {
+    if (this.total === 0) return;
+    const rest = this.total - this.lines.length;
+    throw new DatabaseRedactionError(
+      "PRIVATE_BLOCK_TOO_LARGE",
+      `私密區塊整理沒有執行，資料庫沒有變更：有 ${this.total} 筆記錄換成標記後會超過匯入能接受的上限。\n${this.lines.join("\n")}${rest > 0 ? `\n- 另有 ${rest} 筆` : ""}\n請先刪除列出的記錄（工作記錄要先作廢再永久刪除），能編輯的也可以先縮短，再執行一次。`,
+    );
+  }
 }
 
 interface RowPlace {
@@ -821,6 +905,8 @@ function applyToDatabase(
   const dirty = new Set<string>();
   const lists = readSessionLists(database, inScope, scopedFields, scope !== undefined);
   const listCounts: RedactedListCounts = {};
+  // The content rules alone never add to what an export already measures: only a cleanup's markers do.
+  const tooLarge = scope === undefined ? undefined : new RowsTooLarge(database);
   /** The items each Session's field takes from its listed rows. */
   const followed = new Map<string, Map<string, Map<number, string>>>();
   const count = (owner: string, table: string, record: string, field: string, hidden: RedactionSummary) => {
@@ -870,6 +956,7 @@ function applyToDatabase(
       for (const { row, text } of plan.writes) {
         count(row.owner, table, row.id, "text", hiddenIn(row.text, text));
         if (row.owner) dirty.add(row.owner);
+        tooLarge?.judge(table, row.rowid, row.owner, { text });
         write?.run(text, row.rowid);
       }
       for (const [owner, items] of plan.items) {
@@ -953,6 +1040,12 @@ function applyToDatabase(
       if (owner) {
         dirty.add(owner);
       }
+      tooLarge?.judge(
+        table,
+        Number(row.__rowid__),
+        owner,
+        Object.fromEntries(textFields.map((field, index) => [field, values[index]])),
+      );
       if (update) {
         update.run(...values, Number(row.__rowid__));
       }
@@ -970,8 +1063,10 @@ function applyToDatabase(
     for (const [section, items] of sections) document = replaceListItems(document, section, items);
     count(owner, "sessions", owner, "work_summary_json", hiddenIn(list.stored, document));
     dirty.add(owner);
+    tooLarge?.judge("sessions", list.rowid, owner, { work_summary_json: document });
     writeField?.run(document, list.rowid);
   }
+  tooLarge?.refuse();
 
   if (apply) {
     const sessionColumns = tableExists(database, "sessions") ? columnsFor(database, "sessions") : new Set<string>();

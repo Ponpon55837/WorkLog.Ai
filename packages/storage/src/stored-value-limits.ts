@@ -11,7 +11,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 type MessageLanguage = "zh-TW" | "en-US";
 /** What the caller can do about a refused write. */
-export type OversizeRemedy = "session" | "resend" | "report_request" | "report_summary";
+export type OversizeRemedy = "session" | "resend" | "copy" | "report_request" | "report_summary";
 
 const SESSION_FIELDS: Readonly<Record<string, string>> = {
   summary: "summary",
@@ -42,6 +42,7 @@ const TEXT: Record<
         "Send a shorter value to replace it (mode `replace`; for file lists changedFilesMode `replace`, with changedFiles sent in the same call), or record the rest in another Session linked to this one.",
       resend:
         "Shorten it (keep the conclusion, not the whole output) and send the call again with the same idempotencyKey.",
+      copy: "Another record of this Session holds many copies of the passage to hide. Take the passage out of the text you save, instead of hiding it, and send it again. The copies in that record stay; to remove them, void this Session and delete it permanently.",
       report_request: "Ask for a shorter range, or for one project.",
       report_summary: "Shorten the blocks and publish again.",
     },
@@ -56,6 +57,7 @@ const TEXT: Record<
       session:
         "請用取代的方式寫入較短的內容（摘要用 mode `replace`，檔案清單用 changedFilesMode `replace`，並在同一次呼叫連同 changedFiles 一起送），或另開一筆接續這筆的工作記下其餘部分。",
       resend: "請縮短內容（留下結論，不必貼整段輸出），用同一個 idempotencyKey 重送。",
+      copy: "這筆工作的另一筆記錄裡有很多份要隱藏的同一段文字。請從要保存的內容刪掉那一段（不要用隱藏），再送一次。那筆記錄裡的幾份會留著；要移除，請把這筆工作作廢後永久刪除。",
       report_request: "請改用較短的期間，或只選一個專案。",
       report_summary: "請縮短各段落後再發布。",
     },
@@ -106,6 +108,16 @@ export class StoredValueTooLargeError extends Error {
 
 const sizeIn = (list: readonly ProjectDataExcess[], one: ProjectDataExcess) =>
   list.find((other) => other.column === one.column && other.limit === one.limit)?.size ?? 0;
+
+/** The limit `after` is over by more than `before`, the same row until now. */
+export function grownExcess(
+  table: ProjectDataTable,
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+): ProjectDataExcess | undefined {
+  const held = projectDataRowExcess(table, before);
+  return projectDataRowExcess(table, after).find((excess) => excess.size > sizeIn(held, excess));
+}
 
 function sessionRow(db: DatabaseSync, sessionId: string): Record<string, unknown> | undefined {
   return db.prepare(`SELECT ${TEXT_COLUMNS.join(", ")} FROM sessions WHERE id = ?`).get(sessionId) as
