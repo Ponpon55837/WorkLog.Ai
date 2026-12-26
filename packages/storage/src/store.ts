@@ -1704,6 +1704,16 @@ export class WorkIntelligenceStore {
       report = this.withHotspotRisks(period.report, period.range, "zh-TW");
     }
     const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
+    const { from, to } = scope.range;
+    const frame: ReportPageFrame = {
+      query: {
+        ...(options.from && options.to ? { from, to } : { period: options.period, date: from }),
+        ...(scope.project ? { projectId: scope.project.id } : {}),
+        ...(filter.evidenceKind ? { evidenceKind: filter.evidenceKind } : {}),
+        ...(filter.evidenceQuery ? { evidenceQuery: filter.evidenceQuery } : {}),
+      },
+      ...(report ? { report } : {}),
+    };
     // Each Session's sources are read once, whether a weight or the page reads them first.
     const sources = new Map<string, ReportSource>();
     const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
@@ -1721,7 +1731,7 @@ export class WorkIntelligenceStore {
           ? {
               budget: {
                 capacity: budget.capacity,
-                frame: () => budget.frame(report ? { report } : {}),
+                frame: () => budget.frame(frame),
                 // A Session's own size is a lower bound of its source's: its evidence is read for the page only. A source's
                 // preview holds no project name, so this weight does not ask for it (listByCursor reads the page's names in
                 // one statement before `exact`).
@@ -1736,7 +1746,7 @@ export class WorkIntelligenceStore {
     if (page.outcome !== "sessions") return page;
     return {
       outcome: "report_sources" as const,
-      ...(report ? { report } : {}),
+      ...frame,
       sources: sourcesOf(page.items),
       completeness: page.completeness,
     };

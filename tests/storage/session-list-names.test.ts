@@ -909,7 +909,7 @@ describe("the source pages of a report read their names in one statement a page"
         limit: SESSION_DIGESTS_PAGE_LIMIT,
         budget: {
           capacity: 24_000,
-          frame: (frame) => agentReportFrameLength(frame.report, 24_000),
+          frame: (frame) => agentReportFrameLength(frame, 24_000),
           weigh: agentSourceWeight,
         },
       });

@@ -59,7 +59,7 @@ function agentReport(store: WorkIntelligenceStore, maxCharacters = 24_000, curso
     limit: SESSION_DIGESTS_PAGE_LIMIT,
     budget: {
       capacity: maxCharacters,
-      frame: (frame) => agentReportFrameLength(frame.report, maxCharacters),
+      frame: (frame) => agentReportFrameLength(frame, maxCharacters),
       weigh: agentSourceWeight,
     },
   });
@@ -373,7 +373,7 @@ describe("Agent report context pages", () => {
     if (read.outcome !== "report_sources" || !read.report) throw new Error("Expected a first page");
     const completeness = { state: "pending", projection: "session_paths", reason: "newer_version" } as const;
     const report = { ...read.report, completeness };
-    expect(agentReportFrameLength(report, 24_000)).toBeGreaterThan(agentReportFrameLength(read.report, 24_000));
+    expect(agentReportFrameLength({ ...read, report }, 24_000)).toBeGreaterThan(agentReportFrameLength(read, 24_000));
     expect(toAgentReport({ ...read, report }, 24_000).completeness).toMatchObject(completeness);
   });
 

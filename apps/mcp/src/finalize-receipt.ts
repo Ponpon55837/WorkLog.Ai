@@ -224,6 +224,7 @@ const SHAPES = {
     sessionId: ID,
     sessionIdOmitted: oneOf("too_wide"),
     suggestedTool: oneOf("work_update_session_summary"),
+    suggestedToolNeeds: oneOf("idempotencyKey"),
     server: SERVER,
   },
   rejected: {
@@ -537,6 +538,8 @@ export function toFinalizeReceipt(
       if (!id) receipt.put("sessionIdOmitted", "too_wide");
     }
     receipt.put("suggestedTool", result.suggestedTool);
+    // Its own key beside the sessionId above: a caller that copies the two alone is refused.
+    if (result.suggestedTool) receipt.put("suggestedToolNeeds", "idempotencyKey");
     putServer(receipt, around.server);
     return receipt.value;
   }

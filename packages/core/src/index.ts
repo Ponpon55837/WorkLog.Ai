@@ -2071,8 +2071,16 @@ export interface ReportSource {
   evidence: ReportEvidence[];
 }
 
-/** What frames the sources of a report page: the period's report, on the first page only. */
+/** The arguments that ask for the same report again: a named period by its first day, so not by today, or a custom one. */
+export type ReportQueryArguments = ({ period: ReportPeriod; date: string } | ReportRange) & {
+  projectId?: string;
+  evidenceKind?: ReportEvidenceKind;
+  evidenceQuery?: string;
+};
+
+/** What frames the sources of a report page: its query and, on the first page only, the period's report. */
 export interface ReportPageFrame {
+  query: ReportQueryArguments;
   report?: WorkReport;
 }
 
@@ -2080,9 +2088,8 @@ export interface ReportPageFrame {
  * One page of a period's source Sessions with their evidence, newest completion first (the report's order). The first
  * page (no cursor) also carries the period's report, whose own Session list and evidence are not this page's.
  */
-export interface ReportSourcesResult {
+export interface ReportSourcesResult extends ReportPageFrame {
   outcome: "report_sources";
-  report?: WorkReport;
   sources: ReportSource[];
   completeness: Completeness;
 }

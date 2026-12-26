@@ -215,6 +215,8 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
         `.items[].verification.status .report.completedWork[].verification.status
          .report.sessions[].verification.status`,
       ],
+      // what the caller asked for, given back; no row of the database
+      ["fixed", ".query.period .query.date"],
       // the three changed_files columns, the index's input (NOT_EACH: fixed, r11 L5)
       [
         "fixed",

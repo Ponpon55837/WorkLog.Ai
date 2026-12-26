@@ -143,7 +143,7 @@ describe("custom-range reports", () => {
       to: "2030-01-02",
       budget: {
         capacity: 24_000,
-        frame: (frame) => agentReportFrameLength(frame.report, 24_000),
+        frame: (frame) => agentReportFrameLength(frame, 24_000),
         weigh: agentSourceWeight,
       },
     });
