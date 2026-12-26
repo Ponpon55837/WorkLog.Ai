@@ -93,7 +93,8 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     return;
   }
   if (version === 78) {
-    db.exec("ALTER TABLE knowledge_pages DROP COLUMN source_marks_json");
+    db.exec(`DROP INDEX IF EXISTS idx_knowledge_pages_update_requested;
+    ALTER TABLE knowledge_pages DROP COLUMN source_marks_json;`);
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

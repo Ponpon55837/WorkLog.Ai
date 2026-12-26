@@ -2900,7 +2900,11 @@ const MIGRATIONS: SchemaMigration[] = [
     // content times; only then is a content time before `updated_at` cleared, since 1.7.x did not move it for every edit
     // and the version of such a row is its `updated_at`. Both are written with the triggers off: they move no data
     // revision, stamp or queue.
-    sql: "ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;",
+    // The partial index holds the pages with an update request, with the request time: the waiting list reads them
+    // without reading a page's sections.
+    sql: `ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;
+      CREATE INDEX idx_knowledge_pages_update_requested ON knowledge_pages(project_id, id, update_requested_at)
+        WHERE update_requested_at IS NOT NULL;`,
     after: (db) => {
       withoutTableTriggers(db, "knowledge_pages", () => landSourceMarks(db));
       withoutTableTriggers(db, "sessions", () =>

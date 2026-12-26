@@ -104,6 +104,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A Knowledge page you or an Agent asked to update stays in “Needs attention” until it is handled, however many other pages were updated since (#654). Before, it disappeared once 200 newer pages existed.
+  要求更新的知識頁，不管之後有多少頁更新過，都會留在「需要處理」直到處理完（#654）。以前只要有 200 張更新的頁，它就會消失。
 - An edit of a Session is now always ranked after the copy it was made on, even when this computer's clock is behind the clock that wrote that copy. Known limit: once a clock that ran ahead has written a copy, edits made apart on two computers are ordered by how many there were, not by when.
   修改工作紀錄一定排在手上那一版之後，即使這台電腦的時鐘比寫下那一版的電腦慢。已知限制：某台時鐘曾經超前寫過一版之後，兩台分開做的修改改依次數決定先後，不是時間。
 - An import now compares two copies of a Session by when its content last changed, so a link, attached evidence or a report on one computer no longer makes its copy beat a real edit made on the other. A content time that 1.7.x may have left behind is not used: the upgrade clears it where it is before the last touch, and an export file from an older version is read without it. A cleanup request item is no longer marked stale because its source Session was only linked or given evidence; a change of the start time alone does not mark it either.
