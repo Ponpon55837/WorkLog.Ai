@@ -43,7 +43,6 @@ import type {
   CreateAgentReviewRequestInput,
   CreateAgentReviewRequestResult,
   KnowledgeRecord,
-  KnowledgeStaleness,
   KnowledgeStatus,
   AgentReviewFailure,
   OverturnAgentReviewInput,
@@ -94,8 +93,9 @@ import {
 } from "./agent-decision-order.js";
 import { lastConfirmationOf } from "./knowledge-feedback.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
-import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-doubt.js";
+import type { InDoubtResult } from "./knowledge-doubt.js";
 import type { LaterSessions, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
 import { catchUpStaleness, flagsTold, WIDEST_LATER_CHANGE_PENDING } from "./knowledge-staleness.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
@@ -121,7 +121,11 @@ interface Dependencies {
   withKnowledgeTrustMany(items: KnowledgeRecord[], scans: PendingCompleteness[]): KnowledgeRecord[];
   trustedOnceCommitted<Answer extends KnowledgeWithTrust>(answer: Answer): Answer;
   knowledgeInDoubt(projectId?: string): InDoubtResult;
-  laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, LaterSessions>;
+  laterSessionsOf(
+    items: readonly KnowledgeRecord[],
+    scans: PendingCompleteness[],
+    shown?: number,
+  ): Map<string, LaterSessions>;
   withdrawConfirmation(
     projectId: string,
     knowledgeId: string,
@@ -194,12 +198,13 @@ type PendingRows = {
   decisions: Map<string, DecisionRow>;
   candidates: Map<string, CandidateRow>;
   knowledge: Map<string, TrustedKnowledge>;
+  /** What later work changed under each of `knowledge` that is stale. */
+  later: Map<string, LaterSessions>;
   /** Why what later work says of `knowledge` may not be all; empty when it is. */
   scans: PendingCompleteness[];
 };
 
 type TrustedKnowledge = { row: KnowledgeRow; record: KnowledgeRecord };
-type KnowledgeInDoubt = { row: KnowledgeRow; change: InDoubtKnowledge["newestChange"] };
 
 /** What an overturn adds to its answer besides the item itself. */
 type OverturnDetail = Pick<
@@ -208,8 +213,6 @@ type OverturnDetail = Pick<
 >;
 
 type CurrentRows = Omit<PendingRows, "items">;
-
-type NewestChange = Pick<KnowledgeStaleness, "sessionId" | "completedAt">;
 
 type Decided =
   | { outcome: AgentReviewItemOutcome; knowledgeId?: string; redactions?: RedactionSummary; conventionWithdrawn?: true }
@@ -390,8 +393,13 @@ function candidateFingerprint(row: CandidateRow): string {
   ]);
 }
 
-/** Includes the newest later change: one touching appliesTo while a request is open makes a verdict stale. */
-function knowledgeFingerprint(row: KnowledgeRow, change: NewestChange | undefined): string {
+/**
+ * What a verdict on a Knowledge stands on: the record, the answers to it and every later Session that changed what it
+ * covers. So one that is backfilled, voided, restored, moved in time or given other files makes the verdict stale. The
+ * titles and summaries of those Sessions are left out: they lead a reviewer to the code, a later correction of one
+ * changes neither the code nor what the Knowledge says of it, and every such correction would cost the verdict.
+ */
+function knowledgeFingerprint(row: KnowledgeRow, later: LaterSessions | undefined): string {
   const confirmed = lastConfirmationOf(row);
   return hashJson([
     row.kind,
@@ -404,7 +412,8 @@ function knowledgeFingerprint(row: KnowledgeRow, change: NewestChange | undefine
     confirmed.at,
     confirmed.sessionId,
     row.review_json ?? null,
-    change ? `${change.sessionId}@${change.completedAt}` : 0,
+    // In time order. 0 for none, as 1.7 stored it: an upgrade carries such a fingerprint.
+    later ? later.changes.map(({ id, completedAt, paths }) => JSON.stringify([completedAt, id, paths])).sort() : 0,
   ]);
 }
 
@@ -428,7 +437,7 @@ function currentOf(item: ItemRow, rows: CurrentRows): { pending: boolean; finger
   const unknown = knowledge.record.appliesTo.length > 0 && withheld(rows);
   return {
     pending: knowledge.row.status === "active",
-    fingerprint: unknown ? item.fingerprint : knowledgeFingerprint(knowledge.row, knowledge.record.possiblyStale),
+    fingerprint: unknown ? item.fingerprint : knowledgeFingerprint(knowledge.row, rows.later.get(item.item_id)),
   };
 }
 
@@ -542,7 +551,7 @@ export class AgentReviewService {
       .all() as Array<{ id: string; name: string; decision_count: number; candidate_count: number }>;
     const knowledgeCounts = new Map<string, number>();
     const doubted = this.knowledgeInDoubt();
-    for (const { row } of doubted.rows) {
+    for (const row of doubted.rows) {
       knowledgeCounts.set(row.project_id, (knowledgeCounts.get(row.project_id) ?? 0) + 1);
     }
     return {
@@ -675,6 +684,8 @@ export class AgentReviewService {
     this.recoverStale();
     catchUpStaleness(this.db);
     const rootPath = policy.project.rootPath;
+    const itemIds = input.verdicts.map((verdict) => verdict.itemId);
+    const pending = readAhead(this.db, () => this.pendingRows(row, itemIds));
     const outcome = runImmediateTransaction(this.db, (): SubmitAgentReviewVerdictsResult | { applied: Applied } => {
       const current = this.requestRow(row.id);
       if (!current) return { outcome: "not_found", requestId: row.id };
@@ -683,7 +694,7 @@ export class AgentReviewService {
       const concurrent = this.replay(current.id, input.idempotencyKey, hash);
       if (concurrent) return concurrent;
       if (!isOpen(current.status)) return { outcome: "rejected", reason: "request_not_open", requestId: current.id };
-      const applied = this.apply(current, rootPath, input, normalized, hash);
+      const applied = this.apply(current, rootPath, input, normalized, hash, pending());
       return applied ? { applied } : { outcome: "rejected", reason: "staleness_pending", requestId: current.id };
     });
     if (!("applied" in outcome)) return outcome;
@@ -882,23 +893,14 @@ export class AgentReviewService {
 
   private open(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult {
     catchUpStaleness(this.db);
+    const answered = this.answeredBefore(projectId, idempotencyKey);
+    if (answered) return answered;
+    const snapshotNow = readAhead(this.db, () => this.snapshot(projectId));
     return runImmediateTransaction(this.db, (): CreateAgentReviewRequestResult => {
       this.recoverStale();
-      const policy = this.dependencies.checkProjectById(projectId);
-      if (!policy.allowed) return skippedById(projectId, policy);
-      const previous = this.db
-        .prepare("SELECT id, project_id FROM agent_review_requests WHERE idempotency_key = ?")
-        .get(idempotencyKey) as { id: string; project_id: string } | undefined;
-      if (previous) {
-        if (previous.project_id !== projectId) return { outcome: "rejected", reason: "idempotency_conflict" };
-        return { outcome: "agent_review_request", request: this.request(previous.id)!, duplicate: true };
-      }
-      const open = this.db
-        .prepare(`SELECT id FROM agent_review_requests WHERE project_id = ? AND status IN ${OPEN_STATUSES}`)
-        .get(projectId) as { id: string } | undefined;
-      if (open) return { outcome: "agent_review_request", request: this.request(open.id)!, duplicate: true };
-
-      const snapshot = this.snapshot(projectId);
+      const concurrent = this.answeredBefore(projectId, idempotencyKey);
+      if (concurrent) return concurrent;
+      const snapshot = snapshotNow();
       if (snapshot.items.length === 0) {
         if (snapshot.unchecked) return { outcome: "agent_review_unchecked", projectId, unchecked: snapshot.unchecked };
         return {
@@ -932,6 +934,23 @@ export class AgentReviewService {
     });
   }
 
+  /** What a call that opens no request answers: a refusal, or the request this key opened or the project has open. */
+  private answeredBefore(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult | undefined {
+    const policy = this.dependencies.checkProjectById(projectId);
+    if (!policy.allowed) return skippedById(projectId, policy);
+    const previous = this.db
+      .prepare("SELECT id, project_id FROM agent_review_requests WHERE idempotency_key = ?")
+      .get(idempotencyKey) as { id: string; project_id: string } | undefined;
+    if (previous) {
+      if (previous.project_id !== projectId) return { outcome: "rejected", reason: "idempotency_conflict" };
+      return { outcome: "agent_review_request", request: this.request(previous.id)!, duplicate: true };
+    }
+    const open = this.db
+      .prepare(`SELECT id FROM agent_review_requests WHERE project_id = ? AND status IN ${OPEN_STATUSES}`)
+      .get(projectId) as { id: string } | undefined;
+    return open && { outcome: "agent_review_request", request: this.request(open.id)!, duplicate: true };
+  }
+
   private snapshot(projectId: string): {
     items: Array<{ kind: AgentReviewItemKind; id: string; sessionId: string | null; fingerprint: string }>;
     /** Left out by the snapshot cap only. */
@@ -958,6 +977,8 @@ export class AgentReviewService {
       .all(projectId, Math.max(MAX_SNAPSHOT_ITEMS - decisions.length, 0)) as CandidateRow[];
     const { rows: knowledge, pending } = this.knowledgeInDoubt(projectId);
     const unchecked = uncheckedOf(pending);
+    const doubted = knowledge.slice(0, Math.max(MAX_SNAPSHOT_ITEMS - decisions.length - candidates.length, 0));
+    const later = this.dependencies.laterSessionsOf(doubted.map(toKnowledge), []);
     const items = [
       ...decisions.map((row) => ({
         kind: "decision" as const,
@@ -971,11 +992,11 @@ export class AgentReviewService {
         sessionId: row.session_id,
         fingerprint: candidateFingerprint(row),
       })),
-      ...knowledge.slice(0, Math.max(MAX_SNAPSHOT_ITEMS - decisions.length - candidates.length, 0)).map((trusted) => ({
+      ...doubted.map((row) => ({
         kind: "knowledge" as const,
-        id: trusted.row.id,
+        id: row.id,
         sessionId: null,
-        fingerprint: knowledgeFingerprint(trusted.row, trusted.change),
+        fingerprint: knowledgeFingerprint(row, later.get(row.id)),
       })),
     ];
     return {
@@ -990,10 +1011,9 @@ export class AgentReviewService {
    * per ID and one for its project, so no statistics can turn `k.id IN (...)` into a walk of the Knowledge table. The
    * sort is over those IDs only.
    */
-  private knowledgeInDoubt(projectId?: string): { rows: KnowledgeInDoubt[]; pending?: PendingCompleteness } {
+  private knowledgeInDoubt(projectId?: string): { rows: KnowledgeRow[]; pending?: PendingCompleteness } {
     const { items, pending } = this.dependencies.knowledgeInDoubt(projectId);
     if (items.length === 0) return { rows: [], pending };
-    const changes = new Map(items.map((item) => [item.id, item.newestChange]));
     const rows = this.db
       .prepare(
         `SELECT ${knowledgeColumns("k")}, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
@@ -1001,8 +1021,8 @@ export class AgentReviewService {
          WHERE TRUE ${notOverturned("knowledge", "k")}
          ORDER BY k.created_at ASC, k.id ASC`,
       )
-      .all(JSON.stringify([...changes.keys()])) as KnowledgeRow[];
-    return { rows: rows.map((row) => ({ row, change: changes.get(row.id) })), pending };
+      .all(JSON.stringify(items.map((item) => item.id))) as KnowledgeRow[];
+    return { rows, pending };
   }
 
   private trusted(rows: readonly KnowledgeRow[], scans: PendingCompleteness[]): Map<string, TrustedKnowledge> {
@@ -1153,14 +1173,13 @@ export class AgentReviewService {
     built: Map<number, BuiltItem>,
     sessionContexts: Map<string, AgentReviewSessionContext>,
   ): void {
-    const rows = this.currentRows(request.projectId, itemRows);
+    const rows = this.currentRows(request.projectId, itemRows, LATER_SESSIONS_SHOWN);
     const states = itemRows.map((item) => itemState(item, rows));
     const openIndexes = itemRows.flatMap((_, index) => (states[index] === "open" ? [index] : []));
     const openKnowledge = openIndexes
       .filter((index) => itemRows[index]!.item_kind === "knowledge")
       .map((index) => rows.knowledge.get(itemRows[index]!.item_id)!.record);
     const knowledgeById = new Map(openKnowledge.map((record) => [record.id, record]));
-    const laterSessions = this.dependencies.laterSessionsOf(openKnowledge, LATER_SESSIONS_SHOWN);
     const sessionIds = [
       ...new Set(
         openIndexes
@@ -1221,7 +1240,7 @@ export class AgentReviewService {
       } else if (item.item_kind === "knowledge") {
         const record = knowledgeById.get(item.item_id)!;
         const scans = record.appliesTo.length > 0 ? rows.scans : [];
-        result = entry(this.knowledgeContext(base, record, laterSessions.get(record.id), sessions), scans);
+        result = entry(this.knowledgeContext(base, record, rows.later.get(record.id)?.shown, sessions), scans);
       } else {
         const sourceSessionId =
           item.source_session_id && sessionContexts.has(item.source_session_id) ? item.source_session_id : undefined;
@@ -1270,7 +1289,7 @@ export class AgentReviewService {
   private knowledgeContext(
     base: Pick<AgentReviewContextItem, "itemKind" | "id" | "state" | "overlaps">,
     record: KnowledgeRecord,
-    later: LaterSessions | undefined,
+    later: LaterSessions["shown"],
     sessions: Map<string, SessionRow>,
   ): AgentReviewContextItem {
     const title = bounded(record.title, SESSION_TITLE_LIMIT * 2);
@@ -1354,11 +1373,10 @@ export class AgentReviewService {
     input: SubmitAgentReviewVerdictsInput,
     normalized: readonly NormalizedVerdict[],
     hash: string,
+    pending: PendingRows,
   ): Applied | undefined {
     const submissionId = randomUUID();
     const at = nowIso();
-    const ids = input.verdicts.map((verdict) => verdict.itemId);
-    const pending = this.pendingRows(request, ids);
     if (withheld(pending)) return undefined;
     const redactions: RedactionSummary[] = [];
     const resultByKey = new Map<string, AgentReviewVerdictResult>();
@@ -1726,7 +1744,8 @@ export class AgentReviewService {
     return fingerprints;
   }
 
-  private currentRows(projectId: string, itemRows: readonly ItemRow[]): CurrentRows {
+  /** With `shown` later Sessions of each Knowledge in full, when that is given. */
+  private currentRows(projectId: string, itemRows: readonly ItemRow[], shown?: number): CurrentRows {
     const idsOf = (kind: AgentReviewItemKind): string[] =>
       itemRows.filter((item) => item.item_kind === kind).map((item) => item.item_id);
     const decisionIds = idsOf("decision");
@@ -1746,11 +1765,20 @@ export class AgentReviewService {
           .all(projectId, JSON.stringify(candidateIds)) as CandidateRow[])
       : [];
     const scans: PendingCompleteness[] = [];
+    const knowledge = this.trusted(this.knowledgeRows(projectId, idsOf("knowledge")), scans);
+    const undecided = itemRows.flatMap((item) =>
+      item.item_kind === "knowledge" && item.outcome === null ? (knowledge.get(item.item_id) ?? []) : [],
+    );
     return {
       scans,
+      later: this.dependencies.laterSessionsOf(
+        undecided.map(({ record }) => record),
+        scans,
+        shown,
+      ),
       decisions: new Map(decisions.map((row) => [row.id, row])),
       candidates: new Map(candidates.map((row) => [row.id, row])),
-      knowledge: this.trusted(this.knowledgeRows(projectId, idsOf("knowledge")), scans),
+      knowledge,
     };
   }
 

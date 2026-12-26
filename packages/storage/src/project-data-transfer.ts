@@ -68,6 +68,7 @@ import {
   type ItemSetPlan,
 } from "./project-data-item-sets.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
+import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
@@ -3739,12 +3740,6 @@ function assertExpectedPlan(validated: ValidatedProjectDataImport, plan: Transfe
   }
 }
 
-function dataRevision(db: DatabaseSync): number {
-  const row = db.prepare("SELECT data_revision AS revision FROM change_revisions WHERE singleton = 1").get() as
-    { revision?: number } | undefined;
-  return Number(row?.revision ?? 0);
-}
-
 export class ProjectDataTransferService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -3772,7 +3767,7 @@ export class ProjectDataTransferService {
   public import(validated: ValidatedProjectDataImport): ProjectDataImportResult {
     const sourceDigest = validated.sourceDigest();
     const planned = runReadTransaction(this.db, () => ({
-      revision: dataRevision(this.db),
+      revision: readDataRevision(this.db),
       plan: makePlan(this.db, validated),
     }));
     assertExpectedPlan(validated, planned.plan);
@@ -3791,7 +3786,7 @@ export class ProjectDataTransferService {
         new ProjectDataTransferError("project_backup_failed", "匯入前無法建立並檢查安全備份，資料沒有變更。"),
     };
     return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
-      const plan = dataRevision(this.db) === planned.revision ? planned.plan : makePlan(this.db, validated);
+      const plan = readDataRevision(this.db) === planned.revision ? planned.plan : makePlan(this.db, validated);
       assertExpectedPlan(validated, plan);
       const changed = planWritesData(plan);
       const backupFileName = changed && this.databasePath !== ":memory:" ? backUp() : undefined;

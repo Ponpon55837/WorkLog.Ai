@@ -44,7 +44,7 @@ function reviewReader(db: DatabaseSync): AgentReviewService {
     withKnowledgeTrustMany: (items) => items,
     trustedOnceCommitted: unavailable,
     knowledgeInDoubt: unavailable,
-    laterSessionsOf: unavailable,
+    laterSessionsOf: () => new Map(),
     withdrawConfirmation: unavailable,
   });
 }
