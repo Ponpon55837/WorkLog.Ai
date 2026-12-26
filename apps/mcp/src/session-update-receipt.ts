@@ -146,7 +146,7 @@ function putKnowledgeWarnings(
   const applied = positionsOf(input.appliedKnowledgeIds);
   const contradicted = positionsOf(input.contradictedKnowledgeIds);
   const entries = warned.flatMap(({ id, code }) => {
-    const position = (code === "contradicted_not_found" ? contradicted : applied).get(id);
+    const position = (code.startsWith("contradicted_") ? contradicted : applied).get(id);
     return position === undefined ? [] : [[code, position] as const];
   });
   receipt.put("knowledgeWarnings", groupBy(KNOWLEDGE_WARNINGS, entries));
