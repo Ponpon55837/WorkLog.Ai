@@ -317,3 +317,104 @@ describe("a token is of the database that issued it", () => {
     expect(result).toMatchObject({ outcome: "invalid_review_token", code: "content_changed" });
   });
 });
+
+/* A conflict shows nothing, so it hands no token either: the writer reads again, and that read is all it is judged by. */
+describe("a version conflict hands out no token", () => {
+  /** The refusal of `body` sent with a token another write has overtaken. */
+  const refused = (save: ReturnType<typeof page>["save"], token: string, body: Parameters<typeof save>[1]) => {
+    const result = save(token, body);
+    expect(result).toMatchObject({ outcome: "version_conflict" });
+    expect(result).not.toHaveProperty("reviewToken");
+    return result;
+  };
+
+  it("names the changed headings, and judges the retry by the read made after it", () => {
+    const { s, x, correct, read, save, flags } = page(AB);
+    correct(s);
+    const old = read(B);
+    save(read(B), { removeHeadings: ["A"] });
+    const body = { upsertSections: [section("B", [x, s], "b2")] };
+
+    expect(refused(save, old, body)).toMatchObject({ changedHeadings: ["A"] });
+    expect(save(read(B), body)).toMatchObject({ outcome: "knowledge_page_saved" });
+
+    // The later read holds no section citing `s`, as after the writer's own removal.
+    expect(flags()).toEqual({});
+  });
+
+  it("judges two sections under one heading by the read made after the conflict", () => {
+    const { s, x, correct, read, save, flags } = page((s, x) => [
+      section("A", [x], "alpha"),
+      section("A", [x], "beta"),
+      section("C", [s], "gamma"),
+    ]);
+    correct(s);
+    const old = read({ headings: ["A"] });
+    save(read({ headings: ["A"] }), { sections: [section("A", [x], "alpha"), section("A", [s], "gamma moved")] });
+    const body = { sections: [section("A", [x], "alpha"), section("A", [s], "mine")] };
+    expect(flags()).toEqual({ A: ["s"] });
+
+    refused(save, old, body);
+    save(read({ headings: ["A"] }), body);
+
+    // The second read showed both sections under the heading, the moved one with its check.
+    expect(flags()).toEqual({});
+  });
+
+  it("names a source in a section rewritten blind after the page was checked on the Web", () => {
+    const { store, s, x, correct, read, save, listed, flags } = page(AB);
+    correct(s);
+    const old = read(B);
+    const current = listed();
+    store.updateKnowledgePage({ pageId: current.id, baseVersion: current.version, sections: AB(s, x) });
+    const body = { upsertSections: [section("A", [s], "blind")] };
+
+    refused(save, old, body);
+    expect(save(read(B), body)).toMatchObject({ outcome: "knowledge_page_saved" });
+
+    // The Web edit is the person's own check, so only what changes after it is named.
+    expect(flags()).toEqual({});
+    correct(s);
+    expect(flags()).toEqual({ A: ["s"] });
+  });
+
+  it("leaves a reminder shown when the first read's token is sent again after a Web check and a correction", () => {
+    const { store, s, x, correct, read, save, listed, tick } = page(AB);
+    const A = section("A", [s], "a2");
+    const projectId = store.listProjects()[0]!.id;
+    const items = (view?: "suppressed") => {
+      const result = store.getAttention({ projectId, kind: "knowledge_page", ...(view ? { view } : {}), pageSize: 50 });
+      if (result.outcome !== "attention") throw new Error(result.outcome);
+      return result.items;
+    };
+    const state = () => (items().length ? "shown" : items("suppressed").length ? "hidden" : "none");
+    const first = read();
+    save(first, { upsertSections: [A] });
+    correct(s);
+    const item = items()[0]!;
+    tick();
+    store.updateAttentionPreference({
+      projectId,
+      kind: item.kind,
+      sourceId: item.sourceId,
+      sourceRevision: item.sourceRevision,
+      expectedRevision: item.preference!.revision,
+      action: "hide",
+    });
+    expect(state()).toBe("hidden");
+    const current = listed();
+    tick();
+    store.updateKnowledgePage({
+      pageId: current.id,
+      baseVersion: current.version,
+      sections: [A, section("B", [x], "b")],
+    });
+    expect(state()).toBe("none");
+    correct(s);
+    expect(state()).toBe("shown");
+
+    refused(save, first, { upsertSections: [A] });
+
+    expect(state()).toBe("shown");
+  });
+});

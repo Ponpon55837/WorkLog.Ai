@@ -337,39 +337,6 @@ describe("a read counts only the sections it showed", () => {
     expect(flagged()).toEqual({ "Hive B": [second], "Hive C": [second] });
   });
 
-  /** A save from `token`, refused for another write since its read; answers the retry's token. */
-  function refused(here: ReturnType<typeof written>, token: string, section: KnowledgePageSection): string {
-    here.tick();
-    const result = here.store.saveKnowledgePage({
-      ...SLUG_AT(here.projectRoot),
-      idempotencyKey: "refused",
-      upsertSections: [section],
-      reviewToken: token,
-    });
-    if (result.outcome !== "version_conflict") throw new Error(`Expected a conflict, got ${result.outcome}.`);
-    return result.reviewToken!;
-  }
-
-  it("keeps it through the retry of a refused save", () => {
-    const here = hiddenB();
-    const next = sections(here.first, here.second, "mine");
-    here.save([sections(here.first, here.second, "theirs")[0]!], here.read().reviewToken, true);
-    const retry = refused(here, here.token, next[1]!);
-    here.save([next[1]!], retry, true);
-    expect(here.flagged()).toEqual({ "Hive B": [here.second] });
-  });
-
-  it("counts a section another write changed since the read as not shown by the retry", () => {
-    const here = written();
-    const token = here.read().reviewToken;
-    here.save([sections(here.first, here.second, "theirs")[1]!], here.read().reviewToken, true);
-    here.correct(here.second);
-    const next = sections(here.first, here.second, "mine");
-    const retry = refused(here, token, next[1]!);
-    here.save([next[1]!], retry, true);
-    expect(here.flagged()).toEqual({ "Hive B": [here.second] });
-  });
-
   it("keeps it when a save from that read renames and reorders the sections", () => {
     const { token, save, flagged, first, second } = hiddenB();
     const [a, b] = sections(first, second, "renamed");

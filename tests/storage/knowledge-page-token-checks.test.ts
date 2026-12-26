@@ -141,24 +141,6 @@ describe("what a Knowledge page's reviewToken vouches for", () => {
     expect(stored()).toEqual(before);
   });
 
-  it("keeps the old question in the token a version conflict hands out", () => {
-    const { store, projectRoot, finalize, write, token, save, addSection, stored } = setup();
-    const source = finalize();
-    write(source);
-    const stale = token();
-    addSection("other", source, token());
-    store.requestKnowledgePageUpdate({ projectRoot, slug: SLUG, title: "Hive", question: "Where do the frames go?" });
-
-    const conflict = save("late", source, stale);
-    if (conflict.outcome !== "version_conflict") throw new Error(`Expected a conflict, got ${conflict.outcome}`);
-    const before = stored();
-    expect(save("retry", source, conflict.reviewToken!)).toMatchObject({
-      outcome: "invalid_review_token",
-      reason: expect.stringContaining("question changed"),
-    });
-    expect(stored()).toEqual(before);
-  });
-
   it("refuses a check after the content was replaced at the same version number", () => {
     const { store, finalize, write, token, mark, stored } = setup();
     write(finalize());

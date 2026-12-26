@@ -31,7 +31,6 @@ import {
   type KnowledgePageReviewContext,
   type KnowledgePageReviewFallback,
   type KnowledgePageNotListed,
-  type KnowledgePageRetryMaterial,
   type KnowledgePageReviewReason,
   type KnowledgePageReviewSection,
   type KnowledgePageSection,
@@ -391,12 +390,6 @@ const heldBy = (progress: ProgressResult | undefined): NotAdvanced | undefined =
 
 /** A token's claim that its read listed none of the returned Sessions. */
 const NOTHING_LISTED = { unreturned: { completedAt: "", id: "" } };
-
-/** What a token that moved nothing still has to meet, carried onto the token issued in its place. */
-const heldConditions = (basis: string | undefined, unreturned: CoveragePoint | undefined) => ({
-  basis,
-  ...(unreturned ? { unreturned } : {}),
-});
 
 /** Sorts after every id. */
 const LAST_ID = "\u{10ffff}";
@@ -919,14 +912,6 @@ function maskedHeadings(sections: readonly { heading: string }[], mask: bigint |
   );
 }
 
-/** The mask of the sections whose heading key is in `keys`. */
-function headingMask(sections: readonly { heading: string }[], keys: ReadonlySet<string>): bigint {
-  return sections.reduce(
-    (mask, { heading }, index) => (keys.has(knowledgePageHeadingKey(heading)) ? mask | (1n << BigInt(index)) : mask),
-    0n,
-  );
-}
-
 /**
  * The `P` of each section a write sets from a read (#659), source by source: a read counts only what it showed. `π`
  * is the section's predecessor, the one of its heading (once in the stored page and once in `sections`, as
@@ -1083,7 +1068,7 @@ function pageLimitExceeded(sections: readonly KnowledgePageSection[]): SaveKnowl
 function versionConflict(
   baseVersion: number,
   currentVersion: number,
-  retry?: KnowledgePageRetryMaterial,
+  changedHeadings?: string[],
 ): KnowledgePageVersionConflictResult {
   return {
     outcome: "version_conflict",
@@ -1091,7 +1076,7 @@ function versionConflict(
       "The page was saved again after this edit started, so nothing was written. Read the current version and apply the change to it.",
     baseVersion,
     currentVersion,
-    ...retry,
+    ...(changedHeadings ? { changedHeadings } : {}),
   };
 }
 
@@ -2401,7 +2386,7 @@ export class KnowledgePageService {
     const written = runImmediateTransaction(this.db, () => {
       const current = this.findPageById(row.id)!;
       if (current.version !== token.version) {
-        return versionConflict(token.version, current.version, this.retryMaterial(current, token));
+        return versionConflict(token.version, current.version, this.changedSince(current, token.version));
       }
       const read = this.checkReviewToken(current, token);
       if ("refusal" in read) return read.refusal;
@@ -2572,13 +2557,6 @@ export class KnowledgePageService {
       unread.set(key, ids);
     }
     return unread;
-  }
-
-  /** Those of `keys` that name a section of `row` with a source that needs a check, as a mask over its sections. */
-  private flaggedMask(row: PageRow, keys: ReadonlySet<string>): bigint {
-    if (keys.size === 0) return 0n;
-    const flagged = (this.recordFor(row).reviewSections ?? []).map(({ heading }) => knowledgePageHeadingKey(heading));
-    return headingMask(parseStoredSections(row.sections_json), new Set(flagged.filter((key) => keys.has(key))));
   }
 
   private replayChecked(pageId: string, throughSessionId: string, token: ReviewTokenContent | undefined): boolean {
@@ -2915,38 +2893,12 @@ export class KnowledgePageService {
   }
 
   /**
-   * The retry reads nothing new, so its token keeps the read time, the last Session and the question of the token it
-   * replaces: reissuing must not clear a condition the old token fails.
+   * The headings replaced, added or removed since `version`, for the Agent's next focused read; undefined when that
+   * version is not here. A conflict shows no content, so it issues no token.
    */
-  private retryMaterial(current: PageRow, stale: ReviewTokenContent): KnowledgePageRetryMaterial {
-    const givenId = stale.given?.id && this.sessionIdOf(current.project_id, stale.given.completedAt, stale.given.id);
-    const read = {
-      through: this.reviewedPoint(current),
-      ...(givenId ? { given: { completedAt: stale.given!.completedAt, id: givenId } } : {}),
-      revision: current.reviewed_through_revision,
-      readAt: stale.readAt,
-      readRevision: stale.readRevision,
-      // The conflict passed nothing, so the retry is held to what the old token was held to.
-      ...heldConditions(stale.basis, stale.unreturned && this.resolvedUnreturned(current.project_id, stale.unreturned)),
-    };
-    const earlier = stale.version < current.version ? this.sectionsAtVersion(current.id, stale.version) : undefined;
-    const now = parseStoredSections(current.sections_json).map(publicSection);
-    const changedHeadings = earlier && changedSectionHeadings(earlier, now);
-    // The retry shows nothing new: what the read did not show and what was changed since are unshown. Without the
-    // version it read, every section is.
-    const unshown = new Set(
-      (earlier
-        ? [...maskedHeadings(earlier, stale.hidden), ...changedHeadings!]
-        : now.map(({ heading }) => heading)
-      ).map(knowledgePageHeadingKey),
-    );
-    const reviewToken = this.issueReviewToken(
-      current,
-      { ...read, hidden: this.flaggedMask(current, unshown) },
-      this.currentVersionId(current),
-      stale.questionDigest,
-    );
-    return { reviewToken, ...(changedHeadings ? { changedHeadings } : {}) };
+  private changedSince(current: PageRow, version: number): string[] | undefined {
+    const earlier = version < current.version ? this.sectionsAtVersion(current.id, version) : undefined;
+    return earlier && changedSectionHeadings(earlier, parseStoredSections(current.sections_json).map(publicSection));
   }
 
   /** The sections of a stored version of the page, or undefined when that version is not here. */
@@ -3045,7 +2997,7 @@ export class KnowledgePageService {
           return versionConflict(
             options.baseVersion,
             current.version,
-            options.token ? this.retryMaterial(current, options.token) : undefined,
+            options.token && this.changedSince(current, options.token.version),
           );
         }
         const read = options.token && this.checkReviewToken(current, options.token);

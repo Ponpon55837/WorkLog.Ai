@@ -1011,7 +1011,6 @@ describe("Knowledge pages", () => {
         reason: expect.any(String),
         baseVersion: 1,
         currentVersion: 2,
-        reviewToken: expect.stringMatching(/^kpr3\./),
         changedHeadings: ["Hive layout"],
       });
       expect(pageOf(store, projectRoot)).toMatchObject({ version: 2, sections: [{ content: "Left wins." }, {}] });

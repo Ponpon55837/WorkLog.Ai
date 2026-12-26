@@ -289,49 +289,6 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
     expect(flagged()).toEqual({});
   });
 
-  it("case 5b: a retry of an older read keeps that read's baseline, not the one a newer read saved", () => {
-    const { read, correct, save, sections, flagged, baselines, first, second } = setup();
-    // L reads, the source is corrected, R reads (and sees the correction), R saves, then L's save conflicts and is
-    // retried. L's content comes from before the correction, so it must stay flagged.
-    const left = tokenOf(read());
-    correct(first);
-    const right = tokenOf(read());
-    expect(save("right", { sections: sections(first, second, "right") }, right)).toMatchObject({
-      outcome: "knowledge_page_saved",
-      page: { version: 2 },
-    });
-    expect(flagged()).toEqual({});
-    const conflict = save("left", { sections: sections(first, second, "left") }, left);
-    if (conflict.outcome !== "version_conflict" || !conflict.reviewToken) throw new Error("Expected a retry token.");
-    expect(save("left-retry", { sections: sections(first, second, "left") }, conflict.reviewToken)).toMatchObject({
-      outcome: "knowledge_page_saved",
-      page: { version: 3 },
-    });
-    const leftReadAt = String(decodeToken(left).t);
-    expect(baselines()).toEqual({ "Hive A": leftReadAt, "Hive B": leftReadAt });
-    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
-  });
-
-  it("case 5: a save with the version_conflict retry token keeps the original read time", () => {
-    const { read, correct, save, sections, flagged, first, second } = setup();
-    const left = tokenOf(read());
-    const right = tokenOf(read());
-    expect(save("right", { sections: sections(first, second, "right") }, right)).toMatchObject({
-      outcome: "knowledge_page_saved",
-      page: { version: 2 },
-    });
-    correct(first);
-    const conflict = save("left", { sections: sections(first, second, "left") }, left);
-    if (conflict.outcome !== "version_conflict" || !conflict.reviewToken) throw new Error("Expected a retry token.");
-    // The retry reads nothing, so it vouches for no more than the read it replaces.
-    expect(decodeToken(conflict.reviewToken).t).toBe(decodeToken(left).t);
-    expect(save("left-retry", { sections: sections(first, second, "left") }, conflict.reviewToken)).toMatchObject({
-      outcome: "knowledge_page_saved",
-      page: { version: 3 },
-    });
-    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
-  });
-
   it("case 6: a focused read by headings, a correction, then a section update still needs review", () => {
     const { read, correct, save, sections, flagged, first, second } = setup();
     const context = read({ headings: ["Hive A"] });

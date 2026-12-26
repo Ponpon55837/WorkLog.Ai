@@ -85,7 +85,7 @@ describe("static bounds", () => {
         idempotency_conflict: 176,
         section_not_found: 311,
         page_limit_exceeded: 365,
-        version_conflict: 1_433,
+        version_conflict: 425,
         skipped: 253,
       },
       work_mark_knowledge_page_checked: {
@@ -217,20 +217,21 @@ describe("a refused save has a shape of its own", () => {
     });
     const conflict = { outcome: "version_conflict", reason: IMPORTED, baseVersion: MOST, currentVersion: MOST };
     const changedHeadings = [` ${heading(11).toUpperCase()}`, "gone", IMPORTED, "Elsewhere"];
-    expect(refused({ ...conflict, reviewToken: TOKEN, changedHeadings })).toEqual({
+    expect(refused({ ...conflict, changedHeadings })).toEqual({
       outcome: "version_conflict",
       baseVersion: MOST,
       currentVersion: MOST,
-      reviewToken: TOKEN,
+      next: "work_get_knowledge_page_context",
       changed: { upsertSections: [11], removeHeadings: [0] },
       changedElsewhere: 2,
       server: SERVER,
     });
-    expect(refused({ ...conflict, reviewToken: `${TOKEN}t` })).toEqual({
+    // Without the changed headings, only where to read again is added.
+    expect(refused(conflict)).toEqual({
       outcome: "version_conflict",
       baseVersion: MOST,
       currentVersion: MOST,
-      reviewTokenOmitted: "too_wide",
+      next: "work_get_knowledge_page_context",
       server: SERVER,
     });
     const whole = refused({ ...conflict, changedHeadings: [heading(3)] }, { sections: FULL_SECTIONS });

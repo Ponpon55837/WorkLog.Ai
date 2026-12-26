@@ -3681,18 +3681,13 @@ export type KnowledgePageContextResult =
   | KnowledgePageNotFoundResult
   | KnowledgePageSkippedResult;
 
-/** Sent with a version_conflict so the Agent can reapply only its edits to the current page. */
-export interface KnowledgePageRetryMaterial {
-  reviewToken: string;
-  /** Headings that were replaced, added or removed after the token's version; absent when that version is unknown. */
-  changedHeadings?: string[];
-}
-
-export interface KnowledgePageVersionConflictResult extends Partial<KnowledgePageRetryMaterial> {
+export interface KnowledgePageVersionConflictResult {
   outcome: "version_conflict";
   reason: string;
   baseVersion: number;
   currentVersion: number;
+  /** Headings replaced, added or removed after the token's version; absent when unknown or no token was sent. */
+  changedHeadings?: string[];
 }
 
 export interface KnowledgePageSectionChanges {
