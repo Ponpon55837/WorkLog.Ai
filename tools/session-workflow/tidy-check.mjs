@@ -2,8 +2,8 @@
 //   branches(f) = 1 + decisions in f, nested functions apart. Prior art: Notion's ratchet (a baseline that only goes down); 15 is Sonar's limit for one function.
 //   worse(f) <=> branches(f) > 15 and branches(f) > branches of the same function in base (0 when new)
 //   ok(base, tip) <=> no f is worse, and the lines standing in functions past 15 branches do not grow
-import { execFileSync } from "node:child_process"; import { createRequire } from "node:module"; import { join } from "node:path";
-const [repo, base, tip, home] = process.argv.slice(2), ts = createRequire(join(home, "package.json"))("typescript"); const LIMIT = 15;
+import { execFileSync } from "node:child_process"; import { createRequire } from "node:module"; import { join, resolve } from "node:path";
+const [repo, base, tip, home] = process.argv.slice(2), ts = createRequire(resolve(home, "package.json"))("typescript"); const LIMIT = 15;
 const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", maxBuffer: 2e8 });
 const K = ts.SyntaxKind, D = new Set([K.IfStatement, K.ConditionalExpression, K.ForStatement, K.ForOfStatement, K.ForInStatement, K.WhileStatement, K.DoStatement, K.CaseClause, K.CatchClause]), L = new Set([K.AmpersandAmpersandToken, K.BarBarToken, K.QuestionQuestionToken]);
 const changed = git("diff", "--name-only", "--no-renames", base, tip, "--", "packages", "apps").split("\n").filter((f) => /\/src\/.*\.(ts|vue)$/.test(f));

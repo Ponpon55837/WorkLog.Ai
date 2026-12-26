@@ -119,6 +119,9 @@ done
 # 規則：任務書只要提到新增欄位或 migration，就要有一行「欄位讀者：<表> …」，寫出該表所有 SELECT *／<別名>.* 讀者
 # （附查詢指令，例如 git grep -nE "SELECT [a-z]+\.\*|SELECT \*" HEAD -- packages/storage/src）與處置：
 # 改成列出欄位，或說明為何該讀者需要新欄位。
+# v28（12-26，使用者：「要確保agent真的理解 而不是你認為她能理解」）：會改到 Agent 看得到的回應的實作任務書，要附理解測試的結果或把它列為驗收，或寫明回應形狀不變。
+case "$(basename "$f")" in prompt-impl-*) if grep -qE 'apps/mcp|work_(list|get|search|recall|finalize|describe)' "$f"; then
+  grep -qE 'agent-comprehension\.md|Agent 看得到的回應：不變（.{4,}）' "$f" || { echo "擋：這份會碰到給 Agent 的回應；附 redesign/agent-comprehension.md 的理解測試，或寫「Agent 看得到的回應：不變（理由）」"; fail=1; }; fi ;; esac
 # v27（12-26，使用者：「派出的平行也要讓他們做好程式碼品質 不是只有寫好數學式 演算法 功能能用就叫做好」）
 case "$(basename "$f")" in prompt-impl-*) grep -q '整潔關卡' "$f" && grep -q '## 程式碼品質' "$f" || { echo "擋：實作任務書要附 redesign/quality-block.md 全文（## 程式碼品質、整潔關卡）"; fail=1; } ;; esac
 case "$(basename "$f")" in prompt-impl-*|prompt-advisor-*|prompt-adv-*)
