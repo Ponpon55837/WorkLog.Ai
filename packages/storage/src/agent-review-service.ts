@@ -107,6 +107,7 @@ import {
   projectPendingDecisionsSql,
   trackedPendingDecisionsSql,
 } from "./query/pending-decisions.js";
+import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { refusal } from "./policy-helper.js";
 import { writeFor } from "./observation-stamp.js";
 import { settledStatus } from "./request-settlement.js";
@@ -116,8 +117,7 @@ interface Dependencies {
   checkProjectById(projectId: string): PolicyDecision;
   recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult;
   updateKnowledge(input: UpdateKnowledgeInput, actor?: "user" | "agent"): UpdateKnowledgeResult;
-  pagesCitingSessions(projectId: string, sessionIds: ReadonlySet<string>): Array<{ slug: string; title: string }>;
-  pendingPages(projectId: string): Array<{ slug: string; title: string }>;
+  pages: Pick<KnowledgePageList, "catchUp" | "ofReview" | "waitingOf">;
   withKnowledgeTrustMany(items: KnowledgeRecord[], scans: PendingCompleteness[]): KnowledgeRecord[];
   trustedOnceCommitted<Answer extends KnowledgeWithTrust>(answer: Answer): Answer;
   knowledgeInDoubt(projectId?: string): InDoubtResult;
@@ -190,6 +190,10 @@ type SessionRow = {
 type SiblingDecisionRow = { session_id: string; id: string; text: string };
 
 type SubmissionRow = { id: string; payload_hash: string; results_json: string };
+
+type CompletionPages = NonNullable<
+  Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }>["completion"]
+>;
 
 type NormalizedVerdict = AgentReviewVerdict & { reason: string };
 
@@ -680,6 +684,7 @@ export class AgentReviewService {
     this.recoverStale();
     catchUpStaleness(this.db);
     const rootPath = policy.project.rootPath;
+    if (input.complete === true) this.dependencies.pages.catchUp();
     const itemIds = input.verdicts.map((verdict) => verdict.itemId);
     const pending = readAhead(this.db, () => this.pendingRows(row, itemIds));
     const outcome = runImmediateTransaction(this.db, (): SubmitAgentReviewVerdictsResult | { applied: Applied } => {
@@ -702,7 +707,7 @@ export class AgentReviewService {
       duplicate: false,
       ...(outcome.applied.redactions.total > 0 ? { redactions: outcome.applied.redactions } : {}),
       ...conventionWarnings(outcome.applied.results),
-      ...(request.status === "completed" ? { completion: { knowledgePages: this.completionOf(request.id) } } : {}),
+      ...(request.status === "completed" ? { completion: this.completionOf(request.id) } : {}),
     };
   }
 
@@ -1452,7 +1457,7 @@ export class AgentReviewService {
         status,
         at,
         completed ? null : NO_ITEMS_LEFT_REASON,
-        completed ? JSON.stringify(this.storedCompletionPages(request)) : null,
+        completed ? this.storedCompletionPages(request) : null,
         request.id,
       );
   }
@@ -1598,23 +1603,28 @@ export class AgentReviewService {
       results,
       duplicate: true,
       ...conventionWarnings(results),
-      ...(request.status === "completed" ? { completion: { knowledgePages: this.completionOf(request.id) } } : {}),
+      ...(request.status === "completed" ? { completion: this.completionOf(request.id) } : {}),
     };
   }
 
-  /** A request completed before schema 40 has no stored list, so it is computed. */
-  private completionOf(requestId: string): AgentReviewKnowledgePage[] {
+  /**
+   * A request has no stored list when it was completed before schema 40, or while the state of the pages was behind: it
+   * is then computed.
+   */
+  private completionOf(requestId: string): CompletionPages {
     const row = this.requestRow(requestId)!;
-    return parseStoredPages(row.completion_pages_json) ?? this.completionPages(row.id, row.project_id);
+    const stored = parseStoredPages(row.completion_pages_json);
+    return stored ? { knowledgePages: stored } : this.completionPages(row.id, row.project_id);
   }
 
-  /** The titles are masked page by page; the list is one document of its own. */
-  private storedCompletionPages(request: RequestRow): AgentReviewKnowledgePage[] {
-    const pages = this.completionPages(request.id, request.project_id);
-    return redactStoredCopy("agent_review_requests", "completion_pages_json", pages).value;
+  /** The titles are masked page by page; the list is one document of its own. Only a list that misses no page is kept. */
+  private storedCompletionPages(request: RequestRow): string | null {
+    const { knowledgePages, completeness } = this.completionPages(request.id, request.project_id);
+    if (completeness) return null;
+    return JSON.stringify(redactStoredCopy("agent_review_requests", "completion_pages_json", knowledgePages).value);
   }
 
-  private completionPages(requestId: string, projectId: string): AgentReviewKnowledgePage[] {
+  private completionPages(requestId: string, projectId: string): CompletionPages {
     const applied = new Set(
       (
         this.db
@@ -1625,17 +1635,18 @@ export class AgentReviewService {
           .all(requestId) as Array<{ source_session_id: string }>
       ).map((row) => row.source_session_id),
     );
-    const pages = new Map<string, AgentReviewKnowledgePage>();
-    const add = (page: { slug: string; title: string }, reason: AgentReviewKnowledgePage["reasons"][number]): void => {
-      const known = pages.get(page.slug);
-      if (known) known.reasons.push(reason);
-      else pages.set(page.slug, { slug: page.slug, title: page.title, reasons: [reason] });
+    const { pages, state } = this.dependencies.pages.ofReview(projectId, applied, MAX_COMPLETION_PAGES);
+    return {
+      knowledgePages: pages.map(({ slug, title, cites, waits }) => ({
+        slug,
+        title,
+        reasons: [
+          ...(cites ? (["cites_reviewed_session"] as const) : []),
+          ...(waits ? (["queued_for_update"] as const) : []),
+        ],
+      })),
+      ...(state.state === "complete" ? {} : { completeness: state }),
     };
-    for (const page of this.dependencies.pagesCitingSessions(projectId, applied)) {
-      add(page, "cites_reviewed_session");
-    }
-    for (const page of this.dependencies.pendingPages(projectId)) add(page, "queued_for_update");
-    return [...pages.values()].slice(0, MAX_COMPLETION_PAGES);
   }
 
   private reviewedByAgent(
@@ -1924,22 +1935,19 @@ export class AgentReviewService {
   }
 
   private withKnowledgePages(requests: AgentReviewRequest[], rows: readonly RequestRow[]): AgentReviewRequest[] {
-    const pagesById = new Map<string, AgentReviewKnowledgePage[]>();
+    const pagesById = new Map<string, CompletionPages>();
     for (const row of rows) {
       if (row.status !== "completed") continue;
-      pagesById.set(
-        row.id,
-        parseStoredPages(row.completion_pages_json) ?? this.completionPages(row.id, row.project_id),
-      );
+      const stored = parseStoredPages(row.completion_pages_json);
+      pagesById.set(row.id, stored ? { knowledgePages: stored } : this.completionPages(row.id, row.project_id));
     }
     if (pagesById.size === 0) return requests;
     const projectIds = [...new Set(rows.filter((row) => pagesById.has(row.id)).map((row) => row.project_id))];
-    const slugs = [...new Set([...pagesById.values()].flatMap((pages) => pages.map((page) => page.slug)))];
-    const pending = new Map(
-      projectIds.map((projectId) => [
-        projectId,
-        new Set(this.dependencies.pendingPages(projectId).map((page) => page.slug)),
-      ]),
+    const slugs = [
+      ...new Set([...pagesById.values()].flatMap((pages) => pages.knowledgePages.map((page) => page.slug))),
+    ];
+    const waiting = new Map(
+      projectIds.map((projectId) => [projectId, this.dependencies.pages.waitingOf(projectId, slugs)]),
     );
     const savedAt = new Map(
       (slugs.length === 0
@@ -1961,17 +1969,18 @@ export class AgentReviewService {
     return requests.map((request) => {
       const pages = pagesById.get(request.id);
       if (!pages) return request;
-      const queued = pending.get(request.projectId)!;
-      const knowledgePages = pages.map((page): AgentReviewRequestPage => ({
+      const queued = waiting.get(request.projectId)!;
+      const knowledgePages = pages.knowledgePages.map((page): AgentReviewRequestPage => ({
         ...page,
         state: pageState(
           page,
-          queued.has(page.slug),
+          queued.slugs.has(page.slug),
           savedAt.get(`${request.projectId}\u0000${page.slug}`),
           request.completedAt,
         ),
       }));
-      return { ...request, knowledgePages };
+      const completeness = pages.completeness ?? (queued.state.state === "complete" ? undefined : queued.state);
+      return { ...request, knowledgePages, ...(completeness ? { knowledgePagesCompleteness: completeness } : {}) };
     });
   }
 

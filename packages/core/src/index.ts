@@ -3967,14 +3967,19 @@ export interface ContextResult {
       requestWith: "work_request_knowledge_candidates";
     };
     agentDecisions: number;
+    /** The first 10 pages that need an update. `status` and `newSessionCount` are absent while they are not known. */
     knowledgePages: Array<{
       slug: string;
       title: string;
-      status: KnowledgePageStatus;
-      newSessionCount: number;
+      status?: KnowledgePageStatus;
+      newSessionCount?: number;
       updateRequested: boolean;
       needsReview?: boolean;
     }>;
+    /** How many pages need an update; absent when none does, and while it is not known. */
+    knowledgePagesTotal?: number;
+    /** Present while the state of the pages is behind the records: the list may miss a page. */
+    knowledgePagesCompleteness?: Completeness;
   };
   /** User-confirmed project conventions (at most 5, titles at most 60 characters); never trimmed by the budget. */
   conventions?: {
@@ -4397,6 +4402,8 @@ export interface AgentReviewRequest {
   openCount: number;
   /** Only the Web list of completed requests carries this; MCP results never do. */
   knowledgePages?: AgentReviewRequestPage[];
+  /** Present while the state of the pages is behind the records: the list may miss a page, and a state may be old. */
+  knowledgePagesCompleteness?: Completeness;
 }
 
 export interface AgentReviewRequestQuery {
@@ -4653,7 +4660,8 @@ export type SubmitAgentReviewVerdictsResult =
       duplicate: boolean;
       redactions?: RedactionSummary;
       warnings?: string[];
-      completion?: { knowledgePages: AgentReviewKnowledgePage[] };
+      /** `completeness` is present only while the state of the pages is behind the records: the list may miss a page. */
+      completion?: { knowledgePages: AgentReviewKnowledgePage[]; completeness?: Completeness };
     }
   | AgentReviewFailure;
 

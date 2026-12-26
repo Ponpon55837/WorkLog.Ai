@@ -363,7 +363,6 @@ const READABLE_SESSIONS = `project_id = ? AND voided_at IS NULL AND ${NOT_IN_PRO
 const FIRST_SESSION_AFTER_SQL = `SELECT id, completed_at FROM ${LIVE_SESSIONS_OF_PROJECT}
   WHERE ${READABLE_SESSIONS} AND completed_at >= ? AND (completed_at > ? OR id > ?)
   ORDER BY completed_at ASC, id ASC LIMIT 1`;
-export const KNOWLEDGE_PAGE_MAINTENANCE_SESSION_THRESHOLD = 3;
 const NOT_FOUND_SLUG_LIMIT = 20;
 const NEAR_SLUG_DISTANCE = 2;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -1486,39 +1485,6 @@ export class KnowledgePageService {
 
   public digestsForProject(projectId: string): KnowledgePageDigest[] {
     return digestKnowledgePages(this.pagesForProjects([projectId]).filter((item) => item.version > 0));
-  }
-
-  public pendingForProject(projectId?: string): Array<{
-    slug: string;
-    title: string;
-    status: KnowledgePageRecord["status"];
-    newSessionCount: number;
-    updateRequested: boolean;
-    needsReview?: boolean;
-  }> {
-    return this.pagesForProjects(projectId ? [projectId] : this.trackedProjectIds())
-      .filter(
-        (page) =>
-          page.updateRequestedAt ||
-          page.needsReview ||
-          page.newSessionCount >= KNOWLEDGE_PAGE_MAINTENANCE_SESSION_THRESHOLD,
-      )
-      .sort((left, right) => {
-        const priority = (page: KnowledgePageRecord) => (page.needsReview ? 0 : page.updateRequestedAt ? 1 : 2);
-        return (
-          priority(left) - priority(right) ||
-          right.newSessionCount - left.newSessionCount ||
-          left.slug.localeCompare(right.slug)
-        );
-      })
-      .map((page) => ({
-        slug: page.slug,
-        title: page.title,
-        status: page.status,
-        newSessionCount: page.newSessionCount,
-        updateRequested: Boolean(page.updateRequestedAt),
-        ...(page.needsReview ? { needsReview: true } : {}),
-      }));
   }
 
   /** The published pages of a project whose sections cite one of these Sessions, with the headings that do. */

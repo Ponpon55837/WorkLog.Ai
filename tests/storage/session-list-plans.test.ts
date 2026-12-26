@@ -542,6 +542,15 @@ describe("Sessions list query plans", () => {
         idx_knowledge_pages_project_walk: (opened) => followPages(opened),
         idx_knowledge_page_state_seen: (opened) => followPages(opened),
         idx_knowledge_page_sources_session: (opened) => followPages(opened),
+        // The startup context names the pages that need an update, of one project and of all.
+        idx_knowledge_page_waiting_project: (opened) => {
+          buildProjections(opened);
+          return opened.getContext(projectRoot);
+        },
+        idx_knowledge_page_waiting_all: (opened) => {
+          buildProjections(opened);
+          return opened.getContext();
+        },
         idx_session_paths_narrow: (opened) => {
           const path = `src/narrow-${Math.random()}.ts`;
           saveChange(opened, path, 5);

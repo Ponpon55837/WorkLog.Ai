@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContextSession, KnowledgePageSection } from "../../packages/core/src/index.js";
 import { PAGE_WAITS_HINT } from "../../packages/storage/src/knowledge-page-reminder.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -26,6 +27,7 @@ function setup(databasePath = ":memory:") {
   mkdirSync(otherRoot);
   const store = new WorkIntelligenceStore(databasePath === ":memory:" ? databasePath : join(root, databasePath));
   stores.push(store);
+  buildProjections(store);
   const project = store.addProject("Apiary", projectRoot);
   store.updateProject(project.id, { status: "tracked" });
   const other = store.addProject("Orchard", otherRoot);
@@ -312,7 +314,7 @@ describe("Knowledge pages", () => {
     ]);
   });
 
-  it("prompts after three new Sessions and orders source review before requests and new data", () => {
+  it("prompts after three new Sessions and names requests before source review and new data", () => {
     const { store, projectRoot, finalize, tick, sections } = setup();
     const source = finalize("maintenance-source");
     store.requestKnowledgePageUpdate({ projectRoot, slug: "pitfalls" });
@@ -367,9 +369,10 @@ describe("Knowledge pages", () => {
     expect(store.getContext(projectRoot)).toMatchObject({
       pendingRequests: {
         knowledgePages: [
-          { slug: "architecture", needsReview: true, newSessionCount: 0 },
           { slug: "in-progress", updateRequested: true, newSessionCount: 0 },
+          { slug: "architecture", needsReview: true, newSessionCount: 0 },
         ],
+        knowledgePagesTotal: 2,
       },
     });
     const fourth = finalizeWithResult("maintenance-new-4");
@@ -380,10 +383,11 @@ describe("Knowledge pages", () => {
     expect(store.getContext(projectRoot)).toMatchObject({
       pendingRequests: {
         knowledgePages: [
-          { slug: "architecture", needsReview: true, newSessionCount: 1 },
           { slug: "in-progress", updateRequested: true, newSessionCount: 0 },
+          { slug: "architecture", needsReview: true, newSessionCount: 1 },
           { slug: "pitfalls", newSessionCount: 3 },
         ],
+        knowledgePagesTotal: 3,
       },
     });
   });
