@@ -304,5 +304,45 @@
       }
     },
     "phase": 1
+  },
+  "getContext (task)": {
+    "allowed": ["old_dropped", "fact_corrected", "budget_moved"],
+    "issue": "#659",
+    "why": "This build counts every record the task matches and lists the top ones of each type (#659): the base build cut the two types together at 20 hits before counting, so it listed no Knowledge when 20 Sessions ranked above it, said nothing was left out of relevant.sessions, and had no knowledgeConfidence to give. Judged by the independent truth of context-truth.mjs. At S, two records at the end of the pending page are popped by the byte budget to make room for the Knowledge and the omission notes; the answer counts them in omitted (naming at most three ids) and says work_list_outstanding_items.",
+    "exact": {
+      "W": {
+        "fact_corrected": 1
+      },
+      "S": {
+        "old_dropped": 1,
+        "fact_corrected": 4,
+        "budget_moved": 2
+      },
+      "M": {
+        "old_dropped": 1,
+        "fact_corrected": 4
+      }
+    },
+    "phase": 3
+  },
+  "getContext (task, a week after the last candidate request)": {
+    "allowed": ["old_dropped", "fact_corrected", "budget_moved"],
+    "issue": "#659",
+    "why": "This build counts every record the task matches and lists the top ones of each type (#659): the base build cut the two types together at 20 hits before counting, so it listed no Knowledge when 20 Sessions ranked above it, said nothing was left out of relevant.sessions, and had no knowledgeConfidence to give. Judged by the independent truth of context-truth.mjs. At S, two records at the end of the pending page are popped by the byte budget to make room for the Knowledge and the omission notes; the answer counts them in omitted (naming at most three ids) and says work_list_outstanding_items.",
+    "exact": {
+      "W": {
+        "fact_corrected": 1
+      },
+      "S": {
+        "old_dropped": 1,
+        "fact_corrected": 4,
+        "budget_moved": 2
+      },
+      "M": {
+        "old_dropped": 1,
+        "fact_corrected": 4
+      }
+    },
+    "phase": 3
   }
 }
