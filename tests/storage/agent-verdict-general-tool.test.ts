@@ -1,5 +1,6 @@
 // #698: update and record are not a way around what a person confirmed. K-numbers are the counterexamples.
 import { describe, expect, it } from "vitest";
+import { recordKnowledgeInputSchema } from "../../packages/schema/src/index.js";
 import { fakeClock, tick, verdictWorld } from "../helpers/agent-verdict-world.js";
 
 fakeClock();
@@ -123,5 +124,62 @@ describe("only a changed title or body touches what a person confirmed (#698)", 
       expect((result as { fix: string }).fix).toContain("work_record_knowledge");
     }
     expect(stored()).toEqual(before);
+  });
+});
+
+describe("a review that is sent carries the current seen, whoever confirmed the Knowledge (#698)", () => {
+  /** Knowledge no person confirmed, and the seen of it from before another write changed its body. */
+  const changedSinceRead = () => {
+    const w = verdictWorld();
+    const id = w.recorded("Rule");
+    const review = { seen: w.seenNow(id), reason: "The file is gone." };
+    tick();
+    w.update(id, { body: "Changed after the read." }, "user");
+    tick();
+    const stored = () =>
+      ["knowledge", "knowledge_audit", "knowledge_feedback", "agent_review_request_items"].map((table) =>
+        w.db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all(),
+      );
+    return { w, id, review, stored };
+  };
+  type World = ReturnType<typeof changedSinceRead>;
+  const writes: Array<[string, (world: World, review: World["review"]) => object]> = [
+    ["a confirmation", ({ w, id }, review) => w.update(id, { confirm: true, review }, "agent")],
+    ["an archive", ({ w, id }, review) => w.update(id, { status: "archived", review }, "agent")],
+    ["a replacement", ({ w, id }, review) => w.record("Other", id, review)],
+    ["tags alone", ({ w, id }, review) => w.update(id, { tags: ["build"], review }, "agent")],
+  ];
+
+  it.each(writes)("writes nothing for %s with an old seen", (_name, write) => {
+    const world = changedSinceRead();
+    const before = world.stored();
+    expect(write(world, world.review)).toMatchObject({
+      outcome: "rejected",
+      reason: "read_again",
+      knowledgeId: world.id,
+    });
+    expect(world.stored()).toEqual(before);
+  });
+
+  it.each(writes)("writes %s with the current seen", (_name, write) => {
+    const world = changedSinceRead();
+    const result = write(world, { ...world.review, seen: world.w.seenNow(world.id) });
+    expect((result as { outcome: string }).outcome).toMatch(/^knowledge_(updated|recorded)$/);
+  });
+
+  it("writes nothing for a replacement with a review of a record that is not here", () => {
+    const { w, review, stored } = changedSinceRead();
+    const before = stored();
+    expect(w.record("Other", "not-here", review)).toMatchObject({ reason: "read_again", knowledgeId: "not-here" });
+    expect(stored()).toEqual(before);
+  });
+
+  it("refuses a review with no record it replaces as invalid input", () => {
+    const input = { projectRoot: "/synthetic", idempotencyKey: "k", kind: "gotcha", title: "T", body: "B." };
+    const review = { seen: "s", reason: "r" };
+    expect(recordKnowledgeInputSchema.safeParse({ ...input, review }).error?.issues).toMatchObject([
+      { path: ["review"], message: "review goes with supersedesId." },
+    ]);
+    expect(recordKnowledgeInputSchema.safeParse({ ...input, review, supersedesId: "x" }).success).toBe(true);
   });
 });

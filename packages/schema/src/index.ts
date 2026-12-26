@@ -1341,19 +1341,25 @@ const knowledgeVerdictInputSchema = z
     "To archive, replace or confirm Knowledge a person confirmed: seen from work_get_knowledge_history view current, and the evidence.",
   );
 
-export const recordKnowledgeInputSchema = z.object({
-  projectRoot: z.string().trim().min(1).max(1_000),
-  idempotencyKey: z.string().trim().min(1).max(300),
-  kind: knowledgeKindSchema,
-  title: z.string().trim().min(1).max(300),
-  body: z.string().trim().min(1).max(20_000),
-  sessionId: z.string().trim().min(1).max(200).optional(),
-  tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
-  references: z.array(z.string().trim().min(1).max(1_000)).max(30).optional(),
-  appliesTo: knowledgeAppliesToSchema.optional(),
-  supersedesId: z.string().trim().min(1).max(200).optional(),
-  review: knowledgeVerdictInputSchema.optional(),
-});
+export const recordKnowledgeInputSchema = z
+  .object({
+    projectRoot: z.string().trim().min(1).max(1_000),
+    idempotencyKey: z.string().trim().min(1).max(300),
+    kind: knowledgeKindSchema,
+    title: z.string().trim().min(1).max(300),
+    body: z.string().trim().min(1).max(20_000),
+    sessionId: z.string().trim().min(1).max(200).optional(),
+    tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+    references: z.array(z.string().trim().min(1).max(1_000)).max(30).optional(),
+    appliesTo: knowledgeAppliesToSchema.optional(),
+    supersedesId: z.string().trim().min(1).max(200).optional(),
+    review: knowledgeVerdictInputSchema.optional(),
+  })
+  .superRefine((input, context) => {
+    if (input.review && !input.supersedesId) {
+      context.addIssue({ code: "custom", path: ["review"], message: "review goes with supersedesId." });
+    }
+  });
 
 const AGENT_SAVE_SOURCE_INPUT_MAX = 200;
 

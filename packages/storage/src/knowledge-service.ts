@@ -1379,7 +1379,11 @@ export class KnowledgeService {
         if (superseded) {
           knowledge.supersedesId = superseded.id;
         }
-        const judged = superseded && actor === "agent" ? this.judgeSupersede(knowledge, input, verdictId) : undefined;
+        // A review is compared also when its record is not here: nothing has that seen.
+        const judged =
+          actor === "agent" && (superseded || input.review)
+            ? this.judgeSupersede(knowledge, input, verdictId)
+            : undefined;
         if (judged && "outcome" in judged) return judged;
 
         this.db
@@ -1578,15 +1582,10 @@ export class KnowledgeService {
         const judged = actor === "agent" && !verdictId ? this.judgeUpdate(row, input, edited) : undefined;
         if (judged && "outcome" in judged) return judged;
         const auditId = verdictId ?? judged?.verdictId;
-        const conventionReason: KnowledgeConventionWithdrawalReason | undefined =
+        const conventionWithdrawn =
           next.status === "archived" && current.status !== "archived"
-            ? "archived"
-            : actor === "agent" && edited
-              ? "agent_edit"
-              : undefined;
-        const conventionWithdrawn = conventionReason
-          ? withdrawConvention(next, conventionReason, actor, updatedAt)
-          : false;
+            ? withdrawConvention(next, "archived", actor, updatedAt)
+            : false;
         const changedFields = [
           ...(current.kind !== next.kind ? ["kind"] : []),
           ...(current.title !== next.title ? ["title"] : []),
@@ -1692,7 +1691,12 @@ export class KnowledgeService {
     const row = { id: planned.id, projectId: planned.projectId, status: "active", supersedesId: input.supersedesId! };
     const archived = supersededKnowledge(this.db, [planned.id], new Map([[planned.id, row]]));
     const touched = verdictId ? archived.filter((id) => id !== input.supersedesId) : archived;
-    const judged = judgeDirectWrite(this.db, input.supersedesId!, touched, input.review);
+    const judged = judgeDirectWrite(this.db, {
+      named: input.supersedesId!,
+      touched,
+      alone: true,
+      review: input.review,
+    });
     if ("refusal" in judged) return refusedVerdict(judged);
     if (verdictId) return { verdictId };
     return judged.verdict ? { verdictId: randomUUID(), direct: true } : {};
@@ -1712,24 +1716,26 @@ export class KnowledgeService {
     // The same status sent again, as after a lost answer, changes nothing.
     const archive = input.status === "archived" && row.status !== "archived";
     const restore = input.status === "active" && row.status !== "active";
-    if (!standing) {
-      const confirmed = input.confirm ? { verdictId: randomUUID() } : {};
-      if (!restore) return confirmed;
+    let touched: string[] = [];
+    if (standing) {
+      if (archive || restore || edited || input.confirm) touched = [row.id];
+    } else if (restore) {
       const planned = {
         id: row.id,
         projectId: row.project_id,
         status: "active",
         supersedesId: row.supersedes_id ?? null,
       };
-      const archived = supersededKnowledge(this.db, [row.id], new Map([[row.id, planned]]));
-      const judged = judgeDirectWrite(this.db, row.id, archived, undefined);
-      return "refusal" in judged ? refusedVerdict(judged) : confirmed;
+      touched = supersededKnowledge(this.db, [row.id], new Map([[row.id, planned]]));
     }
-    if (!archive && !restore && !edited && !input.confirm) return {};
-    const alone = !edited && !restore && row.status === "active" && !(archive && input.confirm);
-    if (!alone && standing === "confirmed") return refusedVerdict({ refusal: "person_only", knowledgeId: row.id });
-    const judged = judgeDirectWrite(this.db, row.id, [row.id], input.review);
-    return "refusal" in judged ? refusedVerdict(judged) : { verdictId: randomUUID() };
+    const judged = judgeDirectWrite(this.db, {
+      named: row.id,
+      touched,
+      alone: !edited && !restore && row.status === "active" && !(archive && input.confirm),
+      review: input.review,
+    });
+    if ("refusal" in judged) return refusedVerdict(judged);
+    return input.confirm || judged.verdict ? { verdictId: randomUUID() } : {};
   }
 
   public setKnowledgeConvention(input: {

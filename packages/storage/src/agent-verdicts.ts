@@ -108,24 +108,24 @@ export function personStanding(db: DatabaseSync, knowledgeId: string): "confirme
 }
 
 /**
- * The one check of a general Knowledge tool before it archives, replaces or confirms `archived` (the records the write
- * would archive, or the confirmed one): none a person stands behind may be among them, except the `named` one with the
- * `seen` of its current state. `undefined` with `verdict: false` when no person stands behind any.
+ * The one check of a general Knowledge tool, before anything is written: a `review` carries the `seen` of the current
+ * state of the record it names, and a record a person stands behind is written only with one. `touched`: what the write
+ * would archive, or the confirmed one; of those a person stands behind only the `named` one, and only by an archive, a
+ * confirmation or a replacement (`alone`). `verdict`: whether one of them was judged.
  */
 export function judgeDirectWrite(
   db: DatabaseSync,
-  named: string,
-  touched: readonly string[],
-  review: { seen: string } | undefined,
+  write: { named: string; touched: readonly string[]; alone: boolean; review: { seen: string } | undefined },
 ): { verdict: boolean } | { refusal: KnowledgeVerdictRefusal; knowledgeId: string } {
+  const { named, touched, alone, review } = write;
+  if (review && review.seen !== readKnowledgeRevision(db, named)) return { refusal: "read_again", knowledgeId: named };
   let verdict = false;
   for (const id of touched) {
     const standing = personStanding(db, id);
     if (!standing) continue;
     if (standing === "overturned") return { refusal: "overturned_by_person", knowledgeId: id };
-    if (id !== named) return { refusal: "person_only", knowledgeId: id };
+    if (id !== named || !alone) return { refusal: "person_only", knowledgeId: id };
     if (!review) return { refusal: "review_needed", knowledgeId: id };
-    if (review.seen !== readKnowledgeRevision(db, id)) return { refusal: "read_again", knowledgeId: id };
     verdict = true;
   }
   return { verdict };
