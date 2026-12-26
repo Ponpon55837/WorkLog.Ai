@@ -67,7 +67,7 @@ const tookText = computed(() => {
 .session-facts dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  gap: var(--space-3) var(--space-4);
+  gap: var(--space-4);
   margin: 0;
 }
 

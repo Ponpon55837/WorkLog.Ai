@@ -2,12 +2,12 @@
 import { storeToRefs } from "pinia";
 import { computed } from "vue";
 import { PhArrowCounterClockwise, PhSparkle, PhTrash } from "@phosphor-icons/vue";
-import type { WorkReportPeriod, ReportSummary } from "@work-intelligence/core";
+import type { ReportSummary } from "@work-intelligence/core";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
 import { reportSynthesisInstruction, useReportsStore } from "../../stores/reports";
 import { useSessionsStore } from "../../stores/sessions";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatPointerTime, formatRelative } from "../../utils/format";
 import { requestStatus } from "../../utils/status";
 import { viewerTimeZone } from "../../utils/time-zone";
 import UiButton from "../ui/UiButton.vue";
@@ -77,15 +77,6 @@ useActiveRequestWatch({
   },
 });
 
-const grainHints: Record<WorkReportPeriod, string> = {
-  day: t("reports.dailyReportGroupedByTask"),
-  week: t("reports.weeklyReportGroupedByFeature"),
-  month: t("reports.monthlyReportGroupedByProject"),
-  quarter: t("reports.quarterlyReportGroupedByInitiative"),
-  year: t("reports.annualReportGroupedByMajor"),
-  custom: t("reports.customRangeGroupedByWork"),
-};
-
 /** Nothing requested and nothing saved: one line and one button, in the open. */
 const showBanner = computed(
   () =>
@@ -144,7 +135,7 @@ function versionMeta(version: ReportSummary): string {
     <p v-if="summary" class="synthesis__meta">
       {{ t("reports.synthesizedByAgent")
       }}<time :datetime="summary.createdAt" :title="formatDate(summary.createdAt)">{{
-        formatRelative(summary.createdAt)
+        formatPointerTime(summary.createdAt, true)
       }}</time>
     </p>
 
@@ -245,7 +236,6 @@ function versionMeta(version: ReportSummary): string {
       </UiDisclosure>
       <SynthesisPresentation
         :summary="summary"
-        :theme-hint="grainHints[summary.period]"
         :sessions="report?.sessions ?? []"
         :show-body="version === 'agent'"
         @open-sources="openSources"

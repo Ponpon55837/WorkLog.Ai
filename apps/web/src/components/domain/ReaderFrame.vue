@@ -74,6 +74,12 @@ defineExpose({ focusPrimary });
   background: var(--bg-surface);
 }
 
+@container workbench-reader (min-width: 1100px) {
+  .reader-frame__toolbar {
+    margin-inline: calc(-1 * var(--space-1));
+  }
+}
+
 .reader-frame__position {
   color: var(--fg-muted);
   font-size: var(--text-sm);

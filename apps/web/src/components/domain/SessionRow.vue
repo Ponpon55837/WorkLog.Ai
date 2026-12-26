@@ -27,7 +27,6 @@ const props = withDefaults(
     session: WorkSessionRecord;
     showSummary?: boolean;
     timeline?: boolean;
-    createdKnowledge?: number;
     highlight?: string;
     selected?: boolean;
     /**
@@ -36,7 +35,7 @@ const props = withDefaults(
      */
     aside?: "work" | "agent";
   }>(),
-  { showSummary: true, timeline: false, createdKnowledge: 0, highlight: "" },
+  { showSummary: true, timeline: false, highlight: "" },
 );
 const emit = defineEmits<{ open: [session: WorkSessionRecord] }>();
 
@@ -47,6 +46,9 @@ const firstOutcome = computed(() => {
   const outcome = props.session.workSummary?.outcomes[0];
   return props.timeline ? summary || outcome : (outcome ?? summary);
 });
+const firstSentence = computed(
+  () => firstOutcome.value?.split(/(?<=[。！？])|(?<=[.!?])\s/)[0]?.replace(/。$/, "") ?? "",
+);
 /** What was done, as a report's work row says it. */
 const done = computed(() => props.session.workSummary?.outcomes.join(t("session.comma")) || firstOutcome.value);
 /** Empty without a start, and for an old record whose start is after its completion. */
@@ -95,16 +97,14 @@ function fieldLabel(field: MatchedField): string {
     ></template>
     <template #meta>
       <span v-if="aside === 'work'" :title="done">{{ done }}</span>
+      <!-- The history list says it in one line: the project, then the first sentence of what was done. -->
+      <span v-else-if="timeline" :title="firstSentence"
+        >{{ session.projectName
+        }}<template v-if="firstSentence"
+          >{{ " · " }}<UiHighlightedText :text="firstSentence" :query="highlight" /></template
+      ></span>
       <span v-else>{{ session.projectName }}</span>
-      <template v-if="timeline">
-        <template v-if="createdKnowledge > 0">
-          ·
-          <span class="session-row__knowledge">{{ t("sessions.newKnowledge", { count: createdKnowledge }) }}</span>
-        </template>
-        <template v-if="firstOutcome">
-          · <span :title="firstOutcome"><UiHighlightedText :text="firstOutcome" :query="highlight" /></span
-        ></template>
-      </template>
+      <template v-if="timeline" />
       <template v-else-if="aside">
         <template v-if="aside === 'agent' && session.agentClient">
           · {{ agentClientName(session.agentClient) }}</template
@@ -170,6 +170,10 @@ function fieldLabel(field: MatchedField): string {
   white-space: nowrap;
 }
 
+.session-row--timeline :deep(.ui-box-row__meta) {
+  line-height: 1.5;
+}
+
 .session-row--timeline .session-row__title {
   display: block;
   overflow: hidden;
@@ -209,12 +213,6 @@ function fieldLabel(field: MatchedField): string {
 .session-row__when {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.session-row__knowledge {
-  color: var(--accent);
-  font-weight: 500;
 }
 
 .session-row__match {

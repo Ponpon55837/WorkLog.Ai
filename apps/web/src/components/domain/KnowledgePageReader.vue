@@ -280,7 +280,7 @@ defineExpose({ openAt });
       >
     </UiFlash>
 
-    <KnowledgePageLimitNotice v-if="!viewingOlder && openPage" :sections="openPage.sections" />
+    <KnowledgePageLimitNotice v-if="!viewingOlder && openPage" :sections="openPage.sections" brief />
 
     <RecordFacts :facts="facts" placement="under" />
 
@@ -393,6 +393,7 @@ defineExpose({ openAt });
 .page-reader__section h3 {
   font-size: var(--text-xl);
   font-weight: 600;
+  line-height: 1.3;
 }
 
 .page-reader__text {

@@ -16,6 +16,7 @@ defineProps<{
     <div class="reader-head">
       <p v-if="kicker" class="reader-kicker">{{ kicker }}</p>
       <h1 class="reader-title" :title="titleHint">{{ title }}</h1>
+      <div v-if="$slots.tools" class="manage-page__tools"><slot name="tools" /></div>
     </div>
     <p v-if="lead" class="manage-page__lead">{{ lead }}</p>
     <div v-if="$slots.actions" class="manage-page__actions"><slot name="actions" /></div>
@@ -27,6 +28,17 @@ defineProps<{
 .manage-page {
   max-width: 40rem;
   overflow-wrap: anywhere;
+}
+
+/* The rarer actions on what the page is about stand at the end of its heading. */
+.manage-page__tools {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.manage-page .reader-head {
+  position: relative;
 }
 
 .manage-page__lead {

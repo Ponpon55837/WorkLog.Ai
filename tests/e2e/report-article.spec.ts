@@ -243,7 +243,7 @@ test("the version picked by hand and the reading position survive a refetch and 
   await finalize(request, data.root, "Fictional work written elsewhere");
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await refetched;
-  await expect(page.getByRole("tab", { name: new RegExp(`^${tt("labels.work")} 4`) })).toBeVisible();
+  await expect(reader).toContainText("Fictional work written elsewhere");
   await expect(raw).toBeChecked();
   await expect.poll(position).toBe(before);
 

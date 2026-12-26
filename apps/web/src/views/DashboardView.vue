@@ -506,11 +506,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-3) var(--space-2) var(--space-1);
+  padding-right: var(--space-2);
 }
 
 .today__group h2 {
   margin: 0;
+  padding: var(--space-3) var(--space-2) var(--space-1);
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 500;

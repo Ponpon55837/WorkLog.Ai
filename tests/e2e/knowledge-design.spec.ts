@@ -266,7 +266,8 @@ test.describe("Knowledge design", () => {
 
     await expect(reader.getByText(tt("knowledge.citedSourcesNeedChecking"), { exact: true })).toBeVisible();
     await expect(reader.getByText(tt("knowledge.newSessionsToAssessCount", { newSessionCount: 1 }))).toBeVisible();
-    await expect(reader.getByText(tt("knowledge.pageLimitNearTitle"))).toBeVisible();
+    // A filling page is said in one line with how full it is, not in a box.
+    await expect(reader.getByTestId("knowledge-page-limit")).toContainText("93%");
     await expect(reader.getByText(tt("knowledge.updateRequested"), { exact: true })).toBeVisible();
   });
 

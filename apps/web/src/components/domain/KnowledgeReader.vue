@@ -254,7 +254,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
       <UiButton
         v-if="confirmed + contradicted > 0"
         variant="link"
-        class="knowledge-reader__wrap"
+        class="knowledge-reader__wrap knowledge-reader__trust"
         @click="history?.reveal('feedback')"
         >{{ trustSentence }}</UiButton
       >
@@ -280,7 +280,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
       <div class="knowledge-reader__origin">
         <template v-if="item.sessionId">
           <p class="knowledge-reader__node">
-            <PhBookOpen :size="16" aria-hidden="true" />
+            <PhBookOpen :size="18" aria-hidden="true" />
             <span>{{ item.title }}</span>
           </p>
           <button
@@ -289,12 +289,12 @@ function onMenu(value: KnowledgeAction | "history"): void {
             data-testid="knowledge-source"
             @click="emit('action', 'source', item)"
           >
-            <PhClockCounterClockwise :size="16" aria-hidden="true" />
+            <PhClockCounterClockwise :size="18" aria-hidden="true" />
             <span>
               <span class="knowledge-reader__source-title">{{ sourceTitle }}</span>
               <small>{{ t("knowledge.sourceWork") }}</small>
             </span>
-            <PhCaretRight :size="16" aria-hidden="true" />
+            <PhCaretRight :size="18" aria-hidden="true" />
           </button>
         </template>
         <RouterLink v-if="item.supersedesId" :to="knowledgeRoute(item.projectId, item.supersedesId)">{{
@@ -354,7 +354,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
   align-items: center;
   gap: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -377,7 +376,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
   background: none;
   color: var(--fg);
   font: inherit;
-  font-size: var(--text-sm);
   text-align: start;
   cursor: pointer;
 }
@@ -405,6 +403,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
 
 .knowledge-reader__source small {
   color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .knowledge-reader__card-actions,
@@ -436,6 +435,11 @@ function onMenu(value: KnowledgeAction | "history"): void {
 }
 
 /* A long sentence or Session title wraps inside its button. */
+/* What others found is a fact about the record, not an invitation: it reads as text and underlines on hover. */
+.knowledge-reader__trust {
+  color: inherit;
+}
+
 .knowledge-reader__wrap {
   max-width: 100%;
   white-space: normal;
@@ -468,6 +472,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
 
 .knowledge-reader__reason code,
 .knowledge-reader__codes code {
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 
@@ -496,7 +501,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
 }
 
 .knowledge-reader__cell--confirmed {
-  background: var(--success);
+  background: var(--fg-muted);
 }
 
 .knowledge-reader__cell--contradicted {

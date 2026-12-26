@@ -48,17 +48,18 @@ function awaitsReview(item: SessionDecisionRecord): boolean {
         <p class="session-decisions__by">
           <span>{{ originLabel(item.origin) }}</span>
           <span :class="['session-decisions__status', `is-${statusOf(item).tone}`]">
-            <component :is="statusOf(item).icon" :size="14" aria-hidden="true" />{{ statusOf(item).label }}
+            <component :is="statusOf(item).icon" :size="16" aria-hidden="true" />{{ statusOf(item).label }}
           </span>
         </p>
         <div v-if="awaitsReview(item)" class="session-decisions__actions">
           <UiButton
             variant="primary"
+            size="lg"
             :disabled="isReviewing(item.id)"
             @click="review(item, 'confirmed', projectRoot)"
             >{{ t("common.confirm") }}</UiButton
           >
-          <UiButton :disabled="isReviewing(item.id)" @click="review(item, 'rejected', projectRoot)">{{
+          <UiButton size="lg" :disabled="isReviewing(item.id)" @click="review(item, 'rejected', projectRoot)">{{
             t("session.overturn")
           }}</UiButton>
         </div>

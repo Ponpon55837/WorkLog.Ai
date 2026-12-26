@@ -122,7 +122,6 @@ const emit = defineEmits<{ select: [] }>();
   align-self: flex-start;
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
 }
 
 .today-row__actions {

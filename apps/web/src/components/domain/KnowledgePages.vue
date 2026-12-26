@@ -292,7 +292,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
   padding: var(--space-3) var(--space-2) var(--space-1);
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: 500;
 }
 
 .pages__rows {
@@ -346,8 +346,8 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 
 .pages__contents {
   display: grid;
-  justify-items: start;
-  gap: var(--space-2);
+
+  gap: 0;
   margin-top: var(--space-4);
 }
 
@@ -358,12 +358,15 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 }
 
 .pages__contents button {
-  padding: 0;
+  width: calc(100% + var(--space-4));
+  min-height: 32px;
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
   border: 0;
+  border-radius: var(--radius);
   background: none;
   color: var(--fg);
   font: inherit;
-  font-size: var(--text-sm);
   text-align: start;
   cursor: pointer;
 }

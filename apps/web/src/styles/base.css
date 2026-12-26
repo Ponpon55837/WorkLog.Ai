@@ -44,7 +44,6 @@ body {
   background: var(--bg-canvas);
   color: var(--fg);
   font: var(--text-md) / 1.5 var(--font-sans);
-  font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;

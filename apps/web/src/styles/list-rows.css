@@ -29,3 +29,19 @@
   align-self: flex-start;
   padding-top: 2px;
 }
+
+/* A row's mark is quiet until its row is the chosen one; a warning or failure keeps its colour. */
+.workbench
+  .workbench__list
+  :is(.ui-box-row__leading, .today-row__icon)
+  :is(svg:not([class*="tone"]), svg.tone-neutral, svg.tone-success, svg.tone-text) {
+  color: var(--fg-muted);
+}
+
+.workbench
+  .workbench__list
+  .ui-box-row.is-selected
+  .ui-box-row__leading
+  :is(svg:not([class*="tone"]), svg.tone-neutral, svg.tone-success, svg.tone-text) {
+  color: var(--fg);
+}
