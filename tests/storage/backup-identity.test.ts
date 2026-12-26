@@ -415,6 +415,31 @@ describe("failed upgrades in a row keep a bounded number of backups", () => {
     expect(failedUpgrade(old)).toHaveLength(3);
   });
 
+  it("keeps its backup when the commit itself failed, which in WAL does not show the file unchanged", () => {
+    const old = oldFile();
+    edit(old, "PRAGMA journal_mode = WAL");
+    seedStates(old, "one", "two");
+    rename(old, "three");
+    const db = openDatabaseConnection(old.databasePath);
+    const exec = db.exec.bind(db);
+    let failed = false;
+    db.exec = (sql: string) => {
+      if (sql === "COMMIT" && !failed) {
+        failed = true;
+        throw new Error("injected commit failure");
+      }
+      exec(sql);
+    };
+    try {
+      expect(() => initializeWorkIntelligenceDatabase(db, old.databasePath, { directory: old.directory })).toThrow(
+        expect.objectContaining({ upgrade: { database: "unconfirmed", backup: "kept" } }),
+      );
+    } finally {
+      db.close();
+    }
+    expect(readdirSync(old.directory)).toHaveLength(3);
+  });
+
   it("keeps its backup when another program has the write lock by then", () => {
     const old = oldFile();
     seedStates(old, "one", "two");
