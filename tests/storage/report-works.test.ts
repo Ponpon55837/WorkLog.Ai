@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { readReportWorkEdges } from "../../packages/storage/src/query/link-candidates.js";
 import { toAgentReportContext } from "../../packages/storage/src/report-agent-view.js";
 import { reportWorksWorld, type FixtureStatus } from "../helpers/report-works-fixture.js";
 
@@ -74,6 +75,13 @@ describe("the state of one work", () => {
     const failed = add("B", 9, "failed");
     add("Also elsewhere", 16, "passed", { project: 1, continues: failed });
     expect(read(ask(0), [[failed]]).works[0]!.state).toBe("failed");
+  });
+
+  it("reads a continuation it may not show without the id of the Session that wrote it", () => {
+    const { db, projects, add } = world();
+    const a = add("A", 8, "passed");
+    add("Elsewhere", 9, "passed", { project: 1, continues: a });
+    expect(readReportWorkEdges(db, [a], projects[0]!.id, 10)).toEqual([{ parent: a, child: null }]);
   });
 
   it("tells a record made after the report from one changed after it (F4)", () => {
