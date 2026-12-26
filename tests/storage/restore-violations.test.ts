@@ -6,7 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { backupDatabase, restoreDatabase } from "../../packages/storage/src/backup.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { addsNoViolation, foreignKeyViolations } from "../../packages/storage/src/foreign-key-violations.js";
+import {
+  addsNoViolation,
+  countViolations,
+  foreignKeyViolations,
+} from "../../packages/storage/src/foreign-key-violations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 
@@ -130,5 +134,44 @@ describe("violations are named by what they say, not by where they are (#665)", 
     );
     expect([...rebuilt]).toEqual(expect.arrayContaining([...before]));
     expect(rebuilt.size).toBe(before.size);
+  });
+
+  // Rows without a primary key that hold the same value have one name between them, so they are counted.
+  it("counts each of the rows that share a name, and refuses one more of them", () => {
+    const keyless = "CREATE TABLE k (p TEXT REFERENCES p(id));";
+    const two = violationsOf(`${keyless} INSERT INTO k VALUES ('x'), ('x')`);
+    const three = violationsOf(`${keyless} INSERT INTO k VALUES ('x'), ('x'), ('x')`);
+    expect(two.size).toBe(1);
+    expect(countViolations(two)).toBe(2);
+    expect(addsNoViolation(two, two)).toBe(true);
+    expect(addsNoViolation(three, two)).toBe(true);
+    expect(addsNoViolation(two, three)).toBe(false);
+  });
+
+  it("refuses to go on when a violation SQLite reports cannot be named", () => {
+    // The check compares 1 as the parent's text, '1'; a query compares '01' as the child's number, and finds a parent.
+    expect(() =>
+      violationsOf(
+        "CREATE TABLE n (p INTEGER REFERENCES p(id)); INSERT INTO p VALUES ('01'); INSERT INTO n VALUES (1)",
+      ),
+    ).toThrow("n has 1 violations of p and 0 were named.");
+  });
+
+  it("keeps the names when the columns of a composite key are listed in another order", () => {
+    const listed = (columns: string) =>
+      violationsOf(`CREATE TABLE q (a TEXT, b TEXT, UNIQUE (a, b), UNIQUE (b, a));
+        CREATE TABLE d (id TEXT PRIMARY KEY, a TEXT, b TEXT, FOREIGN KEY (${columns}) REFERENCES q(${columns}));
+        INSERT INTO d VALUES ('r', 'x', 'y')`);
+    expect(countViolations(listed("a, b"))).toBe(1);
+    expect(listed("b, a")).toEqual(listed("a, b"));
+  });
+
+  it("names the rows that refer to a table that is not there", () => {
+    const missing = (value: string) =>
+      violationsOf(`CREATE TABLE m (id TEXT PRIMARY KEY, g TEXT REFERENCES gone(id));
+        INSERT INTO m VALUES ('r', '${value}'), ('s', NULL)`);
+    expect(countViolations(missing("x"))).toBe(1);
+    expect(addsNoViolation(missing("x"), missing("x"))).toBe(true);
+    expect(addsNoViolation(missing("x"), missing("y"))).toBe(false);
   });
 });
