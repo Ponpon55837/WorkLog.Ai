@@ -102,10 +102,16 @@ All notable changes to Work Intelligence are documented here. The project follow
 ### Fixed
 
 - A write that would take a stored value past what an import accepts (2,000,000 characters, 100 levels of JSON, 32 MiB in one row) is refused and stores nothing, with a message that says the field, its size, the limit and what to do (`stored_value_too_large`, REST 413) (#735). Values already stored over a limit stay readable and editable; only making them larger is refused.
+- What that message asks for works the first time: a list of changed files is replaced with `changedFiles` in the same call, a finalize is shortened and sent again, and an export names deleting the record where nothing can be edited (#735).
+- A Session past the row limit can be voided, with a reason, and then deleted for good. A Session or a Knowledge item that an import took with a title or text at the limit can be renamed or corrected: the history keeps the start of the old text when all of it would not fit (#735).
+- Hiding a block is refused when the marker, longer than a short block, would take another record of the Session over a limit. `pnpm db:redact --private-blocks` then stops without changing anything and lists those records, in the preview too (#735).
 - A portable export that would contain such a value is refused as a whole, leaving no file, and names every one (the first 20, with the table, row position, column, size and limit) at once (#735).
 - Exporting everything from a database with no project is refused with the reason, leaving no file; the same version refused to import that file (#735).
 - Both import paths now use the same measure and the same message for a value, depth or row over a limit, and name the table and row position (#735).
 - **寫入會讓已存內容超過匯入上限（2,000,000 字元、JSON 100 層、一列 32 MiB）時整筆拒絕、什麼都不寫**，訊息說明欄位、大小、上限與做法（`stored_value_too_large`，REST 413）（#735）。已經超限的舊資料仍可讀、可編輯，只擋變得更大。
+- **照訊息做一次就會過**：檔案清單連同 `changedFiles` 一起取代；finalize 縮短後重送；沒有編輯入口的記錄，匯出訊息只寫刪除該筆記錄或改用整份備份（#735）。
+- **超過整列上限的工作記錄可以帶理由作廢、再永久刪除**；匯入時標題或內容就在上限的工作記錄與 Knowledge 可以改名、更正，歷史放不下整段舊文字時只留開頭（#735）。
+- **隱藏區塊時，標記若會讓同一筆工作的其他記錄超過上限，整次拒絕**；`pnpm db:redact --private-blocks` 遇到這種記錄會停下、什麼都不改，並一次列出（預覽也一樣）（#735）。
 - **可攜式匯出遇到這類值時整份拒絕、不留檔**，一次列出所有超限處（前 20 筆附表、列序、欄、大小與上限，其餘計數）（#735）。
 - **沒有任何專案的資料庫「匯出全部」現在直接回「目前沒有可匯出的專案」、不留檔**；以前寫出的檔案同版匯入端會拒絕（#735）。
 - **兩條匯入路徑改用同一個量法與同一句訊息**，超過上限的值、層數或整列都指出資料表與第幾列（#735）。
