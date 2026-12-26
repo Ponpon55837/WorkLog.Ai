@@ -68,6 +68,7 @@ const {
   knowledgeSkippedRecords,
   knowledgeHistoryRecord,
   knowledgeHistoryError,
+  knowledgeHistoryUnread,
 } = storeToRefs(knowledgeStore);
 const { loadKnowledge, retryKnowledge } = knowledgeStore;
 const kindCountsStore = useKnowledgeKindCountsStore();
@@ -100,7 +101,9 @@ const {
   hasPrevious,
   hasNext,
   wide,
+  refusal,
   choose,
+  refuse,
   step,
   back: backToList,
 } = useSelectedRecord({
@@ -125,6 +128,8 @@ const searchOpen = ref(false);
 
 // Address changes can start a second open before the first finishes; only the latest one may show or refuse.
 let latestOpen = 0;
+/** Why the named record could not be read just now. */
+const unread = ref("");
 
 /** A record outside the loaded page is served by the history read of the same id. */
 const shown = computed(() => {
@@ -234,13 +239,20 @@ async function toggleSearch(): Promise<void> {
 }
 
 function rejectChosen(message: string): void {
-  chosenId.value = "";
+  refuse(message);
+  useToast().showToast(message, "danger");
+}
+
+/** The named record stays named; the reader says why it is not on show. */
+function reportUnread(message: string): void {
+  unread.value = message;
   useToast().showToast(message, "danger");
 }
 
 /** Loads who reported on the shown record; a record the address names must exist in the project it names. */
 async function openShown(): Promise<void> {
   const request = ++latestOpen;
+  unread.value = "";
   const id = shownId.value;
   if (!id) {
     knowledgeStore.closeKnowledgeHistory();
@@ -255,7 +267,7 @@ async function openShown(): Promise<void> {
   const lookup = await projectsStore.findTrackedProject(projectId);
   if (request !== latestOpen) return;
   if (lookup.outcome === "unchecked") {
-    useToast().showToast(t("knowledge.couldNotCheckKnowledgeProject"), "danger");
+    reportUnread(t("knowledge.couldNotCheckKnowledgeProject"));
     return;
   }
   if (lookup.outcome === "not_tracked") {
@@ -265,7 +277,9 @@ async function openShown(): Promise<void> {
   }
   const item = await knowledgeStore.loadKnowledgeHistory(id, lookup.project.rootPath);
   if (request !== latestOpen) return;
-  if (!item || item.id !== id || item.projectId !== projectId) {
+  if (!item && knowledgeHistoryUnread.value) {
+    reportUnread(knowledgeHistoryError.value);
+  } else if (!item || item.id !== id || item.projectId !== projectId) {
     rejectChosen(knowledgeHistoryError.value || t("knowledge.knowledgeGone"));
   }
 }
@@ -433,8 +447,8 @@ onBeforeUnmount(() => {
         @next="step(1)"
         @back="backToList"
       />
-      <UiSkeleton v-else-if="shownId" variant="text" :count="6" />
-      <UiEmptyState v-else :icon="PhBookOpen" :title="t('knowledge.chooseARecord')" />
+      <UiSkeleton v-else-if="shownId && !unread" variant="text" :count="6" />
+      <UiEmptyState v-else :icon="PhBookOpen" :title="refusal || unread || t('knowledge.chooseARecord')" />
     </template>
 
     <template v-if="shown" #side>

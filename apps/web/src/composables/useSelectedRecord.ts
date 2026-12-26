@@ -5,7 +5,8 @@ import { watchKeyHints } from "./useShellKeys";
 
 /**
  * The record a list-and-reader page shows: the chosen one, or on a wide screen the first of the list. The first one is
- * held by id, so a refetch that puts a new record above it leaves the reader where it is.
+ * held by id, so a refetch that puts a new record above it leaves the reader where it is. A record that was named and
+ * cannot be opened is never stood in for: nothing is shown until a record is picked or the list's scope changes.
  */
 export function useSelectedRecord(options: {
   chosenId: Ref<string>;
@@ -21,8 +22,10 @@ export function useSelectedRecord(options: {
   const wide = useMediaQuery("(min-width: 768px)");
   const heldId = ref("");
   const list = ref<HTMLElement | null>(null);
+  /** Why the named record is not shown. */
+  const refusal = ref("");
 
-  const shownId = computed(() => options.chosenId.value || (wide.value ? heldId.value : ""));
+  const shownId = computed(() => options.chosenId.value || (wide.value && !refusal.value ? heldId.value : ""));
   const index = computed(() => options.ids().indexOf(shownId.value));
   const hasPrevious = computed(() => index.value > 0);
   const hasNext = computed(() => index.value >= 0 && index.value < options.ids().length - 1);
@@ -31,7 +34,13 @@ export function useSelectedRecord(options: {
     return list.value?.querySelector<HTMLElement>(`[${options.rowAttribute}="${CSS.escape(id)}"] button`);
   }
 
+  function refuse(reason: string): void {
+    refusal.value = reason;
+    options.chosenId.value = "";
+  }
+
   function choose(id: string): void {
+    refusal.value = "";
     heldId.value = id;
     options.chosenId.value = id;
   }
@@ -56,7 +65,19 @@ export function useSelectedRecord(options: {
     rowButton(id)?.scrollIntoView({ block: "nearest" });
   }
 
-  watch(options.scope, () => (heldId.value = ""));
+  // In the same tick as the change, so a refusal that follows a change of scope outlasts it.
+  watch(
+    options.scope,
+    () => {
+      refusal.value = "";
+      heldId.value = "";
+    },
+    { flush: "sync" },
+  );
+  // A new name, from the address or the command palette, is tried afresh.
+  watch(options.chosenId, (id) => {
+    if (id) refusal.value = "";
+  });
   watch(
     () => {
       const ids = options.ids();
@@ -72,5 +93,5 @@ export function useSelectedRecord(options: {
   useRecordKeys({ step: (direction) => void step(direction), back: () => void back() });
   watchKeyHints(() => (options.ids().length > 0 ? ["step", "read", "back"] : []));
 
-  return { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back };
+  return { list, shownId, index, hasPrevious, hasNext, wide, refusal, choose, refuse, step, back };
 }

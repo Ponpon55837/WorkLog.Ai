@@ -153,7 +153,7 @@ useActiveRequestWatch({
 });
 
 const chosen = ref("");
-const { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back } = useSelectedRecord({
+const { list, shownId, index, hasPrevious, hasNext, wide, refusal, choose, refuse, step, back } = useSelectedRecord({
   chosenId: chosen,
   ids: () => keys.value,
   scope: [projectId, filter],
@@ -166,6 +166,8 @@ const batch = ref(false);
 const snoozing = ref(false);
 const batchBusy = ref(false);
 const revealedId = ref("");
+/** The named decision already reported as not listed, so a later change of the list does not report it again. */
+const missedId = ref("");
 
 const shown = computed(() => entries.value.find((entry) => entry.key === shownId.value));
 const position = computed(() => (shown.value ? index.value + 1 : 0));
@@ -454,6 +456,18 @@ watch(
     const row = list.value?.querySelector<HTMLElement>(`[data-decision-id="${CSS.escape(id)}"] button`);
     row?.scrollIntoView({ block: "center" });
     row?.focus({ preventScroll: true });
+  },
+  { immediate: true },
+);
+// The address names a decision this list does not hold: no other one is shown as if it were it.
+watch(
+  [() => props.highlightId, settled, keys],
+  () => {
+    const id = props.highlightId;
+    if (!id || !settled.value || id === revealedId.value || id === missedId.value) return;
+    if (keys.value.includes(decisionKey(id))) return;
+    if (!decisionsError.value) missedId.value = id;
+    refuse(decisionsError.value || t("knowledge.decisionNotFound"));
   },
   { immediate: true },
 );
@@ -787,8 +801,8 @@ onBeforeUnmount(() => {
       <UiEmptyState
         v-else
         :icon="agentView ? PhRobot : PhSealQuestion"
-        :title="agentView ? t('knowledge.nothingAgentProcessed') : t('knowledge.chooseARecord')"
-        :description="agentView ? t('knowledge.agentProcessedDecisionsHint') : undefined"
+        :title="refusal || (agentView ? t('knowledge.nothingAgentProcessed') : t('knowledge.chooseARecord'))"
+        :description="agentView && !refusal ? t('knowledge.agentProcessedDecisionsHint') : undefined"
       />
     </template>
 
