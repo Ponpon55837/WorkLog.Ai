@@ -66,10 +66,12 @@
     "packages/storage/src/knowledge-forks.ts": {
       "NAMED_LIMIT": "display-cap-with-count"
     },
+    "packages/storage/src/knowledge-page-digest.ts": {
+      "DIGEST_REVIEW_SOURCE_LIMIT": "display-cap-with-count",
+      "DIGEST_SOURCE_SESSION_LIMIT": "display-cap-with-count"
+    },
     "packages/storage/src/knowledge-page-service.ts": {
       "CONTEXT_CHAR_BUDGET": "text",
-      "DIGEST_REVIEW_SOURCE_LIMIT": "display-cap-with-count",
-      "DIGEST_SOURCE_SESSION_LIMIT": "display-cap-with-count",
       "NOT_FOUND_SLUG_LIMIT": "display-cap-with-count",
       "REVIEW_SECTION_CONTENT_BUDGET": "text",
       "REVIEW_TOKEN_FIELD_LIMIT": "text",

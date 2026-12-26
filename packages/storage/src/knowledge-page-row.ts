@@ -1,0 +1,68 @@
+/** A stored Knowledge page and its position, in the forms its readers and its writes share. */
+import type { KnowledgePageAuthor, KnowledgePageSection } from "@work-intelligence/core";
+import { compareSqlText } from "./sql-text-order.js";
+import { parseJson } from "./stored-json.js";
+
+export type PageRow = {
+  id: string;
+  project_id: string;
+  slug: string;
+  title: string;
+  question: string;
+  sections_json: string;
+  version: number;
+  sourced_through: string | null;
+  update_requested_at: string | null;
+  last_author: KnowledgePageAuthor | null;
+  created_at: string;
+  updated_at: string;
+  checked_through_session_id: string | null;
+  covered_through_completed_at: string | null;
+  covered_through_session_id: string | null;
+  reviewed_through_revision: number;
+  review_basis_json: string | null;
+  source_marks_json: string | null;
+};
+
+/** sourcedThrough: a string is that time, null is unknown, an absent key means the page's own sourced_through. */
+export type StoredKnowledgePageSection = KnowledgePageSection & { sourcedThrough?: string | null };
+
+export interface CompletedSessionCursor {
+  id: string;
+  completedAt: string;
+}
+
+/** Without an id, Sessions finished strictly after completedAt are new (pages saved before schema 34). */
+export interface CoveragePoint {
+  completedAt: string;
+  id?: string;
+}
+
+/** The page's stored position; a page never written has none. */
+export function sessionCoverage(row: PageRow): CoveragePoint | undefined {
+  if (row.covered_through_completed_at === null) return undefined;
+  return {
+    completedAt: row.covered_through_completed_at,
+    ...(row.covered_through_session_id !== null ? { id: row.covered_through_session_id } : {}),
+  };
+}
+
+export function compareCursor(left: CompletedSessionCursor, right: CompletedSessionCursor): number {
+  return compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
+}
+
+export function parseStoredSections(json: string): StoredKnowledgePageSection[] {
+  return parseJson<StoredKnowledgePageSection[]>(json, []);
+}
+
+export function publicSections(row: PageRow): KnowledgePageSection[] {
+  return parseStoredSections(row.sections_json).map(publicSection);
+}
+
+export function publicSection(section: StoredKnowledgePageSection): KnowledgePageSection {
+  return { heading: section.heading, content: section.content, sourceSessionIds: section.sourceSessionIds };
+}
+
+export function citedSessionIds(sections: readonly KnowledgePageSection[]): string[] {
+  return [...new Set(sections.flatMap((section) => section.sourceSessionIds))];
+}
