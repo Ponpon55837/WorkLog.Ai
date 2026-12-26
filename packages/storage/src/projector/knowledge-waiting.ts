@@ -16,7 +16,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { KNOWLEDGE_STATUSES, pathExact, pathKey } from "@work-intelligence/core";
-import { appliesToEntrySegments, appliesToLookupKeys, segmentsOf } from "../applies-to-keys.js";
+import { appliesToAnchor, appliesToLookupKeys, segmentsOf } from "../applies-to-keys.js";
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
 import { throughIndex } from "../database-schema.js";
 import { DOUBTED_AT_SQL, LAST_CONFIRMATION_SQL, lastConfirmationOf } from "../knowledge-feedback.js";
@@ -267,29 +267,23 @@ function store(db: DatabaseSync, held: ReadonlyMap<string, Held>): void {
 }
 
 /**
- * The subjects a path (in the form of `comparable`) may match, by the segments its patterns are found by. Patterns and
- * paths are both of that form, so no context is left to cut and equal segments are equal text.
+ * The subjects a path (in the form of `comparable`) may match, by their patterns' anchors: `matches` holds only where
+ * the pattern is a run of the path's segments, the path is the pattern's tail or a glob covers it, and in each the
+ * anchor is a segment of the path. Patterns and paths are both of that form, so no context is left to cut and equal
+ * segments are equal text.
  */
 export function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<Subject> {
   const anchors = new Map<string, Set<Subject>>();
-  const insides = new Map<string, Set<Subject>>();
-  const hold = (index: Map<string, Set<Subject>>, segment: string, subject: Subject): void => {
-    const held = index.get(segment);
-    if (held) held.add(subject);
-    else index.set(segment, new Set([subject]));
-  };
   for (const subject of subjects) {
-    for (const pattern of subject.patterns) {
-      const { anchor, inside } = appliesToEntrySegments(pattern) ?? { inside: [] };
-      if (anchor !== undefined) hold(anchors, anchor, subject);
-      for (const segment of inside) hold(insides, segment, subject);
+    for (const anchor of new Set(subject.patterns.map(appliesToAnchor))) {
+      const held = anchors.get(anchor);
+      if (held) held.add(subject);
+      else anchors.set(anchor, new Set([subject]));
     }
   }
   return (path) => {
-    const segments = segmentsOf(path);
     const found = new Set(anchors.get(""));
-    for (const segment of segments) for (const subject of anchors.get(segment) ?? []) found.add(subject);
-    for (const subject of insides.get(segments.at(-1) ?? "") ?? []) found.add(subject);
+    for (const segment of segmentsOf(path)) for (const subject of anchors.get(segment) ?? []) found.add(subject);
     return found;
   };
 }
