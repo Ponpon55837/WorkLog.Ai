@@ -1,0 +1,133 @@
+// The state of the Knowledge pages with another process of the operating system on the same file (#659): nothing that
+// process writes is lost to the state, and a reader is never given the numbers of a moment that did not exist.
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
+import { endChildren } from "../helpers/end-children.js";
+import { pagesWorld, type PagesWorld } from "../helpers/knowledge-page-standings.js";
+import { pagesHeld, pagesTruth } from "../helpers/knowledge-page-truth.js";
+import { closeStore, openStore, settle } from "../helpers/session-paths-world.js";
+
+const ROOT = resolve(import.meta.dirname, "../..");
+const WORKER = join(ROOT, "tests/helpers/knowledge-page-worker.ts");
+const loader = pathToFileURL(createRequire(join(ROOT, "apps/server/package.json")).resolve("tsx/esm")).href;
+
+const children: ChildProcess[] = [];
+let world: PagesWorld;
+beforeEach(() => void (world = pagesWorld(openStore())));
+afterEach(async () => {
+  await endChildren(children);
+  closeStore(world);
+});
+
+/** Starts the other process, waits until it is ready, and lets it work. */
+async function start(mode: "write" | "import", ...args: string[]): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    ["--import", loader, WORKER, mode, join(world.directory, "w.sqlite"), ...args],
+    {
+      stdio: ["pipe", "pipe", "inherit"],
+    },
+  );
+  children.push(child);
+  await new Promise<void>((done) => createInterface({ input: child.stdout! }).once("line", () => done()));
+  child.stdin!.write("go\n");
+}
+
+const count = (sql: string) => (world.db.prepare(sql).get() as { n: number }).n;
+
+function saveAgain(key: string): string {
+  const page = { projectRoot: world.root, slug: "architecture" };
+  const read = world.store.getKnowledgePageContext(page);
+  if (read.outcome !== "knowledge_page_context" || !read.reviewToken) throw new Error(read.outcome);
+  return world.store.saveKnowledgePage({
+    ...page,
+    idempotencyKey: key,
+    sections: [{ heading: "Lamp", content: `The lamp turns ${key}.`, sourceSessionIds: [world.cited] }],
+    reviewToken: read.reviewToken,
+  }).outcome;
+}
+
+describe("the state of the Knowledge pages with two processes", () => {
+  it("holds what the records say after one saves a page while the other writes Sessions", async () => {
+    const sessions = 120;
+    const written = () => count("SELECT COUNT(*) AS n FROM sessions WHERE idempotency_key LIKE 'other-%'");
+    await start("write", world.root, String(sessions));
+    const between = new Set<number>();
+    let saves = 0;
+    for (const until = Date.now() + 60_000; written() < sessions; saves += 1) {
+      expect(saveAgain(`save-${saves}`)).toBe("knowledge_page_saved");
+      between.add(written());
+      if (Date.now() > until) throw new Error(`The other process wrote ${written()} Sessions.`);
+    }
+    // The two took turns: the run says nothing if one had ended before the other began.
+    expect([...between].filter((n) => n > 0 && n < sessions).length).toBeGreaterThan(2);
+    settle(world.db, KNOWLEDGE_PAGE_STATE, 7);
+    expect(pagesHeld(world.db)).toEqual(pagesTruth(world.db));
+  }, 90_000);
+
+  it("answers with the numbers of one moment, or says it cannot yet, while the other imports", async () => {
+    // Another computer's copy of the same project, with Sessions of its own.
+    const elsewhere = join(world.directory, "elsewhere");
+    mkdirSync(elsewhere);
+    world.db.exec(`VACUUM INTO '${join(elsewhere, "w.sqlite")}'`);
+    const source = openStore(elsewhere);
+    for (let index = 0; index < 60; index += 1) {
+      const saved = source.store.finalizeSession({
+        projectRoot: world.root,
+        idempotencyKey: `elsewhere-${index}`,
+        title: `Session elsewhere ${index}`,
+        summary: "Fictional summary.",
+        completedAt: `2026-03-01T00:00:00.${String(index).padStart(3, "0")}Z`,
+        verification: { status: "passed" },
+        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+      });
+      if (saved.outcome !== "finalized") throw new Error(saved.outcome);
+    }
+    const bundle = join(world.directory, "bundle.json");
+    writeFileSync(bundle, JSON.stringify(source.store.exportProjectData({ type: "all" })));
+    closeStore(source);
+
+    const before = count("SELECT COUNT(*) AS n FROM sessions");
+    await start("import", bundle);
+    const seen = { complete: new Set<number>(), pending: 0 };
+    const read = () => {
+      // Outside a transaction it may catch up; inside one it reads the same moment as the truth.
+      world.store.listKnowledgePagesByCursor({});
+      world.db.exec("BEGIN");
+      try {
+        const list = world.store.listKnowledgePagesByCursor({});
+        if (list.outcome !== "knowledge_page_list") throw new Error(list.outcome);
+        const truth = pagesTruth(world.db);
+        if (list.totals === undefined) {
+          expect(list.completeness).toMatchObject({ state: "pending" });
+          expect(list.items.every((item) => item.newSessionCount === undefined)).toBe(true);
+          seen.pending += 1;
+          return;
+        }
+        expect(list.totals).toEqual({ pages: truth.pages.length, waiting: truth.waiting.length });
+        const of = new Map(truth.pages.map((page) => [page.id, page]));
+        for (const item of list.items) {
+          const page = of.get(item.id)!;
+          expect([item.newSessionCount, item.lateSessionCount]).toEqual([page.after + page.late, page.late]);
+        }
+        seen.complete.add(count("SELECT COUNT(*) AS n FROM sessions"));
+      } finally {
+        world.db.exec("ROLLBACK");
+      }
+    };
+    for (const until = Date.now() + 60_000; count("SELECT COUNT(*) AS n FROM sessions") <= before;) {
+      read();
+      if (Date.now() > until) throw new Error("The other process imported nothing.");
+    }
+    settle(world.db, KNOWLEDGE_PAGE_STATE, 7);
+    read();
+    expect(seen.complete.size).toBeGreaterThan(1);
+    expect(pagesHeld(world.db)).toEqual(pagesTruth(world.db));
+  }, 90_000);
+});
