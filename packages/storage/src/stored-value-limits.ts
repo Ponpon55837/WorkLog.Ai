@@ -1,4 +1,5 @@
 import {
+  boundedText,
   MAX_PROJECT_DATA_ROW_BYTES,
   MAX_PROJECT_DATA_VALUE_LENGTH,
   PROJECT_DATA_EXPORT_COLUMNS,
@@ -10,6 +11,9 @@ import { runImmediateTransaction } from "./sqlite-transaction.js";
 import type { DatabaseSync } from "node:sqlite";
 
 type MessageLanguage = "zh-TW" | "en-US";
+/** What a copy that does not fit keeps: ids and short values whole, the start of a longer text, a list's first items. */
+const KEPT_TEXT_UNITS = 200;
+const KEPT_ITEMS = 100;
 /** What the caller can do about a refused write. */
 export type OversizeRemedy = "session" | "resend" | "copy" | "report_request" | "report_summary";
 
@@ -122,6 +126,21 @@ export function grownExcess(
 function sessionRow(db: DatabaseSync, sessionId: string): Record<string, unknown> | undefined {
   return db.prepare(`SELECT ${TEXT_COLUMNS.join(", ")} FROM sessions WHERE id = ?`).get(sessionId) as
     Record<string, unknown> | undefined;
+}
+
+function shortened(value: unknown): unknown {
+  if (typeof value === "string") return value.length > KEPT_TEXT_UNITS ? boundedText(value) : value;
+  if (Array.isArray(value)) return value.slice(0, KEPT_ITEMS).map(shortened);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, shortened(one)]));
+}
+
+/**
+ * `copy`, the masked JSON value in which a write keeps what it replaced: whole when it fits in one stored value, else
+ * shortened. The old value may be one an import took at the limit, and keeping it must not refuse the edit.
+ */
+export function keptCopy<T extends object>(copy: T): T {
+  return JSON.stringify(copy).length <= MAX_PROJECT_DATA_VALUE_LENGTH ? copy : (shortened(copy) as T);
 }
 
 /** Refuses a new row a write is about to store. */
