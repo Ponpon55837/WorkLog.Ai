@@ -3,6 +3,7 @@ import { PhSealQuestion } from "@phosphor-icons/vue";
 import type { SessionDecisionRecord } from "@work-intelligence/core";
 import { useSessionBrief } from "../../composables/useSessionBrief";
 import type { RecordFact } from "../../utils/record-facts";
+import { decisionVerdictKind } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiLabel from "../ui/UiLabel.vue";
@@ -32,7 +33,7 @@ const source = useSessionBrief(() => props.decision.sessionId);
     }}</UiLabel>
     <AgentReviewVerdict
       v-if="reviewed"
-      :verdict="decision.reviewStatus === 'pending' ? 'confirmed' : decision.reviewStatus"
+      :verdict="decisionVerdictKind(decision.reviewStatus)"
       :reason="decision.reviewReason"
       :reviewed-at="decision.reviewedAt"
     />

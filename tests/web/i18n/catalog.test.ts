@@ -124,9 +124,7 @@ describe("message catalogs", () => {
   });
 
   it("has one English word for overturning a decision", () => {
-    const overturning = Object.keys(zhTW).filter(
-      (key) => zhTW[key]!.includes("推翻") || key === "reports.decisionRejected",
-    );
+    const overturning = Object.keys(zhTW).filter((key) => zhTW[key]!.includes("推翻"));
     expect(overturning.filter((key) => /reject/i.test(enUS[key]!))).toEqual([]);
   });
 

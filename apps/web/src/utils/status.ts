@@ -45,6 +45,7 @@ import type {
   ProjectStatus,
   ReportSynthesisRequest,
   ReportVerificationStatus,
+  SessionDecisionRecord,
   SessionVerificationFilter,
   SystemAgentConnections,
   SystemStatus,
@@ -416,6 +417,12 @@ export const agentVerdictVisual: Record<AgentVerdictKind, StatusVisual> = {
   archive: visual("neutral", PhArchive, "status.archived"),
   supersede: visual("accent", PhSwap, "status.supersededByAgent"),
 };
+
+/** The mark of a decision an Agent has dealt with: a rejected one reads as overturned, as everywhere else. */
+export function decisionVerdictKind(status: SessionDecisionRecord["reviewStatus"]): AgentVerdictKind {
+  if (status === "pending") return "confirmed";
+  return status === "rejected" ? "overturned" : status;
+}
 
 export const outstandingItemStatusVisual: Record<OutstandingItemStatus, StatusVisual> = {
   pending: visual("attention", PhCircleDashed, "outstanding.notDone"),
