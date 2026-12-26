@@ -492,8 +492,10 @@ function walIndex(path) {
 
 /**
  * The write gate is the finalize transaction's work, from BEGIN IMMEDIATE to COMMIT: the rows it writes (SQLite's
- * total_changes) and the VM steps of its statements, triggers included. Each finalize call runs exactly one such
- * transaction (checked) on an input that fills every optional field (lib/finalize-call.mjs), so every sample does the
+ * total_changes) and the VM steps of its statements, triggers included. It is the first write transaction of the call;
+ * the later ones are the reminders catching the projections up with what it wrote (`catchUp`, checked to be there and
+ * reported apart), and the projections are caught up before each call, so that work is this call's own. The call runs
+ * on an input that fills every optional field (lib/finalize-call.mjs), so every sample does the
  * same work, and that work must not depend on the tier (`finalizeWorkGrowth`). Beside it each sample keeps the time of
  * the transaction and its parts (the wait for the lock, the body, the COMMIT, the work after the commit, the whole
  * call), reported but not gated, the WAL frames the commit appended and whether an automatic checkpoint ran inside that
@@ -501,7 +503,7 @@ function walIndex(path) {
  * statement into scale cases (`splitCall`) from one fixed sample (`CALL_SAMPLE`): they hold the growth rule like a
  * read, each listed statement with its own known violation (docs/testing.md, "寫入成本").
  */
-function measureFinalize(context) {
+function measureFinalize(context, settle) {
   const database = context.store.databaseHandle;
   const location = database.location();
   const originalExec = database.exec;
@@ -517,6 +519,7 @@ function measureFinalize(context) {
       const asked = performance.now();
       const result = originalExec.call(database, statement);
       current.transactions.push({
+        committed: null,
         asked,
         began: performance.now(),
         changes,
@@ -526,7 +529,8 @@ function measureFinalize(context) {
       });
       return result;
     }
-    if (current && normalized === "COMMIT") {
+    // A read transaction commits too.
+    if (current && normalized === "COMMIT" && current.transactions.at(-1)?.committed === null) {
       const committing = performance.now();
       const result = originalExec.call(database, statement);
       const transaction = current.transactions.at(-1);
@@ -546,7 +550,9 @@ function measureFinalize(context) {
   try {
     for (let index = 0; index < runsArgument + 1; index += 1) {
       // Written just before its call, so a sample's data does not depend on how many samples follow (--runs).
+      current = undefined;
       const references = prepareFinalizeReferences(context.store, big.root, index);
+      settle(context.store);
       current = { transactions: [], called: performance.now() };
       const { value: result, totals } = withReadProbe(database, (work) => {
         current.work = work;
@@ -555,11 +561,9 @@ function measureFinalize(context) {
       const returned = performance.now();
       if (result.outcome !== "finalized" || result.duplicate)
         throw new Error("The write benchmark could not finalize a new Session.");
-      const [transaction, ...others] = current.transactions;
-      if (!transaction?.committed || others.length > 0)
-        throw new Error(
-          `finalizeSession ran ${current.transactions.length} write transactions; the write gate times exactly one.`,
-        );
+      const [transaction, ...catchUp] = current.transactions;
+      if (!transaction?.committed || catchUp.some((slice) => !slice.committed))
+        throw new Error("A write transaction of finalizeSession did not commit.");
       records.push({
         transactionMs: transaction.committed - transaction.began,
         lockWaitMs: transaction.began - transaction.asked,
@@ -569,6 +573,13 @@ function measureFinalize(context) {
         callMs: returned - current.called,
         rows: transaction.rows,
         vmSteps: transaction.vmSteps,
+        catchUp: {
+          transactions: catchUp.length,
+          rows: catchUp.reduce((sum, slice) => sum + slice.rows, 0),
+          vmSteps:
+            transaction.vmSteps === undefined ? undefined : catchUp.reduce((sum, slice) => sum + slice.vmSteps, 0),
+          ms: round(catchUp.reduce((sum, slice) => sum + slice.committed - slice.began, 0)),
+        },
         walFrames: transaction.frames,
         checkpointed: transaction.checkpointed,
         call: { result, bySql: statementsSince(totals.bySql, transaction.statements), references },
@@ -614,6 +625,7 @@ function measureFinalize(context) {
   );
   return {
     rows: measured[0].rows,
+    catchUp: measured[CALL_SAMPLE].catchUp,
     ...(measured[0].vmSteps === undefined ? {} : { vmSteps: measured[0].vmSteps }),
     medianMs: round(timing.median),
     p90Ms: round(timing.p90),
@@ -705,6 +717,10 @@ function printTable(tier, summary) {
         ", ",
       )}; rows ${[...new Set(samples.map((sample) => sample.rows))].join("/")}; WAL frames ${Math.min(...samples.map((sample) => sample.walFrames))}-${Math.max(...samples.map((sample) => sample.walFrames))}; checkpoints in COMMIT at samples ${samples.flatMap((sample, index) => (sample.checkpointed ? [index] : [])).join(",") || "none"}`,
   );
+  const { catchUp } = summary.finalize;
+  console.log(
+    `  finalize projection catch-up: ${catchUp.transactions} transaction(s), ${catchUp.rows} rows, ${catchUp.vmSteps ?? "-"} VM steps, ${catchUp.ms} ms`,
+  );
 }
 
 async function measureTier(tier) {
@@ -740,14 +756,15 @@ async function measureTier(tier) {
       stats: generated.stats,
     };
     // The path tables are the sweep's to build; a read measured before that would answer from nothing.
-    (await projectionSettler(repositoryRoot))(store);
+    const settle = await projectionSettler(repositoryRoot);
+    settle(store);
     // The reads, then finalize, which writes.
     const entries = buildCases(context);
     const timedStarted = performance.now();
     /** @type {Array<Record<string, any>>} */
     const cases = entries.map((entry) => measureCase(context, entry));
     context.stats.timedPassMs = round(performance.now() - timedStarted, 0);
-    const { callCases, ...finalize } = measureFinalize(context);
+    const { callCases, ...finalize } = measureFinalize(context, settle);
     cases.push(...callCases);
     const summary = {
       stats: context.stats,
