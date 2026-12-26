@@ -180,7 +180,7 @@ export function rebuildProjectionOn(
   };
   for (;;) {
     try {
-      withoutBusyWait(db, () => runImmediateTransaction(db, () => resetProjection(db, projection)));
+      withoutBusyWait(db, () => runImmediateTransaction(db, () => resetProjection(db, projection, { zeroed: alone })));
       break;
     } catch (error) {
       if (!hasSqliteBusyCode(error)) throw error;

@@ -3,7 +3,7 @@
  * framework's bookkeeping and every projection's own tables and aggregates.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { emptyDerivedTableSql, withFtsWrites } from "../sqlite-fts.js";
+import { emptyDerivedTables } from "../sqlite-fts.js";
 
 /**
  * A new table of a projection joins here: the coverage test keeps this list equal to the derived tables of the schema.
@@ -33,7 +33,8 @@ export const DERIVED_TABLES = [
  */
 export function clearDerived(db: DatabaseSync): void {
   const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
-  withFtsWrites(db, () => {
-    for (const table of DERIVED_TABLES) if (exists.get(table)) db.exec(emptyDerivedTableSql(table));
-  });
+  emptyDerivedTables(
+    db,
+    DERIVED_TABLES.filter((table) => exists.get(table)),
+  );
 }
