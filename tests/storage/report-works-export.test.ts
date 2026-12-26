@@ -1,0 +1,227 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  emptyReportPresentation,
+  type ReportPresentation,
+  type ReportSummary,
+  type ReportSummaryBlock,
+} from "../../packages/core/src/index.js";
+import { reportPresentationMarkdown } from "../../packages/storage/src/report-presentation-export.js";
+import { reportWorksWorld } from "../helpers/report-works-fixture.js";
+
+const worlds: Array<ReturnType<typeof reportWorksWorld>> = [];
+function world() {
+  const created = reportWorksWorld();
+  worlds.push(created);
+  return created;
+}
+afterEach(() => {
+  for (const created of worlds.splice(0)) created.close();
+});
+
+const summaryOf = (
+  highlights: ReportSummaryBlock[],
+  sourceSessionIds: string[],
+  changes: Partial<ReportSummary> = {},
+): ReportSummary => ({
+  id: "report-1",
+  requestId: "request-1",
+  period: "week",
+  range: { from: "2026-09-07", to: "2026-09-13" },
+  timeZone: "UTC",
+  title: "Week",
+  executiveSummary: "Fictional.",
+  themes: [],
+  highlights,
+  verification: [],
+  comparison: [],
+  risks: [],
+  decisions: [],
+  nextSteps: [],
+  sourceSessionIds,
+  generatedByAgent: "fixture",
+  promptVersion: "report-synthesis-v5",
+  createdAt: "2026-09-14T00:00:00.000Z",
+  isCurrent: true,
+  ...changes,
+});
+
+const presentationOf = (changes: Partial<ReportPresentation> = {}): ReportPresentation => ({
+  outcome: "report_presentation",
+  summaryId: "report-1",
+  revision: 0,
+  state: emptyReportPresentation(),
+  history: { items: [], completeness: { state: "complete", omitted: 0, unreadable: 0 } } as never,
+  sources: [],
+  ...changes,
+});
+
+const rows = (markdown: string) => markdown.split("\n").filter((line) => /^\| (?!---|做了什麼|What)/.test(line));
+
+describe("a report written by work, as Markdown", () => {
+  function weekOf(created: ReturnType<typeof world>, ids: string[][]) {
+    const request = created.ask();
+    const highlights = created.blocks(...ids);
+    const works = created.read(request, ids);
+    const summary = summaryOf(highlights, ids.flat());
+    return { request, summary, presentation: presentationOf({ works }) };
+  }
+
+  it("leaves every source id out of the copy for another person and names them in the list form", () => {
+    const created = world();
+    const a = created.add("A", 8, "failed"),
+      b = created.add("B", 9, "passed");
+    const { summary, presentation } = weekOf(created, [[a]]);
+    summary.decisions = created.blocks([a]);
+    summary.risks = created.blocks([b]);
+    const counted = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    expect(counted).not.toContain(a);
+    expect(counted).not.toContain(b);
+    expect(counted).toContain("根據 2 筆工作記錄 · 報告版本: report-1 · 狀態以");
+    expect(counted).not.toContain("版面調整");
+    const listed = reportPresentationMarkdown(summary, { ...presentation, revision: 2 }, "zh-TW", "list");
+    expect(listed).toContain(`來源 Sessions: ${a}`);
+    expect(listed).toContain(b);
+    expect(listed).toContain("版面調整第 2 次");
+  });
+
+  it("says in words that an earlier record did not pass, in both languages", () => {
+    const created = world();
+    const a = created.add("A", 8, "failed"),
+      b = created.add("B", 9, "partial"),
+      c = created.add("C", 9, "failed"),
+      d = created.add("D", 10, "failed"),
+      e = created.add("E", 11, "passed");
+    const one = weekOf(created, [
+      [a, b],
+      [c, d, e],
+    ]);
+    const zh = reportPresentationMarkdown(one.summary, one.presentation, "zh-TW", "count");
+    expect(zh).toContain("最後一次通過（有沒驗到的），但之前有 1 筆沒通過，沒看到後來怎麼處理");
+    expect(zh).toContain("最後一次通過，但之前有 2 筆沒通過，沒看到後來怎麼處理");
+    const en = reportPresentationMarkdown(one.summary, one.presentation, "en-US", "count");
+    expect(en).toContain(
+      "The last run passed with gaps, but 1 earlier record did not pass and nothing later picks it up",
+    );
+    expect(en).toContain("The last run passed, but 2 earlier records did not pass and nothing later picks them up");
+  });
+
+  it("says where only an unfinished work stopped", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed"),
+      b = created.add("B", 9, "failed");
+    const { summary, presentation } = weekOf(created, [[a], [b]]);
+    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    expect(markdown.match(/最後停在/g)).toHaveLength(1);
+    expect(markdown.indexOf("最後停在")).toBeGreaterThan(markdown.indexOf("## Work 1"));
+    expect(markdown).toContain("`works-branch`、`src/a.ts`、`src/b.ts`、`src/c.ts` 等 4 個檔案");
+  });
+
+  it("keeps the missing verification beside an unfinished work (F6)", () => {
+    const created = world();
+    const a = created.add("A", 8, "not_run", { items: ["Try it"] });
+    const { summary, presentation } = weekOf(created, [[a]]);
+    expect(reportPresentationMarkdown(summary, presentation, "zh-TW", "count")).toContain("還沒接完，沒有驗證");
+  });
+
+  it("keeps the table whole for a title with a line break or a pipe (F13)", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed");
+    const { summary, presentation } = weekOf(created, [[a]]);
+    summary.highlights = [{ ...summary.highlights[0]!, title: "第一行\n第二行 | x" }];
+    expect(reportPresentationMarkdown(summary, presentation, "zh-TW", "count")).toContain(
+      "| 第一行 第二行 \\| x | 完成 |",
+    );
+  });
+
+  it("keeps what the agent named first on the top, and lists a single extra one instead of counting it (F17)", () => {
+    const created = world();
+    const ids = [8, 9, 10, 11, 12].map((day) => created.add(`S${day}`, day, "passed"));
+    const five = weekOf(
+      created,
+      ids.map((id) => [id]),
+    );
+    const top = rows(reportPresentationMarkdown(five.summary, five.presentation, "zh-TW", "count"));
+    expect(top.map((line) => line.split("|")[1]!.trim())).toEqual(["Work 0", "Work 1", "Work 2"]);
+    const four = weekOf(
+      created,
+      ids.slice(0, 4).map((id) => [id]),
+    );
+    const markdown = reportPresentationMarkdown(four.summary, four.presentation, "zh-TW", "count");
+    expect(rows(markdown)).toHaveLength(4);
+    expect(markdown).not.toContain("另有 1 件");
+  });
+
+  it("has no top for a day of a few works", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed");
+    const { summary, presentation } = weekOf(created, [[a]]);
+    summary.range = { from: "2026-09-08", to: "2026-09-08" };
+    expect(rows(reportPresentationMarkdown(summary, presentation, "zh-TW", "count"))).toEqual([]);
+  });
+
+  it("puts unfinished works first, newest first, and says what came after the report", () => {
+    const created = world();
+    const done = created.add("Done", 12, "passed"),
+      older = created.add("Older", 8, "failed"),
+      newer = created.add("Newer", 9, "passed", { items: ["x"] }),
+      followed = created.add("Followed", 9, "failed");
+    const request = created.ask();
+    const after = created.add("Follow up", 15, "passed", { continues: followed });
+    const ids = [[done], [older], [newer], [followed]];
+    const summary = summaryOf(created.blocks(...ids), ids.flat());
+    const presentation = presentationOf({ works: created.read(request, ids) });
+    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    expect(rows(markdown).map((line) => line.split("|")[1]!.trim())).toEqual(["Work 2", "Work 1", "Work 0", "Work 3"]);
+    expect(markdown).toContain("當時：驗證失敗 → 之後「Follow up」：完成");
+    expect(markdown).toContain("**報告之後才發生的**\n\n- Follow up（通過）");
+    created.store.updateSessionVerification(after, { status: "failed" });
+    const changed = presentationOf({ works: created.read(request, ids) });
+    expect(reportPresentationMarkdown(summary, changed, "zh-TW", "count")).toContain("- Follow up（驗證失敗）");
+  });
+
+  it("marks a record changed after the report apart from a new one", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed"),
+      b = created.add("B", 14, "passed", { continues: a });
+    const request = created.ask();
+    created.store.updateSessionVerification(b, { status: "failed" });
+    const summary = summaryOf(created.blocks([a]), [a]);
+    const presentation = presentationOf({ works: created.read(request, [[a]]) });
+    expect(reportPresentationMarkdown(summary, presentation, "zh-TW", "count")).toContain(
+      "- B（驗證失敗、報告後改過）",
+    );
+  });
+
+  it("groups the works of a long period by project", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed"),
+      b = created.add("B", 9, "passed", { project: 1 });
+    const { summary, presentation } = weekOf(created, [[a], [b]]);
+    summary.range = { from: "2026-07-01", to: "2026-09-13" };
+    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    expect(markdown).toContain("## Fictional 0\n\n### Work 0 · 完成");
+    expect(markdown).toContain("## Fictional 1\n\n### Work 1 · 完成");
+  });
+});
+
+describe("a report of the old layout, as Markdown", () => {
+  const old = (highlights: ReportSummaryBlock[], ids: string[]) =>
+    summaryOf(highlights, ids, { promptVersion: "report-synthesis-v4" });
+  const voided = presentationOf({ sources: [{ sessionId: "S1", reason: "voided" }] });
+  const block = (...sourceSessionIds: string[]) => ({ title: "x", detail: "y", sourceSessionIds });
+
+  it("counts the changed sources where the ids are left out, and keeps why (F8)", () => {
+    const summary = old([block("S1")], ["S1"]);
+    const counted = reportPresentationMarkdown(summary, voided, "zh-TW", "count");
+    expect(counted).not.toContain("S1");
+    expect(counted).not.toContain("見來源清單");
+    expect(counted).toContain("有來源在報告開始後有過變動、已作廢或無法確認：已作廢 1");
+    expect(counted).toContain("根據 1 筆工作記錄");
+  });
+
+  it("prints no line of sources for a block without one (F19)", () => {
+    const markdown = reportPresentationMarkdown(old([block()], []), presentationOf(), "zh-TW");
+    expect(markdown).not.toContain("來源 Sessions:");
+    expect(markdown).toContain("### x\n\ny\n");
+  });
+});

@@ -103,7 +103,12 @@ export class ReportPresentationService {
     });
   }
 
-  public export(input: { summaryId: string; revision: number; locale: "zh-TW" | "en-US" }): ReportPresentationExport {
+  public export(input: {
+    summaryId: string;
+    revision: number;
+    locale: "zh-TW" | "en-US";
+    sources?: "count" | "list";
+  }): ReportPresentationExport {
     const parsed = reportPresentationExportQuerySchema.safeParse(input);
     if (!parsed.success) throw new ReportPresentationError("invalid_input");
     return runReadTransaction(this.db, () => {
@@ -116,7 +121,7 @@ export class ReportPresentationService {
         summaryId: base.id,
         revision: presentation.revision,
         filename: `report-${base.id.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80)}-r${presentation.revision}.md`,
-        content: reportPresentationMarkdown(base, presentation, parsed.data.locale),
+        content: reportPresentationMarkdown(base, presentation, parsed.data.locale, parsed.data.sources),
       };
     });
   }

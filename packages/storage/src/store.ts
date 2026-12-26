@@ -1565,6 +1565,7 @@ export class WorkIntelligenceStore {
     summaryId: string;
     revision: number;
     locale: "zh-TW" | "en-US";
+    sources?: "count" | "list";
   }): ReportPresentationExport {
     return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).export(input);
   }
