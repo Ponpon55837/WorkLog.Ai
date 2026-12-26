@@ -11,6 +11,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const SLUG = "architecture";
 const stores: WorkIntelligenceStore[] = [];
@@ -170,6 +171,8 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     request();
     save({ reviewToken: read().reviewToken, sections: [section("A", [source])] });
     const counted = (run: () => unknown) => {
+      // The basis of a read, not of the counts beside it: those come from the kept state once it is there.
+      buildProjections(store);
       const prepare = vi.spyOn(databaseOf(store), "prepare");
       run();
       const statements = prepare.mock.calls.map(([sql]) => sql.replace(/\s+/g, " "));

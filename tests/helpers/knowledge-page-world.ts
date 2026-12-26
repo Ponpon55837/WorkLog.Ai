@@ -2,6 +2,7 @@
 // instants, files and ids, so that ties, returns and arrivals are common. The writes go through every trigger.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
+import { pageCounts } from "../../packages/storage/src/knowledge-page-counts.js";
 import { somePageWaits } from "../../packages/storage/src/knowledge-page-reminder.js";
 import {
   applyDeletions,
@@ -9,7 +10,9 @@ import {
   resetProjection,
   type ProjectionDefinition,
 } from "../../packages/storage/src/projector/projector.js";
-import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { projectionReadState } from "../../packages/storage/src/projector/read-gate.js";
+import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import type { PageRow } from "../../packages/storage/src/knowledge-page-row.js";
 import { pagesHeld, pagesTruth } from "./knowledge-page-truth.js";
 import { all, run } from "./projector-toy.js";
 import { settle, slice } from "./session-paths-world.js";
@@ -56,6 +59,7 @@ export class PageHistory {
     const [, kind, act] = steps.find(([weight]) => (ticket -= weight) < 0)!;
     if (act() !== false) this.counts[kind] = (this.counts[kind] ?? 0) + 1;
     this.checkReminder();
+    this.checkReaders();
     // Which slices ran must not matter, nor what was written between them.
     for (let slices = this.next(4); slices > 0; slices -= 1) {
       slice(this.db, this.projection, this.pick(["changes", "changes", "walk"]), 1 + this.next(5));
@@ -79,6 +83,44 @@ export class PageHistory {
       assert.equal(somePageWaits(this.db, id), waits, "the reminder");
       this.tally(waits ? "reminded" : "not reminded");
     }
+  }
+
+  /**
+   * The numbers a reader is given are those of the facts whatever the standing of the kept state: as this history left it,
+   * with a page passed over, and with a build under way.
+   */
+  private checkReaders(): void {
+    const { pages } = pagesTruth(this.db);
+    const truth = new Map(pages.map(({ id, late, apart, after, stale }) => [id, { late, apart, after, stale }]));
+    const compare = () => {
+      const [counts, standing] = runReadTransaction(this.db, () => {
+        const rows = all(this.db, "SELECT * FROM knowledge_pages") as unknown as PageRow[];
+        const projects = [...new Set(rows.map((row) => row.project_id))];
+        return [
+          pageCounts(this.db, rows),
+          projectionReadState(this.db, [this.projection], projects).completeness,
+        ] as const;
+      });
+      assert.deepStrictEqual(new Map([...counts].sort()), new Map([...truth].sort()), JSON.stringify(standing));
+      if (pages.length > 0) this.tally(`read ${standing.state === "pending" ? standing.reason : "usable"}`);
+    };
+    compare();
+    const { name } = this.projection;
+    const during = (write: string, undo: string) => {
+      run(this.db, write, name);
+      compare();
+      run(this.db, undo, name);
+    };
+    const built = isProjectionCurrent(this.db, this.projection);
+    if (!built) return;
+    during(
+      "INSERT INTO projection_skips VALUES (?, 'knowledge_page', 'none', 'derive_failed', NULL)",
+      "DELETE FROM projection_skips WHERE name = ? AND entity_id = 'none'",
+    );
+    during(
+      "INSERT INTO projection_walks (name, entity_type, entity_id, position) VALUES (?, '', '', NULL)",
+      "DELETE FROM projection_walks WHERE name = ? AND entity_type = ''",
+    );
   }
 
   private check(): void {

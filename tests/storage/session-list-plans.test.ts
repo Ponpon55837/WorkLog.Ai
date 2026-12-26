@@ -362,7 +362,8 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getRelatedWork(saved);
         },
-        idx_sessions_project_receipt: (opened) => opened.getKnowledgePageContext({ projectRoot, slug: "architecture" }),
+        // An export of a page looks for the first Session that arrived behind its position.
+        idx_sessions_project_receipt: (opened) => opened.exportProjectData({ type: "project", projectId: project.id }),
         idx_sessions_commit_sha: (opened) => opened.listSessionsForAgent({ commitSha: "abc", limit: 5 }),
         idx_outstanding_items_session: (opened) => opened.pendingOutstandingItemsForSessions([cited]),
         // A finalize reads the transitions its Session made (the items it superseded).

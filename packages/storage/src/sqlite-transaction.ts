@@ -199,6 +199,30 @@ export function rewriteFile(db: DatabaseSync): boolean {
   return emptied && vacuumed;
 }
 
+/** A read transaction `runReadTransaction` has open, and the connection's change count when a snapshot was first asked for. */
+interface ReadSnapshot {
+  changes?: number;
+}
+
+const readSnapshots = new WeakMap<DatabaseSync, ReadSnapshot>();
+
+/** The rows this connection has ever written; a rollback does not take it back. */
+const totalChanges = (db: DatabaseSync): number =>
+  (db.prepare("SELECT total_changes() AS changes").get() as { changes: number }).changes;
+
+/**
+ * The one moment the connection reads at, the same object from the first time it is asked for in a read transaction until
+ * the transaction ends or writes; undefined outside one and after such a write. What is read under a snapshot is what
+ * every later read under it would find.
+ */
+export function readSnapshot(db: DatabaseSync): object | undefined {
+  const snapshot = readSnapshots.get(db);
+  if (!snapshot || !db.isTransaction) return undefined;
+  const changes = totalChanges(db);
+  snapshot.changes ??= changes;
+  return snapshot.changes === changes ? snapshot : undefined;
+}
+
 /**
  * Runs `operation` in one read transaction, so every statement of it sees the database at one moment. Inside any
  * transaction already open on this connection it runs in that one.
@@ -206,6 +230,7 @@ export function rewriteFile(db: DatabaseSync): boolean {
 export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
   if (db.isTransaction) return operation();
   db.exec("BEGIN");
+  readSnapshots.set(db, {});
   try {
     const result = operation();
     db.exec("COMMIT");
@@ -217,5 +242,7 @@ export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
       // Keep the original error.
     }
     throw error;
+  } finally {
+    readSnapshots.delete(db);
   }
 }
