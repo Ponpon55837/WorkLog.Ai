@@ -143,6 +143,10 @@ const LEDGER: Record<string, Classification[]> = {
   "schema-migrations.ts knowledge session_id": [UPGRADE],
   "schema-migrations.ts knowledge_pages checked_through_session_id": [UPGRADE],
   "schema-migrations.ts knowledge_pages covered_through_completed_at": times(2, UPGRADE),
+  // The one statement that moves a stored Session's version, for every write below that changes its content.
+  "session-content-time.ts sessions content_updated_at": [
+    advances("title", "summary", "reword", "verification", "metadata", "void Session", "finalize in place"),
+  ],
   "session-decision-service.ts session_decisions position": times(2, DECISION_PLACE),
   "session-decision-service.ts session_decisions text": [DECISION_PLACE],
   "session-decision-service.ts session_decisions review_status": [now("review decision")],
@@ -153,8 +157,8 @@ const LEDGER: Record<string, Classification[]> = {
   "session-record-service.ts sessions verification_json": [advances("verification")],
   "session-record-service.ts session_links removed_at": [now("unlink")],
   "session-record-service.ts session_links relation": [now("relink"), now("link")],
-  "session-record-service.ts sessions updated_at": [advances("title", "summary", "verification", "metadata")],
-  "session-record-service.ts sessions content_updated_at": [now("link", "void diagram", "void evidence")],
+  // Only `updated_at`: no version of the Session, which the writes beside it leave as it is.
+  "session-record-service.ts sessions updated_at": [now("link", "void diagram", "void evidence")],
   "session-record-service.ts sessions changed_files_json": [advances("metadata")],
   "session-record-service.ts sessions commit_sha": [advances("git metadata")],
   "session-record-service.ts sessions receipt_revision": times(4, LOCAL),
@@ -205,6 +209,19 @@ describe("every statement that changes an exported row", () => {
     expect(statements()).toEqual(
       Object.fromEntries(Object.entries(LEDGER).map(([key, classifications]) => [key, classifications.length])),
     );
+  });
+
+  // The ledger names the first column a statement sets; this one also sees the column behind another. Written directly, it
+  // moves the version of a Session whose content did not change, or passes a last touch off as the time of the content.
+  it("sets a stored Session's content time in one place, and in the upgrades", () => {
+    const setters = pathsUnder(STORAGE)
+      .filter((file) => file.endsWith(".ts"))
+      .flatMap((file) =>
+        Array<string>(
+          readFileSync(join(STORAGE, file), "utf8").match(/(?<!")\bcontent_updated_at\s*=(?!=)/g)?.length ?? 0,
+        ).fill(file),
+      );
+    expect(setters).toEqual(["schema-migrations.ts", "schema-migrations.ts", "session-content-time.ts"]);
   });
 
   it("names property-table steps that exist", () => {

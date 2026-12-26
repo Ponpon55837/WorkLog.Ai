@@ -299,7 +299,7 @@ import {
   refusal,
   projectAsAsked,
 } from "./policy-helper.js";
-import { advancedAtSql, writeContentTime } from "./version-rank.js";
+import { holdSessionContent } from "./session-content-time.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
@@ -847,7 +847,7 @@ export class WorkIntelligenceStore {
     this.sessions = new SessionRepository(this.db, toSession, createPageInfo);
     this.diagrams = new DiagramService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      touchSession: (sessionId, at) => this.sessionRecords.touchSession(sessionId, at, { content: false }),
+      touchSession: (sessionId, at) => this.sessionRecords.touchSession(sessionId, at),
     });
     this.outstandingItems = new OutstandingItemService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
@@ -2453,7 +2453,7 @@ export class WorkIntelligenceStore {
           summary: evidence.summary ?? null,
           capturedAt: evidence.capturedAt,
         });
-      this.sessionRecords.touchSession(evidence.sessionId, evidence.capturedAt, { content: false });
+      this.sessionRecords.touchSession(evidence.sessionId, evidence.capturedAt);
       this.db
         .prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
         .run(redactions.total, evidence.sessionId);
@@ -2972,15 +2972,17 @@ export class WorkIntelligenceStore {
         externalSessionId: input.externalSessionId ?? null,
         requestFingerprint: fingerprint,
       };
+      const dateContent = rewritten && holdSessionContent(this.db, rewritten.id);
       if (rewritten) {
         sessionId = rewritten.id;
-        const rewrite = this.db.prepare(
-          `UPDATE sessions SET
+        this.db
+          .prepare(
+            `UPDATE sessions SET
                title = @title, summary = @summary, work_summary_json = @workSummary, completed_at = @completedAt,
                commit_sha = @commitSha, git_branch = @gitBranch, checkout = @checkout, changed_files_json = @changedFiles,
                changed_files_confirmed = @changedFilesConfirmed, changed_files_provenance_json = @changedFilesProvenance,
                changed_file_changes_json = @changedFileChanges, verification_json = @verification,
-               started_at = @startedAt, updated_at = @updatedAt, content_updated_at = ${advancedAtSql("sessions", "@updatedAt")}, redaction_count = @redactionCount,
+               started_at = @startedAt, updated_at = @updatedAt, redaction_count = @redactionCount,
                agent_client = @agentClient, agent_model = @agentModel, external_session_id = @externalSessionId,
                request_fingerprint = @requestFingerprint,
                ${receiptRevisionAssignment("voided_at IS NULL AND @becomesVisible = 1", "@completedAt", {
@@ -2988,15 +2990,13 @@ export class WorkIntelligenceStore {
                  confirmed: "@changedFilesConfirmed",
                })}
              WHERE id = @id`,
-        );
-        writeContentTime(() =>
-          rewrite.run({
+          )
+          .run({
             ...sessionColumns,
             id: sessionId,
             updatedAt: createdAt,
             becomesVisible: sanitizedVerification?.value.status === "in_progress" ? 0 : 1,
-          }),
-        );
+          });
         const keptEventFields = [
           ...(keepsStoredStart ? ["startedAt"] : []),
           ...(preservesStartFingerprint ? [BASELINE_FINGERPRINT_FIELD] : []),
@@ -3174,7 +3174,7 @@ export class WorkIntelligenceStore {
         return [];
       });
       for (const linkedSessionId of linkedSessionIds) {
-        this.sessionRecords.touchSession(linkedSessionId, createdAt, { content: false });
+        this.sessionRecords.touchSession(linkedSessionId, createdAt);
       }
 
       linkedIds = [...linkedSessionIds];
@@ -3191,6 +3191,7 @@ export class WorkIntelligenceStore {
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
         : [];
       hideSessionCopies(this.db, sessionId, hidden);
+      dateContent?.(createdAt);
       const session = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
       if (!session) {
         throw new Error("Session was inserted but could not be loaded.");

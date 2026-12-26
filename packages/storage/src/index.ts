@@ -181,4 +181,4 @@ export {
   type ReadProbeSqlTotals,
   type ReadProbeTotals,
 } from "./query/read-probe.js";
-export { SessionContentTimeError } from "./version-rank.js";
+export { SessionContentTimeError } from "./session-content-time.js";

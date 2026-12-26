@@ -343,10 +343,8 @@ describe("upgrading committed samples", () => {
         const contentTimes = (path: string, value: string) =>
           withDatabase(path, (db) => db.prepare(`SELECT id, ${value} AS content FROM sessions ORDER BY id`).all());
         expect(contentTimes(location.databasePath, "content_updated_at")).toEqual(
-          contentTimes(
-            join(location.backupDirectory, backups[0]!),
-            "CASE WHEN content_updated_at >= updated_at THEN content_updated_at END",
-          ),
+          // Migration 78: no release before it can vouch for one.
+          contentTimes(join(location.backupDirectory, backups[0]!), "NULL"),
         );
       }
 

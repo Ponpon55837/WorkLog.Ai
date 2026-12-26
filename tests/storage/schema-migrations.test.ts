@@ -244,7 +244,7 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (77, 'session-paths', 'fixture')",
   ).run();
-  // Migration 78 reads `sessions.content_updated_at`, which these stubs lack; content-time-upgrade.test.ts covers it.
+  // Migration 78 reads `sessions.content_updated_at`, which these stubs lack; session-content-time.test.ts covers it.
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (78, 'attention-seen-records', 'fixture')",
   ).run();
@@ -1732,18 +1732,8 @@ describe("agent review knowledge items migration", () => {
 
       db.exec("DELETE FROM schema_migrations WHERE version = 78");
       applyRuntimeMigrations(db, { timeHashes: null });
-      // A content time before the last touch is not the time of the content: the version is `updated_at` again.
-      expect(read()).toEqual({
-        linked: null,
-        edited: null,
-        child: "2030-01-01T05:00:00.000Z",
-        evidenced: null,
-        rewritten: null,
-        parent: null,
-        "started-child": "2030-01-01T13:00:00.000Z",
-        "evidence-voided": null,
-        "diagram-voided": null,
-      });
+      // No release before it can vouch for a content time, whatever the last touch was.
+      expect(Object.values(read())).toEqual(Array(9).fill(null));
     } finally {
       db.close();
     }
