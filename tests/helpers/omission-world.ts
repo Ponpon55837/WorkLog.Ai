@@ -1,17 +1,16 @@
 // Fictional projects for the tests of what a context, recall or search leaves out.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { sizedRoot } from "./sized-root.js";
 
 export function omissionWorld() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-omission-"));
+  const directories: string[] = [];
   const store = new WorkIntelligenceStore(":memory:");
   let sequence = 0;
   let clock = Date.parse("2026-01-01T00:00:00.000Z");
   const addProject = (name: string) => {
-    const root = join(directory, name);
-    mkdirSync(root);
+    const { parent, root } = sizedRoot("wi-omission-");
+    directories.push(parent);
     const project = store.addProject(name, root);
     store.updateProject(project.id, { status: "tracked" });
     return { root, id: project.id };
@@ -48,7 +47,7 @@ export function omissionWorld() {
   };
   const close = () => {
     store.close();
-    rmSync(directory, { recursive: true, force: true });
+    for (const directory of directories) rmSync(directory, { recursive: true, force: true });
   };
   return { store, addProject, session, knowledge, close };
 }

@@ -214,12 +214,13 @@ describe("the relevant lists of a context", () => {
   it("reads no title and no trust state when no entry fits in what is left", () => {
     const made = seeded(30, 30, { weakSessions: false, long: 12 });
     for (let index = 0; index < 5; index += 1) {
-      made.session(made.root, `Pending ${index}`, { nextSteps: [`Sweep shelf ${index} ${"p".repeat(200)}`] });
+      made.session(made.root, `Pending ${index}`, { nextSteps: [`Sweep shelf ${index} ${"p".repeat(262)}`] });
     }
     indexSearch(made.store.databaseHandle);
     const { context, added } = namingReads(made);
 
-    expect(BUDGET - JSON.stringify(context).length).toBeLessThan(60);
+    const shortestEntry = `,"entries":${JSON.stringify([{ id: context.relevant!.sessions[0]!.id, title: "" }])}`;
+    expect(BUDGET - JSON.stringify(context).length).toBeLessThan(shortestEntry.length);
     expect(omissionOf(context, "relevant.sessions")?.count).toBeGreaterThan(0);
     expect(omissionOf(context, "relevant.sessions")).not.toHaveProperty("entries");
     expect(added).toEqual({ sessionTitles: 0, knowledgeTitles: 0, trust: 0 });
