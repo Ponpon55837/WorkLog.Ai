@@ -411,17 +411,9 @@ describe("inspectHookInstallation", () => {
     expect(inspectHookInstallation({}, "codex").state).toBe("missing");
   });
 
-  it("counts an enabled plugin as installed by the plugin, and our own working entry before it", () => {
+  it("does not count a former plugin's enabled entry as a hook", () => {
     const enabled = { enabledPlugins: { "work-intelligence@fixture": true } };
-    const byPlugin = inspectHookInstallation(enabled, "claude-code");
-    expect(byPlugin).toMatchObject({ state: "installed", source: "plugin" });
-    expect(byPlugin.events.every((event) => event.state === "installed" && event.source === "plugin")).toBe(true);
-    expect(inspectHookInstallation(enabled, "claude-code", { pluginEnabled: false }).state).toBe("missing");
-    expect(inspectHookInstallation({}, "codex", { pluginEnabled: true })).toMatchObject({ source: "plugin" });
-
-    const script = touch(join(temporaryRoot(), "apps", "mcp", "dist", "finalize-reminder.js"));
-    const both = { ...enabled, ...(hooksWith({ Stop: commandForAgentHook(script) }) as object) };
-    expect(inspectHookInstallation(both, "claude-code")).toMatchObject({ state: "installed", source: "checkout" });
+    expect(inspectHookInstallation(enabled, "claude-code")).toMatchObject({ state: "missing", source: null });
   });
 
   it("reports disabled hooks for every event", () => {
@@ -617,7 +609,7 @@ describe("classifyMcpRegistration", () => {
 });
 
 describe("inspectAgentHooks", () => {
-  it("reads both Agents' hooks files and the Codex plugin and hooks switch from a synthetic home", () => {
+  it("reads both Agents' hooks files and the Codex hooks switch from a synthetic home", () => {
     const fixture = createFixture();
     const home = fixture.options.homeDirectory;
     const shim = touch(join(fixture.temporaryRoot, "app", "bin", "work-intelligence-launcher"));
@@ -651,7 +643,7 @@ describe("inspectAgentHooks", () => {
     expect(inspectAgentHooks(options).codex.state).toBe("disabled");
     writeFileSync(fixture.paths.codexConfig, '[plugins."work-intelligence@fixture"]\nenabled = true\n');
     writeFileSync(fixture.paths.codexHooks, "{}");
-    expect(inspectAgentHooks(options).codex).toMatchObject({ state: "installed", source: "plugin" });
+    expect(inspectAgentHooks(options).codex).toMatchObject({ state: "missing", source: null });
     writeFileSync(fixture.paths.codexConfig, "= not toml");
     const unreadableSwitch = inspectAgentHooks(options).codex;
     expect(unreadableSwitch.state).toBe("unknown");

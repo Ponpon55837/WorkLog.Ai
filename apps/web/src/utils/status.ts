@@ -228,7 +228,6 @@ function skillRow(
 const hookInstalledBySource: Record<AgentRegistrationSource, StatusVisual> = {
   app: visual("success", PhCheckCircle, "status.installedByApp"),
   checkout: visual("success", PhCheckCircle, "status.installedByCheckout"),
-  plugin: visual("success", PhCheckCircle, "status.installedByPlugin"),
 };
 
 function hookRow(

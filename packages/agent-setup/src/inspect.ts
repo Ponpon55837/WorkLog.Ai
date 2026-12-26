@@ -11,13 +11,12 @@ import {
 import { manifestPath, movedAgentNotices, parseManifest } from "./manifest.js";
 import { normalizePlanOptions, resolvedFolders, targetPath } from "./paths.js";
 import { inspectCodexHooksFeature } from "./plan.js";
-import { claudePluginEnabled, codexPluginEnabled } from "./plugins.js";
 import { codexServer, parseTomlDocument } from "./toml.js";
 import type { AgentSetupPlanOptions } from "./types.js";
 
 export type AgentId = "codex" | "claude-code" | "claude-desktop";
 
-export type RegistrationSource = "desktop-managed" | "manual" | "plugin" | "mcpb" | "unknown";
+export type RegistrationSource = "desktop-managed" | "manual" | "unknown";
 
 export type RegistrationKind = "mcp" | "hook";
 
@@ -146,10 +145,6 @@ export function inspectAgentRegistrations(options: AgentInspectOptions): AgentRe
   const codexToml = codexConfig.bytes ? parseTomlDocument(codexConfig.bytes.toString("utf8")) : undefined;
   if (codexConfig.bytes && !codexToml) unreadable.push(codexConfigPath);
   if (codexToml) {
-    if (codexPluginEnabled(codexToml)) {
-      add("codex", "mcp", "plugin", codexConfigPath);
-      add("codex", "hook", "plugin", codexConfigPath);
-    }
     const server = codexServer(codexToml);
     if (server !== undefined) add("codex", "mcp", classifyMcpEntry(server, options), codexConfigPath);
   }
@@ -163,10 +158,6 @@ export function inspectAgentRegistrations(options: AgentInspectOptions): AgentRe
   }
   const claudeSettingsPath = targetPath("claudeStopHook", normalized);
   const claudeSettings = readJsonObject(claudeSettingsPath);
-  if (claudePluginEnabled(claudeSettings)) {
-    add("claude-code", "mcp", "plugin", claudeSettingsPath);
-    add("claude-code", "hook", "plugin", claudeSettingsPath);
-  }
   addHooks("claude-code", claudeSettingsPath, claudeSettings);
 
   const desktopDirectory = claudeDesktopDirectory(options);
@@ -174,11 +165,6 @@ export function inspectAgentRegistrations(options: AgentInspectOptions): AgentRe
   const desktopServers = readJsonObject(desktopConfigPath)?.mcpServers;
   if (JSON_OBJECT(desktopServers) && desktopServers[SERVER_NAME] !== undefined) {
     add("claude-desktop", "mcp", classifyMcpEntry(desktopServers[SERVER_NAME], options), desktopConfigPath);
-  }
-  const extensionsPath = join(desktopDirectory, "extensions-installations.json");
-  const extensions = readJsonObject(extensionsPath)?.extensions;
-  if (JSON_OBJECT(extensions) && Object.keys(extensions).some((id) => id.includes(SERVER_NAME))) {
-    add("claude-desktop", "mcp", "mcpb", extensionsPath);
   }
 
   return { registrations, duplicates: findDuplicates(registrations), unreadable };
@@ -210,15 +196,6 @@ export function inspectAgentHooks(options: AgentHookInspectOptions): Record<"cla
     ...(options.shimPath ? { shimPath: options.shimPath } : {}),
     ...(options.isFile ? { isFile: options.isFile } : {}),
   };
-  const codexConfig = readRegularFile(targetPath("codexMcp", normalized));
-  let codexPlugin = false;
-  if (codexConfig.bytes) {
-    try {
-      codexPlugin = codexPluginEnabled(parseTomlDocument(codexConfig.bytes.toString("utf8")));
-    } catch {
-      // An unreadable config.toml says nothing about the plugin; the hooks file is judged on its own.
-    }
-  }
   const codexHooksFeature = inspectCodexHooksFeature(normalized.homeDirectory, normalized.codexHomeDirectory);
   return {
     "claude-code": inspectHookInstallation(
@@ -231,7 +208,6 @@ export function inspectAgentHooks(options: AgentHookInspectOptions): Record<"cla
         ? unknownHookInstallation("codex")
         : inspectHookInstallation(readHooksConfig(targetPath("codexStopHook", normalized)), "codex", {
             ...context,
-            pluginEnabled: codexPlugin,
             hooksDisabled: codexHooksFeature === "disabled",
           }),
   };

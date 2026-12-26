@@ -1,13 +1,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyAgentSetupPlan,
-  codexPluginHooksPresent,
   createAgentSetupPlan,
   inspectAgentRegistrations,
   projectCodexHooksRunFinalize,
-  readCodexPluginHooksPresent,
   type AgentRegistrationInspection,
 } from "@work-intelligence/agent-setup";
 import { createFixture, readJson, removeFixtures, writeJson } from "./fixture.js";
@@ -43,38 +41,31 @@ describe("inspectAgentRegistrations", () => {
     );
   });
 
-  it("flags a plugin plus a manual registration as duplicate MCP and hooks for that Agent only", () => {
+  it("reads nothing from the settings a former plugin or Desktop extension left behind", () => {
     const fixture = createFixture();
     expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
     writeJson(fixture.paths.claudeSettings, {
       ...readJson(fixture.paths.claudeSettings),
       enabledPlugins: { "work-intelligence@fixture": true },
     });
-
-    const inspection = inspectAgentRegistrations(fixture.options);
-
-    expect(inspection.duplicates).toEqual([
-      { code: "duplicate-registration", agent: "claude-code", kind: "mcp", sources: ["manual", "plugin"] },
-      { code: "duplicate-registration", agent: "claude-code", kind: "hook", sources: ["manual", "plugin"] },
-    ]);
-  });
-
-  it("surfaces the duplicate as a plan finding without adding a second registration", () => {
-    const fixture = createFixture();
-    expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
     writeFileSync(
       fixture.paths.codexConfig,
       `${readFileSync(fixture.paths.codexConfig, "utf8")}\n[plugins."work-intelligence@fixture"]\nenabled = true\n`,
     );
+    const desktop = join(fixture.temporaryRoot, "claude-desktop");
+    mkdirSync(desktop, { recursive: true });
+    writeJson(join(desktop, "extensions-installations.json"), { extensions: { "work-intelligence-mcpb": {} } });
 
-    const plan = createAgentSetupPlan(fixture.options);
+    const inspection = inspectAgentRegistrations({ ...fixture.options, claudeDesktopConfigDirectory: desktop });
 
-    expect(plan.findings).toEqual([
-      { code: "duplicate-registration", agent: "codex", kind: "mcp", sources: ["manual", "plugin"] },
-      { code: "duplicate-registration", agent: "codex", kind: "hook", sources: ["manual", "plugin"] },
+    expect(summary(inspection)).toEqual([
+      "claude-code:hook:manual",
+      "claude-code:mcp:manual",
+      "codex:hook:manual",
+      "codex:mcp:manual",
     ]);
-    expect(plan.mutations.every((mutation) => !mutation.path.includes(".codex"))).toBe(true);
-    expect(allConflicts(plan)).toEqual([]);
+    expect(inspection.duplicates).toEqual([]);
+    expect(createAgentSetupPlan(fixture.options).findings).toEqual([]);
   });
 
   it("flags a desktop-managed registration beside a manual one", () => {
@@ -104,26 +95,19 @@ describe("inspectAgentRegistrations", () => {
     ]);
   });
 
-  it("finds Claude Desktop manual stdio and MCPB registrations and an unknown entry shape", () => {
+  it("finds a Claude Desktop manual stdio registration and an unknown entry shape", () => {
     const fixture = createFixture();
     const desktop = join(fixture.temporaryRoot, "claude-desktop");
     mkdirSync(desktop, { recursive: true });
     writeJson(join(desktop, "claude_desktop_config.json"), {
       mcpServers: { "work-intelligence": { command: "node", args: ["/repo/apps/mcp/dist/launcher.js"] } },
     });
-    writeJson(join(desktop, "extensions-installations.json"), { extensions: { "work-intelligence-mcpb": {} } });
     writeJson(fixture.paths.claudeJson, { mcpServers: { "work-intelligence": "not an object" } });
 
     const inspection = inspectAgentRegistrations({ ...fixture.options, claudeDesktopConfigDirectory: desktop });
 
-    expect(summary(inspection)).toEqual([
-      "claude-code:mcp:unknown",
-      "claude-desktop:mcp:manual",
-      "claude-desktop:mcp:mcpb",
-    ]);
-    expect(inspection.duplicates).toEqual([
-      { code: "duplicate-registration", agent: "claude-desktop", kind: "mcp", sources: ["manual", "mcpb"] },
-    ]);
+    expect(summary(inspection)).toEqual(["claude-code:mcp:unknown", "claude-desktop:mcp:manual"]);
+    expect(inspection.duplicates).toEqual([]);
   });
 
   it("uses the per-platform Claude Desktop directory by default", () => {
@@ -172,33 +156,6 @@ describe("inspectAgentRegistrations", () => {
     expect(inspection.unreadable.sort()).toEqual(
       [fixture.paths.codexConfig, fixture.paths.claudeJson, fixture.paths.claudeSettings].sort(),
     );
-  });
-});
-
-describe("codexPluginHooksPresent", () => {
-  it("counts an enabled plugin or trust state kept for a work-intelligence@ hook, and nothing else", () => {
-    const state = (key: string) => ({ hooks: { state: { [key]: { trusted_hash: "sha256:synthetic" } } } });
-    expect(codexPluginHooksPresent({ plugins: { "work-intelligence@market": { enabled: true } } })).toBe(true);
-    expect(codexPluginHooksPresent(state("work-intelligence@market:hooks/codex-hooks.json:stop:0:0"))).toBe(true);
-    expect(codexPluginHooksPresent(state("another-plugin@market:hooks.json:stop:0:0"))).toBe(false);
-    expect(codexPluginHooksPresent({ plugins: { "work-intelligence@market": { enabled: false } } })).toBe(false);
-    expect(codexPluginHooksPresent({ hooks: { state: "text" } })).toBe(false);
-    expect(codexPluginHooksPresent(undefined)).toBe(false);
-  });
-
-  it("reads config.toml read-only and treats a missing or broken file as no plugin hooks", () => {
-    const fixture = createFixture();
-    const directory = dirname(fixture.paths.codexConfig);
-    writeFileSync(
-      fixture.paths.codexConfig,
-      '[hooks.state."work-intelligence@market:hooks/codex-hooks.json:stop:0:0"]\ntrusted_hash = "sha256:synthetic"\n',
-    );
-    const before = readFileSync(fixture.paths.codexConfig);
-    expect(readCodexPluginHooksPresent(directory)).toBe(true);
-    expect(readFileSync(fixture.paths.codexConfig)).toEqual(before);
-    writeFileSync(fixture.paths.codexConfig, "[broken");
-    expect(readCodexPluginHooksPresent(directory)).toBe(false);
-    expect(readCodexPluginHooksPresent(join(fixture.temporaryRoot, "missing"))).toBe(false);
   });
 });
 

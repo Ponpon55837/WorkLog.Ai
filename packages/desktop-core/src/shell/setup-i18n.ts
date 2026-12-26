@@ -98,7 +98,6 @@ export interface SetupMessages {
   readonly agentsAdoptInstead: string;
   readonly agentsDuplicateOldHook: string;
   readonly agentsProjectHooksNote: string;
-  readonly agentsPluginHooksDuplicate: string;
   readonly agentsClaudeFolder: string;
   readonly agentsClaudeFolderFromEnvironment: string;
   readonly agentsOtherDatabase: string;
@@ -188,7 +187,7 @@ const zhTW: SetupMessages = {
     "desktop-committed": "App 設定",
     "explicit-selection": "你選擇的",
     "legacy-service": "舊的登入服務",
-    "plugin-link": "plugin 連結",
+    "plugin-link": "先前連結的原始碼目錄",
     "agent-mcp": "Agent 設定",
     "standalone-default": "預設位置",
     "checkout-default": "原始碼目錄",
@@ -295,15 +294,12 @@ const zhTW: SetupMessages = {
   agentOwners: {
     "desktop-managed": "桌面 App",
     manual: "手動設定",
-    plugin: "plugin",
-    mcpb: "擴充套件",
     unknown: "無法判斷",
     none: "未設定",
   },
   agentHookInstalled: {
     app: "已安裝（由 App 管理）",
     checkout: "已安裝（由 checkout 管理）",
-    plugin: "已安裝（由 plugin 管理）",
   },
   agentHookNotInstalled: { stale: "需要更新", missing: "未設定", disabled: "已停用", unknown: "無法判斷" },
   agentsHookCheckoutNote:
@@ -324,8 +320,6 @@ const zhTW: SetupMessages = {
   agentsClaudeFolder:
     "Claude Code 的設定資料夾：{path}。桌面 App 從桌面開啟時，通常讀不到你另外設定的環境變數 CLAUDE_CONFIG_DIR；如果你有設，請看使用說明「註冊到 Codex 與 Claude」。",
   agentsClaudeFolderFromEnvironment: "Claude Code 的設定資料夾（依 CLAUDE_CONFIG_DIR）：{path}。",
-  agentsPluginHooksDuplicate:
-    "這個 Agent 的 Work Intelligence plugin 自己帶有收尾提醒 hook，和 App 安裝的 hook 可能各提醒一次。App 不會改動你的 plugin；要避免重複，可以在 Agent 裡停用 plugin 的 hook。",
   agentsOtherDatabase:
     "這個原始碼目錄使用另一份資料庫：{path}。App 只接管使用同一份資料庫的設定，否則這個 Agent 的工作記錄會分散在兩個地方。",
   agentsOtherDatabaseDefault:
@@ -449,7 +443,7 @@ const en: SetupMessages = {
     "desktop-committed": "App settings",
     "explicit-selection": "Your choice",
     "legacy-service": "Old login service",
-    "plugin-link": "Plugin link",
+    "plugin-link": "Previously linked checkout",
     "agent-mcp": "Agent settings",
     "standalone-default": "Default location",
     "checkout-default": "Source checkout",
@@ -565,15 +559,12 @@ const en: SetupMessages = {
   agentOwners: {
     "desktop-managed": "Desktop App",
     manual: "Set up by hand",
-    plugin: "Plugin",
-    mcpb: "Extension",
     unknown: "Cannot tell",
     none: "Not set up",
   },
   agentHookInstalled: {
     app: "Installed (managed by the App)",
     checkout: "Installed (managed by the checkout)",
-    plugin: "Installed (managed by the plugin)",
   },
   agentHookNotInstalled: {
     stale: "Needs an update",
@@ -600,8 +591,6 @@ const en: SetupMessages = {
   agentsClaudeFolder:
     "Claude Code settings folder: {path}. Opened from the desktop, the App usually cannot see a CLAUDE_CONFIG_DIR you set yourself; if you set one, see “Register with Codex and Claude” in the documentation.",
   agentsClaudeFolderFromEnvironment: "Claude Code settings folder (from CLAUDE_CONFIG_DIR): {path}.",
-  agentsPluginHooksDuplicate:
-    "This Agent's Work Intelligence plugin brings its own finalize-reminder hooks, so the reminder may fire once from the plugin and once from the App's hook. The App does not change your plugin; to avoid the duplicate, turn off the plugin's hooks in the Agent.",
   agentsOtherDatabase:
     "This source checkout uses another database: {path}. The App only takes over settings on the same database; otherwise this Agent's work would be recorded in two places.",
   agentsOtherDatabaseDefault:

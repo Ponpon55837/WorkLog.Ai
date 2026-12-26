@@ -306,7 +306,7 @@ describe("agent connection rows", () => {
   });
 
   it("names who manages a working hook and explains that a checkout's setup keeps working", () => {
-    const rowsFor = (hookSource: "app" | "checkout" | "plugin") =>
+    const rowsFor = (hookSource: "app" | "checkout") =>
       agentConnectionGroups({
         codex: {
           mcpRegistered: "registered",
@@ -320,10 +320,6 @@ describe("agent connection rows", () => {
 
     for (const row of rowsFor("app")) {
       expect(row).toMatchObject({ ok: true, status: { tone: "success", label: t("status.installedByApp") } });
-      expect(row?.note).toBeUndefined();
-    }
-    for (const row of rowsFor("plugin")) {
-      expect(row).toMatchObject({ ok: true, status: { label: t("status.installedByPlugin") } });
       expect(row?.note).toBeUndefined();
     }
     for (const row of rowsFor("checkout")) {

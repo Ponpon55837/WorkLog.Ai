@@ -1933,7 +1933,6 @@
     "installed": "已安裝",
     "installedByApp": "已安裝（由 App 管理）",
     "installedByCheckout": "已安裝（由 checkout 管理）",
-    "installedByPlugin": "已安裝（由 plugin 管理）",
     "mcpRegistration": "註冊",
     "missing": "不存在",
     "needsChecking": "需檢查",

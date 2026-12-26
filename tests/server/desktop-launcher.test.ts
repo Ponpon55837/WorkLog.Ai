@@ -18,14 +18,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { publishIntegrationRecord } from "../../packages/desktop-core/src/integration/index.js";
-import { CODEX_POST_TOOL_USE_MATCHER, commandForAgentHook } from "@work-intelligence/agent-setup";
 import {
   resolveDesktopApp,
   resolveDesktopLauncher,
   runDesktopLauncher,
 } from "../../plugins/work-intelligence/scripts/desktop-integration.mjs";
-import { claudePluginEnabled, codexPluginEnabled, collectDoctorFindings } from "../../apps/server/src/doctor-core.js";
-import type { UserServiceStatus } from "../../packages/core/src/index.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const scriptsDirectory = join(repositoryRoot, "plugins/work-intelligence/scripts");
@@ -93,21 +90,6 @@ function spawnAsync(script: string, environment: NodeJS.ProcessEnv): Promise<{ s
       (_error, stdout, stderr) => resolveRun({ stdout, stderr }),
     );
   });
-}
-
-/** Keeps doctor off the host's real login service (Task Scheduler on Windows takes seconds to query). */
-function isolatedUserServiceStatus(home: string): UserServiceStatus {
-  return {
-    supported: false,
-    state: "unsupported",
-    manager: null,
-    enabled: false,
-    running: false,
-    configPath: join(home, "service", "work-intelligence.conf"),
-    databasePath: join(home, "data", "work-intelligence.sqlite"),
-    backupDirectory: join(home, "data", "backups"),
-    logPath: join(home, "logs", "server.log"),
-  };
 }
 
 afterEach(() => {
@@ -491,147 +473,5 @@ describe.skipIf(process.platform === "win32")("pnpm dashboard with the App recor
       ELECTRON_NO_ASAR: "1",
     });
     expect(await waitForFile(desktop.appArguments)).toBe("unset|unset");
-  });
-});
-
-describe("doctor with the Claude Code plugin", () => {
-  it("recognises the enabled plugin from settings.json", () => {
-    expect(claudePluginEnabled({ enabledPlugins: { "work-intelligence@worklog-ai": true } })).toBe(true);
-    expect(claudePluginEnabled({ enabledPlugins: { "work-intelligence@worklog-ai": false } })).toBe(false);
-    expect(claudePluginEnabled({ enabledPlugins: { "other@worklog-ai": true } })).toBe(false);
-    expect(claudePluginEnabled(undefined)).toBe(false);
-  });
-
-  async function claudeFindings(registered: boolean) {
-    const home = temporaryDirectory();
-    mkdirSync(join(home, ".claude"), { recursive: true });
-    writeFileSync(
-      join(home, ".claude/settings.json"),
-      JSON.stringify({ enabledPlugins: { "work-intelligence@worklog-ai": true } }),
-    );
-    if (registered) {
-      const launcher = join(home, "apps/mcp/dist/launcher.js");
-      mkdirSync(dirname(launcher), { recursive: true });
-      writeFileSync(launcher, "");
-      writeFileSync(
-        join(home, ".claude/.claude.json"),
-        JSON.stringify({ mcpServers: { "work-intelligence": { command: "node", args: [launcher] } } }),
-      );
-    }
-    const findings = await collectDoctorFindings({
-      homeDirectory: home,
-      userServiceStatus: isolatedUserServiceStatus(home),
-      repositoryRoot: home,
-      environment: {
-        HOME: home,
-        CODEX_HOME: join(home, ".codex"),
-        CLAUDE_CONFIG_DIR: join(home, ".claude"),
-        WORK_INTELLIGENCE_DB: join(home, "synthetic.sqlite"),
-        WORK_INTELLIGENCE_PORT: "65532",
-      },
-    });
-    return findings.filter((finding) => finding.title.startsWith("Claude"));
-  }
-
-  it("counts the plugin as the Claude connection instead of asking for a manual registration", async () => {
-    const findings = await claudeFindings(false);
-    expect(findings.find((finding) => finding.title === "Claude Code plugin")).toMatchObject({ severity: "ok" });
-    expect(findings.map((finding) => finding.title)).not.toContain("Claude MCP");
-  });
-
-  it("warns when the plugin and the manual registration would both load", async () => {
-    const findings = await claudeFindings(true);
-    expect(findings.find((finding) => finding.title === "Claude Code plugin")).toMatchObject({
-      severity: "warning",
-      recommendation: expect.stringMatching(
-        /pnpm setup:agents --uninstall.*claude mcp remove work-intelligence --scope user/,
-      ),
-    });
-  });
-});
-
-describe("doctor with the Codex plugin", () => {
-  it("recognises the enabled plugin from config.toml", () => {
-    expect(codexPluginEnabled({ plugins: { "work-intelligence@worklog-ai": { enabled: true } } })).toBe(true);
-    expect(codexPluginEnabled({ plugins: { "work-intelligence@worklog-ai": { enabled: false } } })).toBe(false);
-    expect(codexPluginEnabled({ plugins: { "slack@openai-curated": { enabled: true } } })).toBe(false);
-    expect(codexPluginEnabled(undefined)).toBe(false);
-  });
-
-  async function codexFindings(registered: boolean, manualHooks = false) {
-    const home = temporaryDirectory();
-    mkdirSync(join(home, ".codex"), { recursive: true });
-    const repositoryRoot = join(home, "repository");
-    mkdirSync(join(repositoryRoot, ".agents/skills/work-intelligence"), { recursive: true });
-    writeFileSync(join(repositoryRoot, ".agents/skills/work-intelligence/SKILL.md"), "skill\n");
-    if (manualHooks) {
-      const script = join(repositoryRoot, "apps/mcp/dist/codex-finalize-reminder.js");
-      mkdirSync(dirname(script), { recursive: true });
-      writeFileSync(script, "");
-      const handler = [{ type: "command", command: commandForAgentHook(script) }];
-      writeFileSync(
-        join(home, ".codex/hooks.json"),
-        JSON.stringify({
-          hooks: {
-            PostToolUse: [{ matcher: CODEX_POST_TOOL_USE_MATCHER, hooks: handler }],
-            Stop: [{ hooks: handler }],
-          },
-        }),
-      );
-    }
-    const launcher = join(repositoryRoot, "apps/mcp/dist/launcher.js");
-    if (registered) {
-      mkdirSync(dirname(launcher), { recursive: true });
-      writeFileSync(launcher, "");
-    }
-    writeFileSync(
-      join(home, ".codex/config.toml"),
-      [
-        '[plugins."work-intelligence@worklog-ai"]',
-        "enabled = true",
-        ...(registered
-          ? ["", "[mcp_servers.work-intelligence]", 'command = "node"', `args = [${JSON.stringify(launcher)}]`]
-          : []),
-        "",
-      ].join("\n"),
-    );
-    const findings = await collectDoctorFindings({
-      homeDirectory: home,
-      userServiceStatus: isolatedUserServiceStatus(home),
-      repositoryRoot,
-      environment: {
-        HOME: home,
-        CODEX_HOME: join(home, ".codex"),
-        CLAUDE_CONFIG_DIR: join(home, ".claude"),
-        WORK_INTELLIGENCE_DB: join(home, "synthetic.sqlite"),
-        WORK_INTELLIGENCE_PORT: "65532",
-      },
-    });
-    return findings.filter((finding) => finding.title.startsWith("Codex"));
-  }
-
-  it("counts the plugin as the Codex MCP and skill instead of asking for setup:agents", async () => {
-    const findings = await codexFindings(false);
-    expect(findings.find((finding) => finding.title === "Codex plugin")).toMatchObject({ severity: "ok" });
-    expect(findings.map((finding) => finding.title)).not.toContain("Codex MCP");
-    expect(findings.some((finding) => finding.title.includes("skill"))).toBe(false);
-    expect(findings.map((finding) => finding.title)).not.toContain("Codex 全域 hook");
-  });
-
-  it("warns when the plugin and a config.toml registration would both load", async () => {
-    const findings = await codexFindings(true);
-    expect(findings.find((finding) => finding.title === "Codex plugin")).toMatchObject({
-      severity: "warning",
-      recommendation: expect.stringContaining("codex mcp remove work-intelligence"),
-    });
-  });
-
-  it("warns when hooks.json still runs the save reminder the plugin already brings", async () => {
-    const findings = await codexFindings(false, true);
-    expect(findings.find((finding) => finding.title === "Codex plugin")).toMatchObject({
-      severity: "warning",
-      recommendation: expect.stringContaining("codex-finalize-reminder.js"),
-    });
-    expect(findings.map((finding) => finding.title)).not.toContain("Codex 全域 hook");
   });
 });

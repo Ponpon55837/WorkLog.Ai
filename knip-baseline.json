@@ -76,8 +76,6 @@
   "apps/mcp/src/server.ts#McpStartupFailure",
   "apps/mcp/src/session-update-receipt.ts#SessionUpdateReceiptSession",
   "apps/mcp/src/store-access.ts#McpStoreAccessOptions",
-  "apps/server/src/agent-plugins.ts#readClaudePluginEnabled",
-  "apps/server/src/agent-plugins.ts#readCodexPluginEnabled",
   "apps/server/src/backup-restore.ts#RestoreFailureStatus",
   "apps/server/src/backup-worker-client.ts#BACKUP_WORKER_HEAP_ENVIRONMENT",
   "apps/server/src/backup-worker-client.ts#BackupWorkerClientOptions",

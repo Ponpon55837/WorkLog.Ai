@@ -1933,7 +1933,6 @@
     "installed": "Installed",
     "installedByApp": "Installed (managed by the App)",
     "installedByCheckout": "Installed (managed by the checkout)",
-    "installedByPlugin": "Installed (managed by the plugin)",
     "mcpRegistration": "Registration",
     "missing": "Missing",
     "needsChecking": "Needs checking",

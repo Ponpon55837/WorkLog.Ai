@@ -21,7 +21,6 @@ import type {
 import { satisfiesNodeRange, unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
 import { getSqliteRuntimeStatus } from "./sqlite-runtime.js";
-import { claudePluginEnabled, codexPluginEnabled } from "./agent-plugins.js";
 import {
   getUserServiceStatus,
   readUserServiceNode,
@@ -29,7 +28,6 @@ import {
   type UserServiceNode,
 } from "./user-service.js";
 
-export { claudePluginEnabled, codexPluginEnabled };
 import {
   findLatestAutomaticBackup,
   inspectDatabaseReadOnlyMetadata,
@@ -155,14 +153,10 @@ interface AgentConnectionInspection {
   codexMcp: AgentMcpRegistrationState;
   claudeHooks: HookInstallation;
   codexHooks: HookInstallation;
-  claudeOwnHooks: HookInstallation;
-  codexOwnHooks: HookInstallation;
   skillFindings: AgentSetupFinding[];
   globalHooks: GlobalHookInspection;
   claudeHookExists: boolean;
   codexHookExists: boolean;
-  claudePluginEnabled: boolean;
-  codexPluginEnabled: boolean;
 }
 
 interface AgentConnectionInspectionOptions {
@@ -269,24 +263,19 @@ function inspectGlobalHookConfigs(
   codexHomeDirectory: string,
   claudeConfigDirectory: string,
   codexHooksFeature: CodexHooksFeature,
-  codexPlugin: boolean,
   shimPath?: string,
 ): {
   inspection: GlobalHookInspection;
   claudeHooks: HookInstallation;
   codexHooks: HookInstallation;
-  claudeOwn: HookInstallation;
-  codexOwn: HookInstallation;
-  claudePlugin: boolean;
 } {
   const claudeSettingsFile = inspectJsonConfigFile(join(claudeConfigDirectory, "settings.json"));
   const codexSettingsFile = inspectJsonConfigFile(join(codexHomeDirectory, "hooks.json"));
   // `null` is a file that could not be read, `undefined` one that is not there.
   const configOf = (file: AgentJsonConfigInspection): Record<string, unknown> | null | undefined =>
     file.state === "unreadable" ? null : file.config;
-  const claudePlugin = claudePluginEnabled(claudeSettingsFile.config);
   const shim = shimPath === undefined ? {} : { shimPath };
-  const own = { pluginEnabled: false, hooksDisabled: false, ...shim };
+  const own = { hooksDisabled: false, ...shim };
   const claudeOwn = inspectHookInstallation(configOf(claudeSettingsFile), "claude-code", own);
   const codexOwn = inspectHookInstallation(configOf(codexSettingsFile), "codex", own);
   const configured = (installation: HookInstallation, event: string): boolean =>
@@ -305,21 +294,14 @@ function inspectGlobalHookConfigs(
       codexStartGuardConfigured: configured(codexOwn, "PreToolUse"),
       codexHooksFeature,
     },
-    claudeHooks: inspectHookInstallation(configOf(claudeSettingsFile), "claude-code", {
-      pluginEnabled: claudePlugin,
-      ...shim,
-    }),
+    claudeHooks: inspectHookInstallation(configOf(claudeSettingsFile), "claude-code", shim),
     codexHooks:
       codexHooksFeature === "unknown"
         ? unknownHookInstallation("codex")
         : inspectHookInstallation(configOf(codexSettingsFile), "codex", {
-            pluginEnabled: codexPlugin,
             hooksDisabled: codexHooksFeature === "disabled",
             ...shim,
           }),
-    claudeOwn,
-    codexOwn,
-    claudePlugin,
   };
 }
 
@@ -331,12 +313,8 @@ export function inspectGlobalHooks(
   claudeConfigDirectory = join(homeDirectory, ".claude"),
 ): GlobalHookInspection {
   const codexConfig = inspectCodexTomlConfig(codexHomeDirectory);
-  return inspectGlobalHookConfigs(
-    codexHomeDirectory,
-    claudeConfigDirectory,
-    codexHooksFeatureFromConfig(codexConfig),
-    codexPluginEnabled(codexConfig.config),
-  ).inspection;
+  return inspectGlobalHookConfigs(codexHomeDirectory, claudeConfigDirectory, codexHooksFeatureFromConfig(codexConfig))
+    .inspection;
 }
 
 function inspectClaudeMcpState(path: string): McpRegistrationInspection {
@@ -347,16 +325,6 @@ function inspectClaudeMcpState(path: string): McpRegistrationInspection {
   const server = record(record(file.config?.mcpServers)?.["work-intelligence"]);
   if (!server) return none("missing");
   return mcpRegistrationOf(server);
-}
-
-function hookEntryTarget(installation: HookInstallation, script: string, language: DisplayLanguage): string {
-  const sources = new Set(installation.events.map((event) => (event.state === "installed" ? event.source : null)));
-  const launcher = sources.has("app");
-  const checkout = sources.has("checkout");
-  if (launcher && checkout) return DOCTOR_TEXT.hookTargetBoth[language](script);
-  if (launcher) return DOCTOR_TEXT.hookTargetLauncher[language]();
-  if (checkout) return DOCTOR_TEXT.hookTargetScript[language](script);
-  return DOCTOR_TEXT.hookTargetOwn[language]();
 }
 
 function hookTargetLabel(source: AgentRegistrationSource | null, language: DisplayLanguage): string {
@@ -413,12 +381,10 @@ function inspectAgentConnectionDetails(options: AgentConnectionInspectionOptions
   const claudeMcp = inspectClaudeMcpState(targetPath("claudeMcp", { homeDirectory, ...claude }));
   const codexConfig = inspectCodexTomlConfig(codexHomeDirectory);
   const codexHooksFeature = codexHooksFeatureFromConfig(codexConfig);
-  const codexPlugin = codexPluginEnabled(codexConfig.config);
   const globalHookConfigs = inspectGlobalHookConfigs(
     codexHomeDirectory,
     claudeConfigDirectory,
     codexHooksFeature,
-    codexPlugin,
     options.shimPath,
   );
   const globalHooks = globalHookConfigs.inspection;
@@ -460,14 +426,10 @@ function inspectAgentConnectionDetails(options: AgentConnectionInspectionOptions
     codexMcp: codexMcp.state,
     claudeHooks,
     codexHooks,
-    claudeOwnHooks: globalHookConfigs.claudeOwn,
-    codexOwnHooks: globalHookConfigs.codexOwn,
     skillFindings,
     globalHooks,
     claudeHookExists,
     codexHookExists,
-    claudePluginEnabled: globalHookConfigs.claudePlugin,
-    codexPluginEnabled: codexPlugin,
   };
 }
 
@@ -1201,85 +1163,26 @@ export async function collectDoctorFindings(
     const fix = DOCTOR_TEXT.movedFix[language](`${cmd("setup:agents")} --uninstall`);
     addFinding(findings, "warning", DOCTOR_TEXT.movedTitle[language](name), notice, fix);
   }
-  const claudePlugin = agentInspection.claudePluginEnabled;
-  if (claudePlugin) {
-    const duplicated = claudeMcp === "registered" || claudeMcp === "direct" || globalHooks.claudeConfigured;
-    addFinding(
-      findings,
-      duplicated ? "warning" : "ok",
-      "Claude Code plugin",
-      duplicated ? DOCTOR_TEXT.claudePluginDuplicated[language]() : DOCTOR_TEXT.claudePluginOk[language](),
-      duplicated
-        ? DOCTOR_TEXT.claudePluginFix[language](
-            cmd("setup:agents"),
-            hookEntryTarget(agentInspection.claudeOwnHooks, "apps/mcp/dist/finalize-reminder.js", language),
-          )
-        : undefined,
-    );
-  }
-  if (!(claudePlugin && claudeMcp === "missing")) {
-    addMcpRegistrationFinding(
-      findings,
-      "Claude MCP",
-      claudeMcp,
-      DOCTOR_TEXT.claudeMcpFix[language](),
-      DOCTOR_TEXT.claudeMcpUnknown[language](),
-      DOCTOR_TEXT.claudeMcpUnknownFix[language](cmd("check")),
-      language,
-    );
-  }
-  const codexPlugin = agentInspection.codexPluginEnabled;
-  if (codexPlugin) {
-    const duplicateMcp = codexMcp === "registered" || codexMcp === "direct";
-    // The plugin brings the save-reminder hooks too; one still in hooks.json runs a second time.
-    const duplicateHook = globalHooks.codexConfigured || globalHooks.codexLegacyMatcher;
-    const duplicates = [
-      duplicateMcp ? DOCTOR_TEXT.codexDuplicateMcp[language]() : "",
-      duplicateHook ? DOCTOR_TEXT.codexDuplicateHook[language]() : "",
-    ].filter(Boolean);
-    addFinding(
-      findings,
-      duplicates.length ? "warning" : "ok",
-      "Codex plugin",
-      duplicates.length
-        ? DOCTOR_TEXT.codexPluginDuplicated[language](duplicates)
-        : DOCTOR_TEXT.codexPluginOk[language](),
-      duplicates.length
-        ? DOCTOR_TEXT.sentences[language](
-            [
-              DOCTOR_TEXT.codexKeepOne[language](),
-              duplicateMcp ? DOCTOR_TEXT.codexRemoveMcp[language]() : "",
-              duplicateHook
-                ? DOCTOR_TEXT.codexRemoveHook[language](
-                    hookEntryTarget(
-                      agentInspection.codexOwnHooks,
-                      "apps/mcp/dist/codex-finalize-reminder.js",
-                      language,
-                    ),
-                  )
-                : "",
-              DOCTOR_TEXT.pluginKeeps[language](),
-            ].filter(Boolean),
-          )
-        : DOCTOR_TEXT.codexTrustPlugin[language](),
-    );
-  }
-  if (!(codexPlugin && codexMcp === "missing")) {
-    addMcpRegistrationFinding(
-      findings,
-      "Codex MCP",
-      codexMcp,
-      DOCTOR_TEXT.codexMcpFix[language](),
-      DOCTOR_TEXT.codexMcpUnknown[language](),
-      DOCTOR_TEXT.codexMcpUnknownFix[language](cmd("check")),
-      language,
-    );
-  }
+  addMcpRegistrationFinding(
+    findings,
+    "Claude MCP",
+    claudeMcp,
+    DOCTOR_TEXT.claudeMcpFix[language](),
+    DOCTOR_TEXT.claudeMcpUnknown[language](),
+    DOCTOR_TEXT.claudeMcpUnknownFix[language](cmd("check")),
+    language,
+  );
+  addMcpRegistrationFinding(
+    findings,
+    "Codex MCP",
+    codexMcp,
+    DOCTOR_TEXT.codexMcpFix[language](),
+    DOCTOR_TEXT.codexMcpUnknown[language](),
+    DOCTOR_TEXT.codexMcpUnknownFix[language](cmd("check")),
+    language,
+  );
 
   for (const finding of skillFindings) {
-    if (claudePlugin && finding.componentId === "claudeSkill" && finding.state === "missing") continue;
-    // The Codex plugin carries its own copy of the skill.
-    if (codexPlugin && finding.componentId !== "claudeSkill" && finding.state === "missing") continue;
     const title =
       finding.componentId === "codexSkill"
         ? "Codex canonical work-intelligence skill"
@@ -1298,89 +1201,87 @@ export async function collectDoctorFindings(
   const claudeHooks = agentInspection.claudeHooks;
   const claudeHookState = agentInspection.connections.claudeCode.hook;
   const staleFix = DOCTOR_TEXT.staleFix[language](cmd("setup:agents"));
-  if (!(claudePlugin && claudeHooks.source === "plugin"))
-    addFinding(
-      findings,
-      claudeHookState === "installed" ? "ok" : "warning",
-      DOCTOR_TEXT.claudeHookTitle[language](),
-      claudeHookState === "unknown"
-        ? DOCTOR_TEXT.claudeHookUnknown[language]()
+  addFinding(
+    findings,
+    claudeHookState === "installed" ? "ok" : "warning",
+    DOCTOR_TEXT.claudeHookTitle[language](),
+    claudeHookState === "unknown"
+      ? DOCTOR_TEXT.claudeHookUnknown[language]()
+      : claudeHookState === "disabled"
+        ? DOCTOR_TEXT.claudeHookDisabled[language]()
+        : claudeHookState === "stale"
+          ? staleHookDetail(claudeHooks, language)
+          : claudeHookState === "installed"
+            ? globalHooks.claudeCompactionConfigured
+              ? DOCTOR_TEXT.claudeHookInstalled[language](
+                  hookTargetLabel(claudeHooks.source, language),
+                  globalHooks.claudeStartGuardConfigured,
+                )
+              : DOCTOR_TEXT.claudeHookNoCompaction[language]()
+            : claudeHookExists
+              ? DOCTOR_TEXT.claudeHookAbsent[language]()
+              : DOCTOR_TEXT.scriptMissing[language]("apps/mcp/dist/finalize-reminder.js"),
+    claudeHookState === "installed"
+      ? globalHooks.claudeCompactionConfigured
+        ? globalHooks.claudeStartGuardConfigured
+          ? DOCTOR_TEXT.claudeHookConfirm[language]()
+          : DOCTOR_TEXT.claudeHookAddGuard[language](cmd("setup:agents"))
+        : DOCTOR_TEXT.claudeHookAddCompaction[language](cmd("setup:agents"))
+      : claudeHookState === "unknown"
+        ? DOCTOR_TEXT.claudeHookUnknownFix[language](cmd("check"))
         : claudeHookState === "disabled"
-          ? DOCTOR_TEXT.claudeHookDisabled[language]()
+          ? DOCTOR_TEXT.claudeHookDisabledFix[language](cmd("check"))
           : claudeHookState === "stale"
-            ? staleHookDetail(claudeHooks, language)
-            : claudeHookState === "installed"
-              ? globalHooks.claudeCompactionConfigured
-                ? DOCTOR_TEXT.claudeHookInstalled[language](
-                    hookTargetLabel(claudeHooks.source, language),
-                    globalHooks.claudeStartGuardConfigured,
-                  )
-                : DOCTOR_TEXT.claudeHookNoCompaction[language]()
-              : claudeHookExists
-                ? DOCTOR_TEXT.claudeHookAbsent[language]()
-                : DOCTOR_TEXT.scriptMissing[language]("apps/mcp/dist/finalize-reminder.js"),
-      claudeHookState === "installed"
-        ? globalHooks.claudeCompactionConfigured
-          ? globalHooks.claudeStartGuardConfigured
-            ? DOCTOR_TEXT.claudeHookConfirm[language]()
-            : DOCTOR_TEXT.claudeHookAddGuard[language](cmd("setup:agents"))
-          : DOCTOR_TEXT.claudeHookAddCompaction[language](cmd("setup:agents"))
-        : claudeHookState === "unknown"
-          ? DOCTOR_TEXT.claudeHookUnknownFix[language](cmd("check"))
-          : claudeHookState === "disabled"
-            ? DOCTOR_TEXT.claudeHookDisabledFix[language](cmd("check"))
-            : claudeHookState === "stale"
-              ? staleHookReason(claudeHooks) === "shell-outdated"
-                ? DOCTOR_TEXT.staleShellFix[language]()
-                : staleFix
-              : standalone
-                ? DOCTOR_TEXT.claudeHookSetup[language](cmd("setup:agents"))
-                : DOCTOR_TEXT.claudeHookBuild[language](),
-    );
+            ? staleHookReason(claudeHooks) === "shell-outdated"
+              ? DOCTOR_TEXT.staleShellFix[language]()
+              : staleFix
+            : standalone
+              ? DOCTOR_TEXT.claudeHookSetup[language](cmd("setup:agents"))
+              : DOCTOR_TEXT.claudeHookBuild[language](),
+  );
   const codexHooks = agentInspection.codexHooks;
   const codexHookState = agentInspection.connections.codex.hook;
-  if (!(codexPlugin && (codexHookState === "missing" || codexHookState === "installed" || codexHookState === "stale")))
-    addFinding(
-      findings,
-      codexHookState === "installed" ? "ok" : "warning",
-      DOCTOR_TEXT.codexHookTitle[language](),
-      codexHookState === "unknown"
-        ? DOCTOR_TEXT.codexHookUnknown[language]()
-        : codexHookState === "disabled"
-          ? DOCTOR_TEXT.codexHookDisabled[language]()
-          : codexHookState === "installed"
-            ? DOCTOR_TEXT.codexHookInstalled[language](
-                globalHooks.codexSegmentStartConfigured,
-                globalHooks.codexCompactionConfigured,
-                globalHooks.codexStartGuardConfigured,
-              )
-            : codexHookState === "stale"
-              ? globalHooks.codexLegacyMatcher
-                ? DOCTOR_TEXT.codexLegacyMatcher[language]()
-                : staleHookDetail(codexHooks, language)
-              : codexHookExists
-                ? DOCTOR_TEXT.codexHookAbsent[language]()
-                : DOCTOR_TEXT.scriptMissing[language]("apps/mcp/dist/codex-finalize-reminder.js"),
-      codexHookState === "unknown"
-        ? DOCTOR_TEXT.codexHookUnknownFix[language](cmd("check"))
-        : codexHookState === "disabled"
-          ? DOCTOR_TEXT.codexHookDisabledFix[language](cmd("check"))
-          : codexHookState === "installed"
-            ? globalHooks.codexCompactionConfigured &&
-              globalHooks.codexSegmentStartConfigured &&
-              globalHooks.codexStartGuardConfigured
-              ? DOCTOR_TEXT.codexHookTrust[language]()
-              : DOCTOR_TEXT.codexHookAddOptional[language](cmd("setup:agents"))
-            : codexHookState === "stale"
-              ? globalHooks.codexLegacyMatcher
-                ? DOCTOR_TEXT.codexHookUpdateMatcher[language](cmd("setup:agents"))
-                : staleHookReason(codexHooks) === "shell-outdated"
-                  ? DOCTOR_TEXT.staleShellFix[language]()
-                  : staleFix
-              : standalone
-                ? DOCTOR_TEXT.codexHookSetup[language](cmd("setup:agents"))
-                : DOCTOR_TEXT.codexHookBuild[language](),
-    );
+  addFinding(
+    findings,
+    codexHookState === "installed" ? "ok" : "warning",
+    DOCTOR_TEXT.codexHookTitle[language](),
+    codexHookState === "unknown"
+      ? DOCTOR_TEXT.codexHookUnknown[language]()
+      : codexHookState === "disabled"
+        ? DOCTOR_TEXT.codexHookDisabled[language]()
+        : codexHookState === "installed"
+          ? DOCTOR_TEXT.codexHookInstalled[language](
+              globalHooks.codexSegmentStartConfigured,
+              globalHooks.codexCompactionConfigured,
+              globalHooks.codexStartGuardConfigured,
+            )
+          : codexHookState === "stale"
+            ? globalHooks.codexLegacyMatcher
+              ? DOCTOR_TEXT.codexLegacyMatcher[language]()
+              : staleHookDetail(codexHooks, language)
+            : codexHookExists
+              ? DOCTOR_TEXT.codexHookAbsent[language]()
+              : DOCTOR_TEXT.scriptMissing[language]("apps/mcp/dist/codex-finalize-reminder.js"),
+    codexHookState === "unknown"
+      ? DOCTOR_TEXT.codexHookUnknownFix[language](cmd("check"))
+      : codexHookState === "disabled"
+        ? DOCTOR_TEXT.codexHookDisabledFix[language](cmd("check"))
+        : codexHookState === "installed"
+          ? globalHooks.codexCompactionConfigured &&
+            globalHooks.codexSegmentStartConfigured &&
+            globalHooks.codexStartGuardConfigured
+            ? DOCTOR_TEXT.codexHookTrust[language]()
+            : DOCTOR_TEXT.codexHookAddOptional[language](cmd("setup:agents"))
+          : codexHookState === "stale"
+            ? globalHooks.codexLegacyMatcher
+              ? DOCTOR_TEXT.codexHookUpdateMatcher[language](cmd("setup:agents"))
+              : staleHookReason(codexHooks) === "shell-outdated"
+                ? DOCTOR_TEXT.staleShellFix[language]()
+                : staleFix
+            : standalone
+              ? DOCTOR_TEXT.codexHookSetup[language](cmd("setup:agents"))
+              : DOCTOR_TEXT.codexHookBuild[language](),
+  );
   return findings;
 }
 
