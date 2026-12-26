@@ -281,6 +281,30 @@ interface SessionFilter extends SessionConditions {
   readonly names: Map<string, string | null>;
 }
 
+/** The conditions no index of the display order holds as a key. */
+function rowTestConditions(options: SessionListOptions) {
+  const clauses: string[] = [];
+  const parameters: Array<string | number | null> = [];
+  if (options.inProgress === "exclude") clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
+  else if (options.inProgress === "only") clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
+  if (options.verification) {
+    clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
+    parameters.push(options.verification);
+  }
+  if (options.updatedIn) {
+    // Matches the Web's "更新於" rule: a change more than a minute after finalize.
+    clauses.push("s.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at, '+60 seconds')");
+  }
+  for (const bound of [
+    rangeClauses("s.started_at", options.startedIn),
+    rangeClauses("s.updated_at", options.updatedIn),
+  ]) {
+    clauses.push(...bound.clauses);
+    parameters.push(...bound.parameters);
+  }
+  return { clauses, parameters };
+}
+
 /** `filter` with its words as a test on each row: for a read the text index does not answer. */
 function testingWords(filter: SessionFilter): SessionFilter {
   if (filter.terms.length === 0) return filter;
@@ -1050,7 +1074,7 @@ export class SessionRepository {
     { tracked = "row" }: { tracked?: TrackedCheck } = {},
   ): SessionFilter {
     const keys = { clauses: [] as string[], parameters: [] as Array<string | number | null> };
-    const rowTests: typeof keys = { clauses: [], parameters: [] };
+    const rowTests = rowTestConditions(options);
 
     if (options.projectId) {
       keys.clauses.push("s.project_id = ?");
@@ -1086,17 +1110,6 @@ export class SessionRepository {
       else keys.clauses.push(live ? "s.voided_at IS NULL" : "s.voided_at IS NOT NULL");
     }
 
-    if (options.inProgress === "exclude") {
-      rowTests.clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
-    } else if (options.inProgress === "only") {
-      rowTests.clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
-    }
-
-    if (options.verification) {
-      rowTests.clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
-      rowTests.parameters.push(options.verification);
-    }
-
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");
     const completed = intersectInstants(
       { from: options.completedIn?.start, before: options.completedIn?.end },
@@ -1104,17 +1117,6 @@ export class SessionRepository {
       { from: options.completedAfter?.end },
       { before: options.completedBefore?.start },
     );
-    if (options.updatedIn) {
-      // Matches the Web's "更新於" rule: a change more than a minute after finalize.
-      rowTests.clauses.push("s.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at, '+60 seconds')");
-    }
-    for (const bound of [
-      rangeClauses("s.started_at", options.startedIn),
-      rangeClauses("s.updated_at", options.updatedIn),
-    ]) {
-      rowTests.clauses.push(...bound.clauses);
-      rowTests.parameters.push(...bound.parameters);
-    }
     const range = instantClauses("s.completed_at", completed);
     const trackedRow = options.trackedOnly && !options.projectId && tracked === "row";
     const sourceParameters = options.commitSha ? commitSource(options.commitSha).parameters : [];

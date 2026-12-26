@@ -2331,6 +2331,47 @@ function namingCorrectionNotTaken(
     );
 }
 
+/** `full` is hydrated: a streamed file keeps some columns out of the planner row. */
+function onlyPathsDiffer(table: ProjectDataTable, current: ProjectDataRow, full: ProjectDataRow): boolean {
+  const pathColumns: readonly string[] = PATH_COLUMNS[table] ?? [];
+  return (
+    pathColumns.length > 0 &&
+    projectDataExportTableColumns[table].every(
+      (column) =>
+        pathColumns.includes(column) ||
+        sameColumnValue(
+          table,
+          column,
+          projectDataColumnValue(table, current, column),
+          projectDataColumnValue(table, full, column),
+        ),
+    )
+  );
+}
+
+/** Which side the versions put first; a row without a version of its own goes with its Session. */
+function versionStanding(
+  order: ReturnType<typeof compareVersions>,
+  followsSession: boolean,
+): "newer" | "older" | undefined {
+  if (order) return order > 0 ? "newer" : "older";
+  return followsSession ? "newer" : undefined;
+}
+
+/** What the stored row keeps when the file's newer copy replaces it. */
+function keepLocalValues(table: ProjectDataTable, current: ProjectDataRow, row: ProjectDataRow): void {
+  for (const field of keptLocalFields(table)) {
+    row[field] = projectDataColumnValue(table, current, field) ?? null;
+  }
+  // Either side may have masked values the other never saw; the count only grows, so the larger one never says fewer.
+  if (table === "sessions") {
+    row.redaction_count = Math.max(Number(current.redaction_count ?? 0), Number(row.redaction_count ?? 0));
+    // `updated_at` does not go back past a write made beside the Session here. A copy without a content time that got
+    // this far is later than that, so this never changes its version.
+    if (laterTimestamp(row.updated_at, current.updated_at)) row.updated_at = current.updated_at!;
+  }
+}
+
 function planExistingRow(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -2363,20 +2404,7 @@ function planExistingRow(
     return;
   }
   const full = hydrateRow(row);
-  const pathColumns = PATH_COLUMNS[table] ?? [];
-  if (
-    pathColumns.length > 0 &&
-    projectDataExportTableColumns[table].every(
-      (column) =>
-        (pathColumns as readonly string[]).includes(column) ||
-        sameColumnValue(
-          table,
-          column,
-          projectDataColumnValue(table, current, column),
-          projectDataColumnValue(table, full, column),
-        ),
-    )
-  ) {
+  if (onlyPathsDiffer(table, current, full)) {
     addPlan(table, row, "conflict", "只有路徑不同；請確認路徑前綴轉換。", "path");
     return;
   }
@@ -2395,16 +2423,7 @@ function planExistingRow(
     addPlan(table, row, "keep");
     return;
   }
-  const standing =
-    voidOrder === "update" || merged === "newer"
-      ? "newer"
-      : order
-        ? order > 0
-          ? "newer"
-          : "older"
-        : followsSession
-          ? "newer"
-          : undefined;
+  const standing = voidOrder === "update" || merged === "newer" ? "newer" : versionStanding(order, followsSession);
   if (standing === "older" || (voidOrder === "update" && strategy !== "newer-wins")) {
     addPlan(table, row, "keep");
     return;
@@ -2430,16 +2449,7 @@ function planExistingRow(
       addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
       return;
     }
-    for (const field of keptLocalFields(table)) {
-      row[field] = projectDataColumnValue(table, current, field) ?? null;
-    }
-    // Either side may have masked values the other never saw; the count only grows, so the larger one never says fewer.
-    if (table === "sessions") {
-      row.redaction_count = Math.max(Number(current.redaction_count ?? 0), Number(row.redaction_count ?? 0));
-      // `updated_at` does not go back past a write made beside the Session here. A copy without a content time that got
-      // this far is later than that, so this never changes its version.
-      if (laterTimestamp(row.updated_at, current.updated_at)) row.updated_at = current.updated_at!;
-    }
+    keepLocalValues(table, current, row);
     if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
       onConventionWithdrawn(String(row.id), String(current.project_id));
     }

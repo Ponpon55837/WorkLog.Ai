@@ -479,6 +479,20 @@ function knowledgeRejected(failure: KnowledgeWriteFailure): Decided {
   };
 }
 
+function staleDoubt({
+  reason,
+  sessionCount,
+  directSessions,
+  areaSessions,
+}: NonNullable<KnowledgeRecord["possiblyStale"]>) {
+  return {
+    reason,
+    sessionCount,
+    ...(directSessions !== undefined ? { directSessions } : {}),
+    ...(areaSessions !== undefined ? { areaSessions } : {}),
+  };
+}
+
 export class AgentReviewService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -1273,20 +1287,7 @@ export class AgentReviewService {
       createdAt: record.createdAt,
       ...(record.lastConfirmedAt ? { lastConfirmedAt: record.lastConfirmedAt } : {}),
       doubt: {
-        ...(record.possiblyStale
-          ? {
-              possiblyStale: {
-                reason: record.possiblyStale.reason,
-                sessionCount: record.possiblyStale.sessionCount,
-                ...(record.possiblyStale.directSessions !== undefined
-                  ? { directSessions: record.possiblyStale.directSessions }
-                  : {}),
-                ...(record.possiblyStale.areaSessions !== undefined
-                  ? { areaSessions: record.possiblyStale.areaSessions }
-                  : {}),
-              },
-            }
-          : {}),
+        ...(record.possiblyStale ? { possiblyStale: staleDoubt(record.possiblyStale) } : {}),
         ...(review
           ? {
               contradicted: {

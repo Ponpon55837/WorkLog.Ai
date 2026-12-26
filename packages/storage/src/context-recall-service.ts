@@ -543,6 +543,20 @@ function addPathEntry(omission: ContextOmission, item: OmittedItem): boolean {
   return true;
 }
 
+/** An item with a warning is listed as an entry that says so, no longer as a bare id. */
+function addFlaggedEntry(omission: ContextOmission, item: OmittedItem): void {
+  const entries = (omission.entries ??= []);
+  let entry = entries.find((candidate) => candidate.id === item.id);
+  if (!entry) {
+    entry = { id: item.id };
+    entries.push(entry);
+  }
+  if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
+  if (item.needsReview) entry.needsReview = true;
+  omission.ids = omission.ids?.filter((id) => id !== item.id);
+  if (omission.ids?.length === 0) delete omission.ids;
+}
+
 function addOmission(context: ContextResult, section: string, item: OmittedItem, readWith: string): void {
   context.omitted ??= [];
   let omission = context.omitted.find((candidate) => candidate.section === section);
@@ -565,16 +579,7 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
   if (!reasons.includes(item.reason)) reasons.push(item.reason);
   if (item.pathKnowledge && addPathEntry(omission, item)) return;
   if (item.possiblyStale || item.forked || item.needsReview) {
-    const entries = (omission.entries ??= []);
-    let entry = entries.find((candidate) => candidate.id === item.id);
-    if (!entry) {
-      entry = { id: item.id };
-      entries.push(entry);
-    }
-    if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
-    if (item.needsReview) entry.needsReview = true;
-    omission.ids = omission.ids?.filter((id) => id !== item.id);
-    if (omission.ids?.length === 0) delete omission.ids;
+    addFlaggedEntry(omission, item);
     return;
   }
   if (omission.entries?.some((entry) => entry.id === item.id)) return;
