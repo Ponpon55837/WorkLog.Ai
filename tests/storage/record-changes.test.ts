@@ -70,7 +70,10 @@ function insert(db: DatabaseSync, table: string, row: Row): void {
   );
 }
 
-/** The queue writes one row event should make, from the formula: owner, input group, or a pointer; the world of these tests holds no row a pointer names. */
+/**
+ * The queue writes one row event should make, from the formula: owner, input group, or a pointer. The world of these
+ * tests holds no row a pointer names.
+ */
 function expectedOf(
   list: readonly ChangeEntry[],
   primaryKey: string,

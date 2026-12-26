@@ -339,7 +339,8 @@ export function broadChangesSince(db: DatabaseSync, id: string): number {
        FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
        CROSS JOIN ${byRowid("session_paths", "sp")} ON ${pathsOfSession("s.walk_seq")}
        WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at > ? AND s.walk_seq IS NOT ?
-         AND sp.changed AND sp.key_head AND sp.broad`,
+         AND (SELECT sp.broad FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("s.walk_seq")} LIMIT 1)
+         AND sp.changed AND sp.key_head`,
     )
     .iterate(projectIdOf(db, subject.project), new Date(subject.baseline).toISOString(), subject.ownSeq) as Iterable<{
     session: number;
