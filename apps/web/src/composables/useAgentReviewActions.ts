@@ -44,11 +44,16 @@ function overturnedMessage(result: OverturnedResult): string {
   return t("knowledge.overturned");
 }
 
+const UNCHECKED_MESSAGES = {
+  behind: "knowledge.agentReviewUncheckedNotReady",
+  rebuilding: "knowledge.agentReviewUncheckedNotReady",
+  newer_version: "knowledge.agentReviewUncheckedNewerVersion",
+  skipped: "knowledge.agentReviewUncheckedSkipped",
+} as const satisfies Record<AgentReviewUnchecked["completeness"]["reason"], string>;
+
 /** `unchecked.reason` is written for the Agent and is not shown. */
 function uncheckedMessage({ completeness }: AgentReviewUnchecked): string {
-  return completeness.reason === "skipped"
-    ? t("knowledge.agentReviewUncheckedSkipped")
-    : t("knowledge.agentReviewUncheckedNotReady");
+  return t(UNCHECKED_MESSAGES[completeness.reason]);
 }
 
 /** Conflicts that mean the list was out of date: another decision now stands, or the Knowledge changed. */

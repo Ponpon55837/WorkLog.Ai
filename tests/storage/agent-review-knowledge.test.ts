@@ -225,7 +225,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     for (const key of ["first", "second", "third"]) staleKnowledge(fixture, key);
     const unchecked = {
       completeness: stalenessPending("newer_version"),
-      reason: AGENT_REVIEW_UNCHECKED_GUIDANCE.notReady,
+      reason: AGENT_REVIEW_UNCHECKED_GUIDANCE.newerVersion,
     };
     const restore = withholdStaleness(fixture.db);
     const empty = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" });
@@ -252,6 +252,18 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     });
     expect(opened).not.toHaveProperty("remaining");
     restore();
+
+    // As the reason says: until the open request has ended, opening again answers with it.
+    const again = (key: string) => {
+      const result = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: key });
+      if (result.outcome !== "agent_review_request") throw new Error(`Expected a request, got ${result.outcome}.`);
+      return result;
+    };
+    expect(again("review-3")).toMatchObject({ duplicate: true, request: { knowledgeCount: 0 } });
+    fixture.store.cancelAgentReviewRequest(again("review-3").request.id);
+    expect(again("review-2")).toMatchObject({ duplicate: true, request: { knowledgeCount: 0 } });
+    expect(again("review-4")).toMatchObject({ duplicate: false, request: { knowledgeCount: 3 } });
+    expect(again("review-4")).not.toHaveProperty("unchecked");
   });
 
   it("checks an imported appliesTo list above the write limits like any other Knowledge (#659 mcp-a round 4)", () => {
