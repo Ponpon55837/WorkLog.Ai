@@ -74,7 +74,7 @@ import { deleteLocalFacts, LOCAL_FACT_KEYS } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
-import { forksOpenedBy } from "./knowledge-forks.js";
+import { importForks } from "./knowledge-forks.js";
 import {
   archiveKnowledge,
   reversedConfirmations,
@@ -311,6 +311,9 @@ const NO_IDS: ReadonlySet<string> = new Set();
 const CONFLICT_GROUP_SAMPLE_LIMIT = 5;
 /** Added to what a conflict says of an item that more than one other replaces once the file is in. */
 const FORK_REASON = "匯入後會有多條規則取代這一筆，它們都保留有效，請到待處理清單決定。";
+const OPPOSED_REASON =
+  "兩台電腦對這組規則的決定相反，這一組這次不匯入。請在其中一台封存或恢復後再匯入。 The two computers decided opposite things about this group of rules, so it was not imported. Archive or restore one of them on either computer, then import again.";
+const UNAVAILABLE_KNOWLEDGE_REASON = "關聯的 Knowledge 發生衝突或不存在。";
 const PARENT_OTHER_PROJECT_REASON = "上層資料屬於另一個專案。";
 const VOID_SESSION_MISMATCH_REASON = "作廢紀錄的 Session 與它的目標所屬的 Session 不一致。";
 const REVIEW_SESSION_MISMATCH_REASON = "Agent 審查項目的來源 Session 與它引用的決策所屬的 Session 不一致。";
@@ -1765,7 +1768,7 @@ function dependencyIssue(
   if (table === "knowledge_audit" || table === "knowledge_candidates") {
     const knowledgeId = typeof row.knowledge_id === "string" ? row.knowledge_id : undefined;
     if (knowledgeId && !isAvailable("knowledge", knowledgeId, selectedIds.knowledge, availableIds, conflictIds)) {
-      return "關聯的 Knowledge 發生衝突或不存在。";
+      return UNAVAILABLE_KNOWLEDGE_REASON;
     }
   }
 
@@ -2459,7 +2462,12 @@ function takesCitation(
   return disposition === "update" && emptied.some((column) => local?.[column] != null);
 }
 
-function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): TransferPlan {
+/** `held` are the items of the groups this plan leaves as they are here, with their history (`importForks`). */
+function makePlan(
+  db: DatabaseSync,
+  validated: ValidatedProjectDataImport,
+  held: ReadonlySet<string> = NO_IDS,
+): TransferPlan {
   const { input } = validated;
   const strategy: ProjectDataImportStrategy = input.strategy ?? "merge";
   const { bundle: selectedBundle, missingParents } = bundleForScope(
@@ -2992,6 +3000,19 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
         plan(table, row, !equalRows(table, current, row, columns) ? "keep" : moved ? "update" : "skip");
         continue;
       }
+      const heldItem =
+        table === "knowledge"
+          ? id
+          : table === "knowledge_audit" || table === "knowledge_feedback"
+            ? String(row.knowledge_id)
+            : undefined;
+      // Not available to the rows that cite it unless it is stored: a new row of a held group is never written.
+      if (heldItem !== undefined && held.has(heldItem)) {
+        if (table === "knowledge") plan(table, row, "conflict", OPPOSED_REASON, "content");
+        else if (!current) plan(table, row, "conflict", UNAVAILABLE_KNOWLEDGE_REASON, "dependency");
+        else plan(table, row, equalRows(table, current, row, columns) ? "skip" : "keep");
+        continue;
+      }
       const pageId = current ? undefined : knowledgePageIdOf(table, row);
       if (pageId !== undefined && deletedPageIds.has(pageId)) {
         plan(table, row, "conflict", DELETED_PAGE_REASON, "deleted");
@@ -3110,7 +3131,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
   }
 
   // Before the convention limit: a mark the tail withdraws gives its place back, or takes none.
-  const tail = planKnowledgeTail(db, rows);
+  const tail = planKnowledgeTail(db, rows, existingRowsById.knowledge, held.size === 0);
+  // The groups are apart, so leaving these out opposes no other: the second plan is the last.
+  if (tail.held.size > 0) return makePlan(db, validated, tail.held);
   const takesNoPlace = new Set<string>();
   for (const effect of tail.effects) {
     if (effect.archived || effect.conventionWithdrawn) takesNoPlace.add(effect.id);
@@ -3273,7 +3296,12 @@ function conflictReport(
  * the plan. `releases` names the project whose live convention that frees, and `localVersion` puts a stored row in
  * the digest.
  */
-function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
+function planKnowledgeTail(
+  db: DatabaseSync,
+  rows: TransferPlan["rows"],
+  storedKnowledge: ReadonlyMap<string, ProjectDataRow>,
+  judge: boolean,
+) {
   const writtenRows = (table: ProjectDataTable) =>
     rows[table].filter(({ disposition }) => disposition === "add" || disposition === "update").map(({ row }) => row);
   const hydrated = (table: ProjectDataTable) =>
@@ -3286,19 +3314,31 @@ function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
     [...written.keys(), ...[...feedback.values()].map((row) => String(row.knowledge_id))],
     { knowledge: written, feedback, audit },
   );
-  const planned = new Map(
-    [...written].map(([id, row]) => [
-      id,
-      {
-        id,
-        projectId: String(row.project_id),
-        status: String(row.status),
-        supersedesId: typeof row.supersedes_id === "string" ? row.supersedes_id : null,
-      },
-    ]),
-  );
+  const chainRow = (row: ProjectDataRow) => ({
+    id: String(row.id),
+    projectId: String(row.project_id),
+    status: String(row.status),
+    supersedesId: typeof row.supersedes_id === "string" ? row.supersedes_id : null,
+  });
+  const planned = new Map([...written].map(([id, row]) => [id, chainRow(row)]));
   const superseded = supersededKnowledge(db, [...written.keys()], planned);
-  const forks = forksOpenedBy(db, planned, superseded, [...audit.values()]);
+  const { held, opened: forks } = importForks(
+    db,
+    {
+      planned,
+      archived: superseded,
+      // A row the import refuses is not the file's to give, unless this computer has the item all the same.
+      file: rows.knowledge.flatMap(({ row, disposition, category }) =>
+        disposition === "conflict" && !NON_BLOCKING_CONFLICTS.has(category!) && !storedKnowledge.has(String(row.id))
+          ? []
+          : [chainRow(row)],
+      ),
+      storedStatus: (id) => storedKnowledge.get(id)?.status as string | undefined,
+      history: rows.knowledge_audit.map(({ row }) => row),
+      added: new Set(audit.keys()),
+    },
+    judge,
+  );
 
   const reversedIds = new Map(reversed.map((entry) => [entry.id, entry]));
   const ids = [...new Set([...superseded, ...reversedIds.keys()])].sort();
@@ -3322,7 +3362,7 @@ function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
       localVersion: localVersion("knowledge", current) ?? null,
     };
   });
-  return { superseded, reversed, effects, forks };
+  return { superseded, reversed, effects, forks, held };
 }
 
 function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {

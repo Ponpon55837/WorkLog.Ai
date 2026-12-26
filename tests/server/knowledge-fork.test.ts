@@ -192,3 +192,20 @@ describe("every REST answer that names a rule of an undecided fork", () => {
     );
   });
 });
+
+describe("the fork routes' limits", () => {
+  it("take every rule id and list length that storage takes", async () => {
+    const { call, root, base } = await forked();
+    const long = "k".repeat(300);
+    const read = `/api/knowledge/${long}/fork?projectRoot=${encodeURIComponent(root)}`;
+    expect(await call(read)).toMatchObject({ status: 200, body: { outcome: "not_found" } });
+    const many = Array.from({ length: 1_001 }, (_, n) => `rule-${n}`);
+    for (const ruleIds of [many, [long, "another"]]) {
+      expect(await call(`${base}/keep`, { projectRoot: root, ruleIds })).toMatchObject({
+        status: 409,
+        body: { code: "knowledge_fork_changed" },
+      });
+    }
+    expect((await call(`${base}/keep`, { projectRoot: root, ruleIds: [`${long}k`, "another"] })).status).toBe(400);
+  });
+});

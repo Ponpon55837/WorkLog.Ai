@@ -1728,7 +1728,7 @@ export const decideKnowledgeCandidateInputSchema = z.object({
 
 export const updateKnowledgeInputSchemaBase = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  knowledgeId: z.string().trim().min(1).max(200),
+  knowledgeId: storedRecordIdSchema,
   kind: knowledgeKindSchema.optional(),
   title: z.string().trim().min(1).max(300).optional(),
   body: z.string().trim().min(1).max(20_000).optional(),
@@ -1760,19 +1760,19 @@ export const updateKnowledgeInputSchema = updateKnowledgeInputSchemaBase.superRe
 
 export const setKnowledgeConventionInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  knowledgeId: z.string().trim().min(1).max(200),
+  knowledgeId: storedRecordIdSchema,
   confirmed: z.boolean(),
 });
 
 export const knowledgeForkQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  knowledgeId: z.string().trim().min(1).max(200),
+  knowledgeId: storedRecordIdSchema,
 });
 
 export const keepKnowledgeForkInputSchema = knowledgeForkQuerySchema
   .extend({
     /** Every active item the user was shown, so a decision never covers one they did not see. */
-    ruleIds: z.array(z.string().trim().min(1).max(200)).min(2).max(1_000),
+    ruleIds: z.array(storedRecordIdSchema).min(2),
   })
   .strict();
 
@@ -1811,7 +1811,7 @@ export const mcpKnowledgeQuerySchema = knowledgeQuerySchema
 
 export const knowledgeHistoryQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
-  knowledgeId: z.string().trim().min(1).max(200),
+  knowledgeId: storedRecordIdSchema,
   limit: z.number().int().min(1).max(200).default(100),
   cursor: cursorSchema.optional(),
 });

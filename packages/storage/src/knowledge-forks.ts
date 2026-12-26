@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgeForkMark } from "@work-intelligence/core";
+import type { KnowledgeForkMark, ProjectDataRow } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import type { ChainRow } from "./knowledge-service.js";
+import { hydrateRow } from "./project-data-spill.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 
@@ -10,7 +11,10 @@ import { compareSqlText } from "./sql-text-order.js";
  *
  *   branches(p) = direct replacements c of p, with c or anything that replaced c active
  *   rules(p)    = the active items on those branches; a branch can hold several
- *   open(p)     ⟺ |branches(p)| ≥ 2 ∧ no one "keep them all" decision covers branches(p)
+ *   covers(K,p) ⟺ ∀ b ∈ branches(p): tree(b) ∩ K ≠ ∅        tree(x) = x and everything that replaced it
+ *   open(p)     ⟺ |branches(p)| ≥ 2 ∧ no "keep them all" decision K on p or above it covers(K,p)
+ *
+ * K is what the user was shown: the branches and rules(p) of that moment.
  *
  * A replacement counts when both items are of one project and not on one circle: nothing says which of a circle came
  * first, and without those links the replacements are trees.
@@ -32,7 +36,7 @@ export interface UndecidedFork {
   newestRuleAt: string;
 }
 
-/** The field of an audit snapshot that holds a "keep them all" decision: the branches it was about. */
+/** The field of an audit snapshot that holds a "keep them all" decision: the branches and rules it was about. */
 export const KEPT_BRANCHES_FIELD = "keptSuccessorIds";
 const KEPT_BRANCHES_CHANGE = JSON.stringify([KEPT_BRANCHES_FIELD]);
 const NAMED_LIMIT = 3;
@@ -43,13 +47,26 @@ interface Stretch {
   count: number;
 }
 
-interface Node {
+interface Linked<T> {
   row: ChainRow;
-  parent?: Node;
+  parent?: T;
   /** By id. */
-  children: Node[];
+  children: T[];
+}
+
+/** The decisions on a node and above it, shared along each path; each as the sorted places of the ids it names. */
+interface Decided {
+  places: number[];
+  above?: Decided;
+}
+
+interface Node extends Linked<Node> {
   /** The node and its subtree. */
   under: Stretch;
+  /** Its place in the order, where the `size` places from it are its subtree. */
+  place: number;
+  size: number;
+  decided?: Decided;
 }
 
 interface OpenFork {
@@ -70,6 +87,14 @@ const FAMILY_SQL = (roots: string) => `family(id, project_id, status, supersedes
   )
   SELECT id, project_id AS projectId, status, supersedes_id AS supersedesId FROM family`;
 
+/**
+ * Only such an item can hold a decision: Knowledge is never deleted but with its project, so a fork stays one here.
+ */
+const REPLACED_MORE_THAN_ONCE = `(
+      SELECT COUNT(*) FROM ${throughIndex("idx_knowledge_supersedes", "c")}
+      WHERE c.supersedes_id = p.id AND c.project_id = p.project_id
+    ) > 1`;
+
 /** The ancestors of the listed active items that more than one item replaced, with everything that replaced them. */
 const FAMILIES_ABOVE_SQL = `WITH RECURSIVE above(id, project_id) AS (
     SELECT k.supersedes_id, k.project_id FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
@@ -80,13 +105,18 @@ const FAMILIES_ABOVE_SQL = `WITH RECURSIVE above(id, project_id) AS (
     WHERE k.project_id = above.project_id AND k.supersedes_id IS NOT NULL
   ), ${FAMILY_SQL(`SELECT p.id, p.project_id, p.status, p.supersedes_id
     FROM above CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "p")} ON p.id = above.id
-    WHERE p.project_id = above.project_id AND (
-      SELECT COUNT(*) FROM ${throughIndex("idx_knowledge_supersedes", "c")}
-      WHERE c.supersedes_id = p.id AND c.project_id = p.project_id
-    ) > 1`)}`;
+    WHERE p.project_id = above.project_id AND ${REPLACED_MORE_THAN_ONCE}`)}`;
 
-const FAMILIES_OF_SQL = `WITH RECURSIVE ${FAMILY_SQL(`SELECT p.id, p.project_id, p.status, p.supersedes_id
-    FROM ${byIdList("sqlite_autoindex_knowledge_1", "p")} ON p.id = ids.value`)}`;
+/** The listed items with everything that replaced them, and the same for those above them a decision can be on. */
+const FAMILIES_OF_SQL = `WITH RECURSIVE above(id, project_id) AS (
+    SELECT p.id, p.project_id FROM ${byIdList("sqlite_autoindex_knowledge_1", "p")} ON p.id = ids.value
+    UNION
+    SELECT k.supersedes_id, k.project_id
+    FROM above CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = above.id
+    WHERE k.project_id = above.project_id AND k.supersedes_id IS NOT NULL
+  ), ${FAMILY_SQL(`SELECT p.id, p.project_id, p.status, p.supersedes_id
+    FROM above CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "p")} ON p.id = above.id
+    WHERE p.project_id = above.project_id AND (p.id IN (SELECT value FROM json_each(?)) OR ${REPLACED_MORE_THAN_ONCE})`)}`;
 
 const FAMILIES_IN_SQL = `SELECT k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId
   FROM ${byIdList("idx_knowledge_project_status_updated_walk", "k")} ON k.project_id = ids.value`;
@@ -103,7 +133,9 @@ const REPLACED_SQL = `SELECT p.id, p.title, ${PROJECT_NAME_SQL("p")} AS project_
 const RECORDED_AT_SQL = `SELECT k.id, k.created_at
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`;
 
-const KEPT_SQL = `SELECT a.knowledge_id AS id, a.after_json -> '${KEPT_BRANCHES_FIELD}' AS kept
+/** A snapshot that is not JSON decides nothing. */
+const KEPT_SQL = `SELECT a.id AS auditId, a.knowledge_id AS id,
+    CASE WHEN json_valid(a.after_json) THEN a.after_json -> '${KEPT_BRANCHES_FIELD}' END AS kept
   FROM ${byIdList("idx_knowledge_audit_knowledge_occurred", "a")} ON a.knowledge_id = ids.value
   WHERE a.changed_fields_json = ?`;
 
@@ -132,67 +164,125 @@ function keptBranches(json: string | null): string[] {
   return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
 }
 
-function keptDecisions(db: DatabaseSync, ids: readonly string[]): Map<string, string[][]> {
-  const decisions = new Map<string, string[][]>();
+interface Decision {
+  auditId: string;
+  kept: string[];
+}
+
+function keptDecisions(db: DatabaseSync, ids: readonly string[]): Map<string, Decision[]> {
+  const decisions = new Map<string, Decision[]>();
   if (ids.length === 0) return decisions;
-  for (const { id, kept } of db.prepare(KEPT_SQL).all(idListJson(ids), KEPT_BRANCHES_CHANGE) as Array<{
+  for (const { auditId, id, kept } of db.prepare(KEPT_SQL).all(idListJson(ids), KEPT_BRANCHES_CHANGE) as Array<{
+    auditId: string;
     id: string;
     kept: string | null;
   }>) {
+    const decision = { auditId, kept: keptBranches(kept) };
     const list = decisions.get(id);
-    if (list) list.push(keptBranches(kept));
-    else decisions.set(id, [keptBranches(kept)]);
+    if (list) list.push(decision);
+    else decisions.set(id, [decision]);
   }
   return decisions;
 }
 
 /**
- * The replacement trees of `rows`, and what `KnowledgeFork` defines on them. One pass lists the active items so that
- * each subtree is a stretch of the list; every answer is then a sum over a node's own children. O(n log n) for n rows,
- * the sort of siblings by id, whatever the depth; no recursion.
+ * The replacement trees of `rows`, and their nodes in preorder, siblings by id: each node after the one it replaced and
+ * each subtree a stretch. O(n log n) for n rows, the sort, whatever the depth; no recursion.
+ */
+function replacementTrees<T extends Linked<T>>(
+  rows: Iterable<ChainRow>,
+  node: (row: ChainRow) => T,
+): { nodes: Map<string, T>; order: T[] } {
+  const nodes = new Map<string, T>();
+  for (const row of rows) nodes.set(row.id, node(row));
+  const previous = (id: string) => {
+    const { projectId, supersedesId } = nodes.get(id)!.row;
+    const replaced = supersedesId === null ? undefined : nodes.get(supersedesId);
+    return replaced?.row.projectId === projectId ? supersedesId! : undefined;
+  };
+  const circular = onCircle(nodes.keys(), previous);
+  for (const [id, child] of nodes) {
+    const replaced = circular.has(id) ? undefined : previous(id);
+    if (replaced === undefined) continue;
+    child.parent = nodes.get(replaced)!;
+    child.parent.children.push(child);
+  }
+  const waiting: T[] = [];
+  for (const each of nodes.values()) {
+    each.children.sort((left, right) => compareSqlText(left.row.id, right.row.id));
+    if (!each.parent) waiting.push(each);
+  }
+  waiting.reverse();
+  const order: T[] = [];
+  for (let next = waiting.pop(); next; next = waiting.pop()) {
+    order.push(next);
+    for (let at = next.children.length - 1; at >= 0; at -= 1) waiting.push(next.children[at]!);
+  }
+  return { nodes, order };
+}
+
+/** Whether one of the ascending `places` falls within the `size` places from `from`. */
+function anyWithin(places: readonly number[], from: number, size: number): boolean {
+  let low = 0;
+  let high = places.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (places[middle]! < from) low = middle + 1;
+    else high = middle;
+  }
+  return low < places.length && places[low]! < from + size;
+}
+
+/**
+ * What `KnowledgeFork` defines on the replacement trees of `rows`. The preorder lists the active items so that each
+ * subtree is a stretch of the list; every answer is then a sum over a node's own children. A decision is checked by a
+ * binary search for each branch among the places it names.
  */
 class KnowledgeFamilies {
-  private readonly nodes = new Map<string, Node>();
+  private readonly nodes: Map<string, Node>;
   /** Each node after the one it replaced. */
-  private readonly order: Node[] = [];
+  private readonly order: Node[];
   private readonly active: string[] = [];
   private readonly opened = new Map<string, OpenFork>();
 
-  /** `decisionsOf` is asked once, for the items with two branches or more, and not at all when there is none. */
+  /** `decisionsOf` is asked once, for the items replaced more than once, and not at all without a fork. */
   public constructor(
     rows: Iterable<ChainRow>,
-    decisionsOf: (ids: string[]) => ReadonlyMap<string, readonly (readonly string[])[]>,
+    decisionsOf: (ids: string[]) => ReadonlyMap<string, readonly Decision[]>,
   ) {
-    for (const row of rows) this.nodes.set(row.id, { row, children: [], under: { from: 0, count: 0 } });
-    const previous = (id: string) => {
-      const { projectId, supersedesId } = this.nodes.get(id)!.row;
-      const replaced = supersedesId === null ? undefined : this.nodes.get(supersedesId);
-      return replaced?.row.projectId === projectId ? supersedesId! : undefined;
-    };
-    const circular = onCircle(this.nodes.keys(), previous);
-    for (const [id, node] of this.nodes) {
-      const replaced = circular.has(id) ? undefined : previous(id);
-      if (replaced === undefined) continue;
-      node.parent = this.nodes.get(replaced)!;
-      node.parent.children.push(node);
+    const trees = replacementTrees<Node>(rows, (row) => ({
+      row,
+      children: [],
+      under: { from: 0, count: 0 },
+      place: 0,
+      size: 1,
+    }));
+    this.nodes = trees.nodes;
+    this.order = trees.order;
+    for (const [place, node] of this.order.entries()) {
+      node.place = place;
+      node.under.from = this.active.length;
+      if (node.row.status !== "active") continue;
+      this.active.push(node.row.id);
+      node.under.count = 1;
     }
-    for (const node of this.nodes.values()) {
-      node.children.sort((left, right) => compareSqlText(left.row.id, right.row.id));
+    for (let at = this.order.length - 1; at >= 0; at -= 1) {
+      const { parent, under, size } = this.order[at]!;
+      if (!parent) continue;
+      parent.under.count += under.count;
+      parent.size += size;
     }
-    for (const node of this.nodes.values()) if (!node.parent) this.place(node);
     const forked = this.order.flatMap((node) => {
       const branches = this.branchesOf(node);
-      return branches.length > 1 ? [{ id: node.row.id, branches }] : [];
+      return branches.length > 1 ? [{ node, branches }] : [];
     });
     if (forked.length === 0) return;
-    const decisions = decisionsOf(forked.map(({ id }) => id));
-    for (const { id, branches } of forked) {
-      const settled = (decisions.get(id) ?? []).some((kept) => {
-        const covered = new Set(kept);
-        return branches.every((branch) => covered.has(branch.id));
-      });
-      if (settled) continue;
-      this.opened.set(id, { branches, total: branches.reduce((sum, { count }) => sum + count, 0) });
+    this.decide(decisionsOf(this.order.filter((node) => node.children.length > 1).map((node) => node.row.id)));
+    for (const { node, branches } of forked) {
+      let decided = node.decided;
+      while (decided && !this.covers(decided.places, branches)) decided = decided.above;
+      if (decided) continue;
+      this.opened.set(node.row.id, { branches, total: branches.reduce((sum, { count }) => sum + count, 0) });
     }
   }
 
@@ -228,26 +318,21 @@ class KnowledgeFamilies {
     return marks;
   }
 
-  /** Lists `root` and its subtree: each node, then its children's subtrees in id order. */
-  private place(root: Node): void {
-    const open: Array<{ node: Node; next: number }> = [];
-    const enter = (node: Node) => {
-      node.under.from = this.active.length;
-      if (node.row.status === "active") this.active.push(node.row.id);
-      this.order.push(node);
-      open.push({ node, next: 0 });
-    };
-    enter(root);
-    while (open.length > 0) {
-      const top = open.at(-1)!;
-      const child = top.node.children[top.next];
-      top.next += 1;
-      if (child) enter(child);
-      else {
-        top.node.under.count = this.active.length - top.node.under.from;
-        open.pop();
+  private decide(decisions: ReadonlyMap<string, readonly Decision[]>): void {
+    for (const node of this.order) {
+      node.decided = node.parent?.decided;
+      for (const { kept } of decisions.get(node.row.id) ?? []) {
+        const places = kept.flatMap((id) => this.nodes.get(id)?.place ?? []).sort((left, right) => left - right);
+        node.decided = { places, ...(node.decided ? { above: node.decided } : {}) };
       }
     }
+  }
+
+  private covers(places: readonly number[], branches: readonly Branch[]): boolean {
+    return branches.every(({ id }) => {
+      const { place, size } = this.nodes.get(id)!;
+      return anyWithin(places, place, size);
+    });
   }
 
   /** The branches with an active item, in id order. */
@@ -275,7 +360,8 @@ class KnowledgeFamilies {
 }
 
 function readFamilies(db: DatabaseSync, sql: string, ids: readonly string[]): KnowledgeFamilies {
-  const rows = db.prepare(sql).all(idListJson(ids)) as unknown as ChainRow[];
+  const list = idListJson(ids);
+  const rows = db.prepare(sql).all(...(sql === FAMILIES_OF_SQL ? [list, list] : [list])) as unknown as ChainRow[];
   return new KnowledgeFamilies(rows, (forked) => keptDecisions(db, forked));
 }
 
@@ -329,21 +415,140 @@ export function openForkOf(db: DatabaseSync, projectId: string, id: string): Und
   return fork?.open && fork.projectId === projectId ? describeForks(db, [fork])[0] : undefined;
 }
 
+/** What an import brings to the replacements: its plan, and what the file says. */
+export interface ImportedKnowledge {
+  /** The Knowledge rows the import writes. */
+  planned: ReadonlyMap<string, ChainRow>;
+  /** The ids its tail archives. */
+  archived: readonly string[];
+  /** The file's Knowledge rows the import could write, written or not. */
+  file: readonly ChainRow[];
+  /** The status of the stored row of an id of the file. */
+  storedStatus: (id: string) => string | undefined;
+  /** The file's history rows, and the ids among them that the import adds. */
+  history: readonly ProjectDataRow[];
+  added: ReadonlySet<string>;
+}
+
+interface ImportForks {
+  /** The items of the groups the two computers decided opposite things about: the import writes nothing of them. */
+  held: Set<string>;
+  /** `{ p : open(p) after ∧ rules(p) after ⊄ the rules of the open fork here }`: the reminders the import brings. */
+  opened: Set<string>;
+}
+
+/** A history row of a file, when it is a "keep them all" decision. */
+function fileDecision(row: ProjectDataRow): Decision | undefined {
+  const full = hydrateRow(row);
+  if (full.changed_fields_json !== KEPT_BRANCHES_CHANGE) return undefined;
+  let after: Record<string, unknown> | null = null;
+  try {
+    after = JSON.parse(String(full.after_json)) as Record<string, unknown> | null;
+  } catch {
+    // A snapshot that is not JSON decides nothing.
+  }
+  return { auditId: String(full.id), kept: keptBranches(JSON.stringify(after?.[KEPT_BRANCHES_FIELD] ?? null)) };
+}
+
+interface Side {
+  tree: boolean;
+  below: boolean;
+}
+
+/** An item with whether it or a replacement of it is active here (L), in the file (F) and after the import (M). */
+interface Judged extends Linked<Judged> {
+  here: Side;
+  there: Side;
+  merged: Side;
+  root?: Judged;
+}
+
 /**
- * The forks an import opens or adds a rule to: { p : open(p) after ∧ rules(p) after ⊄ the rules of the open fork here },
- * which are the reminders it brings. `planned` are the Knowledge rows the import writes, `archived` the ids it archives
- * and `audit` the history rows it adds. Read before the write: one scan of the Knowledge of the projects written to, and
- * only when a written row replaces another.
+ * The groups, items joined by replacements, where what one computer keeps is gone after the import and the other did not
+ * reject it knowingly. With L, F and M the rows here, in the file and after the row rules, K a "keep them all" decision
+ * only side s has, and alive_s(U) "an item of U is active in s":
+ *
+ *   overruled(K,u) ⟺ u ∈ K ∧ alive_s(tree(u)) ∧ ¬alive_M(tree(u))
+ *   emptied(u)     ⟺ alive_L(below(u)) ∧ alive_F(below(u)) ∧ ¬alive_M(below(u))        below(u) = tree(u) ∖ {u}
+ *   held(g)        ⟺ some overruled or emptied in g
+ *
+ * Only a group with an item that L or F keeps and M does not can hold, so decisions are read for those alone. O(n log n)
+ * for the n rows of the projects; no time is compared.
  */
-export function forksOpenedBy(
+function opposedGroups(
   db: DatabaseSync,
-  planned: ReadonlyMap<string, ChainRow>,
-  archived: readonly string[],
-  audit: ReadonlyArray<Record<string, unknown>>,
+  imported: ImportedKnowledge,
+  stored: ReadonlyMap<string, ChainRow>,
+  after: ReadonlyMap<string, ChainRow>,
+  dying: readonly string[],
 ): Set<string> {
+  const file = new Map(imported.file.map((row) => [row.id, row]));
+  const union = new Map([...file, ...stored, ...imported.planned]);
+  const side = (): Side => ({ tree: false, below: false });
+  const { nodes, order } = replacementTrees<Judged>(union.values(), (row) => ({
+    row,
+    children: [],
+    here: side(),
+    there: side(),
+    merged: side(),
+  }));
+  const sides = [
+    ["here", stored],
+    ["there", file],
+    ["merged", after],
+  ] as const;
+  for (const node of order) node.root = node.parent?.root ?? node;
+  for (let at = order.length - 1; at >= 0; at -= 1) {
+    const node = order[at]!;
+    for (const [name, rows] of sides) {
+      node[name].tree = node[name].below || rows.get(node.row.id)?.status === "active";
+      if (node.parent && node[name].tree) node.parent[name].below = true;
+    }
+  }
+
+  const doubtful = new Set(dying.map((id) => nodes.get(id)!.root));
+  const forked = new Set(
+    order.filter((node) => node.children.length > 1 && doubtful.has(node.root)).map((node) => node.row.id),
+  );
+  const local = [...keptDecisions(db, [...forked]).values()].flat();
+  const carried = imported.history.flatMap((row) =>
+    forked.has(String(row.knowledge_id)) ? (fileDecision(row) ?? []) : [],
+  );
+  const opposed = new Set<Judged>();
+  for (const [decisions, others, name] of [
+    [local, carried, "here"],
+    [carried, local, "there"],
+  ] as const) {
+    const shared = new Set(others.map(({ auditId }) => auditId));
+    for (const { auditId, kept } of decisions) {
+      if (shared.has(auditId)) continue;
+      for (const id of kept) {
+        const node = nodes.get(id);
+        if (node && node[name].tree && !node.merged.tree) opposed.add(node.root!);
+      }
+    }
+  }
+  for (const node of order) {
+    if (node.here.below && node.there.below && !node.merged.below) opposed.add(node.root!);
+  }
+  return new Set(order.filter((node) => opposed.has(node.root!)).map((node) => node.row.id));
+}
+
+/**
+ * What an import does to the forks, read before the write: one scan of the Knowledge of the projects concerned, and only
+ * when a written row replaces another or a replacement active in the file is not active after the plan. `judge` is off
+ * for a plan that already leaves the held groups out.
+ */
+export function importForks(db: DatabaseSync, imported: ImportedKnowledge, judge: boolean): ImportForks {
+  const { planned, archived, file } = imported;
+  const none = { held: new Set<string>(), opened: new Set<string>() };
   const projects = new Set<string>();
   for (const row of planned.values()) if (row.supersedesId !== null) projects.add(row.projectId);
-  if (projects.size === 0) return new Set();
+  for (const row of file) {
+    if (row.supersedesId === null || row.status !== "active") continue;
+    if ((planned.get(row.id)?.status ?? imported.storedStatus(row.id)) !== "active") projects.add(row.projectId);
+  }
+  if (projects.size === 0) return none;
   const stored = db.prepare(FAMILIES_IN_SQL).all(idListJson([...projects])) as unknown as ChainRow[];
   const after = new Map(stored.map((row) => [row.id, row]));
   for (const row of planned.values()) if (projects.has(row.projectId)) after.set(row.id, row);
@@ -351,26 +556,43 @@ export function forksOpenedBy(
     const row = after.get(id);
     if (row) after.set(id, { ...row, status: "archived" });
   }
+
+  if (judge) {
+    const here = new Map(stored.map((row) => [row.id, row]));
+    const offered = file.filter((row) => projects.has(row.projectId));
+    // A unit that dies has an item that was active on a side, and only replacements are units.
+    const dying = [...here.values(), ...offered].flatMap((row) =>
+      row.supersedesId !== null && row.status === "active" && after.get(row.id)?.status !== "active" ? [row.id] : [],
+    );
+    if (dying.length > 0) {
+      const held = opposedGroups(db, { ...imported, file: offered }, here, after, dying);
+      if (held.size > 0) return { ...none, held };
+    }
+  }
+
   const forks = new KnowledgeFamilies(after.values(), (ids) => {
     const decisions = keptDecisions(db, ids);
-    for (const row of audit) {
-      if (row.changed_fields_json !== KEPT_BRANCHES_CHANGE) continue;
-      const after = JSON.parse(String(row.after_json)) as Record<string, unknown> | null;
+    const listed = new Set(ids);
+    for (const row of imported.history) {
       const id = String(row.knowledge_id);
-      const kept = keptBranches(JSON.stringify(after?.[KEPT_BRANCHES_FIELD] ?? null));
-      decisions.set(id, [...(decisions.get(id) ?? []), kept]);
+      if (!listed.has(id) || !imported.added.has(String(row.id))) continue;
+      const decision = fileDecision(row);
+      if (decision) decisions.set(id, [...(decisions.get(id) ?? []), decision]);
     }
     return decisions;
   }).openForks();
-  if (forks.length === 0) return new Set();
+  if (forks.length === 0) return none;
   const before = new KnowledgeFamilies(stored, (ids) => keptDecisions(db, ids));
-  return new Set(
-    forks.flatMap((fork) => {
-      const known = before.fork(fork.id);
-      const seen = new Set(known?.open ? rulesOf(known) : []);
-      return rulesOf(fork).every((id) => seen.has(id)) ? [] : [fork.id];
-    }),
-  );
+  return {
+    ...none,
+    opened: new Set(
+      forks.flatMap((fork) => {
+        const known = before.fork(fork.id);
+        const seen = new Set(known?.open ? rulesOf(known) : []);
+        return rulesOf(fork).every((id) => seen.has(id)) ? [] : [fork.id];
+      }),
+    ),
+  };
 }
 
 function describeForks(db: DatabaseSync, forks: readonly KnowledgeFork[]): UndecidedFork[] {

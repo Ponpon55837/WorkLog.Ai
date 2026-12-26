@@ -1216,6 +1216,8 @@ export interface KnowledgeForkResult {
   ruleIds: string[];
   /** The first 20 of `ruleIds` in full. */
   rules: KnowledgeRecord[];
+  /** `rules` does not hold all of `ruleIds`: read the others one by one. */
+  rulesTruncated?: true;
 }
 
 export type KnowledgeForkQueryResult = KnowledgeForkResult | KnowledgeUpdateNotFoundResult | KnowledgeSkippedResult;

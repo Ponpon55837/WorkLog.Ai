@@ -1861,14 +1861,15 @@ export class KnowledgeService {
         branches: fork.branches,
         ruleIds,
         rules: records,
+        ...(ruleIds.length > FORK_RULES_LIMIT ? { rulesTruncated: true as const } : {}),
       };
     });
   }
 
   /**
    * The user's decision that every replacement of an item holds. It names the active items the user was shown and is
-   * refused when they are not the ones that are active now; what it covers is their branches, so a later version of one
-   * of them asks nothing again and a new branch does.
+   * refused when they are not the ones that are active now; what it covers is what was shown, at this item and below, so
+   * a later version of one of them asks nothing again and a new rule on a branch of its own does.
    */
   public keepKnowledgeFork(input: {
     projectRoot: string;
@@ -1895,7 +1896,10 @@ export class KnowledgeService {
         if (!fork.open) return { ...kept, duplicate: true };
         const before = toKnowledge(row);
         this.insertKnowledgeAudit({
-          knowledge: { ...before, [KEPT_BRANCHES_FIELD]: fork.branches.map(({ id }) => id) } as KnowledgeRecord,
+          knowledge: {
+            ...before,
+            [KEPT_BRANCHES_FIELD]: [...new Set([...fork.branches.map(({ id }) => id), ...ruleIds])],
+          } as KnowledgeRecord,
           before,
           action: "updated",
           changedFields: [KEPT_BRANCHES_FIELD],
