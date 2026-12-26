@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
+import { CHURN_KEY_PREFIX } from "./stress-churn.js";
 import { STRESS_PROJECTION_TABLES } from "./stress-projection.js";
 
 export const WRITER_COUNT = 4;
@@ -8,6 +9,8 @@ export const WRITER_COUNT = 4;
 export const SWEEPING_WRITERS = 2;
 export const CHECKPOINT_MODES = ["PASSIVE", "FULL", "RESTART", "TRUNCATE"] as const;
 export type CheckpointMode = (typeof CHECKPOINT_MODES)[number];
+
+export type Role = "writer" | "sweeper" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter" | "churner";
 
 export function createRandom(seed: number): () => number {
   let state = seed >>> 0;
@@ -53,11 +56,13 @@ export function parseKey(key: string): { writer: number; seq: number } | undefin
 export interface SessionRows {
   bySeq: Map<number, number>[];
   foreign: number;
+  churn: number;
 }
 
 export function readStressRows(db: DatabaseSync): SessionRows {
   const bySeq = Array.from({ length: WRITER_COUNT }, () => new Map<number, number>());
   let foreign = 0;
+  let churn = 0;
   const rows = db
     .prepare(
       `SELECT s.idempotency_key AS key,
@@ -68,11 +73,12 @@ export function readStressRows(db: DatabaseSync): SessionRows {
   for (const row of rows) {
     const parsed = parseKey(row.key);
     const target = parsed ? bySeq[parsed.writer] : undefined;
-    if (!parsed || !target) foreign += 1;
+    if (row.key.startsWith(CHURN_KEY_PREFIX)) churn += 1;
+    else if (!parsed || !target) foreign += 1;
     else if (target.has(parsed.seq)) throw new Error(`Duplicate session row for ${row.key}.`);
     else target.set(parsed.seq, Number(row.events));
   }
-  return { bySeq, foreign };
+  return { bySeq, foreign, churn };
 }
 
 export interface TableFingerprint {

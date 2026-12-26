@@ -9,16 +9,18 @@ import {
   expectedEventCount,
   idempotencyKey,
   paddingFor,
+  type Role,
   SWEEPING_WRITERS,
 } from "./stress-support.js";
+import { addAndDelete, queueBacklog } from "./stress-churn.js";
 import { STRESS_PROJECTIONS } from "./stress-projection.js";
 
-type Role = "writer" | "sweeper" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter";
 type Message = { type: string; [key: string]: unknown };
 
 interface WorkerConfig {
   databasePath: string;
   projectRoot: string;
+  churnRoot: string;
   seed: number;
   writer?: number;
   startSeq?: number;
@@ -167,6 +169,28 @@ async function runSweeper(config: WorkerConfig): Promise<void> {
   }
 }
 
+/** Deletions, and every third time a backlog of more than one slice; it runs no sweep. */
+async function runChurner(config: WorkerConfig): Promise<void> {
+  const random = createRandom(config.seed ^ 0x5005);
+  const store = await openStore(config.databasePath);
+  if (!store) return;
+  send({ type: "ready" });
+  try {
+    for (let round = 0; !stopping; round += 1) {
+      try {
+        if (round % 3 === 0) queueBacklog(store.databaseHandle, `round ${round}`);
+        else addAndDelete(store, config.churnRoot, `round-${round}`);
+        counters.ops += 1;
+      } catch (error) {
+        recordFailure(error, `churn round ${round}`);
+      }
+      await sleep(400 + Math.floor(random() * 600));
+    }
+  } finally {
+    store.close();
+  }
+}
+
 async function runLongReader(config: WorkerConfig): Promise<void> {
   const random = createRandom(config.seed ^ 0x1001);
   const db = new DatabaseSync(config.databasePath, { readOnly: true });
@@ -281,19 +305,23 @@ async function runSnapshotter(config: WorkerConfig): Promise<void> {
   }
 }
 
+const ROLES: Record<Role, (config: WorkerConfig) => Promise<void>> = {
+  writer: runWriter,
+  sweeper: runSweeper,
+  "reader-long": runLongReader,
+  "reader-short": runShortReader,
+  checkpointer: runCheckpointer,
+  snapshotter: runSnapshotter,
+  churner: runChurner,
+};
+
 async function main(): Promise<void> {
   const [role, rawConfig] = process.argv.slice(2) as [Role, string];
   const config = JSON.parse(rawConfig) as WorkerConfig;
   process.env.WI_STRESS_ROLE = role === "writer" ? `writer-${config.writer ?? 0}` : role;
   const statsTimer = setInterval(reportStats, 1000);
   try {
-    if (role === "writer") await runWriter(config);
-    else if (role === "sweeper") await runSweeper(config);
-    else if (role === "reader-long") await runLongReader(config);
-    else if (role === "reader-short") await runShortReader(config);
-    else if (role === "checkpointer") await runCheckpointer(config);
-    else if (role === "snapshotter") await runSnapshotter(config);
-    else throw new Error(`Unknown stress role: ${String(role)}`);
+    await ROLES[role](config);
   } catch (error) {
     fail(error, `${role} crashed`);
   } finally {
