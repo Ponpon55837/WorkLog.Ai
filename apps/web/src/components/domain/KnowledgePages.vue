@@ -335,6 +335,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 
 .pages__contents {
   display: grid;
+  margin-bottom: var(--space-4);
 }
 
 @container workbench-reader (max-width: 899.98px) {
@@ -345,9 +346,9 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 
 .pages__contents button {
   width: 100%;
-  min-height: 32px;
   margin-left: calc(-1 * var(--space-2));
-  padding: 0 var(--space-2);
+  /* One line makes 32px; a heading of two lines keeps the same room above and below. */
+  padding: calc((32px - 1lh) / 2) var(--space-2);
   border: 0;
   border-radius: var(--radius);
   background: none;

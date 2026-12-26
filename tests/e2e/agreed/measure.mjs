@@ -201,6 +201,32 @@ async function coveredArrows(page) {
   return covered;
 }
 
+// 知識頁目錄：把第二項與最後一項換成兩行的字，它們和上下的字之間不能比兩個單行項目之間近，下一段也算。
+function crowdedContents() {
+  const items = [...document.querySelectorAll(".pages__contents button")];
+  const next = document.querySelector(".pages__contents + * dt");
+  if (items.length < 4 || !next) return ["目錄少於四項或後面沒有下一段，量不到換行"];
+  const [first, second, third] = items;
+  const last = items.at(-1);
+  const words = (e) => {
+    const range = document.createRange();
+    range.selectNodeContents(e);
+    return range.getBoundingClientRect();
+  };
+  const between = (above, below) => words(below).top - words(above).bottom;
+  const own = items.map((item) => item.textContent);
+  for (const item of items) item.textContent = "一";
+  const single = between(first, second);
+  const line = words(first).height;
+  for (const item of [second, last])
+    item.textContent = "字".repeat(Math.ceil((item.clientWidth * 1.5) / words(first).width));
+  const lines = [second, last].map((item) => Math.round(words(item).height / line));
+  const gaps = [between(first, second), between(second, third), between(last, next)];
+  items.forEach((item, i) => (item.textContent = own[i]));
+  if (lines.some((n) => n !== 2)) return [`目錄的字排成 ${lines} 行，量不到換行`];
+  return gaps.filter((gap) => gap < single - 0.5).map((gap) => `目錄換行後黏在一起：${gap}，單行之間是 ${single}`);
+}
+
 /** What does not fit on each screen in English, whose words are longer, at one width. */
 export async function measureEnglish(browser, urls, width) {
   const found = [];
@@ -209,6 +235,7 @@ export async function measureEnglish(browser, urls, width) {
     view,
     async shot(page, screen) {
       const misfits = [...(await page.evaluate(fits)), ...(await coveredArrows(page))];
+      if (screen === "pages" && width === VIEW.viewport.width) misfits.push(...(await page.evaluate(crowdedContents)));
       for (const one of misfits) found.push(`${width} ${screen} ${one}`);
     },
   });

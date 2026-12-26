@@ -145,6 +145,18 @@ export const RULINGS = [
     },
   },
   {
+    name: "contents-wrap",
+    by: "裁定",
+    reason:
+      "右側目錄的標題換成兩行時，和上下項目、下一段的距離不小於單行項目之間的距離；定案檔的兩行和下一項、下一段黏在一起。",
+    screens: ["pages"],
+    after() {
+      document.querySelector(".facts .toc").style.marginBottom = "var(--s16)";
+      for (const item of document.querySelectorAll(".facts .toc button"))
+        item.style.paddingBlock = "calc((var(--control) - 1lh) / 2)";
+    },
+  },
+  {
     name: "view-all",
     by: "裁定",
     reason: "查看全部：今天只列今天的工作，要有路到全部工作。",
