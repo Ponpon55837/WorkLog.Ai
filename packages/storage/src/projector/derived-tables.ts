@@ -20,6 +20,8 @@ export const DERIVED_TABLES = [
   "search_chunks",
   "search_paths",
   "search_fts",
+  "session_texts",
+  "session_text_fts",
 ] as const;
 
 /**

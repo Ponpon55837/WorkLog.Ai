@@ -14,7 +14,7 @@ export function runFtsWrite(statement: StatementSync, ...parameters: SQLInputVal
  * `delete-all` forgets those with the rows.
  */
 export const emptyDerivedTableSql = (table: string): string =>
-  table === "search_fts" ? "INSERT INTO search_fts(search_fts) VALUES ('delete-all')" : `DELETE FROM ${table}`;
+  table.endsWith("_fts") ? `INSERT INTO ${table}(${table}) VALUES ('delete-all')` : `DELETE FROM ${table}`;
 
 /**
  * Every write to an FTS5 table goes through here: whether `operation` returns or throws (a delete that finds the disk

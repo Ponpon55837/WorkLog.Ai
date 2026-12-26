@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { SessionTextSearch, type KeyBound } from "./session-text-search.js";
 import type {
   AdjacentSessionsResult,
   AnswerBudget,
@@ -294,6 +295,31 @@ export function sessionListFilter(options: object, omit: readonly string[] = [])
   );
 }
 
+interface SearchPlace {
+  position: number;
+  total: number;
+  previous_id: string | null;
+  next_id: string | null;
+}
+
+/** `SessionRepository.adjacent`'s formulas, on the matches of a text search. */
+function placeInSearch(search: SessionTextSearch, { completed_at, walk_seq }: SessionKeyRow): SearchPlace | undefined {
+  const key = [completed_at, walk_seq];
+  const bound = (operator: "=" | "<" | ">"): KeyBound => ({
+    sql: `(s.completed_at, s.walk_seq) ${operator} (?, ?)`,
+    parameters: key,
+    ...(operator === "<" ? {} : { from: completed_at }),
+    ...(operator === ">" ? {} : { to: completed_at }),
+  });
+  if (search.count(bound("=")) === 0) return undefined;
+  return {
+    position: search.count(bound(">")) + 1,
+    total: search.count(),
+    previous_id: search.first(1, bound(">"), "asc")[0]?.id ?? null,
+    next_id: search.first(1, bound("<"))[0]?.id ?? null,
+  };
+}
+
 export class SessionRepository {
   public constructor(
     private readonly db: DatabaseSync,
@@ -302,7 +328,7 @@ export class SessionRepository {
   ) {}
 
   public list(options: SessionListOptions = {}): WorkSessionRecord[] {
-    const { clauses, parameters, names } = this.buildFilter(options);
+    const { clauses, parameters, terms, names } = this.buildFilter(options);
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     // No project join: the Sessions index order serves the ORDER BY, so a newest-first list stops at the limit
@@ -310,8 +336,10 @@ export class SessionRepository {
     const { value: rows } = runListSearchScan(
       this.db,
       1,
-      () =>
-        this.db
+      () => {
+        const search = terms.length > 0 ? this.textSearch(options, terms) : undefined;
+        if (search) return this.readByIds(search.first(limit).map((match) => match.id));
+        return this.db
           .prepare(
             `SELECT ${sessionColumns("s")}
              FROM ${displaySource(options)}
@@ -319,7 +347,8 @@ export class SessionRepository {
              ORDER BY s.completed_at DESC, s.walk_seq DESC
              LIMIT ?`,
           )
-          .all(...parameters, limit) as SessionRow[],
+          .all(...parameters, limit) as SessionRow[];
+      },
       SESSION_SEARCH_ROW_BYTES,
     );
     return this.withProjectNames(rows, names).map(this.mapSession);
@@ -407,14 +436,32 @@ export class SessionRepository {
       range: completed,
       ...(keysetBudget ? { budget: keysetBudget } : {}),
     };
+    const search = terms.length > 0 ? () => this.textSearch(options, terms) : undefined;
     const read = () =>
-      runKeyset<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) => ({
-        // No project join, so the index order serves the ORDER BY and LIMIT stops the scan.
-        sql: `SELECT ${SESSION_LIST_COLUMNS}
+      runKeyset<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) => {
+        const found = search?.();
+        if (found) {
+          const ids = found
+            .first(plan.fetchLimit, {
+              sql: plan.whereSql.replace(/^AND /, ""),
+              parameters: plan.whereParameters as string[],
+              ...(plan.from ? { to: plan.from[0] as string } : {}),
+            })
+            .map((match) => match.id);
+          return {
+            sql: `SELECT ${SESSION_LIST_COLUMNS}
+                  FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value ORDER BY ids.key LIMIT ?`,
+            parameters: [idListJson(ids)],
+          };
+        }
+        return {
+          // No project join, so the index order serves the ORDER BY and LIMIT stops the scan.
+          sql: `SELECT ${SESSION_LIST_COLUMNS}
                 FROM ${displaySource(options)}
                 WHERE ${where} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-        parameters: [...parameters, ...plan.whereParameters],
-      }));
+          parameters: [...parameters, ...plan.whereParameters],
+        };
+      });
     const { value: page, scan } =
       terms.length > 0
         ? runListSearchScan(this.db, 1, read, SESSION_SEARCH_ROW_BYTES)
@@ -450,7 +497,7 @@ export class SessionRepository {
       const { value, scan } = runListSearchScan(
         this.db,
         1,
-        () => this.listTextQueryPage(where, parameters, options, names),
+        () => this.listTextQueryPage(where, parameters, options, terms, names),
         SESSION_SEARCH_ROW_BYTES,
       );
       const truncated = listSearchOverBoundWarning(scan);
@@ -512,17 +559,23 @@ export class SessionRepository {
     // The one project of the filter is the Session's, checked above, so the filter need not read it again.
     const scope = options.projectId ? { ...options, trackedOnly: false } : options;
     return parseListSearchTerms(scope.query ?? "").terms.length > 0
-      ? this.adjacentInSearch(sessionId, scope)
+      ? this.adjacentInSearch(sessionId, current, scope)
       : this.adjacentByKey(current, scope);
   }
 
-  private adjacentInSearch(sessionId: string, options: SessionListOptions): AdjacentSessionsResult {
-    const { clauses, parameters, warnings } = this.buildFilter(options);
+  private adjacentInSearch(
+    sessionId: string,
+    current: SessionKeyRow,
+    options: SessionListOptions,
+  ): AdjacentSessionsResult {
+    const { clauses, parameters, terms, warnings } = this.buildFilter(options);
     const { value: row, scan } = runListSearchScan(
       this.db,
       1,
-      () =>
-        this.db
+      () => {
+        const search = this.textSearch(options, terms);
+        if (search) return placeInSearch(search, current);
+        return this.db
           .prepare(
             `SELECT position, total, previous_id, next_id
              FROM (SELECT s.id AS id, row_number() OVER ordered AS position, count(*) OVER () AS total,
@@ -532,8 +585,8 @@ export class SessionRepository {
                    WINDOW ordered AS (ORDER BY s.completed_at DESC, s.walk_seq DESC))
              WHERE id = ?`,
           )
-          .get(...parameters, sessionId) as
-          { position: number; total: number; previous_id: string | null; next_id: string | null } | undefined,
+          .get(...parameters, sessionId) as SearchPlace | undefined;
+      },
       SESSION_SEARCH_ROW_BYTES,
     );
     if (!row) return { outcome: "not_found" };
@@ -816,36 +869,67 @@ export class SessionRepository {
     return row ? this.withRevision(row) : undefined;
   }
 
+  /**
+   * The list's text search through its index, or undefined when it is to be scanned: a commit prefix already names a few
+   * rows, the index is not built, or no word can be looked up in it.
+   */
+  private textSearch(options: SessionListOptions, words: readonly string[]): SessionTextSearch | undefined {
+    if (options.commitSha) return undefined;
+    const narrowFilter =
+      !options.agentClient &&
+      !options.inProgress &&
+      !options.verification &&
+      !options.startedIn &&
+      !options.updatedIn;
+    return SessionTextSearch.open(this.db, words, (left) => {
+      const rows = this.buildFilter(options, { words: left });
+      return {
+        rows,
+        narrow: narrowFilter && left.length === 0,
+        scanned: this.buildFilter(options),
+        completed: rows.completed,
+      };
+    });
+  }
+
+  private readByIds(ids: readonly string[]): SessionRow[] {
+    if (ids.length === 0) return [];
+    return this.db
+      .prepare(
+        `SELECT ${sessionColumns("s")}
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         ORDER BY ids.key`,
+      )
+      .all(idListJson(ids)) as SessionRow[];
+  }
+
   private listTextQueryPage(
     where: string,
     parameters: Array<string | number | null>,
     options: SessionListOptions,
+    terms: readonly string[],
     names: Map<string, string | null>,
   ): SessionListResult {
-    const ids = (
-      this.db
-        .prepare(
-          `SELECT s.id
-           FROM ${displaySource(options)}
-           ${where}
-           ORDER BY s.completed_at DESC, s.walk_seq DESC`,
-        )
-        .all(...parameters) as Array<{ id: string }>
-    ).map((row) => row.id);
-    const pageInfo = this.buildPageInfo(options.page, options.pageSize, ids.length, 100);
-    const pageIds = ids.slice((pageInfo.page - 1) * pageInfo.pageSize, pageInfo.page * pageInfo.pageSize);
+    const search = this.textSearch(options, terms);
+    const scanned = search
+      ? undefined
+      : (
+          this.db
+            .prepare(
+              `SELECT s.id
+               FROM ${displaySource(options)}
+               ${where}
+               ORDER BY s.completed_at DESC, s.walk_seq DESC`,
+            )
+            .all(...parameters) as Array<{ id: string }>
+        ).map((row) => row.id);
+    const total = scanned?.length ?? search!.count();
+    const pageInfo = this.buildPageInfo(options.page, options.pageSize, total, 100);
+    const end = pageInfo.page * pageInfo.pageSize;
+    const pageIds = (scanned ?? search!.first(end).map((match) => match.id)).slice(end - pageInfo.pageSize, end);
     // The page is read by the primary key of each row, in the order the list found them; the list returns only ids,
     // so a match costs its id and nothing more.
-    const rows =
-      pageIds.length === 0
-        ? []
-        : (this.db
-            .prepare(
-              `SELECT ${sessionColumns("s")}
-               FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
-               ORDER BY ids.key`,
-            )
-            .all(idListJson(pageIds)) as SessionRow[]);
+    const rows = this.readByIds(pageIds);
     return { outcome: "sessions", items: this.withProjectNames(rows, names).map(this.mapSession), pageInfo };
   }
 
@@ -881,7 +965,7 @@ export class SessionRepository {
    */
   private buildFilter(
     options: SessionListOptions,
-    shape: { tracked?: TrackedCheck; completedAs?: "clauses" | "range" } = {},
+    shape: { tracked?: TrackedCheck; completedAs?: "clauses" | "range"; words?: readonly string[] } = {},
   ): {
     clauses: string[];
     parameters: Array<string | number | null>;
@@ -938,13 +1022,14 @@ export class SessionRepository {
     }
 
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");
-    if (terms.length > 0) {
+    const words = shape.words ?? terms;
+    if (words.length > 0) {
       // The check sits in a CASE WHEN condition, which SQLite evaluates left to right and short-circuits; in a THEN branch
       // every field was searched for every word. The work summary matches by its values only, so section names like
       // "decisions" do not match every Session. No SQL comment: a ledger keys the statement by its text with whitespace
       // runs made one space, which would join a `--` comment with what follows it.
       const cap = listSearchRowCap(SESSION_SEARCH_ROW_BYTES);
-      const termClauses = terms.map(
+      const termClauses = words.map(
         (_, index) =>
           `CASE WHEN ${listSearchRowGuard("s.rowid", SEARCHED_COLUMN_BYTES, index, cap)} AND (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0
           OR EXISTS (
@@ -964,7 +1049,7 @@ export class SessionRepository {
           )) THEN 1 ELSE 0 END`,
       );
       clauses.push(`(${termClauses.join(" AND ")})`);
-      for (const term of terms) parameters.push(term, term, term, term, term);
+      for (const word of words) parameters.push(word, word, word, word, word);
     }
 
     const completed = intersectInstants(

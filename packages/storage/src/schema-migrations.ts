@@ -2891,6 +2891,27 @@ const MIGRATIONS: SchemaMigration[] = [
         ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
       ${MIGRATION_77_SEARCH_SQL}`,
   },
+  {
+    version: 90,
+    name: "session-text",
+    // The projection of the Sessions list's text search (projector/session-text.ts), empty until it is built. The
+    // vocabulary table stores nothing: it reads the terms of `session_text_fts`.
+    sql: `CREATE TABLE session_texts (
+        session_id TEXT NOT NULL,
+        completed_second INTEGER NOT NULL,
+        walk_seq INTEGER NOT NULL,
+        project_id TEXT NOT NULL,
+        completed_at TEXT NOT NULL,
+        voided_at TEXT,
+        text_hash TEXT NOT NULL,
+        PRIMARY KEY (session_id)
+      ) WITHOUT ROWID;
+      CREATE UNIQUE INDEX idx_session_texts_place
+        ON session_texts(completed_second, walk_seq, voided_at, project_id, completed_at, session_id);
+      CREATE VIRTUAL TABLE session_text_fts USING fts5(
+        text, content='', contentless_delete=1, tokenize='trigram case_sensitive 1');
+      CREATE VIRTUAL TABLE session_text_terms USING fts5vocab(session_text_fts, instance);`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

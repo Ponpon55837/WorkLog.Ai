@@ -343,6 +343,8 @@ import {
 } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
 import { PROJECTIONS } from "./projector/projections.js";
+import { catchUpForRead } from "./projector/read-gate.js";
+import { SESSION_TEXT } from "./projector/session-text.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { startSweep } from "./projector/sweep.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
@@ -1816,7 +1818,7 @@ export class WorkIntelligenceStore {
 
   public listSessions(options: SessionListOptions = {}): WorkSessionRecord[] {
     // The rows and the names of the list are one snapshot (see `listSessionsForAgent`).
-    return runReadTransaction(this.db, () => this.sessions.list(options));
+    return this.readSessionList(options.query, () => this.sessions.list(options));
   }
 
   /** A list without dates has no range to refuse. */
@@ -1825,7 +1827,9 @@ export class WorkIntelligenceStore {
   public listSessionsPage(query: SessionListQuery = {}): SessionListResult | CalendarRangeIssue {
     const options = sessionListOptions(query);
     // The total, the rows and the names of the page are one snapshot (see `listSessionsForAgent`).
-    return isCalendarRangeIssue(options) ? options : runReadTransaction(this.db, () => this.sessions.listPage(options));
+    return isCalendarRangeIssue(options)
+      ? options
+      : this.readSessionList(options.query, () => this.sessions.listPage(options));
   }
 
   /** The same rows and order as `listSessionsPage` by cursor: `completeness.nextCursor` continues it, and there is no total. */
@@ -1845,7 +1849,7 @@ export class WorkIntelligenceStore {
     // The rows and the names of the page are one snapshot (see `listSessionsForAgent`).
     return isCalendarRangeIssue(options)
       ? options
-      : runReadTransaction(this.db, () => this.sessions.listByCursor(options, request));
+      : this.readSessionList(options.query, () => this.sessions.listByCursor(options, request));
   }
 
   /** The previous and next Session of one in the filtered list, and its place there, from one snapshot. */
@@ -1856,7 +1860,7 @@ export class WorkIntelligenceStore {
     const options = sessionListOptions(filter);
     return isCalendarRangeIssue(options)
       ? options
-      : runReadTransaction(this.db, () => this.sessions.adjacent(sessionId, options));
+      : this.readSessionList(options.query, () => this.sessions.adjacent(sessionId, options));
   }
 
   /** Session IDs for an exhaustive walk (creation order, which no write changes); `completeness.nextCursor` continues it. */
@@ -3475,7 +3479,16 @@ export class WorkIntelligenceStore {
     // no name is newer than its row. `listByCursor` is not wrapped itself: this, `getReportSources` and
     // `listSessionsByCursor` are its only callers outside tests (a transaction already open on the connection is joined,
     // at no cost). `listSessions` and `listSessionsPage` are the other lists that read names apart from their rows.
-    return runReadTransaction(this.db, () => this.readSessionsForAgent(input));
+    return this.readSessionList(input.q, () => this.readSessionsForAgent(input));
+  }
+
+  /**
+   * One read transaction of a Sessions list. With words to search, the index first takes the changes that are queued, so
+   * that few Sessions are left to the substring predicate; the answer is the same without it.
+   */
+  private readSessionList<T>(query: string | undefined, read: () => T): T {
+    if (query) catchUpForRead(this.db, [SESSION_TEXT], { readOnly: this.readOnly });
+    return runReadTransaction(this.db, read);
   }
 
   private readSessionsForAgent(
