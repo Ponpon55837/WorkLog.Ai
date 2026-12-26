@@ -14,7 +14,7 @@ import type {
 import { COMPLETE, KEYSET_CURSOR_SHAPES, calendarRangeDays } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import type { CursorValue } from "./query/cursor-codec.js";
-import { dayBucketSql, dayBucketsJson, intersectInstants } from "./query/calendar-range.js";
+import { dayBucketSql, dayBucketsJson } from "./query/calendar-range.js";
 import {
   clampLimit,
   keyBoundsSql,
@@ -23,7 +23,6 @@ import {
   readKeysetCursor,
   resumeCursor,
   type KeyColumnSql,
-  type KeyRange,
   type KeysetQuery,
   type KeysetRefusal,
   type KeysetScope,
@@ -38,7 +37,14 @@ import {
   type AnchoredLinks,
   type ReadMeter,
 } from "./query/link-candidates.js";
-import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
+import {
+  LIVE_FEEDBACK_SQL,
+  LONG_SESSION_SQL,
+  SESSION_VERIFICATION_SQL,
+  STARTED_BEFORE_SQL,
+  effectiveStart,
+  longSessionsFrom,
+} from "./query/validity.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -65,9 +71,12 @@ export interface TimelineRows {
 const KNOWLEDGE_EXISTS_SQL = (id: string) =>
   `SELECT 1 FROM ${throughIndex("sqlite_autoindex_knowledge_1", "existing")} WHERE existing.id = ${id}`;
 const SESSIONS_BY_COMPLETION = throughIndex("idx_sessions_project_voided_completed", "s");
+/** A project's live Sessions of a day or longer, by completion; read with `LONG_SESSION_SQL`. */
+const LONG_SESSIONS_BY_COMPLETION = throughIndex("idx_sessions_long_completed", "s");
 
 /** Which list a stream row comes from. */
-type Source = "s" | "r" | "f" | "c";
+type Source = "s" | KnowledgeSource;
+type KnowledgeSource = "r" | "f" | "c";
 
 /**
  * The rank of a source in the key: within one instant a Session comes first, then superseded, feedback, created. A
@@ -135,7 +144,7 @@ const SOURCE_KEY: Readonly<Record<Source, { at: string; walk: string }>> = {
   f: { at: "f.occurred_at", walk: "f.walk_seq" },
   c: { at: "k.created_at", walk: "k.walk_seq" },
 };
-const SOURCES = ["s", "r", "f", "c"] as const;
+const KNOWLEDGE_SOURCES = ["r", "f", "c"] as const;
 
 /** A source's part of the stream key: its time, its rank (the same on every row) and its `walk_seq`. */
 function sourceKey(source: Source): [KeyColumnSql, ...KeyColumnSql[]] {
@@ -147,36 +156,49 @@ function sourceKey(source: Source): [KeyColumnSql, ...KeyColumnSql[]] {
   ];
 }
 
+const SESSION_ROW_SQL = `SELECT 's' AS source, ${SOURCE_RANK.s} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
+                ${SESSION_VERIFICATION_SQL("s")} AS verification`;
+
 /**
- * The range of a source on its time column. A Session overlaps the range when it completed from its start and started
- * before its end: that end is on another expression, so its time has only the range's start.
+ * The Sessions of one project that overlap the range, in key order: they completed from its start and started before its
+ * end. Those completed within a day of the end are read from every Session, the later ones from the long Sessions only
+ * (`longSessionsFrom`). The two parts are disjoint and each is in key order through its index, so SQLite merges them
+ * without a sort and stops at the row limit.
  */
-function sourceRange(source: Source, range: ClosedCalendarRange): KeyRange {
-  return source === "s" ? { from: range.start } : { from: range.start, before: range.end };
+function sessionsRead(range: ClosedCalendarRange, after: readonly CursorValue[] | undefined) {
+  const longFrom = longSessionsFrom(range.end);
+  const near = keyBoundsSql(sourceKey("s"), { from: range.start, before: longFrom }, after);
+  const long = longFrom === undefined ? undefined : keyBoundsSql(sourceKey("s"), { from: longFrom }, after);
+  const longSql = long
+    ? `UNION ALL ${SESSION_ROW_SQL}
+              FROM ${LONG_SESSIONS_BY_COMPLETION}
+              WHERE s.project_id = ? AND ${LONG_SESSION_SQL("s.")} AND ${STARTED_BEFORE_SQL("s")} ${long.sql}`
+    : "";
+  return {
+    sql: `${SESSION_ROW_SQL}
+              FROM ${SESSIONS_BY_COMPLETION}
+              WHERE s.project_id = ? AND s.voided_at IS NULL AND ${STARTED_BEFORE_SQL("s")} ${near.sql}
+              ${longSql} ORDER BY at DESC, walk_seq DESC LIMIT ?`,
+    parameters: (projectId: string) =>
+      [near, long].flatMap((part) => (part ? [projectId, range.end, range.end, ...part.parameters] : [])),
+  };
 }
 
 /**
- * Each source of one project, in key order through its own index:
- * Sessions `idx_sessions_project_voided_completed`, created and superseded Knowledge `idx_knowledge_project_created_walk`
- * and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`, each named with
+ * Each Knowledge source of one project, in key order through its own index: created and superseded Knowledge
+ * `idx_knowledge_project_created_walk` and `idx_knowledge_project_superseding`, feedback `idx_knowledge_feedback_project_occurred_walk`, each named with
  * `throughIndex`, and the Knowledge a feedback or replacement row names by its primary key: several indexes fit each
  * walk, and the planner statistics chose among them (docs/architecture.md, "資料庫沒有規劃器統計"). `bounds` is the
  * source's range and the rows strictly after the cursor's stream key as one bound per side (`keyBoundsSql`); a stream
  * row's `sub` is 0, so the row the cursor names is never read again.
- * Parameters: project, the range end twice for Sessions only, the bounds' parameters, then the row limit.
+ * Parameters: project, the bounds' parameters, then the row limit.
  */
-function sourceSql(source: Source, bounds: string): string {
+function sourceSql(source: KnowledgeSource, bounds: string): string {
   // The rank is a constant inside one source, so ordering by it would only cost a sort.
   const { at, walk } = SOURCE_KEY[source];
   const rank = SOURCE_RANK[source];
   const orderBySql = `ORDER BY ${at} DESC, ${walk} DESC`;
   switch (source) {
-    case "s":
-      return `SELECT 's' AS source, ${rank} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
-                ${SESSION_VERIFICATION_SQL("s")} AS verification
-              FROM ${SESSIONS_BY_COMPLETION}
-              WHERE s.project_id = ? AND s.voided_at IS NULL
-                AND ${STARTED_BEFORE_SQL("s")} ${bounds} ${orderBySql} LIMIT ?`;
     case "c":
       return `SELECT 'c' AS source, ${rank} AS source_rank, k.created_at AS at, k.id AS key, k.walk_seq, k.project_id, k.title, k.id AS knowledge_id,
                 'created' AS kind, k.session_id, NULL AS superseded_by
@@ -320,15 +342,19 @@ export class TimelineRepository {
 
     const streamFrom = from?.slice(0, 3);
     const fetch = limit - rows.length + 1;
-    const partitions = SOURCES.flatMap((source) => {
-      const bounds = keyBoundsSql(sourceKey(source), sourceRange(source, options.range), streamFrom);
-      const sql = sourceSql(source, bounds.sql);
-      const sessionEnd = source === "s" ? [options.range.end, options.range.end] : [];
-      return options.projectIds.map((projectId) => {
-        const parameters: SQLInputValue[] = [projectId, ...sessionEnd, ...bounds.parameters, fetch];
-        return this.db.prepare(sql).iterate(...parameters) as Iterator<StreamRow>;
-      });
-    });
+    const read = (sql: string, parameters: (projectId: string) => SQLInputValue[]) =>
+      options.projectIds.map(
+        (projectId) => this.db.prepare(sql).iterate(...parameters(projectId), fetch) as Iterator<StreamRow>,
+      );
+    const sessions = sessionsRead(options.range, streamFrom);
+    const partitions = [
+      ...read(sessions.sql, sessions.parameters),
+      ...KNOWLEDGE_SOURCES.flatMap((source) => {
+        const range = { from: options.range.start, before: options.range.end };
+        const bounds = keyBoundsSql(sourceKey(source), range, streamFrom);
+        return read(sourceSql(source, bounds.sql), (projectId) => [projectId, ...bounds.parameters]);
+      }),
+    ];
     const stream = mergeInKeyOrder(partitions, compareStream, fetch);
     // The Sessions the page can list: the last of `fetch` rows only tells that a row follows, so it is never listed.
     // Each Session pushed below is the next place of this list, so `ordinal` follows the same filter.
@@ -478,15 +504,24 @@ export class TimelineRepository {
       .all(dayBucketsJson(calendarRangeDays(range)), projects) as unknown as Array<
       TimelineSessionCounts & { date: string }
     >;
-    const after = keyBoundsSql([COMPLETED_AT], intersectInstants({ from: start }, { from: end }), undefined);
+    const longFrom = longSessionsFrom(end);
+    const near = keyBoundsSql([COMPLETED_AT], { from: end, before: longFrom }, undefined);
+    const long = longFrom === undefined ? undefined : keyBoundsSql([COMPLETED_AT], { from: longFrom }, undefined);
+    const longSql = long
+      ? `UNION ALL SELECT ${SESSION_VERIFICATION_SQL("s")}
+             FROM json_each(?) scope_project CROSS JOIN ${LONG_SESSIONS_BY_COMPLETION} ON s.project_id = scope_project.value
+             WHERE ${LONG_SESSION_SQL("s.")} AND ${STARTED_BEFORE_SQL("s")} ${long.sql}`
+      : "";
     const completedAfterRange = this.db
       .prepare(
         `SELECT ${COUNTS_SQL}
            FROM (SELECT ${SESSION_VERIFICATION_SQL("s")} AS verification
-             FROM json_each(?) scope_project ${sessionsOfScope} WHERE ${STARTED_BEFORE_SQL("s")} ${after.sql}
-             LIMIT -1)`,
+             FROM json_each(?) scope_project ${sessionsOfScope} WHERE ${STARTED_BEFORE_SQL("s")} ${near.sql}
+             ${longSql} LIMIT -1)`,
       )
-      .get(projects, end, end, ...after.parameters) as unknown as TimelineSessionCounts;
+      .get(
+        ...[near, long].flatMap((part) => (part ? [projects, end, end, ...part.parameters] : [])),
+      ) as unknown as TimelineSessionCounts;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
     const feedback = this.db
       .prepare(

@@ -27,6 +27,7 @@ import {
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
+import { NAMED_READ_INDEXES } from "./database-schema.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
@@ -2890,6 +2891,15 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_path_stats_rank
         ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
       ${MIGRATION_77_SEARCH_SQL}`,
+  },
+  {
+    version: 79,
+    name: "session-time-indexes",
+    // Indexes only: the completion index also holds the verification state, and the Sessions of a day or longer have an
+    // index of their own. The open-time check would make both, but only a version keeps an older build from undoing it.
+    sql: `DROP INDEX IF EXISTS idx_sessions_project_voided_completed;
+      ${NAMED_READ_INDEXES.idx_sessions_project_voided_completed.sql};
+      ${NAMED_READ_INDEXES.idx_sessions_long_completed.sql};`,
   },
 ];
 

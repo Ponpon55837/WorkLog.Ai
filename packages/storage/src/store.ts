@@ -488,6 +488,7 @@ import { deleteEventsExceptServerFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, ser
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
@@ -2526,7 +2527,7 @@ export class WorkIntelligenceStore {
     if (!scope) return undefined;
     const existing = this.db
       .prepare(
-        `SELECT s.id, s.checkout, COALESCE(json_extract(s.verification_json, '$.status'), '') AS status FROM ${SESSION_BY_KEY}
+        `SELECT s.id, s.checkout, ${SESSION_VERIFICATION_SQL("s")} AS status FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ? AND s.project_id = ?`,
       )
       .get(input.idempotencyKey, decision.project.id) as
@@ -2621,10 +2622,10 @@ export class WorkIntelligenceStore {
     if (!startRecord && !input.baselineReEditedFiles?.length) return undefined;
     const existing = this.db
       .prepare(
-        `SELECT s.id, json_extract(s.verification_json, '$.status') AS status FROM ${SESSION_BY_KEY}
+        `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ? AND s.project_id = ?`,
       )
-      .get(input.idempotencyKey, decision.project.id) as { id: string; status: string | null } | undefined;
+      .get(input.idempotencyKey, decision.project.id) as { id: string; status: string } | undefined;
     if (existing && existing.status !== "in_progress") return undefined;
     const stored = existing ? readBaselineFingerprint(this.db, existing.id) : undefined;
     if (startRecord ? stored : !stored) return undefined;

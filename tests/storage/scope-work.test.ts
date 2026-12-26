@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
+import { SESSION_NOT_IN_PROGRESS_SQL } from "../../packages/storage/src/session-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { ledgerKeyProblems } from "../helpers/ledger-key.js";
 import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
@@ -645,17 +646,13 @@ const WALK = {
   ),
   /** A report's Sessions started in its period. */
   REPORT_STARTED: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND COALESCE(CASE
-    WHEN json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.status') END, '') <>
-    'in_progress' AND s.completed_at >= ? AND s.started_at >= ? AND s.started_at < ? AND s.project_id IN (SELECT
+    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL} AND s.completed_at >= ? AND s.started_at >= ? AND s.started_at < ? AND s.project_id IN (SELECT
     p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY s.completed_at
     DESC, s.walk_seq DESC LIMIT ?`,
   ),
   /** A report's evidence page: Sessions completed in its period. */
   REPORT_COMPLETED: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND COALESCE(CASE
-    WHEN json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.status') END, '') <>
-    'in_progress' AND s.completed_at >= ? AND s.completed_at < ? AND s.project_id IN (SELECT p.id FROM projects
+    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL} AND s.completed_at >= ? AND s.completed_at < ? AND s.project_id IN (SELECT p.id FROM projects
     p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY s.completed_at DESC, s.walk_seq
     DESC LIMIT ?`,
   ),

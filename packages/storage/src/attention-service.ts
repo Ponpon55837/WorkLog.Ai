@@ -29,6 +29,7 @@ import {
 } from "./query/single-candidate.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { throughIndex } from "./database-schema.js";
+import { SESSION_NOT_IN_PROGRESS_SQL } from "./session-repository.js";
 import { answersReportRequestSql } from "./report-versions.js";
 import { refusal } from "./policy-helper.js";
 
@@ -301,7 +302,7 @@ export class AttentionService {
         `(SELECT json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))
               FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
               WHERE s.project_id=kp.project_id AND s.voided_at IS NULL
-                AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress' AND ${after})`;
+                AND ${SESSION_NOT_IN_PROGRESS_SQL} AND ${after})`;
       const revisions = this.db
         .prepare(
           `SELECT kp.id,

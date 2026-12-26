@@ -10,7 +10,7 @@ import {
   type TimelineSessionCounts,
   type TimelineTotals,
 } from "../../packages/core/src/index.js";
-import { effectiveStart } from "../../packages/storage/src/query/validity.js";
+import { effectiveStart, STARTED_BEFORE_SQL } from "../../packages/storage/src/query/validity.js";
 import { capture } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
@@ -184,12 +184,16 @@ describe("timeline totals (review F3b B2)", () => {
     );
     const totals = calls.filter((call) => /COUNT\(\*\) AS sessions/.test(call.sql));
     expect(totals).toHaveLength(2);
-    for (const call of totals) {
-      const lower = call.sql.match(/s\.completed_at >=/g) ?? [];
-      const upper = call.sql.match(/s\.completed_at </g) ?? [];
+    // The Sessions after the range are two index walks: those completed within a day of its end, and the long ones.
+    const walks = totals.flatMap((call) => call.sql.split("UNION ALL"));
+    expect(walks).toHaveLength(3);
+    for (const walk of walks) {
+      const bounds = walk.replace(STARTED_BEFORE_SQL("s"), "");
+      const lower = bounds.match(/s\.completed_at >=/g) ?? [];
+      const upper = bounds.match(/s\.completed_at </g) ?? [];
       expect(lower).toHaveLength(1);
       expect(upper.length).toBeLessThanOrEqual(1);
-      expect(call.sql).not.toMatch(/\?\d/);
+      expect(walk).not.toMatch(/\?\d/);
     }
   });
 });

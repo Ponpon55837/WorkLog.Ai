@@ -244,6 +244,11 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (77, 'session-paths', 'fixture')",
   ).run();
+  // Migration 79 indexes Session columns these stubs lack; database-initialization.test.ts and upgrade-full-state.test.ts
+  // cover it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (79, 'session-time-indexes', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

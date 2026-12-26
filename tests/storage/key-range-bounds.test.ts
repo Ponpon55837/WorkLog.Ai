@@ -194,13 +194,17 @@ describe("a range and a cursor on one key column are one bound", () => {
     for (const call of calls) {
       const source = /^SELECT '([srfc])'/.exec(call.sql)![1]!;
       const label = `${source}:\n${call.sql}\n${explain(f.db, call)}`;
+      // The Sessions are two index walks, merged: those completed within a day of the range's end, and the long ones.
+      const walks = call.sql.split("UNION ALL");
+      expect(walks, label).toHaveLength(source === "s" ? 2 : 1);
       // The start rule is one disjunction (`STARTED_BEFORE_SQL`), not a bound: its `completed_at < ?` bounds no range.
-      expect(upperBounds(call.sql.replace(STARTED_BEFORE_SQL("s"), ""), time[source]!), label).toBe(1);
+      for (const walk of walks)
+        expect(upperBounds(walk.replace(STARTED_BEFORE_SQL("s"), ""), time[source]!), label).toBe(1);
       // A Session overlaps the range by its start, so only it binds the range's end (both sides of that disjunction).
       expect(
         call.parameters.filter((value) => value === NARROW_END),
         label,
-      ).toHaveLength(source === "s" ? 2 : 0);
+      ).toHaveLength(source === "s" ? 4 : 0);
       expect(explain(f.db, call), label).not.toMatch(/TEMP B-TREE/);
     }
   });

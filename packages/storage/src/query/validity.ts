@@ -4,6 +4,8 @@
  * `tests/storage/validity.test.ts` checks that each SQL form and its in-memory form agree.
  */
 
+import { LAST_INSTANT } from "@work-intelligence/core";
+
 type StateValue = string | number | null | undefined;
 
 /** A decision still in its Session's summary (`retired_at` is set when a rewrite no longer contains a reviewed one). */
@@ -46,6 +48,29 @@ export function STARTED_BEFORE_SQL(alias: string): string {
   return `(${alias}.started_at < ? OR ${alias}.completed_at < ?)`;
 }
 
+/** The length from which a Session is in the long-Session index: one day. */
+const LONG_SESSION_SECONDS = 86_400;
+const LAST_INSTANT_MS = Date.parse(LAST_INSTANT);
+
+/**
+ * A live Session at least a day long; `row` qualifies its columns (`s.`, or nothing in the index definition). Stored
+ * times are canonical (the instant triggers), and a difference of whole seconds is at least 86,400 whenever the
+ * difference in milliseconds is, so no Session of a day is missed; one without a readable length counts as long.
+ */
+export function LONG_SESSION_SQL(row: string): string {
+  return `${row}voided_at IS NULL AND ${row}started_at < ${row}completed_at AND COALESCE(unixepoch(${row}completed_at) - unixepoch(${row}started_at), ${LONG_SESSION_SECONDS}) >= ${LONG_SESSION_SECONDS}`;
+}
+
+/**
+ * Where the Sessions that started before `end` and completed from it on are looked for: a completion before `end` plus
+ * a day can be of any Session, one from there on is only of a long one, `c >= end + T and s < end => c - s > T`.
+ * Undefined where no stored instant is that late: then every one is before it.
+ */
+export function longSessionsFrom(end: string): string | undefined {
+  const at = Date.parse(end) + LONG_SESSION_SECONDS * 1000;
+  return at > LAST_INSTANT_MS ? undefined : new Date(at).toISOString();
+}
+
 /**
  * When a Session counts as started, for every range rule: its stored start, unless that is missing or not before its
  * completion, then its completion. A start is stored as read (an import or the time repair can keep one after the
@@ -61,7 +86,14 @@ export function effectiveStart(row: { started_at: string | null; completed_at: s
  * a missing or unreadable verification is `not_supplied`, never `not_run`.
  */
 export function SESSION_VERIFICATION_SQL(alias: string): string {
-  const json = `${alias}.verification_json`;
+  return verificationStateSql(`${alias}.verification_json`);
+}
+
+/**
+ * `SESSION_VERIFICATION_SQL` over a column written as `json`: the completion index holds it over the bare column
+ * (`NAMED_READ_INDEXES`), and SQLite reads it from there only where a statement writes the same expression.
+ */
+export function verificationStateSql(json: string): string {
   return `CASE CASE WHEN json_valid(${json}) THEN json_extract(${json}, '$.status') END
   WHEN 'passed' THEN CASE WHEN json_array_length(${json}, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
   WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
