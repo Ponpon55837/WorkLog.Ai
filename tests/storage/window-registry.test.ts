@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { LAST_PHASE, phaseEnded } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { WINDOW_REGISTRY, type WindowEntry } from "../../packages/storage/src/query/window-registry.js";
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -23,6 +24,13 @@ function storageSources(directory: string): string[] {
 function declaredLimit(source: string, constant: string): number | undefined {
   const match = new RegExp(`const ${constant}\\s*=\\s*([0-9_]+)`).exec(source);
   return match?.[1] === undefined ? undefined : Number(match[1].replaceAll("_", ""));
+}
+
+/** { w | phaseEnded(w.removedIn) }: the windows a phase was to remove and did not. */
+function outlivedWindows(entries: readonly WindowEntry[], currentPhase?: number): string[] {
+  return entries
+    .filter(({ removedIn }) => removedIn !== "kept" && phaseEnded(removedIn, currentPhase) !== undefined)
+    .map(({ id }) => id);
 }
 
 function renderRow(entry: WindowEntry): string {
@@ -96,6 +104,22 @@ describe("window registry", () => {
     for (const entry of WINDOW_REGISTRY.filter((candidate) => candidate.signal === "exact")) {
       expect(entry.boundedBy?.trim().length ?? 0, entry.id).toBeGreaterThan(10);
     }
+  });
+
+  it("keeps no window past the phase that was to remove it", () => {
+    expect(outlivedWindows(WINDOW_REGISTRY)).toEqual([]);
+  });
+
+  it("finds a window once its phase has ended, and never one that is kept", () => {
+    const [sample] = WINDOW_REGISTRY as [WindowEntry, ...WindowEntry[]];
+    const entries = ([1, 2, 3, "kept"] as const).map((removedIn) => ({ ...sample, removedIn }));
+    const phasesFound = (phase: number) =>
+      entries.filter((entry) => outlivedWindows([entry], phase).length > 0).map(({ removedIn }) => removedIn);
+    expect(phasesFound(1)).toEqual([]);
+    expect(phasesFound(2)).toEqual([1]);
+    expect(phasesFound(3)).toEqual([1, 2]);
+    expect(phasesFound(LAST_PHASE)).toEqual([1, 2, 3]);
+    expect(outlivedWindows([], LAST_PHASE)).toEqual([]);
   });
 
   it("removes the appliesTo load bound with the appliesTo scan in Phase 3 (knowledge_applies stops reading the lists)", () => {

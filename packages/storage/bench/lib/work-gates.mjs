@@ -76,13 +76,14 @@ export function phaseProblem(phase) {
 /**
  * Why an entry attributed to `phase` no longer holds, or undefined.
  * @param {unknown} phase
+ * @param {number} [current] the phase in progress; only a test passes another
  * @returns {string | undefined}
  */
-export function phaseEnded(phase) {
+export function phaseEnded(phase, current = CURRENT_PHASE) {
   const problem = phaseProblem(phase);
   if (problem) return problem;
-  return typeof phase === "number" && phase < CURRENT_PHASE
-    ? `phase ${phase} has ended (the current phase is ${CURRENT_PHASE})`
+  return typeof phase === "number" && phase < current
+    ? `phase ${phase} has ended (the current phase is ${current})`
     : undefined;
 }
 
