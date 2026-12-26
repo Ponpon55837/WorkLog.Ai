@@ -6,7 +6,11 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { isStampColumn } from "./stamp-invariant.js";
 
 /** About 8.3 KiB per Session (a long summary and 13 work events), so 2,120 Sessions make about 17.5 MiB. */
-export function writeSyntheticProjectExport(target: string, sessionCount: number): { bytes: number } {
+export function writeSyntheticProjectExport(
+  target: string,
+  sessionCount: number,
+  knowledgeCount = 0,
+): { bytes: number } {
   const directory = mkdtempSync(join(tmpdir(), "work-intelligence-synthetic-export-"));
   try {
     const databasePath = join(directory, "source.sqlite");
@@ -15,7 +19,7 @@ export function writeSyntheticProjectExport(target: string, sessionCount: number
     const seed = new WorkIntelligenceStore(databasePath);
     const project = seed.addProject("Synthetic export fixture", projectRoot);
     seed.updateProject(project.id, { status: "tracked" });
-    seed.finalizeSession({
+    const template = seed.finalizeSession({
       projectRoot,
       idempotencyKey: "synthetic-template",
       title: "Synthetic template",
@@ -24,6 +28,17 @@ export function writeSyntheticProjectExport(target: string, sessionCount: number
       verification: { status: "passed" },
       workSummary: { outcomes: ["Synthetic outcome"], scope: [], decisions: [], verification: [], nextSteps: [] },
     });
+    if (template.outcome !== "finalized") throw new Error("The synthetic project must accept Sessions.");
+    for (let index = 0; index < knowledgeCount; index += 1) {
+      seed.recordKnowledge({
+        projectRoot,
+        sessionId: template.session.id,
+        idempotencyKey: `synthetic-knowledge-${index}`,
+        kind: "pattern",
+        title: `Synthetic pattern ${index}`,
+        body: "Synthetic body.",
+      });
+    }
     seed.close();
     insertSyntheticSessions(databasePath, sessionCount);
     const store = new WorkIntelligenceStore(databasePath);

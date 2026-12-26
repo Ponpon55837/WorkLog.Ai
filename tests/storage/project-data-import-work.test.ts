@@ -20,6 +20,8 @@ interface Measured {
 }
 
 const SIZES = [150, 300] as const;
+/** The same at both sizes: the citation rule copies the file's Sessions only where the file has Knowledge. */
+const KNOWLEDGE_ROWS = 3;
 const OPERATIONS = ["preview", "import"] as const;
 const measured = new Map<string, Measured>();
 const directories: string[] = [];
@@ -43,9 +45,10 @@ beforeAll(async () => {
     const directory = mkdtempSync(join(tmpdir(), "work-intelligence-import-work-"));
     directories.push(directory);
     const file = join(directory, "export.json");
-    writeSyntheticProjectExport(file, size);
+    writeSyntheticProjectExport(file, size, KNOWLEDGE_ROWS);
     const bundle = (): ProjectDataExport => JSON.parse(readFileSync(file, "utf8")) as ProjectDataExport;
     const tables = bundle().tables;
+    if (tables.knowledge.length !== KNOWLEDGE_ROWS) throw new Error("The file must hold the Knowledge rows.");
     const databasePath = join(directory, "destination.sqlite");
     const seed = new WorkIntelligenceStore(databasePath);
     seed.importProjectData({ bundle: bundle() });
@@ -75,10 +78,12 @@ afterAll(() => {
 
 // The same file twice as large, on one machine or another: these are counts, so a slow runner cannot move them.
 describe.each(OPERATIONS)("%s of a file already stored", (operation) => {
-  it("runs the same statements whatever the size of the file", () => {
+  it("runs one more statement for each more Session of the file, and no other", () => {
     const [small, large] = pair(operation);
     expect(large.fileRows).toBeGreaterThan(1.9 * small.fileRows);
-    expect(large.totals.executions).toBe(small.totals.executions);
+    // The citation rule inserts each Session of the file into a temporary table, one statement each, to hold no list in
+    // memory.
+    expect(large.totals.executions - small.totals.executions).toBe(large.fileSessions - small.fileSessions);
   });
 
   it("reads each row of the file three times, and each Session once more", () => {
