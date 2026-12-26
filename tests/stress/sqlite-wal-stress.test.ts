@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { assessSqliteWalResetFix } from "@work-intelligence/shared/sqlite-version";
 import {
   initializeWorkIntelligenceDatabase,
+  PROJECTIONS,
   rebuildProjections,
   restoreDatabase,
   WorkIntelligenceStore,
@@ -18,6 +19,7 @@ import {
   fingerprintDatabase,
   readStressRows,
   RESTORE_EXCLUDED_TABLES,
+  type Role,
   WRITER_COUNT,
   type CheckpointMode,
 } from "./stress-support.js";
@@ -28,6 +30,7 @@ import {
   readProgress,
   STRESS_PROJECTIONS,
 } from "./stress-projection.js";
+import { deletedRowsLeftWithDisabled, releaseLockIntoSilence, seedBacklog } from "./stress-churn.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // Gate: writers may throw at most max(5, ceil(2% of their ops)) SQLITE_BUSY after the 5 s busy_timeout, everyone else none; the checkpoint `busy` flag is report-only.
@@ -47,8 +50,9 @@ const LOG_LINES = 25;
 const BUSY_GATE = { writerFraction: 0.02, writerFloor: 5 };
 /** How long the sweeper alone may take to apply what is left once every writer has ended. */
 const DRAIN_MS = 30_000;
+/** How long a sweep may take to drop one deleted queue row while other projections are turned off. */
+const DISABLED_RECLAIM_MS = 10_000;
 
-type Role = "writer" | "sweeper" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter";
 type Message = { type: string; [key: string]: unknown };
 
 interface Stats {
@@ -204,6 +208,37 @@ function assertPrefixes(db: DatabaseSync, label: string, low: number[], high: nu
   return counts;
 }
 
+const churnRootOf = (sandbox: BarrierSandbox): string => join(sandbox.root, "churn");
+
+/** The two tracked projects, the backlog's Sessions, and every projection built, so that no walk runs under load. */
+function prepareDatabase(sandbox: BarrierSandbox): void {
+  mkdirSync(churnRootOf(sandbox), { recursive: true });
+  const store = new WorkIntelligenceStore(sandbox.databasePath);
+  try {
+    for (const [name, root] of [
+      ["Stress", sandbox.projectRoot],
+      ["Churn", churnRootOf(sandbox)],
+    ] as const) {
+      store.updateProject(store.addProject(name, root).id, { status: "tracked" });
+    }
+    seedBacklog(store, churnRootOf(sandbox));
+    addStressTables(store.databaseHandle);
+  } finally {
+    store.close();
+  }
+  rebuildProjections({ databasePath: sandbox.databasePath, projections: STRESS_PROJECTIONS });
+}
+
+async function withDatabase<T>(path: string, operation: (db: DatabaseSync) => T | Promise<T>): Promise<T> {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    return await operation(db);
+  } finally {
+    db.close();
+  }
+}
+
 describe("SQLite WAL multi-process stress (DT-07)", () => {
   it(
     "keeps the database consistent under concurrent writers, readers, checkpoints, snapshots and SIGKILLs",
@@ -281,6 +316,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           JSON.stringify({
             databasePath: sandbox.databasePath,
             projectRoot: sandbox.projectRoot,
+            churnRoot: churnRootOf(sandbox),
             seed: SEED,
             ...config,
           }),
@@ -416,10 +452,11 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
       function assertInvariants(db: DatabaseSync, label: string): void {
         const { covered, ...violations } = checkInvariants(db);
         coveredTotal += covered;
-        expect(violations, `${label}: projection invariants I1-I3, violating rows (seed ${SEED})`).toEqual({
+        expect(violations, `${label}: projection invariants I1-I4, violating rows (seed ${SEED})`).toEqual({
           prefix: 0,
           ahead: 0,
           aggregate: 0,
+          claimed: 0,
         });
       }
 
@@ -533,21 +570,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
         await Promise.race([
           watchdogFired,
           (async () => {
-            const store = new WorkIntelligenceStore(sandbox.databasePath);
-            try {
-              const project = store.addProject("Stress", sandbox.projectRoot);
-              store.updateProject(project.id, { status: "tracked" });
-            } finally {
-              store.close();
-            }
-            // Built while there is no Session, so no walk runs under load and I2 is exact.
-            const setup = new DatabaseSync(sandbox.databasePath);
-            try {
-              addStressTables(setup);
-            } finally {
-              setup.close();
-            }
-            rebuildProjections({ databasePath: sandbox.databasePath, projections: STRESS_PROJECTIONS });
+            prepareDatabase(sandbox);
             const checkpointAtStart = withReadOnly(sandbox.databasePath, readProgress).checkpoint;
 
             for (let writer = 0; writer < WRITER_COUNT; writer += 1) {
@@ -559,6 +582,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             spawn("reader-short", "reader-short", {});
             spawn("checkpointer", "checkpointer", {});
             spawn("snapshotter", "snapshotter", { snapshotDirectory });
+            spawn("churner", "churner", {});
             await Promise.all(handles.map((handle) => handle.waiter.waitFor("ready")));
 
             const killCount = Math.max(3, Math.round(DURATION_SECONDS / 4));
@@ -600,6 +624,8 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
               advancedDuringLoad: atStop.checkpoint - checkpointAtStart,
               pendingAtStop: atStop.pending,
             };
+            await withDatabase(sandbox.databasePath, releaseLockIntoSilence);
+            withReadOnly(sandbox.databasePath, (db) => assertInvariants(db, "behind, with the lock just released"));
             await drain();
             await stopHandles(handles.filter((handle) => handle.role === "sweeper"));
             for (const handle of handles) {
@@ -687,7 +713,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
               `restored snapshot ${snapshot.index}: projections are to be built again`,
             ).toEqual({ n: 0 });
             expect(result.sessions).toBe(
-              Object.values(readStressRows(source).bySeq).reduce((sum, seqs) => sum + seqs.size, 0),
+              readStressRows(source).bySeq.reduce((sum, seqs) => sum + seqs.size, readStressRows(source).churn),
             );
             restored.push({
               snapshot: snapshot.index,
@@ -708,6 +734,13 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           `projection tables after a rebuild (seed ${SEED})`,
         ).toEqual(underLoad);
 
+        for (const running of [PROJECTIONS, []]) {
+          const left = await withDatabase(sandbox.databasePath, (db) =>
+            deletedRowsLeftWithDisabled(db, STRESS_PROJECTIONS, running, DISABLED_RECLAIM_MS),
+          );
+          expect(left, `deleted queue rows held with ${running.length} of the projections running`).toBe(0);
+        }
+
         const sum = (role: Role, pick: (stats: Stats) => number): number =>
           handles.filter((handle) => handle.role === role).reduce((total, handle) => total + pick(handle.stats), 0);
         const writes = acked.reduce((total, seq) => total + seq, 0);
@@ -718,7 +751,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           busy: sum(role, (stats) => stats.busy),
           otherErrors: sum(role, (stats) => stats.otherErrors),
         });
-        const writerBusy = sum("writer", (stats) => stats.busy);
+        const writerBusy = sum("writer", (stats) => stats.busy) + sum("churner", (stats) => stats.busy);
         const otherRolesBusy = {
           sweeper: sum("sweeper", (stats) => stats.busy),
           readerLong: sum("reader-long", (stats) => stats.busy),
@@ -773,6 +806,10 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             snapshotter: roleReport(
               "snapshotter",
               sum("snapshotter", (stats) => stats.ops),
+            ),
+            churner: roleReport(
+              "churner",
+              sum("churner", (stats) => stats.ops),
             ),
           },
           projection,

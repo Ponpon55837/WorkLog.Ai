@@ -19,7 +19,19 @@ import {
 import { setImmediateTransactionGate } from "../../packages/storage/src/sqlite-transaction.js";
 import { DatabaseSchemaChangedError } from "../../packages/storage/src/schema-write-gate.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { addItem, addRef, all, F, openToy, queue, rebuilt, run, S, stored } from "../helpers/projector-toy.js";
+import {
+  addGroup,
+  addItem,
+  addRef,
+  all,
+  F,
+  openToy,
+  queue,
+  rebuilt,
+  run,
+  S,
+  stored,
+} from "../helpers/projector-toy.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const WORKER = join(ROOT, "tests/helpers/sweep-worker.ts");
@@ -289,6 +301,45 @@ describe("sweep over a database", () => {
     pass(3 * SWEEP_IDLE_MS);
     expect(done(db)).toBe(true);
     expect(isProjectionCurrent(db, broken)).toBe(false);
+  });
+
+  it("fairness: a slice cut short by its time budget still reaches the row at place k within 2 * ceil((k + 1) / B)", () => {
+    const { db } = file();
+    clock();
+    // The sweep's budget is 50 ms and an owner costs 20, so B = 3 owners end a slice, far below its 500.
+    const B = 3;
+    const slow = (projection: ProjectionDefinition): ProjectionDefinition => ({
+      ...projection,
+      derive: (on, owner) => {
+        vi.setSystemTime(Date.now() + 20);
+        return projection.derive(on, owner);
+      },
+    });
+    const projection = slow(S);
+    addGroup(db, "g", "one");
+    addGroup(db, "h", "one");
+    for (let i = 0; i < 60; i += 1) addItem(db, `walked${String(i).padStart(2, "0")}`, "g");
+    const stop = sweep(db, [projection]);
+    while (!isProjectionCurrent(db, projection)) vi.advanceTimersToNextTimer();
+    stop();
+
+    // A group walk of 60 owners stands beside the queue, so the sweep takes turns.
+    run(db, "UPDATE toy_groups SET label = 'two' WHERE id = 'g'");
+    sweep(db, [projection]);
+    while (all(db, "SELECT 1 FROM projection_walks").length === 0) vi.advanceTimersToNextTimer();
+    const k = 7;
+    for (let i = 0; i <= k; i += 1) addItem(db, `queued${i}`, "h");
+    const last = `queued${k}`;
+    let ticks = 0;
+    while (all(db, "SELECT 1 FROM toy_labels WHERE item = ?", last).length === 0) {
+      addItem(db, `later${ticks}`, "h");
+      vi.advanceTimersToNextTimer();
+      ticks += 1;
+    }
+    expect(ticks).toBeLessThanOrEqual(2 * Math.ceil((k + 1) / B));
+    // One slice of 500 would hold them all: the budget cut it, and the walk was running all along.
+    expect(ticks).toBeGreaterThan(2);
+    expect(all(db, "SELECT 1 FROM projection_walks")).toHaveLength(1);
   });
 
   it("two builds on one file: the stored version only rises and both go idle", () => {
