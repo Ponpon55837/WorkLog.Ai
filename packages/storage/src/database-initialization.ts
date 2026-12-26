@@ -28,6 +28,7 @@ import {
   type SchemaMigrationContext,
 } from "./schema-migrations.js";
 import { archiveKnowledge } from "./knowledge-service.js";
+import { addMissingProjects, describeMissingParents } from "./missing-parents.js";
 import {
   assertUtf8,
   type StoredTimePreflight,
@@ -473,6 +474,8 @@ function migrateInsideLock(
   if (backUp && !state.isFreshDatabase && state.migrationPending)
     backUp(state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION);
   db.exec(DATABASE_SCHEMA);
+  // Before the first step that writes rows again. A current file is left as found: nothing there is written again.
+  if (state.migrationPending) addMissingProjects(db);
   migrateLegacySchema(db);
   applySchemaMigrations(db, context);
   restoreStoredTimeTriggers(db, context);
@@ -750,7 +753,17 @@ function upgradeStopOf(settled: SettledBackup): UpgradeStop {
 }
 
 /** An upgrade that ended before it committed, for a reason other than space; the message follows what was seen of the file. */
-function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseInitializationError {
+/** What stopped an upgrade over a foreign key, read from the rolled back file; a failed read leaves the plain message. */
+function missingParentsBehind(db: DatabaseSync, error: unknown): string | undefined {
+  if (!(error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))) return undefined;
+  try {
+    return describeMissingParents(db);
+  } catch {
+    return undefined;
+  }
+}
+
+function upgradeNotCommitted(db: DatabaseSync, settled: SettledBackup, error: unknown): DatabaseInitializationError {
   const upgrade = upgradeStopOf(settled);
   const known = knownInitializationError(error);
   if (known) return stopped(known, upgrade);
@@ -759,10 +772,14 @@ function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseIn
     ? "讀寫資料庫或 SQLite 的暫存檔時磁碟回報錯誤，更新 Work Intelligence 無法解決：請確認資料庫所在的磁碟與 SQLite 的暫存資料夾正常、可以寫入，檔案沒有被其他程式（例如防毒軟體）鎖住，再開啟一次"
     : undefined;
   const kept = upgrade.backup === "kept" ? "更新前的備份已保留" : "";
+  const missing = unchanged ? missingParentsBehind(db, error) : undefined;
+  const advice = missing
+    ? `有紀錄指向已經不存在的資料，這一版還不能自動處理：${missing}。原本使用的版本仍可開啟這個資料庫。`
+    : "請更新 Work Intelligence。";
   const message = unchanged
     ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
         kept ? `（${kept}；${REUSED_NEXT_TIME}）` : ""
-      }。${disk ? `${disk}。` : "請更新 Work Intelligence。"}`
+      }。${disk ? `${disk}。` : advice}`
     : `Work Intelligence 無法安全完成資料庫升級，也無法確認資料庫仍是更新前的版本${kept ? `；${kept}` : ""}。${
         disk
           ? `${disk}；資料庫旁若留下沒有完成的變更，下一次開啟會停下說明，請在桌面 App 按「撤銷沒有完成的變更」，或從備份還原。`
@@ -931,7 +948,7 @@ export function initializeWorkIntelligenceDatabase(
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
       throw forUpgrade(upgradeDiskFull(db, databasePath, settled, directory, disk, error), pending);
     }
-    throw forUpgrade(upgradeNotCommitted(settled, error), pending);
+    throw forUpgrade(upgradeNotCommitted(db, settled, error), pending);
   } finally {
     restoreBusyTimeout();
     // An upgrade that did not commit lets go of what its backup ranked out.

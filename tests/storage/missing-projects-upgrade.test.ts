@@ -1,0 +1,250 @@
+// Rows of a project that is gone from a very old database (#736): the upgrade adds a placeholder and keeps them.
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
+import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
+import { restoreDatabase } from "../../packages/storage/src/backup.js";
+import { addMissingProjects } from "../../packages/storage/src/missing-parents.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
+
+const GONE = "0a1b2c3d-gone-project";
+const AT = "2025-03-04T05:06:07.000Z";
+const fixtureDirectory = resolve(import.meta.dirname, "../fixtures/upgrade");
+const directories: string[] = [];
+afterEach(() => {
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+function temporary(): string {
+  const directory = mkdtempSync(join(tmpdir(), "wi-missing-projects-"));
+  directories.push(directory);
+  return directory;
+}
+
+/** Runs `edit` with foreign keys off, as whatever removed the project did. */
+function damage(path: string, edit: (db: DatabaseSync) => void): void {
+  const db = new DatabaseSync(path, { enableForeignKeyConstraints: false });
+  try {
+    edit(db);
+  } finally {
+    db.close();
+  }
+}
+
+function read<T>(path: string, query: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return query(db);
+  } finally {
+    db.close();
+  }
+}
+
+function addSession(db: DatabaseSync, id: string, projectId: string): void {
+  db.prepare(
+    `INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at)
+     VALUES (?, ?, ?, 'Orphan work', 'Kept', 'finalized', ?, ?)`,
+  ).run(id, projectId, `key-${id}`, AT, AT);
+  db.prepare("UPDATE sessions SET work_summary_json = ? WHERE id = ?").run('{"nextSteps":["Prune"]}', id);
+}
+
+/** A database whose migrations stop at `version`. */
+function databaseAt(version: number): string {
+  const path = join(temporary(), "work.sqlite");
+  const db = new DatabaseSync(path);
+  db.exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`);
+  db.exec(DATABASE_SCHEMA);
+  applyMigrationsThrough(db, version);
+  db.close();
+  return path;
+}
+
+function upgrade(path: string): void {
+  new WorkIntelligenceStore(path, { backup: { directory: join(path, "..", "backups") } }).close();
+}
+
+const violations = (path: string) => read(path, (db) => db.prepare("PRAGMA foreign_key_check").all());
+const projects = (path: string) =>
+  read(path, (db) =>
+    db.prepare("SELECT id, name, root_path, status, created_at, updated_at FROM projects ORDER BY id").all(),
+  );
+const placeholder = {
+  id: GONE,
+  name: "找不到的專案 Missing project (0a1b2c3d)",
+  root_path: `/dev/null/missing-project:${GONE}`,
+  status: "paused",
+  created_at: AT,
+  updated_at: AT,
+};
+
+/** Every row of the tables that hold facts, over the columns the database had before the upgrade. */
+function facts(path: string, columns?: Map<string, string[]>): Map<string, string[]> {
+  return read(path, (db) => {
+    const result = new Map<string, string[]>();
+    for (const [table, names] of columns ?? factColumns(db)) {
+      const rows = db.prepare(`SELECT ${names.map((name) => `"${name}"`).join(", ")} FROM "${table}"`).all();
+      result.set(table, rows.map((row) => JSON.stringify(row)).sort());
+    }
+    return result;
+  });
+}
+
+/** Columns a later migration fills, renumbers or rewrites in every row, orphan or not (see upgrade-samples). */
+const UPGRADE_WRITES = new Set(["content_updated_at", "state_changed_at", "walk_seq", "sequence", "is_current"]);
+
+function factColumns(db: DatabaseSync): Map<string, string[]> {
+  const tables = ["projects", "sessions", "work_events", "evidence", "knowledge", "session_links", "session_diagrams"];
+  return new Map(
+    tables.map((table) => [
+      table,
+      (db.prepare("SELECT name FROM pragma_table_info(?)").all(table) as Array<{ name: string }>)
+        .map(({ name }) => name)
+        .filter((name) => !UPGRADE_WRITES.has(name)),
+    ]),
+  );
+}
+
+describe("an upgrade of a database that holds rows of a project that is gone", () => {
+  it.each([1, 8, 28, 42, 46, 72])("adds one paused placeholder from schema %i", (version) => {
+    const path = databaseAt(version);
+    damage(path, (db) => addSession(db, "orphan-session", GONE));
+
+    upgrade(path);
+
+    expect(violations(path)).toEqual([]);
+    expect(projects(path)).toEqual([placeholder]);
+    expect(read(path, (db) => db.prepare("SELECT id, project_id FROM sessions").all())).toEqual([
+      { id: "orphan-session", project_id: GONE },
+    ]);
+    upgrade(path);
+    expect(projects(path)).toEqual([placeholder]);
+  });
+
+  const samples = [31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43];
+  it.each(samples)("keeps every other row of the schema %i sample, upgraded and restored", (version) => {
+    const directory = temporary();
+    const path = join(directory, "work.sqlite");
+    copyFileSync(join(fixtureDirectory, `schema-${version}.sqlite`), path);
+    damage(path, (db) => addSession(db, "orphan-session", GONE));
+    const columns = read(path, factColumns);
+    const before = facts(path, columns);
+    const snapshot = join(directory, "snapshot.sqlite");
+    copyFileSync(path, snapshot);
+    const restored = join(directory, "restored.sqlite");
+
+    upgrade(path);
+    restoreDatabase({
+      source: snapshot,
+      databasePath: restored,
+      upgradeAllowedAt: restored,
+      initializeStaging: (db) => initializeWorkIntelligenceDatabase(db, ":memory:"),
+    });
+
+    for (const upgraded of [path, restored]) {
+      expect(violations(upgraded)).toEqual([]);
+      const after = facts(upgraded, columns);
+      const added = after.get("projects")!.filter((row) => !before.get("projects")!.includes(row));
+      expect(added.map((row) => (JSON.parse(row) as { id: string }).id)).toEqual([GONE]);
+      after.set(
+        "projects",
+        after.get("projects")!.filter((row) => !added.includes(row)),
+      );
+      expect(after).toEqual(before);
+    }
+  });
+
+  it("only reads a database with nothing missing", () => {
+    const path = join(temporary(), "work.sqlite");
+    copyFileSync(join(fixtureDirectory, "schema-42.sqlite"), path);
+    const db = new DatabaseSync(path);
+    try {
+      const changes = () => db.prepare("SELECT total_changes() AS n").get();
+      const before = changes();
+      addMissingProjects(db);
+      expect(changes()).toEqual(before);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("finds a missing project from every table that refers to projects", () => {
+    const path = join(temporary(), "work.sqlite");
+    upgrade(path);
+    const db = new DatabaseSync(path, { enableForeignKeyConstraints: false });
+    try {
+      // The rows only have to refer: what else a row must satisfy is not what is read here.
+      db.exec("PRAGMA ignore_check_constraints = ON");
+      const triggers = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger'").all();
+      for (const { name } of triggers as Array<{ name: string }>) db.exec(`DROP TRIGGER "${name}"`);
+      const references = db
+        .prepare(
+          `SELECT m.name AS "table", f."from" AS "column" FROM sqlite_schema m, pragma_foreign_key_list(m.name) f
+           WHERE m.type = 'table' AND m.sql NOT LIKE 'CREATE VIRTUAL%' AND f."table" = 'projects'`,
+        )
+        .all() as Array<{ table: string; column: string }>;
+      const expected: string[] = [];
+      for (const { table, column } of references) {
+        // The queue of a session that is gone is dropped instead: its own test below.
+        if (table === "related_work_dirty") continue;
+        const columns = db.prepare("SELECT name, type FROM pragma_table_info(?)").all(table) as Array<{
+          name: string;
+          type: string;
+        }>;
+        const values = columns.map(({ name, type }) =>
+          name === column ? `gone-${table}` : type === "INTEGER" ? 1 : `${table}-${name}`,
+        );
+        db.prepare(`INSERT INTO "${table}" VALUES (${values.map(() => "?").join(", ")})`).run(...values);
+        expected.push(`gone-${table}`);
+      }
+
+      addMissingProjects(db);
+
+      expect(expected.length).toBeGreaterThan(10);
+      expect(db.prepare("SELECT id FROM projects ORDER BY id").all()).toEqual(expected.sort().map((id) => ({ id })));
+    } finally {
+      db.close();
+    }
+  });
+
+  it("leaves a database already at the current version as it is", () => {
+    const path = join(temporary(), "work.sqlite");
+    upgrade(path);
+    damage(path, (db) => addSession(db, "orphan-session", GONE));
+
+    upgrade(path);
+
+    expect(projects(path)).toEqual([]);
+  });
+
+  it("drops the related-work queue of a session that is gone and makes up no project for it", () => {
+    const path = databaseAt(42);
+    damage(path, (db) =>
+      db.exec("INSERT INTO related_work_dirty (session_id, project_id) VALUES ('gone', 'gone-too')"),
+    );
+
+    upgrade(path);
+
+    expect(violations(path)).toEqual([]);
+    expect(projects(path)).toEqual([]);
+  });
+
+  it("still stops, unchanged, over a missing parent that is not a project, and names it", () => {
+    const path = databaseAt(26);
+    damage(path, (db) => {
+      addSession(db, "orphan-session", GONE);
+      db.prepare(
+        `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, source, created_at)
+         VALUES ('diagram-1', 'no-such-session', ?, 'd', 'Map', 'mermaid', 'graph TD', ?)`,
+      ).run(GONE, AT);
+    });
+    const before = readFileSync(path);
+
+    expect(() => upgrade(path)).toThrow("session_diagrams 1 筆（第一筆 ID diagram-1）。原本使用的版本仍可開啟");
+
+    expect(readFileSync(path)).toEqual(before);
+  });
+});
