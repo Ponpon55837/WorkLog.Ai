@@ -1,4 +1,4 @@
-import { PROJECT_DATA_TABLES } from "@work-intelligence/core";
+import { isMissingProjectRoot, PROJECT_DATA_TABLES } from "@work-intelligence/core";
 import type { ProjectDataCounts, ProjectDataImportPreview, ProjectDataTable } from "@work-intelligence/core";
 
 export type ImportCountKind = "additions" | "updates" | "keptLocal" | "skipped" | "conflicts";
@@ -31,6 +31,11 @@ export function openRequestCount(preview: ProjectDataImportPreview): number {
 
 export function totalCount(counts: ProjectDataCounts): number {
   return Object.values(counts).reduce((total, count) => total + (count ?? 0), 0);
+}
+
+/** A placeholder in the file stands for a project that is gone, so there is no folder to choose for it. */
+export function needsFolder(project: ProjectDataImportPreview["selectedProjects"][number]): boolean {
+  return project.folderStatus !== "found" && !isMissingProjectRoot(project.sourceRootPath);
 }
 
 /** `null` when the counts were not recorded, which is not the same as zero. */

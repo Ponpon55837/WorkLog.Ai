@@ -16,7 +16,7 @@ import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
-import { totalCount } from "../utils/project-data-import";
+import { needsFolder, totalCount } from "../utils/project-data-import";
 import { queryKeys } from "./query-keys";
 import { useProjectsStore } from "./projects";
 import { t } from "../i18n";
@@ -364,7 +364,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     const parent = separator > 0 ? selected.path.slice(0, separator) : selected.path.slice(0, separator + 1);
     const candidateLimit = Math.max(0, 20 - currentRemaps().length);
     const candidates = updatedPreview.selectedProjects
-      .filter((item) => item.id !== projectId && item.folderStatus !== "found" && item.resolution === "new")
+      .filter((item) => item.id !== projectId && needsFolder(item) && item.resolution === "new")
       .map((item) => ({
         id: item.id,
         name: item.name,

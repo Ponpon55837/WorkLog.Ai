@@ -13,6 +13,7 @@ import {
   deletedOnlyConflictCount,
   importBreakdown,
   importCountKinds,
+  needsFolder,
   openRequestCount,
   totalCount,
 } from "../../utils/project-data-import";
@@ -530,7 +531,7 @@ onBeforeUnmount(() => {
                   {{ item.folderStatus ? importFolderStatusLabels[item.folderStatus] : t("projects.notCheckedYet") }}
                 </span>
                 <UiButton
-                  v-if="item.folderStatus !== 'found'"
+                  v-if="needsFolder(item)"
                   size="sm"
                   :disabled="importLoading"
                   @click="chooseImportProjectLocation(item.id)"

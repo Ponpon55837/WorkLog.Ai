@@ -2427,6 +2427,13 @@ describe("project path prefix conversion", () => {
       "C:\\work\\apple\\README.md",
     );
     expect(remapPathPrefix("/old/app", { from: "/old/app/", to: "/new/app/" })).toBe("/new/app/");
+    // A placeholder's root is no folder below /dev: only a mapping that names the placeholder moves it.
+    for (const from of ["/", "/dev", "/dev/null"]) {
+      expect(remapPathPrefix("/dev/null/missing-project:a", { from, to: "/new" })).toBe("/dev/null/missing-project:a");
+    }
+    expect(remapPathPrefix("/dev/null/missing-project:a", { from: "/dev/null/missing-project:a", to: "/new" })).toBe(
+      "/new",
+    );
   });
 });
 

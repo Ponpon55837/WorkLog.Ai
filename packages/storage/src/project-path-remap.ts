@@ -1,4 +1,4 @@
-import type { ProjectPathRemap } from "@work-intelligence/core";
+import { isMissingProjectRoot, type ProjectPathRemap } from "@work-intelligence/core";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 
 function isWindowsPath(value: string): boolean {
@@ -16,7 +16,9 @@ function trimTrailingSeparators(value: string): string {
   return value.replace(/[\\/]+$/, "");
 }
 
+/** A placeholder's root is no folder, so a mapping of a folder above it moves nothing; one that names it does. */
 export function remapPathPrefix(value: string, mapping: ProjectPathRemap): string {
+  if (isMissingProjectRoot(value) && !isMissingProjectRoot(mapping.from)) return value;
   const source = trimTrailingSeparators(normalizeSeparators(mapping.from));
   const candidate = normalizeSeparators(value);
   const windowsSource = isWindowsPath(mapping.from);

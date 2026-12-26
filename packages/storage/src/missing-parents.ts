@@ -4,14 +4,9 @@
  * migrations run; any other missing parent stops the upgrade, which then says what it met.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { MISSING_PROJECT_ROOT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { quoteIdentifier } from "./stored-times.js";
-
-/**
- * A root no project can have: nothing exists under `/dev/null`, Windows allows no `:` in a folder name, and it is
- * absolute, so no reader resolves it against the current folder.
- */
-export const MISSING_PROJECT_ROOT = "/dev/null/missing-project:";
 
 interface ProjectReference {
   table: string;
