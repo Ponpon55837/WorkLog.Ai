@@ -342,7 +342,8 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   const knowledgeFeedbackHasMore = computed(() => Boolean(historyFeedbackCursor.value));
   const knowledgeHistoryPageLoading = computed(() => historyPageLoading.value);
   const knowledgeHistoryPageError = computed(() => historyPageError.value);
-  const knowledgeHistoryLoading = computed(() => historyQuery.isLoading.value);
+  /** Only the first read: a background one must not take the sections away, or the ones a person opened close. */
+  const knowledgeHistoryLoading = computed(() => historyQuery.isLoading.value && historyQuery.data.value === undefined);
   const knowledgeHistoryError = computed(() => {
     if (historyQuery.error.value)
       return errorMessage(historyQuery.error.value, t("knowledge.couldNotLoadTheKnowledge"));

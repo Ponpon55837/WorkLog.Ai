@@ -137,6 +137,28 @@ describe("Knowledge pages store", () => {
     store.closePage();
     expect(store.openPage).toBeNull();
   });
+
+  it("keeps the versions and the shown text while they are read again in the background", async () => {
+    const store = useKnowledgePagesStore();
+    store.setListActive(true);
+    store.showPage("page-1");
+    await vi.waitFor(() => expect(store.versions).toHaveLength(1));
+    store.showVersion("v1");
+    await vi.waitFor(() => expect(store.shownVersion?.id).toBe("v1"));
+    const answers: Array<() => void> = [];
+    harness.setResponder((request) =>
+      request.url.pathname.includes("/versions")
+        ? new Promise((resolve) => answers.push(() => resolve(responder(request))))
+        : responder(request),
+    );
+    const reread = useQueryCache().invalidateQueries({ key: ["knowledge"] });
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    expect([store.versionsLoading, store.shownVersionLoading]).toEqual([false, false]);
+    expect(store.versions).toHaveLength(1);
+    for (const answer of answers) answer();
+    await reread;
+  });
+
   it("reads older versions by cursor, shows one by ID, compares with its predecessor and reports an unreadable one", async () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);

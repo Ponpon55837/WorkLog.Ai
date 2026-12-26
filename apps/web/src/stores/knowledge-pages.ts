@@ -112,7 +112,10 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
       ? displayed.value.version
       : undefined,
   );
-  const shownVersionLoading = computed(() => shownVersionId.value !== null && displayedQuery.isLoading.value);
+  // The three below are the first read only: a background one must not put a placeholder over what is being read.
+  const shownVersionLoading = computed(
+    () => shownVersionId.value !== null && displayedQuery.isLoading.value && displayedQuery.data.value === undefined,
+  );
   const shownVersionUnavailable = computed(
     () =>
       shownVersionId.value !== null &&
@@ -131,14 +134,16 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     query: ({ signal }) =>
       useApi().client.getKnowledgePageVersion(readingPageId.value!, previousVersionId.value!, signal),
   });
-  const previousVersionLoading = computed(() => comparing.value && previousQuery.isLoading.value);
+  const previousVersionLoading = computed(
+    () => comparing.value && previousQuery.isLoading.value && previousQuery.data.value === undefined,
+  );
   const previousVersion = computed(() =>
     previousQuery.data.value?.outcome === "knowledge_page_version" &&
     previousQuery.data.value.version.id === previousVersionId.value
       ? previousQuery.data.value.version
       : undefined,
   );
-  const versionsLoading = computed(() => versionsQuery.isLoading.value);
+  const versionsLoading = computed(() => versionsQuery.isLoading.value && versionsQuery.data.value === undefined);
   const versionsError = computed(() =>
     versionsQuery.error.value ? errorMessage(versionsQuery.error.value, t("knowledge.couldNotLoadKnowledgePage")) : "",
   );
