@@ -108,6 +108,42 @@ describe("a refused export", () => {
   });
 });
 
+describe("the remedy of a refused export", () => {
+  it.each([
+    [
+      "zh-TW",
+      "沒有匯出：有 1 處超過匯入能接受的大小，匯出的檔案會無法匯入。「Synthetic k」 work_events[0].summary：2,000,001 字元（上限 2,000,000）。請刪除該筆記錄後再匯出，或改用整份備份。",
+    ],
+    [
+      "en-US",
+      "Nothing was exported: 1 value is over what an import accepts, so the file could not be imported. “Synthetic k” work_events[0].summary: 2,000,001 characters (limit 2,000,000). Delete the record and export again, or use a full backup.",
+    ],
+  ] as const)("asks only for what works on a record nobody can edit (%s)", (language, said) => {
+    const { directory, databasePath, store } = world();
+    const target = join(directory, "export.json");
+    const refusal = () => {
+      try {
+        store.writeProjectDataExport({ type: "all" }, target);
+      } catch (error) {
+        return projectExportTooLargeMessage("values", "all", language, (error as ProjectDataTransferError).oversize);
+      }
+      return undefined;
+    };
+    const db = new DatabaseSync(databasePath);
+    db.prepare("UPDATE work_events SET summary = ?").run("w".repeat(V + 1));
+    // With a Session's own text over a limit too, both can be done.
+    expect(refusal()).toMatch(/請縮短或刪除這些內容|Shorten or delete them/);
+    db.prepare("UPDATE sessions SET summary = 'Short.'").run();
+    expect(refusal()).toBe(said);
+    const { id } = db.prepare("SELECT id FROM sessions").get() as { id: string };
+    db.close();
+    store.setSessionVoid({ sessionId: id, voided: true, reason: "Too large." });
+    store.deleteSession(id);
+    expect(refusal()).toBeUndefined();
+    expect(existsSync(target)).toBe(true);
+  });
+});
+
 describe("an export of a database with no project", () => {
   const SAID_EMPTY = { "zh-TW": "目前沒有可匯出的專案。", "en-US": "There is no project to export yet." } as const;
 

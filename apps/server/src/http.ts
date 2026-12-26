@@ -66,6 +66,7 @@ const OVERSIZE_TEXT: Record<
     list: (items: string[]) => string;
     more: (count: number) => string;
     fix: string;
+    deleteOnly: string;
   }
 > = {
   "zh-TW": {
@@ -76,6 +77,7 @@ const OVERSIZE_TEXT: Record<
     list: (items) => `${items.join("；")}。`,
     more: (count) => `另外還有 ${count.toLocaleString("en-US")} 處。`,
     fix: "請縮短或刪除這些內容後再匯出，或改用整份備份。",
+    deleteOnly: "請刪除該筆記錄後再匯出，或改用整份備份。",
   },
   "en-US": {
     lead: (total) =>
@@ -86,8 +88,18 @@ const OVERSIZE_TEXT: Record<
     list: (items) => `${items.join("; ")}.`,
     more: (count) => ` And ${count.toLocaleString("en-US")} more.`,
     fix: " Shorten or delete them and export again, or use a full backup.",
+    deleteOnly: " Delete the record and export again, or use a full backup.",
   },
 };
+
+/** The exported tables whose text a person can shorten; the text of any other goes only with its record. */
+const EDITABLE_TABLES: ReadonlySet<string> = new Set([
+  "sessions",
+  "session_decisions",
+  "outstanding_items",
+  "knowledge",
+  "knowledge_pages",
+]);
 
 /** Names every value the refusal carries, then counts the rest. */
 function oversizeMessage({ total, items }: ProjectDataOversize, language: DisplayLanguage): string {
@@ -103,7 +115,8 @@ function oversizeMessage({ total, items }: ProjectDataOversize, language: Displa
     ),
   );
   const more = total > items.length ? text.more(total - items.length) : "";
-  return `${text.lead(total)}${text.list(lines)}${more}${text.fix}`;
+  const editable = total > items.length || items.some(({ table }) => EDITABLE_TABLES.has(table));
+  return `${text.lead(total)}${text.list(lines)}${more}${editable ? text.fix : text.deleteOnly}`;
 }
 
 /** The one wording of a refused project export, for REST (and so the Web) and the CLI. */

@@ -1318,7 +1318,8 @@ export class ReportSynthesisService {
           next_steps_json: version.nextSteps,
           source_session_ids_json: version.sourceSessionIds,
         },
-        (column) => column ?? "report",
+        (column) =>
+          column?.replace(/_json$/, "").replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()) ?? "report",
         "report_summary",
       );
       // The version's scope is its request's, copied by SQL from the request row.
