@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
 import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
+import { ciTestReport } from "../../tests/helpers/ci-test-report.ts";
 
 const sqliteTimingSetup = fileURLToPath(new URL("../../tests/helpers/sqlite-timing-setup.ts", import.meta.url));
 // Fails a test in which product code prepares a statement naming an index outside NAMED_READ_INDEXES.
@@ -115,6 +116,7 @@ export const mcpTestTimeout = process.platform === "win32" ? 60_000 : 20_000;
 export default defineConfig({
   resolve: { alias: mcpAliases },
   test: {
+    ...ciTestReport(),
     setupFiles: [sqliteTimingSetup, sqliteNoFlushSetup, namedIndexGuardSetup, isolatedEnvironmentSetup],
     include: ["tests/mcp/**/*.test.ts"],
     testTimeout: mcpTestTimeout,

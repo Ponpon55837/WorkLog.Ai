@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import net from "node:net";
 import os from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { fingerprint, FORBIDDEN_PORT, isolatedEnvironment, SENTINEL_PORT } from "../helpers/isolated-environment.js";
+import { isolatedEnvironmentSetup } from "../helpers/isolated-environment-setup.js";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 
@@ -122,7 +124,7 @@ describe("test isolation guard (static)", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("registers the isolation setup in every vitest config and keeps a fallback for config-less test scripts", () => {
+  it("registers the isolation setup in every vitest config and keeps a fallback for config-less test scripts", async () => {
     const configs = [
       ...["packages", "apps"].flatMap((group) =>
         readdirSync(join(repositoryRoot, group)).flatMap((name) => {
@@ -137,8 +139,15 @@ describe("test isolation guard (static)", () => {
       join(repositoryRoot, "vitest.config.ts"),
     ];
     expect(configs.length).toBeGreaterThanOrEqual(12);
-    const missing = configs.filter((file) => !readFileSync(file, "utf8").includes("isolatedEnvironmentSetup]"));
-    expect(missing.map(relativePath)).toEqual([]);
+    // The resolved setup files, not the source text: a coverage config takes them from the plain one.
+    const missing: string[] = [];
+    for (const file of configs) {
+      const loaded = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as {
+        default: { test: { setupFiles?: string[] } };
+      };
+      if (!loaded.default.test.setupFiles?.includes(isolatedEnvironmentSetup)) missing.push(relativePath(file));
+    }
+    expect(missing).toEqual([]);
 
     for (const group of ["packages", "apps"]) {
       for (const name of readdirSync(join(repositoryRoot, group))) {

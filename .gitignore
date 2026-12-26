@@ -15,6 +15,7 @@ data/*.sqlite-wal
 *.sqlite-wal
 *.db
 coverage/
+test-reports/
 test-results/
 test-results-packaged/
 playwright-report/

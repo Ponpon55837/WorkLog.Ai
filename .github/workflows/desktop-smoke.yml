@@ -18,7 +18,10 @@ on:
       - "packages/project-policy/**"
       - "packages/ui-tokens/**"
       - "plugins/**"
-      - "scripts/desktop-runtime-spike/**"
+      - "scripts/**"
+      - "tsconfig.base.json"
+      - "LICENSE"
+      - "THIRD_PARTY_LICENSES.txt"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"
@@ -126,3 +129,13 @@ jobs:
             apps/desktop/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Note a pass that needed a re-run
+        # A pass that needed a re-run says so (#656): the run keeps only its last attempt's colour. Only a warning; a step
+        # without a status function runs only when everything before it passed.
+        if: github.run_attempt > 1
+        shell: bash
+        run: |
+          line="Passed on attempt $GITHUB_RUN_ATTEMPT of this run ($GITHUB_JOB): see the earlier attempts for what failed."
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=Passed only on a re-run::$line"

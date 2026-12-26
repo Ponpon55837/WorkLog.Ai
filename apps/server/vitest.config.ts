@@ -3,6 +3,7 @@ import { defineConfig } from "vitest/config";
 import { PROCESS_TIMEOUT_MS } from "../../tests/helpers/process-limit.ts";
 import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
 import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
+import { ciTestReport } from "../../tests/helpers/ci-test-report.ts";
 
 const sqliteTimingSetup = fileURLToPath(new URL("../../tests/helpers/sqlite-timing-setup.ts", import.meta.url));
 // Fails a test in which product code prepares a statement naming an index outside NAMED_READ_INDEXES.
@@ -68,6 +69,7 @@ export const serverTestTimeout = Math.max(process.platform === "win32" ? 60_000 
 export default defineConfig({
   resolve: { alias: serverAliases },
   test: {
+    ...ciTestReport(),
     setupFiles: [sqliteTimingSetup, sqliteNoFlushSetup, namedIndexGuardSetup, isolatedEnvironmentSetup],
     include: ["tests/server/**/*.test.ts"],
     testTimeout: serverTestTimeout,
