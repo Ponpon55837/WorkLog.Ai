@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
-import { tt } from "./helpers/i18n.js";
+import { tt, ttPattern } from "./helpers/i18n.js";
 import { goToPage } from "./helpers/nav.js";
 
 type Fixture = { id: string; name: string; root: string; sourceTitles: string[] };
@@ -483,4 +483,39 @@ test.describe("Knowledge reading", () => {
     await question.getByRole("button", { name: tt("presentation.discardButton") }).click();
     await expect(draft).toHaveCount(0);
   });
+});
+
+test("opens the reports when the trust line was pressed before they arrived @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const fixture = await seedProject(request, "early press");
+  const title = `Fictional early press ${fixture.id}`;
+  withAgentStore((store) => {
+    const recorded = store.recordKnowledge({
+      projectRoot: fixture.root,
+      idempotencyKey: `early-press-${fixture.id}`,
+      kind: "pattern",
+      title,
+      body: "Fictional knowledge with one manual confirmation.",
+    });
+    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected the fixture Knowledge.");
+    store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: recorded.knowledge.id, confirm: true });
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/knowledge/*/history**", async (route) => {
+    await held;
+    await route.continue();
+  });
+
+  await page.goto(`/knowledge/list?project=${fixture.id}&q=${encodeURIComponent(title)}`);
+  await page.getByTestId("knowledge-row").filter({ hasText: title }).getByRole("button").click();
+  await page
+    .getByTestId("knowledge-reader")
+    .getByRole("button", { name: ttPattern("knowledge.trustUncontradicted", { confirmed: 1 }) })
+    .click();
+  release();
+
+  await expect(page.getByTestId("knowledge-feedback").getByRole("listitem")).toHaveCount(1);
 });

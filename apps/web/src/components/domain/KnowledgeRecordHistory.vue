@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, useTemplateRef } from "vue";
+import { nextTick, useTemplateRef, watch } from "vue";
 import { PhArrowSquareOut, PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
@@ -48,14 +48,25 @@ function openFeedbackSession(sessionId: string): void {
   });
 }
 
-async function reveal(section: "feedback" | "history"): Promise<void> {
+/** The section asked for while the history was still on its way; it is opened once it is there. */
+let wanted: "feedback" | "history" | undefined;
+
+async function openWanted(): Promise<void> {
   await nextTick();
-  const details = root.value?.querySelector<HTMLDetailsElement>(`[data-section="${section}"]`);
+  const details = wanted && root.value?.querySelector<HTMLDetailsElement>(`[data-section="${wanted}"]`);
   if (!details) return;
+  wanted = undefined;
   details.open = true;
   details.scrollIntoView?.({ block: "nearest" });
   details.querySelector("summary")?.focus();
 }
+
+async function reveal(section: "feedback" | "history"): Promise<void> {
+  wanted = section;
+  await openWanted();
+}
+
+watch([knowledgeHistoryLoading, knowledgeFeedback, knowledgeHistory], openWanted);
 
 defineExpose({ reveal });
 </script>
