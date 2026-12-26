@@ -197,6 +197,11 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
       page("later", "gone-two", null, "2025-05-05T00:00:00.000Z");
       page("earlier", "gone-two", null, AT);
       page("blob", "gone-blob", new Uint8Array([1]), new Uint8Array([1]));
+      // The oldest row is in one table for the one and in the other table for the other.
+      addSession(db, "session-first", "gone-session-first");
+      page("page-later", "gone-session-first", null, "2025-05-05T00:00:00.000Z");
+      addSession(db, "session-later", "gone-page-first");
+      page("page-first", "gone-page-first", null, "2024-01-01T00:00:00.000Z");
 
       const before = new Date().toISOString();
       addMissingProjects(db);
@@ -208,6 +213,8 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
       );
       expect(times.get("gone-empty")).toEqual([AT, AT]);
       expect(times.get("gone-two")).toEqual([AT, AT]);
+      expect(times.get("gone-session-first")).toEqual([AT, AT]);
+      expect(times.get("gone-page-first")![0]).toBe("2024-01-01T00:00:00.000Z");
       // No text at all: the time it was added.
       expect(times.get("gone-blob")![0]! >= before).toBe(true);
     } finally {
@@ -227,6 +234,26 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
     } finally {
       db.close();
     }
+  });
+
+  it("makes up no project for a report over every project, which names none", () => {
+    const path = join(temporary(), "work.sqlite");
+    copyFileSync(join(fixtureDirectory, "schema-42.sqlite"), path);
+    damage(path, (db) =>
+      db
+        .prepare(
+          `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, project_id, period, range_from,
+             range_to, status, requested_at) VALUES ('every', 'every', 'all', NULL, 'year', ?, ?, 'pending', ?)`,
+        )
+        .run("2025-01-01", "2025-12-31", AT),
+    );
+    const before = projects(path);
+
+    upgrade(path);
+
+    expect(projects(path)).toEqual(before);
+    const request = "SELECT project_id FROM report_synthesis_requests WHERE id = 'every'";
+    expect(read(path, (db) => db.prepare(request).get())).toEqual({ project_id: null });
   });
 
   it("finds a missing project from every table that refers to projects", () => {
