@@ -29,9 +29,10 @@ export function failStalledRequests(
   now = Date.now(),
 ): void {
   const cutoff = new Date(now - PROCESSING_TIMEOUT_MS).toISOString();
-  const stalled = `r.status = 'processing' AND r.started_at <= ?${only ? ` AND ${only}` : ""}`;
-  if (!db.prepare(`SELECT 1 FROM ${from} WHERE ${stalled} LIMIT 1`).get(cutoff)) return;
-  const fail = `UPDATE ${table} AS r SET status = 'failed', failure_reason = ?, completed_at = NULL WHERE ${stalled}`;
+  const stalled = `SELECT r.id FROM ${from}
+    WHERE r.status = 'processing' AND r.started_at <= ?${only ? ` AND ${only}` : ""}`;
+  if (!db.prepare(`${stalled} LIMIT 1`).get(cutoff)) return;
+  const fail = `UPDATE ${table} SET status = 'failed', failure_reason = ?, completed_at = NULL WHERE id IN (${stalled})`;
   runReadUpkeep(() =>
     withoutBusyWait(db, () => runImmediateTransaction(db, () => db.prepare(fail).run(failureReason, cutoff))),
   );

@@ -40,7 +40,6 @@ const LEDGER: Record<string, Classification[]> = {
     now("read review context"),
     now("cancel review"),
     now("submit verdicts"),
-    STALE,
   ],
   "agent-review-service.ts agent_review_request_items overturned_at": [
     advances("overturn decision", "overturn candidate", "overturn Knowledge"),
@@ -61,7 +60,6 @@ const LEDGER: Record<string, Classification[]> = {
     now("read candidate context"),
     now("submit candidates"),
     now("cancel candidate request"),
-    STALE,
   ],
   "knowledge-candidates.ts knowledge_candidates status": [now("reject candidate"), now("accept candidate")],
   "knowledge-page-service.ts knowledge_pages title": [
@@ -80,7 +78,6 @@ const LEDGER: Record<string, Classification[]> = {
   ],
   "knowledge-service.ts knowledge kind": [advances("edit", "archive", "restore", "confirm")],
   "knowledge-service.ts knowledge convention_confirmed_at": [LOCAL],
-  "metadata-backfill-repository.ts metadata_backfill_requests status": [STALE],
   "metadata-backfill-service.ts metadata_backfill_requests status": [
     advances("cancel backfill"),
     now("read backfill"),
@@ -104,13 +101,13 @@ const LEDGER: Record<string, Classification[]> = {
   "project-data-transfer.ts ${table} $": [IMPORT],
   "request-merge.ts ${table} status": [IMPORT],
   "request-merge.ts ${table} candidate_count": [IMPORT],
-  "report-synthesis-request-repository.ts report_synthesis_requests status": [STALE],
   "report-synthesis-service.ts report_synthesis_requests status": [
     advances("cancel report"),
     advances("retry report"),
     now("read report"),
     now("save report"),
   ],
+  "stalled-requests.ts ${table} status": [STALE],
   "schema-migrations.ts ${table} walk_seq": [UPGRADE],
   "schema-migrations.ts ${table} $": [UPGRADE],
   "schema-migrations.ts ${table} change_seq": [UPGRADE],
