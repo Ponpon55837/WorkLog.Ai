@@ -24,7 +24,7 @@ To update later, open the App’s **Settings** tab and select **Check for update
 
 ## Save your first Session in three steps
 
-1. **Choose a project.** Open the App and choose **Start with the defaults**, or **Keep using this data** if it finds an existing database. The Dashboard opens when setup finishes. Later, you can open it from the system tray with **Open Dashboard**. Under **Projects → Add project**, choose your folder and set it to **Tracked**. Only you can enable recording for a project.
+1. **Choose a project.** Open the App and choose **Start with the defaults**, or **Keep using this data** if it finds an existing database. The Dashboard opens when setup finishes. Later, you can open it from the system tray with **Open Dashboard**. Under **Projects → Add project**, choose your folder and set it to **Recording**. Only you can enable recording for a project.
 2. **Connect an Agent.** On the desktop App’s **Agent** tab, choose Codex or Claude Code. Select **Preview changes**, review the files, then select **Apply changes**, open the three dots at the top right and choose **Test the connection**. Open a new Agent conversation in the tracked project.
 3. **Save and check the result.** After completing a task, ask “Please save this work in WorkLog.Ai, including what we tested and what’s still open.” In the Dashboard, open **Work history** and select the new Session.
 
@@ -189,7 +189,7 @@ The tabs are on the left side of the window. Each page keeps its main buttons in
 
 ## Your data and backups
 
-Only projects you explicitly set to **Tracked** are read and recorded. The dashboard connects to a service listening on `127.0.0.1`. Codex and Claude Code use a local MCP server to access the same SQLite database.
+Only projects you explicitly set to **Recording** are read and recorded. The dashboard connects to a service listening on `127.0.0.1`. Codex and Claude Code use a local MCP server to access the same SQLite database.
 
 ![The dashboard, MCP server and SQLite records are local. The Agent host may send tool results to a remote model.](docs/images/en-US/local-privacy.svg)
 
@@ -217,7 +217,7 @@ Work Intelligence stores records in a local SQLite database, and its service lis
 <details>
 <summary>Can an Agent start recording a project by itself?</summary>
 
-No. A project is recorded only after you set it to **Tracked** on the **Projects** page. An Agent cannot change that status.
+No. A project is recorded only after you set it to **Recording** on the **Projects** page. An Agent cannot change that status.
 
 </details>
 
