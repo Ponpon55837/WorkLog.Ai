@@ -43,7 +43,9 @@ function world69(): DatabaseSync {
     -- Migration 80 makes a table of the path projection, which an older schema has not.
     (80, 'knowledge-applies', 'fixture'),
     -- Migration 81 adds a column to knowledge_pages, which this file does not test.
-    (81, 'attention-seen-records', 'fixture')`);
+    (81, 'attention-seen-records', 'fixture'),
+    -- Migration 82 only makes indexes of \`sessions\`, which this file does not test.
+    (82, 'session-time-indexes', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
