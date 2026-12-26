@@ -105,4 +105,86 @@ for r in $(grep -oE "redesign/research-[A-Za-z0-9._-]+\.md" "$f" | sort -u); do
     grep -qF "$id" "$f" || { echo "擋（盤點刷新）：$r 的 $id 在現況變了（$o），任務書要寫明處置"; fail=1; }
   done
 done
+# v13（12-21，使用者：「爲啥啊 這樣亂寫又浪費掉很多時間等測試」）
+# 起因：A3 r3 的 migration 69 加了 work_events.origin，讀事件的 SELECT e.* 默默把新欄位讀進每一列，
+# 到 HEAD 的 Scale 才紅（session.detail VM steps 超過上限），重寫 4 個 commit 再重跑。
+# 規則：任務書只要提到新增欄位或 migration，就要有一行「欄位讀者：<表> …」，寫出該表所有 SELECT *／<別名>.* 讀者
+# （附查詢指令，例如 git grep -nE "SELECT [a-z]+\.\*|SELECT \*" HEAD -- packages/storage/src）與處置：
+# 改成列出欄位，或說明為何該讀者需要新欄位。
+case "$(basename "$f")" in prompt-impl-*|prompt-advisor-*|prompt-adv-*)
+  if grep -qE 'ADD COLUMN|ALTER TABLE|migration ?[0-9]+|新增欄位|新欄位|加欄位' "$f"; then
+    grep -qE '欄位讀者：' "$f" || { echo "缺（欄位讀者）：任務書提到新增欄位或 migration，要有一行「欄位讀者：<表> …」，列出該表的 SELECT *／<別名>.* 讀者（附 git grep 指令）與處置；A3 r3 的 origin 欄就是被 SELECT e.* 讀進才讓 Scale 紅"; fail=1; }
+  fi;;
+esac
+# v14（12-21，使用者：外部專案前例驗收補強，Phase 2–4 的反例要在各階段既有驗收中逐項標覆蓋）
+# Phase 2／3／4 的任務書要引用 redesign/ruling-external-prior-art-659.md，避免開工時忘了這批反例。
+if grep -qE 'Phase ?[234]|P[234]-[0-9]' "$f" && ! grep -qE '不屬 Phase 2–4' "$f"; then
+  grep -qF 'ruling-external-prior-art-659.md' "$f" || { echo "缺（外部前例）：Phase 2–4 的任務書要引用 S/redesign/ruling-external-prior-art-659.md，逐項標「已覆蓋（測試名）／缺」；若只是順帶提到其他階段，寫一行「不屬 Phase 2–4」"; fail=1; }
+fi
+# v15（12-21）：Phase 2 任務書另要引用 P2-0 補充裁決（微批次雙指標差分、公平性公式的 B 定義、取鎖活性、影子比對、L 級空間與冷重建）。
+if grep -qE 'Phase ?2|P2-[0-9]' "$f" && ! grep -qE '不屬 Phase 2–4' "$f"; then
+  grep -qF 'ruling-p2-0-supplement.md' "$f" || { echo "缺（P2-0 補充裁決）：Phase 2 的任務書要引用 S/redesign/ruling-p2-0-supplement.md，依其第八節順序並逐項標「已覆蓋（測試名）／缺」"; fail=1; }
+fi
+# v16（12-22，使用者：「儘量在設計階段就先掃除這些障礙 不然實作時來回很容易歪掉而且測試會消耗非常多時間」）
+# 守「全部」且有產品改動的實作任務書，第一輪開工前設計要先過紅隊：引用 redesign/rt-*-design*.md，報告有一行
+# 「設計結論：H <n> M <n>」。H>0 要改設計後再審一次；只剩 M 時，要引用比該報告新的 redesign/advice-*.md（處置過才開工），不必再審，避免無限輪。
+case "$(basename "$f")" in prompt-impl-*)
+  if [ "${n:-0}" = 1 ] && [ "${p:-}" = "有" ] && grep -qE '不變式範圍：全部' "$f"; then
+    v=0; vf=
+    for r in $(grep -oE "redesign/rt-[A-Za-z0-9._-]*-design[A-Za-z0-9._-]*\.md" "$f" | sort -u); do
+      [ -f "$d0/$r" ] && t=$(stat -c %Y "$d0/$r") && [ "$t" -gt "$v" ] && { v=$t; vf=$r; }; done
+    if [ -z "$vf" ]; then echo "擋（設計紅隊）：設計還沒過紅隊；先派 prompt-rt-<項目>-design.md，再引用 redesign/rt-<項目>-design.md"; fail=1
+    else c=$(grep -oE "^設計結論：H [0-9]+ M [0-9]+" "$d0/$vf" | tail -1); h=$(echo "$c" | awk '{print $2}'); m=$(echo "$c" | awk '{print $4}')
+      if [ -z "$c" ]; then echo "擋（設計紅隊）：$vf 缺「設計結論：H <n> M <n>」一行"; fail=1
+      elif [ "$h" -gt 0 ]; then echo "擋（設計紅隊）：$vf 還有 H $h；改完設計要再審一次"; fail=1
+      elif [ "$m" -gt 0 ]; then ok=0
+        for r in $(grep -oE "redesign/advice-[A-Za-z0-9._-]+\.md" "$f" | sort -u); do [ -f "$d0/$r" ] && [ "$(stat -c %Y "$d0/$r")" -gt "$v" ] && ok=1; done
+        [ $ok = 1 ] || { echo "擋（設計紅隊）：$vf 有 M $m，要引用在它之後更新、已逐項處置的 redesign/advice-*.md"; fail=1; }
+      fi; fi; fi;;
+esac
+# v17（12-23，使用者：「下次這種應該先在wi 前例 盤點時就要抓到才對」）
+# 起因：知識頁的「哪些紀錄看過」由 14 個入口共同推進，入口對照表與窮舉模型到第 13 版才補齊，之前每輪只補被找到的那一處。
+# 規則：有產品改動的實作任務書要寫「共用狀態：有（…）」或「共用狀態：無（理由）」。共用狀態 = 一個存下的進度、游標、狀態或版本，
+# 由兩個以上的入口讀寫，漏給或重複取決於操作順序。「有」要引用：
+#   (1) 一份 redesign/*.md，含「## 入口對照表」，每個入口一列：判斷用什麼、存下什麼（至少兩列）；
+#   (2) 一份窮舉輸出 redesign/**/*.model.out，含「窮舉結果：反例 0｜狀態 <n>」（n ≥ 1000）與「錯版：紅 <k>」（k ≥ 1，證明判準有作用），
+#       而且不比同名 .mjs 舊（改了模型就要重跑）。
+case "$(basename "$f")" in prompt-impl-*) if [ "${p:-}" = "有" ]; then
+  if grep -qE '共用狀態：無（.{6,}）' "$f"; then
+    grep -vF '共用狀態：' "$f" | grep -qE '已審閱|看過的|游標推進|推進(進度|位置|修訂)|水位' && { echo "擋（共用狀態）：任務書提到進度或游標的推進，卻聲明「共用狀態：無」"; fail=1; }
+  elif grep -qE '共用狀態：有（.{4,}）' "$f"; then
+    ok=0; for r in $(grep -oE "redesign/[A-Za-z0-9._/-]+\.md" "$f" | sort -u); do
+      [ -f "$d0/$r" ] && [ "$(awk '/^## /{on=($0=="## 入口對照表")} on&&/^\|/{n++} END{print n+0}' "$d0/$r")" -ge 4 ] && ok=1; done
+    [ $ok = 1 ] || { echo "擋（共用狀態）：要引用含「## 入口對照表」（至少兩個入口，每列寫判斷用什麼、存下什麼）的 redesign/*.md"; fail=1; }
+    ok=0; for r in $(grep -oE "redesign/[A-Za-z0-9._/-]+\.model\.out" "$f" | sort -u); do o="$d0/$r"; m="${o%.model.out}.mjs"; [ -f "$m" ] || m="${o%.out}.mjs"
+      [ -f "$o" ] && [ -f "$m" ] && [ ! "$m" -nt "$o" ] || continue
+      c=$(grep -oE '^窮舉結果：反例 0｜狀態 [0-9]+' "$o" | tail -1 | grep -oE '[0-9]+$'); k=$(grep -oE '^錯版：紅 [0-9]+' "$o" | tail -1 | grep -oE '[0-9]+$')
+      [ "${c:-0}" -ge 1000 ] && [ "${k:-0}" -ge 1 ] && ok=1; done
+    [ $ok = 1 ] || { echo "擋（共用狀態）：要引用窮舉模型的輸出 redesign/**/*.model.out（反例 0、狀態至少 1000、錯版至少一個變紅，且不比模型舊）"; fail=1; }
+  else echo "缺（共用狀態）：「共用狀態：有（哪一個存下的狀態、哪些入口）」或「共用狀態：無（理由）」"; fail=1; fi
+fi;; esac
+# v18（12-25 使用者：「作廢前預覽那個雲端平行怎麼沒做好四問啊」）：實作任務書的 ```sql 要在現在的 schema 上 prepare 得過，提到的檔案要在基準裡
+case "$(basename "$f")" in prompt-impl-*) S0=$(cd "$(dirname "$0")" && pwd); b=$(grep -oE '^基準：[0-9a-f]{40}' "$f" | head -1 | grep -oE '[0-9a-f]{40}')
+  grep -q '^```sql' "$f" && { "$S0/nodes/node-v26.15.1-linux-x64/bin/node" --no-warnings "$S0/check-brief-sql.mjs" "$f" || fail=1; }
+  # v19（12-25）：標題列出的功能 issue（#659 以外）要在任務書逐條帶入原文的驗收清單
+  for i in $(head -1 "$f" | grep -oE '#[0-9]+' | tr -d '#' | sort -u); do [ "$i" = 659 ] && continue
+    n=$(gh api "repos/Ponpon55837/WorkLog.Ai/issues/$i" --jq .body </dev/null 2>/dev/null | grep -cE '^- \[[ x]\]'); [ "${n:-0}" = 0 ] && continue
+    k=$(awk -v h="### #$i 驗收清單" '$0==h{on=1;next} on&&/^#/{on=0} on&&/^- /{n++} END{print n+0}' "$f")
+    [ "$k" -ge "$n" ] || { echo "擋（驗收清單）：#$i 原文有 $n 條驗收，任務書要有「### #$i 驗收清單」並逐條寫對應（目前 $k 條）"; fail=1; }; done
+  if [ -n "$b" ] && git -C "$S0/w-ci" cat-file -e "$b" 2>/dev/null; then
+    for p in $(grep -oE '`(packages|apps)/[A-Za-z0-9_./-]+\.(ts|mjs|vue|json)`' "$f" | tr -d '`' | sort -u); do
+      git -C "$S0/w-ci" cat-file -e "$b:$p" 2>/dev/null || { echo "擋（檔案不在基準）：$p"; fail=1; }; done; fi ;; esac
+# v20（12-25 使用者：「UI也做錯太多次了吧」）：改頁面的介面任務書要以使用者核准的畫面為準，不能只寫換版面；並要求去處對照表與並排截圖
+case "$(basename "$f")" in prompt-impl-ui-*) if ! grep -q '^畫面改動：無（' "$f"; then
+  grep -qE '以(定案|核准)畫面為準' "$f" && grep -qE '內容順序' "$f" && grep -qE '標題' "$f" || { echo "擋（介面）：要寫「版面、內容順序、標題與文字都以定案畫面為準」（真的不動畫面才寫「畫面改動：無（理由）」）"; fail=1; }
+  grep -qE 'workbench\.html|preview\.html' "$f" || { echo "擋（介面）：要寫出定案畫面的檔案"; fail=1; }
+  grep -qE '對照表|列一張表' "$f" || { echo "擋（介面）：要求開工先列「現有欄位、按鈕、提示各到新畫面哪裡」的表"; fail=1; }
+  grep -qE '並排截圖' "$f" || { echo "擋（介面）：要求交回和定案畫面的並排截圖，並逐條列差異"; fail=1; }
+fi ;; esac
+# v21（12-26 使用者：「擴大先看五行」）：一般實作任務交回五行＋報告檔；介面與資料安全的任務讀全文，要寫明是哪一種
+case "$(basename "$f")" in prompt-impl-ui-*) : ;; prompt-impl-*) grep -qE '^## 交回方式（(五行|全文：(資料安全|介面))' "$f" || { echo "擋（交回方式）：附上 five-lines.md，或寫「## 交回方式（全文：資料安全）」"; fail=1; } ;; esac
+# v22（12-26 使用者：「以第一性原理出發思考 不要疊床架屋 能用數學式就用數學式 再來才是演算法 然後才是一般程式碼」「審查四問」）：
+# 雲端會話讀不到 S/，只寫「照 brief-principles.md」等於沒給。原則的優先順序與四問都要寫在任務書本文裡。
+for k in "第一性原理" "疊床架屋" "數學式.*演算法.*一般程式碼" "從根因處理" "同類的地方" "資料不變式" "為了過關"; do
+  grep -qE "$k" "$f" || { echo "缺（原則全文）：任務書本文要有「$k」；附上 redesign/principles-block.md"; fail=1; }; done
 [ $fail = 0 ] && echo "通過：$f"; exit $fail

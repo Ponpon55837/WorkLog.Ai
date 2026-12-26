@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
-# push-stream.sh <worktree> <branch>: push a stream worktree's HEAD all the way to GitHub and prove it arrived.
+# push-stream.sh <worktree> <branch> [full sha]: push a stream worktree's HEAD all the way to GitHub and prove it arrived.
 # Worktrees under S/ have the local full-clone as origin, so `git push origin` there stops at full-clone (12-20: 9922d4f1
 # looked pushed by ls-remote while GitHub still held 87e4e2ea). This pushes both hops and checks GitHub's branch head.
 set -u
 S=$(cd "$(dirname "$0")" && pwd); wt=$1; br=$2
 sha=$(git -C "$wt" rev-parse HEAD) || exit 2
-git -C "$wt" push -q origin "HEAD:refs/heads/$br" || { echo "push-stream: hop 1 (worktree -> full-clone) failed" >&2; exit 3; }
+# v2 (12-22): an accepted commit can be pushed while later ones are still being written; it must be an ancestor of HEAD.
+if [ -n "${3:-}" ]; then
+  [[ "$3" =~ ^[0-9a-f]{40}$ ]] && git -C "$wt" merge-base --is-ancestor "$3" "$sha" || { echo "push-stream: $3 is not a full SHA behind HEAD" >&2; exit 2; }
+  sha=$3
+fi
+# v3 (12-24): what must stay local, model names and other projects' names are stopped here, before either hop.
+python3 "$S/outbound-check.py" commits "$wt" "$sha" || { echo "push-stream: outbound-check refused" >&2; exit 5; }
+# v4 (12-26): a branch that starts full CI needs st5.sh green on the same tree.
+case $br in claude/backend-redesign-1.8-*)
+  [ -s "$S/ci-ready/$(git -C "$wt" rev-parse "$sha^{tree}")" ] || { echo "push-stream: run st5.sh on this tree first" >&2; exit 6; };;
+esac
+git -C "$wt" push -q origin "$sha:refs/heads/$br" || { echo "push-stream: hop 1 (worktree -> full-clone) failed" >&2; exit 3; }
 for i in 1 2 3 4; do git -C "$S/full-clone" push -q origin "$sha:refs/heads/$br" && break; sleep $((i*5)); done
 for i in 1 2 3; do
   got=$(gh api "repos/ponpon55837/worklog.ai/branches/$(printf %s "$br" | sed 's|/|%2F|g')" --jq .commit.sha 2>/dev/null)
