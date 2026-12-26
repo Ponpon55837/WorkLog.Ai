@@ -22,7 +22,15 @@ import { throughIndex } from "../database-schema.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { deriveKnowledgeApplies } from "./knowledge-applies.js";
 import { pathHash, type PathHash } from "./path-hash.js";
-import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow, SkipReason } from "./projector.js";
+import {
+  PROJECT_OF_RECORD,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type ProjectionDefinition,
+  type ProjectionRow,
+  type SkipReason,
+} from "./projector.js";
 
 export { pathHash, type PathHash };
 
@@ -324,6 +332,7 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
     sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
     derive: (db, owner) =>
       owner.type === "knowledge" ? deriveKnowledgeApplies(db, owner.id) : derive(db, hash, owner),
+    projectOf: PROJECT_OF_RECORD,
     enumerate: owners,
     onDifference(db, table, removed, added) {
       if (table === "session_paths") maintainPathStats(db, table, removed, added);

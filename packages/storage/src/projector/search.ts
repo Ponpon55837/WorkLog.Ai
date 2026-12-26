@@ -12,7 +12,14 @@ import { throughIndex } from "../database-schema.js";
 import { prepareSearchFactReads, searchDocument, type DocType, type SearchDocument } from "../search-documents.js";
 import { tokenize } from "../search-text.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
-import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
+import {
+  PROJECT_OF_RECORD,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type ProjectionDefinition,
+  type ProjectionRow,
+} from "./projector.js";
 
 const ORDINAL_BITS = 12;
 const CHUNKS_PER_DOCUMENT = 2 ** ORDINAL_BITS;
@@ -140,6 +147,7 @@ export const SEARCH: ProjectionDefinition = {
   aggregates: ["search_fts"],
   sourceKeys: { session: [{ type: "doc_type", id: "doc_id" }], knowledge: [{ type: "doc_type", id: "doc_id" }] },
   derive,
+  projectOf: PROJECT_OF_RECORD,
   enumerate: (db, after, limit) => owners(db, after, limit),
   expand: (db, { id }, after, limit) => owners(db, after, limit, id),
   onDifference: indexChunks,

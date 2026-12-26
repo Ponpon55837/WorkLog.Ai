@@ -5,8 +5,8 @@
  * clears it and starts a walk over all owners, and that walk is the build. The callers pass the projections they run.
  *
  * At rest, with no `derive_failed` skip the projection equals a rebuild from the facts. With one, its rows are a subset
- * of that rebuild (a row two owners share is there or not by which was derived last), and every project reads as
- * incomplete.
+ * of that rebuild (a row two owners share is there or not by which was derived last), and the owner's project reads as
+ * incomplete, or every project where the projection cannot tell it (`projectOf`).
  * `sweep.ts` decides when a slice runs.
  */
 import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
@@ -95,6 +95,11 @@ export interface ProjectionDefinition {
    */
   derive(db: DatabaseSync, owner: EntityRef): Derived;
   /**
+   * Per type of an owner whose rows count for one project only: the statement that reads this project by the owner's id.
+   * It parses nothing, so it also answers for an owner `derive` throws for. A type left out reads as of every project.
+   */
+  readonly projectOf?: Readonly<Record<string, string>>;
+  /**
    * All owners, for the build: at most `limit` after the position `after` (null at the start), in a keyset order of the
    * projection's own, so that every owner that exists past a position is in a later batch. A position is made of ids and
    * integers only: it is stored, and a deletion does not look into it.
@@ -120,6 +125,12 @@ export interface ProjectionDefinition {
    */
   afterDeletions?(db: DatabaseSync): void;
 }
+
+/** `projectOf` of a projection owned by the Sessions and the Knowledge. */
+export const PROJECT_OF_RECORD = {
+  session: "SELECT project_id FROM sessions WHERE id = ?",
+  knowledge: "SELECT project_id FROM knowledge WHERE id = ?",
+} as const;
 
 interface QueueRow extends EntityRef {
   readonly revision: number;
@@ -251,9 +262,17 @@ function replaceRows(
   };
 }
 
+/** The project of an owner; null when the projection names none for its type or the owner is gone. One seek. */
+function ownerProject(db: DatabaseSync, { projectOf }: ProjectionDefinition, { type, id }: EntityRef): string | null {
+  const sql = projectOf?.[type];
+  const row = sql ? (db.prepare(sql).get(id) as { project_id: string } | undefined) : undefined;
+  return row?.project_id ?? null;
+}
+
 /**
- * `derive`, or for a throw that is not SQLite's: no rows and a `derive_failed` skip. It only reads, so there is nothing
- * to undo; a SQLite error (busy, full, damaged) would meet the next owner too and fails the slice.
+ * `derive`, or for a throw that is not SQLite's: no rows and a `derive_failed` skip of the owner's project. It only
+ * reads, so there is nothing to undo; a SQLite error (busy, full, damaged) would meet the next owner too and fails the
+ * slice.
  */
 function deriveOrSkip(db: DatabaseSync, projection: ProjectionDefinition, owner: EntityRef): Derived {
   try {
@@ -262,7 +281,7 @@ function deriveOrSkip(db: DatabaseSync, projection: ProjectionDefinition, owner:
     if (hasSqliteResultCode(error)) throw error;
     return {
       rows: Object.fromEntries(projection.tables.map((table) => [table, []])),
-      skips: [{ reason: "derive_failed", projectId: null }],
+      skips: [{ reason: "derive_failed", projectId: ownerProject(db, projection, owner) }],
     };
   }
 }
