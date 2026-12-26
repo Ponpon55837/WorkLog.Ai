@@ -940,6 +940,7 @@ export class WorkIntelligenceStore {
       {
         checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
         checkProjectById: (projectId) => this.checkProjectById(projectId),
+        catchUp: () => this.knowledgePageList.catchUp(),
       },
       this.readScope,
     );
