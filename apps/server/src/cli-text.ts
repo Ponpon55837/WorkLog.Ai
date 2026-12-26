@@ -277,6 +277,12 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": (count: number) =>
       `Project conventions: ${count} will not be kept (over the limit of 5 per project, archived, needing review, or the imported version changed the title or body) and will be imported as ordinary Knowledge.`,
   },
+  knowledgeForks: {
+    "zh-TW": (count: number) =>
+      `規則分岔：匯入後有 ${count} 筆 Knowledge 被不只一條規則取代；這些規則都保留有效，請到待處理清單決定。`,
+    "en-US": (count: number) =>
+      `Rules replaced more than once: after the import, ${count} Knowledge item(s) have several replacements. All of them stay in effect; decide in the pending list.`,
+  },
   knowledgeSessionCleared: {
     "zh-TW": (count: number) =>
       `Knowledge 的 Session 引用：${count} 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。`,
