@@ -342,6 +342,9 @@ export class StoredTimeFindings {
   private readonly byKey = new Map<string, StoredTimeFinding>();
 
   public add(entry: TimeColumn, value: unknown, readings?: ReadonlyMap<string, string>): boolean {
+    // Every time value of a file or table comes through here: only a refused one needs a key.
+    const finding = storedTimeFinding(entry, value, 1, readings);
+    if (!finding) return false;
     const key = JSON.stringify([
       entry.table,
       entry.column,
@@ -349,13 +352,9 @@ export class StoredTimeFindings {
       value instanceof Uint8Array ? value.byteLength : value,
     ]);
     const known = this.byKey.get(key);
-    if (known) {
-      known.count += 1;
-      return true;
-    }
-    const finding = storedTimeFinding(entry, value, 1, readings);
-    if (finding) this.byKey.set(key, finding);
-    return finding !== undefined;
+    if (known) known.count += 1;
+    else this.byKey.set(key, finding);
+    return true;
   }
 
   public get list(): StoredTimeFinding[] {
