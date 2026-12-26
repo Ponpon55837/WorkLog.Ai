@@ -73,6 +73,7 @@ export const API_ERROR_CODES = [
   "knowledge_page_default",
   "knowledge_page_changed",
   "convention_limit_reached",
+  "knowledge_fork_changed",
   "usage_timeout",
   "usage_cancelled",
   "usage_failed",
@@ -1200,6 +1201,30 @@ export type SetKnowledgeConventionResult =
   | { outcome: "knowledge_updated"; knowledge: KnowledgeRecord; conventionCount: number }
   | { outcome: "not_found"; knowledgeId: string }
   | { outcome: "rejected"; reason: "not_active" | "needs_review" | "convention_limit_reached"; knowledgeId: string }
+  | KnowledgeSkippedResult;
+
+/** The replacements of one Knowledge item, for the user who decides which of them holds. */
+export interface KnowledgeForkResult {
+  outcome: "knowledge_fork";
+  /** The replaced item. */
+  replaced: KnowledgeRecord;
+  /** Two branches or more with an active item, and no decision to keep them all. */
+  open: boolean;
+  /** The direct replacements with an active item, themselves or later in their line, and those active items. */
+  branches: Array<{ id: string; ruleIds: string[] }>;
+  /** The active items of every branch: what "keep them all" has to name. */
+  ruleIds: string[];
+  /** The first 20 of `ruleIds` in full. */
+  rules: KnowledgeRecord[];
+}
+
+export type KnowledgeForkQueryResult = KnowledgeForkResult | KnowledgeUpdateNotFoundResult | KnowledgeSkippedResult;
+
+export type KeepKnowledgeForkResult =
+  | { outcome: "knowledge_fork_kept"; knowledgeId: string; ruleIds: string[]; duplicate: boolean }
+  /** `ruleIds` is what holds now; nothing was written. */
+  | { outcome: "rejected"; reason: "fork_changed"; knowledgeId: string; ruleIds: string[] }
+  | KnowledgeUpdateNotFoundResult
   | KnowledgeSkippedResult;
 
 export interface KnowledgeRestoreRejectedResult {

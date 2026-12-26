@@ -12,6 +12,8 @@ import {
   requestKnowledgePageUpdateInputSchema,
   reviewSessionDecisionInputSchema,
   sessionDecisionListQuerySchema,
+  keepKnowledgeForkInputSchema,
+  knowledgeForkQuerySchema,
   setKnowledgeConventionInputSchema,
   updateKnowledgeInputSchema,
   updateKnowledgePageInputSchema,
@@ -126,6 +128,45 @@ export const knowledgeRoutes: Route[] = [
           "This Knowledge cannot be marked as a project convention.",
           { reason: result.reason },
           limit ? "convention_limit_reached" : "conflict",
+        );
+        return;
+      }
+      sendJson(context.response, 200, result);
+    },
+  },
+  {
+    method: "GET",
+    pattern: "/api/knowledge/:knowledgeId/fork",
+    handler: validatedRoute(
+      knowledgeForkQuerySchema,
+      "Invalid knowledge fork query.",
+      ({ url, params }) => ({
+        projectRoot: url.searchParams.get("projectRoot") ?? "",
+        knowledgeId: params.knowledgeId,
+      }),
+      ({ store }, data) => store.getKnowledgeFork(data),
+    ),
+  },
+  {
+    method: "POST",
+    pattern: "/api/knowledge/:knowledgeId/fork/keep",
+    handler: async (context) => {
+      const parsed = parseRequestInput(keepKnowledgeForkInputSchema, {
+        ...(await readJsonObject(context.request)),
+        knowledgeId: context.params.knowledgeId,
+      });
+      if (!parsed.success) {
+        sendError(context.response, 400, "Invalid knowledge fork decision.", flattenInputError(parsed.error));
+        return;
+      }
+      const result = context.store.keepKnowledgeFork(parsed.data);
+      if (result.outcome === "rejected") {
+        sendError(
+          context.response,
+          409,
+          "The active Knowledge that replaced this item changed; read it again before deciding.",
+          { reason: result.reason, ruleIds: result.ruleIds },
+          "knowledge_fork_changed",
         );
         return;
       }

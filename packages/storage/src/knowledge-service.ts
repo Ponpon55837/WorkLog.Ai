@@ -33,6 +33,8 @@ import type {
   RecordedKnowledgeResult,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  KeepKnowledgeForkResult,
+  KnowledgeForkQueryResult,
   SetKnowledgeConventionResult,
   UpdatedKnowledgeResult,
   KnowledgeFeedbackWarningCode,
@@ -62,7 +64,7 @@ import {
 } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
-import { forkMarks, forkMarksOf } from "./knowledge-forks.js";
+import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, rulesOf } from "./knowledge-forks.js";
 import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
 import type { PathContext } from "./search-text.js";
 import type { ReminderFacts } from "./attention-facts.js";
@@ -70,6 +72,7 @@ import { compareSqlText } from "./sql-text-order.js";
 import {
   runAfterImmediateTransaction,
   runImmediateTransaction as runImmediateSqlTransaction,
+  runReadTransaction,
 } from "./sqlite-transaction.js";
 import { readAuditPage, readChangesPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
 import { keysetScope } from "./query/keyset.js";
@@ -197,6 +200,9 @@ const ACTIVE_TRACKED_FROM = `${perTrackedProject("idx_knowledge_project_status_u
 /** One Knowledge item by its key, with its project's name; the project is checked by the caller. */
 const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.project_id = ?`;
+const KNOWLEDGE_BY_IDS_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
+  FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value ORDER BY ids.key`;
+const FORK_RULES_LIMIT = 20;
 /** An active Knowledge item replacing `k`, found through the index of replacements by what they replace. */
 const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("idx_knowledge_supersedes", "successor")}
   WHERE successor.supersedes_id = ${alias}.id AND successor.status = 'active'`;
@@ -1840,6 +1846,74 @@ export class KnowledgeService {
         };
       });
     };
+    return writeFor(this.db, decision, write);
+  }
+
+  public getKnowledgeFork(input: { projectRoot: string; knowledgeId: string }): KnowledgeForkQueryResult {
+    const decision = this.dependencies.checkProjectRoot(input.projectRoot);
+    if (!decision.allowed || !decision.project) {
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
+    }
+    const { id: projectId } = decision.project;
+    return runReadTransaction(this.db, (): KnowledgeForkQueryResult => {
+      const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, projectId) as
+        KnowledgeRow | undefined;
+      if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
+      const fork = forkOf(this.db, row.id)!;
+      const ruleIds = rulesOf(fork);
+      const rules = this.db
+        .prepare(KNOWLEDGE_BY_IDS_SQL)
+        .all(idListJson(ruleIds.slice(0, FORK_RULES_LIMIT))) as KnowledgeRow[];
+      const [replaced, ...records] = this.withKnowledgeTrustMany([row, ...rules].map(toKnowledge));
+      return {
+        outcome: "knowledge_fork",
+        replaced: replaced!,
+        open: fork.open,
+        branches: fork.branches,
+        ruleIds,
+        rules: records,
+      };
+    });
+  }
+
+  /**
+   * The user's decision that every replacement of an item holds. It names the active items the user was shown and is
+   * refused when they are not the ones that are active now; what it covers is their branches, so a later version of one
+   * of them asks nothing again and a new branch does.
+   */
+  public keepKnowledgeFork(input: {
+    projectRoot: string;
+    knowledgeId: string;
+    ruleIds: readonly string[];
+  }): KeepKnowledgeForkResult {
+    const decision = this.dependencies.checkProjectRoot(input.projectRoot);
+    if (!decision.allowed || !decision.project) {
+      return refusal(decision, { projectRoot: decision.canonicalRoot });
+    }
+    const { id: projectId } = decision.project;
+    const write = (): KeepKnowledgeForkResult =>
+      runImmediateSqlTransaction(this.db, (): KeepKnowledgeForkResult => {
+        const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, projectId) as
+          KnowledgeRow | undefined;
+        if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
+        const fork = forkOf(this.db, row.id)!;
+        const ruleIds = rulesOf(fork);
+        const seen = new Set(input.ruleIds);
+        if (fork.branches.length < 2 || seen.size !== ruleIds.length || !ruleIds.every((id) => seen.has(id))) {
+          return { outcome: "rejected", reason: "fork_changed", knowledgeId: row.id, ruleIds };
+        }
+        const kept = { outcome: "knowledge_fork_kept", knowledgeId: row.id, ruleIds } as const;
+        if (!fork.open) return { ...kept, duplicate: true };
+        const before = toKnowledge(row);
+        this.insertKnowledgeAudit({
+          knowledge: { ...before, [KEPT_BRANCHES_FIELD]: fork.branches.map(({ id }) => id) } as KnowledgeRecord,
+          before,
+          action: "updated",
+          changedFields: [KEPT_BRANCHES_FIELD],
+          occurredAt: nowIso(),
+        });
+        return { ...kept, duplicate: false };
+      });
     return writeFor(this.db, decision, write);
   }
 

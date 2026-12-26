@@ -2276,6 +2276,7 @@
       "pending": "Pending",
       "processing": "Agent processing",
       "review": "Needs checking",
+      "forked": "Replaced by more than one item",
       "stale": "Possibly stale",
       "requested": "Update requested",
       "newData": "New data",

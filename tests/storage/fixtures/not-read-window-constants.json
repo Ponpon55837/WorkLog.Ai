@@ -22,6 +22,9 @@
       "APPLIES_TO_MATCH_UNIT_LIMIT": "work-budget",
       "CACHE_LIMIT": "cache"
     },
+    "packages/storage/src/attention-service.ts": {
+      "FORK_NAMED_LIMIT": "display-cap-with-count"
+    },
     "packages/storage/src/context-recall-service.ts": {
       "CONTEXT_OMITTED_ID_LIMIT": "display-cap-with-count",
       "CONTEXT_OMITTED_PATH_ENTRY_LIMIT": "display-cap-with-count",
@@ -81,6 +84,9 @@
     "packages/storage/src/knowledge-search-service.ts": {
       "RELAXED_APPLIES_TO_LIMIT": "ranked-top-n",
       "RELAXED_MATCH_LIMIT": "ranked-top-n"
+    },
+    "packages/storage/src/knowledge-service.ts": {
+      "FORK_RULES_LIMIT": "display-cap-with-count"
     },
     "packages/storage/src/later-change-index.ts": {
       "DIRECT_SCAN_PATTERNS": "work-budget",

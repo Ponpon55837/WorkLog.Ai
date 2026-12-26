@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgeForkMark } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import type { ChainRow } from "./knowledge-service.js";
-import { byIdList, idListJson } from "./query/single-candidate.js";
+import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 
 /**
@@ -14,8 +14,25 @@ import { compareSqlText } from "./sql-text-order.js";
  *
  * p is on none of its own branches, so items that replace one another in a circle still have an answer.
  */
+export interface KnowledgeFork {
+  id: string;
+  projectId: string;
+  branches: Array<{ id: string; ruleIds: string[] }>;
+  open: boolean;
+}
+
+export interface UndecidedFork {
+  id: string;
+  projectId: string;
+  projectName: string;
+  title: string;
+  /** In id order. */
+  ruleIds: string[];
+  newestRuleAt: string;
+}
+
 /** The field of an audit snapshot that holds a "keep them all" decision: the branches it was about. */
-const KEPT_BRANCHES_FIELD = "keptSuccessorIds";
+export const KEPT_BRANCHES_FIELD = "keptSuccessorIds";
 const KEPT_BRANCHES_CHANGE = JSON.stringify([KEPT_BRANCHES_FIELD]);
 const NAMED_LIMIT = 3;
 
@@ -77,6 +94,21 @@ const FAMILIES_ABOVE_SQL = `WITH RECURSIVE above(id, project_id) AS (
       WHERE c.supersedes_id = p.id AND c.project_id = p.project_id
     ) > 1`)}`;
 
+const FAMILIES_OF_SQL = `WITH RECURSIVE ${FAMILY_SQL(`SELECT p.id, p.project_id, p.status, p.supersedes_id
+    FROM ${byIdList("sqlite_autoindex_knowledge_1", "p")} ON p.id = ids.value`)}`;
+
+/** Every item of a tracked project that more than one item replaced: a walk of the index of replacements only. */
+const REPLACED_TWICE_SQL = (scoped: boolean) => `SELECT p.id
+  FROM (SELECT r.supersedes_id AS id FROM ${throughIndex("idx_knowledge_supersedes", "r")}
+    WHERE r.supersedes_id IS NOT NULL GROUP BY r.supersedes_id HAVING COUNT(*) > 1) AS replaced
+  CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "p")} ON p.id = replaced.id
+  WHERE ${TRACKED_PROJECT_SQL("p")}${scoped ? " AND p.project_id = ?" : ""}`;
+
+const REPLACED_SQL = `SELECT p.id, p.title, ${PROJECT_NAME_SQL("p")} AS project_name
+  FROM ${byIdList("sqlite_autoindex_knowledge_1", "p")} ON p.id = ids.value`;
+const RECORDED_AT_SQL = `SELECT k.id, k.created_at
+  FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`;
+
 const KEPT_SQL = `SELECT a.knowledge_id AS id, a.after_json -> '${KEPT_BRANCHES_FIELD}' AS kept
   FROM ${byIdList("idx_knowledge_audit_knowledge_occurred", "a")} ON a.knowledge_id = ids.value
   WHERE a.changed_fields_json = ?`;
@@ -107,7 +139,7 @@ function keptDecisions(db: DatabaseSync, ids: readonly string[]): Map<string, st
 }
 
 /**
- * The replacement trees of `rows`, and the branches and rules above. One pass lists the active items so that
+ * The replacement trees of `rows`, and what `KnowledgeFork` defines on them. One pass lists the active items so that
  * each subtree is a stretch of the list; every answer is then a sum over a node's own children. O(n log n) for n rows,
  * the sort of siblings by id, whatever the depth; no recursion.
  */
@@ -157,6 +189,24 @@ class KnowledgeFamilies {
       circle.forks = circle.nodes.filter((node) => this.opened.has(node.row.id));
       circle.aside = circle.forks.reduce((sum, node) => sum + aside(node).count, 0);
     }
+  }
+
+  public openForks(): KnowledgeFork[] {
+    return [...this.opened.keys()].map((id) => this.fork(id)!);
+  }
+
+  public fork(id: string): KnowledgeFork | undefined {
+    const node = this.nodes.get(id);
+    if (!node) return undefined;
+    return {
+      id,
+      projectId: node.row.projectId,
+      branches: this.branchesOf(node).map((branch) => ({
+        id: branch.id,
+        ruleIds: this.names(node, branch, branch.count).sort(compareSqlText),
+      })),
+      open: this.opened.has(id),
+    };
   }
 
   /** For each active item on a branch of an open fork, the active items on the other branches, the nearest fork first. */
@@ -298,4 +348,59 @@ export function forkMarksOf(
     db,
     items.flatMap((item) => (item.status === "active" && item.supersedesId ? [item.id] : [])),
   );
+}
+
+/** rules(p), in id order. */
+export function rulesOf(fork: KnowledgeFork): string[] {
+  return fork.branches.flatMap(({ ruleIds }) => ruleIds).sort(compareSqlText);
+}
+
+/** The branches of one item, decided or not. */
+export function forkOf(db: DatabaseSync, id: string): KnowledgeFork | undefined {
+  return readFamilies(db, FAMILIES_OF_SQL, [id]).fork(id);
+}
+
+/** The undecided forks of the tracked projects, or of one, each by the item its replacements replaced. */
+export function openForks(db: DatabaseSync, projectId?: string): UndecidedFork[] {
+  const replaced = db
+    .prepare(REPLACED_TWICE_SQL(projectId !== undefined))
+    .all(...(projectId === undefined ? [] : [projectId])) as Array<{ id: string }>;
+  if (replaced.length === 0) return [];
+  const families = readFamilies(
+    db,
+    FAMILIES_OF_SQL,
+    replaced.map(({ id }) => id),
+  );
+  return describeForks(db, families.openForks());
+}
+
+/** The undecided fork of one item, read by its key. */
+export function openForkOf(db: DatabaseSync, projectId: string, id: string): UndecidedFork | undefined {
+  const fork = forkOf(db, id);
+  return fork?.open && fork.projectId === projectId ? describeForks(db, [fork])[0] : undefined;
+}
+
+function describeForks(db: DatabaseSync, forks: readonly KnowledgeFork[]): UndecidedFork[] {
+  if (forks.length === 0) return [];
+  const read = <Row extends { id: string }>(sql: string, ids: readonly string[]) =>
+    new Map((db.prepare(sql).all(idListJson(ids)) as unknown as Row[]).map((row) => [row.id, row]));
+  const replaced = read<{ id: string; title: string; project_name: string }>(
+    REPLACED_SQL,
+    forks.map(({ id }) => id),
+  );
+  const rules = forks.map((fork) => ({ fork, ruleIds: rulesOf(fork) }));
+  const recorded = read<{ id: string; created_at: string }>(RECORDED_AT_SQL, [
+    ...new Set(rules.flatMap(({ ruleIds }) => ruleIds)),
+  ]);
+  return rules.map(({ fork, ruleIds }) => ({
+    id: fork.id,
+    projectId: fork.projectId,
+    projectName: replaced.get(fork.id)!.project_name,
+    title: replaced.get(fork.id)!.title,
+    ruleIds,
+    newestRuleAt: ruleIds.reduce((newest, id) => {
+      const at = recorded.get(id)!.created_at;
+      return at > newest ? at : newest;
+    }, ""),
+  }));
 }

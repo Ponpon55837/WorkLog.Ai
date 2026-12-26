@@ -65,6 +65,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 | `knowledge_page_default` | 409 | 預設知識頁（`architecture`、`in-progress`、`pitfalls`）不能刪除。 |
 | `knowledge_page_changed` | 409 | 知識頁刪除時，這一頁的版本數已不是確認時的 `expectedVersionCount`（確認之後又存了新版本）；沒有刪除任何內容。重新讀 `version-count` 並再次確認。 |
 | `convention_limit_reached` | 409 | 這個專案已有 5 筆專案慣例；先取消一筆再設定。 |
+| `knowledge_fork_changed` | 409 | 「都保留」送來的清單和目前有效的規則不同（例如其中一條剛改版，或只剩一條）；沒有寫入。`details.ruleIds` 是目前的清單，重新讀取後再決定。 |
 | `usage_timeout` | 504 | Agent 用量掃描超過 60 秒；縮小時間範圍或專案後再試。 |
 | `usage_cancelled` | 499 | Agent 用量掃描已取消（客戶端中斷，或被較新的掃描取代）。 |
 | `usage_failed` | 500 | Agent 用量掃描失敗；回應不含路徑或內部訊息。 |
@@ -160,6 +161,8 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | POST     | `/api/knowledge`                                 | 保存 Agent 明確提交的 Knowledge；有 `warnings` 時另帶 `warningCodes`（同順序的代碼：`supersedes_not_found`、`convention_withdrawn`、`applies_to_broad`、`breadth_unchecked`） |
 | PATCH    | `/api/knowledge/:id`                             | 在 project policy 通過後更新或封存 Knowledge；恢復的 Knowledge 只要取代鏈上任何一層後繼仍是 active，回 200 `{ outcome: "rejected", reason: "superseded_by_active", knowledgeId, successorId }` 且不寫入（`successorId` 是最近的 active 後繼）；恢復成功時同時封存它仍是 active 的前代；改了 `appliesTo` 時回應帶 `appliesToBreadth` 與 `warnings`；有 `warnings` 時另帶 `warningCodes`（代碼同上一列） |
 | PUT      | `/api/knowledge/:id/convention`                  | body `{ projectRoot, confirmed }`：把 Knowledge 設為或取消專案慣例（只有 Web／REST 能做，MCP 沒有對應工具）。只有 active 且沒有 needsReview 的項目可設；每個專案最多 5 筆，超過回 409 `convention_limit_reached`，其他不符資格回 409 `conflict`（`details.reason`：`not_active`、`needs_review`）。不改 `updatedAt`；稽核為 `updated`，`changedFields` 含 `convention`。回傳 `{ outcome: "knowledge_updated", knowledge, conventionCount }`；找不到回 200 `not_found`，專案未追蹤回 200 `skipped`。封存、被取代、被指出矛盾或 Agent 改標題／內文時自動撤回（`conventionWithdrawal`：`at`、`by`、`reason`） |
+| GET      | `/api/knowledge/:id/fork?projectRoot=...`        | 一筆 Knowledge 被不只一條規則取代時，供使用者裁決的內容（詳見「規則分岔」）；`:id` 是被取代的那一筆 |
+| POST     | `/api/knowledge/:id/fork/keep`                   | body `{ projectRoot, ruleIds }`：使用者決定這些取代都保留（只有 REST 能做，MCP 沒有對應工具；詳見「規則分岔」） |
 | GET      | `/api/knowledge/:id/history?projectRoot=...`     | 讀取 Knowledge audit history；先通過 project policy。第一次讀取回傳 `history` 與 `feedback` 兩個分頁物件 `{ items, completeness }`（audit 與確認／推翻，各自最新到最舊；已撤回的確認也列出，帶 `reversedAt`，只有 `feedback` 項目有這個欄位，Knowledge 的 `evidence` 計數仍只算有效的確認），`limit` 為每頁筆數（1–200，預設 100）。某份清單的 `completeness` 為 `partial` 時，帶它的 `nextCursor` 當 `cursor` 再讀：回應是 `{ outcome: "knowledge_history_page", list: "history" 或 "feedback", items, completeness }`，只含那份清單的下一頁。同一毫秒內的 audit 依寫入順序（`sequence`）排列。無效的 cursor 回 200 `{ outcome: "invalid_cursor", reason }` |
 | GET      | `/api/session-decisions`                         | 列出 Agent 自主決策（Session `workSummary.decisions` 標記的項目）；可帶 `projectRoot`（先通過 project policy）、`status`（`pending` 預設或 `all`）、`limit`（1–200，預設 50）、`retired`（`exclude` 預設、`include` 或 `only`：已退役的決策是改寫 Session 摘要後已不在摘要中、但已審核過的決策，帶 `retiredAt`）；回傳 `outcome: "session_decisions"`、`items` 與 `pendingCount`（只計算未退役的決策），非 tracked 專案回傳 `skipped`；決策的 `reviewedAt` 與 `reviewedBy` 只在 `reviewStatus` 不是 `pending` 時帶出 |
 | PATCH    | `/api/session-decisions/:id/review`              | 人工審核一筆決策：body `{ projectRoot, reviewStatus }`，`reviewStatus` 為 `confirmed`、`rejected` 或 `promoted`（`promoted` 另帶已存在的 `knowledgeId`）；回傳 `session_decision_reviewed`（重送相同結果為 `duplicate: true`），找不到回 `not_found` |
@@ -417,6 +420,17 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 總覽 URL 使用 attentionProject、attentionKind、attentionPage、attentionSize。Knowledge 的來源深連結為 `/knowledge/list?project=<id>&knowledge=<id>`，知識頁使用 knowledgePage，補填頁 `/projects/backfill?project=<id>&backfillRequest=<id>`；整理請求不再出現在提醒中（cleanupRequest 只用於整理側面板）。尚未加入稍後、不顯示或一般解除提醒的寫入 API。
 
+### 規則分岔
+
+兩條 Knowledge 取代同一筆時（兩台電腦各自取代再互相匯入，或在同一台取代兩次），兩條都保留有效，原本那筆維持封存；沒有任何流程會依時間自動封存其中一條。
+
+- 分支：直接取代原記錄、而且自己或後續改版仍有效的那一條。有兩個以上分支，而且沒有一次「都保留」涵蓋全部分支時，就是還沒裁決。
+- 提醒：`GET /api/attention` 的 `kind` 是 `knowledge`、`reason` 是 `forked`，`sourceId` 是原記錄，`count` 是目前有效的規則數，`target.knowledgeIds` 列出其中最多 3 筆。可以延後或隱藏；出現沒看過的規則（包括其中一條改版）才會再出現。原記錄同時需要核對時，先列分岔。
+- `GET /api/knowledge/:id/fork` 回 `{ outcome: "knowledge_fork", replaced, open, branches, ruleIds, rules }`。`replaced` 是原記錄；`open` 表示還沒裁決；`branches` 每項是 `{ id, ruleIds }`，一個分支可能有不只一條有效規則；`ruleIds` 是全部有效規則的 id；`rules` 是前 20 筆的完整內容。找不到回 `not_found`。
+- 裁決有三種。封存其中一條：`PATCH /api/knowledge/:id`。寫一條新的取代兩者：`POST /api/knowledge` 以 `supersedesId` 指向其中一條，再封存其他幾條。都保留：`POST /api/knowledge/:id/fork/keep`，`ruleIds`（2–1,000 筆）要和目前全部有效規則完全相同，順序不限。
+- 「都保留」成功回 `{ outcome: "knowledge_fork_kept", knowledgeId, ruleIds, duplicate }`；已經裁決過時 `duplicate: true`，不寫入。清單不同回 409 `knowledge_fork_changed`，不寫入。
+- 裁決寫在原記錄的歷程（`changedFields: ["keptSuccessorIds"]`，存的是分支 id），跟著匯出檔走，匯入的電腦不會再問。之後某一支再改版不再問；出現新的分支才再問。
+
 ### 相關工作提示
 
 `GET /api/sessions/:sessionId/related` 為唯讀端點；未知 query 被拒絕。限記錄中專案、未作廢來源、已確認且 1–20 個檔案。缺失／停用／作廢來源回傳 `state: unavailable` 與 `reason: source_unavailable`，不洩漏標題。其他 reason 為 `files_unconfirmed`／`no_files`／`too_many_files`。
@@ -445,7 +459,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 `PATCH /api/attention/preferences` 接受 `projectId`、`kind`、`sourceId`、`sourceRevision`、`expectedRevision` 與 `action=snooze|hide|restore`。七天期限由伺服器時計算。交易內重核 tracked 專案、來源及偏好修訂；過期來源或修訂回 409，無來源回 404，停用專案安靜 skipped。跨專案的全域請求不提供偏好操作。這是 Web 顯示意圖，不會結案、取消或修改來源資料，也沒有對應 MCP 寫入工具。
 
-migration 30 保存每個專案／類型／來源一筆最新偏好。一則隱藏或延後中的提醒要同時符合三件事才繼續藏著：延後還沒到期、提醒自己的內容沒變、現在和它有關的紀錄都在按下當時看過的紀錄裡。紀錄按「哪一次」分：知識頁的更新請求按請求時間，Session 按完成時間，待辦按最後一次回到待處理的時間，知識頁的待核對項目另按該段最後一次核對與來源最後一次作廢或還原的時間，所以同一個請求再提一次、同一個 Session 接續做完一次、項目重新打開、來源核對後又改，都算新的。和提醒無關的紀錄、紀錄改文字、作廢或刪除，不會讓它重新出現。各類的內容與相關紀錄：Knowledge 是標題、內文、適用範圍，以及仍有效的衝突 Session 與之後改到同一批檔案的 Session；知識頁是標題、問題、段落，以及更新請求、來源、待核對項目與確定相關的等待 Session；未結項與補資料是專案裡的那些項目；整理與補資料請求是狀態；決定沒有相關紀錄。升級不讀也不改偏好列：1.8 之前存的值不是這個格式，所以升級後，之前藏起來的提醒會再出現一次，再藏一次即可。匯入這類檔案或還原舊備份也一樣。
+migration 30 保存每個專案／類型／來源一筆最新偏好。一則隱藏或延後中的提醒要同時符合三件事才繼續藏著：延後還沒到期、提醒自己的內容沒變、現在和它有關的紀錄都在按下當時看過的紀錄裡。紀錄按「哪一次」分：知識頁的更新請求按請求時間，Session 按完成時間，待辦按最後一次回到待處理的時間，知識頁的待核對項目另按該段最後一次核對與來源最後一次作廢或還原的時間，所以同一個請求再提一次、同一個 Session 接續做完一次、項目重新打開、來源核對後又改，都算新的。和提醒無關的紀錄、紀錄改文字、作廢或刪除，不會讓它重新出現。各類的內容與相關紀錄：Knowledge 是標題、內文、適用範圍，以及仍有效的衝突 Session 與之後改到同一批檔案的 Session；規則分岔是目前有效的規則；知識頁是標題、問題、段落，以及更新請求、來源、待核對項目與確定相關的等待 Session；未結項與補資料是專案裡的那些項目；整理與補資料請求是狀態；決定沒有相關紀錄。升級不讀也不改偏好列：1.8 之前存的值不是這個格式，所以升級後，之前藏起來的提醒會再出現一次，再藏一次即可。匯入這類檔案或還原舊備份也一樣。
 
 分不出是否和提醒有關的紀錄不會讓提醒重新出現；item 在這種情況帶 `undetermined`（筆數）。Knowledge 清單單次讀取的預算用完時，隱藏或延後中的記錄會逐筆重新比對。相關紀錄只在有偏好的項目與按下去的那一則才讀，所以 `undetermined` 只出現在有偏好的項目上。`sourceRevision` 由不必讀相關紀錄的彙總值組成（筆數與最新寫入序號等），同一專案裡和該提醒無關的寫入也可能讓它過期而回 409。
 

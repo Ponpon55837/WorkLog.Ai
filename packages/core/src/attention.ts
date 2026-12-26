@@ -11,7 +11,7 @@ export const ATTENTION_KINDS = [
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 export type AttentionReason =
-  "failed" | "pending" | "processing" | "review" | "stale" | "requested" | "new_data" | "open" | "missing";
+  "failed" | "pending" | "processing" | "review" | "forked" | "stale" | "requested" | "new_data" | "open" | "missing";
 
 export interface AttentionQuery {
   projectId?: string;
@@ -45,6 +45,8 @@ export interface AttentionItem {
     from?: string;
     to?: string;
     slug?: string;
+    /** Of a fork: up to 3 of the active items that replaced `sourceId`; `count` counts them all. */
+    knowledgeIds?: string[];
   };
 }
 

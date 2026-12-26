@@ -1442,6 +1442,8 @@ export const storedKnowledgeSnapshotSchema = z.object({
       reason: z.enum(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
     })
     .optional(),
+  /** On the record a user decided to keep every replacement of: the direct replacements the decision covers. */
+  keptSuccessorIds: z.array(storedRecordIdSchema).optional(),
 });
 const knowledgePageSectionsSchema = knowledgePageSectionsSchemaFor(knowledgePageSectionSchema);
 const agentKnowledgePageSectionSchema = knowledgePageSectionSchemaFor(AGENT_SAVE_SOURCE_INPUT_MAX);
@@ -1761,6 +1763,18 @@ export const setKnowledgeConventionInputSchema = z.object({
   knowledgeId: z.string().trim().min(1).max(200),
   confirmed: z.boolean(),
 });
+
+export const knowledgeForkQuerySchema = z.object({
+  projectRoot: z.string().trim().min(1).max(1_000),
+  knowledgeId: z.string().trim().min(1).max(200),
+});
+
+export const keepKnowledgeForkInputSchema = knowledgeForkQuerySchema
+  .extend({
+    /** Every active item the user was shown, so a decision never covers one they did not see. */
+    ruleIds: z.array(z.string().trim().min(1).max(200)).min(2).max(1_000),
+  })
+  .strict();
 
 export const knowledgeQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),

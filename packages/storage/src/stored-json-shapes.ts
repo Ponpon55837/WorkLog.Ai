@@ -96,6 +96,7 @@ const KNOWLEDGE_SNAPSHOT: StoredJsonShape = {
         reason: oneOf(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
       },
     },
+    keptSuccessorIds: { item: recordId },
   },
 };
 /** A changed-file entry without its path; without the names, a range in one entry could overwrite another's sources. */

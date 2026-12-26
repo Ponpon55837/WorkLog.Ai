@@ -31,6 +31,7 @@ export const attentionReasonKeys = {
   pending: "attention.reasons.pending",
   processing: "attention.reasons.processing",
   review: "attention.reasons.review",
+  forked: "attention.reasons.forked",
   stale: "attention.reasons.stale",
   requested: "attention.reasons.requested",
   new_data: "attention.reasons.newData",

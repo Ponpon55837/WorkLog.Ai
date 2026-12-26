@@ -15,6 +15,8 @@ import {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { isSeen, type ReminderFacts, SEEN_PREFIX, seenRevisionOf, sourceRevisionOf } from "./attention-facts.js";
+import { DataRevisionCache } from "./data-revision-cache.js";
+import { openForkOf, openForks, type UndecidedFork } from "./knowledge-forks.js";
 import type { PageReminders } from "./knowledge-page-service.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
@@ -82,6 +84,7 @@ type PreferenceRow = {
   revision: number;
 };
 const SOURCE_LIMIT = 200;
+const FORK_NAMED_LIMIT = 3;
 const MISSING_DETAILS = "(s.changed_files_confirmed = 0 OR s.verification_json IS NULL)";
 /** The records each counted reminder is about, by key: each binds the id list, then the project. */
 const ROWS_BY_KEY: Record<"outstanding" | "metadata", string> = {
@@ -99,6 +102,7 @@ const ROWS_BY_KEY: Record<"outstanding" | "metadata", string> = {
 const PRIORITY: Record<AttentionReason, number> = {
   failed: 0,
   review: 0,
+  forked: 0,
   pending: 1,
   stale: 2,
   requested: 3,
@@ -141,6 +145,27 @@ function knowledgePointer(item: InDoubtKnowledge): Reminder {
   });
 }
 
+function forkPointer(fork: UndecidedFork): Reminder {
+  return pointer(
+    "knowledge",
+    {
+      source_id: fork.id,
+      project_id: fork.projectId,
+      project_name: fork.projectName,
+      title: fork.title,
+      reason: "forked",
+      count: fork.ruleIds.length,
+      updated_at: fork.newestRuleAt,
+    },
+    { knowledgeIds: fork.ruleIds.slice(0, FORK_NAMED_LIMIT) },
+  );
+}
+
+/** A fork is about its active rules and nothing else: a new one brings the reminder back, whatever its branch. */
+function forkFacts(fork: UndecidedFork): ReminderFacts {
+  return { own: ["forked"], related: fork.ruleIds };
+}
+
 /** A request is compared by its status and a decision by nothing but its being there. */
 function rowFacts(kind: AttentionKind, reason: AttentionReason): ReminderFacts {
   return { own: kind === "decision" ? [] : [reason], related: [] };
@@ -159,10 +184,14 @@ export class AttentionPreferenceError extends Error {
 }
 
 export class AttentionService {
+  private readonly forks: DataRevisionCache<UndecidedFork[]>;
+
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: AttentionDependencies,
-  ) {}
+  ) {
+    this.forks = new DataRevisionCache(db);
+  }
 
   public list(query: AttentionQuery = {}): AttentionResult {
     if (query.projectId) {
@@ -358,6 +387,8 @@ export class AttentionService {
     input: UpdateAttentionPreference,
   ): { id: string; state: unknown; facts: ReminderFacts } | undefined {
     if (input.kind === "knowledge") {
+      const fork = openForkOf(this.db, input.projectId, input.sourceId);
+      if (fork) return { id: forkPointer(fork).id, state: fork.ruleIds, facts: forkFacts(fork) };
       const item = this.dependencies.knowledgeInDoubtOf(input.projectId, input.sourceId);
       const facts = item && this.dependencies.knowledgeFacts([item]).get(item.id);
       return (
@@ -424,7 +455,15 @@ export class AttentionService {
         });
         for (const item of this.dependencies.knowledgeInDoubtByKey(project, left)) listed.set(item.id, item);
       }
-    const items = [...listed.values()].map(knowledgePointer);
+    // An item both forked and in doubt shows the fork: the two would share one id and one stored choice.
+    const forks = new Map(
+      this.forks.get(projectId ?? "*", () => openForks(this.db, projectId)).map((fork) => [fork.id, fork]),
+    );
+    const items = [
+      ...[...forks.values()].map(forkPointer),
+      ...[...listed.values()].filter(({ id }) => !forks.has(id)).map(knowledgePointer),
+    ];
+    const inDoubt = (item: Reminder) => !forks.has(item.sourceId);
     const complete = result.unchecked === 0;
     /** The records of `wanted`, one the list's shared budget left out compared again by itself. */
     const compared = (wanted: readonly Reminder[]): InDoubtKnowledge[] => {
@@ -446,12 +485,17 @@ export class AttentionService {
         available: result.available,
       },
       facts: (wanted) => {
-        const facts = this.dependencies.knowledgeFacts(compared(wanted));
-        return new Map(wanted.map((item) => [item.id, facts.get(item.sourceId)!]));
+        const facts = this.dependencies.knowledgeFacts(compared(wanted.filter(inDoubt)));
+        return new Map(
+          wanted.map((item) => {
+            const fork = forks.get(item.sourceId);
+            return [item.id, fork ? forkFacts(fork) : facts.get(item.sourceId)!];
+          }),
+        );
       },
       states: (wanted) => {
-        const states = this.dependencies.knowledgeStates(compared(wanted));
-        return new Map(wanted.map((item) => [item.id, states.get(item.sourceId)]));
+        const states = this.dependencies.knowledgeStates(compared(wanted.filter(inDoubt)));
+        return new Map(wanted.map((item) => [item.id, forks.get(item.sourceId)?.ruleIds ?? states.get(item.sourceId)]));
       },
     };
   }

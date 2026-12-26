@@ -100,7 +100,7 @@ function finalizeMore(
 }
 
 /**
- * The six `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
+ * The seven `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
  * that changes the value it holds (a row whose write left the value alone would prove nothing about a stale answer).
  */
 const CACHES = [
@@ -148,6 +148,28 @@ const CACHES = [
     read: (store: WorkIntelligenceStore, root: string) => store.getContext(root),
     write: (store: WorkIntelligenceStore, root: string) =>
       finalizeMore(store, root, "w", { decisions: ["Keep the map."] }),
+  },
+  {
+    cache: "AttentionService.forks",
+    field: "forks",
+    read: (store: WorkIntelligenceStore) => store.getAttention({ kind: "knowledge" }),
+    write: (store: WorkIntelligenceStore, root: string) => {
+      const rule = (key: string, supersedesId?: string): string => {
+        const result = store.recordKnowledge({
+          projectRoot: root,
+          idempotencyKey: key,
+          kind: "decision",
+          title: `Rule ${key}`,
+          body: `Rule ${key} keeps a map.`,
+          ...(supersedesId ? { supersedesId } : {}),
+        });
+        if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
+        return result.knowledge.id;
+      };
+      const replaced = rule("replaced");
+      rule("first", replaced);
+      rule("second", replaced);
+    },
   },
 ] as const;
 
@@ -230,7 +252,7 @@ async function watchCaches(caches: Map<string, DataRevisionCache<unknown>>, run:
 }
 
 describe("each DataRevisionCache computes once per revision and key, and serves what a recompute would", () => {
-  it("finds exactly the six caches the rows below name, so a seventh needs its own row", () => {
+  it("finds exactly the seven caches the rows below name, so an eighth needs its own row", () => {
     const { open } = seeded();
     expect([...cachesOf(open()).keys()].sort()).toEqual(CACHES.map((row) => row.field).sort());
   });
