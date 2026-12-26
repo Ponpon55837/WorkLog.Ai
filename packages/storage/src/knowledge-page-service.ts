@@ -91,6 +91,7 @@ import { byPosition, placeUnder, SessionsAfter, type PageWaiting } from "./knowl
 import type { ReminderFacts } from "./attention-facts.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { ReadScope } from "./read-scope.js";
+import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import {
   baselineOf,
   parseMarks,
@@ -848,6 +849,26 @@ function storedBaseline(value: string | null | undefined): string | null {
  */
 function readBaseline(readAt: string, now: string): string {
   return readAt < now ? readAt : now;
+}
+
+/**
+ * `C′` of a section a write sets while it has sources its read did not show (`P′ ≠ ∅`). Its content may be what those
+ * unshown sections say, so it is no newer than any of them: `min(readBaseline, min{C(τ) : τ ∈ H})`, unknown (null)
+ * when one of them has no known baseline. An export carries this time, so another computer names those sources too.
+ */
+function unreadBaseline(
+  stored: readonly StoredKnowledgePageSection[],
+  pageSourcedThrough: string | null,
+  hidden: bigint | undefined,
+  read: string,
+): string | null {
+  let low: string | null = read;
+  stored.forEach((section, index) => {
+    if (!hidden || !(hidden & (1n << BigInt(index)))) return;
+    const baseline = baselineOf(section, pageSourcedThrough);
+    low = low === null || baseline === null ? null : baseline < low ? baseline : low;
+  });
+  return low;
 }
 
 /**
@@ -2426,6 +2447,8 @@ export class KnowledgePageService {
         read.readStart,
       );
       const k = Math.min(token.readRevision, currentDataRevision(this.db));
+      const shown = readBaseline(token.readAt, now);
+      const unshown = unreadBaseline(stored, current.sourced_through, read.hidden, shown);
       this.db
         .prepare(
           `UPDATE knowledge_pages
@@ -2436,9 +2459,10 @@ export class KnowledgePageService {
         .run(
           serializeStoredSections(
             redacted.value,
-            merged.sections.map((section) =>
-              "sourcedThrough" in section ? (section.sourcedThrough ?? null) : readBaseline(token.readAt, now),
-            ),
+            merged.sections.map((section, index) => {
+              if ("sourcedThrough" in section) return section.sourcedThrough ?? null;
+              return stale[index]!.length > 0 ? unshown : shown;
+            }),
             now,
           ),
           version,
@@ -3035,18 +3059,20 @@ export class KnowledgePageService {
         // or unknown (`carriedSections`).
         const revision = currentDataRevision(this.db);
         const whole = (baseline: string, k: number) => ({
-          baselines: sections.map(() => baseline),
+          baselines: sections.map((): string | null => baseline),
           marks: sections.map((): SectionMark => ({ k, stale: [] })),
         });
         const fromRead = (claimed: CheckedReviewToken) => {
           const stored = parseStoredSections(current.sections_json);
           const unread = this.unreadSources(current, maskedHeadings(stored, claimed.hidden));
           const stale = readStale(stored, redactedSections.value, unread);
-          const { baselines, marks } = whole(
-            readBaseline(claimed.readAt, now),
-            Math.min(claimed.readRevision, revision),
-          );
-          return { baselines, marks: marks.map(({ k }, index): SectionMark => ({ k, stale: stale[index]! })) };
+          const shown = readBaseline(claimed.readAt, now);
+          const unshown = unreadBaseline(stored, current.sourced_through, claimed.hidden, shown);
+          const k = Math.min(claimed.readRevision, revision);
+          return {
+            baselines: stale.map((ids) => (ids.length > 0 ? unshown : shown)),
+            marks: stale.map((ids): SectionMark => ({ k, stale: ids })),
+          };
         };
         const { baselines, marks } =
           author === "web"
@@ -3389,10 +3415,18 @@ export class KnowledgePageService {
       ...read,
       pageRef: tokenRef(row.id),
       version: row.version,
-      versionRef: tokenRef(versionId),
+      versionRef: this.versionRef(versionId),
       questionDigest: digest,
       basis: read.basis ?? this.currentBasisDigest(row, readPageBasis(this.db, row.project_id, publicSections(row))),
     });
+  }
+
+  /**
+   * What a token says of the content it read: the version, in this database. A copy of the page in another database,
+   * or in a restored one, is another content even under the same version id.
+   */
+  private versionRef(versionId: string): string {
+    return digest16(`${readConnectionDatabaseId(this.db)}\n${versionId}`);
   }
 
   private currentVersionId(row: PageRow): string {
@@ -3435,7 +3469,7 @@ export class KnowledgePageService {
     token: ReviewTokenContent,
     { replay = false } = {},
   ): CheckedReviewToken | { refusal: ReviewTokenRefusal } {
-    if (!replay && token.versionRef !== tokenRef(this.currentVersionId(row)))
+    if (!replay && token.versionRef !== this.versionRef(this.currentVersionId(row)))
       return { refusal: CONTENT_CHANGED_RESULT };
     if (token.questionDigest !== questionDigest(row)) return { refusal: QUESTION_CHANGED_RESULT };
     const through =
