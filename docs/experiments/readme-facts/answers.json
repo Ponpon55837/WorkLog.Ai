@@ -1,0 +1,99 @@
+{
+  "builds": {
+    "old": "0c4533f3bdf522a2da1a3b12ace4909ac6e0f304",
+    "new": "cc89b54963ca9b7dbfde7ec50200a6e54b77fdeb"
+  },
+  "node": "v26.15.1",
+  "answers": {
+    "接手的 Agent 搜尋「日光節約」": {
+      "old": {
+        "outcome": "search",
+        "found": []
+      },
+      "new": {
+        "outcome": "search",
+        "found": [
+          "修正報表日期"
+        ],
+        "matchedIn": "verificationGaps"
+      }
+    },
+    "改 src/oauth.ts 之前查適用的 Knowledge": {
+      "old": {
+        "knowledge": [
+          "登入檔案只能由 session 模組呼叫"
+        ]
+      },
+      "new": {
+        "knowledge": []
+      }
+    },
+    "報告的來源證據用檔名「coupon」篩選": {
+      "old": {
+        "count": 0,
+        "found": []
+      },
+      "new": {
+        "count": 1,
+        "found": [
+          "src/checkout/coupon.ts"
+        ]
+      }
+    },
+    "使用者把第一版規則還原之後，Agent 查「重試上限」": {
+      "old": {
+        "active": [
+          "重試上限：付款重試上限是 5 次。",
+          "重試上限（第三版）：付款重試上限是 3 次。"
+        ]
+      },
+      "new": {
+        "active": [
+          "重試上限（第三版）：付款重試上限是 3 次。"
+        ]
+      }
+    },
+    "知識頁改了 60 版，一路讀到清單結束": {
+      "old": {
+        "listed": 50,
+        "oldest": 11
+      },
+      "new": {
+        "listed": 60,
+        "oldest": 1
+      }
+    },
+    "x.ts 和 y.ts 有沒有關聯": {
+      "old": {
+        "found": false
+      },
+      "new": {
+        "found": true
+      }
+    },
+    "有 230 筆待確認候選，一路讀到清單結束": {
+      "old": {
+        "listed": 200
+      },
+      "new": {
+        "listed": 230,
+        "total": 230
+      }
+    },
+    "作廢的證據再附加一次": {
+      "old": {
+        "first": "evidence_attached",
+        "voided": "evidence_void_updated",
+        "again": "evidence_attached",
+        "duplicate": true,
+        "voidedAt": true
+      },
+      "new": {
+        "first": "evidence_attached",
+        "voided": "evidence_void_updated",
+        "again": "evidence_voided",
+        "voidedAt": true
+      }
+    }
+  }
+}
