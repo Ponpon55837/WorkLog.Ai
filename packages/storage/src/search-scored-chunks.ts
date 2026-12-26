@@ -1,0 +1,105 @@
+/* The chunks a full-text match hits, with what the ranking reads of each. */
+import type { DatabaseSync } from "node:sqlite";
+import { byRowid, throughIndex } from "./database-schema.js";
+import { TRACKED_PROJECT_OF } from "./query/single-candidate.js";
+import type { DocType } from "./search-documents.js";
+import { chunkKind, ENTRY_BYTES, ORDINAL_BITS, type ChunkKind } from "./search-entries.js";
+
+const CHUNK_OF_ROWID = `search_fts.rowid & ${2 ** ORDINAL_BITS - 1}`;
+
+export interface ScoredChunk {
+  id: number;
+  type: DocType;
+  docId: string;
+  projectId: string;
+  date: string;
+  kind: ChunkKind;
+  /** The match's bm25 times the weight of the chunk's column. */
+  score: number;
+  /** A raw section whose text an earlier document of the project holds too. */
+  repeated: boolean;
+}
+
+interface ScoredRow {
+  id: number;
+  doc_type: DocType;
+  doc_id: string;
+  project_id: string;
+  doc_date: string;
+  file_weight: number;
+  column: string;
+  content_hash: string;
+  score: number;
+}
+
+/**
+ * The hits filtered by `scope` (alias `d` for the document, `k` for its Knowledge). The match drives: SQLite plans the
+ * FTS table first only when it is the outer loop, and with a plain join and a `doc_type` filter it drove from the
+ * documents and re-ran the full-text scan for each. Each hit's document is read by its rowid (`byRowid`), the Knowledge
+ * through its primary key by name (docs/architecture.md, "資料庫沒有規劃器統計"). The tracked check is a join on the
+ * document's project after the document, with a given project too: as `GIVEN_PROJECT_TRACKED_SQL` SQLite tests it in the
+ * first loop, once per full-text hit of any project (15,564 hits: 141,602 VM steps against 79,645). Cost: one rowid
+ * seek per hit, a project seek per hit in scope and a Knowledge seek per Knowledge hit, else one for its raw hash.
+ * The hits come in the order of their chunks, which is the match's own, so of equal scores a document's first chunk is
+ * the one kept. Parameters: the match expression, then the scope's.
+ */
+function scoredChunksSql(scope: string): string {
+  return `SELECT search_fts.rowid AS id, d.doc_type, d.doc_id, d.project_id, d.doc_date, d.file_weight,
+           hex(substr(d.chunks, (${CHUNK_OF_ROWID}) * ${ENTRY_BYTES} + 1, 1)) AS column,
+           hex(raw.content_hash) AS content_hash, -bm25(search_fts) AS score
+    FROM search_fts
+    CROSS JOIN ${byRowid("search_documents", "d")} ON d.walk_seq = search_fts.rowid >> ${ORDINAL_BITS}
+    CROSS JOIN ${TRACKED_PROJECT_OF("d.project_id")}
+    LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON d.doc_type = 'knowledge' AND k.id = d.doc_id
+    LEFT JOIN ${byRowid("search_raw_chunks", "raw")} ON d.doc_type = 'session' AND raw.id = search_fts.rowid
+    WHERE search_fts MATCH ? AND ${scope}
+    ORDER BY search_fts.rowid`;
+}
+
+const copyKey = (projectId: string, hash: string): string => `${hash}${projectId}`;
+
+/**
+ * The ids of the raw chunks that are the first of their project with their text, by date, document and position, for
+ * the texts given. Every copy of a text is read once whatever the number of hits: O(copies log copies).
+ */
+function firstCopies(db: DatabaseSync, hashes: ReadonlySet<string>): Map<string, number> {
+  const first = new Map<string, number>();
+  if (hashes.size === 0) return first;
+  const copies = db
+    .prepare(
+      `SELECT raw.id, d.project_id, wanted.value AS hash
+       FROM json_each(?) wanted
+       CROSS JOIN ${throughIndex("idx_search_raw_chunks_hash", "raw")} ON raw.content_hash = unhex(wanted.value)
+       CROSS JOIN ${byRowid("search_documents", "d")} ON d.walk_seq = raw.id >> ${ORDINAL_BITS}
+       ORDER BY d.doc_date, d.doc_id, raw.id`,
+    )
+    .iterate(JSON.stringify([...hashes])) as Iterable<{ id: number; project_id: string; hash: string }>;
+  for (const { id, project_id, hash } of copies) {
+    const key = copyKey(project_id, hash);
+    if (!first.has(key)) first.set(key, id);
+  }
+  return first;
+}
+
+export function scoredChunks(
+  db: DatabaseSync,
+  match: string,
+  scope: { clause: string; parameters: string[] },
+): ScoredChunk[] {
+  const rows = db.prepare(scoredChunksSql(scope.clause)).all(match, ...scope.parameters) as unknown as ScoredRow[];
+  const first = firstCopies(db, new Set(rows.map((row) => row.content_hash).filter((hash) => hash !== "")));
+  return rows.map((row) => {
+    const kind = chunkKind(row.doc_type, Number.parseInt(row.column, 16));
+    const weight = kind.weight * (kind.field === "changedFiles" ? row.file_weight : 1);
+    return {
+      id: row.id,
+      type: row.doc_type,
+      docId: row.doc_id,
+      projectId: row.project_id,
+      date: row.doc_date,
+      kind,
+      score: Math.max(0, row.score) * weight,
+      repeated: kind.field === "raw" && first.get(copyKey(row.project_id, row.content_hash)) !== row.id,
+    };
+  });
+}

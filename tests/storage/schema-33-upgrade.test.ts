@@ -224,6 +224,8 @@ describe("schema 31 to 33 upgrade", () => {
       "projection_walks",
       "record_changes",
       "report_summary_replacements",
+      "search_documents",
+      "search_raw_chunks",
       "session_paths",
       "session_text_fts",
       "session_text_fts_config",

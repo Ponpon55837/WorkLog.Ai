@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { canonicalTimeZone, TIME_COLUMN_LIST, TIME_JSON_FIELDS } from "@work-intelligence/core";
+import { canonicalTimeZone, TIME_COLUMN_COPIES, TIME_COLUMN_LIST, TIME_JSON_FIELDS } from "@work-intelligence/core";
 import { localTimeZone, nowIso } from "@work-intelligence/shared";
 import type { ChangeEntry } from "./change-map.js";
 import {
@@ -287,8 +287,8 @@ const MIGRATION_77_SEARCH_TRIGGERS_SQL = `
 
 /*
  * Migration 77's search tables (#659): the `search` projection replaces the dirty marks and their twelve triggers. The
- * three tables are derived (`DERIVED_TABLES`), so nothing is carried over: with no state row the projection builds them
- * from the facts. `id` = walk_seq of its document * 2^12 + position, so the primary key decides the owner. `search_paths`
+ * tables are derived (`DERIVED_TABLES`), so nothing is carried over: with no state row the projection builds them from
+ * the facts. An id of `search_raw_chunks` and `search_fts` is walk_seq of its document * 2^12 + position. `search_paths`
  * is keyed by (document, path). `search_fts` keeps its table and is emptied: its definition is unchanged, and dropping
  * a virtual table writes a statement journal to the temporary folder (B32 round 5, MF-C). An older build still open on the file fails its search on the missing `search_dirty`
  * rather than answer from rows cut by another rule.
@@ -298,22 +298,18 @@ const MIGRATION_77_SEARCH_SQL = `
       DROP TABLE search_chunks;
       DROP TABLE search_paths;
       INSERT INTO search_fts(search_fts) VALUES ('delete-all');
-      CREATE TABLE search_chunks (
-        id INTEGER PRIMARY KEY,
+      CREATE TABLE search_documents (
+        walk_seq INTEGER PRIMARY KEY,
         doc_type TEXT NOT NULL CHECK (doc_type IN ('session', 'knowledge')),
         doc_id TEXT NOT NULL,
         project_id TEXT NOT NULL,
-        field TEXT NOT NULL,
-        heading TEXT,
-        content TEXT NOT NULL,
-        weight REAL NOT NULL,
         doc_date TEXT NOT NULL,
-        content_hash TEXT
+        file_weight REAL NOT NULL,
+        chunks BLOB NOT NULL,
+        UNIQUE (doc_type, doc_id)
       );
-      CREATE INDEX idx_search_chunks_doc ON search_chunks(doc_type, doc_id);
-      CREATE INDEX idx_search_chunks_raw_content_hash
-        ON search_chunks(project_id, content_hash, doc_date, doc_id)
-        WHERE field = 'raw' AND content_hash IS NOT NULL;
+      CREATE TABLE search_raw_chunks (id INTEGER PRIMARY KEY, content_hash BLOB NOT NULL);
+      CREATE INDEX idx_search_raw_chunks_hash ON search_raw_chunks(content_hash);
       CREATE TABLE search_paths (
         doc_type TEXT NOT NULL CHECK (doc_type IN ('session', 'knowledge')),
         doc_id TEXT NOT NULL,
@@ -684,7 +680,11 @@ function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): v
   for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
   const columns = presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS);
   const fields = presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS);
-  const copies = storedTimeCopyTriggers(columns);
+  const tableOf = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+  const copies = storedTimeCopyTriggers(
+    columns,
+    TIME_COLUMN_COPIES.filter((copy) => tableOf.get(copy.table)),
+  );
   db.exec(copies.create);
   const rewritten = respellStoredTimes(db, columns, fields, context.instantReadings);
   db.exec(copies.drop);

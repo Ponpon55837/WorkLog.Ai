@@ -707,7 +707,7 @@ describe("portable project data transfer", () => {
       indexSearch(db);
       const indexedSessions = db
         .prepare(
-          `SELECT COUNT(DISTINCT c.doc_id) AS total FROM search_chunks c
+          `SELECT COUNT(DISTINCT c.doc_id) AS total FROM search_documents c
            WHERE c.doc_type = 'session' AND c.doc_id IN (SELECT id FROM sessions)`,
         )
         .get() as { total: number };

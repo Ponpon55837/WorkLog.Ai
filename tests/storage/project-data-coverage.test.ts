@@ -21,7 +21,8 @@ const DERIVED: Record<string, string> = {
   graph_files: "how often the live Sessions list each file, kept from session_paths",
   session_texts: "which Sessions the list's text search holds, read from the Session rows",
   session_text_fts: "full-text index of the Sessions' own text",
-  search_chunks: "search index and derived raw-content hashes, built from the source rows",
+  search_documents: "search index: each document's chunk hashes, built from the source rows",
+  search_raw_chunks: "search index: derived raw-content hashes, built from the source rows",
   search_paths: "search index paths, built from the source rows",
   search_fts: "full-text index of the chunks",
 };
@@ -91,9 +92,10 @@ describe("project data coverage", () => {
       "projection_state",
       "projection_walks",
       "record_changes",
-      "search_chunks",
+      "search_documents",
       "search_fts",
       "search_paths",
+      "search_raw_chunks",
       "session_paths",
       "session_text_fts",
       "session_texts",
@@ -150,8 +152,8 @@ describe("project data coverage", () => {
   });
 
   it("keeps raw handoff hashes on the rebuildable search index", () => {
-    expect(columns(db, "search_chunks")).toContain("content_hash");
-    expect(NOT_PROJECT_DATA.search_chunks).toContain("derived raw-content hashes");
+    expect(columns(db, "search_raw_chunks")).toContain("content_hash");
+    expect(NOT_PROJECT_DATA.search_raw_chunks).toContain("derived raw-content hashes");
   });
 
   it("moves the counter by exactly one trigger for each operation on every project data table only", () => {

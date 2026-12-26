@@ -133,14 +133,14 @@ const KNOWLEDGE_TIME = { table: "knowledge", column: "updated_at", key: "id" } a
 
 export const TIME_COLUMN_COPIES: readonly TimeColumnCopy[] = [
   {
-    table: "search_chunks",
+    table: "search_documents",
     column: "doc_date",
     key: "doc_id",
     docType: { column: "doc_type", value: "session" },
     source: SESSION_TIME,
   },
   {
-    table: "search_chunks",
+    table: "search_documents",
     column: "doc_date",
     key: "doc_id",
     docType: { column: "doc_type", value: "knowledge" },

@@ -41,6 +41,9 @@ import { rangeClauses } from "./query/calendar-range.js";
 import { windowHit } from "./query/scan-window.js";
 import { compareSqlText } from "./sql-text-order.js";
 import type { DocType } from "./search-documents.js";
+import { ENTRY_BYTES, ORDINAL_BITS } from "./search-entries.js";
+import { SearchExcerpts } from "./search-excerpts.js";
+import { scoredChunks } from "./search-scored-chunks.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
@@ -54,7 +57,6 @@ import {
   givenTrackedProject,
   PROJECT_NAME_SQL,
   perTrackedProjectRow,
-  TRACKED_PROJECT_OF,
   leadingProjects,
 } from "./query/single-candidate.js";
 
@@ -133,50 +135,6 @@ const SOFTWARE_TERM_SYNONYMS = new Map<string, string[]>(
   }),
 );
 
-interface ScoredChunkRow {
-  id: number;
-  doc_type: DocType;
-  doc_id: string;
-  project_id: string;
-  field: Exclude<RecallField, "path">;
-  heading: string | null;
-  weight: number;
-  doc_date: string;
-  content_hash: string | null;
-  is_primary_raw: number;
-  score: number;
-}
-
-/**
- * The chunks a full-text match hits, with their scores, filtered by `scope` (alias `c` for the chunk, `k` for its
- * Knowledge). The match drives: SQLite plans the FTS table first only when it is the outer loop, and with a plain join
- * and a `doc_type` filter it drove from the chunks and re-ran the full-text scan per chunk. Each hit's chunk is read by
- * its rowid (`byRowid`): with an index to choose, statistics that called the table small made it a scan of
- * `search_chunks` per hit. The Knowledge is read through its primary key by name and a raw chunk's first copy through
- * its content-hash index (docs/architecture.md, "資料庫沒有規劃器統計"). The tracked check is a join on the chunk's project
- * after the chunk, with a given project too: as `GIVEN_PROJECT_TRACKED_SQL` SQLite tests it in the first loop, once per
- * full-text hit of any project (15,564 hits: 141,602 VM steps against 79,645). Cost: one rowid seek per hit, a project
- * seek per hit in scope, a Knowledge seek per Knowledge hit and a content-hash seek per raw hit. The hits come in the
- * order of their chunks, which is the match's own, so of equal scores a document's first chunk is the one kept.
- * Parameters: the match expression, then the scope's.
- */
-function scoredChunksSql(scope: { clause: string }): string {
-  return `SELECT c.id, c.doc_type, c.doc_id, c.project_id, c.field, c.heading, c.weight, c.doc_date, c.content_hash,
-           CASE WHEN c.content_hash IS NULL THEN 1 WHEN c.id = (
-             SELECT primary_chunk.id FROM ${throughIndex("idx_search_chunks_raw_content_hash", "primary_chunk")}
-             WHERE primary_chunk.project_id = c.project_id AND primary_chunk.content_hash = c.content_hash
-               AND primary_chunk.field = 'raw'
-             ORDER BY primary_chunk.doc_date ASC, primary_chunk.doc_id ASC, primary_chunk.id ASC LIMIT 1
-           ) THEN 1 ELSE 0 END AS is_primary_raw,
-           -bm25(search_fts) AS score
-    FROM search_fts
-    CROSS JOIN ${byRowid("search_chunks", "c")} ON c.id = search_fts.rowid
-    CROSS JOIN ${TRACKED_PROJECT_OF("c.project_id")}
-    LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON c.doc_type = 'knowledge' AND k.id = c.doc_id
-    WHERE search_fts MATCH ? AND ${scope.clause}
-    ORDER BY search_fts.rowid`;
-}
-
 interface PathRow {
   doc_type: DocType;
   doc_id: string;
@@ -195,13 +153,13 @@ interface DocAccumulator {
   /** The better of what was verified and what was not: the same words in both count once, as raw sections do. */
   verificationScore: number;
   bestSynonymChunk?: { id: number; score: number; field: RecallField };
-  bestSynonymRaw?: { id: number; score: number; heading: string };
+  bestSynonymRaw?: { id: number; score: number };
   /** The gaps' best chunks, apart from the others: an excerpt comes from them only when nothing else matched. */
   bestGaps?: { id: number; score: number };
   bestSynonymGaps?: { id: number; score: number };
   fields: Map<RecallField, number>;
   bestChunk?: { id: number; score: number; field: RecallField };
-  bestRaw?: { id: number; score: number; heading: string };
+  bestRaw?: { id: number; score: number };
   terms: Set<number>;
   structuredTerms: Set<number>;
   pathScore: number;
@@ -443,9 +401,10 @@ export class SearchRepository {
   public projectRowCounts(projectId: string): { chunks: number; fts: number; paths: number } {
     return this.db
       .prepare(
-        `SELECT (SELECT COUNT(*) FROM search_chunks WHERE project_id = $project) AS chunks,
-           (SELECT COUNT(*) FROM search_fts f JOIN search_chunks c ON c.id = f.rowid
-             WHERE c.project_id = $project) AS fts,
+        `SELECT (SELECT COALESCE(SUM(octet_length(d.chunks)), 0) / ${ENTRY_BYTES} FROM search_documents d
+             WHERE d.project_id = $project) AS chunks,
+           (SELECT COUNT(*) FROM search_fts f JOIN search_documents d ON d.walk_seq = f.rowid >> ${ORDINAL_BITS}
+             WHERE d.project_id = $project) AS fts,
            (SELECT COUNT(*) FROM ${throughIndex("idx_search_paths_path", "sp")} WHERE sp.project_id = $project) AS paths`,
       )
       .get({ $project: projectId }) as { chunks: number; fts: number; paths: number };
@@ -477,8 +436,9 @@ export class SearchRepository {
     // Floor records stay behind the page, so none outranks a page record of its type and each gives way first.
     const selected = [...this.preferKnowledgeOverSource(page), ...floor];
     const matches = new RankedMatches(totals, new Set(floor.map((entry) => entry.doc.id)), docs, ordered);
+    const excerpts = new SearchExcerpts(this.db);
     const returned = selected.flatMap((entry) => {
-      const hit = this.toHit(entry.doc, entry.score, excerptTerms);
+      const hit = this.toHit(entry.doc, entry.score, excerptTerms, excerpts);
       return hit ? [{ entry, hit }] : [];
     });
     const hits = returned.map(({ hit }) => hit);
@@ -1056,16 +1016,9 @@ export class SearchRepository {
     return factors;
   }
 
-  /**
-   * The chunk count, read from the narrowest index (doc type and id), named: a count reads the B-tree it walks page by
-   * page, and the table itself holds the chunk text, so `NOT INDEXED` read every content page for the same 9 VM steps.
-   */
+  /** The chunk count, read from the full-text table's own list of its rows: the narrowest B-tree with one row each. */
   private chunkCount(): number {
-    return (
-      this.db.prepare(`SELECT COUNT(*) AS count FROM ${throughIndex("idx_search_chunks_doc", "c")}`).get() as {
-        count: number;
-      }
-    ).count;
+    return (this.db.prepare("SELECT COUNT(*) AS count FROM search_fts_docsize").get() as { count: number }).count;
   }
 
   private scoreTerms(
@@ -1082,40 +1035,35 @@ export class SearchRepository {
       return { idf, totalIdf };
     }
 
-    const { parameters, ...scope } = this.scopeClause("c", options);
-    const rows = this.db
-      .prepare(scoredChunksSql(scope))
-      .all(terms.map(ftsTermExpression).join(" OR "), ...parameters) as unknown as ScoredChunkRow[];
+    const rows = scoredChunks(this.db, terms.map(ftsTermExpression).join(" OR "), this.scopeClause("d", options));
     const termSets = this.termMembership(terms, termCounts, rows.length);
 
     for (const row of rows) {
-      const doc = accumulator(row.doc_type, row.doc_id, row.project_id, row.doc_date);
+      const { field, verification } = row.kind;
+      const doc = accumulator(row.type, row.docId, row.projectId, row.date);
       termSets.forEach((set, index) => {
         if (set.has(row.id)) {
           doc.terms.add(index);
-          if (row.field !== "raw" && row.field !== "verificationGaps") doc.structuredTerms.add(index);
+          if (field !== "raw" && field !== "verificationGaps") doc.structuredTerms.add(index);
         }
       });
-      const rawWeight = row.field === "raw" && !row.is_primary_raw ? DUPLICATE_RAW_WEIGHT_FACTOR : 1;
-      const score = Math.max(0, row.score) * row.weight * rawWeight;
-      if (row.field === "raw") {
-        if (!doc.bestRaw || score > doc.bestRaw.score) {
-          doc.bestRaw = { id: row.id, score, heading: row.heading ?? "" };
-        }
+      const score = row.score * (row.repeated ? DUPLICATE_RAW_WEIGHT_FACTOR : 1);
+      if (field === "raw") {
+        if (!doc.bestRaw || score > doc.bestRaw.score) doc.bestRaw = { id: row.id, score };
       } else {
-        if (row.field === "verificationGaps" || (row.field === "workSummary" && row.heading === "verification")) {
+        if (verification) {
           doc.fieldScore += Math.max(0, score - doc.verificationScore);
           doc.verificationScore = Math.max(doc.verificationScore, score);
         } else {
           doc.fieldScore += score;
         }
-        if (row.field === "verificationGaps") {
+        if (field === "verificationGaps") {
           if (!doc.bestGaps || score > doc.bestGaps.score) doc.bestGaps = { id: row.id, score };
-        } else if (row.field !== "title" && (!doc.bestChunk || score > doc.bestChunk.score)) {
-          doc.bestChunk = { id: row.id, score, field: row.field };
+        } else if (field !== "title" && (!doc.bestChunk || score > doc.bestChunk.score)) {
+          doc.bestChunk = { id: row.id, score, field };
         }
       }
-      doc.fields.set(row.field, (doc.fields.get(row.field) ?? 0) + score);
+      doc.fields.set(field, (doc.fields.get(field) ?? 0) + score);
     }
     return { idf, totalIdf };
   }
@@ -1146,25 +1094,20 @@ export class SearchRepository {
     accumulator: (type: DocType, id: string, projectId: string, date: string) => DocAccumulator,
     options: RecallOptions,
   ): void {
-    const { parameters, ...scope } = this.scopeClause("c", options);
-    const rows = this.db
-      .prepare(scoredChunksSql(scope))
-      .all(terms.map(ftsTermExpression).join(" OR "), ...parameters) as unknown as ScoredChunkRow[];
+    const rows = scoredChunks(this.db, terms.map(ftsTermExpression).join(" OR "), this.scopeClause("d", options));
 
     for (const row of rows) {
-      const doc = accumulator(row.doc_type, row.doc_id, row.project_id, row.doc_date);
-      const rawWeight = row.field === "raw" && !row.is_primary_raw ? DUPLICATE_RAW_WEIGHT_FACTOR : 1;
-      const score = Math.max(0, row.score) * row.weight * rawWeight * SYNONYM_SCORE_WEIGHT;
-      if (row.field === "raw") {
-        if (!doc.bestSynonymRaw || score > doc.bestSynonymRaw.score) {
-          doc.bestSynonymRaw = { id: row.id, score, heading: row.heading ?? "" };
-        }
-      } else if (row.field === "verificationGaps") {
+      const { field } = row.kind;
+      const doc = accumulator(row.type, row.docId, row.projectId, row.date);
+      const score = row.score * (row.repeated ? DUPLICATE_RAW_WEIGHT_FACTOR : 1) * SYNONYM_SCORE_WEIGHT;
+      if (field === "raw") {
+        if (!doc.bestSynonymRaw || score > doc.bestSynonymRaw.score) doc.bestSynonymRaw = { id: row.id, score };
+      } else if (field === "verificationGaps") {
         if (!doc.bestSynonymGaps || score > doc.bestSynonymGaps.score) doc.bestSynonymGaps = { id: row.id, score };
       } else if (!doc.bestSynonymChunk || score > doc.bestSynonymChunk.score) {
-        doc.bestSynonymChunk = { id: row.id, score, field: row.field };
+        doc.bestSynonymChunk = { id: row.id, score, field };
       }
-      doc.fields.set(row.field, (doc.fields.get(row.field) ?? 0) + score);
+      doc.fields.set(field, (doc.fields.get(field) ?? 0) + score);
     }
   }
 
@@ -1419,7 +1362,7 @@ export class SearchRepository {
     return { clauses: [...clauses, ...dated.clauses], parameters: [...parameters, ...dated.parameters] };
   }
 
-  private toHit(doc: DocAccumulator, score: number, terms: string[]): RecallHit | undefined {
+  private toHit(doc: DocAccumulator, score: number, terms: string[], excerpts: SearchExcerpts): RecallHit | undefined {
     const header =
       doc.type === "session"
         ? (this.db
@@ -1450,16 +1393,9 @@ export class SearchRepository {
     const rawMatch = [doc.bestRaw, doc.bestSynonymRaw]
       .filter((chunk): chunk is NonNullable<typeof chunk> => chunk !== undefined)
       .sort((left, right) => right.score - left.score)[0];
-    const excerptRow = excerptChunkId
-      ? (this.db.prepare("SELECT content FROM search_chunks WHERE id = ?").get(excerptChunkId) as
-          { content: string } | undefined)
-      : (this.db
-          .prepare(
-            `SELECT content FROM search_chunks
-             WHERE doc_type = ? AND doc_id = ? AND field IN ('summary', 'body', 'title')
-             ORDER BY CASE field WHEN 'title' THEN 1 ELSE 0 END, id LIMIT 1`,
-          )
-          .get(doc.type, doc.id) as { content: string } | undefined);
+    const shown = excerpts.document(doc.type, doc.id);
+    const excerptChunk = excerptChunkId === undefined ? shown.lead() : shown.chunk(excerptChunkId);
+    const section = rawMatch && shown.chunk(rawMatch.id)?.heading;
 
     const matchedIn = [...doc.fields.entries()].sort((left, right) => right[1] - left[1]).map(([field]) => field);
     if (doc.matchedPaths.size > 0) {
@@ -1475,8 +1411,8 @@ export class SearchRepository {
       date: doc.date,
       matchedIn,
       ...(isSynonymOnly(doc) ? { matchedVia: "synonym" as const } : {}),
-      ...(rawMatch?.heading ? { section: truncateText(rawMatch.heading, 120) } : {}),
-      excerpt: excerptRow ? excerptAround(excerptRow.content, terms, EXCERPT_LENGTH) : "",
+      ...(section ? { section: truncateText(section, 120) } : {}),
+      excerpt: excerptChunk ? excerptAround(excerptChunk.content, terms, EXCERPT_LENGTH) : "",
       ...(doc.matchedPaths.size > 0 ? { matchedPaths: [...doc.matchedPaths].slice(0, 5) } : {}),
       score: Math.round(score * 1000) / 1000,
     };

@@ -74,8 +74,8 @@ function indexDigest(db) {
   const add = (sql) => {
     for (const row of db.prepare(sql).iterate()) hash.update(JSON.stringify(row));
   };
-  add(`SELECT doc_type, doc_id, project_id, field, heading, content, weight, doc_date, content_hash
-       FROM search_chunks ORDER BY doc_type, doc_id, id`);
+  add(`SELECT doc_type, doc_id, project_id, doc_date, file_weight, hex(chunks) AS chunks
+       FROM search_documents ORDER BY doc_type, doc_id`);
   add(`SELECT doc_type, doc_id, project_id, path, basename, weight, doc_date FROM search_paths
        ORDER BY doc_type, doc_id, path`);
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.bench_vocab USING fts5vocab(main, 'search_fts', 'row')");

@@ -38,6 +38,7 @@ import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { chunkTable } from "../helpers/indexed-chunks.js";
 
 // Stored times (plan K2, migration 57; r7m, r7n): every listed column holds NULL or a stored instant (the coverage time
 // also the empty text), held by generated triggers. The upgrade rewrites other spellings of the same instant and stops,
@@ -145,7 +146,7 @@ const YEAR_MINUS_ONE = [
 // `TIME_COLUMN_COPIES`; the upgrade and the trigger rebuild set each copy of a respelled source in the same transaction,
 // so no copy ever differs from its source and nothing is left for a read to rebuild.
 const SAMPLE_46 = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
-const DERIVED_TIME_TABLES = ["search_chunks", "search_paths"] as const;
+const DERIVED_TIME_TABLES = ["search_documents", "search_paths"] as const;
 
 /** Per copy in the list, the rows whose text differs from their source's, dirty or not. */
 function copyMismatches(db: DatabaseSync): number[] {
@@ -207,7 +208,12 @@ function undeclaredTimeCopies(db: DatabaseSync): string[] {
 
 /** Every copy set to its source's text, as 1.7's indexer left the index after its last read. */
 function followSources(db: DatabaseSync): void {
-  for (const copy of TIME_COLUMN_COPIES) db.exec(timeColumnCopyFollowSql(copy));
+  // Before migration 77 the chunks carried the date their document does now.
+  const documents = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'search_documents'").get();
+  for (const copy of TIME_COLUMN_COPIES) {
+    const table = copy.table === "search_documents" && !documents ? "search_chunks" : copy.table;
+    db.exec(timeColumnCopyFollowSql({ ...copy, table }));
+  }
 }
 
 /**
@@ -215,6 +221,7 @@ function followSources(db: DatabaseSync): void {
  * digests mean a rebuild would write the same index (S-1 acceptance).
  */
 function searchIndexDigest(db: DatabaseSync): string {
+  chunkTable(db);
   const hash = createHash("sha256");
   for (const row of db
     .prepare(
@@ -397,7 +404,7 @@ describe("db:repair-instants (B3d)", () => {
     indexSearch(reopened);
     const copies = reopened
       .prepare(
-        `SELECT count(*) AS indexed, sum(c.doc_date <> s.completed_at) AS differ FROM search_chunks c
+        `SELECT count(*) AS indexed, sum(c.doc_date <> s.completed_at) AS differ FROM search_documents c
          JOIN sessions s ON s.id = c.doc_id WHERE c.doc_type = 'session'`,
       )
       .get() as { indexed: number; differ: number };
@@ -473,7 +480,7 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
     // Nor is an index copy written again (A6): the copy triggers fire only on a source that changes.
     const copies = storedTimeCopyTriggers(TIME_COLUMN_LIST);
     here.db.exec("CREATE TEMP TABLE copy_writes (n INTEGER); INSERT INTO copy_writes VALUES (0)");
-    here.db.exec(`CREATE TEMP TRIGGER count_copy_writes AFTER UPDATE ON main.search_chunks BEGIN
+    here.db.exec(`CREATE TEMP TRIGGER count_copy_writes AFTER UPDATE ON main.search_documents BEGIN
       UPDATE copy_writes SET n = n + 1; END`);
     here.db.exec(copies.create);
     expect(respellStoredTimes(here.db, TIME_COLUMN_LIST, [], undefined)).toEqual(new Map());
@@ -1463,8 +1470,8 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
           `${copy.table}.${copy.column}[${copy.docType?.value ?? "*"}] <- ${copy.source.table}.${copy.source.column}`,
       ),
     ).toEqual([
-      "search_chunks.doc_date[session] <- sessions.completed_at",
-      "search_chunks.doc_date[knowledge] <- knowledge.updated_at",
+      "search_documents.doc_date[session] <- sessions.completed_at",
+      "search_documents.doc_date[knowledge] <- knowledge.updated_at",
       "search_paths.doc_date[session] <- sessions.completed_at",
       "search_paths.doc_date[knowledge] <- knowledge.updated_at",
     ]);
@@ -1530,9 +1537,9 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     expect(copyMismatches(db)).toEqual(NO_MISMATCH);
     expect(db.prepare("SELECT name FROM sqlite_temp_master").all()).toEqual([]);
     indexSearch(db);
-    expect(db.prepare("SELECT DISTINCT doc_date FROM search_chunks WHERE doc_id = ?").all(here.sessions[0]!)).toEqual([
-      { doc_date: "2026-01-01T00:00:00.000Z" },
-    ]);
+    expect(
+      db.prepare("SELECT DISTINCT doc_date FROM search_documents WHERE doc_id = ?").all(here.sessions[0]!),
+    ).toEqual([{ doc_date: "2026-01-01T00:00:00.000Z" }]);
     const upgraded = searchIndexDigest(db);
     rebuildSearch(db);
     expect(searchIndexDigest(db)).toEqual(upgraded);
@@ -1601,6 +1608,7 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     expect(db.prepare("SELECT occurred_at FROM work_events WHERE id = ?").get(k1)).toEqual({
       occurred_at: "2026-01-01T02:00:00.000Z",
     });
+    chunkTable(db);
     const event = db.prepare("SELECT content FROM search_chunks WHERE doc_id = ? AND field = 'event'").get(swapped) as {
       content: string;
     };
@@ -1637,9 +1645,9 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     const db = handle(open(here.path, here.backups));
     indexSearch(db);
     expect(copyMismatches(db)).toEqual(NO_MISMATCH);
-    expect(db.prepare("SELECT DISTINCT doc_date FROM search_chunks WHERE doc_id = ?").all(here.sessions[1])).toEqual([
-      { doc_date: "2026-01-02T00:00:00.000Z" },
-    ]);
+    expect(db.prepare("SELECT DISTINCT doc_date FROM search_documents WHERE doc_id = ?").all(here.sessions[1])).toEqual(
+      [{ doc_date: "2026-01-02T00:00:00.000Z" }],
+    );
   });
 
   it("sets the copies of what the trigger rebuild respells at the next start, marking nothing (T2)", () => {
