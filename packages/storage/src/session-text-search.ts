@@ -41,16 +41,16 @@ const compareKeys = (a: SessionKeyRow, b: SessionKeyRow) =>
   compareSqlText(a.completed_at, b.completed_at) || a.walk_seq - b.walk_seq;
 
 /**
- * The most places in the index a short word is looked up for, among |S| Sessions. Low enough that asking stays cheap
- * beside the read that takes fewest texts, the next page of a list, and that this read is no slower by the index; the
- * others would be faster by it for many more places.
+ * The most places in the index a short word is looked up for: two for each of the |S| Sessions. Measured, the first page
+ * with its total costs the same by either way at about three. The next page of a word near the bound is slower by the
+ * index, by milliseconds, where its first page is faster by tens.
  */
-const MOST_PLACES_SQL = "SELECT 64 + COALESCE(MAX(rowid), 0) / 32 AS bound FROM sessions";
+const MOST_PLACES_SQL = "SELECT 2 * COALESCE(MAX(rowid), 0) AS bound FROM sessions";
 
 /**
  * How each word is looked up. Three characters or more: a phrase of trigrams (`long`). One or two: every place in the
  * index whose trigram starts with it (`short`), which costs the word's occurrences, so
- *   short(w) <=> occ(w) <= 64 + |S| / 32
+ *   short(w) <=> occ(w) <= 2 * |S|
  * where the count stops one past the bound and |S| is read as the last rowid, which is no less. The rest is `left` for
  * the substring predicate, with the words that hold a character the index replaces.
  */

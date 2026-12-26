@@ -282,8 +282,8 @@ describe("the work of a search", () => {
     const before = words.map((word) => work(made, word).vmSteps);
     made.build();
     const after = words.map((word) => work(made, word).vmSteps);
-    // Asking how often a word occurs stops one past 64 places, at a few steps each.
-    for (const [n, word] of words.entries()) expect(after[n]! - before[n]!, word).toBeLessThan(2 * 64 * 15);
+    // Asking how often a word occurs stops one past two places a Session, at a few steps each.
+    for (const [n, word] of words.entries()) expect(after[n]! - before[n]!, word).toBeLessThan(2 * 2 * 20 * 15);
     expect(readsTexts(work(made, "柿").statements)).toBe(false);
   });
 
