@@ -50,6 +50,22 @@
       "reason": "candidate and request rows are read by id or by a bounded list"
     }
   },
+  "packages/storage/src/knowledge-context-pages.ts": {
+    "selectStar": {
+      "count": 4,
+      "reason": "the written pages a context shows, searches or names, by project or id, at most four at a time for the digests"
+    },
+    "windows": {
+      "constants": ["DIGEST_BATCH"],
+      "reason": "the size of one read; the digests read on until their text is full or no page is left"
+    }
+  },
+  "packages/storage/src/knowledge-page-reminder.ts": {
+    "offset": {
+      "count": 1,
+      "reason": "constant offset to the third newest readable Session of a project (class D)"
+    }
+  },
   "packages/storage/src/knowledge-page-reminders.ts": {
     "windows": {
       "constants": ["LIMIT 200"],
@@ -59,7 +75,7 @@
   },
   "packages/storage/src/knowledge-page-service.ts": {
     "selectStar": {
-      "count": 3,
+      "count": 2,
       "reason": "Knowledge page rows by id, slug or project"
     }
   },

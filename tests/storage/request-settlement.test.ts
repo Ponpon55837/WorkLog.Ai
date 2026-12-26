@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 type Kind = "cleanup" | "review";
 
@@ -32,6 +33,7 @@ function project(kind: Kind) {
   mkdirSync(root);
   const store = new WorkIntelligenceStore(join(parent, "data.db"));
   stores.push(store);
+  buildProjections(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   const projectId = store.addProject("Fictional project", root).id;
   store.updateProject(projectId, { status: "tracked" });
@@ -103,12 +105,12 @@ function project(kind: Kind) {
     return store.deleteSession(sessionId).deletedAt;
   };
   const request = (id: string) => ({ ...db.prepare(`SELECT * FROM ${TABLES[kind]} WHERE id = ?`).get(id) });
-  return { db, session, open, decide, remove, request };
+  return { db, store, session, open, decide, remove, request };
 }
 
 describe.each(KINDS)("an open %s request whose items are deleted with their Session", (kind) => {
   it("completes when only concluded items are left", () => {
-    const { session, open, decide, remove, request } = project(kind);
+    const { store, session, open, decide, remove, request } = project(kind);
     const [first, second] = [session(), session()];
     const id = open();
     decide(id, first);
@@ -118,7 +120,10 @@ describe.each(KINDS)("an open %s request whose items are deleted with their Sess
     expect(request(id)).toMatchObject({ status: "completed", completed_at: deletedAt, item_count: 2 });
     if (kind === "review") {
       expect(request(id).failure_reason).toBeNull();
-      expect(JSON.parse(String(request(id).completion_pages_json))).toEqual([]);
+      // The deletion's own transaction leaves the state of the pages behind, so no list is kept: a read makes it.
+      expect(request(id).completion_pages_json).toBeNull();
+      buildProjections(store);
+      expect(store.listAgentReviewRequests({})).toMatchObject({ requests: [{ id, knowledgePages: [] }] });
     }
   });
 

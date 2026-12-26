@@ -282,11 +282,11 @@ export class KnowledgePageList {
 
   /** The row of the project, or one per tracked project. */
   private totals(projectId: string | undefined): { pages: number; waiting: number } {
-    const from = projectId
-      ? "knowledge_page_counts c WHERE c.project_id = ?"
-      : `(${TRACKED_PROJECT_IDS_SQL}) t CROSS JOIN knowledge_page_counts c ON c.project_id = t.id`;
     return this.db
-      .prepare(`SELECT COALESCE(SUM(c.pages), 0) AS pages, COALESCE(SUM(c.waiting), 0) AS waiting FROM ${from}`)
+      .prepare(
+        `SELECT COALESCE(SUM(pages), 0) AS pages, COALESCE(SUM(waiting), 0) AS waiting FROM knowledge_page_counts
+         WHERE project_id ${projectId ? "= ?" : `IN (${TRACKED_PROJECT_IDS_SQL})`}`,
+      )
       .get(...(projectId ? [projectId] : [])) as { pages: number; waiting: number };
   }
 
