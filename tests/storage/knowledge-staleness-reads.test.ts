@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type { KnowledgeRecord } from "../../packages/core/src/index.js";
+import type { Completeness, KnowledgeRecord } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
@@ -136,7 +136,7 @@ type World = ReturnType<typeof world>;
 interface Told {
   /** What the answer holds of the changed rule. */
   flagged: boolean;
-  completeness?: unknown;
+  completeness?: Completeness;
   partial?: boolean;
 }
 
@@ -163,6 +163,12 @@ const READERS: Record<string, (store: WorkIntelligenceStore, w: World) => Told> 
     const answer = store.searchKnowledgeCompactForAgent({ projectRoot: w.root, possiblyStale: true });
     if (answer.outcome !== "knowledge") throw new Error(answer.outcome);
     return { flagged: answer.items.some(({ id }) => id === w.stale), completeness: answer.completeness };
+  },
+  "partial matches of an Agent's search": (store, w) => {
+    const answer = store.searchKnowledgeForAgent({ projectRoot: w.root, q: "orchard ladder unheardof" });
+    if (answer.outcome !== "knowledge") throw new Error(answer.outcome);
+    const item = answer.relaxedMatches?.find(({ id }) => id === w.stale);
+    return { flagged: item?.possiblyStale === true, completeness: answer.completeness };
   },
   "opened record": (store, w) => {
     const answer = store.getKnowledgeHistory({ projectRoot: w.root, knowledgeId: w.stale, view: "current" });
@@ -274,9 +280,11 @@ describe("a reader of what later work says", () => {
     const store = enter(w);
     const { flagged, completeness, partial } = read(store, w);
     expect(flagged).toBe(told);
-    // A context also reads the search index, which can be behind as well.
-    if (partial === undefined) expect(completeness).toMatchObject({ state: "pending", reason });
-    else expect(partial).toBe(true);
+    if (partial === undefined) {
+      // The search index can be behind as well, and be the one `projection` names.
+      const named = completeness?.state === "pending" ? [completeness, ...(completeness.alsoPending ?? [])] : [];
+      expect(named).toContainEqual(expect.objectContaining({ projection: SESSION_PATHS.name, reason }));
+    } else expect(partial).toBe(true);
   });
 
   it("tells them in an app that only reads, once they are built", () => {

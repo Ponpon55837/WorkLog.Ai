@@ -388,7 +388,7 @@ Schema 升為 23 並新增 operation 契約，更新主安裝並建置後，現�
 { "q": "排程 重複執行 lock", "paths": ["src/scheduler/queue.ts"], "projectRoot": "C:\\work\\assistant" }
 ```
 
-索引存在同一個 SQLite，是由事實資料建出的衍生資料（1.8.0 起是投影 `search`，不納入專案匯出）：寫入由變更佇列記下，App、REST 與 MCP 行程在背景補上，讀取前也會短暫試追一次（不等寫入鎖），所以 REST、MCP 與 Web UI 的任何修改都會反映在檢索結果，大量寫入後的第一次查詢不再卡住。`completeness` 為 `pending`（`projection: "search"`）時：`behind`（照給結果，最新的寫入可能還沒收進；列出的紀錄逐筆以事實核對）、`skipped`（有紀錄的內容超過單筆上限或讀不出來）、`rebuilding`（升級、還原或遮蔽後正在建立）與 `newer_version`（索引由較新版本建立，請更新 App）；後兩種不讀索引、回空結果，不代表沒有相關紀錄。單一紀錄最多收前 4,096 段。專案改名或改位置後，路徑索引隨之更新。
+索引存在同一個 SQLite，是由事實資料建出的衍生資料（1.8.0 起是投影 `search`，不納入專案匯出）：寫入由變更佇列記下，App、REST 與 MCP 行程在背景補上，讀取前也會短暫試追一次（不等寫入鎖），所以 REST、MCP 與 Web UI 的任何修改都會反映在檢索結果，大量寫入後的第一次查詢不再卡住。`completeness` 為 `pending`（`projection: "search"`）時：`behind`（照給結果，最新的寫入可能還沒收進；列出的紀錄逐筆以事實核對）、`skipped`（有紀錄的內容超過單筆上限或讀不出來）、`rebuilding`（升級、還原或遮蔽後正在建立）與 `newer_version`（索引由較新版本建立，請更新 App）；後兩種不讀索引、回空結果，不代表沒有相關紀錄。同時有另一個索引還沒跟上時，`projection` 寫較嚴重的那一個，其餘列在 `alsoPending`（每筆 `projection` 與 `reason`）。`session_paths` 出現在任一處時，之後的工作改到哪些 Knowledge 適用的檔案沒有查全，沒帶 `possiblyStale` 的 Knowledge 不代表仍然有效。單一紀錄最多收前 4,096 段。專案改名或改位置後，路徑索引隨之更新。
 
 ## `work_search`
 
