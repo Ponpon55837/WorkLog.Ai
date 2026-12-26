@@ -20,6 +20,46 @@ test("the Knowledge tabs keep their own width on a narrow screen @cross-browser"
   await expect.poll(spill).toEqual([0, 0, 0]);
 });
 
+// A chosen tab's fill must not touch its words: the same room on both sides, whatever the width.
+for (const locale of ["zh-TW", "en-US"] as const) {
+  test(`every tab keeps the same room on both sides of its words (${locale}) @cross-browser`, async ({ page }) => {
+    await page.addInitScript((value) => window.localStorage.setItem("work-intelligence:locale", value), locale);
+    for (const width of [390, 1024, 1440, 1800]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const path of ["/knowledge/pages", "/sessions", "/graph"]) {
+        await page.goto(path);
+        const tabs = page.getByRole("tablist").first().getByRole("tab");
+        await expect(tabs.first()).toBeVisible();
+        const rooms = await tabs.evaluateAll((all) =>
+          all.map((tab) => {
+            const words = document.createRange();
+            words.selectNodeContents(tab);
+            const inner = words.getBoundingClientRect();
+            const outer = tab.getBoundingClientRect();
+            return [inner.left - outer.left, outer.right - inner.right, tab.scrollWidth - tab.clientWidth];
+          }),
+        );
+        for (const [left, right, spill] of rooms) {
+          const where = `${width}px ${path}: ${JSON.stringify(rooms)}`;
+          expect(Math.min(left!, right!), where).toBeGreaterThan(0);
+          expect(Math.abs(left! - right!), where).toBeLessThanOrEqual(1);
+          expect(spill, where).toBe(0);
+        }
+        // Nor may the row itself run past its column, where the last choice's count would be cut off. Counts of
+        // one digit, whatever the other tests have stored by now: longer ones make any row scroll.
+        const past = await page
+          .getByRole("tablist")
+          .first()
+          .evaluate((track) => {
+            for (const count of track.querySelectorAll(".ui-counter")) count.textContent = "8";
+            return track.scrollWidth - track.clientWidth;
+          });
+        expect(past, `${width}px ${path}`).toBe(0);
+      }
+    }
+  });
+}
+
 test("a record names its Agent by product, not by the name it connected with @cross-browser", async ({
   page,
   request,
