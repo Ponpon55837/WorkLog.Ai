@@ -37,6 +37,7 @@ import {
   mcpReconnectStatusVisual,
   agentSeenLeaseNoteKey,
   mcpRuntimeStatusVisual,
+  decisionVerdictKind,
   outstandingItemStatusVisual,
   requestStatus,
   trackingStatus,
@@ -422,5 +423,16 @@ describe("the desktop App's login item status", () => {
     expect(desktopLoginItemStatusVisual(item(true, true, "unknown"))).toMatchObject({ tone: "attention" });
     expect(desktopLoginItemStatusVisual(undefined)).toMatchObject({ tone: "attention" });
     expect(desktopLoginItemStatusVisual(item(false, false, "unknown"))).toMatchObject({ tone: "neutral" });
+  });
+});
+
+describe("decisionVerdictKind", () => {
+  it("shows a rejected decision as overturned, and one still waiting as confirmed", () => {
+    expect((["pending", "confirmed", "rejected", "promoted"] as const).map(decisionVerdictKind)).toEqual([
+      "confirmed",
+      "confirmed",
+      "overturned",
+      "promoted",
+    ]);
   });
 });

@@ -66,7 +66,7 @@ import { useKnowledgeStore } from "../../stores/knowledge";
 import { useSessionDecisionsStore } from "../../stores/session-decisions";
 import { useSessionsStore } from "../../stores/sessions";
 import { errorMessage, formatDate, formatPointerDay, formatPointerTime, graphNodeLabel } from "../../utils/format";
-import { agentVerdictVisual, knowledgeKindVisual } from "../../utils/status";
+import { agentVerdictVisual, decisionVerdictKind, knowledgeKindVisual } from "../../utils/status";
 import { datedFact, knowledgeFacts, type RecordFact } from "../../utils/record-facts";
 import { t } from "../../i18n";
 
@@ -283,8 +283,7 @@ function rowVerdict(entry: PendingEntry) {
     return agentVerdictVisual[entry.candidate.status === "accepted" ? "accepted" : "rejected"];
   }
   if (entry.kind !== "decision") return undefined;
-  const status = entry.decision.reviewStatus;
-  return agentVerdictVisual[status === "pending" ? "confirmed" : status];
+  return agentVerdictVisual[decisionVerdictKind(entry.decision.reviewStatus)];
 }
 
 function rowTime(entry: PendingEntry): string | undefined {
