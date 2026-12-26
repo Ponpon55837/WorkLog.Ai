@@ -226,9 +226,7 @@ describe("what a Knowledge waits for", () => {
   it("walks a project's paths once for all the Knowledge of a slice, in a build, a queue and a rename", () => {
     const w = world();
     // Two match nothing, so their walk passes every path.
-    const rules = [...Array.from({ length: 12 }, (_, i) => [`src/${i}.ts`]), ["none"], ["no/**"]].map((list) =>
-      w.rule(list),
-    );
+    for (const list of [...Array.from({ length: 12 }, (_, i) => [`src/${i}.ts`]), ["none"], ["no/**"]]) w.rule(list);
     for (let i = 0; i < 12; i += 1) w.session(i, [`src/${i}.ts`]);
     const walks = (work: "changes" | "walk") => {
       const { totals } = withReadProbe(w.db, () => slice(w.db, SESSION_PATHS, work, 100));
@@ -240,7 +238,8 @@ describe("what a Knowledge waits for", () => {
     slice(w.db, SESSION_PATHS, "walk", 1);
     expect(walks("walk")).toBe(1);
     checkWaiting(w.db);
-    for (const rule of rules) w.patterns(rule, ["src/1*.ts"]);
+    // Straight into the facts: an answered update already takes its own change in.
+    w.db.prepare("UPDATE knowledge SET applies_to_json = ?").run('["src/1*.ts"]');
     expect(walks("changes")).toBe(1);
     checkWaiting(w.db);
     w.rename("src");

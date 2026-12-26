@@ -9,6 +9,7 @@ import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { compareRanks, snapshotRanked } from "../helpers/version-rank.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -36,6 +37,7 @@ function expectOutcome<T extends { outcome: string }, K extends T["outcome"]>(re
 
 function setup() {
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   const parent = mkdtempSync(join(tmpdir(), "wi-version-writes-"));

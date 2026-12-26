@@ -3,6 +3,7 @@ import type { AgentReviewedKnowledgeQuery, Completeness } from "../../packages/c
 import { capture, expectBoundedPlan } from "../helpers/query-plan.js";
 import { fixture, seedKnowledge, type Fixture } from "../helpers/repro-fixture.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 type Verdict = { knowledge: number; decided: number; outcome?: "applied" | "skipped_stale"; overturned?: boolean };
 
@@ -64,6 +65,7 @@ function seeded(knowledge: number, verdicts: Verdict[], projects = 1) {
     });
   });
   f.db.exec("COMMIT");
+  buildProjections(f.store);
   return { f, owners };
 }
 
