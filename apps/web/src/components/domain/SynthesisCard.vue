@@ -186,9 +186,10 @@ function versionMeta(version: ReportSummary): string {
     </UiFlash>
     <UiFlash v-if="linkUnavailable" tone="attention" data-testid="report-link-unavailable">
       {{ t("reports.linkedReportUnavailable") }}
-      <UiButton class="synthesis__flash-action" size="sm" @click="linkedSummaryId = ''">{{
-        t("reports.showCurrentVersion")
-      }}</UiButton>
+      <!-- The flash lays its body out as a grid, which would stretch a button standing in it directly. -->
+      <div>
+        <UiButton size="sm" @click="linkedSummaryId = ''">{{ t("reports.showCurrentVersion") }}</UiButton>
+      </div>
     </UiFlash>
     <ReportSourceNotices v-if="summary" @open-sources="openSources" />
     <slot name="notices" />
@@ -297,11 +298,6 @@ function versionMeta(version: ReportSummary): string {
   display: grid;
   gap: var(--space-4);
   min-width: 0;
-}
-
-/* A flash body is a grid; a button in it keeps its own width. */
-.synthesis__flash-action {
-  justify-self: start;
 }
 
 .synthesis__title {
