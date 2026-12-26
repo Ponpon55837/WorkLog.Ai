@@ -45,7 +45,8 @@ export function completenessResource(): string {
     "",
     "work_request_agent_review's unchecked says that Knowledge later work put in doubt could not be told in full (never in omittedCount); by its completeness.reason, its reason is:",
     "",
-    `- behind, rebuilding, newer_version: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.notReady}`,
+    `- behind, rebuilding: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.notReady}`,
+    `- newer_version: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.newerVersion}`,
     `- skipped: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.skipped}`,
   ].join("\n");
 }
