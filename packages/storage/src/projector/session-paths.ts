@@ -231,9 +231,20 @@ function changesByKey(removed: readonly ProjectionRow[], added: readonly Project
   return keys.values();
 }
 
+/** The newest time the counted rows of the key now hold: one index seek. */
+function newestChange(prepare: PrepareOnce, { keyHash, projectId, key }: KeyChange): number {
+  const row = prepare(
+    `SELECT s.completed_at AS at FROM ${throughIndex("idx_session_paths_narrow", "s")}
+       WHERE s.key_hash = ? AND s.key_head = 1 AND s.role = 'changed' AND s.file_count <= ${STATS_FILE_LIMIT}
+         AND s.project_id = ? AND s.path_key = ?
+       ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT 1`,
+  ).get(keyHash, projectId, key) as { at: number };
+  return row.at;
+}
+
 /**
  * path_stats += Σ(added) − Σ(removed), per key; a key whose counts and newest time stay is not written. The newest time
- * is max(stored, added), read again (one index seek in the new `session_paths`) only when a row holding it left and
+ * is max(stored, added), read again (`newestChange`) only when a row holding it left and
  * none as new arrived. A count that would go below zero means the table lost an invariant: the slice fails.
  */
 function maintainPathStats(
@@ -259,14 +270,7 @@ function maintainPathStats(
     }
     let last = Math.max(held?.last_changed_at ?? -Infinity, change.added);
     if (held && change.removed === held.last_changed_at && change.added < held.last_changed_at) {
-      last = (
-        prepare(
-          `SELECT s.completed_at AS at FROM ${throughIndex("idx_session_paths_narrow", "s")}
-             WHERE s.key_hash = ? AND s.key_head = 1 AND s.role = 'changed' AND s.file_count <= ${STATS_FILE_LIMIT}
-               AND s.project_id = ? AND s.path_key = ?
-             ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT 1`,
-        ).get(change.keyHash, projectId, key) as { at: number }
-      ).at;
+      last = newestChange(prepare, change);
     }
     const unchanged = held && change.sessions === 0 && change.failed === 0 && change.notRun === 0;
     if (unchanged && last === held.last_changed_at) continue;
