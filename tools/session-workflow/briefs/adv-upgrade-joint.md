@@ -2,7 +2,7 @@
 
 輪次：upgrade-joint 顧問 第 1 輪｜產品改動：無（只讀、只算、只寫建議）
 先前 WI：S/wi-q/issue-census-1226.out（已看過；先前決定：缺專案補占位、備份失敗不改原檔、連線不等升級）
-前例研究：S/redesign/rt-upgrade-joint.md 的「與前例的差異」；盤點：S/redesign/research-orphan-session-inventory.md
+前例研究：S/redesign/research-backup-identity.md；S/redesign/research-old-database-agent-prior.md；S/redesign/research-orphan-session-inventory.md 第 6 題（外部前例）；S/redesign/rt-upgrade-joint.md 的「與前例的差異」；盤點：S/redesign/research-orphan-session-inventory.md
 盤點處置：四個查詢在新基準重算，數字相同，沒有項目變動。
 
 不變式範圍：全部（升級失敗時留下的每一份備份；占位專案的每一個讀者）
