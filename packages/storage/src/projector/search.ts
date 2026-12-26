@@ -23,8 +23,15 @@ import {
 import { chunkEntry, CHUNKS_PER_DOCUMENT, chunkKind, ORDINAL_BITS, splitEntries } from "../search-entries.js";
 import { tokenize } from "../search-text.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
+import {
+  PROJECT_OF_RECORD,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type ProjectionDefinition,
+  type ProjectionRow,
+} from "./projector.js";
 import { indexPaths, packPaths } from "./search-paths.js";
-import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 
 /** Above this a chunk id would not be an exact number. */
 const WALK_SEQ_LIMIT = 2 ** (53 - ORDINAL_BITS);
@@ -180,6 +187,7 @@ export const SEARCH: ProjectionDefinition = {
   aggregates: ["search_raw_chunks", "search_fts", "search_paths", "search_path_refs"],
   sourceKeys: { session: [{ type: "doc_type", id: "doc_id" }], knowledge: [{ type: "doc_type", id: "doc_id" }] },
   derive,
+  projectOf: PROJECT_OF_RECORD,
   enumerate: (db, after, limit) => owners(db, after, limit),
   expand: (db, { id }, after, limit) => owners(db, after, limit, id),
   onDifference: indexDocument,
