@@ -149,9 +149,10 @@ export function reportWorksMarkdown(
     const later = [
       ...new Map(works.flatMap(({ work }) => work.later).map((record) => [record.sessionId, record])).values(),
     ];
-    const omitted = works.reduce((sum, { work }) => sum + work.laterOmitted, 0);
+    // Every work is shown or, with its section hidden, none is, so the count over all works is this list's.
     if (later.length) {
-      const first = omitted ? later.slice(0, SINCE_LINES) : capped(later, SINCE_LINES);
+      // A list some work cut holds far more than the lines here, so this never ends on "one more" for one line.
+      const first = capped(later, SINCE_LINES);
       lines.push(
         "",
         `**${t.since}**`,
@@ -161,7 +162,7 @@ export function reportWorksMarkdown(
           return `- ${line(record.title)}${t.aside(about.join(t.list))}`;
         }),
       );
-      const more = later.length - first.length + omitted;
+      const more = facts.laterCount - first.length;
       if (more) lines.push(`- ${t.moreItems(more)}`);
     }
   }

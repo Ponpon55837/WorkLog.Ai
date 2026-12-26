@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
-import type { ReportSummaryBlock } from "../../packages/core/src/index.js";
+import {
+  emptyReportPresentation,
+  type ReportPresentation,
+  type ReportSummary,
+  type ReportSummaryBlock,
+} from "../../packages/core/src/index.js";
 import { readReportWorks } from "../../packages/storage/src/report-works-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -16,6 +21,50 @@ interface AddOptions {
   /** What a `partial` record did not check. */
   gaps?: string[];
   files?: string[];
+}
+
+export const summaryOf = (
+  highlights: ReportSummaryBlock[],
+  sourceSessionIds: string[],
+  changes: Partial<ReportSummary> = {},
+): ReportSummary => ({
+  id: "report-1",
+  requestId: "request-1",
+  period: "week",
+  range: { from: "2026-09-07", to: "2026-09-13" },
+  timeZone: "UTC",
+  title: "Week",
+  executiveSummary: "Fictional.",
+  themes: [],
+  highlights,
+  verification: [],
+  comparison: [],
+  risks: [],
+  decisions: [],
+  nextSteps: [],
+  sourceSessionIds,
+  generatedByAgent: "fixture",
+  promptVersion: "report-synthesis-v5",
+  createdAt: "2026-09-14T00:00:00.000Z",
+  isCurrent: true,
+  ...changes,
+});
+
+export const presentationOf = (changes: Partial<ReportPresentation> = {}): ReportPresentation => ({
+  outcome: "report_presentation",
+  summaryId: "report-1",
+  revision: 0,
+  state: emptyReportPresentation(),
+  history: { items: [], completeness: { state: "complete", omitted: 0, unreadable: 0 } } as never,
+  sources: [],
+  ...changes,
+});
+
+/** How many records an exported report says came after it: the lines it lists and the number it adds. */
+export function laterListed(markdown: string): number {
+  const section = markdown.split("**報告之後才發生的**")[1]?.split("---")[0] ?? "";
+  const listed = section.split("\n").filter((line) => line.startsWith("- ") && !line.startsWith("- 另有 "));
+  return listed.length + Number(section.match(/另有 (\d+) 項/)?.[1] ?? 0);
 }
 
 /** A week of synthetic records in two tracked projects, with a report request over 7–13 September 2026 (UTC). */

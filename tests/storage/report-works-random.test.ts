@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ReportWorks, VerificationSummary } from "../../packages/core/src/index.js";
-import { reportWorksWorld, type FixtureStatus } from "../helpers/report-works-fixture.js";
+import { reportPresentationMarkdown } from "../../packages/storage/src/report-presentation-export.js";
+import {
+  laterListed,
+  presentationOf,
+  reportWorksWorld,
+  summaryOf,
+  type FixtureStatus,
+} from "../helpers/report-works-fixture.js";
 
 const WORLDS = Number(process.env.REPORT_WORKS_WORLDS ?? 500);
 const SEED = Number(process.env.REPORT_WORKS_SEED ?? 734);
@@ -334,6 +341,11 @@ describe("report works over random records", () => {
       const result = read(request, blocks);
       const world = `world ${index} of seed ${SEED}`;
       expect(answered(result), world).toEqual(truth);
+      // What the export lists and counts after the report is each such record of the works, once.
+      const summary = summaryOf(created.blocks(...blocks), request.sourceSessionIds);
+      const markdown = reportPresentationMarkdown(summary, presentationOf({ works: result }), "zh-TW", "count");
+      const came = new Set(truth.works.flatMap((work) => work.later));
+      expect(laterListed(markdown), world).toBe(result.laterUnknown ? 0 : came.size);
       // Every open item the report reaches is said once: listed by a work, counted by a line, or named as left.
       const said = result.works.reduce((sum, work) => sum + work.openItems.length + work.openItemsOmitted, 0);
       const counted = result.others.reduce((sum, other) => sum + other.openItems, 0);

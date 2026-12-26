@@ -54,7 +54,6 @@ export interface ReportWork {
   continuedIn?: number;
   /** The newest records of the work that came or changed after the report, its block's own included, newest first. */
   later: ReportLaterRecord[];
-  laterOmitted: number;
   /**
    * The open items of every record of the work, newest record first. A record another work states first is left to it, so
    * each item is stated once in the report.
@@ -111,6 +110,8 @@ export interface ReportWorks {
   unhandledOmitted: number;
   /** Every source the report was made from, each in exactly one block or counted above. */
   sourceCount: number;
+  /** The distinct records of all the works that came or changed after the report, those no work lists included. */
+  laterCount: number;
   /**
    * The records of the report's period and scope that are in progress now and that no work or listed source leads to;
    * answered for an export only.
