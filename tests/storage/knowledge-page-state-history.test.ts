@@ -39,6 +39,8 @@ const KINDS = [
   "late",
   "exactly two",
   "exactly three",
+  "reminded",
+  "not reminded",
 ];
 
 describe("the state of the Knowledge pages over random histories", () => {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContextSession, KnowledgePageSection } from "../../packages/core/src/index.js";
+import { PAGE_WAITS_HINT } from "../../packages/storage/src/knowledge-page-reminder.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
@@ -341,7 +342,7 @@ describe("Knowledge pages", () => {
     const third = finalizeWithResult("maintenance-new-3");
     expect(third).toMatchObject({
       outcome: "finalized",
-      knowledgePageMaintenanceHint: expect.stringContaining("常見陷阱（3 筆新 Session）"),
+      knowledgePageMaintenanceHint: PAGE_WAITS_HINT,
     });
     expect(store.getContext(projectRoot)).toMatchObject({
       pendingRequests: {
@@ -375,13 +376,7 @@ describe("Knowledge pages", () => {
     expect(fourth).toMatchObject({ outcome: "finalized" });
     if (fourth.outcome !== "finalized") throw new Error("Expected the fourth Session to finalize.");
 
-    const hint = fourth.knowledgePageMaintenanceHint ?? "";
-    expect(hint.indexOf("架構與慣例（來源需要核對）")).toBeLessThan(
-      hint.indexOf("進行中的工作與未結項（已有更新請求）"),
-    );
-    expect(hint.indexOf("進行中的工作與未結項（已有更新請求）")).toBeLessThan(
-      hint.indexOf("常見陷阱（3 筆新 Session）"),
-    );
+    expect(fourth.knowledgePageMaintenanceHint).toBe(PAGE_WAITS_HINT);
     expect(store.getContext(projectRoot)).toMatchObject({
       pendingRequests: {
         knowledgePages: [

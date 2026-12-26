@@ -236,17 +236,6 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
  * statfree 2, L-1).
  */
 export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
-  // KnowledgePageService.noArrivalsCheck, once per project with two or more pages that have unreviewed Sessions: the
-  // minimum completion time of the Sessions received since each page's last review, which rules out the late Sessions
-  // read of a page that cannot have one (#659 Phase 3, page_freshness).
-  "late Sessions":
-    "SELECT json_extract(span.value, '$[0]') AS reviewed, ( SELECT MIN(s.completed_at) FROM sessions s INDEXED BY idx_sessions_project_receipt WHERE s.project_id = ? AND s.receipt_revision > json_extract(span.value, '$[0]') AND s.receipt_revision > 0 AND s.receipt_revision <= json_extract(span.value, '$[1]') ) AS earliest FROM json_each(?) span ORDER BY span.key",
-  // The page reminder's Sessions after the earliest page position of the project (#659 Phase 3, page_freshness).
-  "Sessions after page positions":
-    "SELECT id, completed_at FROM sessions sessions INDEXED BY idx_sessions_project_voided_completed WHERE project_id = ? AND voided_at IS NULL AND CASE CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END WHEN 'passed' THEN CASE WHEN json_array_length(verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run' ELSE 'not_supplied' END <> 'in_progress' AND completed_at >= ? ORDER BY completed_at ASC, id ASC",
-  // KnowledgePageService.pagesForProjects: every page of the project (#659 Phase 3, page_freshness).
-  "project pages":
-    "SELECT k.* FROM json_each(?) ids CROSS JOIN knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value ORDER BY k.project_id, k.created_at ASC, k.slug ASC",
   // findKnowledgeToReview: the project's Knowledge that shares a path key with a changed file, newest first (#612).
   "Knowledge to review":
     "SELECT k.id, k.title, k.updated_at, k.created_at, k.session_id, CASE WHEN octet_length(k.applies_to_json) > 2457902 THEN NULL ELSE COALESCE(k.applies_to_json, '[]') END AS applies_to_json FROM (SELECT DISTINCT a.knowledge_id AS id FROM json_each(?) wanted CROSS JOIN knowledge_applies a INDEXED BY idx_knowledge_applies_key ON a.key_hash = wanted.value AND a.status IN (?) AND a.project_id = ?) candidate CROSS JOIN knowledge k INDEXED BY sqlite_autoindex_knowledge_1 ON k.id = candidate.id WHERE k.project_id = ? AND k.status = 'active' AND (k.session_id IS NULL OR k.session_id <> ?) AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = ? AND f.reversed_at IS NULL AND (f.session_id IS NULL OR EXISTS ( SELECT 1 FROM sessions reporting_session INDEXED BY sqlite_autoindex_sessions_1 WHERE reporting_session.id = f.session_id AND reporting_session.voided_at IS NULL))) ORDER BY k.updated_at DESC, k.walk_seq DESC",
