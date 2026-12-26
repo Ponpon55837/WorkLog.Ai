@@ -1,5 +1,5 @@
 import type { ProjectDataTable } from "@work-intelligence/core";
-import { MIGRATION_76_CHANGES } from "./schema-migrations.js";
+import { MIGRATION_82_CHANGES } from "./schema-migrations.js";
 
 /**
  * What a write of one table changes: `type` is the queued entity and `id` the column of the table that holds its ID.
@@ -11,8 +11,8 @@ export interface ChangeEntry {
   readonly columns?: readonly string[];
 }
 
-type Missing = Exclude<ProjectDataTable, keyof typeof MIGRATION_76_CHANGES>;
-type Unknown = Exclude<keyof typeof MIGRATION_76_CHANGES, ProjectDataTable>;
+type Missing = Exclude<ProjectDataTable, keyof typeof MIGRATION_82_CHANGES>;
+type Unknown = Exclude<keyof typeof MIGRATION_82_CHANGES, ProjectDataTable>;
 
 /**
  * The live change map: the constant of the last migration that wrote the queue triggers. A project-data table it does
@@ -21,7 +21,7 @@ type Unknown = Exclude<keyof typeof MIGRATION_76_CHANGES, ProjectDataTable>;
  */
 export const CHANGE_MAP: [Missing | Unknown] extends [never]
   ? Readonly<Record<ProjectDataTable, readonly ChangeEntry[]>>
-  : never = MIGRATION_76_CHANGES;
+  : never = MIGRATION_82_CHANGES;
 
 /**
  * Why each table with no entry queues nothing: no projection reads it, or the write that matters to one also writes a

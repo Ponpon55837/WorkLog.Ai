@@ -19,6 +19,7 @@ const DERIVED: Record<string, string> = {
   session_paths: "the paths each Session changed, read from its own row",
   path_stats: "counts per path, kept from session_paths",
   knowledge_applies: "keys of the paths a Knowledge applies to, kept from knowledge",
+  knowledge_waiting: "why a Knowledge waits for a person, kept from knowledge, its reports and session_paths",
   search_chunks: "search index and derived raw-content hashes, built from the source rows",
   search_paths: "search index paths, built from the source rows",
   search_fts: "full-text index of the chunks",
@@ -86,6 +87,7 @@ describe("project data coverage", () => {
     expect(Object.keys(NOT_PROJECT_DATA).filter((table) => !userTables(db).includes(table))).toEqual([]);
     expect(Object.keys(DERIVED).sort()).toEqual([
       "knowledge_applies",
+      "knowledge_waiting",
       "path_stats",
       "projection_skips",
       "projection_state",

@@ -179,7 +179,8 @@ describe("record_changes", () => {
         insert(db, table, { ...rowFor(db, table, "n1"), [column]: null });
         expect(counterOf(db)).toBe(before + 1);
       }
-      expect(queueOf(db)).toEqual([]);
+      const unnamed = new Set<unknown>(list.filter((entry) => nullable.includes(entry.id)).map((entry) => entry.type));
+      expect(queueOf(db).filter((row) => unnamed.has(row.type))).toEqual([]);
       db.close();
     });
   });

@@ -27,6 +27,7 @@ import {
 } from "./query/keyset.js";
 import { byIdList, idListJson, perTrackedProject } from "./query/single-candidate.js";
 import { throughIndex } from "./database-schema.js";
+import { COUNTED_PATH_SQL } from "./projector/counted-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
@@ -126,8 +127,6 @@ const HOTSPOT_SESSIONS: KeysetSpec<MemberRow> = {
   defaultLimit: 20,
   maxLimit: 100,
 };
-/** The rows `path_stats` counts, exactly the predicate of `idx_session_paths_narrow`. */
-const COUNTED = "key_head = 1 AND role = 'changed' AND file_count <= 20";
 /** The counts of the rows of `touched` per (project, path), the first `?` of them in `RANK_SQL`'s order. */
 const RANK_SQL = "session_count DESC, failed_count DESC, last_changed_at DESC, path_key ASC, project_id ASC";
 const TOP_SQL = `SELECT project_id, path_key, COUNT(*) AS session_count,
@@ -141,13 +140,6 @@ const HINT_EXPLICIT_PATHS = 3;
 // rtrim(key, <key without "/">) strips the file name; the second rtrim drops the trailing slash.
 const DIRECTORY_KEY = `CASE WHEN instr(sp.path_key, '/') > 0
   THEN rtrim(rtrim(sp.path_key, replace(sp.path_key, '/', '')), '/') ELSE '.' END`;
-
-/** `COUNTED` over the columns of `alias`. */
-function counted(alias: string): string {
-  return COUNTED.split(" AND ")
-    .map((term) => `${alias}.${term}`)
-    .join(" AND ");
-}
 
 /** The folder a stored spelling is in, "." for a file at the top. */
 function directoryOf(path: string): string {
@@ -378,7 +370,7 @@ export class HotspotRepository {
             FROM ${perTrackedProject("idx_sessions_project_voided_completed", "s", given)}
             CROSS JOIN ${throughIndex("sqlite_autoindex_session_paths_1", "sp")} ON sp.session_id = s.id
             WHERE s.voided_at IS NULL ${period.clauses.map((clause) => `AND ${clause}`).join(" ")}
-              AND ${counted("sp")}`,
+              AND ${COUNTED_PATH_SQL("sp")}`,
       parameters: [...(given ? [options.projectId!] : []), ...period.parameters],
     };
   }
@@ -402,7 +394,7 @@ export class HotspotRepository {
     const statement = this.db.prepare(
       `SELECT s.session_id, s.path_exact, s.verification_status${position}
        FROM ${throughIndex("idx_session_paths_narrow", "s")}
-       WHERE s.key_hash = ? AND ${counted("s")} AND s.project_id = ? AND s.path_key = ? ${bounds.sql}
+       WHERE s.key_hash = ? AND ${COUNTED_PATH_SQL("s")} AND s.project_id = ? AND s.path_key = ? ${bounds.sql}
        ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT ?`,
     );
     return (projectId, key, limit) =>
@@ -436,7 +428,7 @@ export class HotspotRepository {
     // Of the folder's spellings in that Session, the first in byte order.
     const folderSpelling = this.db.prepare(
       `SELECT sp.path_exact FROM ${throughIndex("sqlite_autoindex_session_paths_1", "sp")}
-       WHERE sp.session_id = ? AND ${counted("sp")} AND ${DIRECTORY_KEY} = ? ORDER BY sp.path_exact LIMIT 1`,
+       WHERE sp.session_id = ? AND ${COUNTED_PATH_SQL("sp")} AND ${DIRECTORY_KEY} = ? ORDER BY sp.path_exact LIMIT 1`,
     );
     const spelled = (path: RankedPath, newest: PreviewRow): string | undefined => {
       if (groupBy === "file") return newest.path_exact;
@@ -488,7 +480,7 @@ export class HotspotRepository {
       `SELECT COUNT(*) AS session_count, TOTAL(s.verification_status = 'failed') AS failed_count,
          TOTAL(s.verification_status = 'not_run') AS not_run_count
        FROM ${throughIndex("idx_session_paths_narrow", "s")}
-       WHERE s.key_hash = ? AND ${counted("s")} AND s.project_id = ? AND s.path_key = ? AND s.completed_at >= ?`,
+       WHERE s.key_hash = ? AND ${COUNTED_PATH_SQL("s")} AND s.project_id = ? AND s.path_key = ? AND s.completed_at >= ?`,
     );
     const total = this.db.prepare(
       `SELECT COUNT(*) AS total_count FROM ${throughIndex("idx_session_paths_key", "s")}

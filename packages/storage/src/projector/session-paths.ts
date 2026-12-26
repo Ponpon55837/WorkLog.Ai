@@ -2,10 +2,10 @@
  * The path projection (#659): `session_paths` holds what each live Session changed, one row per spelling, and
  * `path_stats` counts them per project and `pathKey`. A Session's rows are a function of its own `sessions` row, so a
  * voided or deleted Session has none and nothing depends on the project's name or root. `knowledge_applies`
- * (`knowledge-applies.ts`) is kept here too, so both sides of "which paths" share one checkpoint.
+ * (`knowledge-applies.ts`) and `knowledge_waiting` (`knowledge-waiting.ts`) are kept here too, so both sides of "which
+ * paths" share one checkpoint.
  *
- * A row counts in `path_stats` when it is the key's first spelling of its Session (`key_head`), names a changed file
- * rather than only the other end of a rename, and its Session lists at most `STATS_FILE_LIMIT` names. At rest:
+ * `path_stats` counts the rows of `counted-paths.ts`. At rest:
  *   path_stats = SELECT project_id, path_key, COUNT(*), SUM(failed), SUM(not_run), MAX(completed_at)
  *                FROM session_paths WHERE counted GROUP BY project_id, path_key
  * Readers key by `key_hash` and `exact_hash` and must check the text: a hash only narrows.
@@ -19,8 +19,11 @@ import {
   type VerificationStatus,
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { reportedKnowledgeIds } from "../knowledge-feedback.js";
 import { compareSqlText } from "../sql-text-order.js";
-import { deriveKnowledgeApplies } from "./knowledge-applies.js";
+import { COUNTED_PATH_SQL, isCountedPath } from "./counted-paths.js";
+import { deriveKnowledge } from "./knowledge-applies.js";
+import { afterSessionPaths, afterWaitingRow, forgetDeletedSources, LATEST_COLUMNS } from "./knowledge-waiting.js";
 import { pathHash, type PathHash } from "./path-hash.js";
 import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow, SkipReason } from "./projector.js";
 
@@ -28,8 +31,6 @@ export { pathHash, type PathHash };
 
 /** K: a Session with more distinct paths has no rows and an `oversized` skip. */
 const SESSION_PATH_LIMIT = 2_000;
-/** A Session listing more names than this is left out of `path_stats`. */
-const STATS_FILE_LIMIT = 20;
 // The longest stored JSON that K paths of 1,000 characters can make, every character escaped. Longer text is not read.
 const FILES_BYTES = SESSION_PATH_LIMIT * 6_003 + 2;
 const CHANGES_BYTES = SESSION_PATH_LIMIT * (2 * 6_003 + 64) + 2;
@@ -45,10 +46,6 @@ interface SessionRow {
   readonly files: unknown;
   readonly changes: unknown;
   readonly verification: unknown;
-}
-
-function counted(row: ProjectionRow): boolean {
-  return row.key_head === 1 && row.role === "changed" && (row.file_count as number) <= STATS_FILE_LIMIT;
 }
 
 function readList(text: unknown, skips: Set<SkipReason>): unknown[] {
@@ -198,7 +195,7 @@ function changesByKey(removed: readonly ProjectionRow[], added: readonly Project
     [added, 1],
   ] as const) {
     for (const row of rows) {
-      if (!counted(row)) continue;
+      if (!isCountedPath(row)) continue;
       const projectId = row.project_id as string;
       const key = row.path_key as string;
       const at = JSON.stringify([projectId, key]);
@@ -231,12 +228,7 @@ function changesByKey(removed: readonly ProjectionRow[], added: readonly Project
  * is max(stored, added), read again (one index seek in the new `session_paths`) only when a row holding it left and
  * none as new arrived. A count that would go below zero means the table lost an invariant: the slice fails.
  */
-function maintainPathStats(
-  db: DatabaseSync,
-  _table: string,
-  removed: readonly ProjectionRow[],
-  added: readonly ProjectionRow[],
-): void {
+function maintainPathStats(db: DatabaseSync, removed: readonly ProjectionRow[], added: readonly ProjectionRow[]): void {
   const stored = db.prepare(
     `SELECT session_count, failed_count, not_run_count, last_changed_at FROM path_stats
      WHERE project_id = ? AND path_key = ?`,
@@ -259,8 +251,7 @@ function maintainPathStats(
         db
           .prepare(
             `SELECT s.completed_at AS at FROM ${throughIndex("idx_session_paths_narrow", "s")}
-             WHERE s.key_hash = ? AND s.key_head = 1 AND s.role = 'changed' AND s.file_count <= ${STATS_FILE_LIMIT}
-               AND s.project_id = ? AND s.path_key = ?
+             WHERE s.key_hash = ? AND ${COUNTED_PATH_SQL("s")} AND s.project_id = ? AND s.path_key = ?
              ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT 1`,
           )
           .get(change.keyHash, projectId, key) as { at: number }
@@ -308,6 +299,20 @@ function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBat
   }
 }
 
+/** The Knowledge of one project by `walk_seq`: whose rows hold the project's name and root. */
+function knowledgeOfProject(db: DatabaseSync, project: EntityRef, after: string | null, limit: number): OwnerBatch {
+  const rows = db
+    .prepare(
+      `SELECT k.id, k.walk_seq FROM ${throughIndex("ux_knowledge_walk_seq", "k")}
+       WHERE k.walk_seq > ? AND k.project_id = ? ORDER BY k.walk_seq LIMIT ?`,
+    )
+    .all(Number(after ?? -1), project.id, limit) as unknown as Array<{ id: string; walk_seq: number }>;
+  return {
+    owners: rows.map(({ id }) => ({ type: "knowledge", id })),
+    next: rows.length < limit ? null : String(rows.at(-1)!.walk_seq),
+  };
+}
+
 /**
  * The definition, with the hash a parameter so that a test can force collisions.
  *
@@ -316,18 +321,30 @@ function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBat
 export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
-    version: 2,
-    entityTypes: ["session", "knowledge"],
-    tables: ["session_paths", "knowledge_applies"],
-    ownedTables: { session: ["session_paths"], knowledge: ["knowledge_applies"] },
+    version: 3,
+    entityTypes: ["session", "knowledge", "project_path_inputs"],
+    tables: ["session_paths", "knowledge_applies", "knowledge_waiting"],
+    ownedTables: { session: ["session_paths"], knowledge: ["knowledge_applies", "knowledge_waiting"] },
+    // Of `knowledge_applies`: a reader of `knowledge_waiting`, which Sessions and the project change too, names no type.
+    changedBy: { session: ["session"], knowledge: ["knowledge"] },
     aggregates: ["path_stats"],
+    maintained: { knowledge_waiting: LATEST_COLUMNS },
     sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
-    derive: (db, owner) =>
-      owner.type === "knowledge" ? deriveKnowledgeApplies(db, owner.id) : derive(db, hash, owner),
+    derive: (db, owner) => (owner.type === "knowledge" ? deriveKnowledge(db, owner.id) : derive(db, hash, owner)),
+    // A report counts from the completion of its Session, while that is not voided. A change of a report queues its Knowledge.
+    dependents: (db, { type, id }) =>
+      type === "session"
+        ? reportedKnowledgeIds(db, [id]).map((knowledge) => ({ type: "knowledge", id: knowledge }))
+        : [],
     enumerate: owners,
+    expand: knowledgeOfProject,
     onDifference(db, table, removed, added) {
-      if (table === "session_paths") maintainPathStats(db, table, removed, added);
+      if (table === "knowledge_waiting") afterWaitingRow(db, hash, removed, added);
+      if (table !== "session_paths") return;
+      maintainPathStats(db, removed, added);
+      afterSessionPaths(db, hash, removed, added);
     },
+    afterDeletions: forgetDeletedSources,
   };
 }
 

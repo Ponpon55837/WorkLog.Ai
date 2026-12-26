@@ -339,6 +339,27 @@ export const NAMED_READ_INDEXES = {
     table: "outstanding_cleanup_proposal_evidence",
     sql: "CREATE INDEX idx_outstanding_cleanup_evidence_session ON outstanding_cleanup_proposal_evidence(session_id, project_id)",
   },
+  // A project's changed paths, the newest first (migration 82).
+  idx_path_stats_newest: {
+    table: "path_stats",
+    sql: "CREATE INDEX idx_path_stats_newest ON path_stats(project_id, last_changed_at DESC, path_key)",
+  },
+  // Knowledge that waits for a person, the reason with the least number first (migration 82).
+  idx_knowledge_waiting_latest_session: {
+    table: "knowledge_waiting",
+    sql: `CREATE INDEX idx_knowledge_waiting_latest_session ON knowledge_waiting(latest_session_id)
+      WHERE latest_session_id IS NOT NULL`,
+  },
+  idx_knowledge_waiting_previous_session: {
+    table: "knowledge_waiting",
+    sql: `CREATE INDEX idx_knowledge_waiting_previous_session ON knowledge_waiting(previous_session_id)
+      WHERE previous_session_id IS NOT NULL`,
+  },
+  idx_knowledge_waiting_context: {
+    table: "knowledge_waiting",
+    sql: "CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project_id, project_name, root_path)",
+  },
+  sqlite_autoindex_knowledge_waiting_1: { table: "knowledge_waiting", origin: "pk" },
   // The Knowledge whose appliesTo may cover a path (migration 81); the primary key it carries holds the Knowledge id.
   idx_knowledge_applies_key: {
     table: "knowledge_applies",

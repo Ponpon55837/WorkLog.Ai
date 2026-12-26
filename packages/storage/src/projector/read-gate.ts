@@ -73,19 +73,20 @@ export function catchUpForRead(
 
 /**
  * For the projects the answer is about, one statement per projection. It runs in the caller's transaction, the one that
- * reads the rows, so no commit can land between the two. `skipsOf`: the owner type whose rows the answer reads.
+ * reads the rows, so no commit can land between the two. `rowsOf`: the owner type whose rows the answer reads, when it is
+ * one alone.
  */
 export function projectionReadState(
   db: DatabaseSync,
   projections: readonly ProjectionDefinition[],
   projects: ProjectsAsked,
-  skipsOf?: string,
+  rowsOf?: string,
 ): ProjectionReadState {
   if (!db.isTransaction) throw new Error("A projection's state is read in the transaction that reads its rows.");
   let readable = true;
   const parts = projections.map((projection) => {
     const pending = (reason: PendingReason) => ({ state: "pending" as const, projection: projection.name, reason });
-    const standing = projectionStanding(db, projection, projects, skipsOf);
+    const standing = projectionStanding(db, projection, projects, rowsOf);
     const unreadable = unreadableReason(standing, projection);
     if (unreadable) {
       readable = false;

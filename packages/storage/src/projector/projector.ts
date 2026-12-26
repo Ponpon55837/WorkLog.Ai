@@ -68,8 +68,12 @@ export interface ProjectionDefinition {
   readonly tables: readonly string[];
   /** Per type of an owner: the tables that hold its rows, where that is not all of them. */
   readonly ownedTables?: Readonly<Record<string, readonly string[]>>;
+  /** Per type of an owner: the queue types that change its rows, where that is not all of them. */
+  readonly changedBy?: Readonly<Record<string, readonly string[]>>;
   /** The tables `onDifference` writes. A reset empties them and `tables`, so none has a DELETE trigger or is referenced. */
   readonly aggregates: readonly string[];
+  /** Per table of `tables`: the columns `onDifference` writes. `derive` leaves them out; a new row starts with NULL. */
+  readonly maintained?: Readonly<Record<string, readonly string[]>>;
   /**
    * Per type of an owner: the columns, in every table, that name the owner; where owners of two types may share an id in
    * a table, the type column too. The owner columns are all part of the primary key, so the owners of a key are fixed,
@@ -86,6 +90,11 @@ export interface ProjectionDefinition {
    * fails a statement on a bad value, and that would stop the whole projection.
    */
   derive(db: DatabaseSync, owner: EntityRef): Derived;
+  /**
+   * The other owners whose `derive` reads this entity, found in the facts: the rule runs for them right after it. A
+   * change of what this finds must queue the owner itself, so an owner it no longer finds has its own row to come.
+   */
+  dependents?(db: DatabaseSync, entity: EntityRef): readonly EntityRef[];
   /**
    * All owners, for the build: at most `limit` after the position `after` (null at the start), in a keyset order of the
    * projection's own, so that every owner that exists past a position is in a later batch. A position is made of ids and
@@ -182,8 +191,8 @@ function ownedBy(columns: readonly OwnerColumn[], owner: EntityRef): { where: st
 }
 
 /**
- * The difference of one table for one owner: the stored rows the owner columns find and the wanted ones, both in
- * primary-key order, compared by a two-pointer merge: delete keys(O) − keys(D), write keys(D) − keys(O) and the keys in
+ * The difference of one table for one owner, its `maintained` columns apart: the stored rows the owner columns find and
+ * the wanted ones, both in primary-key order, compared by a two-pointer merge: delete keys(O) − keys(D), write keys(D) − keys(O) and the keys in
  * both whose values differ, and leave equal rows alone. O(|O| + |D|) comparisons after D's sort; SQL writes are one per
  * differing key.
  */
@@ -192,8 +201,10 @@ function replaceRows(
   table: string,
   owned: { readonly where: string; readonly values: readonly string[] },
   rows: readonly ProjectionRow[],
+  maintained: readonly string[] = [],
 ): { removed: ProjectionRow[]; added: ProjectionRow[] } {
-  const { columns, key } = slice.table(table);
+  const { columns: all, key } = slice.table(table);
+  const columns = all.filter((column) => !maintained.includes(column));
   const stored = slice
     .statement(`SELECT ${columns.join(", ")} FROM ${table} WHERE ${owned.where} ORDER BY ${key.join(", ")}`)
     .all(...owned.values) as ProjectionRow[];
@@ -265,7 +276,7 @@ function applyRule(slice: Slice, projection: ProjectionDefinition, owner: Entity
     const wanted = derived.rows[table];
     // A table left out is a fault of the projection, never "no rows": that would delete the owner's rows.
     if (!wanted) throw new Error(`Projection ${projection.name} derived nothing for its table ${table}.`);
-    const { removed, added } = replaceRows(slice, table, owned, wanted);
+    const { removed, added } = replaceRows(slice, table, owned, wanted, projection.maintained?.[table]);
     if (removed.length + added.length > 0) projection.onDifference?.(slice.db, table, removed, added);
   }
   // The skips of an owner are a set of reasons, kept like one more table of its rows.
@@ -295,7 +306,9 @@ function cover(slice: Slice, projection: ProjectionDefinition, row: QueueRow): v
       )
       .run(projection.name, row.type, row.id);
   } else {
-    applyRule(slice, projection, { type: row.type, id: row.id });
+    const entity = { type: row.type, id: row.id };
+    applyRule(slice, projection, entity);
+    for (const owner of projection.dependents?.(slice.db, entity) ?? []) applyRule(slice, projection, owner);
   }
 }
 
@@ -528,9 +541,9 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
   }
 }
 
-/** The condition on `record_changes` for the rows of a projection's types above a checkpoint, then one `?` per type. */
-export function queuedAbove(projection: ProjectionDefinition, checkpoint: string): string {
-  return `revision > ${checkpoint} AND +entity_type IN (${projection.entityTypes.map(() => "?").join(", ")})`;
+/** The condition on `record_changes` for the rows of `types` above a checkpoint, then one `?` per type. */
+export function queuedAbove(types: readonly string[], checkpoint: string): string {
+  return `revision > ${checkpoint} AND +entity_type IN (${types.map(() => "?").join(", ")})`;
 }
 
 /**
@@ -542,7 +555,7 @@ export interface ProjectionStanding {
   readonly version: number;
   /** The walk over all owners stands: the rows are only partly there. */
   readonly building: boolean;
-  /** A walk of an input group, or a queue row of its types above the checkpoint. */
+  /** A walk of an input group, or a queue row of its types above the checkpoint, that can change the rows asked about. */
   readonly behind: boolean;
   /**
    * A skip of one of the projects asked about, or of no known project, of an owner of the type asked about; false when
@@ -555,8 +568,8 @@ export interface ProjectionStanding {
 export type ProjectsAsked = readonly string[] | "tracked";
 
 /**
- * `skipsOf` leaves out the skips of other owner types: a reader of one of a projection's tables is not made incomplete
- * by what another could not derive.
+ * `rowsOf` names the owner type whose rows are read, and leaves out the skips of other types and the changes that move
+ * none of its rows: a reader of one of a projection's tables is not made incomplete by what another waits for.
  *
  * Undefined with no state row. One statement: O(log n + the queue rows above the checkpoint before the first of its
  * types), and with projects O(the projection's skips before the first of theirs).
@@ -567,31 +580,34 @@ export function projectionStanding(
   db: DatabaseSync,
   projection: ProjectionDefinition,
   projects?: ProjectsAsked,
-  skipsOf?: string,
+  rowsOf?: string,
 ): ProjectionStanding | undefined {
+  const changedBy = rowsOf === undefined ? undefined : projection.changedBy?.[rowsOf];
+  const types = changedBy ?? projection.entityTypes;
+  const walks = changedBy ? `w.entity_type IN (${changedBy.map(() => "?").join(", ")})` : "w.entity_type <> ''";
   const asked =
     projects === "tracked"
       ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
       : "k.project_id IN (SELECT value FROM json_each(?))";
-  const ofType = skipsOf === undefined ? "" : " AND k.entity_type = ?";
+  const ofType = rowsOf === undefined ? "" : " AND k.entity_type = ?";
   const skipped = projects
     ? `EXISTS (SELECT 1 FROM projection_skips AS k
          WHERE k.name = s.name${ofType} AND (k.project_id IS NULL OR ${asked}))`
     : "0";
   const ids = [
-    ...(projects && skipsOf !== undefined ? [skipsOf] : []),
+    ...(projects && rowsOf !== undefined ? [rowsOf] : []),
     ...(projects && projects !== "tracked" ? [JSON.stringify(projects)] : []),
   ];
   const row = db
     .prepare(
       `SELECT s.version,
          EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type = '') AS building,
-         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type <> '')
-           OR EXISTS (SELECT 1 FROM record_changes WHERE ${queuedAbove(projection, "s.last_revision")}) AS behind,
+         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND ${walks})
+           OR EXISTS (SELECT 1 FROM record_changes WHERE ${queuedAbove(types, "s.last_revision")}) AS behind,
          ${skipped} AS skipped
        FROM projection_state AS s WHERE s.name = ?`,
     )
-    .get(...projection.entityTypes, ...ids, projection.name) as
+    .get(...(changedBy ?? []), ...types, ...ids, projection.name) as
     { version: number; building: number; behind: number; skipped: number } | undefined;
   return (
     row && {

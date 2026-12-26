@@ -92,6 +92,20 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 82) {
+    // The generator drops the queue triggers it makes again, so nothing stands in for them.
+    db.exec(`DROP INDEX idx_path_stats_newest; DROP TABLE knowledge_waiting;
+    ${stampedTableSql(db, {
+      table: "knowledge_feedback",
+      stamps: ["walk_seq"],
+      previous: ["walk_seq"],
+      changes: MIGRATION_76_CHANGES.knowledge_feedback,
+    })}`);
+    // The path projection of schema 81 is an earlier version.
+    db.exec("UPDATE projection_state SET version = 2 WHERE name = 'session_paths' AND version > 2");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 78) {
     db.exec(`DROP INDEX IF EXISTS idx_knowledge_pages_update_requested;
     ALTER TABLE knowledge_pages DROP COLUMN source_marks_json;`);

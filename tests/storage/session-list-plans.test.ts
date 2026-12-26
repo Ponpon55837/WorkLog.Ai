@@ -290,6 +290,29 @@ describe("Sessions list query plans", () => {
           },
           { agentClient: "codex" },
         );
+      // A Knowledge that names a file, a Session that changed it, and that Session voided.
+      const keepWaiting = (opened: WorkIntelligenceStore) => {
+        const text = `Rule ${Math.random()}`;
+        opened.recordKnowledge({
+          projectRoot,
+          idempotencyKey: text,
+          kind: "gotcha",
+          title: text,
+          body: text,
+          appliesTo: ["src/a.ts"],
+        });
+        const changed = opened.finalizeSession({
+          projectRoot,
+          idempotencyKey: `named-indexes-waiting-${Math.random()}`,
+          title: "Changing Session",
+          summary: "A Session that changed the file.",
+          changedFiles: ["src/a.ts"],
+        });
+        if (changed.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+        buildProjections(opened);
+        opened.setSessionVoid({ sessionId: changed.session.id, voided: true, reason: "x" });
+        buildProjections(opened);
+      };
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
         idx_sessions_completed: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
@@ -399,6 +422,11 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"], match: "exact" });
         },
+        // Keeping what each Knowledge waits for (`projector/knowledge-waiting.ts`).
+        idx_path_stats_newest: keepWaiting,
+        idx_knowledge_waiting_context: keepWaiting,
+        idx_knowledge_waiting_latest_session: keepWaiting,
+        idx_knowledge_waiting_previous_session: keepWaiting,
         idx_search_chunks_doc: (opened) => {
           buildProjections(opened);
           return opened.recall({ q: "listed" });

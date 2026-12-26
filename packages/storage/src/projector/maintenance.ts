@@ -80,7 +80,7 @@ export function readProjectionStatus(
         ? (db
             .prepare(
               `SELECT revision FROM record_changes
-               WHERE ${queuedAbove(definition, "?")}
+               WHERE ${queuedAbove(definition.entityTypes, "?")}
                ORDER BY revision LIMIT 1`,
             )
             .get(row.last_revision, ...definition.entityTypes) as { revision: number } | undefined)
