@@ -1060,11 +1060,9 @@ export class WorkIntelligenceStore {
       hasPendingOutstandingItems: (projectId, excluded) => this.outstandingItems.hasPending(projectId, excluded),
       relatedPendingOutstandingItems: (input) => this.outstandingItems.relatedPending(input),
       projectConventions: (projectId) => this.knowledgeService.listConventionPointers(projectId),
-      knowledgePageDigests: (projectId) => this.knowledgePages.digestsForProject(projectId),
-      knowledgePagesForContext: (projectId) => {
-        const result = this.knowledgePages.listPages(projectId ? { projectId } : {});
-        return result.outcome === "knowledge_pages" ? result.items.filter((page) => page.version > 0) : [];
-      },
+      knowledgePageDigests: (projectId) => this.knowledgePages.contextPages.digests(projectId),
+      knowledgePageTexts: (projectId) => this.knowledgePages.contextPages.texts(projectId),
+      knowledgePageRecords: (ids) => this.knowledgePages.contextPages.records(ids),
       pendingKnowledgePages: (projectId) => this.knowledgePageList.pendingRequests(projectId),
       hotspotHints: (projectId, paths) => this.hotspots.hintsBeside(projectId, paths),
       withSharedReads: (read) => this.readScope.run(read),

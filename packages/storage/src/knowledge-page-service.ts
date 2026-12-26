@@ -19,7 +19,6 @@ import {
   type KnowledgePageContextSession,
   type KnowledgePageContextSessionReason,
   type KnowledgePageContextSessionStub,
-  type KnowledgePageDigest,
   type KnowledgePageFocusedContext,
   type KnowledgePageListQuery,
   type KnowledgePageListResult,
@@ -53,7 +52,7 @@ import {
 } from "@work-intelligence/core";
 import { boundedEditDistance, nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
-import { digestKnowledgePages } from "./knowledge-page-digest.js";
+import { KnowledgeContextPages, readPagesInOrder } from "./knowledge-context-pages.js";
 import { KnowledgePageReminders, type PageRecordDetails, type PageReminders } from "./knowledge-page-reminders.js";
 import {
   citedSessionIds,
@@ -1088,16 +1087,20 @@ function toVersion(row: VersionRow): KnowledgePageVersionRecord {
   };
 }
 
-const PAGE_RECORDS = Symbol("knowledge page records");
-
 export class KnowledgePageService {
   private readonly reminders: KnowledgePageReminders;
+  /** The written pages as a start-of-work context reads them. */
+  public readonly contextPages: KnowledgeContextPages;
 
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: KnowledgePageDependencies,
-    private readonly readScope = new ReadScope(),
+    readScope = new ReadScope(),
   ) {
+    this.contextPages = new KnowledgeContextPages(db, readScope, {
+      catchUp: () => dependencies.catchUp(),
+      records: (rows) => this.toRecords(rows),
+    });
     this.reminders = new KnowledgePageReminders(db, {
       find: (projectId, slug) => this.findPage(projectId, slug),
       records: (rows, out) => this.toRecords(rows, undefined, out),
@@ -1485,10 +1488,6 @@ export class KnowledgePageService {
     });
   }
 
-  public digestsForProject(projectId: string): KnowledgePageDigest[] {
-    return digestKnowledgePages(this.pagesForProjects([projectId]).filter((item) => item.version > 0));
-  }
-
   /** The published pages of a project whose sections cite one of these Sessions, with the headings that do. */
   public pagesCitingSessions(
     projectId: string,
@@ -1603,30 +1602,7 @@ export class KnowledgePageService {
   }
 
   private pagesForProjects(projectIds: readonly string[]): KnowledgePageRecord[] {
-    if (projectIds.length === 0) {
-      return [];
-    }
-    const key = JSON.stringify(projectIds);
-    // Nothing inside a scope may write pages: these records are not checked again until it ends.
-    const sharedRecords = this.readScope.mapOf<KnowledgePageRecord[]>(PAGE_RECORDS);
-    const shared = sharedRecords?.get(key);
-    if (shared) {
-      return shared;
-    }
-    const rows = this.db
-      .prepare(
-        `SELECT k.* FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ids.value
-         ORDER BY k.project_id, k.created_at ASC, k.slug ASC`,
-      )
-      .all(JSON.stringify(projectIds)) as PageRow[];
-    const defaultOrder = new Map(KNOWLEDGE_PAGE_DEFAULTS.map((page, index) => [page.slug as string, index]));
-    const records = this.toRecords(rows).sort(
-      (left, right) =>
-        left.projectId.localeCompare(right.projectId) ||
-        (defaultOrder.get(left.slug) ?? defaultOrder.size) - (defaultOrder.get(right.slug) ?? defaultOrder.size),
-    );
-    sharedRecords?.set(key, records);
-    return records;
+    return this.toRecords(readPagesInOrder(this.db, projectIds));
   }
 
   /** `read`: the context read of the one page in `rows`, whose basis, counts and late list are not worked out again. */

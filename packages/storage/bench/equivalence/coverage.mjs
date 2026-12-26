@@ -112,6 +112,9 @@ export const READ_PATHS_COVERAGE = {
   },
   "getKnowledgePageContext (not_found diagnostics)": { gap: "a page slug that does not exist (not_found diagnostics)" },
   "getKnowledgePageContext (review, cursor near newest)": { gap: "a review cursor near the newest entry" },
+  "getKnowledgePageContext (never written, read on)": {
+    gap: "the cursor of a page never written, which the base version of this endpoint comparison does not have",
+  },
   "listSessionDecisions (pending)": { case: "listSessionDecisions (pending)" },
   "listOutstandingItems (pending)": {
     gap: 'the values the baseline passes (;page=1,pageSize=20,projectId=?,status="pending") are not literals in the case "outstanding.list", the fixture decides them',
