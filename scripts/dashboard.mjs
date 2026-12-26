@@ -59,7 +59,7 @@ async function openInBrowser(url) {
   }
 }
 
-/** The refusal start.mjs would give this Node.js, or undefined. Optional like the desktop hand-off: a copy of this script without the plugin scripts beside it skips it. */
+/** The refusal start.mjs would give this Node.js, or undefined. Optional like the desktop hand-off: a copy of this script without those modules beside it skips it. */
 async function unsupportedNodeRefusal(root) {
   try {
     const { readEnginesNode, unsupportedNodeMessage } =

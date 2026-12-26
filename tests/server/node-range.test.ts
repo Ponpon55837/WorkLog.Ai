@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { DEFAULT_NODE_VERSION } from "../../scripts/desktop-runtime-spike/common.mjs";
-import { SUPPORTED_NODE_RANGE as PLUGIN_NODE_RANGE } from "../../scripts/build-plugin.mjs";
 import {
   exitUnlessSupportedNode,
   satisfiesNodeRange,
@@ -39,9 +38,8 @@ describe("the supported Node.js range", () => {
     );
   });
 
-  it("is written once, in engines.node; the shared constant reads it and the plugin build copies it", () => {
+  it("is written once, in engines.node; and the shared constant reads it", () => {
     expect(SUPPORTED_NODE_RANGE).toBe(ENGINES_NODE);
-    expect(PLUGIN_NODE_RANGE).toBe(ENGINES_NODE);
   });
 
   it("holds the Node.js the desktop App bundles", () => {
@@ -155,7 +153,6 @@ describe("the gate sites use the one evaluator", () => {
   });
 
   it("the builds copy engines.node beside each bundle, where its shells read it", () => {
-    expect(read("scripts/build-plugin.mjs")).toMatch(/engines: \{ node: SUPPORTED_NODE_RANGE \}/);
     expect(read("scripts/build-standalone.mjs")).toMatch(/engines: \{ node: rootPackage\.engines\.node \}/);
   });
 

@@ -92,12 +92,10 @@ describe("thin entries", () => {
     expect(runOnLoad).toEqual(
       expect.arrayContaining([
         "scripts/dashboard.mjs",
-        "plugins/work-intelligence/scripts/launch.mjs",
         // RT8-L1: started by another script, by a workflow or by a launcher, and found by no call-and-manifest rule.
         "packages/storage/bench/lib/wal-peer.mjs",
         "packages/storage/bench/worker-cold-start.bench.mjs",
         "scripts/service-runner.mjs",
-        "scripts/mcpb-launch.mjs",
       ]),
     );
     // A file that exports something is a library: importing it is its use.
@@ -113,8 +111,6 @@ describe("thin entries", () => {
     const has = (from: string, to: string) => graph.edges.some((edge) => edge.from === from && edge.to === to);
     expect(has("apps/server/src/standalone-cli.ts", "apps/mcp/src/index.ts")).toBe(true);
     expect(has("scripts/start.mjs", "apps/server/src/index.ts")).toBe(true);
-    // The packaged launcher's `server/` prefix, which the `libexec/` special case did not see.
-    expect(has("scripts/mcpb-launch.mjs", "apps/mcp/src/index.ts")).toBe(true);
     expect(runOnLoad).toEqual(expect.arrayContaining(["apps/mcp/src/index.ts", "apps/server/src/index.ts"]));
     expect(runOnLoad).not.toContain("apps/server/src/standalone-cli.ts");
   });

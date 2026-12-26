@@ -54,9 +54,7 @@ function discoverEntries(): string[] {
     const appScripts = (JSON.parse(read(`apps/${app}/package.json`)) as { scripts: Record<string, string> }).scripts;
     for (const command of Object.values(appScripts)) fromCommand(command, `apps/${app}`);
   }
-  const plugin = read("scripts/build-plugin.mjs");
   const standalone = read("scripts/build-standalone.mjs");
-  for (const name of listOf(plugin, "ENTRY_POINTS")) found.add(`apps/mcp/src/${name}.ts`);
   for (const name of listOf(standalone, "MCP_ENTRIES")) found.add(`apps/mcp/src/${name}.ts`);
   for (const name of listOf(standalone, "SERVER_ENTRIES")) found.add(`apps/server/src/${name}.ts`);
   for (const hook of HOOKS) found.add(hook);

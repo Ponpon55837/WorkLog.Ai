@@ -181,36 +181,4 @@ describe("pnpm dashboard", () => {
     expect(refused.stderr).toContain("需要 Node.js >=999.0.0");
     expect(Date.now() - started).toBeLessThan(10_000);
   });
-
-  it("is reachable through the plugin launcher, which skips the unbuilt marketplace clone", async () => {
-    const home = temporaryDirectory();
-    // Codex runs the plugin inside its own clone of the repository; scripts/dashboard.mjs exists there but unbuilt.
-    const clone = join(home, ".codex/.tmp/marketplaces/worklog-ai");
-    for (const file of ["pnpm-workspace.yaml", "apps/mcp/package.json", "packages/shared/package.json"]) {
-      mkdirSync(dirname(join(clone, file)), { recursive: true });
-      writeFileSync(join(clone, file), "{}");
-    }
-    mkdirSync(join(clone, "scripts"), { recursive: true });
-    cpSync(dashboardScript, join(clone, "scripts/dashboard.mjs"));
-    cpSync(join(repositoryRoot, "plugins/work-intelligence"), join(clone, "plugins/work-intelligence"), {
-      recursive: true,
-    });
-    const checkout = builtCheckout(join(home, "checkout"));
-    for (const file of ["pnpm-workspace.yaml", "apps/mcp/package.json", "packages/shared/package.json"]) {
-      mkdirSync(dirname(join(checkout, file)), { recursive: true });
-      writeFileSync(join(checkout, file), "{}");
-    }
-    mkdirSync(join(home, ".work-intelligence"));
-    writeFileSync(join(home, ".work-intelligence/plugin-link.json"), JSON.stringify({ repositoryRoot: checkout }));
-    const port = await freePort();
-    stopServerOn(port);
-    const result = await run(join(clone, "plugins/work-intelligence/scripts/launch.mjs"), ["dashboard"], {
-      HOME: home,
-      WORK_INTELLIGENCE_PORT: String(port),
-    });
-    expect(result).toMatchObject({
-      code: 0,
-      stdout: `Started the Work Intelligence server: http://127.0.0.1:${port}\n`,
-    });
-  }, 30_000);
 });

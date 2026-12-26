@@ -1,6 +1,6 @@
 /**
  * The language the user picked on screen, left in a small file for the outputs that have no screen (hook reminders,
- * report summaries). Node.js built-ins and desktop-integration.mjs only: it ships inside the plugin.
+ * report summaries). Node.js built-ins and desktop-integration.mjs only: the standalone package copies it.
  *
  *   file  = <config directory>/display-language.json, {"language":"zh-TW"|"en-US"}
  *   read  = a regular file of at most 1 KB with a valid value ? the value : nothing

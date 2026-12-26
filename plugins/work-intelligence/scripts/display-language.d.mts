@@ -1,4 +1,4 @@
-/** Types for the apps that import the plain .mjs (scripts/build-plugin.mjs leaves this file out). */
+/** Types for the apps that import the plain .mjs. */
 export type DisplayLanguage = "zh-TW" | "en-US";
 
 export function isDisplayLanguage(value: unknown): value is DisplayLanguage;
