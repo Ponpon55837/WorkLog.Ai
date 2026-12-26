@@ -211,6 +211,28 @@ describe("the state of a Knowledge page", () => {
     assert.deepStrictEqual(state().news, { k: 0 });
   });
 
+  it("keeps nothing it read in a transaction of the caller, whose revision is given again to other facts", () => {
+    page("k", at(3), "src");
+    state();
+    const late = () =>
+      KNOWLEDGE_PAGE_STATE.derive(db, { type: "knowledge_page", id: "k" }).rows.knowledge_page_state![0]!.late;
+    const revision = () => all<{ n: number }>(db, "SELECT data_revision AS n FROM change_revisions")[0]!.n;
+    let undone = 0;
+    assert.throws(
+      () =>
+        runImmediateTransaction(db, () => {
+          session("undone", 2, { receipt_revision: 1_000 });
+          undone = revision();
+          assert.equal(late(), 1);
+          throw new Error("undone");
+        }),
+      /undone/,
+    );
+    session("kept", 2);
+    assert.equal(revision(), undone);
+    assert.equal(late(), 0);
+  });
+
   it("reads the files of many Sessions in parts, and ends though a write comes between any two slices", () => {
     runImmediateTransaction(db, () => {
       for (let i = 0; i < 4_100; i += 1)

@@ -149,6 +149,17 @@ describe("the numbers of a page read", () => {
     }
   });
 
+  it.each(["behind", "read-only"] as const)("counts the Sessions the state has not seen while it is %s", (standing) => {
+    world.finalize("unseen", "2026-01-06T00:00:00.000Z");
+    const late = world.finalize("unseen-late", "2025-12-31T00:00:00.000Z");
+    world.store.linkSessions({ sessionId: late, relatedSessionId: world.cited, relation: "related", linked: true });
+    expect(inStanding(world, standing, numbersOf).page).toEqual({
+      status: "has_new_data",
+      newSessionCount: 5,
+      lateSessionCount: 1,
+    });
+  });
+
   it("counts every late Session, past the 200 a read lists", () => {
     for (let i = 0; i < 205; i += 1) {
       const id = world.finalize(`late-${i}`, "2025-12-31T00:00:00.000Z");
@@ -201,6 +212,22 @@ describe("the written pages a context shows and searches", () => {
       buildProjections(world.store);
       expect(answer, standing).toEqual(pagesOf(world.store));
     }
+  });
+
+  it("mark a page with a source to check though it is neither shown nor relevant", () => {
+    // Saved without a review token, so what its source was then is not known.
+    write(
+      Array.from({ length: 12 }, (_, index) => `other-${index}`),
+      "The wick burns slowly. ".repeat(80),
+    );
+    write(["beyond"], "Nothing alike.");
+    buildProjections(world.store);
+    expect(contextOf(world.store).knowledgePages.map(({ slug }) => slug)).not.toContain("beyond");
+    const { omitted } = contextOf(world.store, "slowly");
+    expect(omitted!.find(({ section }) => section === "knowledgePages")!.entries).toContainEqual({
+      id: "beyond",
+      needsReview: true,
+    });
   });
 
   it("list the default pages first, then the others as they were made, every one that fits", () => {
