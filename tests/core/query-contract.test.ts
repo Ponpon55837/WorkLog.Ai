@@ -64,6 +64,7 @@ describe("completeness contract", () => {
               state: "pending" as const,
               projection: `p${side}.${reason}`,
               reason,
+              ...(reason === "behind" ? { alsoPending: [{ projection: "shared", reason: "skipped" as const }] } : {}),
               ...cursor,
               ...cut,
             })),
@@ -75,6 +76,7 @@ describe("completeness contract", () => {
       value.state === "complete" || !("unresumable" in value) || !value.unresumable
         ? []
         : [value.unresumable, ...(value.alsoUnresumable ?? [])].map((cut) => cut.window);
+    const pendingIn = (value: Completeness) => (value.state === "pending" ? [value, ...(value.alsoPending ?? [])] : []);
     const cursorIn = (value: Completeness) => ("nextCursor" in value ? value.nextCursor : undefined);
     const check = (paged: Completeness, scans: Completeness[]) => {
       const parts = [paged, ...scans];
@@ -86,12 +88,13 @@ describe("completeness contract", () => {
       const pendingParts = parts.filter((part) => part.state === "pending");
       expect(merged.state === "pending", label).toBe(pendingParts.length > 0);
       if (merged.state !== "pending") return;
-      const worst = reasons.find((reason) => pendingParts.some((part) => part.reason === reason));
-      expect(merged.reason, label).toBe(worst);
-      expect(
-        pendingParts.some((part) => part.reason === worst && part.projection === merged.projection),
-        label,
-      ).toBe(true);
+      // Every projection of every part once, the most severe reason first.
+      const named = pendingIn(merged);
+      const all = new Set(pendingParts.flatMap(pendingIn).map(({ projection, reason }) => `${projection} ${reason}`));
+      expect(new Set(named.map(({ projection, reason }) => `${projection} ${reason}`)), label).toEqual(all);
+      expect(named.length, label).toBe(all.size);
+      const severity = named.map(({ reason }) => reasons.indexOf(reason));
+      expect(severity, label).toEqual([...severity].sort((a, b) => a - b));
     };
     for (const paged of kinds(0, true)) {
       check(paged, []);
@@ -100,6 +103,16 @@ describe("completeness contract", () => {
         for (const second of kinds(2, false)) check(paged, [first, second]);
       }
     }
+  });
+
+  it("names a projection once, with its most severe reason", () => {
+    const flags = (reason: "rebuilding" | "skipped") => ({
+      state: "pending" as const,
+      projection: "session_paths",
+      reason,
+    });
+    const merged = combineCompleteness(pending, [flags("skipped"), flags("rebuilding"), pending as ScanCompleteness]);
+    expect(merged).toEqual({ ...flags("rebuilding"), alsoPending: [{ projection: "search", reason: "behind" }] });
   });
 
   it("carries a scan window next to the page cursor instead of throwing", () => {

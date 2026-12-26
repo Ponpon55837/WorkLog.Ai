@@ -70,17 +70,22 @@ export const WIDEST_INTEGER = Number.MIN_SAFE_INTEGER;
 /**
  * The longest completeness a page of a list can carry: the longer partial reason, the longest cursor of its list and,
  * for each window the read may hit (a search's per-record size, for example), that window at its widest counts. A read
- * that knows its answer is `pending` passes that state: the form then carries its projection and reason instead.
+ * that knows its answer is `pending` passes that state: the form then carries its projections and reasons instead.
  */
 export function widestCompleteness(
   shape: KeysetCursorShape,
   windows: readonly string[] = [],
-  pending?: Pick<PendingCompleteness, "projection" | "reason">,
+  pending?: Pick<PendingCompleteness, "projection" | "reason" | "alsoPending">,
 ): Completeness {
   const [first, ...rest] = windows.map((window) => ({ window, examined: WIDEST_INTEGER, limit: WIDEST_INTEGER }));
   return {
     ...(pending
-      ? { state: "pending" as const, projection: pending.projection, reason: pending.reason }
+      ? {
+          state: "pending" as const,
+          projection: pending.projection,
+          reason: pending.reason,
+          ...(pending.alsoPending ? { alsoPending: pending.alsoPending } : {}),
+        }
       : { state: "partial" as const, reason: "response_budget" as const }),
     nextCursor: "x".repeat(cursorLength(shape)),
     ...(first ? { unresumable: first } : {}),
