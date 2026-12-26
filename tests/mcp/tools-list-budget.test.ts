@@ -308,9 +308,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     const outstandingItems = sections.get("work_list_outstanding_items") ?? "";
     expect(outstandingItems).toContain("This is read-only");
     expect(outstandingItems).toContain("projectRoot is policy-gated before reading");
-    expect(outstandingItems).toContain(
-      "Pass completeness.nextCursor, in any state, as cursor and read again until there is none",
-    );
+    expect(outstandingItems).toContain("Every item that stays in the list is listed exactly once");
     expect(outstandingItems).not.toContain("capped at 5");
     expect(contractSchema(outstandingItems).properties).toHaveProperty("projectRoot");
     const outstandingProperties = contractSchema(outstandingItems).properties as Record<string, unknown>;
