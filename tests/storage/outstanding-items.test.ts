@@ -1182,10 +1182,11 @@ describe("outstanding items", () => {
     const context = store.getContext(root);
     expect(context.outcome).toBe("context");
     if (context.outcome !== "context") throw new Error("Expected context.");
-    expect(context.pendingOutstandingItems).toHaveLength(5);
+    // The Session summary lists the first three, so the column holds the other three.
+    expect(context.pendingOutstandingItems).toHaveLength(3);
     expect(context.pendingOutstandingItemsTotal).toBe(6);
-    expect(context.pendingOutstandingItemsOmitted).toBe(1);
-    expect(context.pendingOutstandingItemsTruncated).toBe(5);
+    expect(context.pendingOutstandingItemsOmitted).toBe(3);
+    expect(context.pendingOutstandingItemsTruncated).toBe(3);
     expect(context.pendingOutstandingItemsOmitted + context.pendingOutstandingItems.length).toBe(
       context.pendingOutstandingItemsTotal,
     );
@@ -1204,7 +1205,7 @@ describe("outstanding items", () => {
     expect(outstandingOmission?.count).toBe(
       context.pendingOutstandingItemsOmitted + context.pendingOutstandingItemsTruncated,
     );
-    expect(outstandingOmission?.reasons).toContain("待結項省略 1 筆，文字截短 5 筆");
+    expect(outstandingOmission?.reasons).toContain("待結項省略 3 筆，文字截短 3 筆");
     expect(JSON.stringify(context).length).toBeLessThan(16_000);
   });
 });

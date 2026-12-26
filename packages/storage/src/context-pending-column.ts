@@ -1,8 +1,29 @@
-import type { ContextOutstandingItem, ContextResult, ProjectScopedItem } from "@work-intelligence/core";
+import type {
+  ContextOutstandingItem,
+  ContextResult,
+  OutstandingItem,
+  ProjectScopedItem,
+} from "@work-intelligence/core";
+import { DIGEST_OPEN_ITEMS } from "./digest.js";
 
 export const PENDING_COLUMN_SIZE = 5;
 
 const SECTION = "pendingOutstandingItems";
+
+/** The pending items a Session's summary lists under it. */
+export function openItemsShownUnder(sessionId: string, pendingItems: readonly OutstandingItem[]): OutstandingItem[] {
+  return pendingItems.filter((item) => item.sourceSessionId === sessionId).slice(0, DIGEST_OPEN_ITEMS);
+}
+
+/** The ids of the items listed under the summaries of `sessions`, given each Session's pending items. */
+export function listedItemIds(
+  sessions: ReadonlyArray<{ id: string }>,
+  pendingBySession: ReadonlyMap<string, readonly OutstandingItem[]>,
+): Set<string> {
+  return new Set(
+    sessions.flatMap(({ id }) => openItemsShownUnder(id, pendingBySession.get(id) ?? []).map((item) => item.id)),
+  );
+}
 
 /** Says in `omitted` what the column leaves out or cuts short, and takes the note back when it does neither. */
 function annotateOmission(context: ContextResult): void {
@@ -21,8 +42,10 @@ function annotateOmission(context: ContextResult): void {
 }
 
 /**
- * The fixed column of pending items of a context. Its fields are derived from the candidates and the size the budget
- * allows, so `show` recomputes them after any change to the answer and no step keeps a count of its own.
+ * The fixed column of pending items of a context. With L = the items listed under the Session summaries the answer
+ * shows, the column is the first `size` of (candidates in list order) \ L: no item is in both places, and an item in
+ * neither ranks after the column's last. Trimming only shrinks L, so the first size + |L at the start| items of the
+ * list, given as candidates, always hold the column. `show` recomputes the fields after any change to the answer.
  */
 export class PendingColumn {
   private size = PENDING_COLUMN_SIZE;
@@ -30,10 +53,13 @@ export class PendingColumn {
   public constructor(
     private readonly candidates: ProjectScopedItem<ContextOutstandingItem>[],
     private readonly total: number,
+    private readonly pendingBySession: ReadonlyMap<string, readonly OutstandingItem[]> = new Map(),
   ) {}
 
   public show(context: ContextResult): void {
-    const items = this.candidates.slice(0, this.size);
+    const summaries = [...context.recentSessions, ...(context.relevant?.sessions ?? [])];
+    const listed = listedItemIds(summaries, this.pendingBySession);
+    const items = this.candidates.filter((item) => !listed.has(item.id)).slice(0, this.size);
     context.pendingOutstandingItems = items;
     context.pendingOutstandingItemsTotal = this.total;
     context.pendingOutstandingItemsOmitted = this.total - items.length;
