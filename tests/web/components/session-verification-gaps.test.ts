@@ -167,6 +167,15 @@ describe("gap changes in the Verification history", () => {
     expect(html).not.toContain(t("session.gapsClearedByStatusNote"));
   });
 
+  it("does not blame the status when it stayed the same and the gaps were left out", async () => {
+    for (const status of ["in_progress", "not_run"]) {
+      const html = await change({ status, gaps: ["A"] }, { status });
+
+      expect(html).toContain(t("session.gapsRemovedNote"));
+      expect(html).not.toContain(t("session.gapsClearedByStatusNote"));
+    }
+  });
+
   it("prints markup, Markdown and newlines as text", async () => {
     const html = await change(passed([]), passed(["<b>x</b> **y**\nz"]));
 
