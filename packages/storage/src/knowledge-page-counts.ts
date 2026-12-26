@@ -19,6 +19,8 @@ export interface PassedCounts {
 export interface KeptCounts extends PassedCounts {
   /** After the position; 0 for a page without one. */
   after: number;
+  /** 1 when a section has a source to check. */
+  stale: 0 | 1;
 }
 
 /** Whether the kept state of these projects is that of the records now. Call it in the transaction that reads the rows. */
@@ -31,7 +33,7 @@ export function keptCounts(db: DatabaseSync, rows: readonly PageRow[]): Readonly
   if (!isKept(db, [...new Set(rows.map((row) => row.project_id))])) return undefined;
   const kept = db
     .prepare(
-      `SELECT st.page_id, st.late, st.apart, COALESCE(r.readable - st.seen - st.late, 0) AS after
+      `SELECT st.page_id, st.late, st.apart, st.stale, COALESCE(r.readable - st.seen - st.late, 0) AS after
        FROM json_each(?) ids
          CROSS JOIN knowledge_page_state st ON st.page_id = ids.value
          LEFT JOIN knowledge_page_projects r ON r.project_id = st.project_id`,

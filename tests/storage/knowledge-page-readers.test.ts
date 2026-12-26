@@ -1,6 +1,7 @@
 // What the readers of the Knowledge pages' state say of it: the numbers of the records when it is theirs, and "not yet"
 // with no number while it is behind, never built, passed over a page, or cannot be caught up (#659).
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { inStanding, pagesWorld, PENDING_IN, STANDINGS, type PagesWorld } from "../helpers/knowledge-page-standings.js";
@@ -158,4 +159,83 @@ describe("the numbers of a page read", () => {
     expect(numbersOf(world.store).page).toEqual(expected);
     expect(inStanding(world, "rebuilding", numbersOf).page).toEqual(expected);
   }, 60_000);
+});
+
+describe("the written pages a context shows and searches", () => {
+  const contextOf = (store: WorkIntelligenceStore, task?: string) => {
+    const context = store.getContext(world.root, task ? { task } : {});
+    if (context.outcome !== "context") throw new Error(context.outcome);
+    return context;
+  };
+  /** Pages of one section each, saved in this order and citing one Session. */
+  function write(slugs: readonly string[], content: string) {
+    for (const slug of slugs) {
+      world.store.requestKnowledgePageUpdate({ projectRoot: world.root, slug, title: slug, question: "What is it?" });
+      const saved = world.store.saveKnowledgePage({
+        projectRoot: world.root,
+        slug,
+        idempotencyKey: `write-${slug}`,
+        sections: [{ heading: "Lamp", content, sourceSessionIds: [world.cited] }],
+      });
+      if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
+    }
+  }
+
+  it("name the matching page, the pages left out and those with a source to check alike in every standing", () => {
+    const pagesOf = (store: WorkIntelligenceStore) => {
+      const { relevant, omitted } = contextOf(store, "lamp architecture");
+      return {
+        matched: relevant!.knowledgePages,
+        omitted: omitted?.find(({ section }) => section === "knowledgePages"),
+      };
+    };
+    write(["wicks"], "Trim it.");
+    buildProjections(world.store);
+    expect(pagesOf(world.store).matched!.map(({ slug, needsReview }) => [slug, needsReview ?? false])).toContainEqual([
+      "in-progress",
+      true,
+    ]);
+    for (const standing of STANDINGS) {
+      const answer = inStanding(world, standing, pagesOf);
+      world.db.exec("DELETE FROM projection_skips");
+      buildProjections(world.store);
+      expect(answer, standing).toEqual(pagesOf(world.store));
+    }
+  });
+
+  it("list the default pages first, then the others as they were made, every one that fits", () => {
+    const others = Array.from({ length: 11 }, (_, index) => `other-${String(index).padStart(2, "0")}`);
+    write([...others, "pitfalls"], "Short.");
+    expect(contextOf(world.store).knowledgePages.map(({ slug }) => slug)).toEqual([
+      "architecture",
+      "in-progress",
+      "pitfalls",
+      ...others,
+    ]);
+  });
+
+  it("read no page once the text is full, and give the source ids to the pages shown", () => {
+    write(
+      Array.from({ length: 30 }, (_, index) => `other-${index}`),
+      "The lamp turns slowly. ".repeat(80),
+    );
+    let read = 0;
+    const prepare = vi.spyOn(world.db, "prepare").mockImplementation((sql) => {
+      const statement = DatabaseSync.prototype.prepare.call(world.db, sql);
+      if (!/SELECT k\.\* FROM/.test(sql)) return statement;
+      const all = statement.all.bind(statement);
+      statement.all = ((...values: Parameters<typeof all>) => {
+        const rows = all(...values);
+        read += rows.length;
+        return rows;
+      }) as typeof statement.all;
+      return statement;
+    });
+    const { knowledgePages } = contextOf(world.store);
+    prepare.mockRestore();
+    expect(knowledgePages.length).toBeLessThan(8);
+    // The pages are read four at a time.
+    expect(read).toBeLessThan(knowledgePages.length + 4);
+    expect(knowledgePages.every(({ sourceSessionIds }) => sourceSessionIds.length === 1)).toBe(true);
+  });
 });

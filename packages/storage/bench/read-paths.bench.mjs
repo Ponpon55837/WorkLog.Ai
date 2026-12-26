@@ -2370,6 +2370,14 @@ try {
         throw new Error("The page search benchmark must find the seeded pages completely.");
       return result;
     },
+    // The last case: the page it asks for would change what the cases before it read.
+    "getKnowledgePageContext (never written, read on)": () => {
+      const page = { projectRoot: betaRoot, slug: "architecture" };
+      const first = benchStore.getKnowledgePageContext(page);
+      const next = benchStore.getKnowledgePageContext({ ...page, cursor: first.reviewToken });
+      if (!next.sessions?.length) throw new Error(`The read on must return older Sessions, not ${next.outcome}.`);
+      return next;
+    },
   };
 
   const projectDataBundle = benchStore.exportProjectData({ type: "all" });
@@ -2547,6 +2555,10 @@ try {
     "first read after 5,000 dirty documents": () => {
       settleProjections(reindexStore);
       markSessionsDirty();
+    },
+    "getKnowledgePageContext (never written, read on)": () => {
+      benchStore.requestKnowledgePageUpdate({ projectRoot: betaRoot, slug: "architecture" });
+      settleProjections(benchStore);
     },
     "getMcpRuntimeStatus (286 expired leases)": seedExpiredLeases,
     "registerMcpProcess (286 expired leases)": seedExpiredLeases,
