@@ -101,7 +101,7 @@ test.describe("large project import", () => {
       await page.route(path, (route) => route.fulfill({ status: 413, json: { error, code: "payload_too_large" } }));
     }
     await page.goto(`${baseUrl}/projects/backup`);
-    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+    const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
 
     await backups.getByRole("button", { name: tt("common.exportJson") }).click();
     await expect(backups.getByText(exportRefusal)).toBeVisible();
