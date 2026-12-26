@@ -2404,7 +2404,12 @@ export class KnowledgePageService {
       const stored = parseStoredSections(current.sections_json);
       const unread = this.unreadSources(current, maskedHeadings(stored, read.hidden));
       const stale = readStale(stored, merged.sections, unread);
-      if (!hasContentChange(merged.changes) && !this.clearsSourceCheck(current, merged, stale)) {
+      const k = Math.min(token.readRevision, currentDataRevision(this.db));
+      const unshownUnknown = unknownUnread(stored, current.sourced_through, read.hidden);
+      if (
+        !hasContentChange(merged.changes) &&
+        !this.clearsSourceCheck(current, merged.sections, stale, { k, unshownUnknown })
+      ) {
         const progress = checked
           ? this.advance(current, read, { cursor: checked, move: true, sections: publicSections(current) })
           : this.isStale(current, read, readPageBasis(this.db, current.project_id, publicSections(current)))
@@ -2427,9 +2432,8 @@ export class KnowledgePageService {
         now,
         read.readStart,
       );
-      const k = Math.min(token.readRevision, currentDataRevision(this.db));
       const shown = readBaseline(token.readAt, now);
-      const unshown = unknownUnread(stored, current.sourced_through, read.hidden) ? null : shown;
+      const unshown = unshownUnknown ? null : shown;
       this.db
         .prepare(
           `UPDATE knowledge_pages
@@ -2508,23 +2512,36 @@ export class KnowledgePageService {
   }
 
   /**
-   * Whether writing the sections sent unchanged would take a source off the ones the page names: a named source `s` of
-   * such a section σ with `s ∉ P′(σ)`. Without that nothing a reader sees differs, so no version is made.
+   * Whether writing the sections sent unchanged would take a source off the ones the page names. With no content change
+   * the merged sections stand at the stored positions, so a written section σ is compared with the one at its own
+   * position, never one found by heading. A source `s` it names comes off only when the write would give σ a known
+   * baseline, `s ∉ P′(σ)` and `content_seq(s) <= k`. Without that nothing a reader sees differs, so no version is made.
    */
   private clearsSourceCheck(
     row: PageRow,
-    merged: Extract<SectionMerge, { changes: unknown }>,
+    sections: readonly StoredKnowledgePageSection[],
     stale: readonly (readonly string[])[],
+    written: { k: number; unshownUnknown: boolean },
   ): boolean {
-    const unchanged = new Set((merged.changes.unchanged ?? []).map(knowledgePageHeadingKey));
-    if (unchanged.size === 0) return false;
-    const headings = merged.sections.map((section) => knowledgePageHeadingKey(section.heading));
-    return (this.recordFor(row).reviewSections ?? []).some(({ heading, sources }) => {
-      const key = knowledgePageHeadingKey(heading);
-      if (!unchanged.has(key)) return false;
-      // The section written under a heading is its first one (`mergeSections`).
-      const left = new Set(stale[headings.indexOf(key)]);
-      return sources.some(({ sourceSessionId }) => !left.has(sourceSessionId));
+    const stored = markedSections(row);
+    const positions = sections.flatMap((section, index) => ("sourcedThrough" in section ? [] : [index]));
+    const cited = positions.flatMap((index) => sections[index]!.sourceSessionIds);
+    if (cited.length === 0) return false;
+    const changed = new Map(
+      (
+        this.db
+          .prepare("SELECT id, content_seq AS seq FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
+          .all(JSON.stringify(cited)) as Array<{ id: string; seq: number }>
+      ).map((source) => [source.id, source.seq]),
+    );
+    return positions.some((index) => {
+      const left = new Set(stale[index]);
+      if (left.size > 0 && written.unshownUnknown) return false;
+      const unknown = baselineOf(stored[index]!, row.sourced_through) === null;
+      return sections[index]!.sourceSessionIds.some((id) => {
+        const seq = changed.get(id)!;
+        return (unknown || sourceNeedsCheck(stored[index]!.mark, id, seq)) && !left.has(id) && seq <= written.k;
+      });
     });
   }
 
