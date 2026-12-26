@@ -97,6 +97,9 @@ const FAMILIES_ABOVE_SQL = `WITH RECURSIVE above(id, project_id) AS (
 const FAMILIES_OF_SQL = `WITH RECURSIVE ${FAMILY_SQL(`SELECT p.id, p.project_id, p.status, p.supersedes_id
     FROM ${byIdList("sqlite_autoindex_knowledge_1", "p")} ON p.id = ids.value`)}`;
 
+const FAMILIES_IN_SQL = `SELECT k.id, k.project_id AS projectId, k.status, k.supersedes_id AS supersedesId
+  FROM ${byIdList("idx_knowledge_project_status_updated_walk", "k")} ON k.project_id = ids.value`;
+
 /** Every item of a tracked project that more than one item replaced: a walk of the index of replacements only. */
 const REPLACED_TWICE_SQL = (scoped: boolean) => `SELECT p.id
   FROM (SELECT r.supersedes_id AS id FROM ${throughIndex("idx_knowledge_supersedes", "r")}
@@ -378,6 +381,50 @@ export function openForks(db: DatabaseSync, projectId?: string): UndecidedFork[]
 export function openForkOf(db: DatabaseSync, projectId: string, id: string): UndecidedFork | undefined {
   const fork = forkOf(db, id);
   return fork?.open && fork.projectId === projectId ? describeForks(db, [fork])[0] : undefined;
+}
+
+/**
+ * The forks an import opens or adds a rule to: { p : open(p) after ∧ rules(p) after ⊄ the rules of the open fork here },
+ * which are the reminders it brings. `planned` are the Knowledge rows the import writes, `archived` the ids it archives
+ * and `audit` the history rows it adds. Read before the write: one scan of the Knowledge of the projects written to, and
+ * only when a written row replaces another.
+ */
+export function forksOpenedBy(
+  db: DatabaseSync,
+  planned: ReadonlyMap<string, ChainRow>,
+  archived: readonly string[],
+  audit: ReadonlyArray<Record<string, unknown>>,
+): Set<string> {
+  const projects = new Set<string>();
+  for (const row of planned.values()) if (row.supersedesId !== null) projects.add(row.projectId);
+  if (projects.size === 0) return new Set();
+  const stored = db.prepare(FAMILIES_IN_SQL).all(idListJson([...projects])) as unknown as ChainRow[];
+  const after = new Map(stored.map((row) => [row.id, row]));
+  for (const row of planned.values()) if (projects.has(row.projectId)) after.set(row.id, row);
+  for (const id of archived) {
+    const row = after.get(id);
+    if (row) after.set(id, { ...row, status: "archived" });
+  }
+  const forks = new KnowledgeFamilies(after.values(), (ids) => {
+    const decisions = keptDecisions(db, ids);
+    for (const row of audit) {
+      if (row.changed_fields_json !== KEPT_BRANCHES_CHANGE) continue;
+      const after = JSON.parse(String(row.after_json)) as Record<string, unknown> | null;
+      const id = String(row.knowledge_id);
+      const kept = keptBranches(JSON.stringify(after?.[KEPT_BRANCHES_FIELD] ?? null));
+      decisions.set(id, [...(decisions.get(id) ?? []), kept]);
+    }
+    return decisions;
+  }).openForks();
+  if (forks.length === 0) return new Set();
+  const before = new KnowledgeFamilies(stored, (ids) => keptDecisions(db, ids));
+  return new Set(
+    forks.flatMap((fork) => {
+      const known = before.fork(fork.id);
+      const seen = new Set(known?.open ? rulesOf(known) : []);
+      return rulesOf(fork).every((id) => seen.has(id)) ? [] : [fork.id];
+    }),
+  );
 }
 
 function describeForks(db: DatabaseSync, forks: readonly KnowledgeFork[]): UndecidedFork[] {

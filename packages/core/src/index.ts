@@ -5423,6 +5423,11 @@ export interface ProjectDataImportPreview {
   /** Knowledge copies that arrive as project conventions beyond this machine's limit of 5 per project; they import as plain Knowledge. */
   conventionsWithdrawn?: number;
   /**
+   * Knowledge items that several active items replace once the file is in, and that the user is then asked about: the
+   * forks this import opens or adds an item to. None of the replacements is archived by the import.
+   */
+  knowledgeForks?: number;
+  /**
    * Key times the file wrote another way (an offset, no milliseconds), stored as the same instant in canonical form.
    * Counted over the whole file, as the redaction counts are, also when only one project is imported.
    */

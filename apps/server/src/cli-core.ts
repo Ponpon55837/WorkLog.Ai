@@ -323,6 +323,7 @@ function printImportPreview(
     (preview.openRequestsNotCarried?.report_synthesis_requests ?? 0);
   if (openRequests > 0) log(CLI_TEXT.openRequests[language](openRequests));
   if (preview.conventionsWithdrawn) log(CLI_TEXT.conventionsWithdrawn[language](preview.conventionsWithdrawn));
+  if (preview.knowledgeForks) log(CLI_TEXT.knowledgeForks[language](preview.knowledgeForks));
   if (preview.knowledgeSessionCleared) {
     log(CLI_TEXT.knowledgeSessionCleared[language](preview.knowledgeSessionCleared));
   }

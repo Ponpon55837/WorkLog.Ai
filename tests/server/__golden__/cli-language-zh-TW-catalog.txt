@@ -73,6 +73,8 @@ CLI_TEXT.openRequests "進行中的請求：x 個不帶入（連同提交與項�
 CLI_TEXT.openRequests "進行中的請求：undefined 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。"
 CLI_TEXT.conventionsWithdrawn "專案慣例：x 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。"
 CLI_TEXT.conventionsWithdrawn "專案慣例：undefined 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。"
+CLI_TEXT.knowledgeForks "規則分岔：匯入後有 x 筆 Knowledge 被不只一條規則取代；這些規則都保留有效，請到待處理清單決定。"
+CLI_TEXT.knowledgeForks "規則分岔：匯入後有 undefined 筆 Knowledge 被不只一條規則取代；這些規則都保留有效，請到待處理清單決定。"
 CLI_TEXT.knowledgeSessionCleared "Knowledge 的 Session 引用：x 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。"
 CLI_TEXT.knowledgeSessionCleared "Knowledge 的 Session 引用：undefined 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。"
 CLI_TEXT.autoRemap "自動沿用本機路徑：x → x（handoff 路徑 x 筆）"
