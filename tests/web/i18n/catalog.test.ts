@@ -123,6 +123,13 @@ describe("message catalogs", () => {
     expect(hardCoded).toEqual([]);
   });
 
+  it("has one English word for overturning a decision", () => {
+    const overturning = Object.keys(zhTW).filter(
+      (key) => zhTW[key]!.includes("推翻") || key === "reports.decisionRejected",
+    );
+    expect(overturning.filter((key) => /reject/i.test(enUS[key]!))).toEqual([]);
+  });
+
   it("has no keys the code no longer uses", () => {
     const used = new Set(strings.filter((text) => KEY.test(text)));
     expect(Object.keys(zhTW).filter((key) => !used.has(key))).toEqual([]);

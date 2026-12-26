@@ -750,7 +750,7 @@
     "loadMoreCandidates": "Load more candidates",
     "loadMoreReviewedKnowledge": "Load more Knowledge",
     "candidatesChangedReload": "This list changed while it was open. Refresh it to load the rest.",
-    "overturnDecision": "Reject",
+    "overturnDecision": "Overturn",
     "entries": "Entries",
     "kindCount": "{kind}: {count}",
     "recordActions": "Record actions",
@@ -1601,7 +1601,7 @@
     "originUser": "You asked",
     "originAgent": "Agent suggested",
     "originUnknown": "Origin not recorded",
-    "decisionRejected": "Rejected",
+    "decisionRejected": "Overturned",
     "eventNotes": "Closing notes",
     "decidedList": "Decided list",
     "decidedTruncated": "Only the latest {limit} {limit:decision was|decisions were} searched; older ones are not listed.",
@@ -1908,7 +1908,7 @@
     "worklogAi12MinutesAgo": "WorkLog.Ai · 12 minutes ago"
   },
   "status": {
-    "decisionOverturned": "Rejected",
+    "decisionOverturned": "Overturned",
     "accepted": "Accepted",
     "active": "Active",
     "agentGuideMissingNote": "Agents can still save, but won't read related work on their own",
