@@ -32,23 +32,18 @@ function anchorOf(segments: readonly string[]): string {
   return segments.filter((segment) => !isAppliesToGlob(segment)).at(-1) ?? "";
 }
 
-/**
- * The segments one entry, already normalized, is found by, for a caller that holds both sides in memory; undefined for
- * an entry that is empty. A path finds it when `anchor` is empty or one of its segments, or its last is one of `inside`.
- */
-export function appliesToEntrySegments(pattern: string): { anchor: string; inside: readonly string[] } | undefined {
-  const segments = segmentsOf(pattern);
-  if (segments.length === 0) return undefined;
-  // The segments after the last wildcard one, whatever comes before: the wildcard may be in a root that is cut off.
-  const inside = segments.slice(segments.map(isAppliesToGlob).lastIndexOf(true) + 1, -1);
-  return { anchor: anchorOf(segments), inside };
+/** The anchor of an entry already normalized, for a caller that holds both sides in memory. */
+export function appliesToAnchor(pattern: string): string {
+  return anchorOf(segmentsOf(pattern));
 }
 
 /** The keys of one stored entry; none for an entry that is empty once normalized. O(its length). */
 export function appliesToEntryKeys(raw: string): number[] {
-  const entry = appliesToEntrySegments(normalizePath(raw));
-  if (!entry) return [];
-  const terms = [termOf("anchor", entry.anchor), ...entry.inside.map((segment) => termOf("inside", segment))];
+  const segments = segmentsOf(normalizePath(raw));
+  if (segments.length === 0) return [];
+  // The segments after the last wildcard one, whatever comes before: the wildcard may be in a root that is cut off.
+  const inside = segments.slice(segments.map(isAppliesToGlob).lastIndexOf(true) + 1, -1);
+  const terms = [termOf("anchor", anchorOf(segments)), ...inside.map((segment) => termOf("inside", segment))];
   return [...new Set(terms)].map(keyOf);
 }
 
