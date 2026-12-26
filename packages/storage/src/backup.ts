@@ -45,6 +45,7 @@ import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
+import { addsNoViolation, countViolations, foreignKeyViolations } from "./foreign-key-violations.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { clearDerived } from "./projector/derived-tables.js";
 import { currentKey, type RestoreExpectation, sourceKey } from "./restore-keys.js";
@@ -1020,6 +1021,8 @@ export interface RestoreDatabaseResult {
   projects: number;
   sessions: number;
   remapped: { projects: number; handoffSnapshots: number };
+  /** Rows of the restored data that break a foreign key; every one was in the backup, and none was repaired (#665). */
+  foreignKeyViolations: number;
   safetyBackup?: string;
   /**
    * The previous database could not be read, so it and its side files were renamed, unchanged; this names the database
@@ -1239,21 +1242,31 @@ export function sameChangeRevisions(left: ChangeRevisions, right: ChangeRevision
   );
 }
 
-/** Checked after migration and remap, because the snapshot check ran before them. */
-function assertRestoredCopyHealthy(db: DatabaseSync): void {
-  let healthy: boolean;
+/** A copy whose check cannot be run is refused like one that fails it. */
+function verifying<T>(check: () => T): T {
   try {
-    const checked = db.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check: string }>;
-    healthy =
-      checked.length === 1 &&
-      checked[0]?.integrity_check === "ok" &&
-      db.prepare("PRAGMA foreign_key_check").all().length === 0;
+    return check();
   } catch (error) {
     throw new RestoreDatabaseError("RESTORE_VERIFY_FAILED", RESTORE_VERIFY_MESSAGE, { cause: error });
   }
-  if (!healthy) {
+}
+
+/**
+ * Checked after migration and remap, because the snapshot check ran before them. `before` is what the backup broke
+ * already: a violation it had is its content, one it did not have was made here (#665). Answers how many are left.
+ */
+function assertRestoredCopyHealthy(db: DatabaseSync, before: ReadonlyMap<string, number>): number {
+  const { intact, after } = verifying(() => {
+    const checked = db.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check: string }>;
+    return {
+      intact: checked.length === 1 && checked[0]?.integrity_check === "ok",
+      after: foreignKeyViolations(db),
+    };
+  });
+  if (!intact || !addsNoViolation(before, after)) {
     throw new RestoreDatabaseError("RESTORE_VERIFY_FAILED", RESTORE_VERIFY_MESSAGE);
   }
+  return countViolations(after);
 }
 
 /**
@@ -1494,8 +1507,9 @@ function buildCopy(
   staging: string,
   remap: readonly RestorePathRemap[],
   initializeStaging: (database: DatabaseSync) => void,
-): RestoreDatabaseResult["remapped"] {
+): Pick<RestoreDatabaseResult, "remapped" | "foreignKeyViolations"> {
   const remapped = { projects: 0, handoffSnapshots: 0 };
+  let violations: number;
   const reader = openDatabaseConnection(source, { readOnly: true });
   try {
     reader.prepare("VACUUM INTO ?").run(staging);
@@ -1505,6 +1519,7 @@ function buildCopy(
   chmodSync(staging, 0o600);
   const db = openDatabaseConnection(staging);
   try {
+    const before = verifying(() => foreignKeyViolations(db));
     initializeStaging(db);
     db.exec("BEGIN IMMEDIATE");
     for (const entry of remap) {
@@ -1528,12 +1543,12 @@ function buildCopy(
     // What the copy carries was derived from the database it came from: projections build again from these facts.
     clearDerived(db);
     db.exec("COMMIT");
-    assertRestoredCopyHealthy(db);
+    violations = assertRestoredCopyHealthy(db, before);
   } finally {
     // Closing rolls back a transaction left open; the copy is discarded with it.
     db.close();
   }
-  return remapped;
+  return { remapped, foreignKeyViolations: violations };
 }
 
 /**
@@ -1667,7 +1682,7 @@ export function restoreDatabase(options: {
   mkdirSync(own, { mode: 0o700 });
   const staging = join(own, basename(databasePath));
   try {
-    const remapped = buildCopy(source, staging, options.remap ?? [], options.initializeStaging);
+    const built = buildCopy(source, staging, options.remap ?? [], options.initializeStaging);
     // After the copy, so that an unchanged key means the copy read the bytes that were compared.
     if (expected && sourceKey(source) !== expected.source) throw previewChangedError();
     const swapped = holdDatabaseName(databasePath, 0, (name) => {
@@ -1690,7 +1705,7 @@ export function restoreDatabase(options: {
     });
     if (!swapped) throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", NAME_HELD_MESSAGE);
     const { projects, sessions } = inspected;
-    return { projects, sessions, schemaVersion: LATEST_SCHEMA_VERSION, remapped, ...swapped.done };
+    return { projects, sessions, schemaVersion: LATEST_SCHEMA_VERSION, ...built, ...swapped.done };
   } finally {
     try {
       rmSync(own, { recursive: true, force: true });
