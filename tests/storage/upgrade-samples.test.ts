@@ -63,6 +63,8 @@ const BACKFILLED_COLUMNS = [
 const REWRITTEN_COLUMNS = ["knowledge_pages.covered_through_completed_at"];
 /** Columns a later migration dropped (56: `is_current`, read into replacement records). */
 const DROPPED_COLUMNS = ["report_summaries.is_current"];
+/** Tables a later migration dropped (79: what related work kept; it reads the paths projection). */
+const DROPPED_TABLES = ["related_work_dirty", "related_work_paths"];
 const TOKEN = "zebrafixturetoken";
 const SEEDED_SESSIONS = 6;
 const PRIVATE_TEXT = "zephyrquill";
@@ -269,6 +271,11 @@ describe("upgrading committed samples", () => {
           .all();
       withDatabase(location.databasePath, (db) => {
         expect(listViolations(db)).toEqual([]);
+        const tables = db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .all()
+          .map(({ name }) => name);
+        expect(tables.filter((name) => DROPPED_TABLES.includes(String(name)))).toEqual([]);
         expect(itemTriggers(db)).toEqual(itemTriggers(fresh.databaseHandle));
       });
       fresh.close();
@@ -288,7 +295,7 @@ describe("upgrading committed samples", () => {
       );
       expectCounterAboveStamps(join(location.backupDirectory, backups[0]!), location.databasePath);
       for (const [table, before] of Object.entries(kept)) {
-        if (table === "change_revisions" || table.startsWith("search_")) continue;
+        if (table === "change_revisions" || table.startsWith("search_") || DROPPED_TABLES.includes(table)) continue;
         expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }, `table ${table} changed`).toEqual({
           table,
           rows: before.rows,
@@ -438,7 +445,7 @@ describe("upgrading committed samples", () => {
     const { before: kept, after } = survivingFingerprints(fixture!, backupPath, location.databasePath);
     expectCounterAboveStamps(backupPath, location.databasePath);
     for (const [table, before] of Object.entries(kept)) {
-      if (table === "change_revisions" || table.startsWith("search_")) continue;
+      if (table === "change_revisions" || table.startsWith("search_") || DROPPED_TABLES.includes(table)) continue;
       expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }).toEqual({
         table,
         rows: before.rows,

@@ -37,7 +37,9 @@ function world69(): DatabaseSync {
     -- Migration 76 renames the counting triggers this file compares with 69's, which it does not test.
     (76, 'record-changes', 'fixture'),
     -- Migration 77 makes the tables of a projection, which an older schema has not.
-    (77, 'session-paths', 'fixture')`);
+    (77, 'session-paths', 'fixture'),
+    -- Migration 79 makes another and drops the related-work marks an older schema has.
+    (79, 'session-text', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
