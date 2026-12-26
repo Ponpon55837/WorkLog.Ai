@@ -9,6 +9,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const undo: Array<() => void> = [];
 let keys = 0;
@@ -128,12 +129,14 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     if (context.outcome !== "agent_review_context") throw new Error(context.outcome);
     tick();
     const item = context.items[0]!;
-    a.store.submitAgentReviewVerdicts({
-      requestId: asked.request.id,
-      idempotencyKey: "merge-verdict",
-      complete: true,
-      verdicts: [{ itemKind: "decision", itemId: item.id, verdict: "confirm", reason: "Fictional." }],
-    });
+    a.store.submitAgentReviewVerdicts(
+      asRead(a.store, {
+        requestId: asked.request.id,
+        idempotencyKey: "merge-verdict",
+        complete: true,
+        verdicts: [{ itemKind: "decision", itemId: item.id, verdict: "confirm", reason: "Fictional." }],
+      }),
+    );
 
     const without = file(a);
     without.tables.agent_review_requests = [];
@@ -169,16 +172,18 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
         context.items.find((item) => item.itemKind === itemKind)!,
       );
       tick();
-      a.store.submitAgentReviewVerdicts({
-        requestId,
-        idempotencyKey: "merge-open-verdicts",
-        verdicts: picked.map(({ itemKind, id }) => ({
-          itemKind: itemKind as "decision" | "candidate",
-          itemId: id,
-          verdict: "reject",
-          reason: "Fictional.",
-        })),
-      });
+      a.store.submitAgentReviewVerdicts(
+        asRead(a.store, {
+          requestId,
+          idempotencyKey: "merge-open-verdicts",
+          verdicts: picked.map(({ itemKind, id }) => ({
+            itemKind: itemKind as "decision" | "candidate",
+            itemId: id,
+            verdict: "reject",
+            reason: "Fictional.",
+          })),
+        }),
+      );
       if (status === "failed") {
         vi.setSystemTime(Date.now() + 31 * 60_000);
         a.store.listAgentReviewRequests({});
@@ -277,11 +282,13 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     if (context.outcome !== "agent_review_context") throw new Error(context.outcome);
     tick();
     const item = context.items[0]!;
-    a.store.submitAgentReviewVerdicts({
-      requestId: asked.request.id,
-      idempotencyKey: "merge-verdict",
-      verdicts: [{ itemKind: "decision", itemId: item.id, verdict: "confirm", reason: "Fictional." }],
-    });
+    a.store.submitAgentReviewVerdicts(
+      asRead(a.store, {
+        requestId: asked.request.id,
+        idempotencyKey: "merge-verdict",
+        verdicts: [{ itemKind: "decision", itemId: item.id, verdict: "confirm", reason: "Fictional." }],
+      }),
+    );
     const decided = rows(a, "SELECT decided_at FROM agent_review_request_items")[0]!.decided_at as string;
     const with_ = (status: string) => {
       const bundle = file(a);
@@ -351,11 +358,13 @@ function working(path: ImportPath) {
   const items = a.store.getAgentReviewContext({ requestId: review.request.id });
   if (items.outcome !== "agent_review_context") throw new Error(items.outcome);
   tick();
-  a.store.submitAgentReviewVerdicts({
-    requestId: review.request.id,
-    idempotencyKey: "open-review-verdict",
-    verdicts: [{ itemKind: "decision", itemId: items.items[0]!.id, verdict: "confirm", reason: "Fictional." }],
-  });
+  a.store.submitAgentReviewVerdicts(
+    asRead(a.store, {
+      requestId: review.request.id,
+      idempotencyKey: "open-review-verdict",
+      verdicts: [{ itemKind: "decision", itemId: items.items[0]!.id, verdict: "confirm", reason: "Fictional." }],
+    }),
+  );
   candidateRequest(a);
   tick();
   a.store.createMetadataBackfillRequest({});

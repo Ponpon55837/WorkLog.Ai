@@ -9,6 +9,7 @@ import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { compareRanks, snapshotRanked } from "../helpers/version-rank.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -157,15 +158,17 @@ function reviewed(fixture: Fixture) {
     ).request.id;
   const submit = (requestId: string) =>
     expectOutcome(
-      store.submitAgentReviewVerdicts({
-        requestId,
-        idempotencyKey: fixture.key(),
-        verdicts: [
-          { itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Fictional." },
-          { itemKind: "candidate", itemId: candidateId, verdict: "reject", reason: "Fictional." },
-          { itemKind: "knowledge", itemId: stale, verdict: "confirm", reason: "Fictional." },
-        ],
-      }),
+      store.submitAgentReviewVerdicts(
+        asRead(store, {
+          requestId,
+          idempotencyKey: fixture.key(),
+          verdicts: [
+            { itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Fictional." },
+            { itemKind: "candidate", itemId: candidateId, verdict: "reject", reason: "Fictional." },
+            { itemKind: "knowledge", itemId: stale, verdict: "confirm", reason: "Fictional." },
+          ],
+        }),
+      ),
       "agent_review_verdicts_submitted",
     );
   const overturn = (itemKind: "decision" | "candidate" | "knowledge", itemId: string) =>

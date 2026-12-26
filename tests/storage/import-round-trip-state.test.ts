@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const TEXT = "Prune.",
   AUTO = "agent_autonomous",
@@ -47,11 +48,13 @@ const finalize = (s: any, root: string, key: string) =>
 function agentConfirms(s: any, root: string) {
   const requestId = s.requestAgentReview({ projectRoot: root, idempotencyKey: "r" }).request.id;
   const itemId = list(s, root, "all")[0].id;
-  s.submitAgentReviewVerdicts({
-    requestId,
-    idempotencyKey: "v",
-    verdicts: [{ itemKind: "decision", itemId, verdict: "confirm", reason: "F" }],
-  });
+  s.submitAgentReviewVerdicts(
+    asRead(s, {
+      requestId,
+      idempotencyKey: "v",
+      verdicts: [{ itemKind: "decision", itemId, verdict: "confirm", reason: "F" }],
+    }),
+  );
   return { requestId, itemId };
 }
 /** Agent verdict, then overturned: the decision is unjudged and its time only ranks versions. */

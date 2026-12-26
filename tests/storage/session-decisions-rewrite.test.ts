@@ -10,6 +10,7 @@ import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "../../packages/storage/
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 interface Machine {
   store: WorkIntelligenceStore;
@@ -186,11 +187,13 @@ describe("a rewrite of the Session summary keeps every review verdict", () => {
       retired_at: expect.any(String),
     });
 
-    const submitted = m.store.submitAgentReviewVerdicts({
-      requestId: request.request.id,
-      idempotencyKey: "agent-review-submit",
-      verdicts: [{ itemKind: "decision", itemId: underReview.id, verdict: "confirm", reason: "Fictional reason." }],
-    });
+    const submitted = m.store.submitAgentReviewVerdicts(
+      asRead(m.store, {
+        requestId: request.request.id,
+        idempotencyKey: "agent-review-submit",
+        verdicts: [{ itemKind: "decision", itemId: underReview.id, verdict: "confirm", reason: "Fictional reason." }],
+      }),
+    );
     expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
     expect(rows(m, sessionId).find((row) => row.id === underReview.id)).toMatchObject({
       review_status: "confirmed",
@@ -285,17 +288,19 @@ describe("a rewrite of the Session summary keeps every review verdict", () => {
     const both = rows(m, sessionId);
     const request = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: "review" });
     if (request.outcome !== "agent_review_request") throw new Error("Expected a review request.");
-    const submitted = m.store.submitAgentReviewVerdicts({
-      requestId: request.request.id,
-      idempotencyKey: "review-submit",
-      complete: true,
-      verdicts: both.map((row) => ({
-        itemKind: "decision" as const,
-        itemId: row.id,
-        verdict: "confirm" as const,
-        reason: "Fictional reason.",
-      })),
-    });
+    const submitted = m.store.submitAgentReviewVerdicts(
+      asRead(m.store, {
+        requestId: request.request.id,
+        idempotencyKey: "review-submit",
+        complete: true,
+        verdicts: both.map((row) => ({
+          itemKind: "decision" as const,
+          itemId: row.id,
+          verdict: "confirm" as const,
+          reason: "Fictional reason.",
+        })),
+      }),
+    );
     expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
     rewrite(m, sessionId, "overturned-1", ["Same words."]);
     const [live, retired] = rows(m, sessionId);
@@ -321,17 +326,19 @@ describe("a rewrite of the Session summary keeps every review verdict", () => {
     const sessionId = finalize(m, "near", ["Same words", "Same words."]);
     const request = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: "review" });
     if (request.outcome !== "agent_review_request") throw new Error("Expected a review request.");
-    const submitted = m.store.submitAgentReviewVerdicts({
-      requestId: request.request.id,
-      idempotencyKey: "review-submit",
-      complete: true,
-      verdicts: rows(m, sessionId).map((row) => ({
-        itemKind: "decision" as const,
-        itemId: row.id,
-        verdict: "confirm" as const,
-        reason: "Fictional reason.",
-      })),
-    });
+    const submitted = m.store.submitAgentReviewVerdicts(
+      asRead(m.store, {
+        requestId: request.request.id,
+        idempotencyKey: "review-submit",
+        complete: true,
+        verdicts: rows(m, sessionId).map((row) => ({
+          itemKind: "decision" as const,
+          itemId: row.id,
+          verdict: "confirm" as const,
+          reason: "Fictional reason.",
+        })),
+      }),
+    );
     expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
     rewrite(m, sessionId, "near-1", ["Same words."]);
     const live = rows(m, sessionId).find((row) => row.retired_at === null)!;

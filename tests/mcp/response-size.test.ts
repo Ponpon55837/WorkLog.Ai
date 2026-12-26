@@ -1536,7 +1536,8 @@ describe("synthetic MCP response-size baseline", () => {
     const items = pages.flatMap((page) => page.items) as Array<{ itemKind: string }>;
     expect(items).toHaveLength(12);
     expect(items.every((item) => item.itemKind === "knowledge")).toBe(true);
-    expect(pages.some((page) => page.truncated)).toBe(true);
+    // Each body is sent whole now (#698), so no page is cut here; an item that was would come without `seen`.
+    expect((items as Array<{ seen?: string }>).every((item) => item.seen !== undefined)).toBe(true);
     expect(maxLength).toBeGreaterThan(12_000);
     console.info(`Max MCP Agent review Knowledge context size: ${maxLength} UTF-16 code units, ${maxBytes} bytes`);
   });

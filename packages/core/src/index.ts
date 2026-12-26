@@ -4388,6 +4388,8 @@ export type AgentReviewVerdict =
   | {
       itemKind: "decision";
       itemId: string;
+      /** The item's `seen`, copied from the read that sent it whole. */
+      seen: string;
       verdict: "confirm" | "reject" | "promote";
       reason: string;
       knowledge?: AgentReviewKnowledgeDraft;
@@ -4395,6 +4397,7 @@ export type AgentReviewVerdict =
   | {
       itemKind: "candidate";
       itemId: string;
+      seen: string;
       verdict: "accept" | "reject";
       reason: string;
       edits?: Partial<Pick<KnowledgeCandidate, "kind" | "title" | "body" | "tags" | "references" | "appliesTo">>;
@@ -4402,6 +4405,7 @@ export type AgentReviewVerdict =
   | {
       itemKind: "knowledge";
       itemId: string;
+      seen: string;
       verdict: "confirm" | "archive" | "supersede";
       reason: string;
       knowledge?: Partial<Pick<AgentReviewKnowledgeDraft, "kind" | "tags" | "references" | "appliesTo">> &
@@ -4448,6 +4452,8 @@ export interface AgentReviewContextItem {
   itemKind: AgentReviewItemKind;
   id: string;
   state: AgentReviewItemState;
+  /** The state this answer sends, for the verdict to carry back; absent when the item is not open or was sent cut. */
+  seen?: string;
   sourceSessionId?: string;
   text?: string;
   textTruncated?: boolean;
@@ -4558,6 +4564,7 @@ export const AGENT_REVIEW_RESULT_OUTCOMES = [
   ...AGENT_REVIEW_ITEM_OUTCOMES,
   "not_in_request",
   "knowledge_rejected",
+  "not_read",
 ] as const;
 export const AGENT_REVIEW_KNOWLEDGE_OUTCOMES = ["not_found", "rejected", "skipped", "idempotency_conflict"] as const;
 

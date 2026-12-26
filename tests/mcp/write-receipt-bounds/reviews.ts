@@ -48,14 +48,20 @@ const reviewRequest = (world: World) => {
   return result.request.id;
 };
 
-const snapshotIds = (world: World, requestId: string): string[] => {
+const snapshot = (world: World, requestId: string): Array<{ id: string; seen?: string }> => {
   const page = world.store.getAgentReviewContext({ requestId });
   if (page.outcome !== "agent_review_context") throw new Error(page.outcome);
-  return page.items.map((item) => item.id);
+  return page.items;
 };
 
-const verdicts = (ids: string[]) =>
-  ids.map((itemId) => ({ itemKind: "decision", itemId, verdict: "confirm", reason: wide(2_000) }));
+const verdicts = (items: Array<{ id: string; seen?: string }>) =>
+  items.map((item) => ({
+    itemKind: "decision",
+    itemId: item.id,
+    seen: item.seen ?? "not-in-request",
+    verdict: "confirm",
+    reason: wide(2_000),
+  }));
 
 export const reviewCases: OperationCase[] = [
   {
@@ -153,7 +159,7 @@ export const reviewCases: OperationCase[] = [
           return world.call("work_submit_agent_review_verdicts", {
             requestId,
             idempotencyKey: "verdicts",
-            verdicts: verdicts(snapshotIds(world, requestId).slice(0, 50)),
+            verdicts: verdicts(snapshot(world, requestId).slice(0, 50)),
           });
         },
       },
@@ -164,7 +170,7 @@ export const reviewCases: OperationCase[] = [
           world.call("work_submit_agent_review_verdicts", {
             requestId: reviewRequest(world),
             idempotencyKey: "verdicts",
-            verdicts: verdicts(times(50, (index) => wideName(index))),
+            verdicts: verdicts(times(50, (index) => ({ id: wideName(index) }))),
           }),
       },
     ],
