@@ -58,8 +58,9 @@ function seeded(
 }
 
 /**
- * The five appliesTo scans, as the store runs them: finalize's review hint, file history, recall and context by path,
- * context's paths inferred from the task (no paths given), and the in-doubt list behind attention.
+ * The appliesTo scans, as the store runs them: the in-doubt list behind attention, and finalize's look for any Knowledge
+ * with a list before its hint. The hint, file history, recall and context (paths given or inferred from the task) find
+ * their Knowledge by key and scan nothing.
  */
 function scans(store: WorkIntelligenceStore, db: DatabaseSync, projectId: string): Captured[] {
   const calls = capture(db, /applies_to_json/, () => {
@@ -88,11 +89,11 @@ function comparingValue(call: Captured): Captured {
 }
 
 describe("appliesTo scans test a stored list by its length", () => {
-  it("runs five scans whose plans are the ones the value comparison had", () => {
+  it("runs two scans whose plans are the ones the value comparison had", () => {
     const { store, db, projectId } = seeded(1, 10);
     try {
       const found = scans(store, db, projectId);
-      expect(found).toHaveLength(5);
+      expect(found).toHaveLength(2);
       for (const call of found) expect(explain(db, call), call.sql).toBe(explain(db, comparingValue(call)));
     } finally {
       store.close();
@@ -108,7 +109,7 @@ describe("appliesTo scans test a stored list by its length", () => {
       const large = seeded(3, 3_200_000);
       const largeScans = scans(large.store, large.db, large.projectId);
       large.store.close();
-      expect(largeScans).toHaveLength(5);
+      expect(largeScans).toHaveLength(2);
       for (const [index, call] of largeScans.entries()) {
         const bySize = [coldReadBytes(small.path, smallScans[index]!), coldReadBytes(large.path, call)];
         const before = coldReadBytes(large.path, comparingValue(call));

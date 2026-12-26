@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 // The reminders of a finalize are read after its commit, and a failed lookup only leaves its reminder out: the answer
 // does not tell "none" from "not looked up". What makes that safe is held here: the same request sent again under its
@@ -36,6 +37,7 @@ function world() {
   cleanups.push(() => store.close());
   const project = store.addProject("Fictional Orchard", root);
   store.updateProject(project.id, { status: "tracked" });
+  buildProjections(store);
   const finalize = (key: string, nextSteps: string[] = [], overrides: Partial<FinalizeSessionInput> = {}) => {
     vi.setSystemTime(Date.now() + 60_000);
     const result = store.finalizeSession(

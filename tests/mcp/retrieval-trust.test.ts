@@ -139,7 +139,7 @@ describe("MCP retrieval trust fields", () => {
     const CUT = {
       state: "partial" as const,
       reason: "scan_window" as const,
-      unresumable: { window: "knowledge.appliesTo.scan", examined: 2000, limit: 2000 },
+      unresumable: { window: "knowledge.appliesTo.match", examined: 2000, limit: 2000 },
     };
     const real = store.searchKnowledgeForAgent.bind(store);
     vi.spyOn(store, "searchKnowledgeForAgent").mockImplementation((input) => {
