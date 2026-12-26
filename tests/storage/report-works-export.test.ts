@@ -234,6 +234,94 @@ describe("a report written by work, as Markdown", () => {
   });
 });
 
+describe("what the Markdown says at its edges", () => {
+  const markdownOf = (
+    created: ReturnType<typeof world>,
+    ids: string[][],
+    changes: {
+      summary?: Partial<ReportSummary>;
+      meter?: number;
+      form?: "count" | "list";
+      request?: ReturnType<ReturnType<typeof world>["ask"]>;
+      works?: (works: ReturnType<ReturnType<typeof world>["read"]>) => void;
+    } = {},
+  ) => {
+    const request = changes.request ?? created.ask();
+    const works = created.read(request, ids, changes.meter);
+    changes.works?.(works);
+    const summary = summaryOf(created.blocks(...ids), ids.flat(), changes.summary);
+    return reportPresentationMarkdown(summary, presentationOf({ works }), "zh-TW", changes.form ?? "count");
+  };
+
+  it("says a work's later links were not all read", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed");
+    const request = created.ask();
+    created.add("B", 15, "passed", { continues: a });
+    expect(markdownOf(created, [[a]], { request, meter: 0 })).toContain("無法確認現況；後續連結太多，沒有讀完");
+  });
+
+  it("says it cannot tell what came after where the report was read elsewhere", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed");
+    const request = created.ask();
+    created.db.prepare("UPDATE report_synthesis_requests SET read_revision = NULL WHERE id = ?").run(request.id);
+    expect(markdownOf(created, [[a]], { request })).toContain("無法確認哪些是報告之後才發生的。");
+  });
+
+  it("keeps a file name with a backtick inside its code span", () => {
+    const created = world();
+    const a = created.add("A", 8, "failed", { files: ["src/`odd`.ts"] });
+    expect(markdownOf(created, [[a]])).toContain("`src/odd.ts`");
+  });
+
+  it("states the time of the status in the report's zone, and says UTC where none is recorded", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed");
+    const at = (works: { readAt: string }) => (works.readAt = "2026-09-14T20:30:00.000Z");
+    expect(markdownOf(created, [[a]], { summary: { timeZone: "Asia/Taipei" }, works: at })).toContain(
+      "狀態以 2026-09-15 04:30 的記錄為準",
+    );
+    expect(markdownOf(created, [[a]], { summary: { timeZone: undefined }, works: at })).toContain(
+      "狀態以 2026-09-14 20:30 UTC 的記錄為準",
+    );
+  });
+
+  it("names an other source by id only in the form that names sources, and counts the unreadable ones", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed"),
+      b = created.add("B", 9, "passed"),
+      hidden = created.add("Hidden", 9, "passed", { project: 1 });
+    const request = created.ask();
+    created.store.updateProject(created.projects[1]!.id, { status: "paused" });
+    const listed = markdownOf(created, [[a]], { request, form: "list" });
+    expect(listed).toContain(`- B（Fictional 0、通過） ${b}`);
+    const counted = markdownOf(created, [[a]], { request });
+    expect(counted).toContain("- B（Fictional 0、通過）\n");
+    expect(counted).toContain("- 另有 1 筆不在這台電腦，或專案目前不在追蹤中。");
+    expect(counted).not.toContain(hidden);
+  });
+
+  it("still lists the works past the twelfth, with their open items and decisions", () => {
+    const created = world();
+    const ids = Array.from({ length: 14 }, (_, index) =>
+      created.add(`S${index}`, 9, "passed", index === 13 ? { items: ["Last thing"] } : {}),
+    );
+    const request = created.ask();
+    const works = created.read(
+      request,
+      ids.map((id) => [id]),
+    );
+    const summary = summaryOf(created.blocks(...ids.map((id) => [id])), ids, {
+      decisions: [{ title: "Decided late", detail: "Because.", sourceSessionIds: [ids[13]!] }],
+    });
+    const markdown = reportPresentationMarkdown(summary, presentationOf({ works }), "zh-TW", "count");
+    expect(markdown).not.toContain("## Work 12 ·");
+    expect(markdown).toContain("- Work 12 · 完成\n- Work 13 · 還沒接完（1 項待辦沒關）");
+    expect(markdown).toContain("## 跨工作的決定\n\n- Decided late：Because.");
+  });
+});
+
 describe("an exported report written by work", () => {
   const exported = (created: ReturnType<typeof world>, ids: string[][], locale: "zh-TW" | "en-US" = "zh-TW") => {
     const request = created.ask();

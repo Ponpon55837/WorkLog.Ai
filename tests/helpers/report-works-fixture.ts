@@ -15,6 +15,7 @@ interface AddOptions {
   continues?: string;
   /** What a `partial` record did not check. */
   gaps?: string[];
+  files?: string[];
 }
 
 /** A week of synthetic records in two tracked projects, with a report request over 7–13 September 2026 (UTC). */
@@ -41,7 +42,7 @@ export function reportWorksWorld() {
       title,
       summary: "Fictional.",
       completedAt: `2026-09-${String(day).padStart(2, "0")}T03:00:00.000Z`,
-      changedFiles: ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"],
+      changedFiles: options.files ?? ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"],
       git: { branch: "works-branch" },
       workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: options.items ?? [] },
       verification: status === "partial" ? { status: "passed", gaps: options.gaps ?? ["Phone not tried"] } : { status },
