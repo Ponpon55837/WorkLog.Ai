@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { changedFilesConfirmedSql } from "./changed-files-confirmation.js";
-import { sessionNotInProgressSql } from "./session-repository.js";
+import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 
 /**
  * The revision a Session write produces at the earliest. It is read before the row's own revision trigger runs, so a

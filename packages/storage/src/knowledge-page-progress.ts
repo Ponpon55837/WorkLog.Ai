@@ -17,7 +17,7 @@ import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
-import { sessionNotInProgressSql } from "./session-repository.js";
+import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { parseChangedFiles, parseJson } from "./stored-json.js";
 
 /** A Session row without this is one a read can list. */
