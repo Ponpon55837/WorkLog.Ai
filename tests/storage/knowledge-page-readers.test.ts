@@ -116,3 +116,46 @@ describe("the pages an Agent review touches", () => {
     },
   );
 });
+
+describe("the numbers of a page read", () => {
+  /** What a page read and the page list count: arrivals that touch a source, others that do not, and later Sessions. */
+  function numbersOf(store: WorkIntelligenceStore) {
+    const list = store.listKnowledgePages({ projectRoot: world.root });
+    if (list.outcome !== "knowledge_pages") throw new Error(list.outcome);
+    const read = store.getKnowledgePageContext({ projectRoot: world.root, slug: "architecture" });
+    if (read.outcome !== "knowledge_page_context" || !("mode" in read)) throw new Error(read.outcome);
+    const { status, newSessionCount, lateSessionCount } = read.page;
+    return {
+      page: { status, newSessionCount, lateSessionCount },
+      listed: list.items.map((item) => [item.slug, item.newSessionCount, item.lateSessionCount ?? 0]),
+      notListed: read.notListed,
+    };
+  }
+
+  it("is that of the records in every standing of the kept state", () => {
+    const late = world.finalize("late-other", "2025-12-30T00:00:00.000Z");
+    const linked = world.finalize("late-linked", "2025-12-31T00:00:00.000Z");
+    world.store.linkSessions({ sessionId: linked, relatedSessionId: world.cited, relation: "related", linked: true });
+    expect(late).not.toBe(linked);
+    buildProjections(world.store);
+    const built = numbersOf(world.store);
+    expect(built.page).toEqual({ status: "has_new_data", newSessionCount: 4, lateSessionCount: 1 });
+    expect(built.notListed).toMatchObject({ confirmedUnrelated: 1 });
+    for (const standing of STANDINGS) {
+      expect(inStanding(world, standing, numbersOf), standing).toEqual(built);
+      world.db.exec("DELETE FROM projection_skips");
+      buildProjections(world.store);
+    }
+  });
+
+  it("counts every late Session, past the 200 a read lists", () => {
+    for (let i = 0; i < 205; i += 1) {
+      const id = world.finalize(`late-${i}`, "2025-12-31T00:00:00.000Z");
+      world.store.linkSessions({ sessionId: id, relatedSessionId: world.cited, relation: "related", linked: true });
+    }
+    buildProjections(world.store);
+    const expected = { status: "has_new_data", newSessionCount: 208, lateSessionCount: 205 };
+    expect(numbersOf(world.store).page).toEqual(expected);
+    expect(inStanding(world, "rebuilding", numbersOf).page).toEqual(expected);
+  }, 60_000);
+});

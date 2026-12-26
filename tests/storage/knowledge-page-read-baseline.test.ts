@@ -257,10 +257,10 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
     expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
   });
 
-  it("sets the read time even below a later baseline a write committed during the read set (no max)", () => {
+  it("shows nothing a write committed during the read, so a save with its token is refused and a new read is needed", () => {
     const { duringRead, step, read, correctNow, save, sections, flagged, baselines, page, first, second } = setup();
     // After the read starts and before it reads the page, another connection corrects a source and then a Web edit
-    // (the user's check) saves the page with a later baseline; the read sees both.
+    // (the user's check) saves the page: the read is of the moment it started, so of the version before.
     const token = duringRead("FROM knowledge_pages WHERE project_id", read, (other) => {
       step();
       correctNow(first, other);
@@ -269,22 +269,16 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
       if (edited.outcome !== "knowledge_page_updated") throw new Error(`Expected a Web edit, got ${edited.outcome}.`);
       step();
     });
-    expect(decodeToken(token).v).toBe(2);
+    expect(decodeToken(token).v).toBe(1);
     expect(flagged()).toEqual({});
+    const edited = baselines();
     expect(save("v3", { sections: sections(first, second, "agent") }, token)).toMatchObject({
-      outcome: "knowledge_page_saved",
-      page: { version: 3 },
+      outcome: "version_conflict",
     });
-    // The written sections hold the evidence time of this read, not the Web edit's later one: a baseline is the read
-    // the content was written from, not a forward-only position. The read started before the correction, so the
-    // section is flagged once more (the accepted cost of dropping max, which hid case 5b) ...
-    const readAt = String(decodeToken(token).t);
-    expect(baselines()).toEqual({ "Hive A": readAt, "Hive B": readAt });
-    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
-    // ... and a re-read clears it.
+    expect(baselines()).toEqual(edited);
     expect(save("v4", { sections: sections(first, second, "rechecked") }, tokenOf(read()))).toMatchObject({
       outcome: "knowledge_page_saved",
-      page: { version: 4 },
+      page: { version: 3 },
     });
     expect(flagged()).toEqual({});
   });

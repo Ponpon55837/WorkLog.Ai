@@ -66,7 +66,8 @@ import {
   type PageRow,
   type StoredKnowledgePageSection,
 } from "./knowledge-page-row.js";
-import { readCitedSources, reviewSectionsOf } from "./knowledge-page-source-review.js";
+import { keptCounts, passedNow, readableSessions, type KeptCounts } from "./knowledge-page-counts.js";
+import { readCitedSources, reviewSectionsOf, type CitedSources } from "./knowledge-page-source-review.js";
 import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-versions.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
@@ -94,6 +95,7 @@ import {
   type ProgressSession,
   type ReviewBasis,
 } from "./knowledge-page-progress.js";
+import { countReadable } from "./projector/knowledge-page-state.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { ReadScope } from "./read-scope.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
@@ -177,6 +179,8 @@ function pageSummary(page: KnowledgePageRecord): KnowledgePageFocusedContext["pa
 export interface KnowledgePageDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
+  /** Brings the kept state of the pages to the records, before a read begins its transaction. */
+  catchUp(): void;
 }
 
 /** A stored section beside its mark while a write merges; `serializeStoredSections` never takes the mark. */
@@ -276,6 +280,8 @@ interface ReadPoint {
 /** A page's context read: its basis now, its late Sessions and its current version are each read once. */
 interface ContextRead extends ReadPoint {
   now: PageBasis;
+  /** How many Sessions wait for the page, when the kept state is that of the records. */
+  kept?: KeptCounts;
   late?: LateSessions;
   /** Where the page's first read started, for the reads that show it. */
   origin: Pick<KnowledgePageRecord, "readFrom">;
@@ -706,28 +712,6 @@ function withinRead(read: Pick<ReviewTokenContent, "through" | "given">, cursor:
   return notAfter(cursor, read.through) || (read.given !== undefined && notAfter(cursor, read.given));
 }
 
-function upperBoundCursor(sorted: readonly CompletedSessionCursor[], cursor: CompletedSessionCursor): number {
-  let low = 0;
-  let high = sorted.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (compareCursor(sorted[middle]!, cursor) > 0) high = middle;
-    else low = middle + 1;
-  }
-  return low;
-}
-
-function firstCompletedAfter(sorted: readonly CompletedSessionCursor[], completedAt: string): number {
-  let low = 0;
-  let high = sorted.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (sorted[middle]!.completedAt > completedAt) high = middle;
-    else low = middle + 1;
-  }
-  return low;
-}
-
 function storedSections(sections: readonly KnowledgePageSection[]) {
   return redactStored(
     "knowledge_pages",
@@ -1105,10 +1089,12 @@ export class KnowledgePageService {
   }
 
   public attentionPages(projectId?: string): PageReminders & { total: number } {
+    this.dependencies.catchUp();
     return this.reminders.attentionPages(projectId);
   }
 
   public listPages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
+    this.dependencies.catchUp();
     if (query.projectRoot || query.projectId) {
       const decision = query.projectRoot
         ? this.dependencies.checkProjectRoot(query.projectRoot)
@@ -1170,7 +1156,13 @@ export class KnowledgePageService {
     return writeFor(this.db, decision, write);
   }
 
+  /** One snapshot: what the read shows, what it counts and what its token vouches for are of one moment. */
   public getContext(query: KnowledgePageContextQuery): KnowledgePageContextResult {
+    this.dependencies.catchUp();
+    return runReadTransaction(this.db, () => this.contextOf(query));
+  }
+
+  private contextOf(query: KnowledgePageContextQuery): KnowledgePageContextResult {
     const started = { revision: currentDataRevision(this.db), at: nowIso() };
     const decision = this.dependencies.checkProjectRoot(query.projectRoot);
     if (!decision.allowed || !decision.project) {
@@ -1185,6 +1177,7 @@ export class KnowledgePageService {
       ...this.currentVersion(row),
       now,
       basis: this.currentBasisDigest(row, now),
+      kept: keptCounts(this.db, [row])?.get(row.id),
     };
     const page = this.recordFor(row, read);
     const limits = knowledgePageLimits(page.sections);
@@ -1618,120 +1611,122 @@ export class KnowledgePageService {
     return records;
   }
 
-  /** `read`: the context read of the one page in `rows`, whose basis and late list are not worked out again. */
+  /** `read`: the context read of the one page in `rows`, whose basis, counts and late list are not worked out again. */
   private toRecords(rows: readonly PageRow[], read?: ContextRead, out: PageRecordDetails = {}): KnowledgePageRecord[] {
-    const readRevision = read?.revision ?? currentDataRevision(this.db);
-    const coverageByPage = new Map(rows.map((row) => [row.id, sessionCoverage(row)]));
-    const cutoffsByProject = new Map<string, string>();
-    for (const row of rows) {
-      const coverage = coverageByPage.get(row.id);
-      if (!coverage) continue;
-      const current = cutoffsByProject.get(row.project_id);
-      if (current === undefined || coverage.completedAt < current) {
-        cutoffsByProject.set(row.project_id, coverage.completedAt);
-      }
-    }
-    const completionsByProject = new Map<string, CompletedSessionCursor[]>();
-    // Inclusive: a Session position covers only the ids up to its own among Sessions finished at the same time.
-    const statement = this.db.prepare(
-      `SELECT id, completed_at FROM ${LIVE_SESSIONS_OF_PROJECT}
-       WHERE ${READABLE_SESSIONS} AND completed_at >= ?
-       ORDER BY completed_at ASC, id ASC`,
-    );
-    for (const [projectId, cutoff] of cutoffsByProject) {
-      completionsByProject.set(
-        projectId,
-        (statement.all(projectId, cutoff) as Array<{ id: string; completed_at: string }>).map((row) => ({
+    return runReadTransaction(this.db, () => {
+      const checkedPositions = this.checkedPositions(rows);
+      const sectionsByPage = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
+      const cited = readCitedSources(this.db, rows, sectionsByPage);
+      const basisOf = read ? () => read.now : this.basesOf(sectionsByPage, cited);
+      const waiting = this.waitingCounts(rows, basisOf, read, out);
+      return rows.map((row) => {
+        const checkedThrough = checkedPositions.get(row.id);
+        const sections = sectionsByPage.get(row.id) ?? [];
+        const { newSessionCount, lateSessionCount } = waiting.get(row.id)!;
+        const reviewSections = reviewSectionsOf(row, sections, cited);
+        return {
           id: row.id,
-          completedAt: row.completed_at,
-        })),
-      );
-    }
-    // A checked position counts only in its page's project (`checkedThrough` below), so it is read by that key.
-    const checkedKeys = rows.flatMap((row) =>
+          projectId: row.project_id,
+          slug: row.slug,
+          title: row.title,
+          question: row.question,
+          sections: sections.map(publicSection),
+          version: row.version,
+          status: row.version === 0 ? "empty" : newSessionCount > 0 ? "has_new_data" : "fresh",
+          newSessionCount,
+          ...(lateSessionCount > 0 ? { lateSessionCount } : {}),
+          ...(checkedThrough
+            ? { checkedThrough: { sessionId: checkedThrough.id, completedAt: checkedThrough.completedAt } }
+            : {}),
+          ...(reviewSections.length > 0 ? { needsReview: true, reviewSections } : {}),
+          ...(row.last_author ? { lastAuthor: row.last_author } : {}),
+          ...(row.sourced_through ? { sourcedThrough: row.sourced_through } : {}),
+          ...(row.update_requested_at ? { updateRequestedAt: row.update_requested_at } : {}),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        };
+      });
+    });
+  }
+
+  /** The Session each page was last marked checked through, by page. One of another project does not count. */
+  private checkedPositions(rows: readonly PageRow[]): Map<string, CompletedSessionCursor> {
+    const keys = rows.flatMap((row) =>
       row.checked_through_session_id ? [[row.checked_through_session_id, row.project_id] as const] : [],
     );
-    const checkedSessions = new Map<string, CompletedSessionCursor & { projectId: string }>();
-    if (checkedKeys.length > 0) {
-      for (const session of this.db
-        .prepare(
-          `SELECT s.id, s.project_id, s.completed_at FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
-        )
-        .all(idProjectListJson(checkedKeys)) as Array<{ id: string; project_id: string; completed_at: string }>) {
-        checkedSessions.set(session.id, {
-          id: session.id,
-          projectId: session.project_id,
-          completedAt: session.completed_at,
-        });
-      }
-    }
-    const sectionsByPage = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
-    const citedIds = [...new Set([...sectionsByPage.values()].flatMap(citedSessionIds))];
-    const cited = readCitedSources(this.db, rows, sectionsByPage);
-    const linked = read ? undefined : readLinkedSessions(this.db, citedIds);
+    if (keys.length === 0) return new Map();
+    const sessions = this.db
+      .prepare(
+        `SELECT s.id, s.project_id, s.completed_at FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
+      )
+      .all(idProjectListJson(keys)) as Array<{ id: string; project_id: string; completed_at: string }>;
+    const byId = new Map(sessions.map((session) => [session.id, session]));
+    return new Map(
+      rows.flatMap((row) => {
+        const session = row.checked_through_session_id ? byId.get(row.checked_through_session_id) : undefined;
+        return session?.project_id === row.project_id
+          ? [[row.id, { id: session.id, completedAt: session.completed_at }] as const]
+          : [];
+      }),
+    );
+  }
+
+  /** The basis now of each page, their links in one read when the first is asked for. */
+  private basesOf(
+    sectionsByPage: ReadonlyMap<string, readonly KnowledgePageSection[]>,
+    cited: CitedSources,
+  ): (row: PageRow) => PageBasis {
+    let linked: Map<string, string[]> | undefined;
+    return (row) => {
+      const links = (linked ??= readLinkedSessions(this.db, [...sectionsByPage.values()].flatMap(citedSessionIds)));
+      return pageBasis(
+        sectionsByPage.get(row.id) ?? [],
+        (id) => {
+          const source = cited.sessions.get(id);
+          return source?.project_id === row.project_id ? citedSessionFiles(source) : undefined;
+        },
+        (id) => links.get(id) ?? [],
+      );
+    };
+  }
+
+  /**
+   * How many Sessions wait for each page, counted from its one position, the one the context reads from (r7l decision
+   * 1): from the kept state, or from the records while it is behind. `out` asks which the late ones are too.
+   */
+  private waitingCounts(
+    rows: readonly PageRow[],
+    basisOf: (row: PageRow) => PageBasis,
+    read: ContextRead | undefined,
+    out: PageRecordDetails,
+  ): Map<string, { newSessionCount: number; lateSessionCount: number }> {
+    const kept = read ? undefined : keptCounts(this.db, rows);
+    const revision = read?.revision ?? currentDataRevision(this.db);
     const sessionsByProject = new Map<string, ProgressSession[]>();
-    const noArrivals = read ? undefined : this.noArrivalsCheck(rows, readRevision);
-    return rows.map((row) => {
-      const completions = completionsByProject.get(row.project_id) ?? [];
-      const checked = row.checked_through_session_id ? checkedSessions.get(row.checked_through_session_id) : undefined;
-      const checkedThrough = checked?.projectId === row.project_id ? checked : undefined;
-      // The list counts from the page's one position, the one the context reads from (r7l decision 1).
-      const position = coverageByPage.get(row.id);
-      const start = !position
-        ? completions.length
-        : position.id === undefined
-          ? firstCompletedAfter(completions, position.completedAt)
-          : upperBoundCursor(completions, { completedAt: position.completedAt, id: position.id });
-      const sections = sectionsByPage.get(row.id) ?? [];
-      let lateSessionCount = 0;
-      if (position && row.version > 0) {
-        const basisNow = () =>
-          pageBasis(
-            sections,
-            (id) => {
-              const source = cited.sessions.get(id);
-              return source?.project_id === row.project_id ? citedSessionFiles(source) : undefined;
-            },
-            (id) => linked?.get(id) ?? [],
-          );
-        const basis = read ? read.now : basisNow();
-        out.basis?.set(row.id, basis);
-        const late = read
-          ? this.lateOfRead(row, read)
-          : this.lateSessions(row, position, readRevision, basis, sessionsByProject, noArrivals);
-        const listable = [...late.returned, ...late.rows];
-        lateSessionCount = listable.length;
-        if (listable.length > 0)
-          out.late?.set(
-            row.id,
-            listable.map((session) => session.id),
-          );
-      }
-      const newSessionCount = (position ? completions.length - start : 0) + lateSessionCount;
-      const reviewSections = reviewSectionsOf(row, sections, cited);
-      const needsReview = reviewSections.length > 0;
-      return {
-        id: row.id,
-        projectId: row.project_id,
-        slug: row.slug,
-        title: row.title,
-        question: row.question,
-        sections: sections.map(publicSection),
-        version: row.version,
-        status: row.version === 0 ? "empty" : newSessionCount > 0 ? "has_new_data" : "fresh",
-        newSessionCount,
-        ...(lateSessionCount > 0 ? { lateSessionCount } : {}),
-        ...(checkedThrough
-          ? { checkedThrough: { sessionId: checkedThrough.id, completedAt: checkedThrough.completedAt } }
-          : {}),
-        ...(needsReview ? { needsReview: true, reviewSections } : {}),
-        ...(row.last_author ? { lastAuthor: row.last_author } : {}),
-        ...(row.sourced_through ? { sourcedThrough: row.sourced_through } : {}),
-        ...(row.update_requested_at ? { updateRequestedAt: row.update_requested_at } : {}),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
-    });
+    const lateOf = (row: PageRow, position: CoveragePoint): number => {
+      const counted = read?.kept ?? kept?.get(row.id);
+      const listed = counted && (counted.late === 0 || !out.late);
+      if (listed && !out.basis) return counted.late;
+      const basis = basisOf(row);
+      out.basis?.set(row.id, basis);
+      if (listed) return counted.late;
+      const late = read
+        ? this.lateOfRead(row, read)
+        : this.lateSessions(row, position, revision, basis, sessionsByProject);
+      const ids = [...late.returned, ...late.rows].map((session) => session.id);
+      if (ids.length > 0) out.late?.set(row.id, ids);
+      return counted?.late ?? (late.cut ? passedNow(this.db, row.id).late : ids.length);
+    };
+    return new Map(
+      rows.map((row) => {
+        const position = sessionCoverage(row);
+        const lateSessionCount = position && row.version > 0 ? lateOf(row, position) : 0;
+        const after = position
+          ? ((read?.kept ?? kept?.get(row.id))?.after ?? countReadable(this.db, row.project_id, position))
+          : 0;
+        return [row.id, { newSessionCount: after + lateSessionCount, lateSessionCount }];
+      }),
+    );
   }
 
   private invalidSources(projectId: string, sections: readonly KnowledgePageSection[]): string[] {
@@ -2916,15 +2911,18 @@ export class KnowledgePageService {
     return id ? { readStart: { completedAt: start.completedAt, id } } : {};
   }
 
-  /** The readable Sessions before `start`, or all of them when a read showed none of them and so has no start. */
+  /**
+   * The readable Sessions before `start`, or all of them when a read showed none of them and so has no start: those of
+   * the project less those from `start` on, which a read showed. Cost: those shown, while the kept state is current.
+   */
   private unreadHistory(projectId: string, start: CoveragePoint | undefined): number {
     if (start && start.id === undefined) return 0;
-    const before = start ? "AND completed_at <= ? AND (completed_at < ? OR id < ?)" : "";
-    const bounds = start ? [start.completedAt, start.completedAt, start.id!] : [];
-    const { count } = this.db
-      .prepare(`SELECT COUNT(*) AS count FROM ${LIVE_SESSIONS_OF_PROJECT} WHERE ${READABLE_SESSIONS} ${before}`)
-      .get(projectId, ...bounds) as { count: number };
-    return count;
+    return runReadTransaction(this.db, () => {
+      const readable = readableSessions(this.db, projectId);
+      if (!start) return readable;
+      const own = this.db.prepare(`SELECT 1 FROM sessions WHERE id = ? AND ${READABLE_SESSIONS}`);
+      return readable - countReadable(this.db, projectId, start) - (own.get(start.id!, projectId) ? 1 : 0);
+    });
   }
 
   private notListed(
@@ -2935,7 +2933,7 @@ export class KnowledgePageService {
     const counts: Omit<KnowledgePageNotListed, "notes"> = {};
     const notes: string[] = [];
     if (row.version > 0) {
-      const { count, evidence } = this.unrelatedArrivals(row, read.revision, read.now);
+      const { count, evidence } = this.unrelatedArrivals(row, read);
       if (count > 0 && evidence === "partial") {
         counts.partialEvidence = count;
         notes.push(
@@ -3168,7 +3166,10 @@ export class KnowledgePageService {
   }
 
   private lateOfRead(row: PageRow, read: ContextRead): LateSessions {
-    return (read.late ??= this.lateSessions(row, this.reviewedPoint(row), read.revision, read.now));
+    return (read.late ??=
+      read.kept?.late === 0
+        ? { returned: [], rows: [], coveredThrough: read.revision, cut: false }
+        : this.lateSessions(row, this.reviewedPoint(row), read.revision, read.now));
   }
 
   /** The Sessions before the position that a read lists: those that came back, then the arrivals. */
@@ -3178,67 +3179,11 @@ export class KnowledgePageService {
     readRevision: number,
     now: PageBasis,
     sessionsByProject?: Map<string, ProgressSession[]>,
-    noArrivals?: (row: PageRow, after: CoveragePoint) => boolean,
   ): LateSessions {
     const returned = this.returnedSessions(row, now.basis, sessionsByProject).map((session) => session.id);
     return {
       returned: this.contextRows(row.project_id, returned),
-      ...(noArrivals?.(row, after)
-        ? { rows: [], coveredThrough: readRevision, cut: false }
-        : this.arrivedSessions(row, after, readRevision, now)),
-    };
-  }
-
-  /**
-   * Whether `arrivedSessions` of a page of `rows` would find none, known without its read. With r the page's reviewed
-   * revision, p the time of its position and R the data revision of this read, an arrival has r < e <= R and
-   * completed_at <= p, so `min{completed_at : r < e <= R} > p` rules every one out. It answers only that way round:
-   * voided, in-progress and cited Sessions count in the minimum, and then the page's own read decides. Cost per project:
-   * one read of its Sessions after the smallest r, the minimum between every two neighbouring r and then the running
-   * minimum from the newest (suffix minimum), so Σ(Sessions + pages) in place of Σ(pages × Sessions). A project with
-   * one page to check is left to that page's read, which costs no more than this one.
-   */
-  private noArrivalsCheck(
-    rows: readonly PageRow[],
-    readRevision: number,
-  ): (row: PageRow, after: CoveragePoint) => boolean {
-    const reviewedByProject = new Map<string, number[]>();
-    for (const row of rows) {
-      if (row.version === 0 || readRevision <= row.reviewed_through_revision || !sessionCoverage(row)) continue;
-      const reviewed = reviewedByProject.get(row.project_id);
-      if (reviewed) reviewed.push(row.reviewed_through_revision);
-      else reviewedByProject.set(row.project_id, [row.reviewed_through_revision]);
-    }
-    const checked = [...reviewedByProject].filter(([, reviewed]) => reviewed.length > 1);
-    if (checked.length === 0) return () => false;
-    const statement = this.db.prepare(
-      `SELECT json_extract(span.value, '$[0]') AS reviewed, (
-         SELECT MIN(s.completed_at) FROM ${throughIndex("idx_sessions_project_receipt", "s")}
-         WHERE s.project_id = ? AND s.receipt_revision > json_extract(span.value, '$[0]')
-           AND s.receipt_revision > 0 AND s.receipt_revision <= json_extract(span.value, '$[1]')
-       ) AS earliest
-       FROM json_each(?) span ORDER BY span.key`,
-    );
-    // Per project and reviewed revision r: min{completed_at : r < e <= R}, null when there is no such Session.
-    const earliestAfter = new Map<string, Map<number, string | null>>();
-    for (const [projectId, reviewed] of checked) {
-      const newestFirst = [...new Set(reviewed)].sort((left, right) => right - left);
-      const spans = newestFirst.map((revision, index) => [revision, newestFirst[index - 1] ?? readRevision]);
-      const minimums = new Map<number, string | null>();
-      let earliest: string | null = null;
-      for (const span of statement.all(projectId, JSON.stringify(spans)) as Array<{
-        reviewed: number;
-        earliest: string | null;
-      }>) {
-        if (span.earliest !== null && (earliest === null || compareSqlText(span.earliest, earliest) < 0))
-          earliest = span.earliest;
-        minimums.set(span.reviewed, earliest);
-      }
-      earliestAfter.set(projectId, minimums);
-    }
-    return (row, after) => {
-      const earliest = earliestAfter.get(row.project_id)?.get(row.reviewed_through_revision);
-      return earliest !== undefined && (earliest === null || compareSqlText(earliest, after.completedAt) > 0);
+      ...this.arrivedSessions(row, after, readRevision, now),
     };
   }
 
@@ -3272,9 +3217,9 @@ export class KnowledgePageService {
   /** The unreviewed arrivals at or before the position that a read leaves out because they cannot matter. */
   private unrelatedArrivals(
     row: PageRow,
-    readRevision: number,
-    now: PageBasis,
+    { revision: readRevision, now, kept }: ContextRead,
   ): { count: number; evidence: PageEvidence } {
+    if (kept) return { count: kept.apart, evidence: now.evidence };
     const position = sessionCoverage(row);
     if (now.basis.lack || !position || readRevision <= row.reviewed_through_revision) {
       return { count: 0, evidence: now.evidence };
