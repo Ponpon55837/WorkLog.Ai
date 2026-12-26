@@ -2,6 +2,7 @@ import { mkdirSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { assessSqliteWalResetFix } from "@work-intelligence/shared/sqlite-version";
 import {
@@ -152,10 +153,6 @@ function emptyCheckpointStat(): CheckpointStat {
     logFramesMax: 0,
     checkpointedFramesTotal: 0,
   };
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function integrityResult(db: DatabaseSync): string {
