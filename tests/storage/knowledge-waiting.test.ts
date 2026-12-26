@@ -2,7 +2,10 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { all } from "../helpers/projector-toy.js";
 import { checkRebuilt, checkWaiting, waitingHeld, WaitingHistory } from "../helpers/knowledge-waiting-world.js";
@@ -218,6 +221,31 @@ describe("what a Knowledge waits for", () => {
       older[4],
     ]);
     checkRebuilt(w.db);
+  });
+
+  it("walks a project's paths once for all the Knowledge of a slice, in a build, a queue and a rename", () => {
+    const w = world();
+    // Two match nothing, so their walk passes every path.
+    const rules = [...Array.from({ length: 12 }, (_, i) => [`src/${i}.ts`]), ["none"], ["no/**"]].map((list) =>
+      w.rule(list),
+    );
+    for (let i = 0; i < 12; i += 1) w.session(i, [`src/${i}.ts`]);
+    const walks = (work: "changes" | "walk") => {
+      const { totals } = withReadProbe(w.db, () => slice(w.db, SESSION_PATHS, work, 100));
+      return [...totals.bySql]
+        .filter(([sql]) => sql.includes("idx_path_stats_newest"))
+        .reduce((sum, [, { executions }]) => sum + executions, 0);
+    };
+    runImmediateTransaction(w.db, () => resetProjection(w.db, SESSION_PATHS));
+    slice(w.db, SESSION_PATHS, "walk", 1);
+    expect(walks("walk")).toBe(1);
+    checkWaiting(w.db);
+    for (const rule of rules) w.patterns(rule, ["src/1*.ts"]);
+    expect(walks("changes")).toBe(1);
+    checkWaiting(w.db);
+    w.rename("src");
+    expect([walks("changes"), walks("walk")]).toEqual([0, 1]);
+    checkWaiting(w.db);
   });
 
   // Each change goes there and back with a Session written in between, the queue read before, between or after.

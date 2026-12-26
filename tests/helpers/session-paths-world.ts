@@ -471,8 +471,9 @@ class History {
           const broken: ProjectionDefinition = {
             ...this.projection,
             onDifference: (...given) => {
-              this.projection.onDifference!(...given);
+              const unfinished = this.projection.onDifference!(...given);
               if ((left -= 1) < 0) throw new Error("planted crash");
+              return unfinished;
             },
           };
           try {
