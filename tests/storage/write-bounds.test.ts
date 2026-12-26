@@ -14,7 +14,7 @@ import {
   StoredValueTooLargeError,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
-import { contentOf, fillRow, finalizeInput, nested, oracle, textOf, V } from "../helpers/write-bounds.js";
+import { contentOf, fillRow, finalizeInput, nested, oracle, R, textOf, V } from "../helpers/write-bounds.js";
 import { copyRows, type Fixture, fixture } from "../helpers/repro-fixture.js";
 
 const directories: string[] = [];
@@ -186,6 +186,38 @@ describe("write bounds: one write", () => {
     expect(publish({ themes: blocks(100) })).toMatchObject({ outcome: "report_summary_saved" });
     expect(overAfter(f, id)).toEqual([]);
   }, 60_000);
+
+  const provenance = (files: number, reference: string) => ({
+    changedFiles: Array.from({ length: files }, (_, i) => `src/f${i}.ts`),
+    changedFilesProvenance: Array.from({ length: files }, (_, i) => ({
+      path: `src/f${i}.ts`,
+      sources: ["agent"],
+      references: Array.from({ length: 20 }, (_, j) => `${j} ${reference}`),
+    })),
+  });
+  const stored = (f: Fixture) =>
+    f.db.prepare("SELECT length(changed_files_provenance_json) AS n FROM sessions").get() as { n: number } | undefined;
+
+  it("refuses one finalize whose value is just past the limit", () => {
+    const f = fixture();
+    const { root } = f.project("just");
+    const error = refusalOf(() => session(f, root, "k", provenance(115, "y".repeat(900))));
+    expect(error.field).toBe("changedFilesProvenance");
+    expect(error.excess.size).toBeLessThan(1.1 * V);
+    expect(stored(f)).toBeUndefined();
+  });
+
+  it("completes a start record over a limit with a value that is over it by less", () => {
+    const f = fixture();
+    const { root } = f.project("less");
+    session(f, root, "k", { verification: { status: "in_progress" } });
+    const larger = provenance(125, "y".repeat(900)).changedFilesProvenance;
+    f.db.prepare("UPDATE sessions SET changed_files_provenance_json = ?").run(JSON.stringify(larger));
+    const { n } = stored(f)!;
+    session(f, root, "k", provenance(115, "y".repeat(900)));
+    expect(stored(f)!.n).toBeGreaterThan(V);
+    expect(stored(f)!.n).toBeLessThan(n);
+  });
 });
 
 describe("write bounds: growth over many writes", () => {
@@ -286,6 +318,65 @@ describe("write bounds: growth over many writes", () => {
     expect(error.describe("zh-TW")).toMatch(/^這筆工作記錄整筆會變成 [\d,]+ 位元組，/);
     expect(overAfter(f, id)).toEqual([]);
   }, 60_000);
+
+  it("measures the row as JSON, where a control character takes six bytes", () => {
+    const f = fixture();
+    const { root, id } = f.project("control");
+    const sessionId = session(f, root);
+    const text = "\u0001".repeat(Math.floor((R - 6_000) / 6 / 4));
+    f.db
+      .prepare("UPDATE sessions SET void_reason = ?, agent_model = ?, commit_sha = ?, git_branch = ?")
+      .run(text, text, text, text);
+    const error = refusalOf(() =>
+      f.store.updateSessionSummary({ sessionId, idempotencyKey: "a", mode: "append", summary: "q".repeat(9_000) }),
+    );
+    expect(error.excess.limit).toBe("bytes");
+    expect(overAfter(f, id)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a work summary",
+      (f: Fixture, sessionId: string, scope: string[]) =>
+        f.store.updateSessionWorkSummary({
+          sessionId,
+          idempotencyKey: "w",
+          mode: "patch",
+          workSummary: { scope },
+        } as never),
+    ],
+    [
+      "a Web save",
+      (f: Fixture, sessionId: string, scope: string[]) =>
+        f.store.saveSessionEdits({
+          sessionId,
+          idempotencyKey: "w",
+          baseVersion: (f.store.getSessionById(sessionId) as unknown as { writeRevision: string }).writeRevision,
+          workSummary: { scope },
+        } as never),
+    ],
+    [
+      "a verification",
+      (f: Fixture, sessionId: string, gaps: string[]) =>
+        f.store.updateSessionVerification(sessionId, { status: "passed", gaps }),
+    ],
+  ])(
+    "refuses %s that takes the whole row past the row limit, and takes a shorter one",
+    (_, write) => {
+      const f = fixture();
+      const { root, id } = f.project("near");
+      const sessionId = session(f, root);
+      fillRow(f, sessionId);
+      const held = contentOf(f);
+      const error = refusalOf(() => write(f, sessionId, [`x${"\u0001".repeat(900)}x`]));
+      expect(error).toMatchObject({ field: undefined, excess: { limit: "bytes" } });
+      expect(contentOf(f)).toBe(held);
+      write(f, sessionId, ["x"]);
+      expect(contentOf(f)).not.toBe(held);
+      expect(overAfter(f, id)).toEqual([]);
+    },
+    60_000,
+  );
 
   it("voids, with a reason, a Session an older version stored past the row limit, and then deletes it", () => {
     const f = fixture({ onDisk: true });
