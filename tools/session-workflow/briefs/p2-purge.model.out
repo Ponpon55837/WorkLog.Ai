@@ -1,0 +1,6 @@
+窮舉結果：反例 0｜狀態 3914
+只記有或沒有：紅（74 狀態）terms left, nothing owed
+刪除提交後才記：紅（2 狀態）terms left, nothing owed
+收尾沒完就回報：紅（29 狀態）reported, terms left
+收尾沒完就備份：紅（11 狀態）terms in a backup
+錯版：紅 4
