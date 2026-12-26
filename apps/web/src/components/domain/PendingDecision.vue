@@ -23,9 +23,7 @@ const source = useSessionBrief(() => props.decision.sessionId);
 <template>
   <div class="pending-record">
     <div class="reader-head">
-      <p class="reader-kicker">
-        <PhSealQuestion :size="18" aria-hidden="true" />{{ t("knowledge.pendingDecisionsGroup") }}
-      </p>
+      <p class="reader-kicker"><PhSealQuestion :size="18" aria-hidden="true" />{{ t("attention.kinds.decision") }}</p>
       <h2 class="reader-title reader-title--major pending-record__title">{{ decision.text }}</h2>
     </div>
     <p class="reader-lead pending-record__lead">{{ t("knowledge.agentDecidedLead") }}</p>

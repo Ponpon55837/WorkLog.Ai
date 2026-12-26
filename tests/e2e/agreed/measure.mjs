@@ -7,6 +7,7 @@ import { RULINGS } from "./rulings.mjs";
 export const AGREED_FILE = "tests/fixtures/agreed/workbench.html";
 export const SCREENS = ["home", "log", "know", "pages", "pending", "graph", "report", "manage"];
 const collect = readFileSync(new URL("./collect.js", import.meta.url), "utf8");
+const fits = readFileSync(new URL("./fits.js", import.meta.url), "utf8");
 export const VIEW = {
   viewport: { width: 1440, height: 900 },
   locale: "zh-TW",
@@ -176,6 +177,39 @@ export async function measureMutants(browser, urls, mutants) {
         await undo.evaluate((back) => back());
         found.push({ name, screen, result, after: await page.evaluate(collect) });
       }
+    },
+  });
+  return found;
+}
+
+// 選到很長的一項時，字有沒有壓到箭頭：樣式值看不出來，所以拍箭頭那一塊，把字變透明再拍一次，兩張要一樣。
+async function coveredArrows(page) {
+  const covered = [];
+  for (const select of await page.locator("select:visible").all()) {
+    const box = await select.boundingBox();
+    if (!box || box.x + box.width > page.viewportSize().width) continue;
+    const name = await select.evaluate((e) => {
+      e.selectedOptions[0].textContent = "Longer than any place for it ".repeat(3);
+      e.style.transition = "none";
+      return e.getAttribute("aria-label");
+    });
+    const clip = { x: box.x + box.width - 22, y: box.y + 4, width: 18, height: box.height - 8 };
+    const withText = await page.screenshot({ clip });
+    await select.evaluate((e) => (e.style.color = "transparent"));
+    if (!withText.equals(await page.screenshot({ clip }))) covered.push(`下拉壓到箭頭：${name}`);
+  }
+  return covered;
+}
+
+/** What does not fit on each screen in English, whose words are longer, at one width. */
+export async function measureEnglish(browser, urls, width) {
+  const found = [];
+  const view = { ...VIEW, viewport: { width, height: 900 }, locale: "en-US" };
+  await measureProduct(browser, urls, {
+    view,
+    async shot(page, screen) {
+      const misfits = [...(await page.evaluate(fits)), ...(await coveredArrows(page))];
+      for (const one of misfits) found.push(`${width} ${screen} ${one}`);
     },
   });
   return found;

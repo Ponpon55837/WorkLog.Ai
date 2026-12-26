@@ -320,6 +320,11 @@ onBeforeUnmount(() => {
   container: side-panel / inline-size;
 }
 
+/* A record to read stands on the reading area's fill at every width. */
+.ui-side-panel--plain-header {
+  background: var(--bg-surface);
+}
+
 .ui-side-panel--docked {
   top: var(--shell-top-height);
   bottom: var(--shell-bottom-height);

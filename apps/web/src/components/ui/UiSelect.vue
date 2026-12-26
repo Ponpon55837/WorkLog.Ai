@@ -122,9 +122,13 @@ const applied = computed(() => props.defaultValue !== undefined && model.value !
     appearance: base-select;
   }
 
+  /* The choice sits in the browser's own box, where text-overflow does nothing: cut it before the arrow. */
   .ui-select select {
     display: inline-flex;
     align-items: center;
+    overflow: clip;
+    overflow-clip-margin: content-box;
+    white-space: nowrap;
   }
 
   .ui-select select::picker-icon {

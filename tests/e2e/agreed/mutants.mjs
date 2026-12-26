@@ -96,4 +96,5 @@ export const MUTANTS = [
     screen: "manage",
     css: ".workbench__reader .ui-button { min-height: 28px !important; height: 28px !important; }",
   },
+  { name: "截斷處", screen: "pending", css: ".pending__time { min-width: 5em !important; }" },
 ];

@@ -8,7 +8,14 @@ import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import { compare } from "./agreed/compare.mjs";
 import { productValues } from "./agreed/data-layer.mjs";
-import { agreedData, agreedNames, measureAgreed, measureMutants, measureProduct } from "./agreed/measure.mjs";
+import {
+  agreedData,
+  agreedNames,
+  measureAgreed,
+  measureEnglish,
+  measureMutants,
+  measureProduct,
+} from "./agreed/measure.mjs";
 import { MUTANTS } from "./agreed/mutants.mjs";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 
@@ -59,7 +66,12 @@ test("the eight screens read as the agreed ones do", async ({ browser, browserNa
     expect(compare(agreed, agreed)).toEqual([]);
     expect(rows.map((r) => `${r.screen} ${r.kind} ${r.el} ${r.a} → ${r.p}`)).toEqual([]);
     // A comparison that reads zero proves something only if one mistake of each kind does not.
-    const mutants = await measureMutants(browser, urls, MUTANTS);
+    const [mutants, ...english] = await Promise.all([
+      measureMutants(browser, urls, MUTANTS),
+      measureEnglish(browser, urls, 1440),
+      measureEnglish(browser, urls, 1024),
+    ]);
+    expect(english.flat()).toEqual([]);
     const count = (screen: string, page: unknown) => compare({ [screen]: agreed[screen] }, { [screen]: page }).length;
     expect(mutants.filter(({ screen, result }) => count(screen, result) === 0).map(({ name }) => name)).toEqual([]);
     expect(mutants.filter(({ screen, after }) => count(screen, after) > 0).map(({ name }) => name)).toEqual([]);

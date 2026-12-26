@@ -885,9 +885,7 @@ onBeforeUnmount(() => {
   z-index: 1;
 }
 
-/* The same width on every row, so the titles stop at one edge. */
 .pending__time {
-  min-width: 5em;
   color: var(--fg-muted);
   font-size: var(--text-sm);
   text-align: end;

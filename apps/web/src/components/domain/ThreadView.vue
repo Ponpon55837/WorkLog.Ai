@@ -408,6 +408,10 @@ function foldText(fold: ThreadFold): string {
   line-height: 1.5;
 }
 
+.thread-line__notes:lang(en) {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+
 .thread-line__notes dt {
   color: var(--fg-muted);
   font-weight: 500;

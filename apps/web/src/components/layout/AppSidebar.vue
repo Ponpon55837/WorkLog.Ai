@@ -189,6 +189,11 @@ function choose(value: string): void {
   text-decoration: none;
 }
 
+/* "Knowledge" is a hair wider than its square. */
+.app-sidebar__item:lang(en) {
+  letter-spacing: -0.04em;
+}
+
 .app-sidebar__item.is-active,
 .app-sidebar :deep(.ui-action-menu__trigger--nav.is-current) {
   background: var(--accent-soft);
