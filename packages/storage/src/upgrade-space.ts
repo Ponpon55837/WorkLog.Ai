@@ -169,10 +169,12 @@ export function planUpgradeSpace(
   databasePath: string,
   backupDirectory: string,
   disk: UpgradeDisk = SYSTEM_DISK,
+  /** False when the upgrade uses a backup that is already there (`findReusableBackup`): it writes none. */
+  writesBackup = true,
 ): UpgradeSpacePlan {
   const pageSize = pragmaNumber(db, "page_size");
   const pages = pragmaNumber(db, "page_count");
-  const backupBytes = Math.max(0, pages - pragmaNumber(db, "freelist_count")) * pageSize;
+  const backupBytes = writesBackup ? Math.max(0, pages - pragmaNumber(db, "freelist_count")) * pageSize : 0;
   const databaseDirectory = dirname(resolve(databasePath));
   const temporaryDirectory = resolve(disk.temporaryDirectory());
   const databaseVolume = disk.volume(databaseDirectory);
