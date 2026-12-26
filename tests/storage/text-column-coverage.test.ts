@@ -121,6 +121,7 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
   "a projection's rows, read from the Session row and forgotten whole when it is redacted or restored": [
     "session_paths.path_key",
     "session_paths.project_id",
+    "session_paths.stored_as",
     "session_paths.verification_status",
   ],
   "a projection's bookkeeping: ids and cursors the server writes": [

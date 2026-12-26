@@ -188,31 +188,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "The one work budget of a recorded-relation path search: candidate relations read, valid or not, on one meter for both sides and every level (nodes follow, at most maxEdges + 2). A shortest-path proof costs the two explored balls, which no index makes proportional to the answer, so a single-shot search keeps a budget; resuming would carry both frontiers, larger than a cursor (R1). An answer not proven (no path, or a path not proven shortest) is `completeness` partial with `examined` = candidates read. The C4 gate records its baseline at L and its value is derived at the P2-6e acceptance; It is kept: whether a candidate relation is usable is known only once it is read, since no stored state says so of the other end. It is not a request input in Phase 1 (decided at C4 from how often L-tier queries end partial).",
   },
   {
-    id: "graph.pathSearch.scan",
-    file: "packages/storage/src/graph-path-search.ts",
-    constant: "PATH_SEARCH_BUDGET",
-    limit: 20000,
-    expression: "maxScannedSessions: 20_000",
-    signal: "completeness",
-    resumable: false,
-    removedIn: 2,
-    reason:
-      "A file's Sessions are found by scanning its project's live Sessions (json_each over changed files), charged in full before the read; a search that would pass 20,000 scanned Sessions stops that side with `completeness` partial, window graph.pathSearch.scan. It stands in for the missing file index: once session_paths (P2-6e) makes a file's Sessions an index range, they cost candidates on the graph.pathSearch meter and this budget goes.",
-  },
-  {
-    id: "graph.pathDerived",
-    file: "packages/storage/src/graph-builder.ts",
-    constant: "PATH_SEARCH_LIMITS",
-    limit: 500,
-    expression: "maxNodes: 500, maxEdges: 1_000",
-    also: [{ constant: "PATH_SEARCH_SESSION_LIMIT", limit: 200 }],
-    signal: "completeness",
-    resumable: false,
-    removedIn: 2,
-    reason:
-      "With includeDerived the path search runs over the first page of the graph walk (200 Sessions, 500 nodes, 1,000 edges), because derived co-change edges are computed over the page's Sessions only; a page that is not the whole walk makes the answer `completeness` partial: a no-path answer is no evidence, a found path is not proven shortest. Phase 2 (P2-6d) derives co-change from the file index and this mode joins the recorded-relation search.",
-  },
-  {
     id: "context.supplementLinks",
     file: "packages/storage/src/context-recall-service.ts",
     constant: "CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE",

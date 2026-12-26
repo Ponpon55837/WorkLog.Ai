@@ -15,9 +15,6 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "The overlap check compared only the newest 1,000 Knowledge or candidates. Search the title with work_search_knowledge before proposing.",
   "graph.pathSearch":
     "The relation search ran out of budget: found: false is not evidence, and a path found is real but not proven shortest. Try endpoints closer together.",
-  "graph.pathSearch.scan": "A file's Sessions passed 20,000 scanned Sessions: as graph.pathSearch.",
-  "graph.pathDerived":
-    "With includeDerived the search ran over a cut graph: as graph.pathSearch, or search again without includeDerived.",
   "context.supplementLinks":
     "Some links of the shown Sessions were not decided. Read a Session's links with work_get_session and its linksCursor.",
   "sessions.searchRowBytes":

@@ -2,9 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import type { GraphEdge, GraphNode } from "../../packages/core/src/index.js";
-import { coChangedEdges, shortestPath } from "../../packages/storage/src/graph-derivation.js";
+import { coChangedEdges } from "../../packages/storage/src/graph-derivation.js";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { settle } from "../helpers/session-paths-world.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -37,15 +38,6 @@ function setup() {
   return { store, root, project, finalize };
 }
 
-const node = (id: string, label = id): GraphNode => ({ id, kind: "file", label, metadata: {} });
-const edge = (from: string, to: string): GraphEdge => ({
-  id: `${from}->${to}`,
-  from,
-  to,
-  kind: "changed_file",
-  provenance: "recorded",
-});
-
 describe("graph derivation helpers", () => {
   it("counts co-changed pairs once per Session and keeps pairs at or above the threshold", () => {
     const ids = new Set(["file:p:a.ts", "file:p:b.ts", "file:p:c.ts"]);
@@ -67,16 +59,6 @@ describe("graph derivation helpers", () => {
     ]);
     expect(coChangedEdges(sessions, ids, 2)).toHaveLength(1);
     expect(coChangedEdges(sessions, ids, 1)).toHaveLength(3);
-  });
-
-  it("finds the shortest undirected path breadth-first", () => {
-    const nodes = ["a", "b", "c", "d", "e"].map((id) => node(id));
-    const edges = [edge("a", "b"), edge("b", "c"), edge("c", "d"), edge("a", "e"), edge("d", "e")];
-    expect(shortestPath(nodes, edges, "a", "d")?.map((step) => step.to.id)).toEqual(["e", "d"]);
-    expect(shortestPath(nodes, edges, "d", "a")?.map((step) => step.edge.id)).toEqual(["d->e", "a->e"]);
-    expect(shortestPath(nodes, edges, "a", "a")).toEqual([]);
-    expect(shortestPath([...nodes, node("lonely")], edges, "a", "lonely")).toBeUndefined();
-    expect(shortestPath(nodes, edges, "a", "missing")).toBeUndefined();
   });
 });
 
@@ -104,6 +86,7 @@ describe("graph provenance and paths", () => {
     const planning = finalize("planning", ["docs/plan.md"]);
     finalize("building", ["docs/plan.md", "src/frames.ts"]);
 
+    settle(store.databaseHandle, SESSION_PATHS);
     const result = store.getGraphPath({
       projectRoot: root,
       from: `session:${planning}`,

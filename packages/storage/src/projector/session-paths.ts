@@ -7,6 +7,10 @@
  * rather than only the other end of a rename, and its Session lists at most `STATS_FILE_LIMIT` names. At rest:
  *   path_stats = SELECT project_id, path_key, COUNT(*), SUM(failed), SUM(not_run), MAX(completed_at)
  *                FROM session_paths WHERE counted GROUP BY project_id, path_key
+ * `graph_files` counts the same Sessions' lists by the spelling as stored, which is what the graph calls a file. With
+ * N(r) the names of a `changed` row r (`stored_as`, or `path_exact` once), at rest:
+ *   graph_files = SELECT project_id, name, COUNT(*) FROM session_paths r, N(r) WHERE role = 'changed' GROUP BY 1, 2
+ * so its rows are the graph's file nodes and their entries its changed-file edges, for Sessions without a skip.
  * Readers key by `key_hash` and `exact_hash` and must check the text: a hash only narrows.
  */
 import { createHash } from "node:crypto";
@@ -95,7 +99,7 @@ export function renameEnds(item: unknown): { to: string; from?: string; renamed:
  * `SESSION_PATH_LIMIT`, before any of them is sorted or hashed. O(n log n).
  */
 function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
-  const changed = new Set<string>();
+  const changed = new Map<string, string[]>();
   let fileCount = 0;
   for (const item of readList(files, skips)) {
     if (typeof item !== "string") {
@@ -105,10 +109,10 @@ function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
     fileCount += 1;
     const exact = pathExact(item);
     if (exact === undefined) skips.add("invalid_path");
-    else changed.add(exact);
+    else if (!changed.get(exact)?.push(item)) changed.set(exact, [item]);
     if (changed.size > SESSION_PATH_LIMIT) return undefined;
   }
-  const all = new Set(changed);
+  const all = new Set(changed.keys());
   const oldEnds = new Set<string>();
   for (const item of readList(changes, skips)) {
     const ends = renameEnds(item);
@@ -124,7 +128,16 @@ function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
   const rank = (path: string): number => (changed.has(path) ? 0 : 2) + (oldEnds.has(path) ? 1 : 0);
   const paths = [...all]
     .sort((a, b) => rank(a) - rank(b) || compareSqlText(a, b))
-    .map((exact) => ({ exact, key: pathKey(exact), role: changed.has(exact) ? "changed" : "rename" }));
+    .map((exact) => {
+      const names = changed.get(exact);
+      const asStored = names === undefined || (names.length === 1 && names[0] === exact);
+      return {
+        exact,
+        key: pathKey(exact),
+        role: names ? "changed" : "rename",
+        storedAs: asStored ? null : JSON.stringify(names),
+      };
+    });
   return { paths, fileCount };
 }
 
@@ -157,7 +170,7 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
   const status = verificationStatus(row.verification, skips);
   const completedAt = Date.parse(row.completed_at);
   const keys = new Set<string>();
-  const rows = paths.map(({ exact, key, role }) => {
+  const rows = paths.map(({ exact, key, role, storedAs }) => {
     const head = keys.has(key) ? 0 : 1;
     keys.add(key);
     return {
@@ -174,6 +187,7 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
       session_walk_seq: row.walk_seq,
       verification_status: status,
       confirmed: row.changed_files_confirmed,
+      stored_as: storedAs,
     };
   });
   return {
@@ -288,6 +302,51 @@ function maintainPathStats(
 }
 
 /**
+ * A stored name as `graph_files` keys it. SQLite text holds no unpaired surrogate, so each is written as U+0000 and its
+ * code: a name with U+0000 of its own has no row, so two names never share a key.
+ */
+function graphFileKey(name: string): string {
+  return name.replace(/\p{Surrogate}/gu, (half) => `\0${half.charCodeAt(0).toString(16)}`);
+}
+
+/** graph_files += Σ N(added) − Σ N(removed), per (project, name); a name left with no entry has no row. */
+function maintainGraphFiles(
+  db: DatabaseSync,
+  removed: readonly ProjectionRow[],
+  added: readonly ProjectionRow[],
+): void {
+  const changes = new Map<string, { projectId: string; name: string; entries: number }>();
+  for (const [rows, sign] of [
+    [removed, -1],
+    [added, 1],
+  ] as const) {
+    for (const row of rows) {
+      if (row.role !== "changed") continue;
+      const projectId = row.project_id as string;
+      const names =
+        row.stored_as === null ? [row.path_exact as string] : (JSON.parse(row.stored_as as string) as string[]);
+      for (const name of names.map(graphFileKey)) {
+        const at = JSON.stringify([projectId, name]);
+        const change = changes.get(at);
+        if (change) change.entries += sign;
+        else changes.set(at, { projectId, name, entries: sign });
+      }
+    }
+  }
+  const add = db.prepare(
+    `INSERT INTO graph_files (project_id, path, entries) VALUES (?, ?, ?)
+     ON CONFLICT (project_id, path) DO UPDATE SET entries = entries + excluded.entries RETURNING entries`,
+  );
+  const drop = db.prepare("DELETE FROM graph_files WHERE project_id = ? AND path = ?");
+  for (const { projectId, name, entries } of changes.values()) {
+    if (entries === 0) continue;
+    const left = (add.get(projectId, name, entries) as { entries: number }).entries;
+    if (left < 0) throw new Error("graph_files does not hold what session_paths lost.");
+    if (left === 0) drop.run(projectId, name);
+  }
+}
+
+/**
  * The definition, with the hash a parameter so that a test can force collisions.
  *
  * @internal test-only: the product runs `SESSION_PATHS`.
@@ -295,10 +354,10 @@ function maintainPathStats(
 export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
-    version: 1,
+    version: 2,
     entityTypes: ["session"],
     tables: ["session_paths"],
-    aggregates: ["path_stats"],
+    aggregates: ["path_stats", "graph_files"],
     sourceKeys: { session: ["session_id"] },
     derive: (db, owner) => derive(db, hash, owner),
     enumerate(db, after, limit) {
@@ -310,7 +369,10 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
         next: ids.length === limit ? ids.at(-1)!.id : null,
       };
     },
-    onDifference: maintainPathStats,
+    onDifference(db, table, removed, added) {
+      maintainPathStats(db, table, removed, added);
+      maintainGraphFiles(db, removed, added);
+    },
   };
 }
 

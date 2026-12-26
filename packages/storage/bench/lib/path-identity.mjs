@@ -39,8 +39,11 @@ const QUESTIONS = [
   ["rename: before and after", "before-rename", "after-rename"],
 ];
 
-/** @param {new (databasePath: string) => any} Store the built store, or the source one in a test */
-export function identityReport(Store) {
+/**
+ * @param {new (databasePath: string) => any} Store the built store, or the source one in a test
+ * @param {(db: any) => void} settle brings the path index up to date, as the sweep of a running process does
+ */
+export function identityReport(Store, settle) {
   const directory = mkdtempSync(join(tmpdir(), "path-identity-"));
   const root = join(directory, "project");
   mkdirSync(root);
@@ -65,6 +68,7 @@ export function identityReport(Store) {
           .prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?")
           .run(JSON.stringify(rewrite), result.session.id);
     }
+    settle(store.databaseHandle);
     const model = readPathModel(store.databaseHandle);
     const inconsistencies = [];
     let edgesChecked = 0;

@@ -14,6 +14,8 @@ import {
 } from "../../packages/storage/bench/lib/path-questions.mjs";
 import { buildPathModel, readPathModel, truthDistance } from "../../packages/storage/bench/lib/path-truth.mjs";
 import { identityReport } from "../../packages/storage/bench/lib/path-identity.mjs";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { settle } from "../helpers/session-paths-world.js";
 
 const at = (day: number) => `2026-01-${String(day).padStart(2, "0")}T00:00:00.000Z`;
 
@@ -92,6 +94,7 @@ describe("path-search truth and verdicts", () => {
       if (result.outcome !== "finalized") throw new Error("not finalized");
       return result.session.id;
     });
+    settle(store.databaseHandle, SESSION_PATHS);
   });
 
   afterAll(() => {
@@ -187,7 +190,7 @@ describe("path-search truth and verdicts", () => {
 
 describe("path identity", () => {
   it("finds the same edge from a Session to a file and from the file back", () => {
-    const report = identityReport(WorkIntelligenceStore);
+    const report = identityReport(WorkIntelligenceStore, (db) => settle(db, SESSION_PATHS));
     expect(report.edgesChecked).toBeGreaterThan(5);
     expect(report.inconsistencies).toEqual([]);
     expect(report.questions.every((question) => !question.wrongComplete)).toBe(true);

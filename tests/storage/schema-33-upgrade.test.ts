@@ -216,6 +216,7 @@ describe("schema 31 to 33 upgrade", () => {
       "agent_review_request_items",
       "agent_review_requests",
       "agent_review_submissions",
+      "graph_files",
       "knowledge_page_deletion_audit",
       "path_stats",
       "projection_skips",
@@ -225,7 +226,7 @@ describe("schema 31 to 33 upgrade", () => {
       "report_summary_replacements",
       "session_paths",
     ]);
-    expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
     const derivedSearch = (name: string) => name.startsWith("search_");
     const { change_revisions: counterAfter, ...keptAfter } = Object.fromEntries(

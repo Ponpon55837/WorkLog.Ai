@@ -26,7 +26,7 @@ import {
   type KeysetSpec,
 } from "./query/keyset.js";
 import { byIdList, idListJson, perTrackedProject } from "./query/single-candidate.js";
-import { throughIndex } from "./database-schema.js";
+import { byRowid, throughIndex } from "./database-schema.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
@@ -156,17 +156,6 @@ function directoryOf(path: string): string {
   return cut === 0 ? "/" : path.slice(0, cut);
 }
 
-/** Count, failures, newest change, then path and project (#657). */
-function byRank(a: RankedPath, b: RankedPath): number {
-  return (
-    b.sessionCount - a.sessionCount ||
-    b.failedCount - a.failedCount ||
-    b.lastChangedAt - a.lastChangedAt ||
-    compareSqlText(a.key, b.key) ||
-    compareSqlText(a.project.id, b.project.id)
-  );
-}
-
 function rankedPath(project: Project, row: CountRow): RankedPath {
   return {
     project,
@@ -231,7 +220,7 @@ export class HotspotRepository {
    * unreadable none of its tables is read. Each previewed Session is checked against its own row, and left out when it
    * is gone, voided or another project's; the counts are the index's. Cost, R the `session_paths`
    * rows of the Sessions completed in the range:
-   *   files, all time      the first `limit` rows of each project in rank order, then per listed path one seek of
+   *   files, all time      each project's first path and `limit` next ones in rank order, then per listed path one seek of
    *                        `RECENT_SESSIONS` rows;
    *   files, a range       about 60 per R, then the same seek inside the range;
    *   folders, any range   about 120 per R (all of them without a range: a Session counts once per folder, which the
@@ -303,19 +292,41 @@ export class HotspotRepository {
     };
   }
 
-  /** `path_stats` per project, merged: the first `limit` of each are all that can be among the first `limit` of all. */
+  /**
+   * A k-way merge of each project's `idx_path_stats_rank` range through a heap, in one statement: the queue of the
+   * recursion, read in rank order, starts with each project's first path, and each path taken puts in its project's
+   * next. P first paths and at most `limit` next ones, whatever a project holds.
+   */
   private allTimeFiles(projects: readonly Project[], limit: number): RankedPath[] {
-    const top = this.db.prepare(
-      `SELECT path_key, session_count, failed_count, not_run_count, last_changed_at
-       FROM ${throughIndex("idx_path_stats_rank", "ranked")} WHERE project_id = ?
-       ORDER BY session_count DESC, failed_count DESC, last_changed_at DESC, path_key ASC LIMIT ?`,
-    );
-    return projects
-      .flatMap((project) =>
-        (top.all(project.id, limit) as unknown as CountRow[]).map((row) => rankedPath(project, row)),
+    const ranked = throughIndex("idx_path_stats_rank", "n");
+    const columns = "s.project_id, s.path_key, s.session_count, s.failed_count, s.not_run_count, s.last_changed_at";
+    const rows = this.db
+      .prepare(
+        `WITH RECURSIVE merged (project_id, path_key, session_count, failed_count, not_run_count, last_changed_at) AS (
+           SELECT ${columns} FROM json_each(?) ids CROSS JOIN ${byRowid("path_stats", "s")}
+             ON s.project_id = ids.value AND s.path_key = (
+               SELECT n.path_key FROM ${ranked} WHERE n.project_id = ids.value
+               ORDER BY n.session_count DESC, n.failed_count DESC, n.last_changed_at DESC, n.path_key LIMIT 1)
+           UNION ALL
+           SELECT ${columns} FROM merged m CROSS JOIN ${byRowid("path_stats", "s")}
+             ON s.project_id = m.project_id AND s.path_key = COALESCE(
+               (SELECT n.path_key FROM ${ranked}
+                WHERE n.project_id = m.project_id AND n.session_count = m.session_count
+                  AND n.failed_count = m.failed_count AND n.last_changed_at = m.last_changed_at
+                  AND n.path_key > m.path_key
+                ORDER BY n.path_key LIMIT 1),
+               (SELECT n.path_key FROM ${ranked}
+                WHERE n.project_id = m.project_id AND (n.session_count, n.failed_count, n.last_changed_at)
+                  < (m.session_count, m.failed_count, m.last_changed_at)
+                ORDER BY n.session_count DESC, n.failed_count DESC, n.last_changed_at DESC, n.path_key LIMIT 1))
+           ORDER BY 3 DESC, 4 DESC, 6 DESC, 2, 1
+           LIMIT ?)
+         SELECT project_id, path_key, session_count, failed_count, not_run_count, last_changed_at FROM merged`,
       )
-      .sort(byRank)
-      .slice(0, limit);
+      .all(idListJson(projects.map((project) => project.id)), limit) as unknown as Array<
+      CountRow & { project_id: string }
+    >;
+    return ofProjects(projects, rows);
   }
 
   /** The Sessions of the range drive, each through its own rows by their primary key. */

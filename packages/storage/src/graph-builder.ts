@@ -19,14 +19,17 @@ import type {
 import { COMPLETE, KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
-import { coChangedEdges, MAX_DERIVED_EDGES, shortestPath } from "./graph-derivation.js";
+import { coChangedEdges, DEFAULT_CO_CHANGE_SESSIONS, MAX_DERIVED_EDGES } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
+import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
+import { SESSION_PATHS } from "./projector/session-paths.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
   changedFileEdge,
   CHANGED_FILE_EDGE_COUNT_SQL,
   fileNode,
   fileNodeCountSql,
+  GRAPH_FILE_TOTALS_SQL,
   sessionFiles,
 } from "./query/graph-files.js";
 import {
@@ -58,6 +61,8 @@ interface GraphBuilderDependencies {
   getProjectById(projectId: string): ProjectRecord | undefined;
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
+  /** A read-only store writes nothing, so its reads do not catch a projection up. */
+  readonly readOnly: boolean;
 }
 
 type RecordedEdge = Omit<GraphEdge, "provenance" | "reason">;
@@ -150,10 +155,6 @@ const START: GraphPosition = {
 };
 /** A Session's first anchored batch; each later batch of the page doubles, so a page of few Sessions reads few keys. */
 const FIRST_BATCH = 4;
-const DEFAULT_CO_CHANGE_SESSIONS = 3;
-const PATH_SEARCH_LIMITS = { maxNodes: 500, maxEdges: 1_000 };
-/** The path search reads as many Sessions as a graph page allows, so a relay older than the newest 50 is still seen. */
-const PATH_SEARCH_SESSION_LIMIT = 200;
 
 /** The order of the walk: the sub-key of the Knowledge stage runs newest first, every other one in its list order. */
 function compareGraphPositions(left: readonly CursorValue[], right: readonly CursorValue[]): number {
@@ -335,10 +336,6 @@ export class GraphBuilder {
   ) {}
 
   public build(options: GraphQuery = {}): GraphQueryResult {
-    return this.buildWithDerived(options, MAX_DERIVED_EDGES);
-  }
-
-  private buildWithDerived(options: GraphQuery, derivedLimit: number | undefined): GraphQueryResult {
     const result = this.buildRecorded(options);
     if (result.outcome !== "graph") {
       return result;
@@ -353,80 +350,22 @@ export class GraphBuilder {
             pageSessions,
             fileNodeIds,
             Math.max(2, options.coChangeMinSessions ?? DEFAULT_CO_CHANGE_SESSIONS),
-            derivedLimit,
+            MAX_DERIVED_EDGES,
           ),
         );
     }
     return { ...page, edges };
   }
 
+  /** The search over relations read from the database, so a relay older than any display window is found. */
   public findPath(query: GraphPathQuery): GraphPathResult {
-    if (!query.includeDerived) {
-      // Recorded relations are walked straight from the database, so a relay Session older than any display window is found.
-      return new GraphPathSearch(this.db, this.dependencies).run(query);
-    }
-    // Derived co-change edges are computed over the loaded Sessions only, so that mode keeps one bounded page (Phase 2).
-    // Every derived edge of the page is walked: the display limit would hide a path and still answer `complete`.
-    const graph = this.buildWithDerived(
-      {
-        projectRoot: query.projectRoot,
-        projectId: query.projectId,
-        includeDerived: query.includeDerived,
-        limit: PATH_SEARCH_SESSION_LIMIT,
-        pageSize: PATH_SEARCH_LIMITS.maxNodes,
-        maxEdges: PATH_SEARCH_LIMITS.maxEdges,
-      },
-      undefined,
-    );
-    if (graph.outcome === "invalid_cursor") throw new Error("A first graph page has no cursor to refuse.");
-    if (graph.outcome !== "graph") {
-      return graph;
-    }
-    // "No path exists" and "this path is the shortest" both hold only when the search saw the whole scoped graph.
-    const seenAll = graph.completeness.state === "complete";
-    const notSeenAll: Completeness = seenAll
-      ? COMPLETE
-      : {
-          state: "partial",
-          reason: "scan_window",
-          unresumable: graph.truncation.nodesTruncated
-            ? { window: "graph.pathDerived", examined: graph.nodes.length, limit: PATH_SEARCH_LIMITS.maxNodes }
-            : { window: "graph.pathDerived", examined: graph.edges.length, limit: PATH_SEARCH_LIMITS.maxEdges },
-        };
-    const partialReason = "；搜尋只涵蓋最近的紀錄與有限的節點和邊，較早的紀錄可能沒被看到，不能當成兩者沒有關係。";
-    const nodeIds = new Set(graph.nodes.map((node) => node.id));
-    const missing = [query.from, query.to].filter((id) => !nodeIds.has(id));
-    if (missing.length > 0) {
-      return {
-        outcome: "graph_path",
-        found: false,
-        steps: [],
-        searchedNodes: graph.nodes.length,
-        reason: `節點不在搜尋範圍（最多 ${PATH_SEARCH_LIMITS.maxNodes} 個節點）內：${missing.join("、")}${seenAll ? "" : partialReason}`,
-        completeness: notSeenAll,
-      };
-    }
-    const steps = shortestPath(graph.nodes, graph.edges, query.from, query.to);
-    if (steps) {
-      return {
-        outcome: "graph_path",
-        found: true,
-        steps,
-        searchedNodes: graph.nodes.length,
-        ...(seenAll
-          ? {}
-          : { reason: "這條路徑存在，但搜尋只涵蓋最近的紀錄與有限的節點和邊；可能有更短的路徑，請縮小專案範圍再查。" }),
-        completeness: notSeenAll,
-      };
-    }
-    return {
-      outcome: "graph_path",
-      found: false,
-      steps: [],
-      searchedNodes: graph.nodes.length,
-      reason: `在已記錄的關係中找不到連結這兩個節點的路徑${seenAll ? "。" : partialReason}`,
-      completeness: notSeenAll,
-    };
+    this.catchUp();
+    return runReadTransaction(this.db, () => new GraphPathSearch(this.db, this.dependencies).run(query));
+  }
+
+  /** One bounded try to apply what the path projection has not, before the transaction that reads it. */
+  private catchUp(): void {
+    catchUpForRead(this.db, [SESSION_PATHS], { readOnly: this.dependencies.readOnly });
   }
 
   private buildRecorded(options: GraphQuery): RecordedGraphResult {
@@ -464,6 +403,7 @@ export class GraphBuilder {
       scopedProject = asked ? projectAsAsked(decision.project, asked) : decision.project;
     }
 
+    if (options.cursor === undefined) this.catchUp();
     return runReadTransaction(this.db, () => {
       // ID order, so a write between pages (which moves a project in the newest-updated list) moves no page's place.
       const projects = scopedProject
@@ -978,15 +918,10 @@ export class GraphBuilder {
     const list = idListJson(projects.map((project) => project.id));
     const liveSessions = `${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value`;
     const liveScope = "s.voided_at IS NULL";
-    const sessions = this.db
-      .prepare(
-        `SELECT COUNT(*) AS count, ${CHANGED_FILE_EDGE_COUNT_SQL} AS files
-         FROM ${liveSessions} WHERE ${liveScope}`,
-      )
-      .get(list) as { count: number; files: number };
     const count = (sql: string, lists = 1) =>
       (this.db.prepare(sql).get(...Array.from({ length: lists }, () => list)) as { count: number }).count;
-    const files = count(fileNodeCountSql(liveSessions, liveScope));
+    const sessions = count(`SELECT COUNT(*) AS count FROM ${liveSessions} WHERE ${liveScope}`);
+    const { files, edges: fileEdges } = this.fileTotals(projects, liveSessions, liveScope);
     const knowledge = count(`SELECT COUNT(*) AS count
       FROM ${byIdList("idx_knowledge_project_status_updated_walk", "k")} ON k.project_id = ids.value
       WHERE k.status = 'active'`);
@@ -996,9 +931,31 @@ export class GraphBuilder {
     // Each live link of the scope's live Sessions, then its other Session by its key, in the scope too.
     const links = count(liveLinkCountSql(liveSessions, liveScope), 2);
     return {
-      totalNodes: projects.length + sessions.count + files + knowledge + evidence,
-      totalEdges: links + sessions.count + sessions.files + knowledge + evidence,
-      totalNodesByKind: { project: projects.length, session: sessions.count, knowledge, evidence, file: files },
+      totalNodes: projects.length + sessions + files + knowledge + evidence,
+      totalEdges: links + sessions + fileEdges + knowledge + evidence,
+      totalNodesByKind: { project: projects.length, session: sessions, knowledge, evidence, file: files },
+    };
+  }
+
+  /**
+   * The file nodes and changed-file edges of the scope. The path projection's counts are these exactly when it is
+   * complete for the scope's projects; while it is not (being built, behind, a Session it passed over), they are counted
+   * from the Sessions' own lists, so the totals are exact either way.
+   */
+  private fileTotals(
+    projects: readonly ProjectRecord[],
+    liveSessions: string,
+    liveScope: string,
+  ): { files: number; edges: number } {
+    const ids = projects.map((project) => project.id);
+    const list = idListJson(ids);
+    const { completeness } = projectionReadState(this.db, [SESSION_PATHS], ids);
+    if (completeness.state === "complete")
+      return this.db.prepare(GRAPH_FILE_TOTALS_SQL).get(list) as { files: number; edges: number };
+    const read = (sql: string) => (this.db.prepare(sql).get(list) as { count: number }).count;
+    return {
+      files: read(fileNodeCountSql(liveSessions, liveScope)),
+      edges: read(`SELECT ${CHANGED_FILE_EDGE_COUNT_SQL} AS count FROM ${liveSessions} WHERE ${liveScope}`),
     };
   }
 }

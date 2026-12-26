@@ -2891,6 +2891,18 @@ const MIGRATIONS: SchemaMigration[] = [
         ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
       ${MIGRATION_77_SEARCH_SQL}`,
   },
+  {
+    version: 90,
+    name: "graph-files",
+    // Derived like the rest of migration 77: no row is filled in here, version 2 of the path projection builds them.
+    sql: `ALTER TABLE session_paths ADD COLUMN stored_as TEXT;
+      CREATE TABLE graph_files (
+        project_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        entries INTEGER NOT NULL,
+        PRIMARY KEY (project_id, path)
+      ) WITHOUT ROWID;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

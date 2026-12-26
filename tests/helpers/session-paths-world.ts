@@ -12,7 +12,7 @@ import {
   runProjectionSlice,
   type ProjectionDefinition,
 } from "../../packages/storage/src/projector/projector.js";
-import { sessionPathsProjection } from "../../packages/storage/src/projector/session-paths.js";
+import { SESSION_PATHS, sessionPathsProjection } from "../../packages/storage/src/projector/session-paths.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { groupedStats, hashOf, pathTables, pathTruth } from "./session-paths-truth.js";
 import { all, run } from "./projector-toy.js";
@@ -160,6 +160,8 @@ class History {
   constructor(
     seed: number,
     private readonly bits: 3 | 48,
+    /** With it the history runs the product's own projection and hands its store over after steps, settled or not. */
+    private readonly reads?: (opened: Opened, next: (n: number) => number, settled: boolean) => void,
   ) {
     this.next = random(seed);
     this.projection = this.make(1);
@@ -180,12 +182,14 @@ class History {
       slice(this.db, this.projection, this.pick(["changes", "changes", "walk"]), 1 + this.next(6));
     }
     if (this.next(8) === 0 && isProjectionCurrent(this.db, this.projection)) this.verify();
+    if (this.reads && this.next(6) === 0) this.reads(this.opened, this.next, false);
   }
 
   /** Settled, the projection equals the truth, and running the rule for every Session again writes no row. */
   finish(): void {
     settle(this.db, this.projection, 7);
     this.verify();
+    this.reads?.(this.opened, this.next, true);
     const total = () => all<{ n: number }>(this.db, "SELECT total_changes() AS n")[0]!.n;
     const sessions = all(this.db, "SELECT id FROM sessions");
     run(this.db, "INSERT INTO projection_walks VALUES ('session_paths', '', '', NULL)");
@@ -208,6 +212,7 @@ class History {
   }
 
   private make(version: number): ProjectionDefinition {
+    if (this.reads) return SESSION_PATHS;
     const hash = this.bits === 3 ? (project: string, text: string) => hashOf(project, text, 3) : undefined;
     return { ...sessionPathsProjection(hash), version };
   }
@@ -400,6 +405,8 @@ class History {
         1,
         "raw utf-8",
         () =>
+          // Two names that are one in JavaScript and two in SQLite: the counts from the lists see two.
+          !this.reads &&
           this.db.exec(`UPDATE sessions SET changed_files_json = CAST(X'5B22FF61222C22FE61225D' AS TEXT)
             WHERE id = (SELECT MIN(id) FROM sessions)`),
       ],
@@ -416,6 +423,8 @@ class History {
         1,
         "raw instant",
         () =>
+          // A graph page refuses to make a cursor of it.
+          !this.reads &&
           this.onSession((id) => {
             // The product's trigger refuses it, as an older database's row was never asked.
             const { sql } = all<{ sql: string }>(
@@ -444,7 +453,7 @@ class History {
         "older build",
         () => {
           const stored = all<{ version: number }>(this.db, "SELECT version FROM projection_state")[0]?.version;
-          if (stored !== this.version) return false;
+          if (stored !== this.version || this.reads) return false;
           const older = this.make(this.version - 1);
           const before = JSON.stringify(pathTables(this.db));
           slice(this.db, older, "changes");
@@ -520,4 +529,25 @@ export function runHistories(bits: 3 | 48): { checks: number; missing: string[] 
     checks += history.checks;
   }
   return { checks, missing: KINDS.filter((kind) => !counts[kind]) };
+}
+
+/** `count` histories of `steps` steps from `seed` on, with `reads` called between them. */
+export function runReadHistories(
+  { seed, count, steps }: { seed: number; count: number; steps: number },
+  reads: (opened: Opened, next: (n: number) => number, settled: boolean) => void,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (let at = seed; at < seed + count; at += 1) {
+    const history = new History(at, 48, reads);
+    try {
+      for (let step = 0; step < steps; step += 1) history.step();
+      history.finish();
+    } catch (error) {
+      throw new Error(`history ${at}: ${(error as Error).message}`, { cause: error });
+    } finally {
+      history.close();
+    }
+    for (const [kind, n] of Object.entries(history.counts)) counts[kind] = (counts[kind] ?? 0) + n;
+  }
+  return counts;
 }

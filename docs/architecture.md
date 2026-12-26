@@ -109,8 +109,6 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `search.weightedPaths` | `search-repository.ts` `WEIGHTED_PATH_LIMIT` | 100 | completeness | 否 | 階段 2 |
 | `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 精確 | 否 | 保留 |
 | `graph.pathSearch` | `graph-path-search.ts` `PATH_SEARCH_BUDGET` | 1,000 | completeness | 否 | 保留 |
-| `graph.pathSearch.scan` | `graph-path-search.ts` `PATH_SEARCH_BUDGET` | 20,000 | completeness | 否 | 階段 2 |
-| `graph.pathDerived` | `graph-builder.ts` `PATH_SEARCH_LIMITS` | 500 / 200 | completeness | 否 | 階段 2 |
 | `context.supplementLinks` | `context-recall-service.ts` `CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE` | 2 | completeness | 否 | 保留 |
 | `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |
 | `attention.pages` | `knowledge-page-service.ts` `newest 200 Knowledge pages (attentionPages)` | 200 | 舊旗標 | 否 | 階段 3 |

@@ -18,6 +18,7 @@ const DERIVED: Record<string, string> = {
   projection_walks: "where a projection's unfinished walk stands",
   session_paths: "the paths each Session changed, read from its own row",
   path_stats: "counts per path, kept from session_paths",
+  graph_files: "how often the live Sessions list each file, kept from session_paths",
   search_chunks: "search index and derived raw-content hashes, built from the source rows",
   search_paths: "search index paths, built from the source rows",
   search_fts: "full-text index of the chunks",
@@ -84,6 +85,7 @@ describe("project data coverage", () => {
     expect(Object.keys(DERIVED).filter((table) => table in KEPT_AFTER_RESTORE)).toEqual([]);
     expect(Object.keys(NOT_PROJECT_DATA).filter((table) => !userTables(db).includes(table))).toEqual([]);
     expect(Object.keys(DERIVED).sort()).toEqual([
+      "graph_files",
       "path_stats",
       "projection_skips",
       "projection_state",

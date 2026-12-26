@@ -102,6 +102,7 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
     if (exact === undefined) note("invalid_path");
     else if (!changed.includes(exact)) changed.push(exact);
   }
+  const namesOf = (path: string): string[] => strings.filter((item) => exactOf(item) === path);
   const items: Array<{ to: string; from: string | null; renamed: boolean }> = [];
   for (const item of listOf(session.changed_file_changes_json, note)) {
     const entry = item as { path?: unknown; previousPath?: unknown; status?: unknown } | null;
@@ -158,6 +159,10 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
       session_walk_seq: session.walk_seq,
       verification_status: status,
       confirmed: session.changed_files_confirmed,
+      stored_as:
+        !each.changed || JSON.stringify(namesOf(each.path)) === JSON.stringify([each.path])
+          ? null
+          : JSON.stringify(namesOf(each.path)),
     })),
   };
 }
@@ -166,11 +171,12 @@ const compare = (a: string, b: string): number => Buffer.compare(Buffer.from(a),
 const sorted = <T extends Row>(rows: T[], ...fields: string[]): T[] =>
   rows.sort((a, b) => fields.reduce((order, field) => order || compare(String(a[field]), String(b[field])), 0));
 
-/** The three sets as the facts give them. */
+/** The four sets as the facts give them. */
 export function pathTruth(db: DatabaseSync, bits = 48) {
   const rows: Row[] = [];
   const skips: Row[] = [];
   const stats = new Map<string, Row>();
+  const files = new Map<string, Row>();
   const sessions = all<Session>(
     db,
     `SELECT id, project_id, completed_at, walk_seq, voided_at, changed_files_confirmed, changed_files_json,
@@ -180,6 +186,20 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
     const own = sessionTruth(session, bits);
     for (const row of own.rows) rows.push(row);
     for (const reason of own.skips) skips.push({ entity_id: session.id, reason, project_id: session.project_id });
+    // Every name a Session with rows lists, as stored; half a surrogate pair is spelled out, as SQLite text cannot hold it.
+    const names = own.rows.flatMap((row) =>
+      row.role === "rename"
+        ? []
+        : row.stored_as === null
+          ? [row.path_exact]
+          : (JSON.parse(String(row.stored_as)) as string[]),
+    );
+    for (const name of names) {
+      const path = [...String(name)].map((c) => (c.isWellFormed() ? c : `\0${c.charCodeAt(0).toString(16)}`)).join("");
+      const at = JSON.stringify([session.project_id, path]);
+      const entries = ((files.get(at)?.entries as number | undefined) ?? 0) + 1;
+      files.set(at, { project_id: session.project_id, path, entries });
+    }
     // A Session counts for a key when it lists some spelling of it as changed and lists at most 20 names.
     const listed = own.rows.filter((row) => row.role === "changed" && (row.file_count as number) <= 20);
     for (const key of new Set(listed.map((row) => row.path_key as string))) {
@@ -205,15 +225,17 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
   return {
     rows: sorted(rows, "session_id", "path_exact"),
     stats: sorted([...stats.values()], "project_id", "path_key"),
+    files: sorted([...files.values()], "project_id", "path"),
     skips: sorted(skips, "entity_id", "reason"),
   };
 }
 
-/** The same three sets as the projection stores them. */
+/** The same four sets as the projection stores them. */
 export function pathTables(db: DatabaseSync) {
   return {
     rows: sorted(all(db, "SELECT * FROM session_paths"), "session_id", "path_exact"),
     stats: sorted(all(db, "SELECT * FROM path_stats"), "project_id", "path_key"),
+    files: sorted(all(db, "SELECT * FROM graph_files"), "project_id", "path"),
     skips: sorted(
       all(db, "SELECT entity_id, reason, project_id FROM projection_skips WHERE name = 'session_paths'"),
       "entity_id",
