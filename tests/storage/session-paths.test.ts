@@ -394,27 +394,27 @@ describe("product writers", () => {
     const w = doomed();
     run(w.db, "UPDATE projection_state SET version = 0");
     w.store.deleteSession(w.id);
-    expect(pathTables(w.db)).toEqual({ rows: [], stats: [], skips: [] });
+    expect(pathTables(w.db)).toEqual({ rows: [], stats: [], files: [], skips: [] });
     expect(all(w.db, "SELECT * FROM projection_state")).toEqual([]);
     w.settled();
   });
 
   it("a deletion is refused whole by a projection stored at a higher version", () => {
     const w = doomed();
-    run(w.db, "UPDATE projection_state SET version = 2");
+    run(w.db, "UPDATE projection_state SET version = 3");
     const before = pathTables(w.db);
     expect(() => w.store.deleteSession(w.id)).toThrow(expect.objectContaining({ code: "session_delete_failed" }));
     expect(all(w.db, "SELECT 1 FROM sessions WHERE id = ?", w.id)).toHaveLength(1);
     expect(pathTables(w.db)).toEqual(before);
   });
 
-  it("an export carries neither table", () => {
+  it("an export carries none of its tables", () => {
     const w = world();
     w.finalize(["a.ts"]);
     w.settled();
     const bundle = JSON.stringify(w.store.exportProjectData({ type: "project", projectId: w.projects[0]!.id }));
     expect(bundle).toContain("changed_files_json");
-    expect(bundle).not.toMatch(/path_exact|path_stats|session_paths/);
+    expect(bundle).not.toMatch(/path_exact|path_stats|graph_files|session_paths/);
   });
 });
 
@@ -424,7 +424,7 @@ describe("redaction and restore", () => {
     const w = world();
     w.finalize(["a.ts"]);
     w.settled();
-    run(w.db, "UPDATE projection_state SET version = 2");
+    run(w.db, "UPDATE projection_state SET version = 3");
     // The test reopens the file itself.
     opened.pop()!.store.close();
     directories.push(w.directory);
@@ -441,17 +441,17 @@ describe("redaction and restore", () => {
     return { path, backups, inside };
   }
   const empty = ({ db }: Opened): void => {
-    expect(pathTables(db)).toEqual({ rows: [], stats: [], skips: [] });
+    expect(pathTables(db)).toEqual({ rows: [], stats: [], files: [], skips: [] });
     expect(all(db, "SELECT * FROM projection_state")).toEqual([]);
   };
 
-  it("db:redact --apply empties both tables whatever version stored them", () => {
+  it("db:redact --apply empties every table whatever version stored them", () => {
     const made = newer();
     redactDatabase({ databasePath: made.path, apply: true, backup: { directory: made.backups } });
     made.inside(empty);
   });
 
-  it("a restore empties both tables whatever version stored them", () => {
+  it("a restore empties every table whatever version stored them", () => {
     const made = newer();
     const source = made.inside(({ db }) => backupDatabase(db, made.path, { directory: made.backups })).created;
     restoreDatabase({
