@@ -343,6 +343,8 @@ describe("report works over random records", () => {
       for (const work of result.works) {
         seen.add(work.state);
         for (const later of work.later) seen.add(later.when);
+        if (work.earlierGapCount) seen.add("earlier gap");
+        if (work.continuedIn !== undefined) seen.add("carried on");
       }
       const cut = read(request, blocks, 0);
       if (beyond > 0)
@@ -359,7 +361,18 @@ describe("report works over random records", () => {
     created.close();
     // The worlds are only a check of what they reach.
     expect([...seen].sort()).toEqual(
-      ["changed", "done", "failed", "failure_left", "in_progress", "new", "open", "unknown"].sort(),
+      [
+        "carried on",
+        "changed",
+        "done",
+        "earlier gap",
+        "failed",
+        "failure_left",
+        "in_progress",
+        "new",
+        "open",
+        "unknown",
+      ].sort(),
     );
   }, 900_000);
 });

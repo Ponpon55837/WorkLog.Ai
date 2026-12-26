@@ -356,6 +356,68 @@ describe("a work read as a whole", () => {
   });
 });
 
+describe("the edges of a read", () => {
+  it("counts a record written or changed exactly at the read point as already there", () => {
+    const { db, store, add, ask, read } = world();
+    const a = add("A", 8, "passed"),
+      b = add("B", 14, "passed", { continues: a }),
+      request = ask();
+    store.updateSessionVerification(b, { status: "not_run" });
+    const seq = db.prepare("SELECT walk_seq, content_seq FROM sessions WHERE id = ?").get(b) as {
+      walk_seq: number;
+      content_seq: number;
+    };
+    const at = (revision: number) => {
+      db.prepare("UPDATE report_synthesis_requests SET read_revision = ? WHERE id = ?").run(revision, request.id);
+      return read(request, [[a]]).works[0]!.later.map((record) => record.when);
+    };
+    expect([at(seq.walk_seq - 1), at(seq.walk_seq), at(seq.content_seq)]).toEqual([["new"], ["changed"], []]);
+  });
+
+  it("is cut by the number of links too, with every record read", () => {
+    const { add, link, ask, read } = world();
+    const a = add("A", 8, "passed"),
+      b = add("B", 9, "passed"),
+      c = add("C", 10, "passed"),
+      d = add("D", 11, "passed", { items: ["x"] }),
+      request = ask();
+    for (const [from, to] of [
+      [c, a],
+      [c, b],
+      [d, a],
+      [d, b],
+      [d, c],
+    ] as const)
+      link(from, to);
+    // Four sources, so five links are one more than a meter of zero allows, and no record beyond them is reached.
+    const cut = read(request, [[a, b, c]], 0);
+    expect(cut.works[0]).toMatchObject({ laterUnread: true, state: "open" });
+    expect(cut.unhandled).toEqual([]);
+    expect(read(request, [[a, b, c]], 1).works[0]!.laterUnread).toBe(false);
+  });
+
+  it("names nobody's open items while the read is cut", () => {
+    const { add, ask, read } = world();
+    const a = add("A", 8, "passed"),
+      other = add("Other", 8, "passed"),
+      request = ask();
+    const b = add("B", 15, "passed", { continues: a });
+    add("C", 16, "passed", { continues: b, items: ["x"] });
+    expect(read(request, [[a]], 1).unhandled).toEqual([]);
+    expect(other).toBeDefined();
+  });
+
+  it("states once the item of the older of two unlinked records of one block", () => {
+    const { add, ask, read } = world();
+    const a = add("A", 8, "passed", { items: ["Old"] }),
+      b = add("B", 9, "passed"),
+      request = ask();
+    const result = read(request, [[a, b]]);
+    expect(result.works[0]!.openItems).toEqual(["Old"]);
+    expect(result.unhandled).toEqual([]);
+  });
+});
+
 describe("the sources no work cites", () => {
   it("lists or counts every source exactly once (F15)", () => {
     const { store, add, ask, read } = world();
