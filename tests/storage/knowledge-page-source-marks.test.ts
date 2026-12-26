@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageRecord, KnowledgePageSection } from "../../packages/core/src/index.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { withoutTableTriggers } from "../../packages/storage/src/table-triggers.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /*
@@ -480,6 +481,104 @@ describe("a page taken from another computer's file", () => {
   });
 });
 
+describe("a page whose sources lost their content time in the upgrade", () => {
+  it("leaves in a file that names every source named here, and may name one that was only touched", () => {
+    const one = written();
+    const two = computer(one.projectRoot);
+    send(one, two);
+    two.correct(one.first, "Two's own correction.", two.store);
+    const upgrade = (here: ReturnType<typeof computer>) => {
+      undoMigrationsAfter(database(here.store), 77);
+      here.store.close();
+      const store = here.open();
+      return { ...here, store, projectId: () => store.listProjects()[0]!.id };
+    };
+    const upgradedOne = upgrade(one);
+    const upgradedTwo = upgrade(two);
+    one.tick(HOUR);
+    const read = one.read(upgradedOne.store);
+    one.save(sections(one.first, one.second, "rewritten on one"), read.reviewToken, false, upgradedOne.store);
+    send(upgradedOne, upgradedTwo);
+    expect(two.flagged(upgradedTwo.store)).toEqual({ "Hive A": [one.first] });
+
+    const three = computer(one.projectRoot);
+    send(upgradedTwo, three);
+    expect(three.flagged()).toEqual({ "Hive A": [one.first] });
+
+    // A link is no edit, but where the time of the content is not known the last touch stands for it.
+    two.tick(HOUR);
+    upgradedTwo.store.linkSessions({
+      sessionId: one.second,
+      relatedSessionId: one.first,
+      relation: "related",
+      linked: true,
+    });
+    expect(two.flagged(upgradedTwo.store)).toEqual({ "Hive A": [one.first] });
+    const four = computer(one.projectRoot);
+    send(upgradedTwo, four);
+    expect(four.flagged()).toEqual({ "Hive A": [one.first], "Hive B": [one.second] });
+  });
+});
+
+describe("one source cited by two sections", () => {
+  it.each([
+    ["the whole page", false],
+    ["the one section", true],
+  ])("stays to check in the section that was not read until a full read checks it: saving %s", (_, upsert) => {
+    const a = written();
+    const source = a.first;
+    const both = (label: string): KnowledgePageSection[] => [
+      { heading: "Hive A", content: `Frames face south (${label}).`, sourceSessionIds: [source] },
+      { heading: "Hive B", content: `Supers go on in May (${label}).`, sourceSessionIds: [source] },
+    ];
+    const b = computer(a.projectRoot);
+    send(a, b);
+    a.correct(source, "Edited before B writes, received after.");
+    b.tick(HOUR);
+    b.save(both("written on B"), b.read().reviewToken);
+
+    const named = () => {
+      const attention = b.store.getAttention({ projectId: b.projectId() });
+      if (attention.outcome !== "attention") throw new Error("Expected reminders.");
+      const headings = (sections: KnowledgePageRecord["reviewSections"]) =>
+        (sections ?? []).map((section) => [section.heading, section.sources.map((item) => item.sourceSessionId)]);
+      return {
+        list: headings(b.page().reviewSections),
+        agent: headings(b.read().page.reviewSections),
+        attention: attention.items.some((item) => item.kind === "knowledge_page" && item.reason === "review"),
+      };
+    };
+    const only = (...names: string[]) => {
+      const expected = names.map((heading) => [heading, [source]]);
+      return { list: expected, agent: expected, attention: names.length > 0 };
+    };
+    expect(named()).toEqual(only());
+
+    send(a, b);
+    expect(named()).toEqual(only("Hive A", "Hive B"));
+
+    b.tick();
+    const partial = b.store.getKnowledgePageContext({
+      projectRoot: b.projectRoot,
+      slug: SLUG,
+      headings: ["Hive A"],
+    });
+    if (partial.outcome !== "knowledge_page_context") throw new Error("Expected a read.");
+    // The save rewrites both sections, or only the one the read did not show.
+    b.save(upsert ? [both("A checked")[1]!] : both("A checked"), partial.reviewToken!, upsert);
+    if (upsert) b.save([both("A checked")[0]!], b.read().reviewToken, true);
+    expect(named()).toEqual(only("Hive B"));
+
+    send(a, b);
+    expect(named()).toEqual(only("Hive B"));
+
+    b.save(both("both checked"), b.read().reviewToken);
+    expect(named()).toEqual(only());
+    send(a, b);
+    expect(named()).toEqual(only());
+  });
+});
+
 describe("the upgrade lands every section by the released rules", () => {
   const moved = (db: DatabaseSync) => ({
     revisions: db.prepare("SELECT data_revision, audit_revision FROM change_revisions").all(),
@@ -539,6 +638,22 @@ describe("the upgrade lands every section by the released rules", () => {
     here.store.close();
     return here.open();
   }
+
+  it("reads the content times before it clears them, so a source changed after the section is named", () => {
+    const here = written();
+    // 1.7.x could date the content after the row's last touch: from a completion time, or from another computer's file.
+    const upgraded = upgradedAfter(here, (db) =>
+      withoutTableTriggers(db, "sessions", () =>
+        db
+          .prepare("UPDATE sessions SET content_updated_at = ? WHERE id = ?")
+          .run("2030-01-01T09:00:00.000Z", here.first),
+      ),
+    );
+    expect(
+      database(upgraded).prepare("SELECT COUNT(*) AS n FROM sessions WHERE content_updated_at IS NOT NULL").get(),
+    ).toEqual({ n: 0 });
+    expect(here.flagged(upgraded)).toEqual({ "Hive A": [here.first] });
+  });
 
   it("takes a changed revision only for a source the page's position has passed", () => {
     const here = written();
