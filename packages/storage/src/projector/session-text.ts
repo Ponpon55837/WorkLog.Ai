@@ -6,7 +6,10 @@
  * finds and compares its full-text row; the filters read the Session itself, through `idx_sessions_walk_place`.
  *
  * The full-text rowid is week(completed_at) * 2^28 + walk_seq: a page is read from the index newest week first and stops
- * after the week that fills it, whose Sessions the reader orders. The unit decides the size, because every place of a
+ * after the week that fills it, whose Sessions the reader orders. With m(w) the matches of week w and v the week that
+ * holds the last of the page's P matches,
+ *   matches read for a page = P to find v, and sum of m(w) for w >= v, which is less than P + m(v)
+ * so a page costs its own size and one week's matches, whatever the history holds. The unit decides the size, because every place of a
  * trigram stores the distance to the one before it: walk_seq apart within a unit, 2^28 between two. A finer unit costs a
  * step of 2^28 per Session; without one the newest matches could not be told from the oldest.
  *

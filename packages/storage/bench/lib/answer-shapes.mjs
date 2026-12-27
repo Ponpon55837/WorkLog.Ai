@@ -11,6 +11,7 @@ import {
 } from "./answer-facts.mjs";
 import {
   BROAD_PATH,
+  BUSY_WORD,
   COPIED_WORDS,
   CROWDED_PATH,
   CROWDED_WORD,
@@ -267,6 +268,7 @@ function controlShapes(store, refs, controls) {
       { shape: "another word", ...textSearch(store, "billing") },
       { shape: "nearly every Session", ...textSearch(store, "synthetic") },
       { shape: "a crowded week", ...textSearch(store, CROWDED_WORD) },
+      { shape: "a week of 20,000", ...textSearch(store, BUSY_WORD) },
       { shape: "a rare word", ...textSearch(store, RARE_WORD) },
       { shape: "no match", ...textSearch(store, ABSENT_WORD) },
     ],
