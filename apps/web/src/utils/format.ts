@@ -149,6 +149,7 @@ const apiErrorMessages: Record<string, string> = translatedRecord({
   session_cited_by_pending_cleanup: "format.sessionCitedByPendingCleanup",
   session_backup_failed: "format.couldNotBackUpBeforeSessionDeletion",
   session_delete_failed: "format.sessionDeletionDidNotFinish",
+  report_unreadable: "format.reportUnreadable",
   knowledge_page_not_found: "format.knowledgePageNotFoundRefresh",
   knowledge_page_default: "format.defaultKnowledgePagesCannotBeDeleted",
   knowledge_page_changed: "knowledge.knowledgePageChangedBeforeDeletion",

@@ -65,6 +65,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 | `session_cited_by_pending_cleanup` | 409 | 有仍待審核的未結項清理建議引用這個 Session 作為證據。升級與匯入會把這類舊建議標為 rejected，正常資料不會再遇到。 |
 | `session_backup_failed` | 503 | Session 刪除前無法建立必要備份。 |
 | `session_delete_failed` | 500 | Session 刪除交易失敗，既有備份仍保留。 |
+| `report_unreadable` | 409 | 報告或它的呈現版本還在，但保存的內容不合目前的格式，讀不出來（例如匯入的舊資料）；與找不到報告的 404 `not_found` 分開。 |
 | `knowledge_page_not_found` | 404 | 知識頁刪除找不到該頁。 |
 | `knowledge_page_default` | 409 | 預設知識頁（`architecture`、`in-progress`、`pitfalls`）不能刪除。 |
 | `knowledge_page_changed` | 409 | 知識頁刪除時，這一頁的版本數已不是確認時的 `expectedVersionCount`（確認之後又存了新版本）；沒有刪除任何內容。重新讀 `version-count` 並再次確認。 |

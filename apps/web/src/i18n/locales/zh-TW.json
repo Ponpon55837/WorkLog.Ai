@@ -225,6 +225,7 @@
     "sessionCitedByPendingCleanup": "有待審核的未結項清理建議引用了這個 Session；請先接受或拒絕該建議。",
     "couldNotBackUpBeforeSessionDeletion": "無法建立並檢查刪除前備份，Session 尚未刪除。請確認資料庫可寫入後再試。",
     "sessionDeletionDidNotFinish": "刪除作業未完成，Session 已保留；刪除前備份仍在。",
+    "reportUnreadable": "這份報告還在，但保存的內容不合目前的格式，無法開啟。請重新產生報告。",
     "knowledgePageNotFoundRefresh": "找不到這個知識頁，請重新整理後再試。",
     "knowledgePageSectionMoved": "頁面在搜尋後更新過，找不到剛才的段落，已從頁首開啟。",
     "knowledgePageGone": "這個知識頁已刪除，或專案已不再追蹤。",

@@ -30,7 +30,7 @@ import { readReportSourceRows, reportSourceNotices } from "./report-source-state
 
 type Base = { id: string; project_id: string | null; source_session_ids_json: string; request_id: string };
 export class ReportPresentationError extends Error {
-  public constructor(public readonly code: "not_found" | "conflict" | "invalid_input") {
+  public constructor(public readonly code: "not_found" | "report_unreadable" | "conflict" | "invalid_input") {
     super("Report presentation is unavailable.");
   }
 }
@@ -41,7 +41,7 @@ export class ReportPresentationService {
     private readonly summaries: (summaryId: string) => ReportSummary | undefined,
   ) {}
 
-  /** The report as stored and masked, and its sources as they are now: only a missing or malformed report is refused. */
+  /** The report as stored and masked, and its sources as they are now: a missing report and an unreadable one are refused apart. */
   public base(summaryId: string): { summary: ReportSummary; sources: ReportSourceNotice[] } {
     const row = this.db
       .prepare(
@@ -55,10 +55,10 @@ export class ReportPresentationService {
     try {
       ids = JSON.parse(row.source_session_ids_json);
     } catch {
-      throw new ReportPresentationError("not_found");
+      throw new ReportPresentationError("report_unreadable");
     }
     if (!Array.isArray(ids) || ids.length > REPORT_SOURCE_SESSION_LIMIT || !ids.every((id) => typeof id === "string"))
-      throw new ReportPresentationError("not_found");
+      throw new ReportPresentationError("report_unreadable");
     const rows = readReportSourceRows(this.db, ids);
     // A source of another project is no report of this one.
     if (row.project_id !== null && rows.some((source) => source.here && source.project_id !== row.project_id))
@@ -73,7 +73,7 @@ export class ReportPresentationService {
         checked.data[key]?.some((block) => block.sourceSessionIds.some((id) => !allowed.has(id))),
       )
     )
-      throw new ReportPresentationError("not_found");
+      throw new ReportPresentationError("report_unreadable");
     return {
       // Each field was stored, and is masked, as its own document.
       summary: redactFields(summary, reportBlockShapes()).value,
@@ -165,7 +165,7 @@ export class ReportPresentationService {
       try {
         state = reportPresentationStateSchema.parse(JSON.parse(latest.state_json));
       } catch {
-        throw new ReportPresentationError("not_found");
+        throw new ReportPresentationError("report_unreadable");
       }
     }
     return {

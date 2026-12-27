@@ -74,6 +74,7 @@ export const API_ERROR_CODES = [
   "session_cited_by_pending_cleanup",
   "session_backup_failed",
   "session_delete_failed",
+  "report_unreadable",
   "knowledge_page_not_found",
   "knowledge_page_default",
   "knowledge_page_changed",
