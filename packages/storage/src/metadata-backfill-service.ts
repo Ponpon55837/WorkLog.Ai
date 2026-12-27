@@ -50,7 +50,7 @@ import {
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
 import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
-import { EVERY_PROJECT, forProject, writeFor, type WriteScope } from "./observation-stamp.js";
+import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import type { MetadataObservation } from "./session-record-service.js";
 
 interface MetadataBackfillStoreReader {
@@ -460,7 +460,7 @@ export class MetadataBackfillService {
     const scope = this.writeScope(input.projectId);
     if ("outcome" in scope) return scope;
     const project = "decision" in scope ? scope.decision.project : undefined;
-    return writeFor(this.db, scope, (): CreateMetadataBackfillRequestResult => {
+    return writeFor(this.db, scope, UNDER_LOCK, (): CreateMetadataBackfillRequestResult => {
       this.repository.recoverStale();
       const preview = this.previewMetadataBackfill({ projectRoot: project?.rootPath, limit: 500 });
       if (preview.outcome !== "backfill_preview") {
@@ -633,7 +633,7 @@ export class MetadataBackfillService {
     if (!asked) return { outcome: "not_found", requestId };
     const scope = this.writeScope(asked.project_id);
     if ("outcome" in scope) return scope;
-    return writeFor(this.db, scope, () => {
+    return writeFor(this.db, scope, UNDER_LOCK, () => {
       this.repository.recoverStale();
       const row = this.requestById(requestId);
       return row ? write(row) : { outcome: "not_found" as const, requestId };
@@ -796,7 +796,8 @@ export class MetadataBackfillService {
     input: MetadataBackfillApplyInput,
     observed: MetadataBackfillObservation = this.observeMetadataBackfill(input),
   ): MetadataBackfillBatchResult {
-    if (!input.requestId) return writeFor(this.db, EVERY_PROJECT, () => this.applyObservedBackfill(input, observed));
+    if (!input.requestId)
+      return writeFor(this.db, EVERY_PROJECT, UNDER_LOCK, () => this.applyObservedBackfill(input, observed));
     const applied = this.writeRequest(input.requestId, (row): MetadataBackfillBatchResult => {
       const request = toMetadataBackfillRequest(row);
       if (request.status === "cancelled") {

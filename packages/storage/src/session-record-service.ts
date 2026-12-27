@@ -112,7 +112,7 @@ import {
   type StoredGit,
 } from "./git-facts.js";
 import { advancedAtSql } from "./version-rank.js";
-import { writeFor } from "./observation-stamp.js";
+import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
 import {
   combineRedactionSummaries,
@@ -457,7 +457,7 @@ export class SessionRecordService {
       session: WorkSessionRecord;
     };
     const asked = { decision, identity: { sessionId } };
-    const saved = writeFor(this.db, asked, (): Written | { outcome: "not_found"; sessionId: string } => {
+    const saved = writeFor(this.db, asked, UNDER_LOCK, (): Written | { outcome: "not_found"; sessionId: string } => {
       if (!this.readSessionRow(sessionId)) return { outcome: "not_found", sessionId };
       const at = nowIso();
       const dateContent = holdSessionContent(this.db, sessionId);
@@ -726,7 +726,7 @@ export class SessionRecordService {
       (commitRead !== undefined && !(commitRead.ok && commitRead.commit.given !== undefined));
     type Written = UpdateSessionMetadataResult | { feedback: KnowledgeFeedbackResult; written: WorkSessionRecord };
     const asked = { decision, identity: { sessionId: input.sessionId } };
-    const stored = writeFor(this.db, asked, (holds): Written => {
+    const stored = writeFor(this.db, asked, UNDER_LOCK, (holds): Written => {
       // Nothing is written from the row read above: a caller waits for this lock while others write, so every value
       // that is not the request's comes from the row as it is now, and a field the call does not send is not written.
       const held = this.db
@@ -1562,7 +1562,8 @@ export class SessionRecordService {
       printedSelection(selection),
     ]);
 
-    return writeFor(this.db, { decision, identity: { sessionId: input.sessionId } }, (): SaveSessionEditsResult => {
+    const asked = { decision, identity: { sessionId: input.sessionId } };
+    return writeFor(this.db, asked, UNDER_LOCK, (): SaveSessionEditsResult => {
       const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
         { voided_at: string | null } | undefined;
       if (!current) return { outcome: "not_found", sessionId: input.sessionId };
@@ -1829,7 +1830,8 @@ export class SessionRecordService {
     const projectId = decision.project.id;
     const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");
     const reason = reasonResult.value || undefined;
-    return writeFor(this.db, { decision, identity: { evidenceId: input.evidenceId } }, (): SetEvidenceVoidResult => {
+    const asked = { decision, identity: { evidenceId: input.evidenceId } };
+    return writeFor(this.db, asked, UNDER_LOCK, (): SetEvidenceVoidResult => {
       const current = this.db.prepare("SELECT * FROM evidence WHERE id = ?").get(input.evidenceId) as
         EvidenceRow | undefined;
       if (!current) {

@@ -4,7 +4,8 @@ import type { AllowedDecision, PolicyDecision, ProjectGrant, ProjectRecord } fro
 import { ProjectPolicyGate } from "@work-intelligence/project-policy";
 import { refusal, type Refusal } from "./policy-helper.js";
 import { ProjectRepository } from "./project-repository.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { databaseUnavailableReason } from "./sqlite-errors.js";
+import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 
 /*
  * What a project's row said when Git was read for it (#706 A4):
@@ -160,23 +161,50 @@ export function forProject(decision: AllowedDecision): OneProject<{ projectId: s
   return { decision, identity: { projectId: decision.project.id } };
 }
 
+/** What a call sent before was answered, read from its key; undefined when no such call is stored. It writes nothing. */
+export type Replay<Written> = () => Written | undefined;
+
+/** For a write whose repeated call, if it has one, is answered by the write itself: only under the lock. */
+export const UNDER_LOCK: Replay<never> = () => undefined;
+
+/** Whether the scope's project still takes the write, for use inside the transaction. */
+function admitted<Identity extends object>(
+  db: DatabaseSync,
+  scope: WriteScope<Identity>,
+): { readonly refused: Refusal<Identity> } | { readonly holds: Holds } {
+  if (!("decision" in scope)) return { holds: holdingUnder(() => undefined) };
+  const gate = atWrite(db, scope.decision);
+  return "moved" in gate ? { refused: refusal(gate.moved, scope.identity) } : gate;
+}
+
 /*
- *   write = one transaction { Allowed_txn(p) ; UPDATE ... WHERE state ; the rows the answer shows }
+ *   write = one transaction { Allowed_txn(p) ; replay ?? UPDATE ... WHERE state ; the rows the answer shows }
+ *   the lock not taken (busy, read-only) = one read transaction { Allowed_txn(p) ∧ replay }, else that error
  *   committed ⟹ the answer is made       refused ⟹ nothing is written
  *
  * The one way a write whose project was decided before its transaction runs. Only an allowed decision, or the explicit
- * `EVERY_PROJECT`, is a scope, so a caller that has not decided does not compile. A stale request is recovered inside
+ * `EVERY_PROJECT`, is a scope, so a caller that has not decided does not compile. `replay` comes before every statement
+ * that writes: on a full disk the lock is taken and the first of those fails. A stale request is recovered inside
  * `write`, so a call waits for the lock once; a projection is caught up before this call, never inside `write`; what can
  * only be read after the commit is a `supplement`.
  */
 export function writeFor<Written, Identity extends object>(
   db: DatabaseSync,
   scope: WriteScope<Identity>,
+  replay: Replay<Written>,
   write: (holds: Holds) => Written,
 ): Written | Refusal<Identity> {
-  return runImmediateTransaction(db, () => {
-    if (!("decision" in scope)) return write(holdingUnder(() => undefined));
-    const gate = atWrite(db, scope.decision);
-    return "moved" in gate ? refusal(gate.moved, scope.identity) : write(gate.holds);
-  });
+  let locked = false;
+  try {
+    return runImmediateTransaction(db, () => {
+      locked = true;
+      const gate = admitted(db, scope);
+      return "refused" in gate ? gate.refused : (replay() ?? write(gate.holds));
+    });
+  } catch (error) {
+    if (locked || db.isTransaction || !databaseUnavailableReason(error)) throw error;
+    const answer = runReadTransaction(db, () => ("holds" in admitted(db, scope) ? replay() : undefined));
+    if (answer === undefined) throw error;
+    return answer;
+  }
 }

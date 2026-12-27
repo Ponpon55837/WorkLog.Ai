@@ -312,7 +312,7 @@ import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
 import { wellFormed } from "./outstanding-item-membership.js";
-import { EVERY_PROJECT, forFolder, forProject, writeFor, type WriteScope } from "./observation-stamp.js";
+import { EVERY_PROJECT, forFolder, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import { repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
@@ -1528,7 +1528,7 @@ export class WorkIntelligenceStore {
     const skipped: HandoffImportPreviewItem[] = [];
     // One transaction for the batch: a call that throws stored nothing of it. Five hundred handoffs of nearly 4 MB each
     // can hold the write lock longer than another writer waits for it.
-    const refused = writeFor(this.db, forFolder(plan.decision), () => {
+    const refused = writeFor(this.db, forFolder(plan.decision), UNDER_LOCK, () => {
       for (const [selectedPath, handoff] of selected) {
         const item = itemByPath.get(selectedPath);
         const places = [...observation.places.get(selectedPath)!];
@@ -2869,7 +2869,7 @@ export class WorkIntelligenceStore {
 
     let linkedIds: string[] = [];
     // Git ran since the gate: whether the project still takes this write is asked before anything else.
-    const result = writeFor(this.db, forFolder(decision), (holds): FinalizeSessionResult => {
+    const result = writeFor(this.db, forFolder(decision), UNDER_LOCK, (holds): FinalizeSessionResult => {
       const stored = this.sessions.getByIdempotencyKeyWithFingerprint(input.idempotencyKey, project.id);
       const existing = stored?.record;
       if (!existing && this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) {
@@ -3620,7 +3620,7 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    return writeFor(this.db, scope.write, () =>
+    return writeFor(this.db, scope.write, UNDER_LOCK, () =>
       this.createReportSynthesisRequest({
         period: input.period,
         ...(input.date ? { date: input.date } : {}),
@@ -3637,7 +3637,7 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    return writeFor(this.db, scope.write, () =>
+    return writeFor(this.db, scope.write, UNDER_LOCK, () =>
       this.createMetadataBackfillRequest({
         ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
         ...(scope.projectId ? { projectId: scope.projectId } : {}),

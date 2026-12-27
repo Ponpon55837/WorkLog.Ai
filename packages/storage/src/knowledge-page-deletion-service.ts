@@ -10,7 +10,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { finishDeletion } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
-import { forFolder, writeFor } from "./observation-stamp.js";
+import { forFolder, UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { refusal } from "./policy-helper.js";
 
 export type KnowledgePageDeletionErrorCode =
@@ -45,7 +45,7 @@ export class KnowledgePageDeletionService {
     if (!decision.allowed) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
-    const result = writeFor(this.db, forFolder(decision), () => {
+    const result = writeFor(this.db, forFolder(decision), UNDER_LOCK, () => {
       const page = this.assertDeletable(pageId);
       const deletedCounts: KnowledgePageDeletionCounts = {
         knowledgePageVersions: this.count("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?", [
