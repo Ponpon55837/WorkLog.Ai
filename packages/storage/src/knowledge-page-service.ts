@@ -678,61 +678,124 @@ function shownWindow({ fi, n, m, d }: Record<"fi" | "n" | "m" | "d", unknown>): 
     : undefined;
 }
 
-function decodeReviewToken(token: string): ReviewTokenContent | undefined {
+/** What `encodeReviewToken` writes, with the parts that a reader of their own checks as `unknown`. */
+interface ReviewTokenPayload {
+  p: string;
+  v: number;
+  vi: string;
+  qd: string;
+  bd: string;
+  bk?: unknown;
+  at: string;
+  id?: string;
+  g?: unknown;
+  rs?: unknown;
+  rv?: number;
+  t: string;
+  sr: number;
+  st?: number;
+  hs?: string;
+  fi?: unknown;
+  n?: unknown;
+  m?: unknown;
+  d?: unknown;
+}
+
+type Check = (value: unknown) => boolean;
+
+const filledText: Check = (value) => boundedText(value) && value.length > 0;
+
+const optional =
+  (check: Check): Check =>
+  (value) =>
+    value === undefined || check(value);
+
+/**
+ * A token's times are read like stored times: any spelling (an offset, no fraction) of an instant is that instant, and
+ * a text that is no stored instant is none.
+ */
+function instantOf(value: unknown): string | undefined {
+  const read = boundedText(value) ? readInstant(value) : undefined;
+  return read?.kind === "instant" ? read.value : undefined;
+}
+
+/** What `tokenKey` wrote; `''` alone is the start. */
+function tokenPoint(value: unknown): CoveragePoint | undefined {
+  if (!Array.isArray(value) || !value.every(boundedText)) return undefined;
+  const [at, id] = value;
+  if (at === "" && id === undefined) return { completedAt: "" };
+  const completedAt = instantOf(at);
+  return completedAt !== undefined && id ? { completedAt, id } : undefined;
+}
+
+/** As `tokenPoint`; both texts empty say that none of the late Sessions was returned. */
+function unreturnedPoint(value: unknown): CoveragePoint | undefined {
+  const none = Array.isArray(value) && value.length === 2 && value.every((text) => text === "");
+  return none ? { completedAt: "", id: "" } : tokenPoint(value);
+}
+
+/**
+ * When a field of a token is one the product wrote. A token without the revision (`sr`) or the time (`t`) its read
+ * started at cannot say what it saw, as 1.7's `kpr1.`: the Agent reads again (#697). A window not in its form is left out.
+ */
+const REVIEW_TOKEN_CHECKS: Readonly<Record<Exclude<keyof ReviewTokenPayload, "fi" | "n" | "m" | "d">, Check>> = {
+  p: filledText,
+  v: isCount,
+  vi: boundedText,
+  qd: boundedText,
+  bd: boundedText,
+  bk: optional((value) => unreturnedPoint(value) !== undefined),
+  at: (value) => value === "" || instantOf(value) !== undefined,
+  id: optional(filledText),
+  g: optional((value) => tokenPoint(value) !== undefined),
+  rs: optional((value) => tokenPoint(value) !== undefined),
+  rv: optional(isCount),
+  t: (value) => instantOf(value) !== undefined,
+  sr: isCount,
+  st: optional(isCount),
+  hs: optional((value) => boundedText(value) && /^[0-9a-f]+$/.test(value)),
+};
+
+function isReviewTokenPayload(payload: unknown): payload is ReviewTokenPayload {
+  if (typeof payload !== "object" || payload === null) return false;
+  const fields = new Map<string, unknown>(Object.entries(payload));
+  return Object.entries(REVIEW_TOKEN_CHECKS).every(([field, check]) => check(fields.get(field)));
+}
+
+function reviewTokenPayload(token: string): ReviewTokenPayload | undefined {
   if (!token.startsWith(REVIEW_TOKEN_PREFIX)) return undefined;
-  let payload: unknown;
   try {
-    payload = JSON.parse(Buffer.from(token.slice(REVIEW_TOKEN_PREFIX.length), "base64url").toString("utf8"));
+    const text = Buffer.from(token.slice(REVIEW_TOKEN_PREFIX.length), "base64url").toString("utf8");
+    const payload: unknown = JSON.parse(text);
+    return isReviewTokenPayload(payload) ? payload : undefined;
   } catch {
     return undefined;
   }
-  if (typeof payload !== "object" || payload === null) return undefined;
-  const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, t, sr, st, hs, fi, n, m, d } = payload as Record<string, unknown>;
-  if (!boundedText(p) || p.length === 0 || !boundedText(at)) return undefined;
-  if (!boundedText(vi) || !boundedText(qd) || !boundedText(bd)) return undefined;
-  if (!isCount(v)) return undefined;
-  if (id !== undefined && (!boundedText(id) || id.length === 0)) return undefined;
-  if ((rv !== undefined && !isCount(rv)) || (st !== undefined && !isCount(st))) return undefined;
-  // A token without the revision its read started at cannot say what it saw: the Agent reads again.
-  if (!isCount(sr)) return undefined;
-  if (hs !== undefined && (!boundedText(hs) || !/^[0-9a-f]+$/.test(hs))) return undefined;
-  // A token's times are read like stored times: any spelling (an offset, no fraction) of an instant is that instant.
-  // `''` is the start; a text that is no stored instant is no token, and a token without a read time (1.7's `kpr1.`)
-  // is no token either: the Agent reads again (#697).
-  const read = at === "" ? undefined : readInstant(at);
-  if (read && read.kind !== "instant") return undefined;
-  const readAt = boundedText(t) ? readInstant(t) : undefined;
-  if (readAt?.kind !== "instant") return undefined;
-  const window = shownWindow({ fi, n, m, d });
-  const key = (value: unknown): CoveragePoint | undefined => {
-    if (!Array.isArray(value) || !value.every(boundedText)) return undefined;
-    const [completedAt, ref] = value as string[];
-    if (completedAt === "" && ref === undefined) return { completedAt: "" };
-    const instant = completedAt === undefined ? undefined : readInstant(completedAt);
-    return instant?.kind === "instant" && ref ? { completedAt: instant.value, id: ref } : undefined;
-  };
-  const given = key(g);
-  const readStart = key(rs);
-  const noneReturned = Array.isArray(bk) && bk.length === 2 && bk[0] === "" && bk[1] === "";
-  const unreturned = noneReturned ? { completedAt: "", id: "" } : key(bk);
-  if ((g !== undefined && !given) || (rs !== undefined && !readStart) || (bk !== undefined && !unreturned)) {
-    return undefined;
-  }
+}
+
+function decodeReviewToken(token: string): ReviewTokenContent | undefined {
+  const payload = reviewTokenPayload(token);
+  if (!payload) return undefined;
+  const { id, rv, st, hs } = payload;
+  const unreturned = unreturnedPoint(payload.bk);
+  const given = tokenPoint(payload.g);
+  const readStart = tokenPoint(payload.rs);
+  const window = shownWindow({ fi: payload.fi, n: payload.n, m: payload.m, d: payload.d });
   return {
-    pageRef: p,
-    version: v,
-    versionRef: vi,
-    questionDigest: qd,
-    basis: bd,
+    pageRef: payload.p,
+    version: payload.v,
+    versionRef: payload.vi,
+    questionDigest: payload.qd,
+    basis: payload.bd,
     ...(unreturned ? { unreturned } : {}),
-    through: { completedAt: read ? read.value : "", ...(id !== undefined ? { id } : {}) },
+    through: { completedAt: instantOf(payload.at) ?? "", ...(id !== undefined ? { id } : {}) },
     ...(given ? { given } : {}),
     ...(readStart ? { readStart } : {}),
     ...(rv !== undefined ? { revision: rv } : {}),
-    readAt: readAt.value,
-    readRevision: sr,
+    readAt: instantOf(payload.t)!,
+    readRevision: payload.sr,
     ...(st !== undefined ? { shownThrough: st } : {}),
-    ...(hs !== undefined ? { hidden: BigInt(`0x${hs as string}`) } : {}),
+    ...(hs !== undefined ? { hidden: BigInt(`0x${hs}`) } : {}),
     ...(window ? { window } : {}),
   };
 }
