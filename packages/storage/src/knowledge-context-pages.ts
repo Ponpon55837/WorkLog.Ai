@@ -49,6 +49,12 @@ export function readPagesInOrder(db: DatabaseSync, projectIds: readonly string[]
   );
 }
 
+export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow[] {
+  return db
+    .prepare(`SELECT k.* FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ids.value`)
+    .all(idListJson(ids)) as PageRow[];
+}
+
 /** Which of `rows` have a source to check: from the kept state, or from the sources while it is behind. */
 function pagesToReview(db: DatabaseSync, rows: readonly PageRow[]): (row: PageRow) => boolean {
   const kept = keptCounts(db, rows);
@@ -125,9 +131,6 @@ export class KnowledgeContextPages {
   /** These pages in full, by id. */
   public records(ids: readonly string[]): ReadonlyMap<string, KnowledgePageRecord> {
     if (ids.length === 0) return new Map();
-    const rows = this.db
-      .prepare(`SELECT k.* FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ids.value`)
-      .all(idListJson(ids)) as PageRow[];
-    return new Map(this.pages.records(rows).map((page) => [page.id, page]));
+    return new Map(this.pages.records(readPagesById(this.db, ids)).map((page) => [page.id, page]));
   }
 }

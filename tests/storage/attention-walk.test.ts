@@ -1,0 +1,258 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { ATTENTION_KINDS, type AttentionItem } from "../../packages/core/src/index.js";
+import { seenRevisionOf } from "../../packages/storage/src/attention-facts.js";
+import { ATTENTION_STREAMS } from "../../packages/storage/src/attention-streams.js";
+import {
+  AttentionWalk,
+  type AttentionPage,
+  type AttentionWalkQuery,
+} from "../../packages/storage/src/attention-walk.js";
+import { KnowledgeDoubtReader } from "../../packages/storage/src/knowledge-doubt.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { AttentionTruth, AttentionWorld, instant, isPutAway, settleAttention } from "../helpers/attention-world.js";
+import { expectOpenSessions } from "../helpers/open-sessions.js";
+
+const HISTORIES = Number(process.env.ATTENTION_HISTORIES ?? 40);
+const SEED = Number(process.env.ATTENTION_SEED ?? 1);
+
+const store = new WorkIntelligenceStore(":memory:");
+const db = store.databaseHandle;
+afterAll(() => store.close());
+const pages = () => store["knowledgePages"].remindersById();
+const truth = new AttentionTruth(db, pages);
+
+const ids = (items: readonly { id: string }[]) => items.map(({ id }) => id);
+
+function walkAt(world: AttentionWorld, examine = 5_000): AttentionWalk {
+  const doubt = new KnowledgeDoubtReader(db, false);
+  return new AttentionWalk(db, { doubt, pages }, { examine, now: () => instant(world.now) });
+}
+
+function pageOf(walk: AttentionWalk, query: AttentionWalkQuery): AttentionPage {
+  const page = walk.page(query);
+  if ("outcome" in page) throw new Error(page.reason);
+  return page;
+}
+
+/** Every page joined, with what the first said of them all. `between` runs after a page that is not the last. */
+function walkAll(walk: AttentionWalk, query: AttentionWalkQuery, between?: () => void) {
+  const items: AttentionItem[] = [];
+  let first: AttentionPage | undefined;
+  for (let cursor: string | undefined, count = 0; count < 10_000; count += 1) {
+    const page = pageOf(walk, { ...query, cursor });
+    first ??= page;
+    expect(page.items.length).toBeLessThanOrEqual(query.limit ?? 20);
+    items.push(...page.items);
+    if (page.completeness.state !== "partial") return { items, first, pages: count + 1 };
+    cursor = page.completeness.nextCursor;
+    between?.();
+  }
+  throw new Error("The walk does not end.");
+}
+
+/** `count` waiting decisions named d1, d2, … in the order of the list, `each` to a Session, all of one instant. */
+function manyDecisions(projectId: string, count: number, each: number): void {
+  const sessions = Math.ceil(count / each);
+  db.prepare(
+    `WITH RECURSIVE g(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM g WHERE i < ?1)
+     INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at,
+       changed_files_confirmed, verification_json)
+     SELECT 's' || i, ?2, 's' || i, 't', 's', 'finalized', ?3, ?3, 1, '{}' FROM g`,
+  ).run(sessions, projectId, instant(1));
+  db.prepare(
+    `WITH RECURSIVE g(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM g WHERE i < ?1), n(sessions, each) AS (SELECT CAST(?2 AS INTEGER), CAST(?3 AS INTEGER))
+     INSERT INTO session_decisions (id, session_id, project_id, position, text, origin, review_status)
+     SELECT 'd' || i, 's' || (sessions - (i - 1) / each), ?4, (i - 1) % each, 'd', 'agent_autonomous', 'pending'
+     FROM g, n`,
+  ).run(count, sessions, each, projectId);
+}
+
+function expectList(world: AttentionWorld, label: string) {
+  const now = instant(world.now);
+  const stored = truth.choices();
+  const projects = truth.all("SELECT id FROM projects WHERE status = 'tracked'").map(({ id }) => String(id));
+  const query: AttentionWalkQuery = {
+    limit: world.pick([1, 2, 3, 7, 20]),
+    ...(world.chance(0.3) && projects.length > 0 ? { projectId: world.pick(projects) } : {}),
+    ...(world.chance(0.3) ? { kind: world.pick(ATTENTION_KINDS) } : {}),
+  };
+  const rows = truth
+    .rows()
+    .filter((row) => !query.kind || row.kind === query.kind)
+    .filter((row) => !query.projectId || row.projectId === query.projectId);
+  const visible = rows.filter((row) => !isPutAway(row, stored.get(row.id), now));
+  const away = rows
+    .filter((row) => isPutAway(row, stored.get(row.id), now))
+    .map(({ id }) => ({ id, at: String(stored.get(id)!.updated_at), seq: Number(stored.get(id)!.walk_seq) }))
+    .sort((a, b) => (a.at === b.at ? b.seq - a.seq : a.at > b.at ? -1 : 1));
+  const walk = walkAt(world, world.pick([1, 3, 10, 5_000]));
+  const listed = walkAll(walk, query);
+  expect(ids(listed.items), `${label}: the list`).toEqual(ids(visible));
+  expect(ids(walkAll(walk, { ...query, view: "suppressed" }).items), `${label}: what is put away`).toEqual(ids(away));
+  return { listed, visible, away, kinds: rows.map(({ kind }) => kind) };
+}
+
+describe("the waiting list read page by page", () => {
+  it(`lists what the facts say, over ${HISTORIES} random histories`, { timeout: 115_000 }, () => {
+    const seen = { visible: 0, away: 0, checks: 0 };
+    const kinds = new Map<string, number>();
+    for (let seed = SEED; seed < SEED + HISTORIES; seed += 1) {
+      const world = new AttentionWorld(db, truth, seed);
+      for (let projects = world.pick([1, 2, 4]); projects > 0; projects -= 1) world.project();
+      for (let step = 1; step <= 60; step += 1) {
+        world.step();
+        if (step % 12 !== 0) continue;
+        const label = `seed ${seed} step ${step}`;
+        settleAttention(db);
+        expectOpenSessions(db, label);
+        const found = expectList(world, label);
+        seen.visible += found.visible.length;
+        seen.away += found.away.length;
+        seen.checks += 1;
+        for (const kind of found.kinds) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+      }
+    }
+    console.log(`${HISTORIES} histories from ${SEED}: ${JSON.stringify({ ...seen, ...Object.fromEntries(kinds) })}`);
+    expect(seen.away).toBeGreaterThan(0);
+    expect(new Set(kinds.keys())).toEqual(new Set(ATTENTION_KINDS));
+  });
+
+  it("lists once what does not move while others write between pages", { timeout: 115_000 }, () => {
+    for (let seed = SEED; seed < SEED + HISTORIES; seed += 1) {
+      const world = new AttentionWorld(db, truth, seed + 1_000_000);
+      world.project();
+      world.project();
+      for (let step = 0; step < 35; step += 1) world.step();
+      const asOf = instant(world.now);
+      const eligible = () => {
+        settleAttention(db);
+        const stored = truth.choices();
+        const rows = truth.rows().filter((row) => !isPutAway(row, stored.get(row.id), asOf));
+        return new Map(rows.map((row) => [row.id, JSON.stringify([row.priority, row.at, row.seq, row.position])]));
+      };
+      let still = eligible();
+      const { items } = walkAll(walkAt(world), { limit: 2 }, () => {
+        world.step();
+        const now = eligible();
+        still = new Map([...still].filter(([id, key]) => now.get(id) === key));
+      });
+      const times = new Map<string, number>();
+      for (const { id } of items) times.set(id, (times.get(id) ?? 0) + 1);
+      for (const id of still.keys()) expect(times.get(id), `seed ${seed} ${id}`).toBe(1);
+    }
+  });
+
+  it("shows a snoozed reminder at the moment its time is up, and never in the middle of a walk", () => {
+    const world = new AttentionWorld(db, truth, 7);
+    const project = world.project();
+    for (let i = 0; i < 6; i += 1) world.session(project, { at: instant(i), decisions: 1, items: 0, missing: false });
+    const oldest = truth.rows().at(-1)!;
+    world.choose(oldest, "snoozed", instant(900), world.now + 1, seenRevisionOf(oldest.facts));
+    settleAttention(db);
+    const walk = walkAt(world);
+    const first = pageOf(walk, { limit: 2 });
+    const cursor = first.completeness.state === "partial" ? first.completeness.nextCursor : undefined;
+    world.now += 1;
+    expect(pageOf(walk, { cursor }).items).toHaveLength(3);
+    expect(ids(walkAll(walk, {}).items)).toContain(oldest.id);
+  });
+
+  it("goes on past everything that is put away, page by page, and lists what is behind it", () => {
+    const world = new AttentionWorld(db, truth, 11);
+    manyDecisions(world.project(), 5_003, 1);
+    // The three oldest stay.
+    db.prepare(
+      `INSERT INTO attention_preferences
+         (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
+       SELECT 'a' || d.id, d.project_id, 'decision', d.id, ?, 'hidden', 1, ? FROM session_decisions d
+       WHERE CAST(substr(d.id, 2) AS INTEGER) <= 5000`,
+    ).run(seenRevisionOf({ own: [], related: [] }), instant(900));
+    const walk = walkAt(world);
+    const first = pageOf(walk, { limit: 20 });
+    expect(first.items).toEqual([]);
+    expect(first.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
+    const { items, pages: read } = walkAll(walk, { limit: 20 });
+    expect(items.map(({ sourceId }) => sourceId)).toEqual(["d5001", "d5002", "d5003"]);
+    expect(read).toBe(2);
+    expect(walkAll(walk, { limit: 50, view: "suppressed" }).items).toHaveLength(5_000);
+  });
+
+  it("lists 4,000 decisions of one millisecond once each, at the same work per page wherever it stands", () => {
+    const world = new AttentionWorld(db, truth, 12);
+    manyDecisions(world.project(), 4_000, 4);
+    const walk = walkAt(world);
+    const work: number[] = [];
+    const seen: string[] = [];
+    for (let cursor: string | undefined; ;) {
+      const { value: page, totals } = withReadProbe(db, () => pageOf(walk, { limit: 50, cursor }));
+      seen.push(...ids(page.items));
+      if (cursor !== undefined) work.push(totals.vmSteps);
+      if (page.completeness.state !== "partial") break;
+      cursor = page.completeness.nextCursor;
+    }
+    expect(seen).toEqual(truth.rows().map(({ id }) => id));
+    expect(seen).toHaveLength(4_000);
+    expect(Math.max(...work)).toBeLessThanOrEqual(work[0]! * 1.1);
+  });
+
+  it("merges 200 projects in the order of the list", () => {
+    const world = new AttentionWorld(db, truth, 13);
+    for (let i = 0; i < 200; i += 1) world.session(world.project(), { items: 1 });
+    settleAttention(db);
+    const { items } = walkAll(walkAt(world), { limit: 50 });
+    expect(ids(items)).toEqual(truth.rows().map(({ id }) => id));
+    expect(new Set(items.map(({ projectId }) => projectId)).size).toBe(200);
+  });
+
+  it("lists no more of a project that is paused between two pages, and all of the others", () => {
+    const world = new AttentionWorld(db, truth, 14);
+    const [paused, kept] = [world.project(), world.project()];
+    for (let i = 0; i < 8; i += 1)
+      world.session(i % 2 ? paused : kept, { at: instant(i), decisions: 1, items: 0, missing: false });
+    const before = truth.rows();
+    let writes = 0;
+    const { items } = walkAll(walkAt(world), { limit: 3 }, () => {
+      if (writes++ === 0) db.prepare("UPDATE projects SET status = 'paused' WHERE id = ?").run(paused);
+    });
+    const expected = before.filter(({ projectId }, place) => place < 3 || projectId === kept);
+    expect(ids(items)).toEqual(expected.map(({ id }) => id));
+  });
+
+  it("lists the other kinds and names the one that cannot be read", () => {
+    const other = new WorkIntelligenceStore(":memory:");
+    try {
+      const facts = new AttentionTruth(other.databaseHandle, () => other["knowledgePages"].remindersById());
+      const world = new AttentionWorld(other.databaseHandle, facts, 8);
+      world.session(world.project(), { decisions: 2, items: 1, missing: true });
+      settleAttention(other.databaseHandle);
+      other.databaseHandle.exec("DROP TABLE knowledge_page_state");
+      const doubt = new KnowledgeDoubtReader(other.databaseHandle, false);
+      const walk = new AttentionWalk(other.databaseHandle, {
+        doubt,
+        pages: () => other["knowledgePages"].remindersById(),
+      });
+      const page = pageOf(walk, {});
+      expect(page.items.map(({ kind }) => kind)).toEqual(["decision", "decision", "metadata", "outstanding"]);
+      expect(page.groups.filter(({ state }) => state !== "complete")).toEqual([
+        { kind: "knowledge_page", state: "failed" },
+      ]);
+      expect(page.total).toBeUndefined();
+    } finally {
+      other.close();
+    }
+  });
+
+  it("has one stream per kind and reason, and refuses the cursor of another list", () => {
+    expect(new Set(ATTENTION_STREAMS.map(({ kind, reason }) => `${kind} ${reason}`)).size).toBe(
+      ATTENTION_STREAMS.length,
+    );
+    const world = new AttentionWorld(db, truth, 15);
+    world.session(world.project(), { decisions: 3, items: 0, missing: false });
+    const walk = walkAt(world);
+    const page = pageOf(walk, { limit: 1 });
+    const cursor = page.completeness.state === "partial" ? page.completeness.nextCursor : undefined;
+    expect(walk.page({ kind: "decision", cursor })).toEqual({ outcome: "invalid_cursor", reason: "other_query" });
+    expect(walk.page({ view: "suppressed", cursor })).toMatchObject({ outcome: "invalid_cursor" });
+  });
+});

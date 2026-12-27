@@ -1,3 +1,4 @@
+import { ATTENTION_INDEXES } from "./open-sessions-schema.js";
 import {
   LENGTH_CLASS_SQL,
   LONG_SESSION_SQL,
@@ -337,6 +338,7 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_knowledge_page_state_waiting ON knowledge_page_state(reason, at)
         WHERE reason IS NOT NULL`,
   },
+  sqlite_autoindex_knowledge_page_state_1: { table: "knowledge_page_state", origin: "u" },
   idx_knowledge_page_sources_session: {
     table: "knowledge_page_sources",
     sql: "CREATE INDEX idx_knowledge_page_sources_session ON knowledge_page_sources(session_id, page_id)",
@@ -659,6 +661,13 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_sessions_2: { table: "sessions", origin: "u" },
   // UNIQUE(project_id, kind, source_id), the table's second constraint.
   sqlite_autoindex_attention_preferences_2: { table: "attention_preferences", origin: "u" },
+  // UNIQUE(kind, session_id); the table's key is its rowid.
+  sqlite_autoindex_open_sessions_1: { table: "open_sessions", origin: "u" },
+  idx_outstanding_item_events_item: {
+    table: "outstanding_item_events",
+    sql: "CREATE INDEX idx_outstanding_item_events_item ON outstanding_item_events(item_id, created_at, id)",
+  },
+  ...ATTENTION_INDEXES,
 } as const satisfies Record<string, { table: string; sql: string } | { table: string; origin: "pk" | "u" }>;
 
 export type NamedReadIndex = keyof typeof NAMED_READ_INDEXES;
