@@ -11,6 +11,7 @@ import {
   initializeWorkIntelligenceDatabase,
   readMigrationState,
 } from "./database-initialization.js";
+import { clearOwedDerived } from "./projector/derived-tables.js";
 import { rebuildProjectionOn } from "./projector/maintenance.js";
 import { SEARCH } from "./projector/search.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
@@ -138,7 +139,7 @@ function indexedCounts(database: DatabaseSync): {
   return database
     .prepare(
       `SELECT (SELECT COUNT(*) FROM sessions) AS sessions, (SELECT COUNT(*) FROM knowledge) AS knowledge,
-         (SELECT COUNT(*) FROM search_chunks) AS chunks, (SELECT COUNT(*) FROM search_paths) AS paths`,
+         (SELECT COUNT(*) FROM search_fts_docsize) AS chunks, (SELECT COUNT(*) FROM search_path_refs) AS paths`,
     )
     .get() as { sessions: number; knowledge: number; chunks: number; paths: number };
 }
@@ -208,6 +209,8 @@ export function maintainDatabase(options: {
       .run(id, startedAt, backupFileName);
 
     try {
+      // First: the rewrite would copy the words that an interrupted deletion left in an index.
+      clearOwedDerived(database);
       database.exec("VACUUM;");
       // The exclusive lock is held here. An index a newer build made is left to that build.
       rebuildProjectionOn(database, SEARCH, { alone: true });

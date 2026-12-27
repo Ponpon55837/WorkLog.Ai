@@ -10,25 +10,17 @@ import type {
   FileHistoryTotals,
   FileRenameHint,
   PolicyDecision,
-  ReportVerificationStatus,
   ScanCompleteness,
   SkippedResult,
 } from "@work-intelligence/core";
 import { COMPLETE, KEYSET_CURSOR_SHAPES, combineCompleteness, pathKey } from "@work-intelligence/core";
 import { FILE_HISTORY_SESSION_LIMIT } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
-import {
-  appliesToColumnSql,
-  appliesToEntries,
-  appliesToStrength,
-  createAppliesToBudget,
-  hasAppliesToSql,
-} from "./applies-to-match.js";
-import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
+import { appliesToStrength } from "./applies-to-match.js";
+import { AppliesToCandidates, type AppliesToCandidateRow } from "./query/applies-to-candidates.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
   clampLimit,
-  keyBoundsSql,
   keysetScope,
   readKeysetCursor,
   resumeCursor,
@@ -38,12 +30,21 @@ import {
 } from "./query/keyset.js";
 import { skippedByRoot } from "./policy-helper.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList, idListJson } from "./query/single-candidate.js";
+import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { pathCandidates, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
-import { SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
+import { CHANGED_PATHS, SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
+import {
+  FAILED,
+  NEWEST_FIRST_SQL,
+  NOT_RUN,
+  STATUS_NAMES,
+  pathRowBounds,
+  rowsOfSpelling,
+  spellingTag,
+} from "./session-path-rows.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 
@@ -55,17 +56,17 @@ export interface FileHistoryServiceDependencies {
   paths?: { projection: ProjectionDefinition; hash: PathHash };
 }
 
-/** One member row of a path's Sessions: the facts the path tables hold about it. */
+/** One member row of a path's Sessions: the facts the path tables hold about it, and the Session's id while it exists. */
 interface PathRow {
-  session_id: string;
+  session_id: string | null;
   /** Epoch milliseconds. */
   completed_at: number;
   session_walk_seq: number;
-  verification_status: ReportVerificationStatus;
+  status: number;
 }
 
 interface TotalsRow {
-  status: ReportVerificationStatus;
+  status: number;
   sessions: number;
   broad: number;
   first: number;
@@ -76,7 +77,6 @@ interface TotalsRow {
 
 /** The statement parts that select one path's member rows, of one project, by key or by spelling. */
 interface PathScope {
-  index: "idx_session_paths_key" | "idx_session_paths_exact";
   where: string;
   parameters: readonly (string | number)[];
 }
@@ -103,11 +103,9 @@ interface SessionTextRow {
   changes: string | null;
 }
 
-interface KnowledgeAppliesToRow {
+interface KnowledgeAppliesToRow extends AppliesToCandidateRow {
   id: string;
   title: string;
-  /** NULL when the stored text is above MAX_STORED_APPLIES_TO_JSON_BYTES (not loaded). */
-  applies_to_json: string | null;
   updated_at: string;
 }
 
@@ -139,7 +137,7 @@ interface PathHistory {
 
 const DEFAULT_SESSION_LIMIT = 5;
 const ATTENTION_LIMIT = 3;
-const ATTENTION_STATUSES = new Set<ReportVerificationStatus>(["failed", "not_run"]);
+const ATTENTION_STATUSES = new Set([FAILED, NOT_RUN]);
 const KNOWLEDGE_LIMIT = 5;
 const KNOWLEDGE_TITLE_CHARS = 80;
 const PENDING_TEXT_READ_CHARS = 200;
@@ -152,15 +150,8 @@ const TEXT_LEVELS: readonly TextLevel[] = [
 ];
 /** The most pending items any text level shows: a listed Session never needs more item rows than this. */
 const PENDING_ITEMS_SHOWN = Math.max(...TEXT_LEVELS.map((level) => level.items));
-/** The order of `idx_session_paths_key` and `idx_session_paths_exact` within one hash. */
-const PATH_ROW_ORDER = [
-  { sql: "completed_at", direction: "desc", kind: "integer" },
-  { sql: "session_walk_seq", direction: "desc", kind: "integer" },
-] as const;
-const PATH_ROW_ORDER_SQL = "ORDER BY completed_at DESC, session_walk_seq DESC";
-const PATH_ROW_COLUMNS = "session_id, completed_at, session_walk_seq, verification_status";
-/** A Session that lists more names than this counts as a broad change. */
-const BROAD_FILE_COUNT = 20;
+const PATH_ROW_COLUMNS = `sp.id, sp.completed_at, sp.session_walk_seq, sp.status,
+  (SELECT s.id FROM ${throughIndex("idx_sessions_walk_place", "s")} WHERE s.walk_seq = sp.session_walk_seq) AS session_id`;
 /** A longer stored rename list is not read for a hint. */
 const HINT_BYTES = 262_144;
 const SPELLINGS_SHOWN = 5;
@@ -260,7 +251,7 @@ export class FileHistoryService {
       { name: project.name, rootPath: project.rootPath },
     ];
     // One bounded try outside the transaction, so a read right after a write holds it; the state is judged inside.
-    catchUpForRead(this.db, [this.projection], { readOnly: this.dependencies.readOnly });
+    catchUpForRead(this.db, [{ projection: this.projection }], { readOnly: this.dependencies.readOnly });
     return runReadTransaction(this.db, () => this.read(query, project, contexts));
   }
 
@@ -273,7 +264,7 @@ export class FileHistoryService {
     const mode = query.match ?? "key";
     const limit = clampLimit(FILE_HISTORY_SESSIONS, query.limit);
     const scope: KeysetScope = keysetScope(this.db);
-    const state = projectionReadState(this.db, [this.projection], [project.id]);
+    const state = projectionReadState(this.db, [{ ...CHANGED_PATHS, projection: this.projection }], [project.id]);
     const wanted = query.paths.map((raw) => ({
       path: raw.trim(),
       candidates: pathCandidates(raw, mode, contexts),
@@ -313,7 +304,7 @@ export class FileHistoryService {
       else if (largest.recent.length > 1) {
         const dropped = largest.recent.pop()!;
         largest.olderThanWindow += 1;
-        if (ATTENTION_STATUSES.has(dropped.verification_status)) largest.attentionCandidates += 1;
+        if (ATTENTION_STATUSES.has(dropped.status)) largest.attentionCandidates += 1;
       } else {
         const spelled = histories.find((history) => history.spellings.length > 0);
         if (!spelled) return false;
@@ -397,7 +388,7 @@ export class FileHistoryService {
     const found = candidates.find((candidate) => {
       const scope = this.pathScope(projectId, mode, candidate.match);
       return this.db
-        .prepare(`SELECT 1 FROM ${throughIndex(scope.index, "sp")} WHERE ${scope.where} LIMIT 1`)
+        .prepare(`SELECT 1 FROM ${throughIndex("idx_session_paths_key", "sp")} WHERE ${scope.where} LIMIT 1`)
         .get(...scope.parameters);
     });
     return found ?? candidates[0];
@@ -408,31 +399,39 @@ export class FileHistoryService {
    * rows. The hash seeks and the text decides, so a collision only costs a row read.
    */
   private pathScope(projectId: string, mode: PathMatch, match: string): PathScope {
-    const parameters = [this.hash(projectId, match), projectId, match];
-    return mode === "exact"
-      ? { index: "idx_session_paths_exact", where: "exact_hash = ? AND project_id = ? AND path_exact = ?", parameters }
-      : {
-          index: "idx_session_paths_key",
-          where: "key_hash = ? AND key_head = 1 AND project_id = ? AND path_key = ?",
-          parameters,
-        };
+    const path = `sp.key_hash = ? AND sp.project = ${PROJECT_NUMBER_SQL}`;
+    if (mode !== "exact") {
+      return {
+        where: `${path} AND sp.key_head = 1 AND sp.path_key = ?`,
+        parameters: [this.hash(projectId, match), projectId, match],
+      };
+    }
+    return {
+      where: `${path} AND ${rowsOfSpelling("?", "?")}`,
+      parameters: [this.hash(projectId, pathKey(match)), projectId, spellingTag(this.hash, projectId, match), match],
+    };
   }
 
-  /** Member rows newest first after `after` (a decoded cursor), at most `limit`: one index range, O(limit). */
+  /**
+   * Member rows newest first after `after` (a decoded cursor), at most `limit`. `counted` stands before the time in the
+   * index, so its two values are two ranges in order, merged as they are read: O(limit), and by spelling also the rows
+   * of the key's other spellings passed on the way.
+   */
   private pathRows(
     path: PathScope,
     after: readonly CursorValue[] | undefined,
     limit: number,
     condition = "",
   ): PathRow[] {
-    const position = after && [Date.parse(after[0] as string), after[1]!];
-    const bounds = keyBoundsSql(PATH_ROW_ORDER, undefined, position);
+    const bounds = pathRowBounds(undefined, after && [Date.parse(after[0] as string), after[1] as number]);
+    const rows = [1, 0].map(
+      (counted) => `SELECT ${PATH_ROW_COLUMNS} FROM ${throughIndex("idx_session_paths_key", "sp")}
+        WHERE ${path.where} AND sp.counted = ${counted} ${condition} ${bounds.sql}`,
+    );
+    const parameters = [...path.parameters, ...bounds.parameters];
     return this.db
-      .prepare(
-        `SELECT ${PATH_ROW_COLUMNS} FROM ${throughIndex(path.index, "sp")}
-         WHERE ${path.where} ${condition} ${bounds.sql} ${PATH_ROW_ORDER_SQL} LIMIT ?`,
-      )
-      .all(...path.parameters, ...bounds.parameters, limit) as unknown as PathRow[];
+      .prepare(`${rows.join(" UNION ALL ")} ${NEWEST_FIRST_SQL} LIMIT ?`)
+      .all(...parameters, ...parameters, limit) as unknown as PathRow[];
   }
 
   private pathHistory(
@@ -445,12 +444,12 @@ export class FileHistoryService {
     const match = chosen?.match ?? "";
     const scope = this.pathScope(projectId, mode, match);
     const read = chosen ? this.pathRows(scope, undefined, limit + 1) : [];
-    const totals = this.totalsOf(chosen ? scope : undefined);
+    const totals = this.totalsOf(projectId, chosen ? scope : undefined);
     const recent = read.slice(0, limit);
     const attentionCandidates =
       (totals.verification.failed ?? 0) +
       (totals.verification.not_run ?? 0) -
-      recent.filter((row) => ATTENTION_STATUSES.has(row.verification_status)).length;
+      recent.filter((row) => ATTENTION_STATUSES.has(row.status)).length;
     const last = recent[recent.length - 1];
     // Only when the counts say there is one below the listed rows does the walk down the index for it run.
     const spellings = chosen ? this.spellingsOf(projectId, mode, match) : [];
@@ -460,7 +459,7 @@ export class FileHistoryService {
             scope,
             [new Date(last.completed_at).toISOString(), last.session_walk_seq],
             ATTENTION_LIMIT,
-            "AND verification_status IN ('failed', 'not_run')",
+            `AND sp.status IN (${FAILED}, ${NOT_RUN})`,
           )
         : [];
     return {
@@ -481,22 +480,22 @@ export class FileHistoryService {
    * One aggregate over the path's member rows, grouped by verification status: O(n_path) index entries plus, per
    * Session, its own row and its pending items.
    */
-  private totalsOf(path: PathScope | undefined): FileHistoryTotals {
+  private totalsOf(projectId: string, path: PathScope | undefined): FileHistoryTotals {
     const groups = path
       ? (this.db
           .prepare(
-            `SELECT sp.verification_status AS status, COUNT(*) AS sessions,
-               SUM(sp.file_count > ${BROAD_FILE_COUNT}) AS broad,
+            `SELECT sp.status, COUNT(*) AS sessions,
+               SUM(sp.broad) AS broad,
                MIN(sp.completed_at) AS first, MAX(sp.completed_at) AS last,
-               SUM((SELECT CASE WHEN json_valid(s.work_summary_json)
-                   THEN COALESCE(json_array_length(s.work_summary_json, '$.decisions'), 0) > 0 ELSE 0 END
-                 FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = sp.session_id)) AS decisions,
+               SUM(CASE WHEN json_valid(s.work_summary_json)
+                   THEN json_array_length(s.work_summary_json, '$.decisions') > 0 ELSE 0 END) AS decisions,
                SUM((SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
-                 WHERE i.project_id = sp.project_id AND i.status = 'pending'
-                   AND i.source_session_id = sp.session_id)) AS pending
-             FROM ${throughIndex(path.index, "sp")} WHERE ${path.where} GROUP BY sp.verification_status`,
+                 WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id)) AS pending
+             FROM ${throughIndex("idx_session_paths_key", "sp")}
+             LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
+             WHERE ${path.where} GROUP BY sp.status`,
           )
-          .all(...path.parameters) as unknown as TotalsRow[])
+          .all(projectId, ...path.parameters) as unknown as TotalsRow[])
       : [];
     const sum = (value: (row: TotalsRow) => number | null): number =>
       groups.reduce((total, row) => total + (value(row) ?? 0), 0);
@@ -509,7 +508,7 @@ export class FileHistoryService {
             lastAt: instant(Math.max(...groups.map((row) => row.last))),
           }
         : {}),
-      verification: Object.fromEntries(groups.map((row) => [row.status, row.sessions])),
+      verification: Object.fromEntries(groups.map((row) => [STATUS_NAMES[row.status]!, row.sessions])),
       withDecisions: sum((row) => row.decisions),
       pendingItems: sum((row) => row.pending),
       broadChanges: sum((row) => row.broad),
@@ -522,14 +521,14 @@ export class FileHistoryService {
    * says there are more.
    */
   private spellingsOf(projectId: string, mode: PathMatch, match: string): NonNullable<FileHistoryEntry["spellings"]> {
-    const path = this.pathScope(projectId, "key", mode === "exact" ? pathKey(match) : match);
+    const key = mode === "exact" ? pathKey(match) : match;
     const rows = this.db
       .prepare(
-        `SELECT path_exact AS path, COUNT(*) AS sessions FROM ${throughIndex(path.index, "sp")}
-         WHERE key_hash = ? AND project_id = ? AND path_key = ?
+        `SELECT path_exact AS path, COUNT(*) AS sessions FROM ${throughIndex("idx_session_paths_key", "sp")}
+         WHERE sp.key_hash = ? AND sp.project = ${PROJECT_NUMBER_SQL} AND sp.path_key = ?
          GROUP BY path_exact ORDER BY COUNT(*) DESC, path_exact LIMIT ${SPELLINGS_SHOWN + 1}`,
       )
-      .all(...path.parameters) as unknown as NonNullable<FileHistoryEntry["spellings"]>;
+      .all(this.hash(projectId, key), projectId, key) as unknown as NonNullable<FileHistoryEntry["spellings"]>;
     const named = new Set([...rows.map((row) => row.path), ...(mode === "exact" ? [match] : [])]);
     return named.size > 1 ? rows : [];
   }
@@ -576,7 +575,7 @@ export class FileHistoryService {
     filter: KeysetFilter,
   ): FileHistorySessionDigest[] {
     return rows.flatMap((row) => {
-      const text = texts.get(row.session_id);
+      const text = texts.get(row.session_id ?? "");
       return text ? [this.digest(row, text, level, pending, filter)] : [];
     });
   }
@@ -604,7 +603,7 @@ export class FileHistoryService {
       id: text.id,
       completedAt: text.completed_at,
       title: truncateText(title, level.title),
-      verificationStatus: row.verification_status,
+      verificationStatus: STATUS_NAMES[row.status]!,
       ...(shownDecisions.length > 0
         ? { decisions: shownDecisions.map((value) => truncateText(value, level.decision)) }
         : {}),
@@ -676,7 +675,7 @@ export class FileHistoryService {
          FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
          WHERE s.project_id = ? AND s.voided_at IS NULL`,
       )
-      .all(idListJson(rows.map((row) => row.session_id)), projectId) as unknown as SessionTextRow[];
+      .all(idListJson(rows.flatMap((row) => row.session_id ?? [])), projectId) as unknown as SessionTextRow[];
     return new Map(texts.map((row) => [row.id, row]));
   }
 
@@ -686,20 +685,16 @@ export class FileHistoryService {
     keys: string[],
   ): { items: FileHistoryResult["knowledge"]; omitted: number; scan: ScanCompleteness } {
     if (keys.length === 0) return { items: [], omitted: 0, scan: COMPLETE };
-    const rows = this.db
-      .prepare(
-        `SELECT k.id, k.title, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, k.updated_at
-         FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-         WHERE k.project_id = ? AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")}
-         ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
-      )
-      .iterate(projectId, APPLIES_TO_FETCH_ROWS) as Iterable<KnowledgeAppliesToRow>;
-    const budget = createAppliesToBudget();
-    const window = new AppliesToScanWindow(budget);
+    const candidates = new AppliesToCandidates(this.db, projectId, contexts, keys, ["active"]);
+    const { budget } = candidates;
     const matched: Array<{ row: KnowledgeAppliesToRow; strength: number }> = [];
-    for (const row of window.rows(rows)) {
+    for (const row of candidates.rows<KnowledgeAppliesToRow>(
+      "k.id, k.title, k.updated_at",
+      "k.project_id = ? AND k.status = 'active'",
+      [projectId],
+    )) {
       let strength = 0;
-      for (const pattern of appliesToEntries(row.applies_to_json, contexts, budget)) {
+      for (const { pattern } of candidates.entries(row, contexts)) {
         for (const key of keys) strength = Math.max(strength, appliesToStrength(pattern, key, budget));
       }
       if (budget.exhausted) break;
@@ -718,7 +713,7 @@ export class FileHistoryService {
         title: truncateText(row.title, KNOWLEDGE_TITLE_CHARS),
       })),
       omitted: Math.max(matched.length - KNOWLEDGE_LIMIT, 0),
-      scan: window.completeness(),
+      scan: candidates.completeness(),
     };
   }
 }

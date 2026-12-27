@@ -53,7 +53,7 @@ import {
  * has outlived the phase that was to remove it and fails (scale.bench.mjs, read-budgets.test.ts); raise this in the
  * commit that closes a phase.
  */
-export const CURRENT_PHASE = 1;
+export const CURRENT_PHASE = 3;
 
 /**
  * The last phase of the redesign (#659 names phases 0 to 5). A phase is in CURRENT_PHASE..LAST_PHASE: an entry
@@ -76,13 +76,14 @@ export function phaseProblem(phase) {
 /**
  * Why an entry attributed to `phase` no longer holds, or undefined.
  * @param {unknown} phase
+ * @param {number} [current] the phase in progress; only a test passes another
  * @returns {string | undefined}
  */
-export function phaseEnded(phase) {
+export function phaseEnded(phase, current = CURRENT_PHASE) {
   const problem = phaseProblem(phase);
   if (problem) return problem;
-  return typeof phase === "number" && phase < CURRENT_PHASE
-    ? `phase ${phase} has ended (the current phase is ${CURRENT_PHASE})`
+  return typeof phase === "number" && phase < current
+    ? `phase ${phase} has ended (the current phase is ${current})`
     : undefined;
 }
 

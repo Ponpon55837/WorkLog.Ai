@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { parseInstant, type ChangedFileChange } from "@work-intelligence/core";
+import { MAX_CHANGED_PATH_LENGTH, parseInstant, type ChangedFileChange } from "@work-intelligence/core";
 import {
   MAX_BASELINE_FINGERPRINT_PATHS,
   type BaselineFingerprint,
@@ -35,7 +35,7 @@ function parseFingerprintPaths(value: unknown): BaselineFingerprintPath[] | unde
   for (const entry of value) {
     if (!entry || typeof entry !== "object") return undefined;
     const { path, index, worktree } = entry as Record<string, unknown>;
-    if (typeof path !== "string" || path.length === 0 || path.length > 1_000) return undefined;
+    if (typeof path !== "string" || path.length === 0 || path.length > MAX_CHANGED_PATH_LENGTH) return undefined;
     if (!isBoundedString(index) || !isBoundedString(worktree)) return undefined;
     paths.push({ path, index, worktree });
   }

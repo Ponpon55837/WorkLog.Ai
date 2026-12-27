@@ -66,7 +66,7 @@ import {
   resolveStoredOverlaps,
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
-import { runReadUpkeep } from "./read-upkeep.js";
+import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -88,7 +88,11 @@ const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = ["active", "ar
 /** The sections a Session shows, in the order its share is filled. */
 const CONTEXT_SECTIONS = ["decisions", "outcomes", "nextSteps"] as const satisfies readonly KnowledgeCandidateSection[];
 const SUMMARY_PREVIEW_LIMIT = 240;
-const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
+const CANDIDATE_REQUESTS: RequestQueue = {
+  table: "knowledge_candidate_requests",
+  from: throughIndex("idx_knowledge_candidate_requests_processing", "r"),
+  failureReason: "Knowledge 候選整理超過 30 分鐘仍未完成，可重新處理。",
+};
 const OPEN_STATUSES: readonly KnowledgeCandidateRequestStatus[] = ["pending", "processing", "failed"];
 const OPEN_STATUSES_SQL = `(${OPEN_STATUSES.map((status) => `'${status}'`).join(", ")})`;
 const CLOSED_REASON = "This request is already completed or cancelled.";
@@ -576,8 +580,8 @@ export class KnowledgeCandidateService {
     }
     const project = decision.project;
     const write = (): RequestKnowledgeCandidatesResult => {
-      this.recoverStale();
       return runImmediateTransaction(this.db, () => {
+        this.recoverStale();
         const open = this.openRequestOf(project.id);
         if (open) {
           return { outcome: "knowledge_candidate_request", duplicate: true, request: toRequest(open) };
@@ -1127,25 +1131,7 @@ export class KnowledgeCandidateService {
     return row ? toCandidate(row) : undefined;
   }
 
-  private recoverStale(now = Date.now()): void {
-    const cutoff = new Date(now - PROCESSING_TIMEOUT_MS).toISOString();
-    const stale = this.db
-      .prepare(
-        `SELECT 1 FROM ${throughIndex("idx_knowledge_candidate_requests_processing", "r")}
-         WHERE r.status = 'processing' AND r.started_at IS NOT NULL AND r.started_at <= ? LIMIT 1`,
-      )
-      .get(cutoff);
-    if (!stale) return;
-    runReadUpkeep(() => {
-      runImmediateTransaction(this.db, () =>
-        this.db
-          .prepare(
-            `UPDATE knowledge_candidate_requests
-             SET status = 'failed', failure_reason = 'Knowledge 候選整理超過 30 分鐘仍未完成，可重新處理。'
-             WHERE status = 'processing' AND started_at IS NOT NULL AND started_at <= ?`,
-          )
-          .run(cutoff),
-      );
-    });
+  private recoverStale(): void {
+    failStalledRequests(this.db, CANDIDATE_REQUESTS);
   }
 }

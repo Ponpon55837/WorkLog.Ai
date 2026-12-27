@@ -17,8 +17,15 @@ const DERIVED: Record<string, string> = {
   projection_skips: "what a projection could not read; found again when it builds",
   projection_walks: "where a projection's unfinished walk stands",
   session_paths: "the paths each Session changed, read from its own row",
+  session_path_sets: "a hash of each Session's paths, to tell that they changed",
   path_stats: "counts per path, kept from session_paths",
-  search_chunks: "search index and derived raw-content hashes, built from the source rows",
+  graph_file_totals: "how many files a project's live Sessions list and how often, kept from session_paths",
+  session_texts: "which Sessions the list's text search holds, read from the Session rows",
+  session_text_fts: "full-text index of the Sessions' own text",
+  knowledge_applies: "keys of the paths a Knowledge applies to, kept from knowledge",
+  search_documents: "search index: each document's chunk hashes, built from the source rows",
+  search_raw_chunks: "search index: derived raw-content hashes, built from the source rows",
+  search_path_refs: "search index: which documents have a path, built from the source rows",
   search_paths: "search index paths, built from the source rows",
   search_fts: "full-text index of the chunks",
 };
@@ -26,8 +33,6 @@ const DERIVED: Record<string, string> = {
 /** Not project data, and left as a restore brings them. */
 const KEPT_AFTER_RESTORE: Record<string, string> = {
   schema_migrations: "schema version bookkeeping",
-  related_work_paths: "derived confirmed Session file postings; rebuilt, FK cascades on permanent deletion",
-  related_work_dirty: "id-only file-posting rebuild queue; FK cascades on permanent deletion",
   project_data_import_audits: "content-free audit of imports on this machine",
   project_deletion_audit: "content-free audit that must outlive the deleted project",
   session_deletion_audit: "content-free audit (ids, time, counts) that must outlive the deleted Session",
@@ -61,7 +66,7 @@ function userTables(db: DatabaseSync): string[] {
       .all() as Array<{ name: string }>
   )
     .map((row) => row.name)
-    .filter((name) => !name.startsWith("search_fts_"));
+    .filter((name) => !/^(search_fts|session_text_fts)_|^session_text_terms$/.test(name));
 }
 
 function columns(db: DatabaseSync, table: string): string[] {
@@ -84,15 +89,22 @@ describe("project data coverage", () => {
     expect(Object.keys(DERIVED).filter((table) => table in KEPT_AFTER_RESTORE)).toEqual([]);
     expect(Object.keys(NOT_PROJECT_DATA).filter((table) => !userTables(db).includes(table))).toEqual([]);
     expect(Object.keys(DERIVED).sort()).toEqual([
+      "graph_file_totals",
+      "knowledge_applies",
       "path_stats",
       "projection_skips",
       "projection_state",
       "projection_walks",
       "record_changes",
-      "search_chunks",
+      "search_documents",
       "search_fts",
+      "search_path_refs",
       "search_paths",
+      "search_raw_chunks",
+      "session_path_sets",
       "session_paths",
+      "session_text_fts",
+      "session_texts",
     ]);
     // What a restore, redaction or upgrade forgets is exactly the derived side.
     expect([...DERIVED_TABLES].sort()).toEqual(Object.keys(DERIVED).sort());
@@ -146,8 +158,8 @@ describe("project data coverage", () => {
   });
 
   it("keeps raw handoff hashes on the rebuildable search index", () => {
-    expect(columns(db, "search_chunks")).toContain("content_hash");
-    expect(NOT_PROJECT_DATA.search_chunks).toContain("derived raw-content hashes");
+    expect(columns(db, "search_raw_chunks")).toContain("content_hash");
+    expect(NOT_PROJECT_DATA.search_raw_chunks).toContain("derived raw-content hashes");
   });
 
   it("moves the counter by exactly one trigger for each operation on every project data table only", () => {

@@ -197,23 +197,25 @@ CREATE INDEX IF NOT EXISTS idx_session_work_summary_updates_session ON session_w
  * dropped, and that no product statement names an index another way.
  */
 export const NAMED_READ_INDEXES = {
+  idx_sessions_walk_place: {
+    table: "sessions",
+    sql: "CREATE INDEX idx_sessions_walk_place ON sessions(walk_seq, voided_at, project_id, completed_at, id)",
+  },
   idx_session_paths_key: {
     table: "session_paths",
-    sql: `CREATE INDEX idx_session_paths_key ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC)`,
+    sql: "CREATE INDEX idx_session_paths_key ON session_paths(key_hash, counted, completed_at)",
   },
-  idx_session_paths_exact: {
+  idx_session_paths_spelling: {
     table: "session_paths",
-    sql: `CREATE INDEX idx_session_paths_exact ON session_paths(exact_hash, completed_at DESC, session_walk_seq DESC)`,
-  },
-  idx_session_paths_narrow: {
-    table: "session_paths",
-    sql: `CREATE INDEX idx_session_paths_narrow ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC)
-      WHERE key_head = 1 AND role = 'changed' AND file_count <= 20`,
+    // The rows whose name is not the key itself: a common file has many rows, and a rare spelling of it is one seek.
+    sql: `CREATE INDEX idx_session_paths_spelling ON session_paths(key_hash, id & 31)
+        WHERE folded_key IS NOT NULL OR stored_as IS NOT NULL`,
   },
   idx_path_stats_rank: {
     table: "path_stats",
+    // Ascending and read backwards: paths arrive in time order, and a descending key would split each page in half.
     sql: `CREATE INDEX idx_path_stats_rank
-        ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key)`,
+        ON path_stats(project, session_count, failed_count, last_changed_at, path_key DESC)`,
   },
   idx_sessions_completed: {
     table: "sessions",
@@ -333,6 +335,11 @@ export const NAMED_READ_INDEXES = {
     table: "outstanding_cleanup_proposal_evidence",
     sql: "CREATE INDEX idx_outstanding_cleanup_evidence_session ON outstanding_cleanup_proposal_evidence(session_id, project_id)",
   },
+  // The Knowledge whose appliesTo may cover a path (migration 81); the primary key it carries holds the Knowledge id.
+  idx_knowledge_applies_key: {
+    table: "knowledge_applies",
+    sql: "CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project)",
+  },
   idx_knowledge_project_status_updated_walk: {
     table: "knowledge",
     sql: "CREATE INDEX idx_knowledge_project_status_updated_walk ON knowledge(project_id, status, updated_at DESC, walk_seq DESC)",
@@ -353,6 +360,10 @@ export const NAMED_READ_INDEXES = {
   ux_sessions_walk_seq: {
     table: "sessions",
     sql: "CREATE UNIQUE INDEX ux_sessions_walk_seq ON sessions(walk_seq)",
+  },
+  ux_projects_walk_seq: {
+    table: "projects",
+    sql: "CREATE UNIQUE INDEX ux_projects_walk_seq ON projects(walk_seq)",
   },
   ux_knowledge_walk_seq: {
     table: "knowledge",
@@ -471,21 +482,9 @@ export const NAMED_READ_INDEXES = {
     table: "knowledge",
     sql: "CREATE INDEX idx_knowledge_project_superseding ON knowledge(project_id, created_at DESC, walk_seq DESC) WHERE supersedes_id IS NOT NULL",
   },
-  idx_search_paths_basename: {
-    table: "search_paths",
-    sql: "CREATE INDEX idx_search_paths_basename ON search_paths(project_id, basename, doc_type)",
-  },
-  idx_search_paths_path: {
-    table: "search_paths",
-    sql: "CREATE INDEX idx_search_paths_path ON search_paths(project_id, path, doc_type)",
-  },
-  idx_search_chunks_doc: {
-    table: "search_chunks",
-    sql: "CREATE INDEX idx_search_chunks_doc ON search_chunks(doc_type, doc_id)",
-  },
-  idx_search_chunks_raw_content_hash: {
-    table: "search_chunks",
-    sql: "CREATE INDEX idx_search_chunks_raw_content_hash ON search_chunks(project_id, content_hash, doc_date, doc_id) WHERE field = 'raw' AND content_hash IS NOT NULL",
+  idx_search_raw_chunks_hash: {
+    table: "search_raw_chunks",
+    sql: "CREATE INDEX idx_search_raw_chunks_hash ON search_raw_chunks(content_hash)",
   },
   idx_knowledge_feedback_session_occurred: {
     table: "knowledge_feedback",
@@ -559,7 +558,7 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_session_links_2: { table: "session_links", origin: "u" },
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
   sqlite_autoindex_sessions_1: { table: "sessions", origin: "pk" },
-  sqlite_autoindex_session_paths_1: { table: "session_paths", origin: "pk" },
+  sqlite_autoindex_search_documents_1: { table: "search_documents", origin: "u" },
   sqlite_autoindex_agent_review_requests_1: { table: "agent_review_requests", origin: "pk" },
   sqlite_autoindex_agent_review_request_items_2: { table: "agent_review_request_items", origin: "u" },
   // UNIQUE(request_id, position), the table's third constraint: a snapshot in position order.
@@ -585,7 +584,17 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
  * index whose leading column a condition names, so such a condition is written `+alias.column`. Neither key has an
  * index `throughIndex` could name.
  */
-export function byRowid(table: "search_chunks" | "search_paths", alias: string): string {
+export function byRowid(
+  table:
+    | "search_documents"
+    | "search_raw_chunks"
+    | "search_paths"
+    | "search_path_refs"
+    | "session_paths"
+    | "path_stats"
+    | "graph_file_totals",
+  alias: string,
+): string {
   return `${table} ${alias} NOT INDEXED`;
 }
 

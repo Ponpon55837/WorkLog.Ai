@@ -127,9 +127,10 @@ describe("migration 72 fills in the positions", () => {
            checked_through_session_id = ?`,
       )
       .run(label);
-  const revision = (db: DatabaseSync) => db.prepare("SELECT data_revision FROM change_revisions").get();
+  const revision = (db: DatabaseSync) =>
+    Number(db.prepare("SELECT data_revision FROM change_revisions").get()!.data_revision);
 
-  it("gives a page without a position its save time, leaving the pending Sessions and the revision as they were", () => {
+  it("gives a page without a position its save time, leaving the pending Sessions as they were", () => {
     const { db, finalize, newIds, write, stored, upgradeAgain } = setup();
     write(finalize());
     const pending = [finalize(), finalize()];
@@ -141,7 +142,8 @@ describe("migration 72 fills in the positions", () => {
     upgradeAgain();
 
     expect(stored()).toEqual({ at: saved, id: null, label: null });
-    expect(revision(db)).toEqual(before);
+    // Migration 77 numbers the one project; nothing else moves it.
+    expect(revision(db)).toBe(before + 1);
     expect(newIds()).toEqual(pending);
   });
 

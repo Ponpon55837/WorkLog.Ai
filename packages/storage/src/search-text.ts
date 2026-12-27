@@ -67,9 +67,11 @@ function splitIdentifier(run: string): string[] {
     .split(" ");
 }
 
-export function tokenize(text: string): string[] {
+/** The words of the text in order, read no further than the match that makes them `enough`. */
+function firstTokens(text: string, enough: number): string[] {
   const tokens: string[] = [];
   for (const match of text.normalize("NFKC").matchAll(TOKEN_RUN)) {
+    if (tokens.length >= enough) break;
     const [, symbolLanguage, cjk, word] = match;
     if (symbolLanguage) {
       tokens.push(SYMBOL_LANGUAGE_TOKENS[symbolLanguage.toLowerCase()]!);
@@ -98,6 +100,15 @@ export function tokenize(text: string): string[] {
     }
   }
   return tokens;
+}
+
+export function tokenize(text: string): string[] {
+  return firstTokens(text, Infinity);
+}
+
+/** Whether `tokenize` finds a word in the text. */
+export function hasWord(text: string): boolean {
+  return firstTokens(text, 1).length > 0;
 }
 
 export interface QueryWord {

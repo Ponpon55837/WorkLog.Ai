@@ -46,7 +46,7 @@ import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-
 import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
-import { clearDerived } from "./projector/derived-tables.js";
+import { clearDerived, clearOwedDerived } from "./projector/derived-tables.js";
 import { currentKey, type RestoreExpectation, sourceKey } from "./restore-keys.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
@@ -366,8 +366,8 @@ export function cleanupOrphanedStagingDirectories(
 
 /**
  * A verified copy of `db` in a private staging directory beside `target` (the same disk, so it can be published by a
- * link or a rename): VACUUM INTO gives a consistent copy even while other connections write through WAL. The caller
- * publishes it and removes the directory.
+ * link or a rename): VACUUM INTO gives a consistent copy even while other connections write through WAL. Words of deleted
+ * records that the source has yet to merge away do not go into it. The caller publishes it and removes the directory.
  */
 function stageSnapshot(
   db: DatabaseSync,
@@ -383,6 +383,12 @@ function stageSnapshot(
     db.prepare("VACUUM INTO ?").run(file);
     // The private staging directory protects the file while it is created; chmod it before publication.
     chmodSync(file, 0o600);
+    const copy = openDatabaseConnection(file);
+    try {
+      clearOwedDerived(copy);
+    } finally {
+      copy.close();
+    }
     verifySnapshot(file, "The snapshot");
   } catch (error) {
     removeStaging(directory);

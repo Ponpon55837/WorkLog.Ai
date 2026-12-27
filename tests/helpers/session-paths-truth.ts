@@ -102,6 +102,7 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
     if (exact === undefined) note("invalid_path");
     else if (!changed.includes(exact)) changed.push(exact);
   }
+  const namesOf = (path: string): string[] => strings.filter((item) => exactOf(item) === path);
   const items: Array<{ to: string; from: string | null; renamed: boolean }> = [];
   for (const item of listOf(session.changed_file_changes_json, note)) {
     const entry = item as { path?: unknown; previousPath?: unknown; status?: unknown } | null;
@@ -150,14 +151,19 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
       path_exact: each.path,
       path_key: each.key,
       key_hash: hashOf(session.project_id, each.key, bits),
-      exact_hash: hashOf(session.project_id, each.path, bits),
       key_head: heads.get(each.key) === each ? 1 : 0,
-      role: each.changed ? "changed" : "rename",
-      file_count: strings.length,
+      changed: each.changed ? 1 : 0,
+      counted: each.changed && heads.get(each.key) === each && strings.length <= 20 ? 1 : 0,
+      broad: strings.length > 20 ? 1 : 0,
       completed_at: new Date(session.completed_at).getTime(),
       session_walk_seq: session.walk_seq,
+      tag: hashOf(session.project_id, each.path, bits) % 32,
       verification_status: status,
       confirmed: session.changed_files_confirmed,
+      stored_as:
+        !each.changed || JSON.stringify(namesOf(each.path)) === JSON.stringify([each.path])
+          ? null
+          : JSON.stringify(namesOf(each.path)),
     })),
   };
 }
@@ -166,11 +172,12 @@ const compare = (a: string, b: string): number => Buffer.compare(Buffer.from(a),
 const sorted = <T extends Row>(rows: T[], ...fields: string[]): T[] =>
   rows.sort((a, b) => fields.reduce((order, field) => order || compare(String(a[field]), String(b[field])), 0));
 
-/** The three sets as the facts give them. */
+/** The four sets as the facts give them. */
 export function pathTruth(db: DatabaseSync, bits = 48) {
   const rows: Row[] = [];
   const skips: Row[] = [];
   const stats = new Map<string, Row>();
+  const files = new Map<string, { names: Set<unknown>; edges: number }>();
   const sessions = all<Session>(
     db,
     `SELECT id, project_id, completed_at, walk_seq, voided_at, changed_files_confirmed, changed_files_json,
@@ -180,8 +187,21 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
     const own = sessionTruth(session, bits);
     for (const row of own.rows) rows.push(row);
     for (const reason of own.skips) skips.push({ entity_id: session.id, reason, project_id: session.project_id });
+    // Every name a Session with rows lists, as stored.
+    const names = own.rows.flatMap((row) =>
+      row.changed === 0
+        ? []
+        : row.stored_as === null
+          ? [row.path_exact]
+          : (JSON.parse(String(row.stored_as)) as string[]),
+    );
+    if (names.length > 0) {
+      const held = files.get(session.project_id) ?? { names: new Set(), edges: 0 };
+      for (const name of names) held.names.add(name);
+      files.set(session.project_id, { ...held, edges: held.edges + names.length });
+    }
     // A Session counts for a key when it lists some spelling of it as changed and lists at most 20 names.
-    const listed = own.rows.filter((row) => row.role === "changed" && (row.file_count as number) <= 20);
+    const listed = own.rows.filter((row) => row.counted === 1);
     for (const key of new Set(listed.map((row) => row.path_key as string))) {
       const at = JSON.stringify([session.project_id, key]);
       const { verification_status: status, completed_at: time } = listed[0]!;
@@ -205,15 +225,46 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
   return {
     rows: sorted(rows, "session_id", "path_exact"),
     stats: sorted([...stats.values()], "project_id", "path_key"),
+    files: sorted(
+      [...files].map(([project_id, { names, edges }]) => ({ project_id, files: names.size, edges })),
+      "project_id",
+    ),
     skips: sorted(skips, "entity_id", "reason"),
   };
 }
 
-/** The same three sets as the projection stores them. */
+/** The id behind a short number, and the number itself where no such row is left. */
+const idOf = (table: "sessions" | "projects", number: string): string =>
+  `COALESCE((SELECT id FROM ${table} WHERE walk_seq = ${number}), ${number})`;
+
+/** The same four sets as the projection stores them, with every short number read back. */
 export function pathTables(db: DatabaseSync) {
   return {
-    rows: sorted(all(db, "SELECT * FROM session_paths"), "session_id", "path_exact"),
-    stats: sorted(all(db, "SELECT * FROM path_stats"), "project_id", "path_key"),
+    rows: sorted(
+      all(
+        db,
+        `SELECT ${idOf("sessions", "p.session_walk_seq")} AS session_id, ${idOf("projects", "p.project")} AS project_id,
+           path_exact, path_key, key_hash, key_head, changed, counted, broad, completed_at, session_walk_seq,
+           id % 32 AS tag,
+           json_extract('["failed","in_progress","not_run","not_supplied","passed"]', '$[' || status || ']')
+             AS verification_status, confirmed, stored_as FROM session_paths p`,
+      ),
+      "session_id",
+      "path_exact",
+    ),
+    stats: sorted(
+      all(
+        db,
+        `SELECT ${idOf("projects", "p.project")} AS project_id, path_key, session_count, failed_count, not_run_count,
+           last_changed_at FROM path_stats p`,
+      ),
+      "project_id",
+      "path_key",
+    ),
+    files: sorted(
+      all(db, `SELECT ${idOf("projects", "p.project")} AS project_id, files, edges FROM graph_file_totals p`),
+      "project_id",
+    ),
     skips: sorted(
       all(db, "SELECT entity_id, reason, project_id FROM projection_skips WHERE name = 'session_paths'"),
       "entity_id",
@@ -227,12 +278,37 @@ export const groupedStats = (db: DatabaseSync) =>
   sorted(
     all(
       db,
-      `SELECT project_id, path_key, COUNT(*) AS session_count,
-         SUM(verification_status = 'failed') AS failed_count, SUM(verification_status = 'not_run') AS not_run_count,
+      `SELECT ${idOf("projects", "p.project")} AS project_id, path_key, COUNT(*) AS session_count,
+         SUM(status = 0) AS failed_count, SUM(status = 2) AS not_run_count,
          MAX(completed_at) AS last_changed_at
-       FROM session_paths WHERE key_head = 1 AND role = 'changed' AND file_count <= 20
-       GROUP BY project_id, path_key`,
+       FROM session_paths p WHERE counted = 1
+       GROUP BY project, path_key`,
     ),
     "project_id",
     "path_key",
   );
+
+/** What `session_path_sets` holds: per Session with rows, its number and the hash of them. */
+export const pathSets = (db: DatabaseSync) =>
+  all(db, "SELECT session_id, walk_seq, lower(hex(paths_hash)) AS hash FROM session_path_sets ORDER BY walk_seq");
+
+/** The same from the rows now in `session_paths`: a hash that is not theirs would hide a difference for good. */
+export function hashedPathSets(db: DatabaseSync) {
+  const rows = db
+    .prepare(
+      `SELECT id, project, path_exact, folded_key, key_hash, completed_at, key_head, changed, broad, confirmed, status,
+         stored_as FROM session_paths ORDER BY id`,
+    )
+    .all();
+  const sets = new Map<number, string>();
+  for (const row of rows) {
+    const walkSeq = Math.floor((row.id as number) / 65_536);
+    sets.set(walkSeq, (sets.get(walkSeq) ?? "") + JSON.stringify(Object.values(row)));
+  }
+  const idOfSession = db.prepare("SELECT id FROM sessions WHERE walk_seq = ?");
+  return [...sets].map(([walk_seq, text]) => ({
+    session_id: (idOfSession.get(walk_seq) as { id: string } | undefined)?.id ?? null,
+    walk_seq,
+    hash: createHash("sha256").update(text).digest("hex").slice(0, 16),
+  }));
+}

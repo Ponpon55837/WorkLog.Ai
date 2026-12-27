@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isDatabaseBusyError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import {
   CHECKPOINT_MODES,
@@ -9,20 +10,25 @@ import {
   expectedEventCount,
   idempotencyKey,
   paddingFor,
+  type Role,
   SWEEPING_WRITERS,
 } from "./stress-support.js";
+import { addAndDelete, queueBacklog } from "./stress-churn.js";
+import { followQueue, measureEventLoop, measureHolds, SampleSet } from "./stress-samples.js";
 import { STRESS_PROJECTIONS } from "./stress-projection.js";
 
-type Role = "writer" | "sweeper" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter";
 type Message = { type: string; [key: string]: unknown };
 
 interface WorkerConfig {
   databasePath: string;
   projectRoot: string;
+  churnRoot: string;
   seed: number;
   writer?: number;
   startSeq?: number;
   snapshotDirectory?: string;
+  /** False for a control run: no process of it runs a sweep, and there is no projection to read. */
+  advance: boolean;
 }
 
 interface Counters {
@@ -33,8 +39,14 @@ interface Counters {
 }
 
 const BUSY_TIMEOUT_MS = 5000;
+const REQUEST_EVERY_MS = 20;
+const EVENT_LOOP_EVERY_MS = 10;
+const OBSERVE_EVERY_MS = 10;
 const counters: Counters = { ops: 0, busy: 0, otherErrors: 0, extra: {} };
+const samples = new SampleSet();
 let stopping = false;
+/** A writer's own write is running: whatever else takes the write lock in these processes is a projection's slice. */
+let writing = false;
 const inbox: Message[] = [];
 const waiting: Array<{ types: string[]; resolve: (message: Message) => void }> = [];
 
@@ -59,10 +71,6 @@ function recordFailure(error: unknown, context: string): void {
   } else fail(error, context);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 process.on("message", (message: Message) => {
   if (message.type === "stop") stopping = true;
   const index = waiting.findIndex((entry) => entry.types.includes(message.type));
@@ -77,7 +85,7 @@ function receive(...types: string[]): Promise<Message> {
 }
 
 function reportStats(): void {
-  send({ type: "stats", ...counters });
+  send({ type: "stats", ...counters, samples: samples.take() });
 }
 
 function writeOne(store: WorkIntelligenceStore, config: WorkerConfig, writer: number, seq: number): string {
@@ -118,13 +126,31 @@ async function openStore(databasePath: string): Promise<WorkIntelligenceStore | 
   }
 }
 
+function measuredWrite(store: WorkIntelligenceStore, config: WorkerConfig, writer: number, seq: number): string {
+  writing = true;
+  try {
+    return samples.time("foregroundWrite", () => writeOne(store, config, writer, seq));
+  } finally {
+    writing = false;
+  }
+}
+
+function measureOwnHolds(store: WorkIntelligenceStore): void {
+  measureHolds(store.databaseHandle, samples, () => (writing ? "foregroundHold" : "advanceHold"));
+}
+
+function startSweep(store: WorkIntelligenceStore, config: WorkerConfig): void {
+  if (config.advance) store.startProjectionSweep(STRESS_PROJECTIONS);
+}
+
 /** "go" for write N+1 follows the ack of N, so at most one committed write is ever unacknowledged. */
 async function runWriter(config: WorkerConfig): Promise<void> {
   const writer = config.writer ?? 0;
   let seq = config.startSeq ?? 1;
   const store = await openStore(config.databasePath);
   if (!store) return;
-  if (writer < SWEEPING_WRITERS) store.startProjectionSweep(STRESS_PROJECTIONS);
+  measureOwnHolds(store);
+  if (writer < SWEEPING_WRITERS) startSweep(store, config);
   send({ type: "ready" });
   try {
     for (;;) {
@@ -132,7 +158,7 @@ async function runWriter(config: WorkerConfig): Promise<void> {
       if (message.type === "stop") break;
       for (let attempt = 0; ; attempt += 1) {
         try {
-          const outcome = writeOne(store, config, writer, seq);
+          const outcome = measuredWrite(store, config, writer, seq);
           counters.ops += 1;
           // A search catches the index up with the writes so far: index writes beside the other writers.
           if (seq % 10 === 0) store.search("stress");
@@ -159,11 +185,82 @@ async function runSweeper(config: WorkerConfig): Promise<void> {
   const store = await openStore(config.databasePath);
   if (!store) return;
   try {
-    store.startProjectionSweep(STRESS_PROJECTIONS);
+    measureOwnHolds(store);
+    startSweep(store, config);
     send({ type: "ready" });
     await receive("stop");
   } finally {
     store.close();
+  }
+}
+
+/** Deletions, and every third time a backlog of more than one slice; it runs no sweep. */
+async function runChurner(config: WorkerConfig): Promise<void> {
+  const random = createRandom(config.seed ^ 0x5005);
+  const store = await openStore(config.databasePath);
+  if (!store) return;
+  send({ type: "ready" });
+  try {
+    for (let round = 0; !stopping; round += 1) {
+      try {
+        if (round % 3 === 0) queueBacklog(store.databaseHandle, `round ${round}`);
+        else addAndDelete(store, config.churnRoot, `round-${round}`);
+        counters.ops += 1;
+      } catch (error) {
+        recordFailure(error, `churn round ${round}`);
+      }
+      await sleep(400 + Math.floor(random() * 600));
+    }
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * The API's thread: a sweep and requests on one event loop. Requests are due at fixed times whatever the thread does,
+ * and read what no projection serves, so that they are the same work with and without projections.
+ */
+async function runApi(config: WorkerConfig): Promise<void> {
+  const store = await openStore(config.databasePath);
+  if (!store) return;
+  measureOwnHolds(store);
+  startSweep(store, config);
+  send({ type: "ready" });
+  const stopMeasuring = measureEventLoop(samples, EVENT_LOOP_EVERY_MS);
+  try {
+    for (let due = performance.now(); !stopping; due += REQUEST_EVERY_MS) {
+      await sleep(Math.max(0, due - performance.now()));
+      try {
+        store.listSessionsByCursor({}, { limit: 20 });
+        samples.record("request", performance.now() - due);
+        counters.ops += 1;
+      } catch (error) {
+        recordFailure(error, "request");
+      }
+    }
+  } finally {
+    stopMeasuring();
+    store.close();
+  }
+}
+
+async function runObserver(config: WorkerConfig): Promise<void> {
+  const db = new DatabaseSync(config.databasePath, { readOnly: true });
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  const look = followQueue(db, samples);
+  send({ type: "ready" });
+  try {
+    while (!stopping) {
+      try {
+        look();
+        counters.ops += 1;
+      } catch (error) {
+        recordFailure(error, "observe");
+      }
+      await sleep(OBSERVE_EVERY_MS);
+    }
+  } finally {
+    db.close();
   }
 }
 
@@ -281,25 +378,31 @@ async function runSnapshotter(config: WorkerConfig): Promise<void> {
   }
 }
 
+const ROLES: Record<Role, (config: WorkerConfig) => Promise<void>> = {
+  writer: runWriter,
+  sweeper: runSweeper,
+  "reader-long": runLongReader,
+  "reader-short": runShortReader,
+  checkpointer: runCheckpointer,
+  snapshotter: runSnapshotter,
+  churner: runChurner,
+  api: runApi,
+  observer: runObserver,
+};
+
 async function main(): Promise<void> {
   const [role, rawConfig] = process.argv.slice(2) as [Role, string];
   const config = JSON.parse(rawConfig) as WorkerConfig;
   process.env.WI_STRESS_ROLE = role === "writer" ? `writer-${config.writer ?? 0}` : role;
   const statsTimer = setInterval(reportStats, 1000);
   try {
-    if (role === "writer") await runWriter(config);
-    else if (role === "sweeper") await runSweeper(config);
-    else if (role === "reader-long") await runLongReader(config);
-    else if (role === "reader-short") await runShortReader(config);
-    else if (role === "checkpointer") await runCheckpointer(config);
-    else if (role === "snapshotter") await runSnapshotter(config);
-    else throw new Error(`Unknown stress role: ${String(role)}`);
+    await ROLES[role](config);
   } catch (error) {
     fail(error, `${role} crashed`);
   } finally {
     clearInterval(statsTimer);
   }
-  send({ type: "final", ...counters });
+  send({ type: "final", ...counters, samples: samples.take() });
 }
 
 await main();

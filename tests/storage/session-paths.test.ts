@@ -2,12 +2,17 @@
 // only an older build or a hand could have written.
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { backupDatabase, restoreDatabase } from "../../packages/storage/src/backup.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
+import { projectionStanding, resetProjection } from "../../packages/storage/src/projector/projector.js";
+import { FileEntries } from "../../packages/storage/src/query/graph-files.js";
+import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { observeReads } from "../helpers/observe-reads.js";
 import { checkPaths, closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { pathTables, pathTruth } from "../helpers/session-paths-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
@@ -32,7 +37,7 @@ function world(...names: string[]) {
     return { id: project.id, name, root };
   });
   let serial = 0;
-  const finalize = (files: string[], { day = 1, status = "passed" as const, project = 0 } = {}) => {
+  const finalize = (files: string[], { day = 1, status = "passed" as "passed" | "failed", project = 0 } = {}) => {
     const result = store.finalizeSession({
       projectRoot: projects[project]!.root,
       idempotencyKey: `k${(serial += 1)}`,
@@ -59,7 +64,8 @@ function world(...names: string[]) {
   const rows = (id: string) =>
     all(
       db,
-      "SELECT path_exact AS path, role, key_head AS head FROM session_paths WHERE session_id = ? ORDER BY path_exact",
+      `SELECT path_exact AS path, counted, key_head AS head FROM session_paths
+       WHERE session_walk_seq = (SELECT walk_seq FROM sessions WHERE id = ?) ORDER BY path_exact`,
       id,
     );
   const skips = () => all(db, "SELECT entity_id AS id, reason, project_id AS project FROM projection_skips");
@@ -69,6 +75,91 @@ function world(...names: string[]) {
 
 const day = (n: number): number => Date.parse(`2026-01-0${n}T00:00:00.000Z`);
 const names = (count: number, prefix = "f"): string[] => Array.from({ length: count }, (_, i) => `${prefix}${i}.ts`);
+
+describe("a file most Sessions spell one way", () => {
+  const SESSIONS = 150;
+  const COMMON = "src/lib/hot.ts";
+
+  /** The VM steps of the largest statement `act` runs over `session_paths`. */
+  function largestRead(db: DatabaseSync, act: () => unknown): number {
+    const { reads } = observeReads(db, act);
+    const steps = reads.filter(({ sql }) => sql.includes("session_paths")).map(({ vmSteps }) => vmSteps!);
+    expect(steps.length).toBeGreaterThan(0);
+    return Math.max(...steps);
+  }
+
+  it.runIf(vmStepsAvailable()).each([
+    { name: "a name that is not its path", other: "src//lib/hot.ts", perSession: 0 },
+    { name: "another case", other: "src/lib/Hot.ts", perSession: 0 },
+    // Passing over a row of another spelling is a step of the index alone: its row is not read.
+    {
+      name: "the lower case of a name with a capital",
+      other: "src/lib/cold.ts",
+      common: "src/lib/Cold.ts",
+      perSession: 6,
+    },
+  ])("finds $name without reading the others' rows", ({ other, common = COMMON, perSession }) => {
+    const w = world();
+    for (let at = 0; at < SESSIONS; at += 1) w.finalize([common]);
+    const id = w.finalize(["x.ts"]);
+    w.settled();
+    const fixed = 200;
+    for (const files of [[other], [common], [other], []]) {
+      w.files(id, files);
+      expect(largestRead(w.db, () => slice(w.db, SESSION_PATHS, "changes"))).toBeLessThan(
+        fixed + perSession * SESSIONS,
+      );
+      w.settled();
+    }
+    const count = (name: string, enough: number) => new FileEntries(w.db).count(w.projects[0]!.id, name, enough);
+    w.files(id, [other]);
+    w.settled();
+    for (const [name, entries] of [
+      [other, 1],
+      [common, SESSIONS],
+      [`./${common}`, 0],
+      [common.toUpperCase(), 0],
+    ] as const) {
+      expect(count(name, SESSIONS + 1), name).toBe(entries);
+    }
+    expect(largestRead(w.db, () => count(other, 1))).toBeLessThan(fixed + perSession * SESSIONS);
+  });
+
+  it.runIf(vmStepsAvailable())("passes the rows of the old spelling once after a rename in case only", () => {
+    const w = world();
+    for (let at = 0; at < SESSIONS; at += 1) w.finalize(["src/lib/Cold.ts"]);
+    w.settled();
+    const reads = [2, 3, 4].map((day) => {
+      w.finalize(["src/lib/cold.ts"], { day });
+      const steps = largestRead(w.db, () => slice(w.db, SESSION_PATHS, "changes"));
+      w.settled();
+      return steps;
+    });
+    expect(reads[0]).toBeGreaterThan(3 * SESSIONS);
+    expect(Math.max(...reads.slice(1))).toBeLessThan(200);
+  });
+});
+
+describe("a Session that moves to another project", () => {
+  it("leaves what a build from nothing makes, on both sides", () => {
+    const w = world("one", "two");
+    const files = ["src/a.ts", "src//b.ts", "SRC/a.ts"];
+    const id = w.finalize(files);
+    w.finalize(["src/a.ts"], { project: 0 });
+    w.finalize(["src/b.ts"], { project: 1 });
+    w.settled();
+    for (const { id: project } of [w.projects[1]!, w.projects[0]!]) {
+      w.write(id, "project_id", project);
+      w.settled();
+      const moved = all(w.db, "SELECT * FROM session_paths ORDER BY id");
+      const sets = all(w.db, "SELECT * FROM session_path_sets ORDER BY session_id");
+      resetProjection(w.db, SESSION_PATHS);
+      w.settled();
+      expect(all(w.db, "SELECT * FROM session_paths ORDER BY id")).toEqual(moved);
+      expect(all(w.db, "SELECT * FROM session_path_sets ORDER BY session_id")).toEqual(sets);
+    }
+  });
+});
 
 describe("path_stats", () => {
   it("returns to what it was when a Session goes from 5 files to 60 and back", () => {
@@ -104,8 +195,8 @@ describe("path_stats", () => {
     w.files(id, ["src/A.ts", "src/a.ts"]);
     w.settled();
     expect(w.rows(id)).toEqual([
-      { path: "src/A.ts", role: "changed", head: 1 },
-      { path: "src/a.ts", role: "changed", head: 0 },
+      { path: "src/A.ts", counted: 1, head: 1 },
+      { path: "src/a.ts", counted: 0, head: 0 },
     ]);
     expect(w.stats()).toEqual([{ key: "src/a.ts", n: 1, last: day(1) }]);
   });
@@ -116,8 +207,8 @@ describe("path_stats", () => {
     w.renames(id, [{ path: "new.ts", previousPath: "old.ts", status: "renamed" }]);
     w.settled();
     expect(w.rows(id)).toEqual([
-      { path: "new.ts", role: "changed", head: 1 },
-      { path: "old.ts", role: "rename", head: 1 },
+      { path: "new.ts", counted: 1, head: 1 },
+      { path: "old.ts", counted: 0, head: 1 },
     ]);
     expect(w.stats()).toEqual([{ key: "new.ts", n: 1, last: day(1) }]);
   });
@@ -177,18 +268,31 @@ describe("what the rule writes", () => {
     // f0.ts keeps the newer Session's time, so 19 of the 20 keys are written.
     expect(w.writes()).toEqual([
       { name: "path_stats", op: "UPDATE", n: 19 },
-      { name: "session_paths", op: "UPDATE", n: 20 },
+      { name: "session_paths", op: "DELETE", n: 20 },
+      { name: "session_paths", op: "INSERT", n: 20 },
     ]);
   });
 
-  it("is one key taken and one added when one of 20 names changes", () => {
+  it("is one key taken and one added when the last of 20 names changes", () => {
     const w = watched();
-    w.files(w.id, [...names(19), "g.ts"]);
+    // f9.ts is the last of the 20 in byte order. A name in the middle also moves the rows after it by one place.
+    w.files(w.id, [...names(20).filter((name) => name !== "f9.ts"), "g.ts"]);
     expect(w.writes()).toEqual([
       { name: "path_stats", op: "DELETE", n: 1 },
       { name: "path_stats", op: "INSERT", n: 1 },
       { name: "session_paths", op: "DELETE", n: 1 },
       { name: "session_paths", op: "INSERT", n: 1 },
+    ]);
+  });
+
+  it("is every row but only two keys when a name comes before the others", () => {
+    const w = watched();
+    w.files(w.id, ["a.ts", ...names(20).filter((name) => name !== "f9.ts")]);
+    expect(w.writes()).toEqual([
+      { name: "path_stats", op: "DELETE", n: 1 },
+      { name: "path_stats", op: "INSERT", n: 1 },
+      { name: "session_paths", op: "DELETE", n: 20 },
+      { name: "session_paths", op: "INSERT", n: 20 },
     ]);
   });
 });
@@ -238,7 +342,7 @@ describe("the byte limits of the JSON columns", () => {
     const sized = (bytes: number) => `{"status":"failed"}${" ".repeat(bytes - 19)}`;
     w.write(id, "verification_json", sized(1024 * 1024));
     w.settled();
-    expect(all(w.db, "SELECT verification_status AS s FROM session_paths")).toEqual([{ s: "failed" }]);
+    expect(pathTables(w.db).rows.map((row) => row.verification_status)).toEqual(["failed"]);
     w.write(id, "verification_json", sized(1024 * 1024 + 1));
     w.settled();
     expect(w.rows(id)).toEqual([]);
@@ -311,9 +415,8 @@ describe("what cannot be read", () => {
     expect(w.skips().map((skip) => skip.reason)).toEqual(reasons);
     expect(w.rows(other)).toHaveLength(1);
     if (column === "verification_json" && paths.length) {
-      expect(all(w.db, "SELECT verification_status AS s FROM session_paths WHERE session_id = ?", id)).toEqual([
-        { s: status },
-      ]);
+      const held = pathTables(w.db).rows.filter((row) => row.session_id === id);
+      expect(held.map((row) => row.verification_status)).toEqual([status]);
     }
   });
 
@@ -386,7 +489,6 @@ describe("product writers", () => {
     w.settled();
     w.store.setSessionVoid({ sessionId: w.id, voided: true, reason: "x" });
     remove(w, w.id);
-    expect(all(w.db, "SELECT 1 FROM session_paths WHERE session_id = ?", w.id)).toEqual([]);
     expect(pathTables(w.db)).toEqual(pathTruth(w.db));
   });
 
@@ -394,27 +496,27 @@ describe("product writers", () => {
     const w = doomed();
     run(w.db, "UPDATE projection_state SET version = 0");
     w.store.deleteSession(w.id);
-    expect(pathTables(w.db)).toEqual({ rows: [], stats: [], skips: [] });
+    expect(pathTables(w.db)).toEqual({ rows: [], stats: [], files: [], skips: [] });
     expect(all(w.db, "SELECT * FROM projection_state")).toEqual([]);
     w.settled();
   });
 
   it("a deletion is refused whole by a projection stored at a higher version", () => {
     const w = doomed();
-    run(w.db, "UPDATE projection_state SET version = 2");
+    run(w.db, "UPDATE projection_state SET version = ?", SESSION_PATHS.version + 1);
     const before = pathTables(w.db);
     expect(() => w.store.deleteSession(w.id)).toThrow(expect.objectContaining({ code: "session_delete_failed" }));
     expect(all(w.db, "SELECT 1 FROM sessions WHERE id = ?", w.id)).toHaveLength(1);
     expect(pathTables(w.db)).toEqual(before);
   });
 
-  it("an export carries neither table", () => {
+  it("an export carries none of its tables", () => {
     const w = world();
     w.finalize(["a.ts"]);
     w.settled();
     const bundle = JSON.stringify(w.store.exportProjectData({ type: "project", projectId: w.projects[0]!.id }));
     expect(bundle).toContain("changed_files_json");
-    expect(bundle).not.toMatch(/path_exact|path_stats|session_paths/);
+    expect(bundle).not.toMatch(/path_exact|path_stats|graph_file_totals|session_paths/);
   });
 });
 
@@ -424,7 +526,7 @@ describe("redaction and restore", () => {
     const w = world();
     w.finalize(["a.ts"]);
     w.settled();
-    run(w.db, "UPDATE projection_state SET version = 2");
+    run(w.db, "UPDATE projection_state SET version = ?", SESSION_PATHS.version + 1);
     // The test reopens the file itself.
     opened.pop()!.store.close();
     directories.push(w.directory);
@@ -441,17 +543,17 @@ describe("redaction and restore", () => {
     return { path, backups, inside };
   }
   const empty = ({ db }: Opened): void => {
-    expect(pathTables(db)).toEqual({ rows: [], stats: [], skips: [] });
+    expect(pathTables(db)).toEqual({ rows: [], stats: [], files: [], skips: [] });
     expect(all(db, "SELECT * FROM projection_state")).toEqual([]);
   };
 
-  it("db:redact --apply empties both tables whatever version stored them", () => {
+  it("db:redact --apply empties every table whatever version stored them", () => {
     const made = newer();
     redactDatabase({ databasePath: made.path, apply: true, backup: { directory: made.backups } });
     made.inside(empty);
   });
 
-  it("a restore empties both tables whatever version stored them", () => {
+  it("a restore empties every table whatever version stored them", () => {
     const made = newer();
     const source = made.inside(({ db }) => backupDatabase(db, made.path, { directory: made.backups })).created;
     restoreDatabase({
@@ -461,5 +563,96 @@ describe("redaction and restore", () => {
       initializeStaging: (db) => initializeWorkIntelligenceDatabase(db, ":memory:"),
     });
     made.inside(empty);
+  });
+});
+
+describe("kept counts that lack what the rows lose", () => {
+  /** What damages a count from outside, and a Session whose void then takes more from it than it holds. */
+  const DAMAGES: ReadonlyArray<{ name: string; sql: string }> = [
+    { name: "a project's file totals gone", sql: "DELETE FROM graph_file_totals" },
+    { name: "a project's files too few", sql: "UPDATE graph_file_totals SET files = 0" },
+    { name: "a project's entries too few", sql: "UPDATE graph_file_totals SET edges = 1" },
+    { name: "a path's counts gone", sql: "DELETE FROM path_stats WHERE path_key = 'a.ts'" },
+    { name: "a path's Sessions too few", sql: "UPDATE path_stats SET session_count = 0 WHERE path_key = 'a.ts'" },
+    { name: "a path's failures too few", sql: "UPDATE path_stats SET failed_count = 0 WHERE path_key = 'a.ts'" },
+    { name: "a path's Sessions too many", sql: "UPDATE path_stats SET session_count = 9 WHERE path_key = 'a.ts'" },
+  ];
+  const READERS: ReadonlyArray<{ name: string; read(w: ReturnType<typeof world>): unknown }> = [
+    {
+      name: "the graph",
+      read: ({ store, projects: [one] }) =>
+        store.getGraphPath({ from: `file:${one!.id}:a.ts`, to: `project:${one!.id}` }),
+    },
+    { name: "the hotspots", read: ({ store }) => store.getHotspots({}) },
+    {
+      name: "a file's history",
+      read: ({ store, projects: [one] }) => store.getFileHistory({ projectRoot: one!.root, paths: ["a.ts"] }),
+    },
+  ];
+
+  /** One failed Session lists `a.ts`; the counts are damaged, then the Session is voided. */
+  function damaged(sql: string) {
+    const w = world();
+    const id = w.finalize(["a.ts"], { status: "failed" });
+    w.finalize(["b.ts"]);
+    w.settled();
+    expect(w.db.prepare(sql).run().changes).toBe(1);
+    w.store.setSessionVoid({ sessionId: id, voided: true, reason: "x" });
+    return { ...w, id };
+  }
+
+  describe.each(DAMAGES)("$name", ({ sql }) => {
+    it.each(READERS)("$name is told `rebuilding`, and the next slices build it", ({ read }) => {
+      const w = damaged(sql);
+      expect(read(w)).toMatchObject({ completeness: { state: "pending", reason: "rebuilding" } });
+      expect(pathTables(w.db)).toEqual({ rows: [], stats: [], files: [], skips: [] });
+      w.settled();
+      expect(read(w)).toMatchObject({ completeness: { state: "complete" } });
+    });
+
+    it("a permanent deletion succeeds and leaves the projection to be built", () => {
+      const w = damaged(sql);
+      w.store.deleteSession(w.id);
+      expect(all(w.db, "SELECT 1 FROM sessions WHERE id = ?", w.id)).toEqual([]);
+      expect(pathTables(w.db)).toEqual({ rows: [], stats: [], files: [], skips: [] });
+      expect(all(w.db, "SELECT * FROM projection_state WHERE name = 'session_paths'")).toEqual([]);
+      w.settled();
+    });
+  });
+
+  it("the graph's totals are exact while the projection is to be built again", () => {
+    const w = damaged(DAMAGES[0]!.sql);
+    expect(w.store.getGraph({})).toMatchObject({ totalNodesByKind: { session: 1, file: 1 } });
+  });
+
+  it("fail a slice of the first build, which stays as it was", () => {
+    const w = world();
+    for (let day = 1; day < 4; day += 1) w.finalize(["a.ts"], { day });
+    w.settled();
+    resetProjection(w.db, SESSION_PATHS);
+    slice(w.db, SESSION_PATHS, "walk", 2);
+    run(w.db, "DELETE FROM graph_file_totals");
+    // A change queued during the build takes the row of a Session already walked.
+    const [walked] = all<{ id: string }>(
+      w.db,
+      "SELECT id FROM sessions WHERE walk_seq = (SELECT MIN(session_walk_seq) FROM session_paths)",
+    );
+    w.files(walked!.id, []);
+    const before = pathTables(w.db);
+    expect(() => slice(w.db, SESSION_PATHS, "changes")).toThrow(
+      "graph_file_totals does not hold what session_paths lost.",
+    );
+    expect(pathTables(w.db)).toEqual(before);
+    expect(projectionStanding(w.db, { projection: SESSION_PATHS })).toMatchObject({ building: true });
+  });
+
+  it("any other error fails the slice, and a deletion, whole", () => {
+    // A reset inserts nothing, so it would go through.
+    const w = damaged(DAMAGES[0]!.sql);
+    run(w.db, "CREATE TRIGGER planted BEFORE INSERT ON graph_file_totals BEGIN SELECT RAISE(ABORT, 'planted'); END");
+    const before = pathTables(w.db);
+    expect(() => slice(w.db, SESSION_PATHS, "changes")).toThrow("planted");
+    expect(() => w.store.deleteSession(w.id)).toThrow(expect.objectContaining({ code: "session_delete_failed" }));
+    expect(pathTables(w.db)).toEqual(before);
   });
 });

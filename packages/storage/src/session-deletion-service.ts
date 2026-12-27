@@ -5,13 +5,13 @@ import { shrinkReviewBases } from "./knowledge-page-progress.js";
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
+import { finishDeletion } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
 import { throughIndex } from "./database-schema.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { openRequestHolding, type ItemRequestKind } from "./request-settlement.js";
-import { rewriteFile } from "./sqlite-transaction.js";
 
 export type SessionDeletionErrorCode =
   | "session_not_found"
@@ -169,7 +169,7 @@ export class SessionDeletionService {
       throw new SessionDeletionError("session_delete_failed");
     }
 
-    return { ...result, fileRewritten: rewriteFile(this.db) };
+    return { ...result, fileRewritten: finishDeletion(this.db, this.projections) };
   }
 
   /** Re-run inside the transaction: the Session may have been restored or cited since the first check. */

@@ -15,6 +15,8 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { ftsState, ftsTruth, searchTruth } from "../helpers/search-truth.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
+import { COLLIDING_PATHS, searchPathRows } from "../helpers/search-path-rows.js";
 
 /*
  * The search projection (#659): at rest its two tables, its skips and the full-text table equal what a plain reading of
@@ -81,15 +83,10 @@ const rows = (db: DatabaseSync, sql: string) =>
 
 function check(db: DatabaseSync): void {
   const wanted = searchTruth(db);
-  expect(
-    rows(
-      db,
-      "SELECT id, doc_type, doc_id, project_id, field, heading, content, weight, doc_date, content_hash FROM search_chunks ORDER BY id",
-    ),
-  ).toEqual(wanted.chunks);
-  const paths = rows(db, "SELECT doc_type, doc_id, project_id, doc_date, path, basename, weight FROM search_paths");
-  const key = (row: Record<string, unknown>) => JSON.stringify([row.doc_type, row.doc_id, row.path]);
-  expect(paths.sort((a, b) => (key(a) < key(b) ? -1 : 1))).toEqual(wanted.paths);
+  expect(indexedChunks(db)).toEqual(wanted.chunks);
+  const key = (row: { doc_type: string; doc_id: string; path: string }) =>
+    JSON.stringify([row.doc_type, row.doc_id, row.path]);
+  expect(searchPathRows(db).sort((a, b) => (key(a) < key(b) ? -1 : 1))).toEqual(wanted.paths);
   expect(
     rows(
       db,
@@ -124,6 +121,7 @@ const FILES = [
   "docs/蜂.md",
   "x/\ud800.ts",
   "x/\ud801.ts",
+  ...COLLIDING_PATHS,
 ];
 
 function generator(seed: number): (bound: number) => number {
@@ -240,7 +238,7 @@ describe("the search projection", () => {
     indexSearch(db);
     check(db);
     expect(rows(db, "SELECT reason FROM projection_skips WHERE name = 'search'")).toEqual([{ reason: "oversized" }]);
-    expect(rows(db, "SELECT count(*) AS n FROM search_chunks")).toEqual([{ n: 8_192 }]);
+    expect(indexedChunks(db)).toHaveLength(8_192);
     const found = store.recall({ q: "Overflowing", limit: 5 });
     expect(found.outcome === "recall" && found.hits.map((hit) => hit.title)).toContain("Overflowing");
     expect(found.outcome === "recall" && found.completeness).toMatchObject({ state: "pending", reason: "skipped" });
@@ -276,8 +274,22 @@ describe("the search projection", () => {
     const few = work();
     for (let index = 0; index < 30; index += 1) project(`more-${index}`);
     indexSearch(db);
-    // One list of the projects is the search's own: their roots, to tell a path in the question.
-    expect(work()).toEqual({ executions: few.executions, rows: few.rows + 30 });
+    expect(work()).toEqual(few);
+  });
+
+  it("ranks a file given by its place on disk as the same file given by its path in the project", () => {
+    const { store, db, project } = fixture();
+    project("other");
+    const home = project("home");
+    const file = "src/alpha.ts";
+    finalize(store, home.root, { changedFiles: [file] });
+    indexSearch(db);
+    const found = (path: string) => {
+      const answer = store.recall({ paths: [path] });
+      return answer.outcome === "recall" && answer.hits;
+    };
+    expect(found(file)).toMatchObject([{ projectId: home.id }]);
+    expect(found(join(home.root, file))).toEqual(found(file));
   });
 
   it("takes no chunk of a document whose walk_seq does not fit its ids", () => {
@@ -287,7 +299,7 @@ describe("the search projection", () => {
     db.prepare("UPDATE sessions SET walk_seq = ? WHERE id = ?").run(2 ** 41, id);
     indexSearch(db);
     expect(rows(db, "SELECT reason FROM projection_skips WHERE name = 'search'")).toEqual([{ reason: "oversized" }]);
-    expect(rows(db, "SELECT 1 FROM search_chunks")).toEqual([]);
+    expect(rows(db, "SELECT 1 FROM search_documents")).toEqual([]);
   });
 
   it("reads, then writes, after the full-text table was emptied with rows in it", () => {
@@ -313,7 +325,7 @@ describe("the search projection", () => {
     indexSearch(db);
     const left = () =>
       JSON.stringify([
-        rows(db, "SELECT content FROM search_chunks"),
+        indexedChunks(db).map((chunk) => chunk.content),
         rows(db, "SELECT path FROM search_paths"),
         ftsState(db, "search_fts").tokens,
       ]);
@@ -332,7 +344,12 @@ describe("the search projection", () => {
     redactDatabase({ databasePath: path, apply: true, backup: { directory: join(directory, "backups") } });
     const after = new DatabaseSync(path);
     connections.push(after);
-    expect(rows(after, "SELECT 1 FROM search_chunks UNION ALL SELECT 1 FROM search_paths")).toEqual([]);
+    expect(
+      rows(
+        after,
+        "SELECT 1 FROM search_documents UNION ALL SELECT 1 FROM search_paths UNION ALL SELECT 1 FROM search_path_refs",
+      ),
+    ).toEqual([]);
     expect(ftsState(after, "search_fts").tokens).toEqual([]);
     expect(rows(after, "SELECT 1 FROM projection_state WHERE name = 'search'")).toEqual([]);
   });
@@ -352,7 +369,7 @@ describe("the search projection", () => {
     const reads: string[] = [];
     const prepare = db.prepare.bind(db);
     db.prepare = (statement: string) => {
-      if (/\b(FROM|JOIN)\s+search_(chunks|paths|fts)\b/u.test(statement)) reads.push(statement);
+      if (/\b(FROM|JOIN)\s+search_(documents|raw_chunks|paths|path_refs|fts)\b/u.test(statement)) reads.push(statement);
       return prepare(statement);
     };
     const newer = sql.includes("version + 1");
@@ -452,12 +469,13 @@ describe("the search projection", () => {
     expect([SEARCH.version, fingerprint.slice(0, 16)]).toEqual([2, "a8d865325498d9f5"]);
   });
 
-  it("has its three tables written by the projection alone", () => {
+  it("has its tables written by the projection alone", () => {
     const sources = (directory: string): string[] =>
       readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
         entry.isDirectory() ? sources(join(directory, entry.name)) : [join(directory, entry.name)],
       );
-    const written = /\b(INSERT(\s+OR\s+\w+)?\s+INTO|UPDATE(\s+OR\s+\w+)?|DELETE\s+FROM)\s+search_(chunks|paths|fts)\b/u;
+    const written =
+      /\b(INSERT(\s+OR\s+\w+)?\s+INTO|UPDATE(\s+OR\s+\w+)?|DELETE\s+FROM)\s+search_(documents|raw_chunks|paths|path_refs|fts)\b/u;
     const writers = ["apps", "packages"]
       .flatMap((root) => readdirSync(join(REPOSITORY, root)).map((name) => join(REPOSITORY, root, name, "src")))
       .filter((directory) => existsSync(directory))
@@ -465,10 +483,15 @@ describe("the search projection", () => {
       .filter((file) => written.test(readFileSync(file, "utf8")))
       .map((file) => file.replaceAll("\\", "/").split("/src/")[1]);
     // Migration 77 empties `search_fts` in place; it is the one other write, and only that statement.
-    expect(writers).toEqual(["projector/search.ts", "schema-migrations.ts", "sqlite-fts.ts"]);
-    const emptying = readFileSync(join(REPOSITORY, "packages/storage/src/sqlite-fts.ts"), "utf8");
-    expect(emptying.match(new RegExp(written.source, "gu"))).toEqual(["INSERT INTO search_fts"]);
-    expect(emptying).toContain("INSERT INTO search_fts(search_fts) VALUES ('delete-all')");
+    expect(writers.sort()).toEqual(["projector/search-paths.ts", "projector/search.ts", "schema-migrations.ts"]);
+    // The full-text module names the table by parameter: it empties one whole, merges its segments or sets when
+    // they merge by themselves, and adds no row.
+    const shared = readFileSync(join(REPOSITORY, "packages/storage/src/sqlite-fts.ts"), "utf8");
+    expect(shared.match(/INSERT INTO \$\{table\}\([^)]*\) VALUES \((?:[^()]|\([^)]*\))*\)/gu)).toEqual([
+      "INSERT INTO ${table}(${table}) VALUES ('delete-all')",
+      "INSERT INTO ${table}(${table}, rank) VALUES ('automerge', CAST(? AS INTEGER))",
+      "INSERT INTO ${table}(${table}, rank) VALUES ('merge', ?)",
+    ]);
     const migrations = readFileSync(join(REPOSITORY, "packages/storage/src/schema-migrations.ts"), "utf8");
     expect(migrations.match(new RegExp(written.source, "gu"))).toEqual(["INSERT INTO search_fts"]);
     expect(migrations).toContain("INSERT INTO search_fts(search_fts) VALUES ('delete-all');");

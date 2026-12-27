@@ -17,6 +17,7 @@ import { DATABASE_COMMANDS } from "../helpers/lifecycle-entries.js";
 import { addToyTables, catchUp, TITLES, toyRebuilt, toyTables } from "../helpers/projector-product-toy.js";
 import { searchTruth } from "../helpers/search-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -168,9 +169,7 @@ describe("lifecycle entries and what is derived", () => {
       // db:maintain also rebuilds the search projection, whose rows are then those of the facts.
       const states = all(db, "SELECT * FROM projection_state WHERE name <> 'search'");
       if (all(db, "SELECT * FROM projection_state WHERE name = 'search'").length > 0) {
-        expect(all(db, "SELECT content FROM search_chunks ORDER BY id")).toEqual(
-          searchTruth(db).chunks.map(({ content }) => ({ content })),
-        );
+        expect(indexedChunks(db)).toEqual(searchTruth(db).chunks);
       }
       if (states.length > 0) expect(toyTables(db)).toEqual(toyRebuilt(db));
       expect(states).toHaveLength(forgets ? 0 : 1);
@@ -187,8 +186,8 @@ describe("lifecycle entries and what is derived", () => {
   });
 
   it("knows every migration after the change queue's: one that changes facts without triggers clears, with a row", () => {
-    // 77 makes empty derived tables and changes no fact.
-    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([77]);
+    // 77, 79 and 80 make empty derived tables and change no fact; 78 adds one, and a column of a derived table.
+    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([77, 78, 79, 80]);
   });
 
   it("lists every place that drops a trigger or takes the maintenance lock", () => {
@@ -197,7 +196,7 @@ describe("lifecycle entries and what is derived", () => {
       "database-initialization.ts": 1, // acquireMaintenanceLock itself
       "database-maintenance.ts": 3, // db:maintain (VACUUM and search) and repair-instants (the open's upgrade)
       "database-redaction.ts": 3, // db:redact --apply, which clears
-      "schema-migrations.ts": 22, // migrations up to 76, the search triggers of 77 (its tables start empty) and the respelling
+      "schema-migrations.ts": 25, // up to 76, the search triggers of 77, the related-work ones of 79 (both only derived) and the respelling
       "stored-time-hashes.ts": 1, // inside a savepoint that is rolled back: no fact changes
       "stored-times.ts": 1, // TEMP triggers of the respelling
     };

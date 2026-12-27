@@ -1,0 +1,253 @@
+{
+  "layout": {
+    "graph_file_totals": {
+      "columns": ["project", "files", "edges"],
+      "indexes": {}
+    },
+    "knowledge_applies": {
+      "columns": ["knowledge_id", "project", "status", "key_hash"],
+      "indexes": {
+        "idx_knowledge_applies_key": ["key_hash", "status", "project"],
+        "sqlite_autoindex_knowledge_applies_1": ["knowledge_id", "key_hash"]
+      }
+    },
+    "path_stats": {
+      "columns": ["project", "path_key", "session_count", "failed_count", "not_run_count", "last_changed_at"],
+      "indexes": {
+        "idx_path_stats_rank": ["project", "session_count", "failed_count", "last_changed_at", "path_key"],
+        "sqlite_autoindex_path_stats_1": ["project", "path_key"]
+      }
+    },
+    "projection_skips": {
+      "columns": ["name", "entity_type", "entity_id", "reason", "project_id"],
+      "indexes": {
+        "sqlite_autoindex_projection_skips_1": ["name", "entity_type", "entity_id", "reason"]
+      }
+    },
+    "projection_state": {
+      "columns": ["name", "version", "last_revision", "owed_segments"],
+      "indexes": {
+        "sqlite_autoindex_projection_state_1": ["name"]
+      }
+    },
+    "projection_walks": {
+      "columns": ["name", "entity_type", "entity_id", "position"],
+      "indexes": {
+        "sqlite_autoindex_projection_walks_1": ["name", "entity_type", "entity_id"]
+      }
+    },
+    "record_changes": {
+      "columns": ["entity_type", "entity_id", "revision", "op"],
+      "indexes": {
+        "idx_record_changes_reclaim": ["revision"],
+        "idx_record_changes_revision": ["revision", "entity_type", "entity_id"],
+        "sqlite_autoindex_record_changes_1": ["entity_type", "entity_id"]
+      }
+    },
+    "search_documents": {
+      "columns": ["walk_seq", "doc_type", "doc_id", "project", "doc_date", "file_weight", "chunks", "paths"],
+      "indexes": {
+        "sqlite_autoindex_search_documents_1": ["doc_type", "doc_id"]
+      }
+    },
+    "search_fts": {
+      "columns": ["tokens", "search_fts", "rank"],
+      "indexes": {}
+    },
+    "search_fts_config": {
+      "columns": ["k", "v"],
+      "indexes": {
+        "sqlite_autoindex_search_fts_config_1": ["k"]
+      }
+    },
+    "search_fts_data": {
+      "columns": ["id", "block"],
+      "indexes": {}
+    },
+    "search_fts_docsize": {
+      "columns": ["id", "sz", "origin"],
+      "indexes": {}
+    },
+    "search_fts_idx": {
+      "columns": ["segid", "term", "pgno"],
+      "indexes": {
+        "sqlite_autoindex_search_fts_idx_1": ["segid", "term"]
+      }
+    },
+    "search_path_refs": {
+      "columns": ["knowledge", "project", "path_hash", "n", "walk_seq"],
+      "indexes": {
+        "sqlite_autoindex_search_path_refs_1": ["knowledge", "project", "path_hash", "n", "walk_seq"]
+      }
+    },
+    "search_paths": {
+      "columns": ["project", "path_hash", "n", "path"],
+      "indexes": {
+        "sqlite_autoindex_search_paths_1": ["project", "path_hash", "n"]
+      }
+    },
+    "search_raw_chunks": {
+      "columns": ["id", "content_hash"],
+      "indexes": {
+        "idx_search_raw_chunks_hash": ["content_hash"]
+      }
+    },
+    "session_path_sets": {
+      "columns": ["session_id", "walk_seq", "paths_hash"],
+      "indexes": {
+        "sqlite_autoindex_session_path_sets_1": ["session_id"]
+      }
+    },
+    "session_paths": {
+      "columns": [
+        "id",
+        "project",
+        "path_exact",
+        "folded_key",
+        "key_hash",
+        "completed_at",
+        "key_head",
+        "changed",
+        "broad",
+        "confirmed",
+        "status",
+        "session_walk_seq",
+        "path_key",
+        "counted",
+        "stored_as"
+      ],
+      "indexes": {
+        "idx_session_paths_key": ["key_hash", "counted", "completed_at"],
+        "idx_session_paths_spelling": ["key_hash", "(expression)"]
+      }
+    },
+    "session_text_fts": {
+      "columns": ["text", "session_text_fts", "rank"],
+      "indexes": {}
+    },
+    "session_text_fts_config": {
+      "columns": ["k", "v"],
+      "indexes": {
+        "sqlite_autoindex_session_text_fts_config_1": ["k"]
+      }
+    },
+    "session_text_fts_data": {
+      "columns": ["id", "block"],
+      "indexes": {}
+    },
+    "session_text_fts_docsize": {
+      "columns": ["id", "sz", "origin"],
+      "indexes": {}
+    },
+    "session_text_fts_idx": {
+      "columns": ["segid", "term", "pgno"],
+      "indexes": {
+        "sqlite_autoindex_session_text_fts_idx_1": ["segid", "term"]
+      }
+    },
+    "session_texts": {
+      "columns": ["session_id", "place", "text_hash"],
+      "indexes": {
+        "sqlite_autoindex_session_texts_1": ["session_id"]
+      }
+    }
+  },
+  "bytes": {
+    "S": {
+      "graph_file_totals": 4096,
+      "idx_knowledge_applies_key": 110592,
+      "idx_path_stats_rank": 3805184,
+      "idx_record_changes_reclaim": 4096,
+      "idx_record_changes_revision": 421888,
+      "idx_search_raw_chunks_hash": 4096,
+      "idx_session_paths_key": 2793472,
+      "idx_session_paths_spelling": 4096,
+      "knowledge_applies": 110592,
+      "path_stats": 3043328,
+      "projection_skips": 4096,
+      "projection_state": 4096,
+      "projection_walks": 4096,
+      "record_changes": 532480,
+      "search_documents": 1945600,
+      "search_fts_config": 4096,
+      "search_fts_data": 1929216,
+      "search_fts_docsize": 610304,
+      "search_fts_idx": 4096,
+      "search_path_refs": 2125824,
+      "search_paths": 2961408,
+      "search_raw_chunks": 4096,
+      "session_path_sets": 139264,
+      "session_paths": 6471680,
+      "session_text_fts_config": 4096,
+      "session_text_fts_data": 10260480,
+      "session_text_fts_docsize": 98304,
+      "session_text_fts_idx": 24576,
+      "session_texts": 167936,
+      "sqlite_autoindex_search_documents_1": 167936
+    },
+    "M": {
+      "graph_file_totals": 4096,
+      "idx_knowledge_applies_key": 417792,
+      "idx_path_stats_rank": 10059776,
+      "idx_record_changes_reclaim": 4096,
+      "idx_record_changes_revision": 1646592,
+      "idx_search_raw_chunks_hash": 4096,
+      "idx_session_paths_key": 11694080,
+      "idx_session_paths_spelling": 4096,
+      "knowledge_applies": 434176,
+      "path_stats": 7958528,
+      "projection_skips": 4096,
+      "projection_state": 4096,
+      "projection_walks": 4096,
+      "record_changes": 2007040,
+      "search_documents": 7733248,
+      "search_fts_config": 4096,
+      "search_fts_data": 7684096,
+      "search_fts_docsize": 2568192,
+      "search_fts_idx": 16384,
+      "search_path_refs": 8781824,
+      "search_paths": 7696384,
+      "search_raw_chunks": 4096,
+      "session_path_sets": 569344,
+      "session_paths": 26849280,
+      "session_text_fts_config": 4096,
+      "session_text_fts_data": 38952960,
+      "session_text_fts_docsize": 389120,
+      "session_text_fts_idx": 40960,
+      "session_texts": 647168,
+      "sqlite_autoindex_search_documents_1": 667648
+    },
+    "L": {
+      "graph_file_totals": 4096,
+      "idx_knowledge_applies_key": 2199552,
+      "idx_path_stats_rank": 19705856,
+      "idx_record_changes_reclaim": 4096,
+      "idx_record_changes_revision": 8265728,
+      "idx_search_raw_chunks_hash": 4096,
+      "idx_session_paths_key": 59953152,
+      "idx_session_paths_spelling": 4096,
+      "knowledge_applies": 2220032,
+      "path_stats": 15572992,
+      "projection_skips": 4096,
+      "projection_state": 4096,
+      "projection_walks": 4096,
+      "record_changes": 9818112,
+      "search_documents": 38621184,
+      "search_fts_config": 4096,
+      "search_fts_data": 38461440,
+      "search_fts_docsize": 13377536,
+      "search_fts_idx": 20480,
+      "search_path_refs": 44179456,
+      "search_paths": 14995456,
+      "search_raw_chunks": 4096,
+      "session_path_sets": 2932736,
+      "session_paths": 138706944,
+      "session_text_fts_config": 4096,
+      "session_text_fts_data": 187809792,
+      "session_text_fts_docsize": 1982464,
+      "session_text_fts_idx": 69632,
+      "session_texts": 3264512,
+      "sqlite_autoindex_search_documents_1": 3346432
+    }
+  }
+}

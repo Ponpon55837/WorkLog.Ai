@@ -8,6 +8,8 @@ import { openDatabaseConnection } from "../database-connection.js";
 import { getAppliedSchemaVersions, LATEST_SCHEMA_VERSION } from "../schema-migrations.js";
 import { SchemaWriteGate } from "../schema-write-gate.js";
 import {
+  pause,
+  rewriteFile,
   runImmediateTransaction,
   runReadTransaction,
   setImmediateTransactionGate,
@@ -16,12 +18,15 @@ import {
 import { hasSqliteBusyCode } from "../sqlite-errors.js";
 import {
   isProjectionCurrent,
+  owesPurge,
   projectionStanding,
   queuedAbove,
   resetProjection,
   runProjectionSlice,
   unreadableReason,
   type ProjectionDefinition,
+  type ProjectionWork,
+  type SliceResult,
 } from "./projector.js";
 import { gapAfter } from "./sweep.js";
 
@@ -80,7 +85,7 @@ export function readProjectionStatus(
         ? (db
             .prepare(
               `SELECT revision FROM record_changes
-               WHERE ${queuedAbove(definition, "?")}
+               WHERE ${queuedAbove(definition.entityTypes, "?")}
                ORDER BY revision LIMIT 1`,
             )
             .get(row.last_revision, ...definition.entityTypes) as { revision: number } | undefined)
@@ -119,11 +124,36 @@ export interface ProjectionRebuildResult {
   readonly rebuilt: boolean;
 }
 
-/** How long a rebuild goes on finding the database busy before it gives up, in pauses of this length. */
+/** How long the loops below go on finding the database busy before they give up, in pauses of this length. */
 const BUSY_PAUSE_MS = 50;
-/** How long one slice of a rebuild may hold the write lock, one owner past it. */
-const REBUILD_SLICE_MS = 50;
-const BUSY_PAUSES = 600;
+const REBUILD_BUSY_PAUSES = 600;
+/** A person waits for the answer to a deletion: as long as a statement of the connection waits for a writer. */
+const PURGE_BUSY_PAUSES = 100;
+/** How long one slice may hold the write lock, one owner or one merge step past it. */
+const SLICE = { maxEntities: 500, budgetMs: 50 };
+
+/** The units of the first `attempt` that did not find the database busy; undefined after `pauses` pauses. */
+function untilFree(attempt: () => SliceResult, pauses: number): number | undefined {
+  for (let paused = 0; ; paused += 1) {
+    const result = attempt();
+    if (!result.busy) return result.units;
+    if (paused === pauses) return undefined;
+    pause(BUSY_PAUSE_MS);
+  }
+}
+
+/** One slice, then as long without the lock as it was held: taking it again at once would leave others no turn. */
+function sliceAndGap(
+  db: DatabaseSync,
+  projection: ProjectionDefinition,
+  work: ProjectionWork,
+  alone = false,
+): SliceResult {
+  const started = performance.now();
+  const result = runProjectionSlice(db, projection, work, SLICE);
+  if (!result.busy && !alone) pause(gapAfter(performance.now() - started));
+  return result;
+}
 
 /**
  * Resets the named projections (all of those given when none is named) and runs their slices until each can be read. It
@@ -172,34 +202,54 @@ export function rebuildProjectionOn(
   projection: ProjectionDefinition,
   { alone = false }: { alone?: boolean } = {},
 ): boolean {
-  const wait = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  let pauses = 0;
-  const pause = (): void => {
-    if (++pauses > BUSY_PAUSES) throw new Error("資料庫持續忙碌；重建沒有完成，請稍後再執行一次。");
-    wait(BUSY_PAUSE_MS);
-  };
-  for (;;) {
+  const reset = (): SliceResult => {
     try {
-      withoutBusyWait(db, () => runImmediateTransaction(db, () => resetProjection(db, projection)));
-      break;
+      withoutBusyWait(db, () => runImmediateTransaction(db, () => resetProjection(db, projection, { zeroed: alone })));
+      return { busy: false, units: 1 };
     } catch (error) {
       if (!hasSqliteBusyCode(error)) throw error;
-      pause();
+      return { busy: true };
     }
-  }
-  pauses = 0;
+  };
+  const insist = (attempt: () => SliceResult): void => {
+    if (untilFree(attempt, REBUILD_BUSY_PAUSES) === undefined)
+      throw new Error("資料庫持續忙碌；重建沒有完成，請稍後再執行一次。");
+  };
+  insist(reset);
   for (;;) {
-    const reason = unreadableReason(projectionStanding(db, projection), projection);
+    const reason = unreadableReason(projectionStanding(db, { projection }), projection);
     if (reason !== "rebuilding") return reason === undefined;
-    for (const work of ["changes", "walk"] as const) {
-      const started = performance.now();
-      if (runProjectionSlice(db, projection, work, { maxEntities: 500, budgetMs: REBUILD_SLICE_MS }).busy) {
-        pause();
-        continue;
-      }
-      pauses = 0;
-      // As after a slice of the sweep: a rebuild that takes the lock again at once leaves the other processes none.
-      if (!alone) wait(gapAfter(performance.now() - started));
+    for (const work of ["changes", "walk"] as const) insist(() => sliceAndGap(db, projection, work, alone));
+  }
+}
+
+/**
+ * Merges away what the full-text tables owe (`owed_segments`), in slices that leave other processes their turn. False
+ * when something is left: the database stayed busy, or a newer build has taken a projection over, which this one does
+ * not write; the sweep goes on with it.
+ */
+function purgeOwed(db: DatabaseSync, projections: readonly ProjectionDefinition[]): boolean {
+  for (const projection of projections) {
+    while (owesPurge(db, projection)) {
+      const steps = untilFree(() => sliceAndGap(db, projection, "purge"), PURGE_BUSY_PAUSES);
+      if (steps === undefined) return false;
+      // No step: an older index was reset, which leaves nothing owed, or a newer build's is not ours to write.
+      if (steps === 0) break;
     }
   }
+  return !projections.some((projection) => owesPurge(db, projection));
+}
+
+/**
+ * What follows a committed permanent deletion or masking, so that nothing it removed is left in the file: what the
+ * full-text tables owe, then the rewrite of the file. True only when both finished; a failure is an answer, never
+ * thrown. `projections`: those the caller applied its deletions to; none after `clearDerived`.
+ */
+export function finishDeletion(db: DatabaseSync, projections: readonly ProjectionDefinition[]): boolean {
+  try {
+    if (!purgeOwed(db, projections)) return false;
+  } catch {
+    return false;
+  }
+  return rewriteFile(db);
 }

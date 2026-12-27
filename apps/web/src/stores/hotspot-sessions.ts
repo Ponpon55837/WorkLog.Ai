@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import type {
   HotspotSession,
   HotspotSessionsQuery,
@@ -24,13 +24,10 @@ export interface HotspotSessionsTarget {
   timeZone: string;
 }
 
-/** How long until an answer the index was not ready for is asked again, as the hotspot list asks. */
-const RETRY_MS = 2_000;
-
 export const useHotspotSessionsStore = defineStore("hotspot-sessions", () => {
   const target = ref<HotspotSessionsTarget>();
-  const laterPending = ref<PendingReason>();
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  /** Why the last later page may be incomplete, and the first page it was read after: a new first page ends it. */
+  const laterPending = shallowRef<{ of: HotspotSessionsResult | undefined; reason: PendingReason }>();
 
   // The same dates on every page: the server's cursor is bound to them.
   function scope(cursor?: string): HotspotSessionsQuery {
@@ -55,10 +52,11 @@ export const useHotspotSessionsStore = defineStore("hotspot-sessions", () => {
     key: () => [...queryKeys.views.hotspotSessions, { ...target.value }],
     firstPage: () => first.value,
     loadPage: async (cursor, signal) => {
+      const of = first.value;
       const result = await useApi().client.getHotspotSessions(scope(cursor), signal);
       if (result.outcome !== "hotspot_sessions") return { message: refusalMessage(result) };
       const { completeness } = result;
-      laterPending.value = completeness.state === "pending" ? completeness.reason : undefined;
+      laterPending.value = completeness.state === "pending" ? { of, reason: completeness.reason } : undefined;
       // An unreadable index gives the cursor back: keep it for the next try, and only say why nothing was added.
       if (completeness.state === "pending" && completeness.nextCursor === cursor) return { message: "" };
       return result;
@@ -67,10 +65,12 @@ export const useHotspotSessionsStore = defineStore("hotspot-sessions", () => {
   });
 
   const sessions = computed(() => [...(first.value?.items ?? []), ...pages.more.value]);
-  const firstPending = computed(() =>
-    first.value?.completeness.state === "pending" ? first.value.completeness.reason : undefined,
-  );
-  const pending = computed(() => firstPending.value ?? laterPending.value);
+  const pending = computed<PendingReason | undefined>(() => {
+    if (query.error.value || !first.value) return undefined;
+    const { completeness } = first.value;
+    if (completeness.state === "pending") return completeness.reason;
+    return laterPending.value?.of === first.value ? laterPending.value.reason : undefined;
+  });
   const loading = computed(() => query.isLoading.value && query.data.value === undefined);
   const error = computed(() => {
     if (query.error.value) return errorMessage(query.error.value, t("graph.couldNotLoadHotspotSessions"));
@@ -89,13 +89,6 @@ export const useHotspotSessionsStore = defineStore("hotspot-sessions", () => {
   function reload(): void {
     void query.refetch();
   }
-
-  // Behind and rebuilding pass by themselves. A list already read further is left as it is.
-  watch([target, () => query.data.value, () => query.asyncStatus.value], ([shown, , status]) => {
-    clearTimeout(retry);
-    const passing = firstPending.value === "behind" || firstPending.value === "rebuilding";
-    if (shown && passing && status === "idle" && pages.more.value.length === 0) retry = setTimeout(reload, RETRY_MS);
-  });
 
   return {
     target,

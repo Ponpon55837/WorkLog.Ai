@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const CLIENT = "fictional-agent";
 const stores: WorkIntelligenceStore[] = [];
@@ -17,6 +18,7 @@ function setup() {
   stores.push(store);
   const project = store.addProject("Orchard", root);
   store.updateProject(project.id, { status: "tracked" });
+  buildProjections(store);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 0, 1));
   const tick = () => vi.setSystemTime(Date.now() + 60_000);

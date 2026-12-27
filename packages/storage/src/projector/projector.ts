@@ -13,8 +13,15 @@ import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
-import { emptyDerivedTableSql, withFtsWrites } from "../sqlite-fts.js";
+import {
+  emptyDerivedTables,
+  fullTextTable,
+  mergeFtsStep,
+  tombstonedSegments,
+  withoutAutomerge,
+} from "../sqlite-fts.js";
 import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
+import { KeptCountError } from "./row-difference.js";
 
 /** @internal test-only until a product projection is written. */
 export interface EntityRef {
@@ -58,6 +65,18 @@ export interface Derived {
   readonly skips?: ReadonlyArray<{ readonly reason: SkipReason; readonly projectId: string | null }>;
 }
 
+/** `db.prepare`, once for each text. */
+export type PrepareOnce = (sql: string) => StatementSync;
+
+export function preparedOnce(db: DatabaseSync): PrepareOnce {
+  const statements = new Map<string, StatementSync>();
+  return (sql) => {
+    let found = statements.get(sql);
+    if (!found) statements.set(sql, (found = db.prepare(sql)));
+    return found;
+  };
+}
+
 /** @internal test-only until a product projection is written. */
 export interface ProjectionDefinition {
   readonly name: string;
@@ -66,7 +85,12 @@ export interface ProjectionDefinition {
   readonly entityTypes: readonly string[];
   /** The tables whose rows the rule compares. Key columns are BINARY text, integers or blobs. */
   readonly tables: readonly string[];
-  /** The tables `onDifference` writes. A reset empties them and `tables`, so none has a DELETE trigger or is referenced. */
+  /** Per type of an owner: the tables that hold its rows, where that is not all of them. */
+  readonly ownedTables?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * The tables `onDifference` writes; at most one is a full-text table, named `*_fts`. A reset empties them and `tables`,
+   * so none has a DELETE trigger or is referenced.
+   */
   readonly aggregates: readonly string[];
   /**
    * Per type of an owner: the columns, in every table, that name the owner; where owners of two types may share an id in
@@ -78,7 +102,7 @@ export interface ProjectionDefinition {
   readonly sourceKeys: Readonly<Record<string, readonly OwnerColumn[]>>;
   /**
    * The rows that should exist now for one owner, per table, read from the facts: all of the rows the owner columns
-   * would find, with no key twice, and an entry for every table. A source that is gone derives none. It is given no
+   * would find, with no key twice, and an entry for every table of its type. A source that is gone derives none. It is given no
    * `op`, revision or stored row, and writes nothing. A throw that is not SQLite's leaves the owner with no rows and a
    * `derive_failed` skip; SQLite's fails the slice. So JSON is parsed in JS, or guarded with `json_valid` first: SQLite
    * fails a statement on a bad value, and that would stop the whole projection.
@@ -86,8 +110,8 @@ export interface ProjectionDefinition {
   derive(db: DatabaseSync, owner: EntityRef): Derived;
   /**
    * All owners, for the build: at most `limit` after the position `after` (null at the start), in a keyset order of the
-   * projection's own, so that every owner that exists past a position is in a later batch. A position is made of ids and
-   * integers only: it is stored, and a deletion does not look into it.
+   * projection's own, so that every owner that exists past a position is in a later batch. A position is made of ids,
+   * integers and stored times only: it is stored, and a deletion does not look into it.
    */
   enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch;
   /** The same for the owners of an input group (a queue type that changes rows other entities own). */
@@ -98,12 +122,18 @@ export interface ProjectionDefinition {
     table: string,
     removed: readonly ProjectionRow[],
     added: readonly ProjectionRow[],
+    prepare: PrepareOnce,
   ): void;
+}
+
+/** What a reader reads of a projection. */
+export interface ProjectionRead {
+  readonly projection: ProjectionDefinition;
   /**
-   * After a permanent deletion has applied deletion rows of the projection's types, in the same transaction: what the
-   * projection does so that nothing of the deleted is left in its storage.
+   * The queue types that can change a row of the tables read; every type of the projection when absent. A change of
+   * another type, or a skip of one, takes nothing from the answer.
    */
-  afterDeletions?(db: DatabaseSync): void;
+  readonly types?: readonly string[];
 }
 
 interface QueueRow extends EntityRef {
@@ -137,20 +167,15 @@ function compareColumns(left: ProjectionRow, right: ProjectionRow, columns: read
 /** The connection of one slice with what it prepares once: the schema does not change inside its transaction. */
 interface Slice {
   readonly db: DatabaseSync;
-  statement(sql: string): StatementSync;
+  readonly statement: PrepareOnce;
   table(name: string): { readonly columns: readonly string[]; readonly key: readonly string[] };
 }
 
 function sliceOf(db: DatabaseSync): Slice {
-  const statements = new Map<string, StatementSync>();
   const tables = new Map<string, ReturnType<Slice["table"]>>();
   return {
     db,
-    statement(sql) {
-      let found = statements.get(sql);
-      if (!found) statements.set(sql, (found = db.prepare(sql)));
-      return found;
-    },
+    statement: preparedOnce(db),
     table(name) {
       let found = tables.get(name);
       if (!found) {
@@ -259,12 +284,12 @@ function deriveOrSkip(db: DatabaseSync, projection: ProjectionDefinition, owner:
 function applyRule(slice: Slice, projection: ProjectionDefinition, owner: EntityRef): void {
   const derived = deriveOrSkip(slice.db, projection, owner);
   const owned = ownedBy(projection.sourceKeys[owner.type]!, owner);
-  for (const table of projection.tables) {
+  for (const table of projection.ownedTables?.[owner.type] ?? projection.tables) {
     const wanted = derived.rows[table];
     // A table left out is a fault of the projection, never "no rows": that would delete the owner's rows.
     if (!wanted) throw new Error(`Projection ${projection.name} derived nothing for its table ${table}.`);
     const { removed, added } = replaceRows(slice, table, owned, wanted);
-    if (removed.length + added.length > 0) projection.onDifference?.(slice.db, table, removed, added);
+    if (removed.length + added.length > 0) projection.onDifference?.(slice.db, table, removed, added, slice.statement);
   }
   // The skips of an owner are a set of reasons, kept like one more table of its rows.
   const skips = new Map(derived.skips?.map((skip) => [skip.reason, skip]));
@@ -371,6 +396,39 @@ function applyWalk(
   return units;
 }
 
+/** Records the full-text segments that may still hold words of permanently deleted rows; none is NULL. */
+function owe(db: DatabaseSync, projection: ProjectionDefinition, segments: readonly number[]): void {
+  db.prepare("UPDATE projection_state SET owed_segments = ? WHERE name = ?").run(
+    segments.length > 0 ? JSON.stringify(segments) : null,
+    projection.name,
+  );
+}
+
+/**
+ * Part of what a permanent deletion owes (`tombstonedSegments`): owed ← owed ∩ the segments with tombstones now, after
+ * each merge step, until none is left or the budget is used. Returns the steps.
+ */
+function applyPurge(
+  db: DatabaseSync,
+  projection: ProjectionDefinition,
+  owed: readonly number[],
+  { budgetMs = Infinity, now = Date.now }: SliceOptions,
+): number {
+  const table = fullTextTable(projection.aggregates)!;
+  const started = now();
+  let left = owed;
+  let steps = 0;
+  while (left.length > 0 && (steps === 0 || now() - started < budgetMs)) {
+    const moved = mergeFtsStep(db, table);
+    const tombstoned = new Set(tombstonedSegments(db, table));
+    left = left.filter((segment) => tombstoned.has(segment));
+    if (left.length > 0 && !moved) throw new Error(`The full-text table ${table} cannot be merged further.`);
+    steps += 1;
+  }
+  if (steps > 0) owe(db, projection, left);
+  return steps;
+}
+
 /**
  * The deleted and input-group rows that every projection has passed. The bound is one query over the stored states,
  * whatever this build runs: the lowest checkpoint, or the counter when there is none. Rows are found through the partial
@@ -394,24 +452,37 @@ function reclaim(db: DatabaseSync, maxEntities: number): void {
 interface State {
   readonly version: number;
   readonly last_revision: number;
+  /** JSON: the full-text segments that may hold words of permanently deleted rows; null when none does. */
+  readonly owed_segments: string | null;
 }
 
 function stateOf(db: DatabaseSync, name: string): State | undefined {
-  return db.prepare("SELECT version, last_revision FROM projection_state WHERE name = ?").get(name) as
+  return db.prepare("SELECT version, last_revision, owed_segments FROM projection_state WHERE name = ?").get(name) as
     State | undefined;
+}
+
+/** Whether words of permanently deleted rows may still be in the projection's full-text table. */
+export function owesPurge(db: DatabaseSync, projection: ProjectionDefinition): boolean {
+  return (stateOf(db, projection.name)?.owed_segments ?? null) !== null;
 }
 
 /**
  * Forgets what a projection holds, in the caller's transaction: its tables, aggregates, walks, skips and state row are
  * emptied, so its next slice builds it from the facts. A projection stored at a higher version is left as it is.
+ * `zeroed` (`emptyDerivedTables`): the caller deletes facts in this transaction, or keeps every other process out; so is
+ * a projection that still owes a purge.
  *
  * @internal test-only until the rebuild command and the writers that need a reset use it.
  */
-export function resetProjection(db: DatabaseSync, projection: ProjectionDefinition): void {
-  if ((stateOf(db, projection.name)?.version ?? 0) > projection.version) return;
-  // An aggregate may be a full-text table.
-  withFtsWrites(db, () => {
-    for (const table of [...projection.tables, ...projection.aggregates]) db.exec(emptyDerivedTableSql(table));
+export function resetProjection(
+  db: DatabaseSync,
+  projection: ProjectionDefinition,
+  { zeroed = false }: { zeroed?: boolean } = {},
+): void {
+  const state = stateOf(db, projection.name);
+  if (state && state.version > projection.version) return;
+  emptyDerivedTables(db, [...projection.tables, ...projection.aggregates], {
+    zeroed: zeroed || (state?.owed_segments ?? null) !== null,
   });
   for (const table of ["projection_walks", "projection_skips", "projection_state"]) {
     db.prepare(`DELETE FROM ${table} WHERE name = ?`).run(projection.name);
@@ -443,36 +514,54 @@ export interface SliceOptions {
   readonly mayBuild?: boolean;
 }
 
+/** What a slice may do for a projection, in the order a sweep offers it. */
+export const PROJECTION_WORK = ["changes", "walk", "purge"] as const;
+export type ProjectionWork = (typeof PROJECTION_WORK)[number];
+
 export type SliceResult = { readonly busy: true } | { readonly busy: false; readonly units: number };
 
 /**
  * One slice: one IMMEDIATE transaction, one projection, one kind of work, then one bounded reclaim (also when the
  * projection did not move or may not be written). It never waits for the write lock: another writer makes it `busy`.
  * A projection with no state row, or stored at a lower version, begins its build first (unless `mayBuild` is false); one
- * stored at a higher version is not written at all.
+ * stored at a higher version is not written at all. One whose kept counts prove wrong is reset in place of the slice's
+ * work, so readers are told it is built again; found during a build that is a defect, which another build would meet too.
  */
 export function runProjectionSlice(
   db: DatabaseSync,
   projection: ProjectionDefinition,
-  work: "changes" | "walk",
+  work: ProjectionWork,
   options: SliceOptions,
 ): SliceResult {
   return sliceTransaction(db, () => {
     // Asked under the write lock: another process may have cleared the state since the caller looked.
-    if (options.mayBuild === false && unreadableReason(projectionStanding(db, projection), projection)) return 0;
+    if (options.mayBuild === false && unreadableReason(projectionStanding(db, { projection }), projection)) return 0;
     let state = stateOf(db, projection.name);
     if (!state || state.version < projection.version) state = begin(db, projection);
     let done = 0;
     if (state.version === projection.version) {
-      const slice = sliceOf(db);
-      done =
-        work === "changes"
-          ? applyChanges(slice, projection, state.last_revision, options)
-          : applyWalk(slice, projection, options);
+      try {
+        done = doWork(sliceOf(db), projection, work, state, options);
+      } catch (error) {
+        if (!(error instanceof KeptCountError) || projectionStanding(db, { projection })?.building) throw error;
+        resetProjection(db, projection);
+      }
     }
     reclaim(db, options.maxEntities);
     return done;
   });
+}
+
+function doWork(
+  slice: Slice,
+  projection: ProjectionDefinition,
+  work: ProjectionWork,
+  { last_revision: checkpoint, owed_segments: owed }: State,
+  options: SliceOptions,
+): number {
+  if (work === "changes") return applyChanges(slice, projection, checkpoint, options);
+  if (work === "walk") return applyWalk(slice, projection, options);
+  return applyPurge(slice.db, projection, JSON.parse(owed ?? "[]") as number[], options);
 }
 
 /** A slice that only reclaims: what a sweep runs when no projection has work but deleted rows are left. */
@@ -493,13 +582,33 @@ function sliceTransaction(db: DatabaseSync, operation: () => number): SliceResul
   }
 }
 
+/** One projection's part of `applyDeletions`, for one stored at this build's version. */
+function takeDeletionsOut(db: DatabaseSync, slice: Slice, projection: ProjectionDefinition, checkpoint: number): void {
+  // `op <> 'upsert'` lets the partial index of reclaimable rows serve the range.
+  const rows = db
+    .prepare(
+      `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
+         WHERE op <> 'upsert' AND op = 'delete' AND revision > ? ORDER BY revision`,
+    )
+    .all(checkpoint) as unknown as QueueRow[];
+  const apply = () => rows.forEach((row) => cover(slice, projection, row));
+  // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
+  const table = rows.some((row) => projection.entityTypes.includes(row.type))
+    ? fullTextTable(projection.aggregates)
+    : undefined;
+  if (!table) return apply();
+  withoutAutomerge(db, table, apply);
+  owe(db, projection, tombstonedSegments(db, table));
+}
+
 /**
  * Takes deleted facts out of every projection at once, in the transaction of a permanent deletion, before it commits:
  * the rows to apply = the queue's deletions above the projection's checkpoint, those of this transaction and any that
  * were still waiting. Deleted facts derive no rows, so the rule takes the entity's rows, skips and aggregate shares away.
- * No checkpoint moves; a slice meets the same rows again and finds nothing to change. A projection with no state row
- * holds nothing; one stored at a lower version is reset; one stored higher cannot be corrected by this build, so the
- * deletion fails whole.
+ * No checkpoint moves; a slice meets the same rows again and finds nothing to change. The words stay in the segments of
+ * a full-text table that this records as owed; `finishDeletion` and the sweep merge them away. A projection with no
+ * state row holds nothing; one stored at a lower version, or whose kept counts prove wrong, is reset; one stored higher
+ * cannot be corrected by this build, so the deletion fails whole.
  */
 export function applyDeletions(db: DatabaseSync, projections: readonly ProjectionDefinition[]): void {
   const slice = sliceOf(db);
@@ -510,25 +619,21 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
       throw new Error(`Projection ${projection.name} is stored at a newer version; nothing was deleted.`);
     }
     if (state.version < projection.version) {
-      resetProjection(db, projection);
+      resetProjection(db, projection, { zeroed: true });
       continue;
     }
-    // `op <> 'upsert'` lets the partial index of reclaimable rows serve the range.
-    const rows = db
-      .prepare(
-        `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
-         WHERE op <> 'upsert' AND op = 'delete' AND revision > ? ORDER BY revision`,
-      )
-      .all(state.last_revision) as unknown as QueueRow[];
-    for (const row of rows) cover(slice, projection, row);
-    // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
-    if (rows.some((row) => projection.entityTypes.includes(row.type))) projection.afterDeletions?.(db);
+    try {
+      takeDeletionsOut(db, slice, projection, state.last_revision);
+    } catch (error) {
+      if (!(error instanceof KeptCountError)) throw error;
+      resetProjection(db, projection, { zeroed: true });
+    }
   }
 }
 
-/** The condition on `record_changes` for the rows of a projection's types above a checkpoint, then one `?` per type. */
-export function queuedAbove(projection: ProjectionDefinition, checkpoint: string): string {
-  return `revision > ${checkpoint} AND +entity_type IN (${projection.entityTypes.map(() => "?").join(", ")})`;
+/** The condition on `record_changes` for the rows of `types` above a checkpoint, then one `?` per type. */
+export function queuedAbove(types: readonly string[], checkpoint: string): string {
+  return `revision > ${checkpoint} AND +entity_type IN (${types.map(() => "?").join(", ")})`;
 }
 
 /**
@@ -540,9 +645,12 @@ export interface ProjectionStanding {
   readonly version: number;
   /** The walk over all owners stands: the rows are only partly there. */
   readonly building: boolean;
-  /** A walk of an input group, or a queue row of its types above the checkpoint. */
+  /** A walk of an input group, or a queue row above the checkpoint, of the types read. */
   readonly behind: boolean;
-  /** A skip of one of the projects asked about, or of no known project; false when none are asked about. */
+  /**
+   * A skip of one of the projects asked about, or of no known project, of an owner of the types read; false when no
+   * project is asked about.
+   */
   readonly skipped: boolean;
 }
 
@@ -550,6 +658,8 @@ export interface ProjectionStanding {
 export type ProjectsAsked = readonly string[] | "tracked";
 
 /**
+ * How the stored rows stand for one reader (`ProjectionRead`): it is behind only by what can change the rows it reads.
+ *
  * Undefined with no state row. One statement: O(log n + the queue rows above the checkpoint before the first of its
  * types), and with projects O(the projection's skips before the first of theirs).
  *
@@ -557,27 +667,34 @@ export type ProjectsAsked = readonly string[] | "tracked";
  */
 export function projectionStanding(
   db: DatabaseSync,
-  projection: ProjectionDefinition,
+  { projection, types = projection.entityTypes }: ProjectionRead,
   projects?: ProjectsAsked,
 ): ProjectionStanding | undefined {
   const asked =
     projects === "tracked"
       ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
       : "k.project_id IN (SELECT value FROM json_each(?))";
+  const ofTypes = types === projection.entityTypes ? undefined : types;
+  const among = (alias: string) =>
+    ofTypes ? ` AND ${alias}.entity_type IN (${ofTypes.map(() => "?").join(", ")})` : "";
   const skipped = projects
-    ? `EXISTS (SELECT 1 FROM projection_skips AS k WHERE k.name = s.name AND (k.project_id IS NULL OR ${asked}))`
+    ? `EXISTS (SELECT 1 FROM projection_skips AS k
+         WHERE k.name = s.name${among("k")} AND (k.project_id IS NULL OR ${asked}))`
     : "0";
-  const ids = projects && projects !== "tracked" ? [JSON.stringify(projects)] : [];
+  const skipParameters = [
+    ...(projects && ofTypes ? ofTypes : []),
+    ...(projects && projects !== "tracked" ? [JSON.stringify(projects)] : []),
+  ];
   const row = db
     .prepare(
       `SELECT s.version,
          EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type = '') AS building,
-         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type <> '')
-           OR EXISTS (SELECT 1 FROM record_changes WHERE ${queuedAbove(projection, "s.last_revision")}) AS behind,
+         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type <> ''${among("w")})
+           OR EXISTS (SELECT 1 FROM record_changes WHERE ${queuedAbove(types, "s.last_revision")}) AS behind,
          ${skipped} AS skipped
        FROM projection_state AS s WHERE s.name = ?`,
     )
-    .get(...projection.entityTypes, ...ids, projection.name) as
+    .get(...(ofTypes ?? []), ...types, ...skipParameters, projection.name) as
     { version: number; building: number; behind: number; skipped: number } | undefined;
   return (
     row && {
@@ -610,6 +727,6 @@ export function unreadableReason(
  * @internal test-only: the product reads it through the rebuild and status commands.
  */
 export function isProjectionCurrent(db: DatabaseSync, projection: ProjectionDefinition): boolean {
-  const standing = projectionStanding(db, projection);
+  const standing = projectionStanding(db, { projection });
   return !unreadableReason(standing, projection) && standing?.behind === false;
 }

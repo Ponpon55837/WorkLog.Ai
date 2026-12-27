@@ -92,6 +92,7 @@ export const READ_PATHS_COVERAGE = {
   },
   "finalizeSession (related pending reminder)": { write: true },
   "finalizeSession (changed files, Knowledge review)": { write: true },
+  "finalizeSession (changed files, no Knowledge waiting)": { write: true },
   "listKnowledgePages (staleness)": { case: "knowledgePages.list" },
   "searchKnowledgePages (words in page text)": {
     gap: "a Knowledge page text search, which the base version of this endpoint comparison does not have",

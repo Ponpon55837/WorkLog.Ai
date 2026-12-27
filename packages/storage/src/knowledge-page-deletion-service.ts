@@ -7,9 +7,10 @@ import {
   type PolicyDecision,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { finishDeletion } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
-import { rewriteFile, runImmediateTransaction } from "./sqlite-transaction.js";
+import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { refusal } from "./policy-helper.js";
 
 export type KnowledgePageDeletionErrorCode =
@@ -77,7 +78,7 @@ export class KnowledgePageDeletionService {
         deletedCounts,
       };
     });
-    return { ...result, fileRewritten: rewriteFile(this.db) };
+    return { ...result, fileRewritten: finishDeletion(this.db, this.projections) };
   }
 
   /** Re-run inside the transaction: the page may have been deleted since the first check. */

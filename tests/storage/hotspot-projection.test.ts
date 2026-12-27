@@ -101,9 +101,7 @@ function truth(opened: Pick<Opened, "db">, query: Query) {
   const rows = pathTruth(db).rows.filter(
     (row) =>
       tracked.has(row.project_id as string) &&
-      row.key_head === 1 &&
-      row.role === "changed" &&
-      (row.file_count as number) <= 20 &&
+      row.counted === 1 &&
       (row.completed_at as number) >= from &&
       (row.completed_at as number) < before,
   );

@@ -186,7 +186,7 @@ jobs:
       # sqlite_version() (WAL-reset fix present, FTS5 available), and WI_PACKAGED_STRESS_SECONDS adds a short run of the
       # DT-07 multi-process stress under that same Node binary (scripts/run-sqlite-stress-with-node.mjs, before the
       # lifecycle spec uninstalls the App). Both write package-*.json files next to the packaging results. The load is
-      # 6 s so the stress adds no more than ~30 s to a job (about 12 s measured on Linux, startup and teardown included).
+      # 6 s so the stress adds well under a minute to a job (about 35 to 39 s measured on Linux, startup and teardown included).
       #
       # A normal run takes about 8 minutes on Windows (less on macOS). The step stops at 20; the script stops itself at
       # 17 (WI_PACKAGED_SMOKE_TIMEOUT_MINUTES), kills the App's process tree, logs the phase it was in and still

@@ -1,0 +1,335 @@
+import {
+  fileHistoryFacts,
+  graphPathFacts,
+  graphTotalsFacts,
+  hotspotFacts,
+  rawCopyFacts,
+  recallFacts,
+  relatedWorkFacts,
+  shownRawFacts,
+  textMatchFacts,
+} from "./answer-facts.mjs";
+import {
+  BROAD_PATH,
+  BUSY_WORD,
+  COPIED_WORDS,
+  CROWDED_PATH,
+  CROWDED_WORD,
+  JUDGED_PATH,
+  JUDGED_WORD,
+  LARGEST_WORD,
+  MOST_HITS,
+  OTHER_CROWDED_PATH,
+  OTHER_SPELLING,
+  RARE_WORD,
+  SHARED_PATH,
+  UNJUDGED_WORD,
+  WITHDRAWN_WORD,
+} from "./answer-controls.mjs";
+import { statementWork } from "./answer-costs.mjs";
+import { pathAt } from "./synthetic-scale.mjs";
+
+/**
+ * @typedef {import("../../src/index.js").WorkIntelligenceStore} Store
+ * @typedef {import("./answer-costs.mjs").AnswerCosts} AnswerCosts
+ * @typedef {import("./answer-costs.mjs").AnswerMeasurement} AnswerMeasurement
+ * @typedef {import("./answer-facts.mjs").AnswerFacts} AnswerFacts
+ * @typedef {import("./answer-costs.mjs").AnswerCost} AnswerCost
+ * @typedef {import("./answer-costs.mjs").StatementWork} StatementWork
+ * @typedef {import("./synthetic-scale.mjs").ScaleRefs & { sessionIds: string[], newestSessionIds: string[] }} ScaleRefs
+ * @typedef {{ shape: string, read: () => any, facts: () => AnswerFacts, answered: (result: any) => AnswerFacts }} AnswerShape `answered`: the facts the read itself reports
+ * @typedef {(run: () => any) => { value: any, totals: { bySql: Map<string, StatementWork> } }} Probe
+ * @typedef {import("./answer-controls.mjs").AnswerControls} AnswerControls
+ */
+
+/*
+ * The reads whose cost follows the size of their answer, each asked in several shapes: the scale case itself (the first
+ * one), other sizes, one whose answer is at most 1% of what it is chosen from, and one with an empty
+ * answer. Every shape is held to the same recorded coefficients (scale-answer-costs.json), so a coefficient that
+ * only fits the scale case, or a read that walks the whole project, fails at a shape.
+ */
+
+export const PAGE = 20;
+export const GRAPH_PAGE_SIZE = 180;
+
+const ABSENT_WORD = "zyzzyva";
+/**
+ * The first page of a project's graph. Its totals are the nodes by kind.
+ * @param {Store} store
+ * @param {{ projectId: string }} scope
+ */
+const graphPage = (store, scope) => ({
+  read: () => store.getGraph({ ...scope, pageSize: GRAPH_PAGE_SIZE }),
+  facts: () => graphTotalsFacts(store.databaseHandle, scope),
+  answered: ({ totalNodesByKind }) => ({
+    sessions: totalNodesByKind.session ?? 0,
+    files: totalNodesByKind.file ?? 0,
+    knowledge: totalNodesByKind.knowledge ?? 0,
+    evidence: totalNodesByKind.evidence ?? 0,
+  }),
+});
+
+/**
+ * The path from a project to one of its files. It does not say how many Sessions changed the file.
+ * @param {Store} store
+ * @param {{ projectId: string, path: string }} file
+ */
+const graphPath = (store, file) => ({
+  read: () =>
+    store.getGraphPath({
+      projectId: file.projectId,
+      from: `project:${file.projectId}`,
+      to: `file:${file.projectId}:${file.path}`,
+    }),
+  facts: () => graphPathFacts(store.databaseHandle, file),
+  answered: () => ({}),
+});
+
+/**
+ * One file's history.
+ * @param {Store} store
+ * @param {{ id: string, root: string }} project
+ * @param {string} path
+ */
+const fileHistory = (store, project, path) => ({
+  read: () => store.getFileHistory({ projectRoot: project.root, paths: [path] }),
+  facts: () => fileHistoryFacts(store.databaseHandle, { projectId: project.id, path }),
+  answered: ({ files: [{ totals }], knowledge, knowledgeOmitted = 0 }) => ({
+    applicableRules: knowledge.length + knowledgeOmitted,
+    sessions: totals.sessions,
+    pendingItems: totals.pendingItems,
+    broadSessions: totals.broadChanges,
+    statuses: Object.keys(totals.verification).length,
+  }),
+});
+
+/**
+ * The hotspots of a range of days, which say how many files they list and not how many they counted.
+ * @param {Store} store
+ * @param {string} from
+ * @param {string} to
+ * @param {number} [limit] the files it lists
+ */
+const hotspots = (store, from, to, limit = 20) => ({
+  read: () => store.getHotspots({ from, to, limit }),
+  facts: () => hotspotFacts(store.databaseHandle, { from, to, limit }),
+  answered: ({ items }) => ({
+    listedFiles: items.length,
+    previews: items.reduce((sum, { recentSessions }) => sum + recentSessions.length, 0),
+    shortFiles: items.filter(({ sessionCount }) => sessionCount < 5).length,
+  }),
+});
+
+/**
+ * The first page of the Sessions that hold a word, over every project.
+ * @param {Store} store
+ * @param {string} word
+ */
+const textSearch = (store, word) => ({
+  read: () => store.listSessionsPage({ query: word, page: 1, pageSize: PAGE }),
+  facts: () => textMatchFacts(store.databaseHandle, { word, limit: PAGE }),
+  answered: ({ items, pageInfo }) => ({ matches: pageInfo.total, pageMatches: items.length }),
+});
+
+/**
+ * The related work of one Session.
+ * @param {Store} store
+ * @param {string} sessionId
+ */
+const relatedWork = (store, sessionId) => ({
+  read: () => store.getRelatedWork(sessionId),
+  facts: () => relatedWorkFacts(store.databaseHandle, { sessionId }),
+  answered: ({ coverage }) => ({ sessions: coverage.examined }),
+});
+
+/**
+ * A recall over every project. What it lists and what it says it left out are the documents it ranked.
+ * @param {Store} store
+ * @param {string} q
+ */
+const recall = (store, q) => ({
+  read: () => store.recall({ q, limit: 8 }),
+  facts: () => recallFacts(store.databaseHandle, { words: q.split(" ") }),
+  answered: ({ hits, omitted = [] }) => ({
+    knowledge:
+      hits.filter((hit) => hit.type === "knowledge").length +
+      (omitted.find(({ section }) => section === "knowledge")?.count ?? 0),
+  }),
+});
+
+/**
+ * A recall of words that only raw texts hold, of which many Sessions have a copy.
+ * @param {Store} store
+ * @param {string[]} words
+ */
+const copiedText = (store, ...words) => ({
+  read: () => store.recall({ q: words.join(" "), limit: 8 }),
+  facts: () => rawCopyFacts(store.databaseHandle, { words }),
+  answered: () => ({}),
+});
+
+/**
+ * A recall whose every hit is a section of a largest document.
+ * @param {Store} store
+ * @param {number} limit
+ */
+const largestDocuments = (store, limit) => ({
+  read: () => store.recall({ q: LARGEST_WORD, limit }),
+  facts: () => shownRawFacts(store.databaseHandle, { word: LARGEST_WORD, limit }),
+  answered: ({ hits }) => ({ shownDocuments: hits.length }),
+});
+
+/**
+ * The scale case of each read asked of the control projects, by the name it has in scale-cases.json. Their data is the
+ * same at every tier, so the growth formulas say the read does not depend on the rest of the database.
+ * @param {Store} store
+ * @returns {Record<string, Omit<AnswerShape, "shape">>}
+ */
+export function controlCases(store) {
+  return {
+    "recall (same text)": copiedText(store, COPIED_WORDS.most),
+    "recall (largest documents)": largestDocuments(store, MOST_HITS),
+  };
+}
+
+/**
+ * The scale case of each listed read, by the name it has in scale.bench.mjs.
+ * @param {Store} store
+ * @param {ScaleRefs} refs
+ * @returns {Record<string, Omit<AnswerShape, "shape">>}
+ */
+export function answerCases(store, refs) {
+  const big = refs.projects[0];
+  const newestPath = store.getSessionById(refs.newestSessionIds[0])?.changedFiles.at(-1);
+  if (newestPath === undefined) throw new Error("The newest synthetic Session lists no file for the path search.");
+  return {
+    "graph (first page)": graphPage(store, { projectId: big.id }),
+    "graph (path search)": graphPath(store, { projectId: big.id, path: newestPath }),
+    "fileHistory (hot file)": fileHistory(store, big, refs.hotPath),
+    "hotspots (date range)": hotspots(store, "2026-03-01", "2026-03-31"),
+    "sessions.list (query)": textSearch(store, "graph"),
+    relatedWork: relatedWork(store, refs.sessionIds[0]),
+    recall: recall(store, "graph renderer"),
+  };
+}
+
+/**
+ * The other shapes of each listed read, more of them than the things a statement is charged for (answerCostProblems in
+ * lib/answer-costs.mjs), so that no two sets of whole numbers fit them.
+ * @param {Store} store
+ * @param {ScaleRefs} refs
+ * @param {AnswerControls} controls
+ * @returns {Record<string, AnswerShape[]>}
+ */
+function controlShapes(store, refs, controls) {
+  const [big, second, third] = refs.projects;
+  // Few enough Sessions at L for the path search (it stops at 1,000 edges), enough at S for 2 steps each to show.
+  const warmPath = pathAt(6);
+  const absentPath = "src/absent/none.ts";
+  return {
+    "graph (first page)": [
+      { shape: "another project", ...graphPage(store, { projectId: second.id }) },
+      { shape: "a third project", ...graphPage(store, { projectId: third.id }) },
+      { shape: "few Sessions", ...graphPage(store, { projectId: controls.few.id }) },
+      { shape: "judged records", ...graphPage(store, { projectId: controls.judged.id }) },
+      { shape: "no Session", ...graphPage(store, { projectId: controls.empty.id }) },
+    ],
+    "graph (path search)": [
+      { shape: "another file", ...graphPath(store, { projectId: big.id, path: warmPath }) },
+      { shape: "a file of one Session", ...graphPath(store, { projectId: big.id, path: refs.coldPath }) },
+      { shape: "no such file", ...graphPath(store, { projectId: big.id, path: absentPath }) },
+      { shape: "a Session of many files", ...graphPath(store, { projectId: controls.judged.id, path: JUDGED_PATH }) },
+      { shape: "another spelling", ...graphPath(store, { projectId: controls.judged.id, path: OTHER_SPELLING }) },
+      { shape: "two common spellings", ...graphPath(store, { projectId: controls.crowded.id, path: CROWDED_PATH }) },
+    ],
+    "fileHistory (hot file)": [
+      { shape: "another file", ...fileHistory(store, big, pathAt(1)) },
+      { shape: "another project", ...fileHistory(store, second, refs.hotPath) },
+      { shape: "failed Sessions", ...fileHistory(store, controls.judged, JUDGED_PATH) },
+      { shape: "a Session of many files", ...fileHistory(store, controls.judged, BROAD_PATH) },
+      { shape: "Sessions without decisions", ...fileHistory(store, controls.few, SHARED_PATH) },
+      { shape: "two common spellings", ...fileHistory(store, controls.crowded, OTHER_CROWDED_PATH) },
+      { shape: "a file of one Session", ...fileHistory(store, big, refs.coldPath) },
+      { shape: "no such file", ...fileHistory(store, big, absentPath) },
+    ],
+    "hotspots (date range)": [
+      { shape: "two months", ...hotspots(store, "2025-09-01", "2025-10-31") },
+      { shape: "a week", ...hotspots(store, "2026-01-05", "2026-01-11") },
+      { shape: "three days", ...hotspots(store, "2026-03-01", "2026-03-03") },
+      { shape: "one day", ...hotspots(store, "2026-02-10", "2026-02-10") },
+      { shape: "the first 5 files", ...hotspots(store, "2026-03-01", "2026-03-31", 5) },
+      { shape: "the first 50 files", ...hotspots(store, "2026-02-01", "2026-02-14", 50) },
+      { shape: "the control Sessions", ...hotspots(store, controls.days.passed, controls.days.passed) },
+      { shape: "failed Sessions", ...hotspots(store, controls.days.failed, controls.days.failed) },
+      { shape: "a Session of many files", ...hotspots(store, controls.days.broad, controls.days.broad) },
+      { shape: "no Session", ...hotspots(store, "2030-01-01", "2030-01-31") },
+    ],
+    "sessions.list (query)": [
+      { shape: "another word", ...textSearch(store, "billing") },
+      { shape: "nearly every Session", ...textSearch(store, "synthetic") },
+      { shape: "a crowded week", ...textSearch(store, CROWDED_WORD) },
+      { shape: "a week of 20,000", ...textSearch(store, BUSY_WORD) },
+      { shape: "a rare word", ...textSearch(store, RARE_WORD) },
+      { shape: "no match", ...textSearch(store, ABSENT_WORD) },
+    ],
+    relatedWork: [
+      { shape: "another start", ...relatedWork(store, refs.newestSessionIds[0]) },
+      { shape: "one file of many Sessions", ...relatedWork(store, controls.judgedSessionId) },
+      { shape: "one related Session", ...relatedWork(store, controls.sharingSessionId) },
+      { shape: "nothing related", ...relatedWork(store, controls.aloneSessionId) },
+    ],
+    recall: [
+      { shape: "other words", ...recall(store, "billing sync") },
+      { shape: "three words", ...recall(store, "graph billing rule") },
+      { shape: "Knowledge only", ...recall(store, "rule") },
+      { shape: "a judged Knowledge", ...recall(store, JUDGED_WORD) },
+      { shape: "withdrawn feedback", ...recall(store, WITHDRAWN_WORD) },
+      { shape: "no feedback", ...recall(store, UNJUDGED_WORD) },
+      { shape: "two judged Knowledge", ...recall(store, `${JUDGED_WORD} ${WITHDRAWN_WORD}`) },
+      { shape: "a rare word", ...recall(store, RARE_WORD) },
+      { shape: "no match", ...recall(store, ABSENT_WORD) },
+    ],
+    "recall (same text)": [
+      { shape: "fewer copies", ...copiedText(store, COPIED_WORDS.some) },
+      { shape: "one copy", ...copiedText(store, COPIED_WORDS.one) },
+      { shape: "two texts", ...copiedText(store, COPIED_WORDS.most, COPIED_WORDS.some) },
+    ],
+    "recall (largest documents)": [
+      { shape: "fewer hits", ...largestDocuments(store, 8) },
+      { shape: "one hit", ...largestDocuments(store, 1) },
+    ],
+  };
+}
+
+/**
+ * One shape measured: the probed work of the listed statements beside the facts, counted at the same moment.
+ * @param {AnswerCost} cost
+ * @param {AnswerShape} shape
+ * @param {{ value: any, totals: { bySql: Map<string, StatementWork> } }} probed a run of the shape's read
+ * @returns {AnswerMeasurement}
+ */
+export function measureAnswer(cost, { shape, facts, answered }, { value, totals }) {
+  return { shape, facts: facts(), answered: answered(value), statements: statementWork(cost, totals.bySql) };
+}
+
+/**
+ * Measures every shape but the scale case itself, for the listed cases of `names`.
+ * @param {Store} store
+ * @param {ScaleRefs} refs
+ * @param {AnswerControls} controls
+ * @param {{ costs: AnswerCosts, names: string[], probe: Probe }} options
+ * @returns {Record<string, AnswerMeasurement[]>}
+ */
+export function measureControlShapes(store, refs, controls, { costs, names, probe }) {
+  return Object.fromEntries(
+    Object.entries(controlShapes(store, refs, controls))
+      .filter(([name]) => costs[name] && names.includes(name))
+      .map(([name, shapes]) => [
+        name,
+        shapes.map((shape) => {
+          shape.read();
+          return measureAnswer(costs[name], shape, probe(shape.read));
+        }),
+      ]),
+  );
+}

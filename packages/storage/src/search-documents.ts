@@ -1,46 +1,42 @@
 /*
- * The rows one Search document should have, read from the facts: nothing here writes or touches an index table.
- * The search projection (`projector/search.ts`) keeps the tables equal to what these return.
+ * What one Search document holds, read from the facts: nothing here writes or touches an index table. The search
+ * projection (`projector/search.ts`) indexes what these return, and a hit is shown from what they return.
  */
-import { createHash } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
 import type { RecallField } from "@work-intelligence/core";
-import {
-  normalizePath,
-  normalizeReference,
-  pathBasename,
-  splitMarkdownSections,
-  tokenize,
-  type PathContext,
-} from "./search-text.js";
+import type { PrepareOnce } from "./projector/projector.js";
+import { hasWord, normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
 
 export type DocType = "session" | "knowledge";
-type ChunkField = Exclude<RecallField, "path">;
+export type ChunkField = Exclude<RecallField, "path">;
 
-/** A chunk without a token has no row. */
-interface SearchChunkRow {
+export interface SearchChunk {
+  /** Its column's place in `SEARCH_INDEXED_COLUMNS`. */
+  column: number;
   field: ChunkField;
-  heading: string | null;
+  heading: string;
   content: string;
-  weight: number;
-  contentHash: string | null;
 }
 
-interface SearchPathRow {
-  path: string;
-  basename: string;
-  weight: number;
-}
-
-/** One document's rows, in the order they are written, and what every row of it shares. */
+/** One document's chunks with a word and its paths, in the order they are written, and what all of them share. */
 export interface SearchDocument {
   projectId: string;
+  /** The `walk_seq` of its project's row, which the index names the project by. */
+  project: number | null;
   /** Its row's `walk_seq`, which numbers its chunks. */
   walkSeq: number | null;
   date: string;
-  chunks: SearchChunkRow[];
-  paths: SearchPathRow[];
+  /** What a match in its changed files, or on one of its paths, counts for: many files share one weight. */
+  fileWeight: number;
+  chunks: SearchChunk[];
+  /** Each once. */
+  paths: string[];
+}
+
+interface SearchedProject {
+  number: number | null;
+  contexts: PathContext[];
 }
 
 export interface SearchFactReads {
@@ -49,21 +45,13 @@ export interface SearchFactReads {
   snapshots: StatementSync;
   knowledge: StatementSync;
   project: StatementSync;
-  contexts: Map<string, PathContext[]>;
+  projects: Map<string, SearchedProject>;
 }
 
-/** A chunk of one column's text; `scale` multiplies the column's weight. */
+/** A chunk of one column's text. */
 interface Piece {
   heading?: string;
   content: string;
-  scale?: number;
-}
-
-interface ChunkInput {
-  field: ChunkField;
-  heading?: string;
-  content: string;
-  weight: number;
 }
 
 interface IndexedColumn {
@@ -121,11 +109,6 @@ function parseSections(value: string | null): Array<[string, string[]]> {
   }
 }
 
-function hashRawContent(content: string): string {
-  const normalized = content.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
-  return createHash("sha256").update(normalized).digest("hex");
-}
-
 function wholeText([value]: Array<string | null>): Piece[] {
   return value ? [{ content: value }] : [];
 }
@@ -142,13 +125,8 @@ function verificationGaps(values: Array<string | null>): Piece[] {
 }
 
 /** A Session listing more than `CHANGED_FILES_NORMAL` files shares that many files' weight among them. */
-function changedFilesScale(files: string[]): number {
+function changedFilesWeight(files: string[]): number {
   return Math.min(1, CHANGED_FILES_NORMAL / Math.max(files.length, 1));
-}
-
-function changedFilesList([value]: Array<string | null>): Piece[] {
-  const files = parseStringArray(value);
-  return files.length > 0 ? [{ content: files.join("\n"), scale: changedFilesScale(files) }] : [];
 }
 
 function stringList(separator: string): IndexedColumn["pieces"] {
@@ -185,7 +163,7 @@ export const SEARCH_INDEXED_COLUMNS: Record<DocType, readonly IndexedColumn[]> =
       weight: 1,
       pieces: verificationGaps,
     },
-    { table: "sessions", column: "changed_files_json", field: "changedFiles", weight: 1, pieces: changedFilesList },
+    { table: "sessions", column: "changed_files_json", field: "changedFiles", weight: 1, pieces: stringList("\n") },
     { table: "sessions", column: "git_branch", field: "branch", weight: 1, pieces: wholeText },
     { table: "work_events", column: "summary", field: "event", weight: 1, pieces: joinedRows },
     { table: "raw_snapshots", column: "content", field: "raw", weight: 0.3, pieces: markdownSections },
@@ -285,49 +263,32 @@ function columnsOf(type: DocType, table: IndexedColumn["table"]): string[] {
   return SEARCH_INDEXED_COLUMNS[type].filter((entry) => entry.table === table).map((entry) => entry.column);
 }
 
-/** The document's chunks in the order of `SEARCH_INDEXED_COLUMNS`, from each column's stored values. */
-function documentChunks(type: DocType, valuesOf: (entry: IndexedColumn) => Array<string | null>): ChunkInput[] {
-  return SEARCH_INDEXED_COLUMNS[type].flatMap((entry) =>
-    entry.pieces(valuesOf(entry)).map(({ heading, content, scale = 1 }) => ({
-      field: entry.field,
-      ...(heading === undefined ? {} : { heading }),
-      content,
-      weight: entry.weight * scale,
-    })),
-  );
-}
-
-/** The text as SQLite stores it (a lone surrogate becomes U+FFFD), so that a row read back equals the one derived. */
+/** The text as SQLite would store it (a lone surrogate becomes U+FFFD), as its other readers get it. */
 function wellFormed(text: string): string {
   return text.replace(/\p{Surrogate}/gu, "\ufffd");
 }
 
-function chunkRows(chunks: ChunkInput[]): SearchChunkRow[] {
-  return chunks.flatMap((chunk) => {
-    const content = wellFormed(chunk.content);
-    if (tokenize(content).length === 0) return [];
-    return [
-      {
-        field: chunk.field,
-        heading: chunk.heading === undefined ? null : wellFormed(chunk.heading),
-        content,
-        weight: chunk.weight,
-        contentHash: chunk.field === "raw" ? hashRawContent(content) : null,
-      },
-    ];
-  });
+/** One column's chunks, from its stored values. A chunk without a word is none: nothing could find it. */
+function columnChunks(type: DocType, column: number, values: Array<string | null>): SearchChunk[] {
+  const { field, pieces } = SEARCH_INDEXED_COLUMNS[type][column]!;
+  return pieces(values)
+    .map(({ heading = "", content }) => ({
+      column,
+      field,
+      heading: wellFormed(heading),
+      content: wellFormed(content),
+    }))
+    .filter(({ content }) => hasWord(content));
 }
 
-/**
- * One row per path: the key is the text as stored, so it is made well-formed before repeats are merged. Every path of a
- * document has the same weight.
- */
-function pathRows(paths: string[], weight: number): SearchPathRow[] {
-  return [...new Set(paths.map(wellFormed))].map((path) => ({
-    path,
-    basename: pathBasename(path),
-    weight,
-  }));
+/** The document's chunks in the order of `SEARCH_INDEXED_COLUMNS`, from each column's stored values. */
+function documentChunks(type: DocType, valuesOf: (entry: IndexedColumn) => Array<string | null>): SearchChunk[] {
+  return SEARCH_INDEXED_COLUMNS[type].flatMap((entry, column) => columnChunks(type, column, valuesOf(entry)));
+}
+
+/** The key is the text as stored, so it is made well-formed before repeats are merged. */
+function storedPaths(paths: string[]): string[] {
+  return [...new Set(paths.map(wellFormed))];
 }
 
 export function prepareSearchFactReads(db: DatabaseSync): SearchFactReads {
@@ -342,19 +303,20 @@ export function prepareSearchFactReads(db: DatabaseSync): SearchFactReads {
       `SELECT project_id, walk_seq, updated_at, ${columnsOf("knowledge", "knowledge").join(", ")}
        FROM knowledge WHERE id = ?`,
     ),
-    project: db.prepare("SELECT name, root_path FROM projects WHERE id = ?"),
-    contexts: new Map(),
+    project: db.prepare("SELECT walk_seq, name, root_path FROM projects WHERE id = ?"),
+    projects: new Map(),
   };
 }
 
-function projectContext(reads: SearchFactReads, projectId: string): PathContext[] {
-  let contexts = reads.contexts.get(projectId);
-  if (!contexts) {
-    const row = reads.project.get(projectId) as { name: string; root_path: string } | undefined;
-    contexts = row ? [{ name: row.name, rootPath: row.root_path }] : [];
-    reads.contexts.set(projectId, contexts);
+function searchedProject(reads: SearchFactReads, projectId: string): SearchedProject {
+  let project = reads.projects.get(projectId);
+  if (!project) {
+    const row = reads.project.get(projectId) as
+      { walk_seq: number | null; name: string; root_path: string } | undefined;
+    project = { number: row?.walk_seq ?? null, contexts: row ? [{ name: row.name, rootPath: row.root_path }] : [] };
+    reads.projects.set(projectId, project);
   }
-  return contexts;
+  return project;
 }
 
 function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocument | undefined {
@@ -373,16 +335,15 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
       : [row[column] ?? null],
   );
   const changedFiles = parseStringArray(row.changed_files_json);
-  const contexts = projectContext(reads, row.project_id);
+  const { number: project, contexts } = searchedProject(reads, row.project_id);
   return {
     projectId: row.project_id,
+    project,
     walkSeq: row.walk_seq,
     date: row.completed_at,
-    chunks: chunkRows(chunks),
-    paths: pathRows(
-      changedFiles.map((path) => normalizePath(path, contexts)).filter(Boolean),
-      changedFilesScale(changedFiles),
-    ),
+    fileWeight: changedFilesWeight(changedFiles),
+    chunks,
+    paths: storedPaths(changedFiles.map((path) => normalizePath(path, contexts)).filter(Boolean)),
   };
 }
 
@@ -393,21 +354,43 @@ function knowledgeDocument(reads: SearchFactReads, knowledgeId: string): SearchD
     return undefined;
   }
   const chunks = documentChunks("knowledge", ({ column }) => [row[column] ?? null]);
-  const contexts = projectContext(reads, row.project_id);
+  const { number: project, contexts } = searchedProject(reads, row.project_id);
   const paths = parseStringArray(row.references_json)
     .flatMap((reference) => normalizeReference(reference, contexts))
     .filter((reference) => reference.kind === "path")
     .map((reference) => reference.value);
   return {
     projectId: row.project_id,
+    project,
     walkSeq: row.walk_seq,
     date: row.updated_at,
-    chunks: chunkRows(chunks),
-    paths: pathRows(paths, 1),
+    fileWeight: 1,
+    chunks,
+    paths: storedPaths(paths),
   };
 }
 
-/** `undefined` for a document that should have no rows: gone, or a voided Session. */
+/** `undefined` for a document that should not be found: gone, or a voided Session. */
 export function searchDocument(reads: SearchFactReads, type: DocType, id: string): SearchDocument | undefined {
   return type === "session" ? sessionDocument(reads, id) : knowledgeDocument(reads, id);
+}
+
+function columnSql({ table, column }: IndexedColumn): string {
+  if (table === "work_events") return orderedRowsSql(EVENT_ORDER, column);
+  if (table === "raw_snapshots") return orderedRowsSql(SNAPSHOT_ORDER, column);
+  return `SELECT ${column} FROM ${table} WHERE id = ?`;
+}
+
+/**
+ * The chunks `searchDocument` has of one column, reading that column alone. For a record a read of the index has found:
+ * whether it should be found is not asked again.
+ */
+export function readColumnChunks(prepare: PrepareOnce, type: DocType, id: string, column: number): SearchChunk[] {
+  const entry = SEARCH_INDEXED_COLUMNS[type][column]!;
+  const rows = prepare(columnSql(entry)).all(id) as Array<Record<string, string | null>>;
+  return columnChunks(
+    type,
+    column,
+    rows.map((row) => row[entry.column] ?? null),
+  );
 }

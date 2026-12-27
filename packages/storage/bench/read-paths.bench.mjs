@@ -95,12 +95,13 @@ const [
   recallEvaluation,
   mcpRuntime,
   {
-    appliesToEntries,
     appliesToStrength,
     clearAppliesToCaches,
     compileAppliesTo,
     createAppliesToBudget,
+    settleAppliesTo,
     setAppliesToBudgetProbe,
+    storedAppliesTo,
   },
   { findKnowledgeCandidateOverlaps },
   { findKnowledgeToReview },
@@ -1202,6 +1203,27 @@ try {
     }
     return result;
   };
+  /** Twenty changed files: those of the seeded modules and `lastFile`. */
+  const finalizeModuleRefactor = (lastFile) => {
+    const index = ++maintenanceFinalizeIndex;
+    const changedFiles = [
+      ...Array.from({ length: 9 }, (_, fileIndex) => [
+        `src/module-${fileIndex}.ts`,
+        `src/feature-${fileIndex}/index.ts`,
+      ]).flat(),
+      `src/module-9.ts`,
+      lastFile,
+    ];
+    return benchStore.finalizeSession({
+      projectRoot: alphaRoot,
+      idempotencyKey: `bench-changed-files-finalize-${index}`,
+      title: `Synthetic module refactor ${index}`,
+      summary: "Refactored synthetic modules and their feature entry points; verified with the synthetic suite.",
+      changedFiles,
+      verification: { status: "passed" },
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+    });
+  };
   const freshReviewKnowledge = { id: "", path: "" };
   let freshReviewIndex = 0;
   const seedFreshReviewKnowledge = () => {
@@ -1234,10 +1256,14 @@ try {
   seedKnowledgePages(benchStore, alpha);
   seedRecentCoveragePage(benchStore, beta, betaRoot);
   const pathTarget = `file:${alpha.id}:${newestAlpha.changedFiles.at(-1)}`;
-  const benchPath = benchStore.getGraphPath({ projectId: alpha.id, from: `project:${alpha.id}`, to: pathTarget });
-  if (benchPath.outcome !== "graph_path" || !benchPath.found) {
-    throw new Error("The graph path benchmark must measure a path that exists.");
-  }
+  // Asked only by its case: an answer before the projections are built holds no path.
+  const readBenchPath = () => {
+    const answer = benchStore.getGraphPath({ projectId: alpha.id, from: `project:${alpha.id}`, to: pathTarget });
+    if (answer.outcome !== "graph_path" || !answer.found) {
+      throw new Error("The graph path benchmark must measure a path that exists.");
+    }
+    return answer;
+  };
   benchStore.finalizeSession({
     projectRoot: alphaRoot,
     idempotencyKey: "bench-verification-progress",
@@ -1940,24 +1966,7 @@ try {
       return result;
     },
     "finalizeSession (changed files, Knowledge review)": () => {
-      const index = ++maintenanceFinalizeIndex;
-      const changedFiles = [
-        ...Array.from({ length: 9 }, (_, fileIndex) => [
-          `src/module-${fileIndex}.ts`,
-          `src/feature-${fileIndex}/index.ts`,
-        ]).flat(),
-        `src/module-9.ts`,
-        freshReviewKnowledge.path,
-      ];
-      const result = benchStore.finalizeSession({
-        projectRoot: alphaRoot,
-        idempotencyKey: `bench-changed-files-finalize-${index}`,
-        title: `Synthetic module refactor ${index}`,
-        summary: "Refactored synthetic modules and their feature entry points; verified with the synthetic suite.",
-        changedFiles,
-        verification: { status: "passed" },
-        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
-      });
+      const result = finalizeModuleRefactor(freshReviewKnowledge.path);
       if (
         result.outcome !== "finalized" ||
         !result.relatedOutstandingItems?.total ||
@@ -2092,8 +2101,7 @@ try {
         throw new Error("The all-projects next graph page must list the rest of the Knowledge citing no Session.");
       return result;
     },
-    "getGraphPath (500 nodes)": () =>
-      benchStore.getGraphPath({ projectId: alpha.id, from: `project:${alpha.id}`, to: pathTarget }),
+    "getGraphPath (500 nodes)": readBenchPath,
     "getTimeline (month)": () => benchStore.getTimeline({ from: "2026-03-01", to: "2026-03-31" }),
     "getTimeline (year)": () => benchStore.getTimeline({ from: "2025-10-01", to: "2026-09-30" }),
     "getActivity (year)": () => benchStore.getActivity({ from: "2025-10-01", to: "2026-09-30" }),
@@ -2215,9 +2223,11 @@ try {
     },
     "appliesTo stored entries (2 MB entry, distinct 1,000-char entries)": () => {
       const budget = createAppliesToBudget();
+      const before = { ...budget };
       const crafted = JSON.stringify([`src/*${"a".repeat(2_000_000)}*.ts`, "src/*.ts"]);
-      if (appliesToEntries(crafted, [], budget).length !== 2 || budget.unloadedRows !== 0)
+      if (storedAppliesTo(crafted, [], budget, { count: 0, characters: 0 }).length !== 2)
         throw new Error("A loaded entry is normalized and charged, whatever its length.");
+      settleAppliesTo(budget, before);
       for (let entry = 0; !budget.exhausted; entry += 1)
         compileAppliesTo(`${entry}-*${"a".repeat(985)}*`, budget)("src/a.ts", budget);
     },
@@ -2352,11 +2362,19 @@ try {
         throw new Error("Agent read stats must cover the seeded tools");
       return result;
     },
-    // Last: a case between others moves the logical clock of those after it, and their results with it.
+    // From here on in the order added: a case between others moves the logical clock of those after it, and their
+    // results with it.
     "searchKnowledgePages (words in page text)": () => {
       const result = benchStore.searchKnowledgePages({ q: "synthetic digest" });
       if (!result.items.length || result.completeness.state !== "complete")
         throw new Error("The page search benchmark must find the seeded pages completely.");
+      return result;
+    },
+    // What most saves are: the only change waiting for the path projection is the Session just saved.
+    "finalizeSession (changed files, no Knowledge waiting)": () => {
+      const result = finalizeModuleRefactor("src/feature-9/index.ts");
+      if (result.outcome !== "finalized" || !result.relatedOutstandingItems?.total || result.knowledgeToReview?.length)
+        throw new Error("The finalize with no Knowledge waiting must return related items and no Knowledge to review.");
       return result;
     },
   };
@@ -2515,13 +2533,15 @@ try {
   const heavyRuns = 10;
   // A read answers from the projections of its store: each case finds them current, as after a sweep that has had time.
   const storeOfCase = (name) =>
-    name.startsWith("weighted")
-      ? weightedStore
-      : name.includes("backlog")
-        ? backlogStore
-        : name.includes("Thread")
-          ? threadStore
-          : benchStore;
+    name.startsWith("knowledgeToReview")
+      ? worstText.store
+      : name.startsWith("weighted")
+        ? weightedStore
+        : name.includes("backlog")
+          ? backlogStore
+          : name.includes("Thread")
+            ? threadStore
+            : benchStore;
   const beforeEachRun = {
     ...Object.fromEntries(Object.keys(cases).map((name) => [name, () => settleProjections(storeOfCase(name))])),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
@@ -2548,6 +2568,7 @@ try {
   const consumesItsData = new Set([
     "finalizeSession (related pending reminder)",
     "finalizeSession (changed files, Knowledge review)",
+    "finalizeSession (changed files, no Knowledge waiting)",
     "finalizeSession (knowledge page reminder)",
     "MCP guarded finalize (schema check)",
     "requestKnowledgeCandidates selection",
@@ -2586,6 +2607,7 @@ try {
   const reportedTransactions = new Set([
     "finalizeSession (related pending reminder)",
     "finalizeSession (changed files, Knowledge review)",
+    "finalizeSession (changed files, no Knowledge waiting)",
   ]);
   // A stall guard well above the usual event-loop block on CI, not a speed claim (docs/testing.md).
   const eventLoopBlockLimitMs = 100;

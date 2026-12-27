@@ -136,7 +136,7 @@ export function truthOf(db: DatabaseSync, projectId: string, mode: "key" | "exac
       completedAt: row.completed_at as number,
       walkSeq: row.session_walk_seq as number,
       status: row.verification_status as string,
-      broad: (row.file_count as number) > 20,
+      broad: row.broad === 1,
     }))
     .sort((a, b) => b.completedAt - a.completedAt || b.walkSeq - a.walkSeq);
   const ids = new Set(members.map((member) => member.id));

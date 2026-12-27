@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { canonicalTimeZone, TIME_COLUMN_LIST, TIME_JSON_FIELDS } from "@work-intelligence/core";
+import { canonicalTimeZone, TIME_COLUMN_COPIES, TIME_COLUMN_LIST, TIME_JSON_FIELDS } from "@work-intelligence/core";
 import { localTimeZone, nowIso } from "@work-intelligence/shared";
 import type { ChangeEntry } from "./change-map.js";
 import {
@@ -287,10 +287,11 @@ const MIGRATION_77_SEARCH_TRIGGERS_SQL = `
 
 /*
  * Migration 77's search tables (#659): the `search` projection replaces the dirty marks and their twelve triggers. The
- * three tables are derived (`DERIVED_TABLES`), so nothing is carried over: with no state row the projection builds them
- * from the facts. `id` = walk_seq of its document * 2^12 + position, so the primary key decides the owner. `search_paths`
- * is keyed by (document, path). `search_fts` keeps its table and is emptied: its definition is unchanged, and dropping
- * a virtual table writes a statement journal to the temporary folder (B32 round 5, MF-C). An older build still open on the file fails its search on the missing `search_dirty`
+ * tables are derived (`DERIVED_TABLES`), so nothing is carried over: with no state row the projection builds them from
+ * the facts. An id of `search_raw_chunks` and `search_fts` is walk_seq of its document * 2^12 + position. A project is
+ * named by its walk_seq, and `search_path_refs.knowledge` is 1 for a Knowledge record. `search_fts` keeps its table and
+ * is emptied: its definition is unchanged, and dropping a virtual table writes a statement journal to the temporary
+ * folder (B32 round 5, MF-C). An older build still open on the file fails its search on the missing `search_dirty`
  * rather than answer from rows cut by another rule.
  */
 const MIGRATION_77_SEARCH_SQL = `
@@ -298,34 +299,34 @@ const MIGRATION_77_SEARCH_SQL = `
       DROP TABLE search_chunks;
       DROP TABLE search_paths;
       INSERT INTO search_fts(search_fts) VALUES ('delete-all');
-      CREATE TABLE search_chunks (
-        id INTEGER PRIMARY KEY,
+      CREATE TABLE search_documents (
+        walk_seq INTEGER PRIMARY KEY,
         doc_type TEXT NOT NULL CHECK (doc_type IN ('session', 'knowledge')),
         doc_id TEXT NOT NULL,
-        project_id TEXT NOT NULL,
-        field TEXT NOT NULL,
-        heading TEXT,
-        content TEXT NOT NULL,
-        weight REAL NOT NULL,
+        project INTEGER NOT NULL,
         doc_date TEXT NOT NULL,
-        content_hash TEXT
+        file_weight REAL NOT NULL,
+        chunks BLOB NOT NULL,
+        paths BLOB NOT NULL,
+        UNIQUE (doc_type, doc_id)
       );
-      CREATE INDEX idx_search_chunks_doc ON search_chunks(doc_type, doc_id);
-      CREATE INDEX idx_search_chunks_raw_content_hash
-        ON search_chunks(project_id, content_hash, doc_date, doc_id)
-        WHERE field = 'raw' AND content_hash IS NOT NULL;
+      CREATE TABLE search_raw_chunks (id INTEGER PRIMARY KEY, content_hash BLOB NOT NULL);
+      CREATE INDEX idx_search_raw_chunks_hash ON search_raw_chunks(content_hash);
       CREATE TABLE search_paths (
-        doc_type TEXT NOT NULL CHECK (doc_type IN ('session', 'knowledge')),
-        doc_id TEXT NOT NULL,
+        project INTEGER NOT NULL,
+        path_hash INTEGER NOT NULL,
+        n INTEGER NOT NULL,
         path TEXT NOT NULL,
-        project_id TEXT NOT NULL,
-        basename TEXT NOT NULL,
-        weight REAL NOT NULL,
-        doc_date TEXT NOT NULL,
-        PRIMARY KEY (doc_type, doc_id, path)
+        PRIMARY KEY (project, path_hash, n)
       ) WITHOUT ROWID;
-      CREATE INDEX idx_search_paths_basename ON search_paths(project_id, basename, doc_type);
-      CREATE INDEX idx_search_paths_path ON search_paths(project_id, path, doc_type);`;
+      CREATE TABLE search_path_refs (
+        knowledge INTEGER NOT NULL CHECK (knowledge IN (0, 1)),
+        project INTEGER NOT NULL,
+        path_hash INTEGER NOT NULL,
+        n INTEGER NOT NULL,
+        walk_seq INTEGER NOT NULL,
+        PRIMARY KEY (knowledge, project, path_hash, n, walk_seq)
+      ) WITHOUT ROWID;`;
 
 /**
  * The local stamps a table can carry, each with its column definition and the value an insert leaves in it before its
@@ -684,7 +685,11 @@ function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): v
   for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
   const columns = presentTimeColumns(db, MIGRATION_57_TIME_COLUMNS);
   const fields = presentTimeJsonFields(db, MIGRATION_57_TIME_JSON_FIELDS);
-  const copies = storedTimeCopyTriggers(columns);
+  const tableOf = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+  const copies = storedTimeCopyTriggers(
+    columns,
+    TIME_COLUMN_COPIES.filter((copy) => tableOf.get(copy.table)),
+  );
   db.exec(copies.create);
   const rewritten = respellStoredTimes(db, columns, fields, context.instantReadings);
   db.exec(copies.drop);
@@ -2842,10 +2847,11 @@ const MIGRATIONS: SchemaMigration[] = [
     version: 77,
     name: "session-paths",
     // The tables of the phase 2 projections (#659); until that phase is released, its later tables join this migration.
-    // Both are derived (`DERIVED_TABLES`): no row is filled in here, the projection builds from the facts. Neither has a
-    // DELETE trigger or is referenced, so a reset empties them. The narrow index is exactly the rows `path_stats` counts.
+    // All are derived (`DERIVED_TABLES`): no row is filled in here, the projections build from the facts. None has a
+    // DELETE trigger or is referenced, so a reset empties them. A virtual column stores nothing.
     // `sessions.content_seq` is local: existing rows keep 0, and `report_synthesis_requests.read_revision`, the counter
-    // when the Agent started to read, stays NULL (not known) for existing requests.
+    // when the Agent started to read, stays NULL (not known) for existing requests. `projects.walk_seq` is the short name
+    // a derived row keeps of its project: from the one counter, so no other project has or gets it.
     before: (db) => {
       db.exec("ALTER TABLE report_synthesis_requests ADD COLUMN read_revision INTEGER;");
       db.exec(MIGRATION_77_SEARCH_TRIGGERS_SQL);
@@ -2857,39 +2863,100 @@ const MIGRATIONS: SchemaMigration[] = [
       changes: MIGRATION_76_CHANGES.sessions,
       content: MIGRATION_77_SESSION_CLASSES,
     })}
+      CREATE INDEX idx_sessions_walk_place ON sessions(walk_seq, voided_at, project_id, completed_at, id);
       ${stampedTableSql(db, { table: "report_synthesis_requests", stamps: ["walk_seq"], previous: ["walk_seq"] })}
-      CREATE TABLE session_paths (
+      ${stampedTableSql(db, {
+        table: "projects",
+        stamps: ["walk_seq"],
+        previous: [],
+        order: "id",
+        changes: MIGRATION_76_CHANGES.projects,
+      })}
+      CREATE TABLE session_path_sets (
         session_id TEXT NOT NULL,
-        project_id TEXT NOT NULL,
+        walk_seq INTEGER NOT NULL,
+        paths_hash BLOB NOT NULL,
+        PRIMARY KEY (session_id)
+      ) WITHOUT ROWID;
+      CREATE TABLE session_paths (
+        id INTEGER PRIMARY KEY,
+        project INTEGER NOT NULL,
         path_exact TEXT NOT NULL,
-        path_key TEXT NOT NULL,
+        folded_key TEXT,
         key_hash INTEGER NOT NULL,
-        exact_hash INTEGER NOT NULL,
-        key_head INTEGER NOT NULL CHECK (key_head IN (0, 1)),
-        role TEXT NOT NULL CHECK (role IN ('changed', 'rename')),
-        file_count INTEGER NOT NULL,
         completed_at INTEGER NOT NULL,
-        session_walk_seq INTEGER NOT NULL,
-        verification_status TEXT NOT NULL,
+        key_head INTEGER NOT NULL CHECK (key_head IN (0, 1)),
+        changed INTEGER NOT NULL CHECK (changed IN (0, 1)),
+        broad INTEGER NOT NULL CHECK (broad IN (0, 1)),
         confirmed INTEGER NOT NULL CHECK (confirmed IN (0, 1)),
-        PRIMARY KEY (session_id, path_exact)
+        status INTEGER NOT NULL CHECK (status BETWEEN 0 AND 4),
+        session_walk_seq INTEGER AS (id >> 16) VIRTUAL,
+        path_key TEXT AS (COALESCE(folded_key, path_exact)) VIRTUAL,
+        counted INTEGER AS (key_head AND changed AND NOT broad) VIRTUAL
       );
-      CREATE INDEX idx_session_paths_key ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC);
-      CREATE INDEX idx_session_paths_exact ON session_paths(exact_hash, completed_at DESC, session_walk_seq DESC);
-      CREATE INDEX idx_session_paths_narrow ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC)
-        WHERE key_head = 1 AND role = 'changed' AND file_count <= 20;
+      CREATE INDEX idx_session_paths_key ON session_paths(key_hash, counted, completed_at);
       CREATE TABLE path_stats (
-        project_id TEXT NOT NULL,
+        project INTEGER NOT NULL,
         path_key TEXT NOT NULL,
         session_count INTEGER NOT NULL,
         failed_count INTEGER NOT NULL,
         not_run_count INTEGER NOT NULL,
         last_changed_at INTEGER NOT NULL,
-        PRIMARY KEY (project_id, path_key)
+        PRIMARY KEY (project, path_key)
       ) WITHOUT ROWID;
       CREATE INDEX idx_path_stats_rank
-        ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
+        ON path_stats(project, session_count, failed_count, last_changed_at, path_key DESC);
       ${MIGRATION_77_SEARCH_SQL}`,
+  },
+  {
+    version: 78,
+    name: "graph-files",
+    // Derived like the rest of migration 77: no row is filled in here, version 2 of the path projection builds them.
+    sql: `ALTER TABLE session_paths ADD COLUMN stored_as TEXT;
+      CREATE INDEX idx_session_paths_spelling ON session_paths(key_hash, id & 31)
+        WHERE folded_key IS NOT NULL OR stored_as IS NOT NULL;
+      CREATE TABLE graph_file_totals (
+        project INTEGER PRIMARY KEY,
+        files INTEGER NOT NULL,
+        edges INTEGER NOT NULL
+      );`,
+  },
+  {
+    version: 79,
+    name: "session-text",
+    // The projection of the Sessions list's text search (projector/session-text.ts), empty until it is built. The
+    // vocabulary table stores nothing: it reads the terms of `session_text_fts`. Related work reads `session_paths`, so
+    // the postings it kept for itself go, with the triggers that marked them. `owed_segments` is what a permanent
+    // deletion has left to merge out of a projection's full-text table.
+    sql: `CREATE TABLE session_texts (
+        session_id TEXT NOT NULL,
+        place INTEGER NOT NULL,
+        text_hash BLOB NOT NULL,
+        PRIMARY KEY (session_id)
+      ) WITHOUT ROWID;
+      CREATE VIRTUAL TABLE session_text_fts USING fts5(
+        text, content='', contentless_delete=1, tokenize='trigram case_sensitive 1');
+      CREATE VIRTUAL TABLE session_text_terms USING fts5vocab(session_text_fts, instance);
+      ALTER TABLE projection_state ADD COLUMN owed_segments TEXT;
+      DROP TRIGGER trg_related_work_insert;
+      DROP TRIGGER trg_related_work_update;
+      DROP TRIGGER trg_related_work_project_update;
+      DROP TABLE related_work_dirty;
+      DROP TABLE related_work_paths;`,
+  },
+  {
+    version: 80,
+    name: "knowledge-applies",
+    // The keys that find a Knowledge by a path its `appliesTo` may cover (#612). The table is derived
+    // (`DERIVED_TABLES`): no row is filled in here, the path projection builds it from the facts.
+    sql: `CREATE TABLE knowledge_applies (
+        knowledge_id TEXT NOT NULL,
+        project INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        key_hash INTEGER NOT NULL,
+        PRIMARY KEY (knowledge_id, key_hash)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project);`,
   },
 ];
 

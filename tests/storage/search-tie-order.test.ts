@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SearchRepository } from "../../packages/storage/src/search-repository.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
+import { insertSearchPaths } from "../helpers/search-path-rows.js";
 import { compareSqlText } from "../../packages/storage/src/sql-text-order.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -168,14 +169,46 @@ describe("the order of equally ranked search answers", () => {
     const index = new SearchRepository(store.databaseHandle);
     indexSearch(store.databaseHandle);
     // 2,000 references of the later id and one of the earlier: the window holds 2,000 of the 2,001, ordered by id.
-    store.databaseHandle.exec("DELETE FROM search_paths");
-    const insert = store.databaseHandle.prepare(
-      `INSERT INTO search_paths (doc_type, doc_id, path, project_id, basename, weight, doc_date)
-       VALUES ('knowledge', ?, ?, ?, 'a.ts', 1, ?)`,
-    );
-    for (let row = 0; row < 2_000; row += 1) insert.run(second, `d${row}/src/a.ts`, projectId, AT);
-    insert.run(first, "src/a.ts", projectId, AT);
+    store.databaseHandle.exec("DELETE FROM search_paths; DELETE FROM search_path_refs");
+    const reference = (doc_id: string, path: string) =>
+      ({ doc_type: "knowledge", doc_id, path, project_id: projectId, doc_date: AT }) as const;
+    insertSearchPaths(store.databaseHandle, [
+      ...Array.from({ length: 2_000 }, (_, row) => reference(second, `d${row}/src/a.ts`)),
+      reference(first, "src/a.ts"),
+    ]);
     const weighted = index.knowledgeForWeightedPaths(new Map([["src/a.ts", 1]]), projectId, 10);
     expect(weighted.map((item) => item.id)).toEqual([first, second]);
+  });
+
+  it.each([
+    ["in the order they were made", false],
+    ["in reverse", true],
+  ])("shows the first of a record's equally scored sections, imported %s", (_, reversed) => {
+    const { store } = trackedStore();
+    const sections = ["Pears", "Plums", "Figs"].map((heading) => `## ${heading}\nThe quince ripened.`);
+    const writes = [1, 2, 3].map((day) => () => {
+      const result = store.finalizeSession({
+        projectRoot: base,
+        idempotencyKey: `day-${day}`,
+        title: `Day ${day}`,
+        summary: "Routine work.",
+        completedAt: `2026-02-0${day}T00:00:00.000Z`,
+        handoffContent: (day === 2 ? [...sections].reverse() : sections).join("\n"),
+      });
+      if (result.outcome !== "finalized") throw new Error(result.outcome);
+    });
+    for (const write of reversed ? writes.reverse() : writes) write();
+
+    for (const rewrite of rewritings(store)) {
+      rewrite();
+      const result = store.recall({ q: "quince", limit: 5 });
+      if (result.outcome !== "recall") throw new Error(result.outcome);
+      const shown = result.hits.map(({ title, section, excerpt }) => ({ title, section, excerpt }));
+      expect(shown.sort((a, b) => compareSqlText(a.title, b.title))).toEqual([
+        { title: "Day 1", section: "Pears", excerpt: "## Pears The quince ripened." },
+        { title: "Day 2", section: "Figs", excerpt: "## Figs The quince ripened." },
+        { title: "Day 3", section: "Pears", excerpt: "## Pears The quince ripened." },
+      ]);
+    }
   });
 });

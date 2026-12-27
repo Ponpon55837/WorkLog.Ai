@@ -80,7 +80,7 @@ import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
-import { runReadUpkeep } from "./read-upkeep.js";
+import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
@@ -237,7 +237,11 @@ const REVIEW_CONTEXT_ITEMS: KeysetSpec<Pick<ItemRow, "position">> = {
   defaultLimit: REVIEW_CONTEXT_PAGE_LIMIT,
   maxLimit: REVIEW_CONTEXT_PAGE_LIMIT,
 };
-const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
+const AGENT_REVIEW_REQUESTS: RequestQueue = {
+  table: "agent_review_requests",
+  from: "agent_review_requests r",
+  failureReason: "Agent 審查超過 30 分鐘仍未完成，可重新處理。",
+};
 const MAX_COMPLETION_PAGES = 12;
 const OPEN_STATUSES = "('pending', 'processing', 'failed')";
 /** The request statuses whose undecided items are still open (and whose fingerprints migration 57 carries). */
@@ -844,8 +848,8 @@ export class AgentReviewService {
   }
 
   private open(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult {
-    this.recoverStale();
     return runImmediateTransaction(this.db, (): CreateAgentReviewRequestResult => {
+      this.recoverStale();
       const policy = this.dependencies.checkProjectById(projectId);
       if (!policy.allowed) return skippedById(projectId, policy);
       const previous = this.db
@@ -1919,25 +1923,8 @@ export class AgentReviewService {
     });
   }
 
-  private recoverStale(now = Date.now()): void {
-    const cutoff = new Date(now - PROCESSING_TIMEOUT_MS).toISOString();
-    const stale = this.db
-      .prepare(
-        "SELECT 1 FROM agent_review_requests WHERE status = 'processing' AND started_at IS NOT NULL AND started_at <= ? LIMIT 1",
-      )
-      .get(cutoff);
-    if (!stale) return;
-    runReadUpkeep(() => {
-      runImmediateTransaction(this.db, () =>
-        this.db
-          .prepare(
-            `UPDATE agent_review_requests
-             SET status = 'failed', failure_reason = 'Agent 審查超過 30 分鐘仍未完成，可重新處理。'
-             WHERE status = 'processing' AND started_at IS NOT NULL AND started_at <= ?`,
-          )
-          .run(cutoff),
-      );
-    });
+  private recoverStale(): void {
+    failStalledRequests(this.db, AGENT_REVIEW_REQUESTS);
   }
 }
 

@@ -17,7 +17,7 @@ describe("related work scoped query", () => {
             sessionId: "second",
             state: "ready",
             items: [],
-            coverage: { partial: true, examined: 1000, postingLimit: 1000 },
+            coverage: { partial: true, examined: 0 },
           },
     );
     const store = useRelatedWorkStore();

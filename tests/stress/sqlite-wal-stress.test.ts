@@ -1,14 +1,15 @@
-import { mkdirSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { assessSqliteWalResetFix } from "@work-intelligence/shared/sqlite-version";
 import {
   initializeWorkIntelligenceDatabase,
+  PROJECTIONS,
   rebuildProjections,
   restoreDatabase,
-  WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { BarrierSandbox, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
 import {
@@ -18,22 +19,20 @@ import {
   fingerprintDatabase,
   readStressRows,
   RESTORE_EXCLUDED_TABLES,
+  type Role,
   WRITER_COUNT,
   type CheckpointMode,
 } from "./stress-support.js";
-import {
-  addStressTables,
-  checkInvariants,
-  dumpProjections,
-  readProgress,
-  STRESS_PROJECTIONS,
-} from "./stress-projection.js";
+import { checkInvariants, dumpProjections, readProgress, STRESS_PROJECTIONS } from "./stress-projection.js";
+import { deletedRowsLeftWithDisabled, releaseLockIntoSilence } from "./stress-churn.js";
+import { placementOf, runArm } from "./stress-placement.js";
+import { type Samples, SampleSet } from "./stress-samples.js";
+import { prepareDatabase, removeTree, spawnRole } from "./stress-sandbox.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // Gate: writers may throw at most max(5, ceil(2% of their ops)) SQLITE_BUSY after the 5 s busy_timeout, everyone else none; the checkpoint `busy` flag is report-only.
 // WI_SQLITE_STRESS_SECONDS sets the load duration (default 45); WI_SQLITE_STRESS_SEED (default random, printed) reproduces the plan, not the exact kill moments.
 
-const WORKER_SCRIPT = join(REPOSITORY_ROOT, "tests/stress/stress-worker.ts");
 const MIN_DURATION_SECONDS = 3;
 const DURATION_SECONDS = parseDurationSeconds(process.env.WI_SQLITE_STRESS_SECONDS);
 const SEED = process.env.WI_SQLITE_STRESS_SEED
@@ -43,12 +42,16 @@ const SEED = process.env.WI_SQLITE_STRESS_SEED
 const WATCHDOG_MS = (DURATION_SECONDS + 150) * 1000;
 const TEST_TIMEOUT_MS = (DURATION_SECONDS + 240) * 1000;
 const RESULT_FILE = join(REPOSITORY_ROOT, "perf-results", `sqlite-stress-${process.platform}.json`);
+const PLACEMENT_FILE = join(REPOSITORY_ROOT, "perf-results", `sqlite-stress-placement-${process.platform}.json`);
+/** Each of the two runs of the placement measurement. */
+const ARM_SECONDS = Math.min(10, Math.max(3, Math.round(DURATION_SECONDS / 4)));
 const LOG_LINES = 25;
 const BUSY_GATE = { writerFraction: 0.02, writerFloor: 5 };
 /** How long the sweeper alone may take to apply what is left once every writer has ended. */
 const DRAIN_MS = 30_000;
+/** How long a sweep may take to drop one deleted queue row while other projections are turned off. */
+const DISABLED_RECLAIM_MS = 10_000;
 
-type Role = "writer" | "sweeper" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter";
 type Message = { type: string; [key: string]: unknown };
 
 interface Stats {
@@ -99,6 +102,8 @@ interface BusyGate {
     readerShort: number;
     checkpointer: number;
     snapshotter: number;
+    api: number;
+    observer: number;
   };
   passed: boolean;
 }
@@ -150,15 +155,6 @@ function emptyCheckpointStat(): CheckpointStat {
   };
 }
 
-function removeTree(path: string): void {
-  // Windows can briefly keep -wal/-shm files locked right after a process exits.
-  rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function integrityResult(db: DatabaseSync): string {
   const rows = db.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check: string }>;
   return rows.map((row) => row.integrity_check).join("; ");
@@ -172,8 +168,9 @@ function assertConsistent(db: DatabaseSync, label: string, options: { fts: boole
     name: string;
     sql: string | null;
   }>;
-  const ftsTables = tables.filter((table) => /USING\s+fts5/i.test(table.sql ?? "")).map((table) => table.name);
-  expect(ftsTables.length, `${label}: expected at least one FTS5 table`).toBeGreaterThan(0);
+  // The parenthesis leaves out an `fts5vocab` view of an index, which is read-only and has nothing of its own to check.
+  const ftsTables = tables.filter((table) => /USING\s+fts5\s*\(/i.test(table.sql ?? "")).map((table) => table.name);
+  expect(ftsTables.sort(), `${label}: the FTS5 tables`).toEqual(["search_fts", "session_text_fts"]);
   for (const name of ftsTables) {
     // Throws "database disk image is malformed" when the FTS index disagrees with itself.
     db.exec(`INSERT INTO "${name}"("${name}") VALUES('integrity-check')`);
@@ -204,6 +201,26 @@ function assertPrefixes(db: DatabaseSync, label: string, low: number[], high: nu
   return counts;
 }
 
+async function withDatabase<T>(path: string, operation: (db: DatabaseSync) => T | Promise<T>): Promise<T> {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    return await operation(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** The queue lets go of deleted rows whether some of the projections or all of them are disabled. */
+async function assertReclaimedWhileDisabled(databasePath: string): Promise<void> {
+  for (const running of [PROJECTIONS, []]) {
+    const left = await withDatabase(databasePath, (db) =>
+      deletedRowsLeftWithDisabled(db, STRESS_PROJECTIONS, running, DISABLED_RECLAIM_MS),
+    );
+    expect(left, `deleted queue rows held with ${running.length} of the projections running`).toBe(0);
+  }
+}
+
 describe("SQLite WAL multi-process stress (DT-07)", () => {
   it(
     "keeps the database consistent under concurrent writers, readers, checkpoints, snapshots and SIGKILLs",
@@ -223,6 +240,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
       let sweeperHandle: Handle | undefined;
       let coveredTotal = 0;
       let projection = { advancedDuringLoad: 0, pendingAtStop: 0 };
+      const samples = new SampleSet();
       const fatals: string[] = [];
       const killPending = new Set<number>();
       const writing = new Set<number>();
@@ -276,15 +294,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
       }, WATCHDOG_MS);
 
       function spawn(role: Role, name: string, config: Record<string, unknown>, writer?: number): Handle {
-        const waiter = sandbox.spawnIpc(WORKER_SCRIPT, [
-          role,
-          JSON.stringify({
-            databasePath: sandbox.databasePath,
-            projectRoot: sandbox.projectRoot,
-            seed: SEED,
-            ...config,
-          }),
-        ]);
+        const waiter = spawnRole(sandbox, role, { seed: SEED, advance: true, ...config });
         const handle: Handle = {
           name,
           role,
@@ -313,6 +323,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             break;
           case "stats":
           case "final": {
+            samples.add(message.samples as Samples);
             handle.stats = {
               ops: Number(message.ops),
               busy: Number(message.busy),
@@ -416,10 +427,11 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
       function assertInvariants(db: DatabaseSync, label: string): void {
         const { covered, ...violations } = checkInvariants(db);
         coveredTotal += covered;
-        expect(violations, `${label}: projection invariants I1-I3, violating rows (seed ${SEED})`).toEqual({
+        expect(violations, `${label}: projection invariants I1-I4, violating rows (seed ${SEED})`).toEqual({
           prefix: 0,
           ahead: 0,
           aggregate: 0,
+          claimed: 0,
         });
       }
 
@@ -533,21 +545,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
         await Promise.race([
           watchdogFired,
           (async () => {
-            const store = new WorkIntelligenceStore(sandbox.databasePath);
-            try {
-              const project = store.addProject("Stress", sandbox.projectRoot);
-              store.updateProject(project.id, { status: "tracked" });
-            } finally {
-              store.close();
-            }
-            // Built while there is no Session, so no walk runs under load and I2 is exact.
-            const setup = new DatabaseSync(sandbox.databasePath);
-            try {
-              addStressTables(setup);
-            } finally {
-              setup.close();
-            }
-            rebuildProjections({ databasePath: sandbox.databasePath, projections: STRESS_PROJECTIONS });
+            prepareDatabase(sandbox, { advance: true });
             const checkpointAtStart = withReadOnly(sandbox.databasePath, readProgress).checkpoint;
 
             for (let writer = 0; writer < WRITER_COUNT; writer += 1) {
@@ -559,6 +557,9 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             spawn("reader-short", "reader-short", {});
             spawn("checkpointer", "checkpointer", {});
             spawn("snapshotter", "snapshotter", { snapshotDirectory });
+            spawn("churner", "churner", {});
+            spawn("api", "api", {});
+            spawn("observer", "observer", {});
             await Promise.all(handles.map((handle) => handle.waiter.waitFor("ready")));
 
             const killCount = Math.max(3, Math.round(DURATION_SECONDS / 4));
@@ -600,6 +601,8 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
               advancedDuringLoad: atStop.checkpoint - checkpointAtStart,
               pendingAtStop: atStop.pending,
             };
+            await withDatabase(sandbox.databasePath, releaseLockIntoSilence);
+            withReadOnly(sandbox.databasePath, (db) => assertInvariants(db, "behind, with the lock just released"));
             await drain();
             await stopHandles(handles.filter((handle) => handle.role === "sweeper"));
             for (const handle of handles) {
@@ -687,7 +690,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
               `restored snapshot ${snapshot.index}: projections are to be built again`,
             ).toEqual({ n: 0 });
             expect(result.sessions).toBe(
-              Object.values(readStressRows(source).bySeq).reduce((sum, seqs) => sum + seqs.size, 0),
+              readStressRows(source).bySeq.reduce((sum, seqs) => sum + seqs.size, readStressRows(source).churn),
             );
             restored.push({
               snapshot: snapshot.index,
@@ -708,6 +711,8 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           `projection tables after a rebuild (seed ${SEED})`,
         ).toEqual(underLoad);
 
+        await assertReclaimedWhileDisabled(sandbox.databasePath);
+
         const sum = (role: Role, pick: (stats: Stats) => number): number =>
           handles.filter((handle) => handle.role === role).reduce((total, handle) => total + pick(handle.stats), 0);
         const writes = acked.reduce((total, seq) => total + seq, 0);
@@ -718,13 +723,15 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           busy: sum(role, (stats) => stats.busy),
           otherErrors: sum(role, (stats) => stats.otherErrors),
         });
-        const writerBusy = sum("writer", (stats) => stats.busy);
+        const writerBusy = sum("writer", (stats) => stats.busy) + sum("churner", (stats) => stats.busy);
         const otherRolesBusy = {
           sweeper: sum("sweeper", (stats) => stats.busy),
           readerLong: sum("reader-long", (stats) => stats.busy),
           readerShort: sum("reader-short", (stats) => stats.busy),
           checkpointer: sum("checkpointer", (stats) => stats.busy),
           snapshotter: sum("snapshotter", (stats) => stats.busy),
+          api: sum("api", (stats) => stats.busy),
+          observer: sum("observer", (stats) => stats.busy),
         };
         const writerLimit = Math.max(BUSY_GATE.writerFloor, Math.ceil(BUSY_GATE.writerFraction * writes));
         const busyGate: BusyGate = {
@@ -774,8 +781,13 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
               "snapshotter",
               sum("snapshotter", (stats) => stats.ops),
             ),
+            churner: roleReport(
+              "churner",
+              sum("churner", (stats) => stats.ops),
+            ),
           },
           projection,
+          measuredMs: samples.report(),
           checkpoints,
           snapshots: { count: complete.length, verified: complete.length, restoredAndCompared: restored },
           restoreFingerprintExcludedTables: [...RESTORE_EXCLUDED_TABLES],
@@ -800,13 +812,15 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
         ).toBeLessThanOrEqual(writerLimit);
         expect(
           otherRolesBusy,
-          "thrown SQLITE_BUSY in the sweeper, readers, checkpointer and snapshotter (none allowed)",
+          "thrown SQLITE_BUSY in the sweeper, readers, checkpointer, snapshotter, API and observer (none allowed)",
         ).toEqual({
           sweeper: 0,
           readerLong: 0,
           readerShort: 0,
           checkpointer: 0,
           snapshotter: 0,
+          api: 0,
+          observer: 0,
         });
       } catch (error) {
         failure = error;
@@ -838,9 +852,30 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
     },
     TEST_TIMEOUT_MS,
   );
+
+  it(
+    "measures what the projections cost the thread that answers requests, beside a load without them",
+    async () => {
+      const arms = new Map<boolean, Awaited<ReturnType<typeof runArm>>>();
+      // Which one goes first follows the seed, so that a machine that warms up does not favour one over many runs.
+      for (const advance of SEED % 2 === 0 ? [true, false] : [false, true]) {
+        arms.set(advance, await runArm({ seed: SEED, seconds: ARM_SECONDS, advance }));
+      }
+      const advancing = arms.get(true)!;
+      const control = arms.get(false)!;
+      const placement = placementOf(advancing, control);
+      const report = { seed: SEED, seconds: ARM_SECONDS, placement, advancing, control };
+      console.log(`[sqlite-stress] placement ${JSON.stringify(report)}`);
+      writeResult(report, PLACEMENT_FILE);
+      expect([...advancing.fatals, ...control.fatals], "worker failures other than SQLITE_BUSY").toEqual([]);
+      expect(advancing.measures.advanceHold?.count ?? 0, "slices of the run with projections").toBeGreaterThan(0);
+      expect(control.measures.advanceHold, "slices of the control run").toBeUndefined();
+    },
+    TEST_TIMEOUT_MS,
+  );
 });
 
-function writeResult(report: object): void {
-  mkdirSync(dirname(RESULT_FILE), { recursive: true });
-  writeFileSync(RESULT_FILE, `${JSON.stringify(report, null, 2)}\n`);
+function writeResult(report: object, file = RESULT_FILE): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
 }

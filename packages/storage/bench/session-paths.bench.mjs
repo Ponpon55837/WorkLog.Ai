@@ -1,7 +1,8 @@
 /*
- * What the path projection costs (#659): the size of its two tables, the time and longest write lock of a build over a
- * scale tier, and a 200-file Session taken up from the queue. It only reports; it gates nothing and writes no ledger.
- * Times are this machine's. `node packages/storage/bench/session-paths.bench.mjs [--tier=S,M]`, after `pnpm build`.
+ * What the path projection costs (#659): the size of its tables, the time and longest write lock of a build over a
+ * scale tier, and a 200-file Session taken up from the queue. It gates no time and writes no ledger; a measurement that
+ * ran no slice is an error. Times are this machine's.
+ * `node packages/storage/bench/session-paths.bench.mjs [--tier=S,M]`, after `pnpm build`.
  */
 import console from "node:console";
 import { rmSync } from "node:fs";
@@ -15,16 +16,18 @@ import { fixtureRoot } from "./lib/work-baseline.mjs";
 
 const repositoryRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const dist = (path) => import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", path)).href);
-const { isProjectionCurrent, runProjectionSlice } = await dist("projector/projector.js");
+const { isProjectionCurrent, resetProjection, runProjectionSlice } = await dist("projector/projector.js");
 const { SESSION_PATHS } = await dist("projector/session-paths.js");
+const { SWEEP_MAX_UNITS, SWEEP_SLICE_MS } = await dist("projector/sweep.js");
+const { runImmediateTransaction } = await dist("sqlite-transaction.js");
 
 const args = process.argv.slice(2);
 const tiers = (args.find((argument) => argument.startsWith("--tier="))?.slice(7) ?? "S,M").split(",");
 const RUNS = 15;
-// What `projections rebuild` gives each slice today: a walk slice of 500 owners, with no time budget.
-const SLICE_UNITS = 500;
+// What the sweep and `projections rebuild` give each slice, so the longest hold is the one the product has.
+const SLICE = { maxEntities: SWEEP_MAX_UNITS, budgetMs: SWEEP_SLICE_MS };
 
-/** Runs slices until the projection is current, as `projections rebuild` does; each is one write transaction. */
+/** Runs slices until the projection is current, at least one; each is one write transaction. */
 function catchUp(db) {
   let slices = 0;
   let longest = 0;
@@ -32,12 +35,13 @@ function catchUp(db) {
   while (!isProjectionCurrent(db, SESSION_PATHS)) {
     for (const work of ["changes", "walk"]) {
       const before = performance.now();
-      const result = runProjectionSlice(db, SESSION_PATHS, work, { maxEntities: SLICE_UNITS });
+      const result = runProjectionSlice(db, SESSION_PATHS, work, SLICE);
       if (result.busy) throw new Error("Another connection holds the database.");
       longest = Math.max(longest, performance.now() - before);
       slices += 1;
     }
   }
+  if (slices === 0) throw new Error("Nothing was measured: the projection was current already.");
   return { totalMs: Math.round(performance.now() - started), longestHoldMs: Math.round(longest), slices };
 }
 
@@ -46,7 +50,7 @@ function sizes(db) {
   const trees = db
     .prepare(
       `SELECT d.name, SUM(d.pgsize) AS bytes FROM dbstat d JOIN sqlite_master m ON m.name = d.name
-       WHERE m.tbl_name IN ('session_paths', 'path_stats') GROUP BY d.name ORDER BY d.name`,
+       WHERE m.tbl_name IN ('session_path_sets', 'session_paths', 'path_stats', 'graph_file_totals') GROUP BY d.name ORDER BY d.name`,
     )
     .all();
   // A WITHOUT ROWID table's b-tree goes by the table's name, which the join above covers.
@@ -58,6 +62,7 @@ function sizes(db) {
   return {
     rows,
     statsRows: count("path_stats"),
+    graphFileRows: count("graph_file_totals"),
     trees: Object.fromEntries(trees.map((tree) => [tree.name, tree.bytes])),
     bytesPerRow: Math.round(total / rows),
     databaseBytes: pages * size,
@@ -111,6 +116,8 @@ for (const tier of tiers) {
     generated.store.close();
     const db = new DatabaseSync(generated.databasePath);
     db.exec("PRAGMA busy_timeout = 0");
+    // The generator leaves every projection current.
+    runImmediateTransaction(db, () => resetProjection(db, SESSION_PATHS));
     const build = catchUp(db);
     const size = sizes(db);
     db.close();

@@ -9,13 +9,18 @@ import { classify, judge, type Projection } from "../../packages/storage/bench/e
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const TASK_CASE = CASES.find((entry) => entry.name === "getContext (task)")!;
+const PATHS_CASE = CASES.find((entry) => entry.name === "getContext (paths)")!;
 const tempDirs: string[] = [];
 
 /**
  * The trim-order fixture in a file database: twelve Sessions one a minute, each with one next step, under a task that
  * names none of them, so only the recent lists fill the response.
  */
-function setup(summaryRepeat: number, task = "unrelated osprey lantern") {
+function setup(
+  summaryRepeat: number,
+  task = "unrelated osprey lantern",
+  changedFiles: (index: number) => string[] = () => [],
+) {
   const dir = mkdtempSync(join(tmpdir(), "work-intelligence-budget-equivalence-"));
   tempDirs.push(dir);
   const root = join(dir, "project");
@@ -39,7 +44,7 @@ function setup(summaryRepeat: number, task = "unrelated osprey lantern") {
         verification: [],
         nextSteps: [`Kestrel weir follow-up ${index}: recheck the sluice log`],
       },
-      changedFiles: [],
+      changedFiles: changedFiles(index),
       verification: { status: "passed" },
     });
   }
@@ -254,5 +259,55 @@ describe("getContext (task) projection under a byte budget", () => {
     expect(base.popped).toEqual({ s: 0, r: 0, o: 0 });
     const counts = classify({ base, branch, compare: TASK_CASE.compare });
     expect(counts).toMatchObject({ budget_moved: 0, new_dropped: 1, fact_wrong: 1 });
+  });
+});
+
+describe("getContext (paths) projection under a byte budget", () => {
+  /** What a build answers whose count of the Sessions left out is `off` from the one of this build. */
+  function pathWorld() {
+    const { databasePath, copyWithLongerTitles } = setup(1, undefined, (index) => [
+      "app/weir/gate/main.ts",
+      `app/sluice/log/${index}.ts`,
+    ]);
+    const read = (path: string, off = 0): Projection => {
+      const reader = builtBeforeReads(new WorkIntelligenceStore(path));
+      try {
+        const getContext = reader.getContext.bind(reader);
+        vi.spyOn(reader, "getContext").mockImplementation((root, focus) => {
+          const result = getContext(root, focus);
+          if (result.outcome !== "context") return result;
+          const omission = result.omitted?.find((candidate) => candidate.section === "relevant.sessions");
+          if (omission) omission.count += off;
+          return result;
+        });
+        const input = PATHS_CASE.select(reader.databaseHandle) as { matching: number };
+        expect(input.matching).toBe(12);
+        return PATHS_CASE.branch(reader, input) as Projection;
+      } finally {
+        reader.close();
+      }
+    };
+    return { base: read(databasePath), longTitles: copyWithLongerTitles(2_000), read };
+  }
+
+  const sessionsOf = (projection: Projection) => shownIn(projection, "sessions");
+
+  it("counts the relevant Sessions longer titles push out as budget_moved when the answer counts them", () => {
+    const { base, longTitles, read } = pathWorld();
+    const branch = read(longTitles);
+    const pushed = sessionsOf(base) - sessionsOf(branch);
+    expect(pushed).toBeGreaterThan(0);
+    expect([base.popped, branch.popped]).toEqual([{ sessions: 0 }, { sessions: pushed }]);
+    expect(verdict(base, branch)).toEqual({ budget_moved: pushed, forbidden: 0 });
+  });
+
+  it.each([-1, 1])("forbids them when its count of the Sessions left out is off by %i", (off) => {
+    const { base, longTitles, read } = pathWorld();
+    const branch = read(longTitles, off);
+    const pushed = sessionsOf(base) - sessionsOf(branch);
+    expect(classify({ base, branch, compare: PATHS_CASE.compare })).toMatchObject({
+      budget_moved: 0,
+      new_dropped: pushed,
+    });
   });
 });

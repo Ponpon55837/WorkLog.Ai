@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
 
 const SECRET = "zephyrquill";
 const PRIVATE = `<private>${SECRET} plan</private>`;
@@ -36,11 +37,7 @@ function createFileStore(): { store: WorkIntelligenceStore; directory: string; d
 function searchChunkHits(databasePath: string): number {
   const read = new DatabaseSync(databasePath, { readOnly: true });
   try {
-    return (
-      read.prepare("SELECT COUNT(*) AS count FROM search_chunks WHERE content LIKE ?").get(`%${SECRET}%`) as {
-        count: number;
-      }
-    ).count;
+    return indexedChunks(read).filter((chunk) => chunk.content?.includes(SECRET)).length;
   } finally {
     read.close();
   }

@@ -4,5 +4,6 @@
 import type { ProjectionDefinition } from "./projector.js";
 import { SEARCH } from "./search.js";
 import { SESSION_PATHS } from "./session-paths.js";
+import { SESSION_TEXT } from "./session-text.js";
 
-export const PROJECTIONS: readonly ProjectionDefinition[] = [SESSION_PATHS, SEARCH];
+export const PROJECTIONS: readonly ProjectionDefinition[] = [SESSION_PATHS, SEARCH, SESSION_TEXT];

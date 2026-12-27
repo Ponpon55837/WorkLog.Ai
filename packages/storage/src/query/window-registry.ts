@@ -47,16 +47,15 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: 3,
   },
   {
-    id: "knowledge.appliesTo.scan",
+    id: "knowledge.appliesTo.match",
     file: "packages/storage/src/applies-to-match.ts",
-    constant: "APPLIES_TO_SCAN_LIMIT",
-    limit: 2000,
+    constant: "APPLIES_TO_MATCH_UNIT_LIMIT",
+    limit: 20_000_000,
     signal: "completeness",
     resumable: false,
-    removedIn: 3,
-    markerIn: 1,
+    removedIn: "kept",
     reason:
-      "Each read binds LIMIT + 1; the extra row sets a partial `scan_window` completeness on recall, work_get_context (including inferred-path Knowledge), the relaxed work_search_knowledge and file history (#612). A spent match budget is `work_budget` on the same window. Every entry a write or an import stores is compared; there is no per-entry skip.",
+      "Every Knowledge whose appliesTo may cover a path is found by its key (knowledge_applies), whatever their number (#612). Each row is granted the ordinary cost of its own list, so only entries of an extraordinary matching cost spend the budget; the answer is then `work_budget`.",
   },
   {
     id: "outstanding.relatedPending",
@@ -103,15 +102,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "The preview before a Session void reads every report of the project; past either budget it answers a lower bound with `work_budget` (#571). It never blocks the void.",
   },
   {
-    id: "relatedWork.postings",
-    file: "packages/storage/src/related-work-service.ts",
-    constant: "POSTING_LIMIT",
-    limit: 1000,
-    signal: "legacy-flag",
-    resumable: false,
-    removedIn: 2,
-  },
-  {
     id: "knowledge.breadth",
     file: "packages/storage/src/knowledge-breadth.ts",
     constant: "BREADTH_SCAN_LIMIT",
@@ -141,29 +131,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     reason: "A larger set is refused with `too_many_items`, never cut silently.",
   },
   {
-    id: "search.weightedReferences",
-    file: "packages/storage/src/search-repository.ts",
-    constant: "WEIGHTED_REFERENCE_ROW_LIMIT",
-    limit: 2000,
-    signal: "completeness",
-    resumable: false,
-    removedIn: 2,
-    markerIn: 1,
-    reason:
-      "Yes, it can miss a hit: path references are read newest first, so a file match that exists only in an older Session is dropped; one extra row is read and the cut is merged into the context's `completeness`.",
-  },
-  {
-    id: "search.weightedPaths",
-    file: "packages/storage/src/search-repository.ts",
-    constant: "WEIGHTED_PATH_LIMIT",
-    limit: 100,
-    signal: "completeness",
-    resumable: false,
-    removedIn: 2,
-    reason:
-      "Yes, it can miss a hit: only the 100 heaviest inferred paths are compared, so Knowledge that matches only a lighter path is dropped; the cut is merged into the context's `completeness`. work_get_context cannot reach it today (inference reads at most 5 Sessions with at most 20 changed files each), so it reports for direct callers and for any change to those limits.",
-  },
-  {
     id: "search.continuation",
     file: "packages/storage/src/search-repository.ts",
     constant: "CONTINUATION_WINDOW",
@@ -185,32 +152,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: "kept",
     reason:
-      "The one work budget of a recorded-relation path search: candidate relations read, valid or not, on one meter for both sides and every level (nodes follow, at most maxEdges + 2). A shortest-path proof costs the two explored balls, which no index makes proportional to the answer, so a single-shot search keeps a budget; resuming would carry both frontiers, larger than a cursor (R1). An answer not proven (no path, or a path not proven shortest) is `completeness` partial with `examined` = candidates read. The C4 gate records its baseline at L and its value is derived at the P2-6e acceptance; It is kept: whether a candidate relation is usable is known only once it is read, since no stored state says so of the other end. It is not a request input in Phase 1 (decided at C4 from how often L-tier queries end partial).",
-  },
-  {
-    id: "graph.pathSearch.scan",
-    file: "packages/storage/src/graph-path-search.ts",
-    constant: "PATH_SEARCH_BUDGET",
-    limit: 20000,
-    expression: "maxScannedSessions: 20_000",
-    signal: "completeness",
-    resumable: false,
-    removedIn: 2,
-    reason:
-      "A file's Sessions are found by scanning its project's live Sessions (json_each over changed files), charged in full before the read; a search that would pass 20,000 scanned Sessions stops that side with `completeness` partial, window graph.pathSearch.scan. It stands in for the missing file index: once session_paths (P2-6e) makes a file's Sessions an index range, they cost candidates on the graph.pathSearch meter and this budget goes.",
-  },
-  {
-    id: "graph.pathDerived",
-    file: "packages/storage/src/graph-builder.ts",
-    constant: "PATH_SEARCH_LIMITS",
-    limit: 500,
-    expression: "maxNodes: 500, maxEdges: 1_000",
-    also: [{ constant: "PATH_SEARCH_SESSION_LIMIT", limit: 200 }],
-    signal: "completeness",
-    resumable: false,
-    removedIn: 2,
-    reason:
-      "With includeDerived the path search runs over the first page of the graph walk (200 Sessions, 500 nodes, 1,000 edges), because derived co-change edges are computed over the page's Sessions only; a page that is not the whole walk makes the answer `completeness` partial: a no-path answer is no evidence, a found path is not proven shortest. Phase 2 (P2-6d) derives co-change from the file index and this mode joins the recorded-relation search.",
+      "The one work budget of a path search: candidate relations read, valid or not, on one meter for both sides and every level (nodes follow, at most maxEdges + 2). A shortest path costs the two explored balls, which no index makes proportional to the answer, so a single-shot search keeps a budget; resuming would carry both frontiers, larger than a cursor (R1). The first shared node closes a shortest path, so an answer the budget ended is always no path found yet: `completeness` partial with `examined` = candidates read. It is kept: whether a candidate relation is usable is known only once it is read, since no stored state says so of the other end. It is not a request input.",
   },
   {
     id: "context.supplementLinks",
@@ -316,18 +258,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     removedIn: "kept",
     reason:
       "A per-path byte cap of the recall path comparison; only a hand-written path above the write limits is skipped, with a partial completeness on recall and a relaxed Knowledge search. In `unresumable`, `examined` is the number of skipped paths and `limit` the byte cap.",
-  },
-  {
-    id: "knowledge.appliesToRowBytes",
-    file: "packages/storage/src/applies-to-match.ts",
-    constant: "MAX_STORED_APPLIES_TO_JSON_BYTES",
-    expression: "MAX_STORED_APPLIES_TO_ENTRIES * (6 * MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 3) + 2",
-    limit: 2457902,
-    signal: "completeness",
-    resumable: false,
-    removedIn: 3,
-    reason:
-      "The load bound of a stored appliesTo list; every list a write or an import stores is within it (an import checks the import bound on the stored, compact value), so only a hand-edited row, or one an older version imported, is above it and not loaded, beside whatever cut the appliesTo scan. Phase 3 drops it: knowledge_applies reads no stored list, and such a row becomes a projection skip with its ID. In `unresumable`, `examined` is the number of such rows and `limit` the byte bound.",
   },
   {
     id: "knowledgePages.search",

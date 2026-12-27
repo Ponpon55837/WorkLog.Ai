@@ -5,10 +5,12 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { buildProjections, rebuildSearch } from "../helpers/build-projections.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
+import { searchPathRows } from "../helpers/search-path-rows.js";
 
 /*
- * The whole index of one seeded history written through the product's writers, pinned: every row of search_chunks and
- * search_paths and every token occurrence of search_fts. Record ids are replaced by the order of creation and a chunk's
+ * The whole index of one seeded history written through the product's writers, pinned: every chunk with its text, every
+ * row of search_paths and every token occurrence of search_fts. Record ids are replaced by the order of creation and a chunk's
  * rowid by its position in its document, which is all that may differ between two runs. The clock is fixed, so dates
  * are part of what is pinned. A change here is a change of the index: it needs a new projection version.
  */
@@ -162,7 +164,7 @@ function dump(store: WorkIntelligenceStore, labels: Map<string, string>): unknow
   };
   const position = new Map<number, string>();
   const count = new Map<string, number>();
-  const chunks = (db.prepare("SELECT * FROM search_chunks ORDER BY id").all() as Array<Record<string, unknown>>)
+  const chunks = (indexedChunks(db) as Array<Record<string, unknown>>)
     .map(({ id, doc_id, project_id, ...row }) => {
       const document = label(doc_id);
       const ordinal = count.get(document) ?? 0;
@@ -171,10 +173,16 @@ function dump(store: WorkIntelligenceStore, labels: Map<string, string>): unknow
       return { at: `${document}#${String(ordinal).padStart(4, "0")}`, projects: project_id ? 1 : 0, ...row };
     })
     .sort((left, right) => left.at.localeCompare(right.at, "en"));
-  const paths = (
-    db.prepare("SELECT * FROM search_paths ORDER BY doc_type, doc_id, path").all() as Array<Record<string, unknown>>
-  )
-    .map(({ doc_id, project_id, ...row }) => ({ document: label(doc_id), projects: project_id ? 1 : 0, ...row }))
+  const paths = searchPathRows(db)
+    .map(({ doc_type, doc_id, project_id, path, basename, weight, doc_date }) => ({
+      document: label(doc_id),
+      projects: project_id ? 1 : 0,
+      doc_type,
+      path,
+      basename,
+      weight,
+      doc_date,
+    }))
     .sort((left, right) => left.document.localeCompare(right.document, "en"));
   const tokens = (
     db.prepare("SELECT term, doc, col, offset FROM temp.identity_vocab").all() as Array<{

@@ -216,6 +216,8 @@ describe("schema 31 to 33 upgrade", () => {
       "agent_review_request_items",
       "agent_review_requests",
       "agent_review_submissions",
+      "graph_file_totals",
+      "knowledge_applies",
       "knowledge_page_deletion_audit",
       "path_stats",
       "projection_skips",
@@ -223,16 +225,30 @@ describe("schema 31 to 33 upgrade", () => {
       "projection_walks",
       "record_changes",
       "report_summary_replacements",
+      "search_documents",
+      "search_path_refs",
+      "search_raw_chunks",
+      "session_path_sets",
       "session_paths",
+      "session_text_fts",
+      "session_text_fts_config",
+      "session_text_fts_data",
+      "session_text_fts_docsize",
+      "session_text_fts_idx",
+      "session_text_terms",
+      "session_texts",
     ]);
-    expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    // An empty full-text index holds its version and its structure.
+    const holdsNothing = created.filter((name) => !/^session_text_fts_(config|data)$/.test(name));
+    expect(holdsNothing.map((name) => afterTables[name]!.rows)).toEqual(holdsNothing.map(() => 0));
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
-    const derivedSearch = (name: string) => name.startsWith("search_");
+    // The search tables are built again, and the related-work ones went with migration 79.
+    const replaced = (name: string) => /^(search|related_work)_/.test(name);
     const { change_revisions: counterAfter, ...keptAfter } = Object.fromEntries(
-      Object.entries(afterTables).filter(([name]) => name in before.tables && !derivedSearch(name)),
+      Object.entries(afterTables).filter(([name]) => name in before.tables && !replaced(name)),
     );
     const { change_revisions: counterBefore, ...keptBefore } = Object.fromEntries(
-      Object.entries(keptBeforeTables).filter(([name]) => !derivedSearch(name)),
+      Object.entries(keptBeforeTables).filter(([name]) => !replaced(name)),
     );
     expect(keptAfter).toEqual(keptBefore);
     expect(counterAfter?.rows).toBe(counterBefore?.rows);
@@ -245,7 +261,7 @@ describe("schema 31 to 33 upgrade", () => {
           `SELECT MAX(walk_seq) + (SELECT COUNT(*) FROM report_synthesis_requests) AS highest FROM (${stampedTables(
             reading,
           )
-            // Tables stamped after migration 59 (64 and 65) are numbered above the Evidence.
+            // Tables stamped after migration 59 (64, 65 and 77) are numbered above the Evidence.
             .filter(
               (table) =>
                 ![
@@ -253,6 +269,7 @@ describe("schema 31 to 33 upgrade", () => {
                   "outstanding_cleanup_requests",
                   "report_synthesis_requests",
                   "metadata_backfill_requests",
+                  "projects",
                 ].includes(table),
             )
             .map((table) => `SELECT walk_seq FROM ${table}`)
@@ -263,8 +280,13 @@ describe("schema 31 to 33 upgrade", () => {
         reading.prepare("SELECT walk_seq FROM evidence ORDER BY rowid").all() as Array<{ walk_seq: number }>
       ).map((row) => row.walk_seq);
       expect(evidence).toEqual(evidence.map((_, index) => highest + 1 + index));
-      // Migrations 64 and 65 then number their tables' rows above the Evidence, one step each.
-      const later = ["outstanding_cleanup_requests", "report_synthesis_requests", "metadata_backfill_requests"]
+      // Migrations 64, 65 and 77 then number their tables' rows above the Evidence, one step each.
+      const later = [
+        "outstanding_cleanup_requests",
+        "report_synthesis_requests",
+        "metadata_backfill_requests",
+        "projects",
+      ]
         .flatMap((table) =>
           (reading.prepare(`SELECT walk_seq FROM ${table}`).all() as Array<{ walk_seq: number }>).map(
             (row) => row.walk_seq,
@@ -307,6 +329,7 @@ describe("schema 31 to 33 upgrade", () => {
       "search_fts_idx",
       "search_paths",
       "related_work_dirty",
+      "related_work_paths",
       // Checked above: the counter moved to the largest walk_seq of the backfill.
       "change_revisions",
     ];

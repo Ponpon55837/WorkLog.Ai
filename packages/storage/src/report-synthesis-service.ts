@@ -53,7 +53,7 @@ import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
-import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
+import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { redactFields } from "./secret-redaction.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
@@ -382,16 +382,21 @@ function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSumma
   };
 }
 
+const SYNTHESIS_REQUESTS: RequestQueue = {
+  table: "report_synthesis_requests",
+  from: throughIndex("idx_report_synthesis_requests_status", "r"),
+  failureReason: "報告提煉超過 30 分鐘仍未完成，已標記為可重試；原始報告與既有摘要未受影響。",
+};
+
 export class ReportSynthesisService {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly store: ReportSynthesisStoreReader,
-    private readonly repository: ReportSynthesisRequestRepository,
   ) {}
 
-  /** Puts requests whose Agent went silent back to pending (also before the attention list reads the table). */
+  /** Marks requests whose Agent went silent as failed (also before the attention list reads the table). */
   public recoverStaleReportSynthesisRequests(): void {
-    this.repository.recoverStale();
+    failStalledRequests(this.db, SYNTHESIS_REQUESTS);
   }
 
   /** A list's project scope refused (unregistered, or not tracked for reports), or undefined when it may be read. */
@@ -598,7 +603,6 @@ export class ReportSynthesisService {
   }
 
   public createReportSynthesisRequest(input: CreateReportSynthesisRequestInput): CreateReportSynthesisRequestResult {
-    this.recoverStaleReportSynthesisRequests();
     let project: ProjectRecord | undefined;
     if (input.projectId) {
       project = this.store.getProjectById(input.projectId);
@@ -624,6 +628,7 @@ export class ReportSynthesisService {
     const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
 
     return runImmediateSqlTransaction(this.db, () => {
+      this.recoverStaleReportSynthesisRequests();
       const existingRow = this.readRequestByKey(idempotencyKey);
       if (existingRow) {
         // A key names one request; another scope, period, date or calendar is neither returned nor a duplicate.
@@ -832,7 +837,7 @@ export class ReportSynthesisService {
     requestId: string,
     options: { timeZone?: string } = {},
   ): RetryReportSynthesisRequestResult {
-    this.recoverStaleReportSynthesisRequests();
+    runImmediateSqlTransaction(this.db, () => this.recoverStaleReportSynthesisRequests());
     const row = this.db
       .prepare(
         `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name

@@ -15,7 +15,7 @@ export function byIdList(index: NamedReadIndex, alias: string): string {
 }
 
 /** The bound list of `byIdList`: each id once, as `IN` matched it once, where a join would return a row per repeat. */
-export function idListJson(ids: Iterable<string>): string {
+export function idListJson(ids: Iterable<string | number>): string {
   return JSON.stringify([...new Set(ids)]);
 }
 
@@ -42,10 +42,18 @@ export function PROJECT_NAME_SQL(alias: string): string {
 }
 
 /** Another column of the row's project, as `PROJECT_NAME_SQL`. */
-export function PROJECT_COLUMN_SQL(alias: string, column: "name" | "status" | "root_path"): string {
+export function PROJECT_COLUMN_SQL(alias: string, column: "name" | "status" | "root_path" | "walk_seq"): string {
   return `(SELECT row_project.${column} FROM ${throughIndex("sqlite_autoindex_projects_1", "row_project")}
     WHERE row_project.id = ${alias}.project_id)`;
 }
+
+/** The number the path tables name one bound project by (one `?`, the project id): a constant of the statement. */
+export const PROJECT_NUMBER_SQL = `(SELECT given_project.walk_seq FROM ${throughIndex("sqlite_autoindex_projects_1", "given_project")}
+  WHERE given_project.id = ?)`;
+
+/** As `PROJECT_NUMBER_SQL`, NULL for a project that is not tracked: comparing a row with it checks both at once. */
+export const TRACKED_PROJECT_NUMBER_SQL = `(SELECT given_project.walk_seq FROM ${throughIndex("sqlite_autoindex_projects_1", "given_project")}
+  WHERE given_project.id = ? AND given_project.status = 'tracked')`;
 
 /**
  * A column of the row's Session, looked up by its key in a subquery of its own (as `PROJECT_NAME_SQL`). The key is
@@ -119,10 +127,16 @@ function trackedIdsSql(given: boolean): string {
  * `tracked.value`): the tracked projects or every project, with `given` the one bound project (one `?`). Part of the
  * reading statement, so the read runs no statement for its projects.
  */
-export function leadingProjects(which: "tracked" | "all", given: boolean): string {
+function leadingProjects(which: "tracked" | "all", given: boolean): string {
   if (which === "tracked") return projectIds(trackedIdsSql(given));
   const every = `SELECT p.id FROM ${throughIndex("sqlite_autoindex_projects_1", "p")}`;
   return projectIds(given ? `${every} WHERE p.id = ?` : every);
+}
+
+/** As `leadingProjects`, with the number the path tables name each project by in `lead.walk_seq`: a seek per project. */
+export function leadingProjectNumbers(which: "tracked" | "all", given: boolean): string {
+  return `${leadingProjects(which, given)}
+    CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "lead")} ON lead.id = +tracked.value`;
 }
 
 /**
@@ -187,7 +201,8 @@ function projectIds(projectIdsSql: string): string {
  * a compare per row of that loop. Nothing joins the project, so the term changes no loop's index, order or Bloom
  * filter, and the rows' own seek keeps its index order (a page stops at its LIMIT unsorted). Cost: one seek of the
  * projects' primary key per statement and a compare per row of the first loop; so it is for a first loop that is the
- * project's own seek, not one that reads every project's rows (a full-text match joins `TRACKED_PROJECT_OF` instead). As an `EXISTS` term, SQLite turned it into a join whose place the planner
+ * project's own seek, not one that reads every project's rows (a full-text match compares its document with
+ * `TRACKED_PROJECT_NUMBER_SQL` instead). As an `EXISTS` term, SQLite turned it into a join whose place the planner
  * chose, or tested it once per row.
  */
 export const GIVEN_PROJECT_TRACKED_SQL = `(SELECT given_project.status FROM ${throughIndex("sqlite_autoindex_projects_1", "given_project")}

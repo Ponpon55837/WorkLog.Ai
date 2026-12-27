@@ -6,10 +6,16 @@
 //   I1 prefix     no Session e has rev(e) <= c and rows(e) != derive(e)
 //   I2 not ahead  no row r has r.seen > c (exact only while no walk runs)
 //   I3 aggregate  every project's count = its number of rows
+//   I4 claimed    told as current only when no Session e has rev(e) > c
 // Cost of one check: O(n log n) in the queue and projection rows.
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectionDefinition, ProjectionRow } from "../../packages/storage/src/projector/projector.js";
+import {
+  isProjectionCurrent,
+  type ProjectionDefinition,
+  type ProjectionRow,
+} from "../../packages/storage/src/projector/projector.js";
 import { PROJECTIONS } from "../../packages/storage/src/projector/projections.js";
+import { deletedRowsLeft } from "./stress-churn.js";
 
 const STRESS_TABLES_SQL = `CREATE TABLE stress_sessions (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, seen INTEGER NOT NULL) WITHOUT ROWID;
@@ -88,9 +94,10 @@ export interface Invariants {
   prefix: number;
   ahead: number;
   aggregate: number;
+  claimed: number;
 }
 
-/** The violations of I1, I2 and I3 in one snapshot of the database. */
+/** The violations of I1 to I4 in one snapshot of the database. */
 export function checkInvariants(db: DatabaseSync): Invariants {
   return inReadTransaction(db, () => {
     const state = db.prepare("SELECT last_revision AS c FROM projection_state WHERE name = ?").get("stress_sessions");
@@ -122,14 +129,20 @@ export function checkInvariants(db: DatabaseSync): Invariants {
            SELECT * FROM (SELECT project_id, n FROM stress_project_counts
                           EXCEPT SELECT project_id, COUNT(*) FROM stress_sessions GROUP BY project_id))`,
       ),
+      claimed: isProjectionCurrent(db, STRESS_SESSIONS)
+        ? numberOf(db, "SELECT COUNT(*) AS n FROM record_changes WHERE entity_type = 'session' AND revision > ?", c)
+        : 0,
     };
   });
 }
 
-/** The checkpoint of the stress projection, and the queue rows and walks every projection of the list still has to do. */
+/**
+ * The checkpoint of the stress projection, and what is left to do: the queue rows and walks of every projection of the
+ * list, and the queue rows of deleted entities, which go once every projection has passed them.
+ */
 export function readProgress(db: DatabaseSync): { checkpoint: number; pending: number } {
   return inReadTransaction(db, () => {
-    let pending = 0;
+    let pending = deletedRowsLeft(db);
     let checkpoint = 0;
     for (const { name, entityTypes } of STRESS_PROJECTIONS) {
       const state = db.prepare("SELECT last_revision AS c FROM projection_state WHERE name = ?").get(name);

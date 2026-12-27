@@ -35,7 +35,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
-import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
+import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
@@ -49,6 +49,7 @@ import {
   PROJECT_COLUMN_SQL,
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_IDS_SQL,
+  TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import type { MetadataObservation } from "./session-record-service.js";
@@ -289,13 +290,19 @@ function toMetadataBackfillItem(
   };
 }
 
+const BACKFILL_REQUESTS: RequestQueue = {
+  table: "metadata_backfill_requests",
+  from: throughIndex("idx_metadata_backfill_requests_status", "r"),
+  failureReason: "Metadata 回補超過 30 分鐘仍未完成，已標記為可重試；原有 Session 資料未被清除。",
+  only: `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`,
+};
+
 export class MetadataBackfillService {
   private readonly followUpCounts: DataRevisionCache<MetadataBackfillScan>;
 
   public constructor(
     private readonly db: DatabaseSync,
     private readonly store: MetadataBackfillStoreReader,
-    private readonly repository: MetadataBackfillRepository,
   ) {
     this.followUpCounts = new DataRevisionCache(db);
   }
@@ -457,7 +464,6 @@ export class MetadataBackfillService {
   }
 
   public createMetadataBackfillRequest(input: CreateMetadataBackfillRequestInput): CreateMetadataBackfillRequestResult {
-    this.repository.recoverStale();
     let project: ProjectRecord | undefined;
     if (input.projectId) {
       project = this.store.getProjectById(input.projectId);
@@ -484,6 +490,7 @@ export class MetadataBackfillService {
     const givenKey = input.idempotencyKey?.trim();
     // A resent key, then the scope's open request, then a new one, under one write lock: one open request per scope.
     return runImmediateSqlTransaction(this.db, () => {
+      failStalledRequests(this.db, BACKFILL_REQUESTS);
       const named = givenKey
         ? this.readRequest("sqlite_autoindex_metadata_backfill_requests_2", "r.idempotency_key = ?", givenKey)
         : undefined;
@@ -540,7 +547,7 @@ export class MetadataBackfillService {
   public listMetadataBackfillRequests(
     options: MetadataBackfillRequestQuery = {},
   ): MetadataBackfillRequestListQueryResult {
-    this.repository.recoverStale();
+    failStalledRequests(this.db, BACKFILL_REQUESTS);
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
     const page = readRequestPage<MetadataBackfillRequestRow>(
@@ -555,7 +562,7 @@ export class MetadataBackfillService {
 
   /** Puts requests whose Agent went silent back to pending (also before the attention list reads the table). */
   public recoverStaleRequests(): void {
-    this.repository.recoverStale();
+    failStalledRequests(this.db, BACKFILL_REQUESTS);
   }
 
   /**
@@ -563,7 +570,7 @@ export class MetadataBackfillService {
    * every tracked project's and no project's when none is given (`readRequestPage`, two partitions per project).
    */
   public listOpenMetadataBackfillRequests(projectId: string | undefined, limit: number): MetadataBackfillRequest[] {
-    this.repository.recoverStale();
+    failStalledRequests(this.db, BACKFILL_REQUESTS);
     const page = readRequestPage<MetadataBackfillRequestRow>(
       this.db,
       "metadata_backfill_requests",
@@ -589,7 +596,7 @@ export class MetadataBackfillService {
   public listMetadataBackfillRequestsByCursor(
     options: MetadataBackfillRequestCursorQuery = {},
   ): MetadataBackfillRequestCursorResult {
-    this.repository.recoverStale();
+    failStalledRequests(this.db, BACKFILL_REQUESTS);
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
     const answer = options.budget;
@@ -631,7 +638,7 @@ export class MetadataBackfillService {
   }
 
   public cancelMetadataBackfillRequest(requestId: string): CancelMetadataBackfillRequestResult {
-    this.repository.recoverStale();
+    failStalledRequests(this.db, BACKFILL_REQUESTS);
     const row = this.db
       .prepare(
         `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
@@ -708,7 +715,7 @@ export class MetadataBackfillService {
   public getMetadataBackfillContext(
     options: MetadataBackfillRequestContextQuery,
   ): MetadataBackfillRequestContextQueryResult {
-    this.repository.recoverStale();
+    failStalledRequests(this.db, BACKFILL_REQUESTS);
     const row = this.db
       .prepare(
         `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
@@ -850,7 +857,7 @@ export class MetadataBackfillService {
     input: MetadataBackfillApplyInput,
     observed: MetadataBackfillObservation,
   ): MetadataBackfillBatchResult {
-    this.repository.recoverStale();
+    failStalledRequests(this.db, BACKFILL_REQUESTS);
     let request: MetadataBackfillRequest | undefined;
     if (input.requestId) {
       const requestRow = this.db

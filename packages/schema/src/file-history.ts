@@ -1,10 +1,9 @@
+import { MAX_CHANGED_PATH_LENGTH } from "@work-intelligence/core";
 import { z } from "zod";
 import { cursorSchema } from "./cursor.js";
 
 export const FILE_HISTORY_PATH_LIMIT = 3;
 export const FILE_HISTORY_SESSION_LIMIT = 10;
-
-const MAX_PATH_LENGTH = 500;
 
 /** Relative, either separator, no parent segments, drive, UNC or home prefix, no control characters. */
 export function isRepositoryRelativePath(value: string): boolean {
@@ -25,7 +24,7 @@ export const fileHistoryQuerySchemaBase = z
           .string()
           .trim()
           .min(1)
-          .max(MAX_PATH_LENGTH)
+          .max(MAX_CHANGED_PATH_LENGTH)
           .refine(isRepositoryRelativePath, "Paths must be repository-relative, without '..' segments."),
       )
       .min(1)

@@ -683,7 +683,12 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
       request_fingerprint: null,
       content_seq: 0,
     }));
-    before.projects = before.projects!.map((row) => ({ ...row, follow_worktrees: 0, git_checkout_root: null }));
+    before.projects = before.projects!.map((row) => ({
+      ...row,
+      follow_worktrees: 0,
+      git_checkout_root: null,
+      walk_seq: expect.any(Number),
+    }));
     f.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");

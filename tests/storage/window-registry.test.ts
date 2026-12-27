@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { LAST_PHASE, phaseEnded } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { WINDOW_REGISTRY, type WindowEntry } from "../../packages/storage/src/query/window-registry.js";
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -23,6 +24,13 @@ function storageSources(directory: string): string[] {
 function declaredLimit(source: string, constant: string): number | undefined {
   const match = new RegExp(`const ${constant}\\s*=\\s*([0-9_]+)`).exec(source);
   return match?.[1] === undefined ? undefined : Number(match[1].replaceAll("_", ""));
+}
+
+/** { w | phaseEnded(w.removedIn) }: the windows a phase was to remove and did not. */
+function outlivedWindows(entries: readonly WindowEntry[], currentPhase?: number): string[] {
+  return entries
+    .filter(({ removedIn }) => removedIn !== "kept" && phaseEnded(removedIn, currentPhase) !== undefined)
+    .map(({ id }) => id);
 }
 
 function renderRow(entry: WindowEntry): string {
@@ -86,7 +94,6 @@ describe("window registry", () => {
   });
 
   it("lowers the number of silent windows as batch C1 turns lists into cursors", () => {
-    // None left: search.weightedReferences reports its cut through the context's completeness.
     const MAX_SILENT_WINDOWS = 0;
     const silent = WINDOW_REGISTRY.filter((entry) => entry.signal === "none").map((entry) => entry.id);
     expect(silent.length, silent.join(", ")).toBeLessThanOrEqual(MAX_SILENT_WINDOWS);
@@ -98,10 +105,20 @@ describe("window registry", () => {
     }
   });
 
-  it("removes the appliesTo load bound with the appliesTo scan in Phase 3 (knowledge_applies stops reading the lists)", () => {
-    const byId = new Map(WINDOW_REGISTRY.map((entry) => [entry.id, entry.removedIn]));
-    expect(byId.get("knowledge.appliesTo.scan")).toBe(3);
-    expect(byId.get("knowledge.appliesToRowBytes")).toBe(3);
+  it("keeps no window past the phase that was to remove it", () => {
+    expect(outlivedWindows(WINDOW_REGISTRY)).toEqual([]);
+  });
+
+  it("finds a window once its phase has ended, and never one that is kept", () => {
+    const [sample] = WINDOW_REGISTRY as [WindowEntry, ...WindowEntry[]];
+    const entries = ([1, 2, 3, "kept"] as const).map((removedIn) => ({ ...sample, removedIn }));
+    const phasesFound = (phase: number) =>
+      entries.filter((entry) => outlivedWindows([entry], phase).length > 0).map(({ removedIn }) => removedIn);
+    expect(phasesFound(1)).toEqual([]);
+    expect(phasesFound(2)).toEqual([1]);
+    expect(phasesFound(3)).toEqual([1, 2]);
+    expect(phasesFound(LAST_PHASE)).toEqual([1, 2, 3]);
+    expect(outlivedWindows([], LAST_PHASE)).toEqual([]);
   });
 
   it("explains every window that is kept", () => {

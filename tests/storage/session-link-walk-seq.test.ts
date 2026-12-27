@@ -254,10 +254,10 @@ describe("migration 54", () => {
       { id: "tie-second", walk_seq: base + 3 },
       { id: "late", walk_seq: base + 4 },
     ]);
-    // Migration 55 then numbers the other stamped tables above the links; the counter ends at the largest value given.
+    // Migrations 55 and 77 then number the other stamped tables above the links; the counter ends at the largest value given.
     const largest = db
       .prepare(
-        `SELECT MAX(walk_seq) AS largest FROM (${["session_links", "sessions", "knowledge", "knowledge_candidates", "agent_review_request_items", "knowledge_audit", "knowledge_feedback", "knowledge_page_versions", "outstanding_items"].map((table) => `SELECT walk_seq FROM ${table}`).join(" UNION ALL ")})`,
+        `SELECT MAX(walk_seq) AS largest FROM (${["session_links", "sessions", "knowledge", "knowledge_candidates", "agent_review_request_items", "knowledge_audit", "knowledge_feedback", "knowledge_page_versions", "outstanding_items", "projects"].map((table) => `SELECT walk_seq FROM ${table}`).join(" UNION ALL ")})`,
       )
       .get() as { largest: number };
     expect(counter(db)).toBe(largest.largest);

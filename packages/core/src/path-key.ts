@@ -3,6 +3,9 @@
  * share. Neither trims, strips a root or a line suffix, or resolves `.` and `..`, unlike the search's `normalizePath`.
  */
 
+/** The longest path a write takes and a read may ask for, one number so that every stored path can be asked for. */
+export const MAX_CHANGED_PATH_LENGTH = 1_000;
+
 /**
  * The spelling with well-formed UTF-16, `/` as the only separator, no doubled separator, no leading `./` and no
  * trailing `/`; undefined when nothing is left or it holds U+0000, which makes it no path. O(n).

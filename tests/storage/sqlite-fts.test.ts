@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { runFtsWrite, withFtsWrites } from "../../packages/storage/src/sqlite-fts.js";
+import { emptyDerivedTables, runFtsWrite, withFtsWrites } from "../../packages/storage/src/sqlite-fts.js";
 import { withoutBusyWait } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -166,5 +166,43 @@ describe("FTS5 tombstone rowids", () => {
     } finally {
       store.close();
     }
+  });
+});
+
+describe("emptying derived tables", () => {
+  /** A database in WAL mode whose connection zeroes what it frees, as the product's do, with an index and a table. */
+  function filled() {
+    const path = join(tempDir(), "derived.sqlite");
+    const db = new DatabaseSync(path);
+    db.exec(`PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; PRAGMA secure_delete = ON;
+      CREATE VIRTUAL TABLE some_fts USING fts5(tokens, content = '', contentless_delete = 1);
+      CREATE TABLE plain (id INTEGER PRIMARY KEY, text TEXT)`);
+    fillFts(db, "some_fts", 1);
+    db.prepare("INSERT INTO plain (text) SELECT hex(zeroblob(200)) FROM json_each(?)").run(
+      JSON.stringify(Array.from({ length: 5_000 }, (_, index) => index)),
+    );
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    return { db, path };
+  }
+
+  it("does not write the pages it frees, and zeroes again afterwards", () => {
+    const { db, path } = filled();
+    const size = statSync(path).size;
+    db.exec("BEGIN IMMEDIATE");
+    emptyDerivedTables(db, ["plain", "some_fts"]);
+    db.exec("COMMIT");
+    expect(statSync(`${path}-wal`).size).toBeLessThan(size / 10);
+    expect(db.prepare("PRAGMA secure_delete").get()).toEqual({ secure_delete: 1 });
+    for (const table of ["plain", "some_fts_docsize"]) {
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
+    }
+    db.close();
+  });
+
+  it("zeroes again after a table that cannot be emptied", () => {
+    const { db } = filled();
+    expect(() => emptyDerivedTables(db, ["some_fts", "missing"])).toThrow("no such table");
+    expect(db.prepare("PRAGMA secure_delete").get()).toEqual({ secure_delete: 1 });
+    db.close();
   });
 });

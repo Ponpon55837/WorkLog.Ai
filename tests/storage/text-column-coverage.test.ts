@@ -92,7 +92,6 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "project_data_import_audits.skipped_json",
     "project_data_import_audits.conflicts_json",
     "project_data_import_audits.remapped_paths_json",
-    "related_work_paths.doc_date",
     "report_summaries.range_from",
     "report_summaries.range_to",
     "report_summaries.calendar_key",
@@ -118,26 +117,21 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
       "sessions.changed_files_json",
       "sessions.changed_file_changes_json",
     ],
-  "a projection's rows, read from the Session row and forgotten whole when it is redacted or restored": [
-    "session_paths.path_key",
-    "session_paths.project_id",
-    "session_paths.verification_status",
+  "a projection's rows, read from the record's own row and forgotten whole when it is redacted or restored": [
+    "knowledge_applies.status",
+    "session_paths.folded_key",
+    "session_paths.path_exact",
+    "session_paths.stored_as",
   ],
   "a projection's bookkeeping: ids and cursors the server writes": [
     "projection_skips.project_id",
+    "projection_state.owed_segments",
     "projection_walks.position",
   ],
   "the search index, rebuilt from the masked columns": [
-    "search_chunks.doc_id",
-    "search_chunks.project_id",
-    "search_chunks.field",
-    "search_chunks.heading",
-    "search_chunks.content",
-    "search_chunks.doc_date",
-    "search_chunks.content_hash",
-    "search_paths.project_id",
-    "search_paths.basename",
-    "search_paths.doc_date",
+    "search_documents.doc_date",
+    "search_documents.doc_id",
+    "search_paths.path",
   ],
 };
 
@@ -153,7 +147,7 @@ function unaccounted(db: DatabaseSync): string[] {
     db
       .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
       .all() as Array<{ name: string; sql: string }>
-  ).filter((table) => !table.name.startsWith("search_fts"));
+  ).filter((table) => !/^(search_fts|session_text_(fts|terms))/.test(table.name));
   const found: string[] = [];
   for (const table of tables) {
     const keys = new Set(

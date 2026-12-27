@@ -314,9 +314,8 @@
     "issue": 659,
     "phase": 3,
     "kind": "test",
-    "status": "open",
     "regression": true,
-    "file": "tests/redesign/open/issue-659-applies-to-budget.test.ts",
+    "file": "tests/redesign/fixed/issue-659-applies-to-budget.test.ts",
     "name": "#659 M1: two Knowledge rows of 100 long globs do not hide the Knowledge that applies to the path"
   },
   {

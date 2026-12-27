@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { indexSearch } from "../helpers/build-projections.js";
-import type { DatabaseSync } from "node:sqlite";
+import { insertSearchPaths, searchPathRows } from "../helpers/search-path-rows.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,6 @@ import {
 } from "../../packages/storage/src/applies-to-match.js";
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import type { WeightedPathKnowledge } from "../../packages/storage/src/search-repository.js";
-import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import type { ScanCompleteness } from "../../packages/core/src/index.js";
 
@@ -28,10 +27,6 @@ interface SearchInternals {
 
 const stores: WorkIntelligenceStore[] = [];
 
-/** The cut point under test is the registry's limit, which window-registry.test.ts checks against the source. */
-function registryLimit(id: string): number {
-  return WINDOW_REGISTRY.find((entry) => entry.id === id)!.limit;
-}
 const tempDirs: string[] = [];
 
 function setup() {
@@ -97,7 +92,7 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     expect(result[2]?.matchedPath).toBe("src/weft/c.ts");
   });
 
-  it("matches references through the basename index and counts each file once", () => {
+  it("matches references by file name and counts each file once", () => {
     const { record, rank } = setup();
     const reference = record("Heddle note", [], ["src/heddle/frame.ts"]);
     record("Unrelated note", [], ["src/other/loom.ts"]);
@@ -115,43 +110,24 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     ]);
   });
 
-  it.each([
-    [0, false],
-    [1, true],
-  ])(
-    "says when limit + %i path references pass the newest-reference window (search.weightedReferences)",
-    (extra, cut) => {
-      const limit = registryLimit("search.weightedReferences");
-      const rows = limit + extra;
-      const { store, record, rank, scans } = setup();
-      const oldest = record("Oldest heddle note", [], ["src/heddle/frame.ts"]);
-      const newest = record("Newest heddle note", [], ["src/heddle/frame.ts"]);
-      rank([["src/heddle/frame.ts", 1]]);
-      const db = (store as unknown as { db: DatabaseSync }).db;
-      db.prepare("UPDATE search_paths SET doc_date = '2000-01-01T00:00:00.000Z' WHERE doc_id = ?").run(oldest.id);
-      // Copies of the newest note's reference fill the window between them, newer than the oldest note's.
-      db.prepare(
-        `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?)
-       INSERT INTO search_paths (doc_type, doc_id, project_id, path, basename, weight, doc_date)
-       SELECT doc_type, doc_id, project_id, 'd' || n.x || '/' || path, basename, weight, '2010-01-01T00:00:00.000Z'
-       FROM search_paths CROSS JOIN n WHERE doc_id = ?`,
-      ).run(rows - 2, newest.id);
+  it("finds a reference however many newer ones share its basename", () => {
+    const { store, record, rank, scans } = setup();
+    const oldest = record("Oldest heddle note", [], ["src/heddle/frame.ts"]);
+    const newest = record("Newest heddle note", [], ["src/heddle/frame.ts"]);
+    rank([["src/heddle/frame.ts", 1]]);
+    const db = store.databaseHandle;
+    db.prepare("UPDATE search_documents SET doc_date = '2000-01-01T00:00:00.000Z' WHERE doc_id = ?").run(oldest.id);
+    // Copies of the newest note's reference, all newer than the oldest note's.
+    const [reference] = searchPathRows(db).filter((row) => row.doc_id === newest.id);
+    insertSearchPaths(
+      db,
+      Array.from({ length: 5_000 }, (_, copy) => ({ ...reference!, path: `d${copy + 1}/${reference!.path}` })),
+    );
 
-      const ids = rank([["src/heddle/frame.ts", 1]]).map((item) => item.id);
-      const window = scans([["src/heddle/frame.ts", 1]]).find((scan) => scan.state === "partial");
-      if (cut) {
-        expect(ids).toEqual([newest.id]);
-        expect(window).toEqual({
-          state: "partial",
-          reason: "scan_window",
-          unresumable: { window: "search.weightedReferences", examined: limit, limit },
-        });
-      } else {
-        expect(new Set(ids)).toEqual(new Set([newest.id, oldest.id]));
-        expect(window).toBeUndefined();
-      }
-    },
-  );
+    const ids = rank([["src/heddle/frame.ts", 1]]).map((item) => item.id);
+    expect(new Set(ids)).toEqual(new Set([newest.id, oldest.id]));
+    expect(scans([["src/heddle/frame.ts", 1]]).every((scan) => scan.state === "complete")).toBe(true);
+  });
 
   it("reports the score and every contributing file, breaks ties by id, and lists every scored id in `matched`", () => {
     const { record, rank } = setup();
@@ -211,7 +187,8 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     const budgets: AppliesToBudget[] = [];
     setAppliesToBudgetProbe({
       push: (budget: AppliesToBudget) => {
-        budget.limit = 1;
+        // No grant raises it: every row is cut short.
+        budget.limit = Number.NEGATIVE_INFINITY;
         budgets.push(budget);
         return budgets.length;
       },
@@ -222,80 +199,15 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     expect(budgets[0]?.exhausted).toBe(true);
   });
 
-  it.each([
-    [0, false],
-    [1, true],
-  ])("says when the heaviest-path cut drops paths (search.weightedPaths), limit + %i paths", (extra, cut) => {
+  it("weighs the lightest of many paths", () => {
     const { record, rank, scans } = setup();
-    const limit = registryLimit("search.weightedPaths");
     const only = record("Light file rule", ["src/light/**"]);
-    const weights: Array<[string, number]> = Array.from({ length: limit - 1 + extra }, (_, index) => [
-      `src/heavy/f${index}.ts`,
-      5,
-    ]);
+    const weights: Array<[string, number]> = Array.from({ length: 300 }, (_, index) => [`src/heavy/f${index}.ts`, 5]);
     weights.push(["src/light/a.ts", 1]);
 
-    expect(rank(weights).map((item) => item.id)).toEqual(cut ? [] : [only.id]);
-    expect(scans(weights).find((scan) => scan.state === "partial")).toEqual(
-      cut
-        ? {
-            state: "partial",
-            reason: "scan_window",
-            unresumable: { window: "search.weightedPaths", examined: limit, limit },
-          }
-        : undefined,
-    );
+    expect(rank(weights).map((item) => item.id)).toEqual([only.id]);
+    expect(scans(weights).every((scan) => scan.state === "complete")).toBe(true);
   });
-
-  // The scan reads rows by `ORDER BY updated_at DESC, id ASC`, so which of four records the budget cuts is the last one
-  // in that order, and when they share a millisecond the random id decides. The test therefore does not name the cut
-  // record: it counts them, in the real clock and with every record in one millisecond (red team round 6, L-2; the
-  // macOS runner hit the same millisecond).
-  it.each([
-    [0, false, false],
-    [1, true, false],
-    [0, false, true],
-    [1, true, true],
-  ])(
-    "says when the match budget runs out (knowledge.appliesTo.scan, work_budget), budget short by %i unit, one millisecond %s",
-    (short, cut, oneMillisecond) => {
-      if (oneMillisecond) {
-        vi.useFakeTimers({ toFake: ["Date"] });
-        vi.setSystemTime(new Date("2031-01-01T00:00:00.000Z"));
-      }
-      const { record, rank, scans } = setup();
-      const recorded = [record("Loom rule", ["src/loom/**"])];
-      for (let index = 0; index < 3; index += 1) recorded.push(record(`Other loom rule ${index}`, ["src/loom/**"]));
-      const weights: Array<[string, number]> = [["src/loom/a.ts", 1]];
-      const measured: AppliesToBudget[] = [];
-      setAppliesToBudgetProbe(measured);
-      rank(weights);
-      const needed = measured[0]!.units;
-      expect(measured[0]?.exhausted).toBe(false);
-      setAppliesToBudgetProbe({
-        push: (budget: AppliesToBudget) => {
-          budget.limit = needed - short;
-          return 1;
-        },
-      } as unknown as AppliesToBudget[]);
-
-      const ranked = rank(weights).map((item) => item.id);
-      expect(ranked.filter((id) => recorded.some((item) => item.id === id))).toHaveLength(cut ? 3 : 4);
-      expect(scans(weights).find((scan) => scan.state === "partial")).toEqual(
-        cut
-          ? {
-              state: "partial",
-              reason: "work_budget",
-              unresumable: {
-                window: "knowledge.appliesTo.scan",
-                examined: expect.any(Number),
-                limit: registryLimit("knowledge.appliesTo.scan"),
-              },
-            }
-          : undefined,
-      );
-    },
-  );
 
   it("equals the test-every-pair reference on seeded synthetic entries and files", () => {
     const { project, record, rank } = setup();
@@ -406,7 +318,7 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
 
   it("does not exhaust the match budget on 2,000 Knowledge of 10 globs against 100 files", () => {
     const { store, project, rank } = setup();
-    const db = (store as unknown as { db: DatabaseSync }).db;
+    const db = store.databaseHandle;
     const insert = db.prepare(
       `INSERT INTO knowledge (id, project_id, idempotency_key, title, body, kind, status, created_at, updated_at,
          references_json, tags_json, applies_to_json) VALUES (?, ?, ?, ?, 'b', 'pattern', 'active', ?, ?, '[]', '[]', ?)`,

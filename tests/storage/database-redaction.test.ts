@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
 
 const tempDirs: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -223,18 +224,15 @@ describe("database redaction", () => {
           }
         ).redaction_count,
       ).toBe(6);
-      expect(
-        (
-          verify.prepare("SELECT COUNT(*) AS count FROM search_chunks WHERE content LIKE ?").get(`%${token}%`) as {
-            count: number;
-          }
-        ).count,
-      ).toBe(0);
+      expect((verify.prepare("SELECT COUNT(*) AS count FROM search_documents").get() as { count: number }).count).toBe(
+        0,
+      );
       indexSearch(verify);
+      expect(JSON.stringify(indexedChunks(verify))).not.toContain(token);
       expect(
         (
           verify
-            .prepare("SELECT COUNT(*) AS count FROM search_chunks WHERE doc_type = 'session' AND doc_id = ?")
+            .prepare("SELECT COUNT(*) AS count FROM search_documents WHERE doc_type = 'session' AND doc_id = ?")
             .get(finalized.session.id) as { count: number }
         ).count,
       ).toBeGreaterThan(0);

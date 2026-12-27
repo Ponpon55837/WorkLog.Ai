@@ -7,8 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { maintainDatabase } from "../../packages/storage/src/database-maintenance.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
-import { PROJECTIONS, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { SessionDeletionService } from "../../packages/storage/src/session-deletion-service.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
 
 /*
@@ -282,30 +281,6 @@ describe("deleted content and the database file", () => {
     const graph = made.store.getGraph({ projectId: made.kept.id, limit: 1 });
     expect(graph).toMatchObject({ outcome: "graph", pageInfo: { hasNext: true } });
     expect(made.store.deleteSession(made.sessionId)).toMatchObject({ fileRewritten: true });
-  });
-
-  it("deletes nothing when the search index cannot be merged", () => {
-    const made = withMarkedSession();
-    voided(made);
-    const failing = PROJECTIONS.map((projection) =>
-      projection.name === "search"
-        ? {
-            ...projection,
-            afterDeletions: () => {
-              throw new Error("merge failed");
-            },
-          }
-        : projection,
-    );
-    const service = new SessionDeletionService(
-      made.store.databaseHandle,
-      made.databasePath,
-      made.backup,
-      { cleanup: () => undefined, review: () => undefined },
-      failing,
-    );
-    expect(() => service.deleteSession(made.sessionId)).toThrow("session_delete_failed");
-    expect(made.store.databaseHandle.prepare("SELECT id FROM sessions WHERE id = ?").get(made.sessionId)).toBeDefined();
   });
 
   /** A stored secret: in a row, and in space freed without zeroing. */

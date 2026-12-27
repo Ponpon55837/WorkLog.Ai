@@ -244,6 +244,14 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (77, 'session-paths', 'fixture')",
   ).run();
+  // Migration 78 changes a table of 77.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (78, 'graph-files', 'fixture')",
+  ).run();
+  // Migration 79 changes a table of 76; session-text-search.test.ts covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (79, 'session-text', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -255,33 +263,6 @@ describe("the migration list", () => {
       if (index > 0) expect(version, `migration ${version}`).toBeGreaterThan(SCHEMA_MIGRATION_VERSIONS[index - 1]!);
     }
     expect(LATEST_SCHEMA_VERSION).toBe(Math.max(...SCHEMA_MIGRATION_VERSIONS));
-  });
-});
-
-describe("related work file posting migration", () => {
-  it("upgrades 27, schedules existing Sessions and creates a covering seek", () => {
-    const db = new DatabaseSync(":memory:");
-    try {
-      initializeWorkIntelligenceDatabase(db, ":memory:");
-      undoMigrationsAfter(db, 27);
-      db.exec("PRAGMA foreign_keys=OFF");
-      db.exec(
-        "INSERT INTO sessions (id,project_id,idempotency_key,title,summary,completed_at,status,created_at) VALUES ('s','p','legacy','Legacy','Saved','2026-10-01T00:00:00.000Z','finalized','2026-10-01T00:00:00.000Z')",
-      );
-      applySchemaMigrations(db);
-      expect(db.prepare("SELECT session_id FROM related_work_dirty").all()).toEqual([{ session_id: "s" }]);
-      expect(
-        JSON.stringify(
-          db
-            .prepare(
-              "EXPLAIN QUERY PLAN SELECT doc_id FROM related_work_paths WHERE project_id='p' AND path='src/a.ts' ORDER BY doc_date DESC,doc_id LIMIT 1001",
-            )
-            .all(),
-        ),
-      ).toContain("idx_related_work_project_path");
-    } finally {
-      db.close();
-    }
   });
 });
 
@@ -1257,7 +1238,7 @@ describe("knowledge page Session coverage migration", () => {
           created_at, updated_at)
         VALUES ('page-1', 'meadow', 'architecture', 'Architecture', 'How is it built?', '[]', 2,
           '2026-11-02T00:00:00.000Z', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z');`);
-      const revisions = db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get();
+      const revisions = db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get()!;
 
       applyRuntimeMigrations(db, { timeHashes: null });
 
@@ -1282,7 +1263,11 @@ describe("knowledge page Session coverage migration", () => {
         covered_through_completed_at: "2026-11-02T00:00:00.000Z",
         covered_through_session_id: null,
       });
-      expect(db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get()).toEqual(revisions);
+      // Migration 77 numbers the one project.
+      expect(db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get()).toEqual({
+        ...revisions,
+        data_revision: Number(revisions.data_revision) + 1,
+      });
     } finally {
       db.close();
     }

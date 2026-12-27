@@ -33,7 +33,7 @@ import {
 } from "../../packages/shared/src/mcp-runtime.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
-import { builtBeforeReads } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 
 const resources: Array<{
   server: Server;
@@ -2096,6 +2096,8 @@ describe("Work Intelligence REST API", () => {
       expect.objectContaining({ provenance: "derived" }),
     ]);
 
+    // The running service builds the path index; here it is built before the question.
+    buildProjections(store);
     const path = await requestJson<{ outcome: string; found: boolean; steps: unknown[] }>(
       baseUrl,
       `/api/graph/path?projectId=${project.id}&from=${encodeURIComponent(`file:${project.id}:src/a.ts`)}&to=${encodeURIComponent(`file:${project.id}:src/b.ts`)}&includeDerived=true`,

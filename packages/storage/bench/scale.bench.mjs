@@ -1,12 +1,22 @@
 import { Buffer } from "node:buffer";
 import { fork } from "node:child_process";
 import console from "node:console";
-import { closeSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { endianness, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
+import { addAnswerControls } from "./lib/answer-controls.mjs";
+import { CASE_SHAPE, casesWithoutAnswers, judgeAnswers, readAnswerCosts } from "./lib/answer-costs.mjs";
+import {
+  GRAPH_PAGE_SIZE,
+  PAGE,
+  answerCases,
+  controlCases,
+  measureAnswer,
+  measureControlShapes,
+} from "./lib/answer-shapes.mjs";
 import {
   CALL_SAMPLE,
   callSample,
@@ -17,6 +27,7 @@ import {
   splitCall,
   statementsSince,
 } from "./lib/finalize-call.mjs";
+import { derivedStorage, derivedStorageProblems, readRegisteredStorage } from "./lib/derived-storage.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import { projectionSettler } from "./lib/settle-projections.mjs";
 import { liveViolations, readKnownViolations, repositoryTolerance } from "./lib/work-gates.mjs";
@@ -29,7 +40,7 @@ import {
   owedTiers,
   requiredScaleItems,
 } from "./lib/scale-gates.mjs";
-import { fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
+import { engine, fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const checkMode = args.includes("--check");
@@ -56,14 +67,15 @@ if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
 const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
+const { DERIVED_TABLES } = await import(
+  pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "projector", "derived-tables.js")).href
+);
 const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, itemWeight, listFrameLength } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
 );
 
 const SLOW_CASE_MS = 1000;
 const SLOW_CASE_RUNS = 5;
-const PAGE = 20;
-const GRAPH_PAGE_SIZE = 180;
 const SMALL_GRAPH_PAGE_SIZE = 6;
 
 function percentile(sorted, fraction) {
@@ -142,7 +154,8 @@ function checkResult(entry, result, context) {
 function buildCases(context) {
   const { store, refs } = context;
   const big = refs.projects[0];
-  const bigSession = store.getSessionById(refs.newestSessionIds[0]);
+  // The reads whose cost follows their answer are asked in several shapes (lib/answer-shapes.mjs); each case is one.
+  const answers = answerCases(store, refs);
   const graphFirst = store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE });
   if (!graphFirst.nextCursor) throw new Error("The graph benchmark needs a second page; the first page had no cursor.");
   context.firstGraphNodeIds = new Set(graphFirst.nodes.map((node) => node.id));
@@ -232,7 +245,7 @@ function buildCases(context) {
     {
       name: "sessions.list (query)",
       items: PAGE,
-      run: () => store.listSessionsPage({ query: "graph", page: 1, pageSize: PAGE }),
+      answer: answers["sessions.list (query)"],
     },
     {
       name: "session.detail",
@@ -328,7 +341,7 @@ function buildCases(context) {
     {
       name: "graph (first page)",
       items: GRAPH_PAGE_SIZE,
-      run: () => store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE }),
+      answer: answers["graph (first page)"],
     },
     {
       name: "graph (next page)",
@@ -349,17 +362,12 @@ function buildCases(context) {
     {
       name: "graph (path search)",
       items: 1,
-      run: () =>
-        store.getGraphPath({
-          projectId: big.id,
-          from: `project:${big.id}`,
-          to: `file:${big.id}:${bigSession.changedFiles.at(-1)}`,
-        }),
+      answer: answers["graph (path search)"],
     },
     {
       name: "fileHistory (hot file)",
       items: 10,
-      run: () => store.getFileHistory({ projectRoot: big.root, paths: [refs.hotPath] }),
+      answer: answers["fileHistory (hot file)"],
     },
     {
       name: "fileHistory (cold file)",
@@ -370,7 +378,7 @@ function buildCases(context) {
     {
       name: "hotspots (date range)",
       items: 20,
-      run: () => store.getHotspots({ from: "2026-03-01", to: "2026-03-31", limit: 20 }),
+      answer: answers["hotspots (date range)"],
     },
     { name: "timeline (month)", items: 1, run: () => store.getTimeline({ from: "2026-03-01", to: "2026-03-31" }) },
     { name: "timeline (year)", items: 1, run: () => store.getTimeline({ from: "2026-01-01", to: "2026-12-31" }) },
@@ -396,7 +404,7 @@ function buildCases(context) {
       run: () => store.getKnowledgePageContext({ projectRoot: big.root, slug: "architecture" }),
     },
     { name: "getContext (task)", items: 1, run: () => store.getContext(big.root, { task: "billing sync" }) },
-    { name: "recall", items: 8, run: () => store.recall({ q: "graph renderer", limit: 8 }) },
+    { name: "recall", items: 8, answer: answers.recall },
     {
       // Comparing paths walks the distinct stored paths of every project (the generator's pool at every tier) and reads
       // the matched rows, never queried paths x stored rows. Asked in the smallest project, where the matched rows and
@@ -410,7 +418,7 @@ function buildCases(context) {
           limit: 8,
         }),
     },
-    { name: "relatedWork", items: 1, run: () => store.getRelatedWork(refs.sessionIds[0]) },
+    { name: "relatedWork", items: 1, answer: answers.relatedWork },
     {
       name: "report (year)",
       items: 1,
@@ -424,6 +432,7 @@ function buildCases(context) {
     { name: "agentReview.pending", items: 1, run: () => store.listAgentReviewPending() },
   ];
   for (const entry of cases) {
+    entry.run ??= entry.answer.read;
     entry.nonEmpty = NON_EMPTY[entry.name];
     if (typeof entry.nonEmpty !== "function") throw new Error(`Case "${entry.name}" has no nonEmpty check.`);
   }
@@ -459,9 +468,11 @@ function measureCase(context, entry) {
     samples.push(performance.now() - started);
   }
   const heapBefore = process.memoryUsage().heapUsed;
-  const { totals } = withReadProbe(context.store.databaseHandle, () => entry.run());
+  const probed = context.probe(entry.run);
   const heapDeltaMb = Math.max(0, process.memoryUsage().heapUsed - heapBefore) / 1048576;
   const timing = summarize(samples);
+  const cost = context.costs[entry.name];
+  if (cost) context.answers[entry.name] = [measureAnswer(cost, { shape: CASE_SHAPE, ...entry.answer }, probed)];
   return {
     name: entry.name,
     budget: entry.budget,
@@ -469,7 +480,7 @@ function measureCase(context, entry) {
     medianMs: round(timing.median),
     p90Ms: round(timing.p90),
     runs: timing.runs,
-    ...workOf(entry, totals),
+    ...workOf(entry, probed.totals),
     heapDeltaMb: round(heapDeltaMb),
   };
 }
@@ -492,8 +503,10 @@ function walIndex(path) {
 
 /**
  * The write gate is the finalize transaction's work, from BEGIN IMMEDIATE to COMMIT: the rows it writes (SQLite's
- * total_changes) and the VM steps of its statements, triggers included. Each finalize call runs exactly one such
- * transaction (checked) on an input that fills every optional field (lib/finalize-call.mjs), so every sample does the
+ * total_changes) and the VM steps of its statements, triggers included. It is the first write transaction of the call;
+ * the later ones are the reminders catching the projections up with what it wrote (`catchUp`, checked to be there and
+ * reported apart), and the projections are caught up before each call, so that work is this call's own. The call runs
+ * on an input that fills every optional field (lib/finalize-call.mjs), so every sample does the
  * same work, and that work must not depend on the tier (`finalizeWorkGrowth`). Beside it each sample keeps the time of
  * the transaction and its parts (the wait for the lock, the body, the COMMIT, the work after the commit, the whole
  * call), reported but not gated, the WAL frames the commit appended and whether an automatic checkpoint ran inside that
@@ -501,7 +514,7 @@ function walIndex(path) {
  * statement into scale cases (`splitCall`) from one fixed sample (`CALL_SAMPLE`): they hold the growth rule like a
  * read, each listed statement with its own known violation (docs/testing.md, "寫入成本").
  */
-function measureFinalize(context) {
+function measureFinalize(context, settle) {
   const database = context.store.databaseHandle;
   const location = database.location();
   const originalExec = database.exec;
@@ -517,6 +530,7 @@ function measureFinalize(context) {
       const asked = performance.now();
       const result = originalExec.call(database, statement);
       current.transactions.push({
+        committed: null,
         asked,
         began: performance.now(),
         changes,
@@ -526,7 +540,8 @@ function measureFinalize(context) {
       });
       return result;
     }
-    if (current && normalized === "COMMIT") {
+    // A read transaction commits too.
+    if (current && normalized === "COMMIT" && current.transactions.at(-1)?.committed === null) {
       const committing = performance.now();
       const result = originalExec.call(database, statement);
       const transaction = current.transactions.at(-1);
@@ -546,7 +561,9 @@ function measureFinalize(context) {
   try {
     for (let index = 0; index < runsArgument + 1; index += 1) {
       // Written just before its call, so a sample's data does not depend on how many samples follow (--runs).
+      current = undefined;
       const references = prepareFinalizeReferences(context.store, big.root, index);
+      settle(context.store);
       current = { transactions: [], called: performance.now() };
       const { value: result, totals } = withReadProbe(database, (work) => {
         current.work = work;
@@ -555,11 +572,9 @@ function measureFinalize(context) {
       const returned = performance.now();
       if (result.outcome !== "finalized" || result.duplicate)
         throw new Error("The write benchmark could not finalize a new Session.");
-      const [transaction, ...others] = current.transactions;
-      if (!transaction?.committed || others.length > 0)
-        throw new Error(
-          `finalizeSession ran ${current.transactions.length} write transactions; the write gate times exactly one.`,
-        );
+      const [transaction, ...catchUp] = current.transactions;
+      if (!transaction?.committed || catchUp.some((slice) => !slice.committed))
+        throw new Error("A write transaction of finalizeSession did not commit.");
       records.push({
         transactionMs: transaction.committed - transaction.began,
         lockWaitMs: transaction.began - transaction.asked,
@@ -569,6 +584,13 @@ function measureFinalize(context) {
         callMs: returned - current.called,
         rows: transaction.rows,
         vmSteps: transaction.vmSteps,
+        catchUp: {
+          transactions: catchUp.length,
+          rows: catchUp.reduce((sum, slice) => sum + slice.rows, 0),
+          vmSteps:
+            transaction.vmSteps === undefined ? undefined : catchUp.reduce((sum, slice) => sum + slice.vmSteps, 0),
+          ms: round(catchUp.reduce((sum, slice) => sum + slice.committed - slice.began, 0)),
+        },
         walFrames: transaction.frames,
         checkpointed: transaction.checkpointed,
         call: { result, bySql: statementsSince(totals.bySql, transaction.statements), references },
@@ -614,6 +636,7 @@ function measureFinalize(context) {
   );
   return {
     rows: measured[0].rows,
+    catchUp: measured[CALL_SAMPLE].catchUp,
     ...(measured[0].vmSteps === undefined ? {} : { vmSteps: measured[0].vmSteps }),
     medianMs: round(timing.median),
     p90Ms: round(timing.p90),
@@ -637,14 +660,45 @@ function measureFinalize(context) {
   };
 }
 
+/**
+ * Measures the cases asked of the control projects, which it returns, and the other shapes of the reads whose cost
+ * follows their answer, beside the case each of them has. It writes those projects, so it runs after every other
+ * measurement.
+ */
+function measureAnswerControls(context, settle, rootOf) {
+  const controls = addAnswerControls(context.store, rootOf);
+  settle(context.store);
+  const cases = Object.entries(controlCases(context.store))
+    .filter(([name]) => !caseFilter || name.includes(caseFilter))
+    .map(([name, answer]) =>
+      measureCase(context, { name, items: 1, answer, run: answer.read, nonEmpty: (result) => result.hits.length > 0 }),
+    );
+  const shapes = measureControlShapes(context.store, context.refs, controls, {
+    costs: context.costs,
+    names: Object.keys(context.answers),
+    probe: context.probe,
+  });
+  for (const [name, measured] of Object.entries(shapes)) context.answers[name].push(...measured);
+  return cases;
+}
+
 /** The known violations that still excuse a gate: an entry whose every tier ends in a tombstone has left. */
 function loadKnownViolations() {
   return liveViolations(readKnownViolations(readFileSync(knownViolationsPath, "utf8")));
 }
 
 function evaluate(results) {
-  const outcome = evaluateScale(results, tiers, {
-    known: loadKnownViolations(),
+  const known = loadKnownViolations();
+  const { costs, engineMismatch } = readAnswerCosts(engine());
+  const answers = judgeAnswers(results, tiers, { costs });
+  const rest = Object.fromEntries(
+    tiers.map((tier) => [
+      tier,
+      { ...results[tier], cases: casesWithoutAnswers(results[tier].cases, results[tier].answers, costs, known) },
+    ]),
+  );
+  const outcome = evaluateScale(rest, tiers, {
+    known,
     tolerance: repositoryTolerance(),
     budgetViolation: (entry) =>
       budgetViolation(entry.budget, entry.items, { rows: entry.budgetRows, bytes: entry.bytes }),
@@ -657,11 +711,14 @@ function evaluate(results) {
     caseFilter ? results[tiers[0]].cases : expected,
     owedTiers(process.env.GITHUB_JOB, tiers),
   );
-  outcome.failures.push(...jobTierProblems(process.env.GITHUB_JOB, tiers));
+  if (engineMismatch) outcome.failures.push(engineMismatch);
+  const registered = readRegisteredStorage();
+  for (const tier of tiers) outcome.failures.push(...derivedStorageProblems(tier, results[tier].derived, registered));
+  outcome.failures.push(...answers.failures, ...jobTierProblems(process.env.GITHUB_JOB, tiers));
   if (!caseFilter)
     for (const tier of tiers) outcome.failures.push(...caseSetProblems(tier, results[tier].cases, expected));
   outcome.failures.push(...acceptanceProblems(owed, outcome.verdicts));
-  return { ...outcome, owed: owed.length };
+  return { ...outcome, owed: owed.length, answers };
 }
 
 function printTable(tier, summary) {
@@ -705,6 +762,22 @@ function printTable(tier, summary) {
         ", ",
       )}; rows ${[...new Set(samples.map((sample) => sample.rows))].join("/")}; WAL frames ${Math.min(...samples.map((sample) => sample.walFrames))}-${Math.max(...samples.map((sample) => sample.walFrames))}; checkpoints in COMMIT at samples ${samples.flatMap((sample, index) => (sample.checkpointed ? [index] : [])).join(",") || "none"}`,
   );
+  const { catchUp } = summary.finalize;
+  console.log(
+    `  finalize projection catch-up: ${catchUp.transactions} transaction(s), ${catchUp.rows} rows, ${catchUp.vmSteps ?? "-"} VM steps, ${catchUp.ms} ms`,
+  );
+}
+
+/** The reads judged by what their answer costs, and whether the rest of each holds the gate's growth formula. */
+function printAnswers({ verdicts, rests }) {
+  for (const { name, shape, tier, outcome, statements } of verdicts)
+    console.log(
+      `answer cost: ${outcome} ${name} (${shape}) at ${tier}: ${statements
+        .map(({ statement, steps, expected }) => `${statement} ${steps ?? "-"}/${expected}`)
+        .join(", ")} (VM steps measured/by the formula)`,
+    );
+  for (const { name, gate, tier, outcome, detail } of rests)
+    console.log(`the rest of ${name}: ${gate} ${outcome} at ${tier}${detail ? ` (${detail})` : ""}`);
 }
 
 async function measureTier(tier) {
@@ -738,21 +811,35 @@ async function measureTier(tier) {
       refs: generated.refs,
       candidateRequestId: request.request.id,
       stats: generated.stats,
+      costs: readAnswerCosts(engine()).costs,
+      answers: {},
+      probe: (run) => withReadProbe(store.databaseHandle, () => run()),
     };
     // The path tables are the sweep's to build; a read measured before that would answer from nothing.
-    (await projectionSettler(repositoryRoot))(store);
-    // The reads, then finalize, which writes.
+    const settle = await projectionSettler(repositoryRoot);
+    settle(store);
+    const derived = derivedStorage(store.databaseHandle, DERIVED_TABLES);
+    // The reads, then finalize, which writes, then the control shapes, which need projects of their own.
     const entries = buildCases(context);
     const timedStarted = performance.now();
     /** @type {Array<Record<string, any>>} */
     const cases = entries.map((entry) => measureCase(context, entry));
     context.stats.timedPassMs = round(performance.now() - timedStarted, 0);
-    const { callCases, ...finalize } = measureFinalize(context);
+    const { callCases, ...finalize } = measureFinalize(context, settle);
     cases.push(...callCases);
+    cases.push(
+      ...measureAnswerControls(context, settle, (name) => {
+        const directory = join(root, tier, `answer-${name}`);
+        mkdirSync(directory);
+        return directory;
+      }),
+    );
     const summary = {
       stats: context.stats,
       rssMb: round(process.memoryUsage().rss / 1048576, 0),
       cases,
+      answers: context.answers,
+      derived,
       finalize,
     };
     printTable(tier, summary);
@@ -817,13 +904,16 @@ function measureInChild(tier) {
 }
 
 async function main() {
+  // A checked run ends here on another engine: each of its answer costs would fail for that one reason.
+  const { engineMismatch } = readAnswerCosts(engine());
+  if (checkMode && engineMismatch) throw new Error(engineMismatch);
   const results = {};
   for (const tier of tiers) results[tier] = await measureInChild(tier);
   if (!vmStepsAvailable())
     console.log(
       `\nVM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+); growth compares executions only.`,
     );
-  const { failures, reported, verdicts, exempted, owed } = evaluate(results);
+  const { failures, reported, verdicts, exempted, owed, answers } = evaluate(results);
   const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
   const reportJson = JSON.stringify(
     {
@@ -838,6 +928,8 @@ async function main() {
       exempted,
       owedItems: owed,
       verdicts,
+      answerVerdicts: answers.verdicts,
+      answerRests: answers.rests,
       vmSteps: vmStepsAvailable(),
       failures,
     },
@@ -856,6 +948,7 @@ async function main() {
       .map(([outcome, list]) => `${outcome} ${list.length}`)
       .join(", ")} (rules and details per case in the JSON report's "verdicts")`,
   );
+  printAnswers(answers);
   if (failures.length > 0) {
     for (const message of failures) console.error(`FAIL ${message}`);
     if (checkMode) process.exitCode = 1;

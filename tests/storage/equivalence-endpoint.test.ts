@@ -1115,9 +1115,9 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
     expect(run.stdout).toMatch(/outstanding\.selectAll\s+pending\s+write_path/);
     // A product both builds read is made once, by the anchor, and sealed: the same bundle on both sides.
     expect(run.stdout).toMatch(/previewProjectDataImport\s+compared\s+none\s+same/);
-    // A deferred write is counted by the window: a read that fills a cache shows changes > 0 on both builds.
-    expect(workCell(run.stdout, "relatedWork", "changes_a")).toBeGreaterThan(0);
-    expect(workCell(run.stdout, "relatedWork", "changes_h")).toBeGreaterThan(0);
+    // Related work reads the paths projection and writes nothing.
+    expect(workCell(run.stdout, "relatedWork", "changes_a")).toBe(0);
+    expect(workCell(run.stdout, "relatedWork", "changes_h")).toBe(0);
     // The fixture of a deferred derived write: a document marked dirty is re-indexed by the first search, so the window
     // holds that work (changes > 0). The anchor build re-indexes with exec, which the probe cannot count, so against it
     // the same cell reads "uncounted" and names the statements, which this identity run cannot show.

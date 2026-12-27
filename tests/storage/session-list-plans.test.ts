@@ -4,8 +4,6 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { isProjectionCurrent, runProjectionSlice } from "../../packages/storage/src/projector/projector.js";
-import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import {
   NAMED_READ_INDEXES,
   indexDefinition,
@@ -108,7 +106,6 @@ const SEEKS: Record<
   "cursor, date range": { page: { index: /^idx_sessions_project_/, columns: ["project_id", "completed_at"] } },
   "cursor, all projects, voided only": {},
   "cursor, all projects, one Agent": {},
-  "cursor, all projects, text": {},
   "page numbers, all projects, one Agent": {
     total: { index: /^idx_sessions_agent_client_project$/, columns: ["agent_client"] },
   },
@@ -125,6 +122,11 @@ function checkPlans(f: ReturnType<typeof fixture>, big: { id: string }) {
     expect(calls.length, name).toBeGreaterThan(0);
     for (const call of calls) {
       const isCount = /COUNT\(\*\)/.test(call.sql);
+      if (call.sql.includes("FROM json_each(?) ids")) {
+        // The rows of a text page, each by its id once the words have said which.
+        expectBoundedPlan(f.db, call, { index: /^sqlite_autoindex_sessions_1$/, columns: ["id"] }, `${name} (rows)`);
+        continue;
+      }
       const label = `${name}${isCount ? " (total)" : ""}`;
       const facts = expectBoundedPlan(f.db, call, SEEKS[name]?.[isCount ? "total" : "page"], label);
       expect(facts.detail, label).toMatch(/USING (COVERING )?INDEX idx_sessions/);
@@ -290,6 +292,19 @@ describe("Sessions list query plans", () => {
           },
           { agentClient: "codex" },
         );
+      const saveChange = (opened: WorkIntelligenceStore, path: string, day: number) => {
+        const saved = opened.finalizeSession({
+          projectRoot,
+          idempotencyKey: `named-indexes-path-${Math.random()}`,
+          title: "Path Session",
+          summary: "A Session that changed a file.",
+          completedAt: `2026-01-0${day}T00:00:00.000Z`,
+          changedFiles: [path],
+          verification: { status: "passed" },
+        });
+        if (saved.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+        return saved.session.id;
+      };
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
         idx_sessions_completed: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
@@ -299,7 +314,12 @@ describe("Sessions list query plans", () => {
         idx_knowledge_feedback_knowledge_occurred_walk: (opened) => opened.searchKnowledge({ projectRoot }),
         idx_sessions_project_voided_completed: (opened) =>
           opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true }, { limit: 5 }),
-        idx_sessions_id_project: (opened) => opened.getRelatedWork(cited),
+        idx_sessions_id_project: (opened) => {
+          saveChange(opened, "src/related.ts", 5);
+          const saved = saveChange(opened, "src/related.ts", 6);
+          buildProjections(opened);
+          return opened.getRelatedWork(saved);
+        },
         idx_sessions_project_receipt: (opened) => opened.getKnowledgePageContext({ projectRoot, slug: "architecture" }),
         idx_sessions_commit_sha: (opened) => opened.listSessionsForAgent({ commitSha: "abc", limit: 5 }),
         idx_outstanding_items_session: (opened) => opened.pendingOutstandingItemsForSessions([cited]),
@@ -365,22 +385,10 @@ describe("Sessions list query plans", () => {
         idx_knowledge_feedback_project_occurred_walk: (opened) =>
           opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_knowledge_project_superseding: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
-        // A task without paths looks up the Knowledge of the files its similar Sessions changed.
-        idx_search_paths_basename: (opened) => {
-          opened.finalizeSession({
-            projectRoot,
-            idempotencyKey: `named-indexes-inferred-${Math.random()}`,
-            title: "Inferred path Session",
-            summary: "A Session that changed a file.",
-            completedAt: "2026-01-02T00:00:00.000Z",
-            changedFiles: ["src/a.ts"],
-          });
+        // A full-text hit's document names its project by number.
+        ux_projects_walk_seq: (opened) => {
           buildProjections(opened);
-          return opened.getContext(projectRoot, { task: "Inferred path Session" });
-        },
-        idx_search_paths_path: (opened) => {
-          buildProjections(opened);
-          return opened.recall({ paths: ["src/a.ts"] });
+          return opened.recall({ q: "Inferred" });
         },
         // The search projection walks the Knowledge by this index.
         ux_knowledge_walk_seq: (opened) => rebuildSearch(opened.databaseHandle),
@@ -389,17 +397,28 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
         },
-        idx_session_paths_exact: (opened) => {
+        // The names a Session lists are looked for among the others' when it is written, by this index when one has a capital.
+        idx_session_paths_spelling: (opened) => {
+          opened.finalizeSession({
+            projectRoot,
+            idempotencyKey: `named-indexes-spelling-${Math.random()}`,
+            title: "A name with a capital",
+            summary: "A Session that lists one.",
+            changedFiles: ["src/Named.ts"],
+          });
           buildProjections(opened);
-          return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"], match: "exact" });
         },
-        idx_search_chunks_doc: (opened) => {
+        idx_search_raw_chunks_hash: (opened) => {
+          opened.finalizeSession({
+            projectRoot,
+            idempotencyKey: `named-indexes-raw-${Math.random()}`,
+            title: "Raw section Session",
+            summary: "A Session with a handoff.",
+            completedAt: "2026-01-02T00:00:00.000Z",
+            handoffContent: "# Archive\nAn archived siphon.",
+          });
           buildProjections(opened);
-          return opened.recall({ q: "listed" });
-        },
-        idx_search_chunks_raw_content_hash: (opened) => {
-          buildProjections(opened);
-          return opened.recall({ q: "listed" });
+          return opened.recall({ q: "siphon" });
         },
         // A request list seeks its index once per (project, status); a report request's group is looked up by its scope.
         idx_report_synthesis_requests_list: (opened) => opened.listReportSynthesisRequests({ projectId: project.id }),
@@ -443,37 +462,17 @@ describe("Sessions list query plans", () => {
         idx_session_diagrams_session: (opened) => opened.getSessionDetail(cited),
         idx_session_verification_updates_session: (opened) => opened.getSessionDetail(cited),
         idx_void_audit_session: (opened) => opened.getSessionDetail(cited),
+        idx_sessions_walk_place: (opened) => {
+          buildProjections(opened);
+          return opened.listSessionsPage({ query: "listed" });
+        },
         idx_path_stats_rank: (opened) => {
           buildProjections(opened);
           return opened.getHotspots({});
         },
-        // The path projection reads a key's newest time again when the Session that held it leaves.
-        idx_session_paths_narrow: (opened) => {
-          const path = `src/narrow-${Math.random()}.ts`;
-          const save = (day: number) => {
-            const saved = opened.finalizeSession({
-              projectRoot,
-              idempotencyKey: `named-indexes-path-${Math.random()}`,
-              title: "Path Session",
-              summary: "A Session that changed a file.",
-              completedAt: `2026-01-0${day}T00:00:00.000Z`,
-              changedFiles: [path],
-            });
-            if (saved.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-            return saved.session.id;
-          };
-          save(5);
-          const newest = save(6);
-          const catchUp = () => {
-            while (!isProjectionCurrent(opened.databaseHandle, SESSION_PATHS)) {
-              for (const work of ["changes", "walk"] as const) {
-                runProjectionSlice(opened.databaseHandle, SESSION_PATHS, work, { maxEntities: 500 });
-              }
-            }
-          };
-          catchUp();
-          opened.setSessionVoid({ sessionId: newest, voided: true, reason: "x" });
-          catchUp();
+        idx_knowledge_applies_key: (opened) => {
+          buildProjections(opened);
+          opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
         },
       };
       const names = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];

@@ -14,14 +14,7 @@ import type {
 } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { AppliesToFileIndex } from "./applies-to-file-index.js";
-import {
-  appliesToColumnSql,
-  appliesToEntries,
-  appliesToStrength,
-  compileAppliesToStrengthEntry,
-  createAppliesToBudget,
-  hasAppliesToSql,
-} from "./applies-to-match.js";
+import { appliesToStrength, compileAppliesToStrengthEntry } from "./applies-to-match.js";
 import {
   CJK_CLASS,
   excerptAround,
@@ -36,14 +29,20 @@ import {
   type QueryWord,
 } from "./search-text.js";
 import { LIST_SEARCH_CHARGE_FUNCTION, PATH_SEARCH_ROW_BYTES, runListSearchScan } from "./list-search-scan.js";
-import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
+import { AppliesToCandidates, type AppliesToCandidateRow } from "./query/applies-to-candidates.js";
 import { rangeClauses } from "./query/calendar-range.js";
-import { windowHit, windowScan } from "./query/scan-window.js";
+import { windowHit } from "./query/scan-window.js";
 import { compareSqlText } from "./sql-text-order.js";
 import type { DocType } from "./search-documents.js";
+import { ENTRY_BYTES, ORDINAL_BITS } from "./search-entries.js";
+import { SearchExcerpts } from "./search-excerpts.js";
+import { readHitHeaders, type HitHeader, type HitHeaders } from "./search-hit-headers.js";
+import { basenameHashes, pathHash } from "./search-path-keys.js";
+import { scoredChunks, type ScoredChunk } from "./search-scored-chunks.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
-import type { ProjectionDefinition } from "./projector/projector.js";
+import type { ProjectionRead } from "./projector/projector.js";
+import { APPLIES_TO_PATHS } from "./projector/session-paths.js";
 import { SEARCH } from "./projector/search.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { continuationsAmong } from "./query/link-candidates.js";
@@ -51,23 +50,22 @@ import { byRowid, throughIndex } from "./database-schema.js";
 import {
   byIdList,
   idListJson,
-  givenTrackedProject,
-  PROJECT_NAME_SQL,
-  perTrackedProjectRow,
-  TRACKED_PROJECT_OF,
-  leadingProjects,
+  leadingProjectNumbers,
+  PROJECT_NUMBER_SQL,
+  TRACKED_PROJECT_NUMBER_SQL,
 } from "./query/single-candidate.js";
 
 export { CHANGED_FILES_NORMAL } from "./search-documents.js";
 
 /** The name and root of a Knowledge row's project, each by the project's primary key. */
 const KNOWLEDGE_PROJECT_COLUMNS = "tracked_project.name AS name, tracked_project.root_path AS root_path";
-/** The order of a path scan's Knowledge: newest first, the write sequence breaking ties, as their project index holds it. */
-const KNOWLEDGE_WALK_ORDER = "k.updated_at DESC, k.walk_seq DESC";
+type CoveringKnowledgeRow = AppliesToCandidateRow & { id: string; name: string; root_path: string };
+
+/** The project of a Knowledge row `k`, while it is tracked. */
+const TRACKED_PROJECT_JOIN = `CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")}
+  ON tracked_project.id = k.project_id AND tracked_project.status = 'tracked'`;
 const DUPLICATE_RAW_WEIGHT_FACTOR = 0.1;
 const PATH_WEIGHT = 4;
-const WEIGHTED_PATH_LIMIT = 100;
-const WEIGHTED_REFERENCE_ROW_LIMIT = 2_000;
 const RECENCY_DAYS = 180;
 const MAX_QUERY_TERMS = 32;
 const MAX_QUERY_PATH_WORDS = 5;
@@ -135,48 +133,6 @@ const SOFTWARE_TERM_SYNONYMS = new Map<string, string[]>(
   }),
 );
 
-interface ScoredChunkRow {
-  id: number;
-  doc_type: DocType;
-  doc_id: string;
-  project_id: string;
-  field: Exclude<RecallField, "path">;
-  heading: string | null;
-  weight: number;
-  doc_date: string;
-  content_hash: string | null;
-  is_primary_raw: number;
-  score: number;
-}
-
-/**
- * The chunks a full-text match hits, with their scores, filtered by `scope` (alias `c` for the chunk, `k` for its
- * Knowledge). The match drives: SQLite plans the FTS table first only when it is the outer loop, and with a plain join
- * and a `doc_type` filter it drove from the chunks and re-ran the full-text scan per chunk. Each hit's chunk is read by
- * its rowid (`byRowid`): with an index to choose, statistics that called the table small made it a scan of
- * `search_chunks` per hit. The Knowledge is read through its primary key by name and a raw chunk's first copy through
- * its content-hash index (docs/architecture.md, "資料庫沒有規劃器統計"). The tracked check is a join on the chunk's project
- * after the chunk, with a given project too: as `GIVEN_PROJECT_TRACKED_SQL` SQLite tests it in the first loop, once per
- * full-text hit of any project (15,564 hits: 141,602 VM steps against 79,645). Cost: one rowid seek per hit, a project
- * seek per hit in scope, a Knowledge seek per Knowledge hit and a content-hash seek per raw hit. Parameters: the match
- * expression, then the scope's.
- */
-function scoredChunksSql(scope: { clause: string }): string {
-  return `SELECT c.id, c.doc_type, c.doc_id, c.project_id, c.field, c.heading, c.weight, c.doc_date, c.content_hash,
-           CASE WHEN c.content_hash IS NULL THEN 1 WHEN c.id = (
-             SELECT primary_chunk.id FROM ${throughIndex("idx_search_chunks_raw_content_hash", "primary_chunk")}
-             WHERE primary_chunk.project_id = c.project_id AND primary_chunk.content_hash = c.content_hash
-               AND primary_chunk.field = 'raw'
-             ORDER BY primary_chunk.doc_date ASC, primary_chunk.doc_id ASC, primary_chunk.id ASC LIMIT 1
-           ) THEN 1 ELSE 0 END AS is_primary_raw,
-           -bm25(search_fts) AS score
-    FROM search_fts
-    CROSS JOIN ${byRowid("search_chunks", "c")} ON c.id = search_fts.rowid
-    CROSS JOIN ${TRACKED_PROJECT_OF("c.project_id")}
-    LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON c.doc_type = 'knowledge' AND k.id = c.doc_id
-    WHERE search_fts MATCH ? AND ${scope.clause}`;
-}
-
 interface PathRow {
   doc_type: DocType;
   doc_id: string;
@@ -195,13 +151,13 @@ interface DocAccumulator {
   /** The better of what was verified and what was not: the same words in both count once, as raw sections do. */
   verificationScore: number;
   bestSynonymChunk?: { id: number; score: number; field: RecallField };
-  bestSynonymRaw?: { id: number; score: number; heading: string };
+  bestSynonymRaw?: { id: number; score: number };
   /** The gaps' best chunks, apart from the others: an excerpt comes from them only when nothing else matched. */
   bestGaps?: { id: number; score: number };
   bestSynonymGaps?: { id: number; score: number };
   fields: Map<RecallField, number>;
   bestChunk?: { id: number; score: number; field: RecallField };
-  bestRaw?: { id: number; score: number; heading: string };
+  bestRaw?: { id: number; score: number };
   terms: Set<number>;
   structuredTerms: Set<number>;
   pathScore: number;
@@ -404,6 +360,23 @@ function scanCompleteness(index: Completeness, appliesToScan: ScanCompleteness, 
   ]);
 }
 
+/** The stored paths of each leading project (`leadingProjectNumbers`) that equal one of the bound `wantedPathsJson`. */
+const WANTED_PATHS = `CROSS JOIN json_each(?) wanted
+  CROSS JOIN ${byRowid("search_paths", "sp")} ON sp.project = lead.walk_seq
+    AND sp.path_hash = json_extract(wanted.value, '$[0]') AND sp.path = json_extract(wanted.value, '$[1]')`;
+
+function wantedPathsJson(paths: Iterable<string>): string {
+  return JSON.stringify([...paths].map((path) => [pathHash(path), path]));
+}
+
+/** The documents of these types that have the stored path `sp`, each by its rowid (alias `d`): the last part of a join. */
+function documentsOfPath(types: readonly DocType[] | undefined): string {
+  const kinds = types?.length ? types.map((type) => (type === "knowledge" ? 1 : 0)) : [0, 1];
+  return `CROSS JOIN ${byRowid("search_path_refs", "ref")} ON ref.knowledge IN (${kinds.join(", ")})
+      AND ref.project = sp.project AND ref.path_hash = sp.path_hash AND ref.n = sp.n
+    CROSS JOIN ${byRowid("search_documents", "d")} ON d.walk_seq = ref.walk_seq`;
+}
+
 export class SearchRepository {
   private readonly readOnly: boolean;
 
@@ -415,8 +388,8 @@ export class SearchRepository {
   }
 
   /** One bounded try to apply what the index has not, before the transaction that reads it. */
-  public catchUp(beside: readonly ProjectionDefinition[] = []): void {
-    catchUpForRead(this.db, [SEARCH, ...beside], { readOnly: this.readOnly });
+  public catchUp(beside: readonly ProjectionRead[] = []): void {
+    catchUpForRead(this.db, [{ projection: SEARCH }, APPLIES_TO_PATHS, ...beside], { readOnly: this.readOnly });
   }
 
   /**
@@ -428,11 +401,15 @@ export class SearchRepository {
     projectId: string | undefined,
     unreadable: (completeness: PendingCompleteness) => T,
     read: (completeness: Completeness, behind: boolean) => T,
-    beside: readonly ProjectionDefinition[] = [],
+    beside: readonly ProjectionRead[] = [],
   ): T {
     this.catchUp(beside);
     return runReadTransaction(this.db, () => {
-      const state = projectionReadState(this.db, [SEARCH], projectId === undefined ? "tracked" : [projectId]);
+      const state = projectionReadState(
+        this.db,
+        [{ projection: SEARCH }],
+        projectId === undefined ? "tracked" : [projectId],
+      );
       const { completeness } = state;
       if (!state.readable) return unreadable(completeness as PendingCompleteness);
       return read(completeness, completeness.state === "pending" && completeness.reason === "behind");
@@ -443,12 +420,15 @@ export class SearchRepository {
   public projectRowCounts(projectId: string): { chunks: number; fts: number; paths: number } {
     return this.db
       .prepare(
-        `SELECT (SELECT COUNT(*) FROM search_chunks WHERE project_id = $project) AS chunks,
-           (SELECT COUNT(*) FROM search_fts f JOIN search_chunks c ON c.id = f.rowid
-             WHERE c.project_id = $project) AS fts,
-           (SELECT COUNT(*) FROM ${throughIndex("idx_search_paths_path", "sp")} WHERE sp.project_id = $project) AS paths`,
+        `SELECT (SELECT COALESCE(SUM(octet_length(d.chunks)), 0) / ${ENTRY_BYTES} FROM search_documents d
+             WHERE d.project = given.number) AS chunks,
+           (SELECT COUNT(*) FROM search_fts f JOIN search_documents d ON d.walk_seq = f.rowid >> ${ORDINAL_BITS}
+             WHERE d.project = given.number) AS fts,
+           (SELECT COUNT(*) FROM ${byRowid("search_path_refs", "ref")}
+             WHERE ref.knowledge IN (0, 1) AND ref.project = given.number) AS paths
+         FROM (SELECT ${PROJECT_NUMBER_SQL} AS number) given`,
       )
-      .get({ $project: projectId }) as { chunks: number; fts: number; paths: number };
+      .get(projectId) as { chunks: number; fts: number; paths: number };
   }
 
   /** `beside` is read whatever the state of the search index is. */
@@ -458,7 +438,7 @@ export class SearchRepository {
       options.projectId,
       (completeness) => withBeside({ hits: [], confidence: "none", knowledgeConfidence: "none", completeness }),
       (completeness, behind) => withBeside(this.recallRows(options, completeness, behind)),
-      beside ? [beside.projection] : [],
+      beside ? [beside] : [],
     );
   }
 
@@ -475,11 +455,16 @@ export class SearchRepository {
     const page = this.reserveKnowledgeSlots(ordered, options.limit);
     const floor = this.belowFloor(ordered, page, options.floorPerType ?? 0);
     // Floor records stay behind the page, so none outranks a page record of its type and each gives way first.
-    const selected = [...this.preferKnowledgeOverSource(page), ...floor];
+    const headers = readHitHeaders(
+      this.db,
+      [...page, ...floor].map(({ doc }) => doc),
+    );
+    const selected = [...this.preferKnowledgeOverSource(page, headers), ...floor];
     const matches = new RankedMatches(totals, new Set(floor.map((entry) => entry.doc.id)), docs, ordered);
+    const excerpts = new SearchExcerpts(this.db);
     const returned = selected.flatMap((entry) => {
-      const hit = this.toHit(entry.doc, entry.score, excerptTerms);
-      return hit ? [{ entry, hit }] : [];
+      const header = headers[entry.doc.type].get(entry.doc.id);
+      return header ? [{ entry, hit: this.toHit(entry.doc, entry.score, header, excerptTerms, excerpts) }] : [];
     });
     const hits = returned.map(({ hit }) => hit);
     const extraPathKnowledge = options.extraPathKnowledge
@@ -567,8 +552,8 @@ export class SearchRepository {
   }
 
   /**
-   * Ranked Knowledge for weighted paths. When `scans` is given, the scans behind the ranking are added to it: the cut to
-   * the heaviest paths, the appliesTo window with its match budget, and the window of newest path references.
+   * Ranked Knowledge for weighted paths. When `scans` is given, the scans behind the ranking are added to it: the
+   * appliesTo window with its match budget. The references have none: every one of a file's name is scored.
    */
   public knowledgeForWeightedPaths(
     weights: ReadonlyMap<string, number>,
@@ -611,10 +596,8 @@ export class SearchRepository {
     }
     const files = [...merged]
       .sort(([leftPath, left], [rightPath, right]) => right.weight - left.weight || compareSqlText(leftPath, rightPath))
-      .slice(0, WEIGHTED_PATH_LIMIT)
       .map(([file, { weight }]) => [file, weight] as const);
     if (files.length === 0) return [];
-    scans?.push(windowScan("search.weightedPaths", merged.size, WEIGHTED_PATH_LIMIT));
 
     const scored = new Map<string, { score: number; best: number; matchedPath: string; files: Set<string> }>();
     const add = (id: string, contribution: number, file: string): void => {
@@ -629,31 +612,22 @@ export class SearchRepository {
     };
     const scope = { projectId, types: ["knowledge" as DocType], limit: 0 };
 
-    const source = this.knowledgeScanSource(projectId);
-    // The source confines the walk to the project.
-    const appliesToScope = this.scopeClause("k", { ...scope, types: undefined, projectId: undefined });
-    const rows = this.db
-      .prepare(
-        `SELECT k.id, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, ${KNOWLEDGE_PROJECT_COLUMNS}
-         FROM ${source.from}
-         WHERE ${hasAppliesToSql("k.applies_to_json")} AND ${appliesToScope.clause}
-         ORDER BY ${KNOWLEDGE_WALK_ORDER} LIMIT ?`,
-      )
-      .iterate(...source.parameters, ...appliesToScope.parameters, APPLIES_TO_FETCH_ROWS) as Iterable<{
-      id: string;
-      applies_to_json: string | null;
-      name: string;
-      root_path: string;
-    }>;
-    const budget = createAppliesToBudget();
-    const index = new AppliesToFileIndex(files.map(([file]) => file));
+    const appliesToScope = this.scopeClause("k", { ...scope, types: undefined });
+    const paths = files.map(([file]) => file);
+    const covering = new AppliesToCandidates(this.db, projectId, contexts, paths, ["active"]);
+    const { budget } = covering;
+    const index = new AppliesToFileIndex(paths);
     const strengths = new Float64Array(files.length);
-    const scan = new AppliesToScanWindow(budget);
-    for (const row of scan.rows(rows)) {
+    for (const row of covering.rows<CoveringKnowledgeRow>(
+      `k.id, ${KNOWLEDGE_PROJECT_COLUMNS}`,
+      appliesToScope.clause,
+      appliesToScope.parameters,
+      TRACKED_PROJECT_JOIN,
+    )) {
       const rowContexts = [{ name: row.name, rootPath: row.root_path }];
-      const entries = appliesToEntries(row.applies_to_json, rowContexts, budget).map(
-        (pattern) => [compileAppliesToStrengthEntry(pattern, budget), pattern] as const,
-      );
+      const entries = covering
+        .entries(row, rowContexts)
+        .map(({ pattern }) => [compileAppliesToStrengthEntry(pattern, budget), pattern] as const);
       const touched = new Set<number>();
       strengths.fill(0);
       for (const [entry, pattern] of entries) {
@@ -677,32 +651,28 @@ export class SearchRepository {
       const basename = pathBasename(entry[0]);
       filesByBasename.set(basename, [...(filesByBasename.get(basename) ?? []), entry]);
     }
-    // The project leads, then each basename's entries through the basename index, each Knowledge entry's row by its key
-    // (docs/architecture.md, "資料庫沒有規劃器統計").
-    const referenceScope = this.scopeClause("sp", { ...scope, projectId: undefined });
+    // A hash range holds the paths of other file names too: the file name of each row is looked up below.
+    const referenceScope = this.scopeClause("d", { ...scope, projectId: undefined });
+    const ranges = new Map([...filesByBasename.keys()].map(basenameHashes));
     const references = this.db
       .prepare(
-        `SELECT sp.doc_id, sp.path, sp.weight
-         FROM ${leadingProjects("tracked", true)} CROSS JOIN json_each(?) wanted
-         CROSS JOIN ${throughIndex("idx_search_paths_basename", "sp")}
-           ON sp.project_id = tracked.value AND sp.basename = wanted.value
-         LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON sp.doc_type = 'knowledge' AND k.id = sp.doc_id
+        `SELECT d.doc_id, sp.path, d.file_weight AS weight
+         FROM ${leadingProjectNumbers("tracked", true)} CROSS JOIN json_each(?) wanted
+         CROSS JOIN ${byRowid("search_paths", "sp")} ON sp.project = lead.walk_seq
+           AND sp.path_hash BETWEEN json_extract(wanted.value, '$[0]') AND json_extract(wanted.value, '$[1]')
+         ${documentsOfPath(scope.types)}
+         LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON d.doc_type = 'knowledge' AND k.id = d.doc_id
          WHERE ${referenceScope.clause}
-         ORDER BY sp.doc_date DESC, sp.doc_type, sp.doc_id, sp.path LIMIT ?`,
+         ORDER BY d.doc_id, sp.path`,
       )
-      .all(
-        projectId,
-        JSON.stringify([...filesByBasename.keys()]),
-        ...referenceScope.parameters,
-        WEIGHTED_REFERENCE_ROW_LIMIT + 1,
-      ) as unknown as Array<{ doc_id: string; path: string; weight: number }>;
-    // The row past the window only tells that older references were left unread.
-    scans?.push(
-      scan.completeness(),
-      windowScan("search.weightedReferences", references.length, WEIGHTED_REFERENCE_ROW_LIMIT),
-    );
+      .iterate(projectId, JSON.stringify([...ranges]), ...referenceScope.parameters) as Iterable<{
+      doc_id: string;
+      path: string;
+      weight: number;
+    }>;
+    scans?.push(covering.completeness());
     const bestPerFile = new Map<string, { id: string; contribution: number; file: string }>();
-    for (const row of references.slice(0, WEIGHTED_REFERENCE_ROW_LIMIT)) {
+    for (const row of references) {
       for (const [file, weight] of filesByBasename.get(pathBasename(row.path)) ?? []) {
         const contribution = weight * pathMatchStrength(row.path, file) * row.weight;
         const key = `${row.doc_id}\u0000${file}`;
@@ -784,10 +754,9 @@ export class SearchRepository {
     const terms = allTerms.slice(0, MAX_QUERY_TERMS);
     const termsTruncated = allTerms.length > MAX_QUERY_TERMS;
     const synonyms = expandSoftwareTermSynonyms(terms);
-    const contexts = this.pathContexts(options.projectId);
-    const queriedPaths = [
-      ...new Set((options.paths ?? []).map((path) => normalizePath(path, contexts)).filter(Boolean)),
-    ];
+    const paths = options.paths ?? [];
+    const contexts = paths.length > 0 ? this.pathContexts(options.projectId) : [];
+    const queriedPaths = [...new Set(paths.map((path) => normalizePath(path, contexts)).filter(Boolean))];
     const docs = new Map<string, DocAccumulator>();
     const accumulator = (type: DocType, id: string, projectId: string, date: string): DocAccumulator => {
       const key = docKey(type, id);
@@ -981,33 +950,21 @@ export class SearchRepository {
     );
   }
 
-  private preferKnowledgeOverSource<T extends { doc: { type: DocType; id: string } }>(selected: T[]): T[] {
+  private preferKnowledgeOverSource<T extends { doc: { type: DocType; id: string } }>(
+    selected: T[],
+    headers: HitHeaders,
+  ): T[] {
     const sessions = new Map<string, number>();
-    const knowledgeIds: string[] = [];
     selected.forEach((entry, index) => {
       if (entry.doc.type === "session") sessions.set(entry.doc.id, index);
-      else knowledgeIds.push(entry.doc.id);
     });
-    if (sessions.size === 0 || knowledgeIds.length === 0) {
-      return selected;
-    }
-    const sources = new Map(
-      (
-        this.db
-          .prepare(
-            `SELECT k.id, k.session_id FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
-             WHERE k.session_id IS NOT NULL`,
-          )
-          .all(idListJson(knowledgeIds)) as Array<{ id: string; session_id: string }>
-      ).map((row) => [row.id, row.session_id]),
-    );
     const above = new Map<string, T[]>();
     const moved = new Set<T>();
     selected.forEach((entry, index) => {
       if (entry.doc.type !== "knowledge") return;
-      const sessionId = sources.get(entry.doc.id);
-      const source = sessionId === undefined ? undefined : sessions.get(sessionId);
-      if (sessionId === undefined || source === undefined || source > index) {
+      const sessionId = headers.knowledge.get(entry.doc.id)?.session_id;
+      const source = sessionId ? sessions.get(sessionId) : undefined;
+      if (!sessionId || source === undefined || source > index) {
         return;
       }
       above.set(sessionId, [...(above.get(sessionId) ?? []), entry]);
@@ -1063,16 +1020,9 @@ export class SearchRepository {
     return factors;
   }
 
-  /**
-   * The chunk count, read from the narrowest index (doc type and id), named: a count reads the B-tree it walks page by
-   * page, and the table itself holds the chunk text, so `NOT INDEXED` read every content page for the same 9 VM steps.
-   */
+  /** The chunk count, read from the full-text table's own list of its rows: the narrowest B-tree with one row each. */
   private chunkCount(): number {
-    return (
-      this.db.prepare(`SELECT COUNT(*) AS count FROM ${throughIndex("idx_search_chunks_doc", "c")}`).get() as {
-        count: number;
-      }
-    ).count;
+    return (this.db.prepare("SELECT COUNT(*) AS count FROM search_fts_docsize").get() as { count: number }).count;
   }
 
   private scoreTerms(
@@ -1089,42 +1039,42 @@ export class SearchRepository {
       return { idf, totalIdf };
     }
 
-    const { parameters, ...scope } = this.scopeClause("c", options);
-    const rows = this.db
-      .prepare(scoredChunksSql(scope))
-      .all(terms.map(ftsTermExpression).join(" OR "), ...parameters) as unknown as ScoredChunkRow[];
+    const rows = this.scoredChunksOf(terms, options);
     const termSets = this.termMembership(terms, termCounts, rows.length);
 
     for (const row of rows) {
-      const doc = accumulator(row.doc_type, row.doc_id, row.project_id, row.doc_date);
+      const { field, verification } = row.kind;
+      const doc = accumulator(row.type, row.docId, row.projectId, row.date);
       termSets.forEach((set, index) => {
         if (set.has(row.id)) {
           doc.terms.add(index);
-          if (row.field !== "raw" && row.field !== "verificationGaps") doc.structuredTerms.add(index);
+          if (field !== "raw" && field !== "verificationGaps") doc.structuredTerms.add(index);
         }
       });
-      const rawWeight = row.field === "raw" && !row.is_primary_raw ? DUPLICATE_RAW_WEIGHT_FACTOR : 1;
-      const score = Math.max(0, row.score) * row.weight * rawWeight;
-      if (row.field === "raw") {
-        if (!doc.bestRaw || score > doc.bestRaw.score) {
-          doc.bestRaw = { id: row.id, score, heading: row.heading ?? "" };
-        }
+      const score = row.score * (row.repeated ? DUPLICATE_RAW_WEIGHT_FACTOR : 1);
+      if (field === "raw") {
+        if (!doc.bestRaw || score > doc.bestRaw.score) doc.bestRaw = { id: row.id, score };
       } else {
-        if (row.field === "verificationGaps" || (row.field === "workSummary" && row.heading === "verification")) {
+        if (verification) {
           doc.fieldScore += Math.max(0, score - doc.verificationScore);
           doc.verificationScore = Math.max(doc.verificationScore, score);
         } else {
           doc.fieldScore += score;
         }
-        if (row.field === "verificationGaps") {
+        if (field === "verificationGaps") {
           if (!doc.bestGaps || score > doc.bestGaps.score) doc.bestGaps = { id: row.id, score };
-        } else if (row.field !== "title" && (!doc.bestChunk || score > doc.bestChunk.score)) {
-          doc.bestChunk = { id: row.id, score, field: row.field };
+        } else if (field !== "title" && (!doc.bestChunk || score > doc.bestChunk.score)) {
+          doc.bestChunk = { id: row.id, score, field };
         }
       }
-      doc.fields.set(row.field, (doc.fields.get(row.field) ?? 0) + score);
+      doc.fields.set(field, (doc.fields.get(field) ?? 0) + score);
     }
     return { idf, totalIdf };
+  }
+
+  private scoredChunksOf(terms: string[], options: RecallOptions): ScoredChunk[] {
+    const match = terms.map(ftsTermExpression).join(" OR ");
+    return scoredChunks(this.db, match, this.scopeClause("d", options), options.projectId || undefined);
   }
 
   private termMembership(
@@ -1153,25 +1103,20 @@ export class SearchRepository {
     accumulator: (type: DocType, id: string, projectId: string, date: string) => DocAccumulator,
     options: RecallOptions,
   ): void {
-    const { parameters, ...scope } = this.scopeClause("c", options);
-    const rows = this.db
-      .prepare(scoredChunksSql(scope))
-      .all(terms.map(ftsTermExpression).join(" OR "), ...parameters) as unknown as ScoredChunkRow[];
+    const rows = this.scoredChunksOf(terms, options);
 
     for (const row of rows) {
-      const doc = accumulator(row.doc_type, row.doc_id, row.project_id, row.doc_date);
-      const rawWeight = row.field === "raw" && !row.is_primary_raw ? DUPLICATE_RAW_WEIGHT_FACTOR : 1;
-      const score = Math.max(0, row.score) * row.weight * rawWeight * SYNONYM_SCORE_WEIGHT;
-      if (row.field === "raw") {
-        if (!doc.bestSynonymRaw || score > doc.bestSynonymRaw.score) {
-          doc.bestSynonymRaw = { id: row.id, score, heading: row.heading ?? "" };
-        }
-      } else if (row.field === "verificationGaps") {
+      const { field } = row.kind;
+      const doc = accumulator(row.type, row.docId, row.projectId, row.date);
+      const score = row.score * (row.repeated ? DUPLICATE_RAW_WEIGHT_FACTOR : 1) * SYNONYM_SCORE_WEIGHT;
+      if (field === "raw") {
+        if (!doc.bestSynonymRaw || score > doc.bestSynonymRaw.score) doc.bestSynonymRaw = { id: row.id, score };
+      } else if (field === "verificationGaps") {
         if (!doc.bestSynonymGaps || score > doc.bestSynonymGaps.score) doc.bestSynonymGaps = { id: row.id, score };
       } else if (!doc.bestSynonymChunk || score > doc.bestSynonymChunk.score) {
-        doc.bestSynonymChunk = { id: row.id, score, field: row.field };
+        doc.bestSynonymChunk = { id: row.id, score, field };
       }
-      doc.fields.set(row.field, (doc.fields.get(row.field) ?? 0) + score);
+      doc.fields.set(field, (doc.fields.get(field) ?? 0) + score);
     }
   }
 
@@ -1191,18 +1136,18 @@ export class SearchRepository {
     const { candidates, overCap } = this.matchStoredPaths(queriedPaths, options);
     if (candidates.size === 0) return this.countRowsOfPaths(overCap, options);
     const best = queriedPaths.map(() => new Map<string, { row: PathRow; strength: number }>());
-    const scope = this.scopeClause("sp", { ...options, projectId: undefined });
+    const scope = this.scopeClause("d", { ...options, projectId: undefined });
     const given = options.projectId ? [options.projectId] : [];
     const rows = this.db
       .prepare(
-        `SELECT sp.doc_type, sp.doc_id, sp.project_id, sp.path, sp.weight, sp.doc_date
-         FROM ${leadingProjects("tracked", given.length > 0)} CROSS JOIN json_each(?) wanted
-         CROSS JOIN ${throughIndex("idx_search_paths_path", "sp")}
-           ON sp.project_id = tracked.value AND sp.path = wanted.value
-         LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON sp.doc_type = 'knowledge' AND k.id = sp.doc_id
+        `SELECT d.doc_type, d.doc_id, tracked.value AS project_id, sp.path, d.file_weight AS weight, d.doc_date
+         FROM ${leadingProjectNumbers("tracked", given.length > 0)}
+         ${WANTED_PATHS}
+         ${documentsOfPath(options.types)}
+         LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON d.doc_type = 'knowledge' AND k.id = d.doc_id
          WHERE ${scope.clause}`,
       )
-      .iterate(...given, JSON.stringify([...candidates.keys()]), ...scope.parameters) as Iterable<PathRow>;
+      .iterate(...given, wantedPathsJson(candidates.keys()), ...scope.parameters) as Iterable<PathRow>;
     for (const row of rows) {
       const key = docKey(row.doc_type, row.doc_id);
       for (const position of candidates.get(row.path) ?? []) {
@@ -1228,10 +1173,10 @@ export class SearchRepository {
 
   /**
    * The distinct stored paths that have the file name of a queried path or lie under it as a folder, each with the
-   * positions of those queried paths, and for each path over the cap the queried paths it was not compared with. Read
-   * through the path index from one path to the next, once for each project in scope (without a given project every
-   * project, because the count of paths over the cap takes in those that are not tracked), a path several hold judged
-   * once; a Knowledge-only search reads the Knowledge rows once instead.
+   * positions of those queried paths, and for each path over the cap the queried paths it was not compared with. Reads
+   * the paths of each project in scope (without a given project every project, because the count of paths over the cap
+   * takes in those that are not tracked), a path several hold judged once; a Knowledge-only search reads those that a
+   * Knowledge record has. The dates in scope are left to the reads of the matching paths' documents.
    */
   private matchStoredPaths(
     queriedPaths: string[],
@@ -1242,25 +1187,15 @@ export class SearchRepository {
       folder: asciiLowerCase(`${path}/`),
     }));
     const knowledgeOnly = options.types?.length === 1 && options.types[0] === "knowledge";
-    // The `+` keeps this read on the primary key's doc type, the Knowledge rows: `NOT INDEXED` does not keep a WITHOUT
-    // ROWID table off its indexes, and the project index would read every Session row of the project instead.
-    const keys = this.keyClauses("sp", { ...options, projectId: undefined });
-    if (options.projectId) {
-      keys.clauses.push("+sp.project_id = ?");
-      keys.parameters.push(options.projectId);
-    }
     const given = options.projectId ? [options.projectId] : [];
-    const paths = knowledgeOnly
-      ? `SELECT DISTINCT sp.path AS p FROM ${byRowid("search_paths", "sp")} WHERE ${keys.clauses.join(" AND ")}`
-      : `WITH RECURSIVE walk(project, p) AS (
-           SELECT tracked.value, (SELECT sp.path FROM ${throughIndex("idx_search_paths_path", "sp")}
-             WHERE sp.project_id = tracked.value ORDER BY sp.path LIMIT 1)
-           FROM ${leadingProjects("all", given.length > 0)}
-           UNION ALL
-           SELECT walk.project, (SELECT sp.path FROM ${throughIndex("idx_search_paths_path", "sp")}
-             WHERE sp.project_id = walk.project AND sp.path > walk.p ORDER BY sp.path LIMIT 1)
-           FROM walk WHERE walk.p IS NOT NULL)
-         SELECT ${given.length > 0 ? "" : "DISTINCT "}p FROM walk WHERE p IS NOT NULL`;
+    const source = knowledgeOnly
+      ? `(SELECT DISTINCT ref.project, ref.path_hash, ref.n FROM ${leadingProjectNumbers("all", given.length > 0)}
+           CROSS JOIN ${byRowid("search_path_refs", "ref")} ON ref.knowledge = 1 AND ref.project = lead.walk_seq) held
+         CROSS JOIN ${byRowid("search_paths", "sp")}
+           ON sp.project = held.project AND sp.path_hash = held.path_hash AND sp.n = held.n`
+      : `${leadingProjectNumbers("all", given.length > 0)}
+         CROSS JOIN ${byRowid("search_paths", "sp")} ON sp.project = lead.walk_seq`;
+    const paths = `SELECT ${given.length > 0 ? "" : "DISTINCT "}sp.path AS p FROM ${source}`;
     const candidates = new Map<string, number[]>();
     const overCap = new Map<string, number>();
     runListSearchScan(
@@ -1269,7 +1204,7 @@ export class SearchRepository {
       () => {
         const rows = this.db
           .prepare(`SELECT p, ${LIST_SEARCH_CHARGE_FUNCTION}(octet_length(p)) AS within FROM (${paths})`)
-          .iterate(...(knowledgeOnly ? keys.parameters : given)) as Iterable<{
+          .iterate(...given) as Iterable<{
           p: string;
           within: number;
         }>;
@@ -1294,21 +1229,21 @@ export class SearchRepository {
 
   private countRowsOfPaths(comparisons: Map<string, number>, options: RecallOptions): number {
     if (comparisons.size === 0) return 0;
-    const keys = this.keyClauses("sp", { ...options, projectId: undefined });
+    const keys = this.keyClauses("d", { ...options, projectId: undefined });
     // The counts callers have always had: a given project counts only while tracked when a doc-type list is given, and
     // without a given project every project counts.
     const given = options.projectId ? [options.projectId] : [];
-    const projects = leadingProjects(given.length > 0 && options.types?.length ? "tracked" : "all", given.length > 0);
+    const which = given.length > 0 && options.types?.length ? "tracked" : "all";
     const rows = this.db
       .prepare(
         `SELECT sp.path, COUNT(*) AS n
-         FROM ${projects} CROSS JOIN json_each(?) wanted
-         CROSS JOIN ${throughIndex("idx_search_paths_path", "sp")}
-           ON sp.project_id = tracked.value AND sp.path = wanted.value
+         FROM ${leadingProjectNumbers(which, given.length > 0)}
+         ${WANTED_PATHS}
+         ${documentsOfPath(options.types)}
          ${keys.clauses.length > 0 ? `WHERE ${keys.clauses.join(" AND ")}` : ""}
          GROUP BY sp.path`,
       )
-      .all(...given, JSON.stringify([...comparisons.keys()]), ...keys.parameters) as Array<{
+      .all(...given, wantedPathsJson(comparisons.keys()), ...keys.parameters) as Array<{
       path: string;
       n: number;
     }>;
@@ -1321,38 +1256,27 @@ export class SearchRepository {
     options: RecallOptions,
     share: number,
   ): ScanCompleteness {
-    const source = this.knowledgeScanSource(options.projectId);
-    const { clause, parameters } = this.scopeClause("k", {
-      ...options,
-      types: undefined,
-      range: undefined,
-      projectId: undefined,
-    });
+    const { clause, parameters } = this.scopeClause("k", { ...options, types: undefined, range: undefined });
     // The knowledge table has no doc_date: a Knowledge is dated by updated_at, as in the text and path matches.
     const { clauses: dateClauses, parameters: dateParameters } = rangeClauses("k.updated_at", options.range);
-    const rows = this.db
-      .prepare(
-        `SELECT k.id, k.project_id, k.updated_at, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json,
-                ${KNOWLEDGE_PROJECT_COLUMNS}
-         FROM ${source.from}
-         WHERE ${hasAppliesToSql("k.applies_to_json")} AND ${[clause, ...dateClauses].join(" AND ")}
-         ORDER BY ${KNOWLEDGE_WALK_ORDER} LIMIT ?`,
-      )
-      .iterate(...source.parameters, ...parameters, ...dateParameters, APPLIES_TO_FETCH_ROWS) as Iterable<{
-      id: string;
-      project_id: string;
-      updated_at: string;
-      applies_to_json: string | null;
-      name: string;
-      root_path: string;
-    }>;
-    const budget = createAppliesToBudget();
-    const window = new AppliesToScanWindow(budget);
-    for (const row of window.rows(rows)) {
+    const covering = new AppliesToCandidates(
+      this.db,
+      options.projectId,
+      this.pathContexts(options.projectId),
+      queriedPaths,
+      options.knowledgeStatuses ?? ["active"],
+    );
+    const { budget } = covering;
+    for (const row of covering.rows<CoveringKnowledgeRow & { project_id: string; updated_at: string }>(
+      `k.id, k.project_id, k.updated_at, ${KNOWLEDGE_PROJECT_COLUMNS}`,
+      [clause, ...dateClauses].join(" AND "),
+      [...parameters, ...dateParameters],
+      TRACKED_PROJECT_JOIN,
+    )) {
       const contexts = [{ name: row.name, rootPath: row.root_path }];
       let best = 0;
       let bestPattern = "";
-      for (const pattern of appliesToEntries(row.applies_to_json, contexts, budget)) {
+      for (const { pattern } of covering.entries(row, contexts)) {
         for (const queried of queriedPaths) {
           const strength = appliesToStrength(pattern, queried, budget);
           if (strength > best) {
@@ -1362,35 +1286,21 @@ export class SearchRepository {
         }
       }
       // A row the budget cut short is left out whole, so a partial best never ranks it.
-      if (budget.exhausted) return window.completeness();
+      if (budget.exhausted) return covering.completeness();
       if (best > 0) {
         const doc = accumulator("knowledge", row.id, row.project_id, row.updated_at);
         doc.pathScore += best * PATH_WEIGHT * share;
         doc.matchedPaths.add(bestPattern);
       }
     }
-    return window.completeness();
-  }
-
-  /**
-   * The Knowledge a path scan reads, each project's row (`tracked_project`, for `KNOWLEDGE_PROJECT_COLUMNS`) read once
-   * before its Knowledge: one tracked project's through its project index (`givenTrackedProject`, bound to the project
-   * id first), otherwise every tracked project's (`perTrackedProjectRow`). The order is the index's own
-   * (`KNOWLEDGE_WALK_ORDER`), so one project's rows stream from the seek with no sort and a scan the budget stops reads
-   * no further; across projects the statement merges them in a sort. Ordered by id within a time, the index order
-   * needed a sort of every row with that time (2,000 rows of one time: 56,029 VM steps, the sort-free walk 32,026).
-   */
-  private knowledgeScanSource(projectId: string | undefined): { from: string; parameters: string[] } {
-    const index = "idx_knowledge_project_status_updated_walk";
-    return projectId === undefined
-      ? { from: perTrackedProjectRow(index, "k"), parameters: [] }
-      : { from: givenTrackedProject(index, "k"), parameters: [projectId, projectId] };
+    return covering.completeness();
   }
 
   /**
    * The WHERE conjunction that scopes a search read, in the order SQLite tests it per row: the row's own key columns
    * first (doc type, project, date: one column compare each), then the Knowledge status and kind, which reach another
-   * row. Tracking is the caller's: its joins lead with tracked projects or check the row's project (`TRACKED_PROJECT_OF`).
+   * row. Tracking is the caller's (its joins lead with tracked projects or check the row's project), but for the project
+   * number of a search row, which only a tracked project has.
    */
   private scopeClause(alias: string, options: RecallOptions): { clause: string; parameters: string[] } {
     const { clauses: keys, parameters: keyParameters } = this.keyClauses(alias, options);
@@ -1410,7 +1320,7 @@ export class SearchRepository {
     };
   }
 
-  /** The conditions on a search row's own key columns: doc type, project and date. */
+  /** The conditions on the key columns of a search row, or of the Knowledge row `k`: doc type, project and date. */
   private keyClauses(alias: string, options: RecallOptions): { clauses: string[]; parameters: string[] } {
     const clauses: string[] = [];
     const parameters: string[] = [];
@@ -1419,32 +1329,20 @@ export class SearchRepository {
       parameters.push(...options.types);
     }
     if (options.projectId) {
-      clauses.push(`${alias}.project_id = ?`);
+      clauses.push(alias === "k" ? "k.project_id = ?" : `${alias}.project = ${TRACKED_PROJECT_NUMBER_SQL}`);
       parameters.push(options.projectId);
     }
     const dated = rangeClauses(`${alias}.doc_date`, options.range);
     return { clauses: [...clauses, ...dated.clauses], parameters: [...parameters, ...dated.parameters] };
   }
 
-  private toHit(doc: DocAccumulator, score: number, terms: string[]): RecallHit | undefined {
-    const header =
-      doc.type === "session"
-        ? (this.db
-            .prepare(
-              `SELECT s.title, ${PROJECT_NAME_SQL("s")} AS project_name, NULL AS kind
-               FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
-            )
-            .get(doc.id) as { title: string; project_name: string | null; kind: null } | undefined)
-        : (this.db
-            .prepare(
-              `SELECT k.title, ${PROJECT_NAME_SQL("k")} AS project_name, k.kind
-               FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ?`,
-            )
-            .get(doc.id) as { title: string; project_name: string | null; kind: KnowledgeKind } | undefined);
-    if (!header) {
-      return undefined;
-    }
-
+  private toHit(
+    doc: DocAccumulator,
+    score: number,
+    header: HitHeader,
+    terms: string[],
+    excerpts: SearchExcerpts,
+  ): RecallHit {
     // A gap reads as something verified unless the hit says it matched nothing but the gaps.
     const onlyGaps = doc.matchedPaths.size === 0 && doc.fields.size === 1 && doc.fields.has("verificationGaps");
     const excerptChunkId = (
@@ -1457,16 +1355,9 @@ export class SearchRepository {
     const rawMatch = [doc.bestRaw, doc.bestSynonymRaw]
       .filter((chunk): chunk is NonNullable<typeof chunk> => chunk !== undefined)
       .sort((left, right) => right.score - left.score)[0];
-    const excerptRow = excerptChunkId
-      ? (this.db.prepare("SELECT content FROM search_chunks WHERE id = ?").get(excerptChunkId) as
-          { content: string } | undefined)
-      : (this.db
-          .prepare(
-            `SELECT content FROM search_chunks
-             WHERE doc_type = ? AND doc_id = ? AND field IN ('summary', 'body', 'title')
-             ORDER BY CASE field WHEN 'title' THEN 1 ELSE 0 END LIMIT 1`,
-          )
-          .get(doc.type, doc.id) as { content: string } | undefined);
+    const shown = excerpts.document(doc.type, doc.id);
+    const excerptChunk = excerptChunkId === undefined ? shown.lead() : shown.chunk(excerptChunkId);
+    const section = rawMatch && shown.chunk(rawMatch.id)?.heading;
 
     const matchedIn = [...doc.fields.entries()].sort((left, right) => right[1] - left[1]).map(([field]) => field);
     if (doc.matchedPaths.size > 0) {
@@ -1482,8 +1373,8 @@ export class SearchRepository {
       date: doc.date,
       matchedIn,
       ...(isSynonymOnly(doc) ? { matchedVia: "synonym" as const } : {}),
-      ...(rawMatch?.heading ? { section: truncateText(rawMatch.heading, 120) } : {}),
-      excerpt: excerptRow ? excerptAround(excerptRow.content, terms, EXCERPT_LENGTH) : "",
+      ...(section ? { section: truncateText(section, 120) } : {}),
+      excerpt: excerptChunk ? excerptAround(excerptChunk.content, terms, EXCERPT_LENGTH) : "",
       ...(doc.matchedPaths.size > 0 ? { matchedPaths: [...doc.matchedPaths].slice(0, 5) } : {}),
       score: Math.round(score * 1000) / 1000,
     };

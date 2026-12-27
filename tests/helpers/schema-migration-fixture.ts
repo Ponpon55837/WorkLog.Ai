@@ -92,6 +92,28 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 78) {
+    db.exec(
+      "DROP TABLE graph_file_totals; DROP INDEX idx_session_paths_spelling; ALTER TABLE session_paths DROP COLUMN stored_as;",
+    );
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 79) {
+    db.exec(`DROP TABLE session_text_terms; DROP TABLE session_text_fts; DROP TABLE session_texts;
+    DELETE FROM projection_walks WHERE name = 'session_text'; DELETE FROM projection_skips WHERE name = 'session_text';
+    DELETE FROM projection_state WHERE name = 'session_text';
+    ALTER TABLE projection_state DROP COLUMN owed_segments;`);
+    // Migration 28 with the triggers as migrations 60 and 77 left them; every Session is marked, as 28 marks them.
+    const related = schemaMigrationSql(28, db)!;
+    db.exec(`${related.slice(0, related.indexOf("CREATE TRIGGER trg_related_work_update"))}
+    CREATE TRIGGER trg_related_work_update AFTER UPDATE ON sessions WHEN NEW.walk_seq IS OLD.walk_seq AND NEW.change_seq IS OLD.change_seq AND NEW.content_seq IS OLD.content_seq BEGIN
+        INSERT INTO related_work_dirty VALUES (NEW.id,NEW.project_id) ON CONFLICT(session_id) DO UPDATE SET project_id=excluded.project_id;
+      END;
+    ${schemaMigrationSql(60, db)!.replace("DROP TRIGGER trg_related_work_project_update;", "")}`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 77) {
     // Schema 76 has the projection state tables and no projection.
     db.exec("DELETE FROM projection_walks; DELETE FROM projection_skips; DELETE FROM projection_state;");
@@ -102,7 +124,8 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
       search.indexOf("CREATE TABLE IF NOT EXISTS search_chunks"),
       search.indexOf("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT"),
     );
-    db.exec(`DROP TABLE search_chunks; DROP TABLE search_paths; DROP TABLE search_fts;
+    db.exec(`DROP TABLE search_documents; DROP TABLE search_raw_chunks; DROP TABLE search_paths; DROP TABLE search_path_refs;
+    DROP TABLE search_fts;
     ${tables}
     ALTER TABLE search_chunks ADD COLUMN content_hash TEXT;
     CREATE INDEX idx_search_chunks_raw_content_hash ON search_chunks(project_id, content_hash, doc_date, doc_id)
@@ -117,7 +140,7 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
         changes: MIGRATION_76_CHANGES.knowledge,
       }),
     );
-    db.exec(`DROP TABLE session_paths; DROP TABLE path_stats;
+    db.exec(`DROP TABLE session_path_sets; DROP TABLE session_paths; DROP TABLE path_stats; DROP INDEX idx_sessions_walk_place;
     ${stampedTableSql(db, {
       table: "sessions",
       stamps: ["walk_seq", "change_seq"],
@@ -130,6 +153,24 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     CREATE TRIGGER trg_stamp_report_synthesis_requests_alone BEFORE UPDATE OF walk_seq ON report_synthesis_requests
       BEGIN SELECT 1; END;`);
     db.exec(stampedTableSql(db, { table: "report_synthesis_requests", stamps: ["walk_seq"], previous: ["walk_seq"] }));
+    db.exec(
+      stampedTableSql(db, {
+        table: "projects",
+        stamps: [],
+        previous: ["walk_seq"],
+        changes: MIGRATION_76_CHANGES.projects,
+      }),
+    );
+    // With no stamp the generator leaves the other update triggers as they are, and theirs name it.
+    const grants = db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_projects_grant_%'")
+      .all() as Array<{ name: string; sql: string }>;
+    const withoutStamp = (sql: string) =>
+      sql.replace(/WHEN NEW\.walk_seq IS OLD\.walk_seq AND \(([\s\S]*)\) BEGIN/, "WHEN $1 BEGIN");
+    db.exec(`${grants.map(({ name }) => `DROP TRIGGER ${name};`).join("\n")}
+    DROP INDEX ux_projects_walk_seq;
+    ALTER TABLE projects DROP COLUMN walk_seq;
+    ${grants.map(({ sql }) => `${withoutStamp(sql)};`).join("\n")}`);
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

@@ -41,8 +41,12 @@ function schema66({ before72 = false } = {}): DatabaseSync {
   INSERT INTO schema_migrations VALUES (71, 'session-request-fingerprint', 'fixture');
   -- Migration 76 makes the counting triggers again, from the columns the ones above add.
   INSERT INTO schema_migrations VALUES (76, 'record-changes', 'fixture'),
-    -- Migration 77 makes the tables of a projection, which an older schema has not.
-    (77, 'session-paths', 'fixture')`);
+    -- Migration 77 makes the tables of a projection, which an older schema has not, and 78 changes them.
+    (77, 'session-paths', 'fixture'), (78, 'graph-files', 'fixture'),
+    -- Migration 79 makes another and drops the related-work marks this file reads.
+    (79, 'session-text', 'fixture'),
+    -- Migration 80 makes a table of the path projection, which an older schema has not.
+    (80, 'knowledge-applies', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);

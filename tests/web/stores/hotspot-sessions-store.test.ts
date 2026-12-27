@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
-import { createStoreHarness } from "../helpers/store-harness.js";
+import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useHotspotSessionsStore } from "../../../apps/web/src/stores/hotspot-sessions.js";
 
 const PATH = "/api/insights/hotspots/sessions";
@@ -84,12 +84,15 @@ describe("hotspot Sessions store", () => {
     expect(store.pending).toBeUndefined();
   });
 
-  it("asks again while the index is being built, and only while open", async () => {
+  it("asks again on the server's change event only, and only while open", async () => {
     pages = { "": [listed([], pending("rebuilding")), listed(["a"])] };
     const store = useHotspotSessionsStore();
     store.open(target);
     await vi.waitFor(() => expect(store.pending).toBe("rebuilding"));
-    await vi.waitFor(() => expect(store.sessions).toHaveLength(1), { timeout: 3_000 });
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect(harness.count(PATH)).toBe(1);
+    await harness.invalidateAll();
+    await vi.waitFor(() => expect(store.sessions).toHaveLength(1));
     expect(store.pending).toBeUndefined();
 
     pages = { "": [listed([], pending("behind"))] };
@@ -97,9 +100,55 @@ describe("hotspot Sessions store", () => {
     await vi.waitFor(() => expect(store.pending).toBe("behind"));
     store.close();
     const asked = harness.count(PATH);
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    await harness.invalidateAll();
     expect(harness.count(PATH)).toBe(asked);
-  }, 15_000);
+  }, 10_000);
+
+  it("forgets that a later page was behind once a new first page is there", async () => {
+    pages = { "": [listed(["a"], more("c1"))], c1: [listed(["b"], pending("behind")), listed(["b"])] };
+    const store = useHotspotSessionsStore();
+    store.open(target);
+    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    await store.loadMore();
+    expect([store.pending, store.sessions.length]).toEqual(["behind", 2]);
+    for (let event = 0; event < 3; event += 1) {
+      await harness.invalidateAll();
+      await vi.waitFor(() => expect(store.sessions).toHaveLength(1));
+      expect(store.pending).toBeUndefined();
+    }
+    await store.loadMore();
+    expect([store.pending, store.sessions.length]).toEqual([undefined, 2]);
+  });
+
+  it("does not show a later page's answer under a first page that came while it was read", async () => {
+    let answerLater: ((result: unknown) => void) | undefined;
+    pages = { "": [listed(["a"], more("c1"))] };
+    harness.setResponder((request) =>
+      request.url.searchParams.has("cursor") ? new Promise((resolve) => (answerLater = resolve)) : responder(request),
+    );
+    const store = useHotspotSessionsStore();
+    store.open(target);
+    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    const reading = store.loadMore();
+    await vi.waitFor(() => expect(answerLater).toBeDefined());
+    store.reload();
+    await vi.waitFor(() => expect(harness.count(PATH)).toBe(3));
+    await vi.waitFor(() => expect(store.loadingMore).toBe(false));
+    answerLater!(listed(["b"], pending("behind")));
+    await reading;
+    expect([store.pending, store.sessions.length]).toEqual([undefined, 1]);
+  });
+
+  it("shows only the failure when the repeated read fails", async () => {
+    pages = { "": [listed(["a"], pending("behind"))] };
+    const store = useHotspotSessionsStore();
+    store.open(target);
+    await vi.waitFor(() => expect(store.pending).toBe("behind"));
+    harness.setResponder(() => jsonResponse({ error: "Fictional outage" }, 503));
+    await harness.invalidateAll();
+    await vi.waitFor(() => expect(store.error).not.toBe(""));
+    expect(store.pending).toBeUndefined();
+  });
 
   it("says why a list was refused", async () => {
     pages = { "": [{ outcome: "skipped", reason: "此專案已暫停記錄。" }] };

@@ -173,7 +173,7 @@ describe("Session permanent deletion", () => {
     expect(
       count(
         databasePath,
-        "SELECT COUNT(*) AS count FROM search_chunks WHERE doc_type = 'session' AND doc_id = ?",
+        "SELECT COUNT(*) AS count FROM search_documents WHERE doc_type = 'session' AND doc_id = ?",
         sessionId,
       ),
     ).toBe(0);

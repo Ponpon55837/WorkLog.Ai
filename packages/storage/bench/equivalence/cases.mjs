@@ -760,19 +760,44 @@ function pathRecallProjection(store, input) {
   };
 }
 
-/** Every Session and Knowledge a context answer ranks, in its order: listed, then left out by id, then pointed to. */
-function rankedContextProjection(answer) {
+/** The most relevant Sessions a context lists (docs/mcp-tools.md, `work_get_context`). */
+const RELEVANT_SESSIONS = 5;
+
+/**
+ * How many relevant Sessions the answer says its budget popped, of `matching` that match. An answer that counts every
+ * match it does not show (its omission has `high`) says it by what its count has above the matches past the list's own
+ * length: one Session fewer listed must be one more counted, and an answer that leaves it unsaid proves nothing. An older
+ * answer counts pops only.
+ */
+function poppedSessions(result, matching) {
+  const omission = (result.omitted ?? []).find(({ section }) => section === "relevant.sessions");
+  if (!omission) return 0;
+  const pastTheList = omission.high === undefined ? 0 : Math.max(0, matching - RELEVANT_SESSIONS);
+  return Math.max(0, omission.count - pastTheList);
+}
+
+/**
+ * Every Session and Knowledge a context answer ranks, in its order: listed, then left out by id, then pointed to. With
+ * the number of Sessions that match, the answer can prove which of them its budget popped.
+ */
+function rankedContextProjection(answer, matching) {
   const result = rows(answer);
   const omitted = (result.omitted ?? [])
     .filter((omission) => omission.section === "relevant.knowledge")
     .flatMap((omission) => [...(omission.ids ?? []), ...(omission.entries ?? []).map((entry) => entry.id)]);
+  const listed = [
+    ...(result.relevant?.sessions ?? []).map((entry) => ["sessions", `s:${(entry.item ?? entry).id}`]),
+    ...(result.relevant?.knowledge ?? []).map((entry) => ["knowledge", `k:${(entry.item ?? entry).id}`]),
+    ...omitted.map((id) => ["omitted", `omitted:${id}`]),
+    ...(result.relevant?.supplements ?? []).map((entry) => [
+      "supplements",
+      `${entry.includedBecause.kind}:${entry.id}`,
+    ]),
+  ];
   return {
-    ids: [
-      ...(result.relevant?.sessions ?? []).map((entry) => `s:${(entry.item ?? entry).id}`),
-      ...(result.relevant?.knowledge ?? []).map((entry) => `k:${(entry.item ?? entry).id}`),
-      ...omitted.map((id) => `omitted:${id}`),
-      ...(result.relevant?.supplements ?? []).map((entry) => `${entry.includedBecause.kind}:${entry.id}`),
-    ],
+    ids: listed.map(([, id]) => id),
+    sections: listed.map(([section]) => section),
+    ...(matching === undefined ? {} : { popped: { sessions: poppedSessions(result, matching) } }),
     facts: {
       partial: partialOf(result),
       confidence: CONFIDENCE[result.relevant?.confidence] ?? -1,
@@ -789,7 +814,7 @@ const pathRankingCases = [
   both("recall (paths, longer query)", 2, "sequence", longerQueryTarget, pathRecallProjection),
   both("recall (paths + q)", 2, "sequence", pathAndTextTarget, pathRecallProjection),
   both("getContext (paths)", 2, "sequence", contextPathsTarget, (store, input) =>
-    rankedContextProjection(store.getContext(input.root, { paths: [input.path, input.directory] })),
+    rankedContextProjection(store.getContext(input.root, { paths: [input.path, input.directory] }), input.matching),
   ),
 ];
 

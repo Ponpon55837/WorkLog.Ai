@@ -45,7 +45,7 @@ const BACKFILLED_COLUMNS = [
   "evidence.state_changed_at",
   "session_diagrams.state_changed_at",
   "knowledge_audit.sequence",
-  // Every existing row of a stamped table is numbered (migrations 54, 55 and 59).
+  // Every existing row of a stamped table is numbered (migrations 54, 55, 59 and 77).
   ...[
     "session_links",
     "sessions",
@@ -57,12 +57,15 @@ const BACKFILLED_COLUMNS = [
     "knowledge_page_versions",
     "outstanding_items",
     "evidence",
+    "projects",
   ].map((table) => `${table}.walk_seq`),
 ];
 /** Filled by migration 72 from the page's save time; compared apart. */
 const REWRITTEN_COLUMNS = ["knowledge_pages.covered_through_completed_at"];
 /** Columns a later migration dropped (56: `is_current`, read into replacement records). */
 const DROPPED_COLUMNS = ["report_summaries.is_current"];
+/** Tables a later migration dropped (79: what related work kept; it reads the paths projection). */
+const DROPPED_TABLES = ["related_work_dirty", "related_work_paths"];
 const TOKEN = "zebrafixturetoken";
 const SEEDED_SESSIONS = 6;
 const PRIVATE_TEXT = "zephyrquill";
@@ -203,7 +206,8 @@ describe("upgrade sample coverage guard", () => {
 
 describe("migration 68 on a real sample", () => {
   // The newest real sample is upgraded to schema 67, read, then upgraded by 68 and every later migration and read again:
-  // every Session keeps each value it had, change_seq and walk_seq included, and the counter does not move.
+  // every Session keeps each value it had, change_seq and walk_seq included, and the counter moves only by the projects
+  // migration 77 numbers.
   // The table-hash check below compares the sample with its backup; it cannot see a value 68 itself changed after
   // 47 to 67 had already numbered the rows.
   it("keeps the commit, the branch and both stamps of every Session, value by value", () => {
@@ -217,7 +221,8 @@ describe("migration 68 on a real sample", () => {
         sessions: db
           .prepare("SELECT id, commit_sha, git_branch, walk_seq, change_seq FROM sessions ORDER BY id")
           .all() as Array<Record<string, unknown>>,
-        counter: db.prepare("SELECT * FROM change_revisions").get(),
+        counter: db.prepare("SELECT * FROM change_revisions").get()!,
+        projects: Number(db.prepare("SELECT COUNT(*) AS n FROM projects").get()!.n),
         hasCheckout: (db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).some(
           (column) => column.name === "checkout",
         ),
@@ -235,7 +240,11 @@ describe("migration 68 on a real sample", () => {
     const after = read();
     expect(after.hasCheckout).toBe(true);
     expect(after.sessions).toEqual(before.sessions);
-    expect(after.counter).toEqual(before.counter);
+    expect(before.projects).toBeGreaterThan(0);
+    expect(after.counter).toEqual({
+      ...before.counter,
+      data_revision: Number(before.counter.data_revision) + before.projects,
+    });
   });
 });
 
@@ -269,6 +278,11 @@ describe("upgrading committed samples", () => {
           .all();
       withDatabase(location.databasePath, (db) => {
         expect(listViolations(db)).toEqual([]);
+        const tables = db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .all()
+          .map(({ name }) => name);
+        expect(tables.filter((name) => DROPPED_TABLES.includes(String(name)))).toEqual([]);
         expect(itemTriggers(db)).toEqual(itemTriggers(fresh.databaseHandle));
       });
       fresh.close();
@@ -288,7 +302,7 @@ describe("upgrading committed samples", () => {
       );
       expectCounterAboveStamps(join(location.backupDirectory, backups[0]!), location.databasePath);
       for (const [table, before] of Object.entries(kept)) {
-        if (table === "change_revisions" || table.startsWith("search_")) continue;
+        if (table === "change_revisions" || table.startsWith("search_") || DROPPED_TABLES.includes(table)) continue;
         expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }, `table ${table} changed`).toEqual({
           table,
           rows: before.rows,
@@ -300,6 +314,8 @@ describe("upgrading committed samples", () => {
       // is NULL on rows that predate it; a column added with a DEFAULT must hold exactly that default on old rows.
       withDatabase(location.databasePath, (db) => {
         for (const [table, before] of Object.entries(fixture.fingerprint)) {
+          // The search tables are made anew and built from the records, as above.
+          if (table.startsWith("search_")) continue;
           const addedColumns = (
             db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string; dflt_value: string | null }>
           ).filter((column) => !before.columns.includes(column.name));
@@ -438,7 +454,7 @@ describe("upgrading committed samples", () => {
     const { before: kept, after } = survivingFingerprints(fixture!, backupPath, location.databasePath);
     expectCounterAboveStamps(backupPath, location.databasePath);
     for (const [table, before] of Object.entries(kept)) {
-      if (table === "change_revisions" || table.startsWith("search_")) continue;
+      if (table === "change_revisions" || table.startsWith("search_") || DROPPED_TABLES.includes(table)) continue;
       expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }).toEqual({
         table,
         rows: before.rows,

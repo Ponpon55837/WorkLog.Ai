@@ -10,13 +10,6 @@ export function runFtsWrite(statement: StatementSync, ...parameters: SQLInputVal
 }
 
 /**
- * The statement that empties a derived table. `DELETE` keeps the averages an FTS5 table already holds, right or wrong;
- * `delete-all` forgets those with the rows.
- */
-export const emptyDerivedTableSql = (table: string): string =>
-  table === "search_fts" ? "INSERT INTO search_fts(search_fts) VALUES ('delete-all')" : `DELETE FROM ${table}`;
-
-/**
  * Every write to an FTS5 table goes through here: whether `operation` returns or throws (a delete that finds the disk
  * full has already written tombstones), the connection's last insert rowid is one that `run()` can report again.
  *
@@ -30,4 +23,103 @@ export function withFtsWrites(db: DatabaseSync, operation: () => void): void {
     db.prepare("CREATE TEMP TABLE IF NOT EXISTS work_intelligence_rowid_reset (id INTEGER PRIMARY KEY)").all();
     db.prepare("INSERT OR REPLACE INTO temp.work_intelligence_rowid_reset (id) VALUES (1)").all();
   }
+}
+
+/**
+ * Empties derived tables in the caller's transaction. `DELETE` keeps the averages an FTS5 table already holds, right or
+ * wrong; `delete-all` forgets those with the rows. Whole tables are freed at once, and with `secure_delete` on every
+ * freed page is written once more, zeroed, in this one transaction, so it is off for them. `zeroed` leaves it as the
+ * connection has it: for tables that may hold what is no longer among the facts when no VACUUM follows for certain.
+ */
+export function emptyDerivedTables(
+  db: DatabaseSync,
+  tables: readonly string[],
+  { zeroed = false }: { zeroed?: boolean } = {},
+): void {
+  const { secure_delete: setting } = db.prepare("PRAGMA secure_delete").get() as { secure_delete: number };
+  if (!zeroed) db.exec("PRAGMA secure_delete = OFF");
+  try {
+    withFtsWrites(db, () => {
+      for (const table of tables) {
+        db.exec(
+          table.endsWith("_fts") ? `INSERT INTO ${table}(${table}) VALUES ('delete-all')` : `DELETE FROM ${table}`,
+        );
+      }
+    });
+  } finally {
+    db.exec(`PRAGMA secure_delete = ${setting}`);
+  }
+}
+
+/** The full-text table among a projection's tables, if it has one. */
+export function fullTextTable(tables: readonly string[]): string | undefined {
+  return tables.find((table) => table.endsWith("_fts"));
+}
+
+/*
+ * A delete only marks a full-text row as gone, in a tombstone page of each segment that holds the row's words. The words
+ * leave with the segment, when a merge has written a new one without them, and its tombstone pages leave with it. So
+ * with S = the segments with tombstone pages when a deletion commits:
+ *
+ *   a segment holds words of a deleted row  ⟹  it is in S and has tombstone pages still
+ *
+ * and once every segment of S has lost them, no word is left. A segment that later takes the id of one in S can only
+ * make this true later. (SQLite's fts5_index.c: a page's id is the segment above 37 bits, 2^16 more for a tombstone's.)
+ */
+const SEGMENT_SHIFT = 37;
+const FIRST_TOMBSTONE_PAGE = "9007199254740992";
+/** Pages one merge statement writes at most, so that a slice can stop between two. */
+const MERGE_PAGES = 64;
+
+/** The segments of a contentless-delete table that have tombstone pages, one range of the primary key. */
+export function tombstonedSegments(db: DatabaseSync, table: string): number[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT id >> ${SEGMENT_SHIFT} AS segment FROM ${table}_data WHERE id >= ${FIRST_TOMBSTONE_PAGE} ORDER BY 1`,
+    )
+    .all() as Array<{ segment: number }>;
+  return rows.map(({ segment }) => segment);
+}
+
+/** What `automerge` is when the table's configuration does not say (https://www.sqlite.org/fts5.html). */
+const DEFAULT_AUTOMERGE = 4;
+
+/**
+ * Runs deletions with no merge at their COMMIT: SQLite merges segments there by itself, more of them the more rows were
+ * deleted, while the transaction holds the write lock. Setting the value back writes out what `operation` left in memory
+ * first, so nothing is left to merge at the COMMIT, and the writes after it merge as before.
+ */
+export function withoutAutomerge(db: DatabaseSync, table: string, operation: () => void): void {
+  const setting = db.prepare(`SELECT v FROM ${table}_config WHERE k = 'automerge'`).get() as { v: number } | undefined;
+  // Cast: a number is bound as a REAL, which this setting refuses.
+  const set = db.prepare(`INSERT INTO ${table}(${table}, rank) VALUES ('automerge', CAST(? AS INTEGER))`);
+  withFtsWrites(db, () => {
+    runFtsWrite(set, 0);
+    try {
+      operation();
+    } finally {
+      runFtsWrite(set, setting?.v ?? DEFAULT_AUTOMERGE);
+    }
+  });
+}
+
+/**
+ * One bounded step of merging a full-text table into one segment. A positive count goes on with a merge in progress; when
+ * that has nothing to do, a negative one begins to merge every segment there is. False when neither changed anything.
+ */
+export function mergeFtsStep(db: DatabaseSync, table: string): boolean {
+  const merge = db.prepare(`INSERT INTO ${table}(${table}, rank) VALUES ('merge', ?)`);
+  const changes = db.prepare("SELECT total_changes() AS n");
+  const total = () => (changes.get() as { n: number }).n;
+  // The statement itself counts as one change (https://www.sqlite.org/fts5.html#the_merge_command).
+  const moves = (pages: number): boolean => {
+    const before = total();
+    runFtsWrite(merge, pages);
+    return total() - before >= 2;
+  };
+  let moved = false;
+  withFtsWrites(db, () => {
+    moved = moves(MERGE_PAGES) || moves(-MERGE_PAGES);
+  });
+  return moved;
 }
