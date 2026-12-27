@@ -303,7 +303,9 @@ describe("catchUpForRead", () => {
     expect(() => runImmediateTransaction(db, () => catchUp(db, [F]))).toThrow("before the transaction");
     expect(state(db, [F]).completeness).toEqual(pending("f", "behind"));
     const reader = keep(new DatabaseSync(path, { readOnly: true }));
-    expect(() => runReadTransaction(reader, () => catchUpForRead(reader, whole([F]), { readOnly: true }))).not.toThrow();
+    expect(() =>
+      runReadTransaction(reader, () => catchUpForRead(reader, whole([F]), { readOnly: true })),
+    ).not.toThrow();
   });
 
   it("does nothing on a read-only connection", () => {
