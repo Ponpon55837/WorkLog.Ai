@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  ProjectRecord,
   ScanCompleteness,
   SessionVoidImpactResult,
   SetSessionVoidResult,
@@ -19,9 +20,10 @@ export interface VoidImpactBudget {
 }
 
 export interface VoidImpactDependencies {
-  voidAdmission: (
+  writeAdmission: (
     sessionId: string,
-  ) => { projectId: string; voided: boolean } | Extract<SetSessionVoidResult, { outcome: "not_found" | "skipped" }>;
+  ) =>
+    { project: ProjectRecord; voided: boolean } | Extract<SetSessionVoidResult, { outcome: "not_found" | "skipped" }>;
   getSessionById: (sessionId: string) => WorkSessionRecord | undefined;
   pagesCitingSessions: (projectId: string, sessionIds: ReadonlySet<string>) => VoidImpactPage[];
   /** The check the report presentation makes before it shows a report. */
@@ -74,13 +76,14 @@ export function readSessionVoidImpact(
   budget: VoidImpactBudget = { reportRowBytes: VOID_IMPACT_ROW_BYTES_BUDGET, reportSources: VOID_IMPACT_SOURCE_BUDGET },
 ): SessionVoidImpactResult {
   return runReadTransaction(db, () => {
-    const admission = dependencies.voidAdmission(sessionId);
+    const admission = dependencies.writeAdmission(sessionId);
     if ("outcome" in admission) return admission;
     if (admission.voided) {
       return { outcome: "session_void_updated", duplicate: true, session: dependencies.getSessionById(sessionId)! };
     }
-    const pages = dependencies.pagesCitingSessions(admission.projectId, new Set([sessionId]));
-    const reports = citingReports(db, dependencies.reportBase, admission.projectId, sessionId, budget);
+    const projectId = admission.project.id;
+    const pages = dependencies.pagesCitingSessions(projectId, new Set([sessionId]));
+    const reports = citingReports(db, dependencies.reportBase, projectId, sessionId, budget);
     return {
       outcome: "session_void_impact",
       sessionId,

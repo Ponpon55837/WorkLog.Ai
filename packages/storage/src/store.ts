@@ -2270,7 +2270,7 @@ export class WorkIntelligenceStore {
     return readSessionVoidImpact(
       this.db,
       {
-        voidAdmission: (id) => this.sessionRecords.voidAdmission(id),
+        writeAdmission: (id) => this.sessionRecords.writeAdmission(id),
         getSessionById: (id) => this.getSessionById(id),
         pagesCitingSessions: (projectId, ids) => this.knowledgePages.pagesCitingSessions(projectId, ids),
         reportBase: (id) => reports.base(id),

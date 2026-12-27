@@ -39,6 +39,7 @@ import type {
   UpdateSessionTitleInput,
   UpdateSessionTitleResult,
   UpdateSessionWorkSummaryInput,
+  WorkSummaryUpdateMode,
   UpdateSessionWorkSummaryResult,
   UpdateSessionVerificationResult,
   VerificationSummary,
@@ -344,6 +345,29 @@ export function sessionCompleted(
   deleteLocalFacts(db, sessionId);
 }
 
+/** The sections an update sends, normalized; throws for none, and for a replace that leaves one out. */
+function sentWorkSummary(workSummary: UpdateSessionWorkSummaryInput["workSummary"], mode: WorkSummaryUpdateMode) {
+  const sentPatch = normalizeWorkSummaryPatch(workSummary);
+  if (Object.keys(sentPatch).length === 0) {
+    throw new Error("At least one workSummary section is required.");
+  }
+  if (mode === "replace" && !completeWorkSummary(sentPatch)) {
+    throw new Error('replace mode requires all five workSummary sections; to change only some, send mode="patch".');
+  }
+  const decisionInputs = Array.isArray(workSummary.decisions)
+    ? normalizeWorkSummaryDecisions(workSummary.decisions)
+    : undefined;
+  return { decisionInputs, sentPatch };
+}
+
+/** An update as its operation masks it, and the prints that tell it from another request under its key. */
+interface AskedUpdate<Text> {
+  readonly fingerprint: string;
+  /** How a version before the prints stored the same request; none when it selects private text. */
+  readonly legacyRequest: string | undefined;
+  readonly printed: { readonly value: Text; readonly redactions: RedactionSummary };
+}
+
 export class SessionRecordService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -453,15 +477,8 @@ export class SessionRecordService {
   }
   public linkSessions(input: LinkSessionsInput, source: VerificationUpdateSource = "agent"): LinkSessionsResult {
     return runImmediateSqlTransaction(this.db, (): LinkSessionsResult => {
-      const row = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
-        { project_id: string } | undefined;
-      if (!row) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
-      const decision = this.dependencies.checkProjectById(row.project_id);
-      if (!decision.allowed || !decision.project) {
-        return refusal(decision, { sessionId: input.sessionId });
-      }
+      const admission = this.writeAdmission(input.sessionId);
+      if ("outcome" in admission) return admission;
       const problem = this.linkProblem(input.sessionId, input.relatedSessionId);
       if (problem) {
         return { outcome: "invalid_link", sessionId: input.sessionId, ...problem };
@@ -1009,20 +1026,61 @@ export class SessionRecordService {
     };
   }
 
+  /** What a key that was used before answers: the update it made, or a conflict when it names another request. */
+  private repeatedSummaryUpdate(
+    input: UpdateSessionSummaryInput,
+    mode: "replace" | "append",
+    { fingerprint, legacyRequest, printed }: AskedUpdate<string>,
+  ): UpdateSessionSummaryResult | undefined {
+    const existingUpdate = this.db
+      .prepare(
+        `SELECT session_id, mode, summary AS entry, resulting_summary <> '' AS kept_copies
+         FROM session_summary_updates WHERE idempotency_key = ?`,
+      )
+      .get(input.idempotencyKey) as
+      { session_id: string; mode: "replace" | "append"; entry: string; kept_copies: number } | undefined;
+    if (!existingUpdate) return undefined;
+    const logged = readUpdateLogEntry(existingUpdate.entry, existingUpdate.kept_copies === 1);
+    const verdict =
+      existingUpdate.session_id !== input.sessionId || existingUpdate.mode !== mode
+        ? "conflict"
+        : replayVerdict(logged, fingerprint, legacyRequest);
+    if (verdict !== "replay") {
+      return {
+        outcome: "summary_update_idempotency_conflict",
+        sessionId: input.sessionId,
+        idempotencyKey: input.idempotencyKey,
+        ...keyConflict(
+          verdict,
+          "這個摘要更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
+        ),
+      };
+    }
+
+    const session = this.dependencies.getSessionById(input.sessionId);
+    if (!session) {
+      return { outcome: "not_found", sessionId: input.sessionId };
+    }
+    return {
+      outcome: "summary_updated",
+      duplicate: true,
+      // The Session as it is now; the counts and the warning are the ones the write earned when it was made.
+      session,
+      idempotencyKey: input.idempotencyKey,
+      mode,
+      appliedSummary: session.summary,
+      maskedRequest: printed.value,
+      redactions: logged?.redactions ?? printed.redactions,
+      ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
+    };
+  }
+
   public updateSessionSummary(input: UpdateSessionSummaryInput): UpdateSessionSummaryResult {
     return runImmediateSqlTransaction(this.db, (): UpdateSessionSummaryResult => {
-      const row = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
-        { project_id: string } | undefined;
-      if (!row) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
+      const admission = this.writeAdmission(input.sessionId);
+      if ("outcome" in admission) return admission;
 
-      const decision = this.dependencies.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(decision, { sessionId: input.sessionId });
-      }
-
-      const project = decision.project;
+      const project = admission.project;
       const mode = input.mode ?? "replace";
       const sent = input.summary.trim();
       if (!sent) {
@@ -1053,48 +1111,8 @@ export class SessionRecordService {
       ]);
       const legacyRequest = input.privateSelection ? undefined : redactText(sent).value;
 
-      const existingUpdate = this.db
-        .prepare(
-          `SELECT session_id, mode, summary AS entry, resulting_summary <> '' AS kept_copies
-           FROM session_summary_updates WHERE idempotency_key = ?`,
-        )
-        .get(input.idempotencyKey) as
-        { session_id: string; mode: "replace" | "append"; entry: string; kept_copies: number } | undefined;
-      if (existingUpdate) {
-        const logged = readUpdateLogEntry(existingUpdate.entry, existingUpdate.kept_copies === 1);
-        const verdict =
-          existingUpdate.session_id !== input.sessionId || existingUpdate.mode !== mode
-            ? "conflict"
-            : replayVerdict(logged, fingerprint, legacyRequest);
-        if (verdict !== "replay") {
-          return {
-            outcome: "summary_update_idempotency_conflict",
-            sessionId: input.sessionId,
-            idempotencyKey: input.idempotencyKey,
-            ...keyConflict(
-              verdict,
-              "這個摘要更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
-            ),
-          };
-        }
-
-        const session = this.dependencies.getSessionById(input.sessionId);
-        if (!session) {
-          return { outcome: "not_found", sessionId: input.sessionId };
-        }
-        return {
-          outcome: "summary_updated",
-          duplicate: true,
-          // The Session as it is now; the counts and the warning are the ones the write earned when it was made.
-          session,
-          idempotencyKey: input.idempotencyKey,
-          mode,
-          appliedSummary: session.summary,
-          maskedRequest: printed.value,
-          redactions: logged?.redactions ?? printed.redactions,
-          ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
-        };
-      }
+      const repeated = this.repeatedSummaryUpdate(input, mode, { fingerprint, legacyRequest, printed });
+      if (repeated) return repeated;
 
       const createdAt = nowIso();
       const dateContent = holdSessionContent(this.db, input.sessionId);
@@ -1188,29 +1206,16 @@ export class SessionRecordService {
 
   public updateSessionTitle(input: UpdateSessionTitleInput): UpdateSessionTitleResult {
     return runImmediateSqlTransaction(this.db, (): UpdateSessionTitleResult => {
-      const row = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
-        { project_id: string } | undefined;
-      if (!row) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
+      const admission = this.writeAdmission(input.sessionId);
+      if ("outcome" in admission) return admission;
 
-      const decision = this.dependencies.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(decision, { sessionId: input.sessionId });
-      }
-
-      const project = decision.project;
+      const project = admission.project;
       const sent = input.title.trim();
       if (!sent) {
         throw new Error("Session title must not be empty.");
       }
 
-      const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
-        { voided_at: string | null } | undefined;
-      if (!current) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
-      if (current.voided_at) {
+      if (admission.voided) {
         return refusal(
           {
             projectStatus: project.status,
@@ -1308,33 +1313,66 @@ export class SessionRecordService {
     };
   }
 
+  /** What a key that was used before answers: the update it made, or a conflict when it names another request. */
+  private repeatedWorkSummaryUpdate(
+    input: UpdateSessionWorkSummaryInput,
+    mode: WorkSummaryUpdateMode,
+    { fingerprint, legacyRequest, printed }: AskedUpdate<Partial<WorkSummarySections>>,
+  ): UpdateSessionWorkSummaryResult | undefined {
+    const existingUpdate = this.db
+      .prepare(
+        `SELECT session_id, mode, work_summary_json AS entry
+         FROM session_work_summary_updates
+         WHERE idempotency_key = ?`,
+      )
+      .get(input.idempotencyKey) as { session_id: string; mode: "replace" | "patch"; entry: string } | undefined;
+    if (!existingUpdate) return undefined;
+    const logged = readUpdateLogEntry(existingUpdate.entry);
+    const verdict =
+      existingUpdate.session_id !== input.sessionId || existingUpdate.mode !== mode
+        ? "conflict"
+        : replayVerdict(logged, fingerprint, legacyRequest);
+    if (verdict !== "replay") {
+      return {
+        outcome: "work_summary_update_idempotency_conflict",
+        sessionId: input.sessionId,
+        idempotencyKey: input.idempotencyKey,
+        ...keyConflict(
+          verdict,
+          "這個 workSummary 更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
+        ),
+      };
+    }
+
+    const session = this.dependencies.getSessionById(input.sessionId);
+    const appliedWorkSummary = session?.workSummary;
+    if (!session || !appliedWorkSummary) {
+      return { outcome: "not_found", sessionId: input.sessionId };
+    }
+    return {
+      outcome: "work_summary_updated",
+      duplicate: true,
+      // The Session as it is now; the counts and the warning are the ones the write earned when it was made.
+      session,
+      idempotencyKey: input.idempotencyKey,
+      mode,
+      appliedWorkSummary,
+      maskedRequest: printed.value,
+      redactions: logged?.redactions ?? printed.redactions,
+      ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
+    };
+  }
+
   public updateSessionWorkSummary(
     input: UpdateSessionWorkSummaryInput,
     source: TextWriteSource = "web",
   ): UpdateSessionWorkSummaryResult {
     const result = runImmediateSqlTransaction(this.db, (): UpdateSessionWorkSummaryResult => {
-      const row = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
-        { project_id: string } | undefined;
-      if (!row) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
-
-      const decision = this.dependencies.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(decision, { sessionId: input.sessionId });
-      }
+      const admission = this.writeAdmission(input.sessionId);
+      if ("outcome" in admission) return admission;
 
       const mode = input.mode ?? "replace";
-      const decisionInputs = Array.isArray(input.workSummary.decisions)
-        ? normalizeWorkSummaryDecisions(input.workSummary.decisions)
-        : undefined;
-      const sentPatch = normalizeWorkSummaryPatch(input.workSummary);
-      if (Object.keys(sentPatch).length === 0) {
-        throw new Error("At least one workSummary section is required.");
-      }
-      if (mode === "replace" && !completeWorkSummary(sentPatch)) {
-        throw new Error('replace mode requires all five workSummary sections; to change only some, send mode="patch".');
-      }
+      const { decisionInputs, sentPatch } = sentWorkSummary(input.workSummary, mode);
       // Each section sent replaces the stored one whole: the text it will hold is the text sent.
       const checked = selectedBlocks(input.privateSelection, workSummaryTexts(sentPatch));
       if ("reason" in checked) {
@@ -1367,63 +1405,17 @@ export class SessionRecordService {
       const legacyRequest = input.privateSelection
         ? undefined
         : JSON.stringify(withOrigins(redactValue(sentPatch).value));
-      const project = decision.project;
+      const project = admission.project;
 
-      const currentSession = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
-        { voided_at: string | null } | undefined;
-      if (!currentSession) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
-      if (currentSession.voided_at) {
+      if (admission.voided) {
         return refusal(
           { projectStatus: project.status, reason: "已作廢的 Session 不可更新 workSummary。", cause: "session_voided" },
           { sessionId: input.sessionId },
         );
       }
 
-      const existingUpdate = this.db
-        .prepare(
-          `SELECT session_id, mode, work_summary_json AS entry
-           FROM session_work_summary_updates
-           WHERE idempotency_key = ?`,
-        )
-        .get(input.idempotencyKey) as { session_id: string; mode: "replace" | "patch"; entry: string } | undefined;
-      if (existingUpdate) {
-        const logged = readUpdateLogEntry(existingUpdate.entry);
-        const verdict =
-          existingUpdate.session_id !== input.sessionId || existingUpdate.mode !== mode
-            ? "conflict"
-            : replayVerdict(logged, fingerprint, legacyRequest);
-        if (verdict !== "replay") {
-          return {
-            outcome: "work_summary_update_idempotency_conflict",
-            sessionId: input.sessionId,
-            idempotencyKey: input.idempotencyKey,
-            ...keyConflict(
-              verdict,
-              "這個 workSummary 更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
-            ),
-          };
-        }
-
-        const session = this.dependencies.getSessionById(input.sessionId);
-        const appliedWorkSummary = session?.workSummary;
-        if (!session || !appliedWorkSummary) {
-          return { outcome: "not_found", sessionId: input.sessionId };
-        }
-        return {
-          outcome: "work_summary_updated",
-          duplicate: true,
-          // The Session as it is now; the counts and the warning are the ones the write earned when it was made.
-          session,
-          idempotencyKey: input.idempotencyKey,
-          mode,
-          appliedWorkSummary,
-          maskedRequest: printed.value,
-          redactions: logged?.redactions ?? printed.redactions,
-          ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
-        };
-      }
+      const repeated = this.repeatedWorkSummaryUpdate(input, mode, { fingerprint, legacyRequest, printed });
+      if (repeated) return repeated;
 
       const revision = readSessionRevision(this.db, input.sessionId)!;
       if (input.privateSelection && input.privateSelection.baseVersion !== revision) {
@@ -1764,12 +1756,12 @@ export class SessionRecordService {
     };
   }
 
-  /** Whether a void or restore of this Session is accepted: its project, or the answer that refuses it. */
-  public voidAdmission(
+  /** Whether a write of this Session is accepted: its project, or the answer that refuses it. */
+  public writeAdmission(
     sessionId: string,
-  ): { projectId: string; voided: boolean } | Extract<SetSessionVoidResult, { outcome: "not_found" | "skipped" }> {
-    const row = this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(sessionId) as
-      SessionRow | undefined;
+  ): { project: ProjectRecord; voided: boolean } | Extract<SetSessionVoidResult, { outcome: "not_found" | "skipped" }> {
+    const row = this.db.prepare("SELECT project_id, voided_at FROM sessions WHERE id = ?").get(sessionId) as
+      { project_id: string; voided_at: string | null } | undefined;
     if (!row) {
       return { outcome: "not_found", sessionId };
     }
@@ -1777,20 +1769,17 @@ export class SessionRecordService {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { sessionId });
     }
-    return { projectId: decision.project.id, voided: Boolean(row.voided_at) };
+    return { project: decision.project, voided: Boolean(row.voided_at) };
   }
 
   public setSessionVoid(input: SetSessionVoidInput): SetSessionVoidResult {
     return runImmediateSqlTransaction(this.db, (): SetSessionVoidResult => {
-      const admission = this.voidAdmission(input.sessionId);
+      const admission = this.writeAdmission(input.sessionId);
       if ("outcome" in admission) return admission;
-      const { projectId } = admission;
+      const projectId = admission.project.id;
       const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");
       const reason = reasonResult.value || undefined;
-      const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as {
-        voided_at: string | null;
-      };
-      const duplicate = Boolean(current.voided_at) === input.voided;
+      const duplicate = admission.voided === input.voided;
       if (!duplicate) {
         const occurredAt = nowIso();
         const dateContent = holdSessionContent(this.db, input.sessionId);
