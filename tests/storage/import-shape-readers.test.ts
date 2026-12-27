@@ -106,6 +106,21 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
     }
   });
 
+  it.each([
+    ["sessions", "changed_files_provenance_json", '[{"path":"","sources":["agent"]}]', true],
+    ["sessions", "changed_files_provenance_json", '[{"path":"a.ts","sources":[1]}]', false],
+    ["sessions", "changed_file_changes_json", '[{"path":"","status":"added"}]', true],
+    ["agent_review_requests", "completion_pages_json", '[{"slug":"a","title":"b","reasons":[{"code":1}]}]', true],
+  ] as const)("asks of %s.%s only what a reader does: %s", (table, column, cell, taken) => {
+    const run = (): WorkIntelligenceStore =>
+      imported(path, (tables) => {
+        for (const row of tables[table]) row[column] = cell;
+      });
+    expect(world.tables[table].length).toBeGreaterThan(0);
+    if (taken) expect(run().exportProjectData({ type: "all" }).tables[table][0]![column]).toBe(cell);
+    else expect(run).toThrow(column);
+  });
+
   // Written past the import, as a database an older version filled may hold them.
   it.each(["-0", '"\\ud800"', "12345678901234567890", "1.10", "1e400", "true", '{"a\\"$":[-0,false]}'])(
     "reads a changed field of a history as the stored text reads: %s",
