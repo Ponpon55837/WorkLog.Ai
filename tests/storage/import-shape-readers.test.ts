@@ -106,6 +106,29 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
     }
   });
 
+  // Written past the import, as a database an older version filled may hold them.
+  it.each(["-0", '"\\ud800"', "12345678901234567890", "1.10", "1e400", "true", '{"a\\"$":[-0,false]}'])(
+    "reads a changed field of a history as the stored text reads: %s",
+    (stored) => {
+      const store = imported(path, () => {});
+      const snapshot = `{${JSON.stringify('a"$')}:${stored}}`;
+      (store as unknown as { db: DatabaseSync }).db
+        .prepare(
+          `UPDATE knowledge_audit SET action = 'updated', before_json = ?, after_json = ?, changed_fields_json = ?`,
+        )
+        .run(snapshot, snapshot, JSON.stringify(['a"$']));
+      const value: unknown = JSON.parse(stored);
+      const history = store.getKnowledgeHistory({
+        knowledgeId: String(world.tables.knowledge_audit[0]!.knowledge_id),
+        view: "changes",
+      });
+      if (history.outcome !== "knowledge_changes") throw new Error("Expected the changes");
+      expect(history.changes.items.length).toBeGreaterThan(0);
+      for (const change of history.changes.items)
+        expect(change).toMatchObject({ before: { 'a"$': value }, after: { 'a"$': value } });
+    },
+  );
+
   it("reads a history whose changed field is a NUL character", () => {
     const store = imported(path, (tables) => {
       for (const row of tables.knowledge_audit) row.changed_fields_json = '["\\u0000"]';
