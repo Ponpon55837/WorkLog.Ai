@@ -344,28 +344,6 @@ export function sessionCompleted(
   deleteLocalFacts(db, sessionId);
 }
 
-/** The one statement that writes a change of a Session's verification to its history. */
-export function insertVerificationUpdate(
-  db: DatabaseSync,
-  sessionId: string,
-  source: VerificationUpdateSource,
-  previous: VerificationSummary | undefined,
-  resulting: VerificationSummary,
-  createdAt: string,
-): void {
-  db.prepare(
-    `INSERT INTO session_verification_updates (id, session_id, source, previous_json, resulting_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(
-    randomUUID(),
-    sessionId,
-    source,
-    previous ? JSON.stringify(previous) : null,
-    JSON.stringify(resulting),
-    createdAt,
-  );
-}
-
 export class SessionRecordService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -413,7 +391,7 @@ export class SessionRecordService {
         )
         .run(JSON.stringify(next), result.redactions.total, next.status === "in_progress" ? 0 : 1, sessionId);
       this.touchSession(sessionId, updatedAt);
-      insertVerificationUpdate(this.db, sessionId, source, previous, next, updatedAt);
+      this.insertVerificationUpdate(sessionId, source, previous, next, updatedAt);
       if (row && completes(previous, next)) {
         const held = { commitSha: row.commit_sha, branch: row.git_branch, checkout: row.checkout };
         sessionCompleted(this.db, sessionId, held, facts(), updatedAt);
@@ -610,6 +588,28 @@ export class SessionRecordService {
       .prepare("SELECT changed_files_json, changed_files_confirmed FROM sessions WHERE id = ?")
       .get(sessionId) as { changed_files_json: string | null; changed_files_confirmed?: number } | undefined;
     return row ? isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed) : false;
+  }
+
+  public insertVerificationUpdate(
+    sessionId: string,
+    source: VerificationUpdateSource,
+    previous: VerificationSummary | undefined,
+    resulting: VerificationSummary,
+    createdAt: string,
+  ): void {
+    this.db
+      .prepare(
+        `INSERT INTO session_verification_updates (id, session_id, source, previous_json, resulting_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        randomUUID(),
+        sessionId,
+        source,
+        previous ? JSON.stringify(previous) : null,
+        JSON.stringify(resulting),
+        createdAt,
+      );
   }
 
   public observeMetadata(input: UpdateSessionMetadataInput): MetadataObservation {
