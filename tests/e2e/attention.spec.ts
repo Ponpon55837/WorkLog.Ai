@@ -191,6 +191,22 @@ test("a source that failed or may lack some never renders a healthy empty queue 
   );
 });
 
+test("while a source is still being prepared, the overview card and the sidebar say the count may be short @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&limit=1`);
+  const body = (await response.json()) as AttentionPage;
+  await page.route("**/api/attention?*", (route) =>
+    route.fulfill({ json: { ...body, total: 2, groups: [{ kind: "knowledge", state: "pending", total: 0 }] } }),
+  );
+  await page.goto("/dashboard");
+
+  const short = tt("attention.waitingForYouIncomplete", { count: 2 });
+  await expect(page.locator("main")).toContainText(short);
+  await expect(page.getByTestId("nav-dashboard")).toHaveAttribute("title", short);
+});
+
 test("a later page that could not read a kind is said so, beside how much of the list is shown @cross-browser", async ({
   page,
   request,
