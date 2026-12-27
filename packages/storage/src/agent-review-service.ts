@@ -848,8 +848,8 @@ export class AgentReviewService {
   }
 
   private open(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult {
-    this.recoverStale();
     return runImmediateTransaction(this.db, (): CreateAgentReviewRequestResult => {
+      this.recoverStale();
       const policy = this.dependencies.checkProjectById(projectId);
       if (!policy.allowed) return skippedById(projectId, policy);
       const previous = this.db

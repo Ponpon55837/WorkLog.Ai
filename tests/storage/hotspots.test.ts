@@ -161,7 +161,8 @@ describe("hotspots", () => {
     const { store, root, finalize } = setup();
     const other = mkdtempSync(join(tmpdir(), "work-intelligence-hotspots-"));
     tempDirs.push(other);
-    store.updateProject(store.addProject("Bramble", other).id, { status: "tracked" });
+    const bramble = store.addProject("Bramble", other).id;
+    store.updateProject(bramble, { status: "tracked" });
     for (const [owner, prefix] of [
       [root, "a"],
       [other, "b"],
@@ -181,6 +182,7 @@ describe("hotspots", () => {
       expect(result.items).toHaveLength(2);
       for (const item of result.items) {
         expect(item.sessionCount).toBe(3);
+        expect(item.projectName).toBe(item.projectId === bramble ? "Bramble" : "Apiary");
         const times = item.recentSessions.map((session) => session.completedAt);
         expect(times).toEqual([...times].sort().reverse());
         expect(times).toHaveLength(3);

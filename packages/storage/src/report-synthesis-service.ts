@@ -603,7 +603,6 @@ export class ReportSynthesisService {
   }
 
   public createReportSynthesisRequest(input: CreateReportSynthesisRequestInput): CreateReportSynthesisRequestResult {
-    this.recoverStaleReportSynthesisRequests();
     let project: ProjectRecord | undefined;
     if (input.projectId) {
       project = this.store.getProjectById(input.projectId);
@@ -629,6 +628,7 @@ export class ReportSynthesisService {
     const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
 
     return runImmediateSqlTransaction(this.db, () => {
+      this.recoverStaleReportSynthesisRequests();
       const existingRow = this.readRequestByKey(idempotencyKey);
       if (existingRow) {
         // A key names one request; another scope, period, date or calendar is neither returned nor a duplicate.
@@ -837,7 +837,7 @@ export class ReportSynthesisService {
     requestId: string,
     options: { timeZone?: string } = {},
   ): RetryReportSynthesisRequestResult {
-    this.recoverStaleReportSynthesisRequests();
+    runImmediateSqlTransaction(this.db, () => this.recoverStaleReportSynthesisRequests());
     const row = this.db
       .prepare(
         `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name

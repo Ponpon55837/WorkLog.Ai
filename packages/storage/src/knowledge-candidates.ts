@@ -580,8 +580,8 @@ export class KnowledgeCandidateService {
     }
     const project = decision.project;
     const write = (): RequestKnowledgeCandidatesResult => {
-      this.recoverStale();
       return runImmediateTransaction(this.db, () => {
+        this.recoverStale();
         const open = this.openRequestOf(project.id);
         if (open) {
           return { outcome: "knowledge_candidate_request", duplicate: true, request: toRequest(open) };

@@ -21,7 +21,8 @@ export interface RequestQueue {
 /**
  * A request stalls when it has been processed for longer than the timeout: it is marked failed, so it can be tried
  * again. Every read of a queue asks for this first, so with none stalled it takes no lock, and it never waits for one:
- * the next read finds what another writer kept this one from marking.
+ * the next read finds what another writer kept this one from marking. A write that decides by a request's status asks
+ * inside its own transaction: there the lock is held, so nothing is passed over.
  */
 export function failStalledRequests(
   db: DatabaseSync,

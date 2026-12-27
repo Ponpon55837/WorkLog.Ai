@@ -464,7 +464,6 @@ export class MetadataBackfillService {
   }
 
   public createMetadataBackfillRequest(input: CreateMetadataBackfillRequestInput): CreateMetadataBackfillRequestResult {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
     let project: ProjectRecord | undefined;
     if (input.projectId) {
       project = this.store.getProjectById(input.projectId);
@@ -491,6 +490,7 @@ export class MetadataBackfillService {
     const givenKey = input.idempotencyKey?.trim();
     // A resent key, then the scope's open request, then a new one, under one write lock: one open request per scope.
     return runImmediateSqlTransaction(this.db, () => {
+      failStalledRequests(this.db, BACKFILL_REQUESTS);
       const named = givenKey
         ? this.readRequest("sqlite_autoindex_metadata_backfill_requests_2", "r.idempotency_key = ?", givenKey)
         : undefined;

@@ -279,6 +279,21 @@ describe("the search projection", () => {
     expect(work()).toEqual(few);
   });
 
+  it("ranks a file given by its place on disk as the same file given by its path in the project", () => {
+    const { store, db, project } = fixture();
+    project("other");
+    const home = project("home");
+    const file = "src/alpha.ts";
+    finalize(store, home.root, { changedFiles: [file] });
+    indexSearch(db);
+    const found = (path: string) => {
+      const answer = store.recall({ paths: [path] });
+      return answer.outcome === "recall" && answer.hits;
+    };
+    expect(found(file)).toMatchObject([{ projectId: home.id }]);
+    expect(found(join(home.root, file))).toEqual(found(file));
+  });
+
   it("takes no chunk of a document whose walk_seq does not fit its ids", () => {
     const { store, db, project } = fixture();
     const id = finalize(store, project("late").root);
