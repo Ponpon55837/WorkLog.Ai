@@ -17,9 +17,7 @@ import {
   type ProjectionDefinition,
   SessionContentTimeError,
   WorkIntelligenceStore,
-  SAVE_WAIT_MS,
   SWEEP_IDLE_MS,
-  withWaitDeadline,
 } from "@work-intelligence/storage";
 import {
   computeInstanceProof,
@@ -455,6 +453,11 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     return asked.find(isDisplayLanguage) ?? processLanguage();
   }
 
+  /** A request that may write waits for another process's announced long write here, on a timer; one that reads does not. */
+  async function enterRequest({ method = "GET" }: IncomingMessage): Promise<void> {
+    if (!["GET", "HEAD", "OPTIONS"].includes(method)) await store.enterWrite();
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
       if (serveWebFiles) {
@@ -490,6 +493,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
 
       const matched = router.match(request.method ?? "GET", requestUrl.pathname);
       if (matched) {
+        await enterRequest(request);
         await matched.route.handler({
           store,
           request,
@@ -535,7 +539,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
 
   // The last resort: `handle` answers every error it knows, and this settles every request.
   const handler = (request: IncomingMessage, response: ServerResponse): Promise<void> =>
-    withWaitDeadline(SAVE_WAIT_MS, () => handle(request, response)).catch((error: unknown) => {
+    handle(request, response).catch((error: unknown) => {
       console.error("[work-intelligence] API request failed outside its handler", error);
       try {
         if (response.headersSent) response.destroy();

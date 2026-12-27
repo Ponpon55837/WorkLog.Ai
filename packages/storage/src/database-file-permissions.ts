@@ -58,7 +58,7 @@ export function createDatabaseFile(
     } finally {
       db.close();
     }
-    const published = holdDatabaseName(name, DEFAULT_BUSY_TIMEOUT_MS, (held) => {
+    const published = holdDatabaseName(name, options.lockTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS, (held) => {
       if (lstatSync(held, { throwIfNoEntry: false })) return false;
       assertNothingLeftAt(held, backupDirectory);
       return publishDatabaseFile(file, held);

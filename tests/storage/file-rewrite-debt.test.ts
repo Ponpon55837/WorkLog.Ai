@@ -1,10 +1,10 @@
-import { writeFileSync } from "node:fs";
+import { statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { announceLongWrite } from "../../packages/storage/src/database-open.js";
 import { clearFileRewriteDebt, oweFileRewrite, rewriteFile } from "../../packages/storage/src/file-rewrite.js";
-import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { maintainDatabase, redactDatabase, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import type { LongWriteJob } from "../helpers/long-write-worker.js";
@@ -129,6 +129,46 @@ describe("the rewrite a permanent deletion owes", () => {
     other?.close();
     expect(store.finishOwedDeletion()).toBe(true);
   });
+
+  it("is left by a masking whose rewrite fails, and paid by a maintenance", () => {
+    const { made, store, kept } = doomed();
+    finalize(store, kept.root, "secret", `password=${"synthetic".repeat(3)}`);
+    made.close(store);
+    const { databasePath, backupDirectory } = made;
+    const backup = { directory: backupDirectory };
+    withoutVacuum(() =>
+      expect(redactDatabase({ databasePath, apply: true, backup })).toMatchObject({ fileRewritten: false }),
+    );
+    const owed = () => {
+      const db = new DatabaseSync(databasePath, { readOnly: true });
+      const row = db.prepare("SELECT rewrite_owed_revision AS owed FROM change_revisions").get();
+      db.close();
+      return row?.owed;
+    };
+    expect(owed()).toEqual(expect.any(Number));
+    maintainDatabase({ databasePath, backup });
+    expect(owed()).toBeNull();
+  });
+
+  it("adds nothing to the WAL while a reader keeps it, however often it is tried, and is paid once the reader left", () => {
+    const { made, store, project } = doomed();
+    const reader = new DatabaseSync(made.databasePath, { readOnly: true });
+    reader.exec("BEGIN");
+    reader.prepare("SELECT count(*) FROM sessions").get();
+    expect(store.deleteProject(project.id, "apiary")).toMatchObject({ fileRewritten: false });
+    const walBytes = () => statSync(`${made.databasePath}-wal`).size;
+    const before = walBytes();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expect(store.finishOwedDeletion()).toBe(false);
+      expect(walBytes()).toBe(before);
+    }
+    reader.exec("COMMIT");
+    reader.close();
+    expect(store.finishOwedDeletion()).toBe(true);
+    expect(walBytes()).toBe(0);
+    expect(store.owesFileRewrite()).toBe(false);
+    expect(made.markerInFile()).toBe(false);
+  }, 20_000);
 
   it("is not in a backup, which is a rewrite itself", () => {
     const { made, store, project } = doomed();

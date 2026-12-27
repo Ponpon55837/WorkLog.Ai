@@ -337,11 +337,12 @@ import {
   assertDatabaseSchemaVersion,
   assertNodeSqliteSupported,
   DatabaseInitializationError,
+  DEFAULT_BUSY_TIMEOUT_MS,
   DEFAULT_CACHE_SIZE_KIB,
   openDatabaseConnection,
 } from "./database-connection.js";
 import { owesFileRewrite } from "./file-rewrite.js";
-import { openOutwaiting } from "./long-write.js";
+import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
 import {
   runAfterImmediateTransaction,
@@ -735,6 +736,8 @@ export interface WorkIntelligenceStoreOptions {
   requireExistingDatabase?: boolean;
   /** Fail with `DATABASE_BUSY` instead of upgrading a file that needs it; the caller opens it again without this. */
   deferUpgrade?: boolean;
+  /** How long the open waits for each lock: 5 s unless given, and an upgrade 10 minutes. The opened store waits 5 s. */
+  lockTimeoutMs?: number;
   /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
   upgradeFence?: () => UpgradeFenceVerdict;
 }
@@ -832,28 +835,25 @@ export class WorkIntelligenceStore {
         "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
       );
     }
-    const initialization = {
-      ...(options.deferUpgrade ? { deferUpgrade: true } : {}),
-      ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
-    };
+    const { deferUpgrade, lockTimeoutMs, upgradeFence } = options;
+    const initialization = { deferUpgrade, lockTimeoutMs, upgradeFence };
     // A missing file is built aside and published whole; then it is opened below like any existing file.
     if (!existingOnly && databasePath !== ":memory:") {
       createDatabaseFile(databasePath, initialization, backup.directory);
     }
 
     // A read-only store waits and caches as a writable one does; a read-only open gets only what it names.
-    this.db = openOutwaiting(databasePath, (busyTimeoutMs) =>
-      openDatabaseConnection(databasePath, {
-        busyTimeoutMs,
-        ...(readOnly ? { readOnly, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB } : { backupDirectory: backup.directory }),
-      }),
-    );
+    this.db = openDatabaseConnection(databasePath, {
+      busyTimeoutMs: lockTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS,
+      ...(readOnly ? { readOnly, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB } : { backupDirectory: backup.directory }),
+    });
     try {
       if (existingOnly) {
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
         initializeWorkIntelligenceDatabase(this.db, databasePath, backup, initialization);
       }
+      this.db.prepare(`PRAGMA busy_timeout = ${DEFAULT_BUSY_TIMEOUT_MS}`).run();
       if (!readOnly) tightenDatabaseFiles(databasePath);
     } catch (error) {
       this.db.close();
@@ -1125,6 +1125,11 @@ export class WorkIntelligenceStore {
   /** The error to answer a failed operation with: `DATABASE_SCHEMA_CHANGED` once a newer build upgraded the file. */
   public explainFailure(error: unknown): unknown {
     return this.schemaWriteGate.explain(error);
+  }
+
+  /** The wait of a request that writes, before it is handled (`enterWrite`); `deadline` on the clock of `performance.now()`. */
+  public enterWrite(deadline = performance.now() + SAVE_WAIT_MS): Promise<void> {
+    return enterWrite(this.db, deadline);
   }
 
   public withCompatibleSchema<T>(schemaVersion: number, operation: () => T): T {

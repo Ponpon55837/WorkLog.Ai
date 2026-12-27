@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { ANSWERS_WITHIN_MS, holdLongWrite, leaveUpkeep, watchWriteLocks } from "../helpers/held-by-long-write.js";
 import { upgradeUnderneath } from "../helpers/upgrade-underneath.js";
 
 const CONTRACT_URI = "work-intelligence://agent/tool-contracts";
@@ -58,7 +59,7 @@ async function fixture() {
   };
   const index = (await client.readResource({ uri: CONTRACT_URI })).contents[0] as { text: string };
   const section = index.text.split("## work_read\n")[1]!.split("\n## ")[0]!;
-  return { databasePath, store, call, reads: [...section.matchAll(/^- (work_\w+)/gmu)].map(([, name]) => name!) };
+  return { databasePath, store, root, call, reads: [...section.matchAll(/^- (work_\w+)/gmu)].map(([, name]) => name!) };
 }
 
 describe("an MCP read after another process upgraded the file", () => {
@@ -98,5 +99,25 @@ describe("an MCP read after another process upgraded the file", () => {
       throw Object.assign(new Error("database is locked"), { errcode: 5 });
     });
     expect((await call("work_recall")).text).toContain("DATABASE_BUSY");
+  });
+});
+
+describe("an MCP read while another process writes for long", () => {
+  it("waits for no lock in any read operation, its audit and the upkeep it does in passing included", async () => {
+    const { databasePath, store, root, call, reads } = await fixture();
+    leaveUpkeep(store, root);
+    const waits = watchWriteLocks(store.databaseHandle);
+    const holder = holdLongWrite(databasePath);
+    try {
+      for (const name of reads) {
+        const started = performance.now();
+        expect([name, (await call(name)).isError]).toEqual([name, false]);
+        expect(performance.now() - started, name).toBeLessThan(ANSWERS_WITHIN_MS);
+      }
+    } finally {
+      holder.release();
+    }
+    expect(waits.length).toBeGreaterThan(0);
+    expect(new Set(waits)).toEqual(new Set([0]));
   });
 });

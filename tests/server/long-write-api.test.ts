@@ -5,7 +5,8 @@ import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.j
 import { DeletionCatchUp } from "../../apps/server/src/deletion-catch-up.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
-import { waitLeft } from "../../packages/storage/src/long-write.js";
+import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
+import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.js";
 import { LongWriteWorld } from "../helpers/long-write.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
 
@@ -39,21 +40,55 @@ afterEach(async () => {
 });
 
 describe("the API and long writes", () => {
-  it("gives a request 45 seconds for all it waits for", async () => {
-    const store = owing().open();
-    let left: number | undefined;
-    vi.spyOn(store, "getAttention").mockImplementation(() => {
-      left = waitLeft(Infinity);
-      throw new Error("read enough");
-    });
+  it("answers reads while writes wait, each write at the end of its own wait, and saves nothing of them", async () => {
+    const world = new LongWriteWorld();
+    worlds.push(world);
+    const store = world.open();
+    const { id } = world.project(store, "apiary");
+    const enter = store.enterWrite.bind(store);
+    const entered = vi.spyOn(store, "enterWrite").mockImplementation(() => enter(performance.now() + 1_500));
     const server = createServer(createApiHandler(store));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as { port: number };
-    await fetch(`http://127.0.0.1:${port}/api/attention`);
+    const holder = holdLongWrite(world.databasePath);
+    const ask = async (method: string, path: string, body?: object) => {
+      const started = performance.now();
+      const answer = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: answer.status, body: await answer.text(), ms: performance.now() - started };
+    };
+    try {
+      const rename = () => ask("PATCH", `/api/projects/${id}`, { name: "renamed" });
+      const writes = [rename(), rename()];
+      await new Promise((wake) => setTimeout(wake, 700));
+      writes.push(rename());
+      for (const [method, path] of [
+        ["GET", "/api/health"],
+        ["GET", "/api/projects"],
+        ["HEAD", "/api/projects"],
+        ["OPTIONS", "/api/projects"],
+      ] as const) {
+        expect((await ask(method, path)).ms, method).toBeLessThan(ANSWERS_WITHIN_MS);
+      }
+      expect(entered).toHaveBeenCalledTimes(3);
+      for (const { status, body, ms } of await Promise.all(writes)) {
+        expect(status).toBe(503);
+        expect(body).toContain(new LongWriteInProgressError().message);
+        expect(ms).toBeGreaterThan(1_300);
+        expect(ms).toBeLessThan(2_600);
+      }
+    } finally {
+      holder.release();
+    }
+    expect(store.getProjectById(id)?.name).toBe("apiary");
+    expect((await ask("PATCH", `/api/projects/${id}`, { name: "renamed" })).status).toBe(200);
+    expect(store.getProjectById(id)?.name).toBe("renamed");
+    server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    expect(left).toBeGreaterThan(40_000);
-    expect(left).toBeLessThanOrEqual(45_000);
-  });
+  }, 20_000);
 
   it("pays, once it listens, the rewrite an interrupted deletion owes, and exits cleanly", async () => {
     const world = owing();
@@ -83,6 +118,24 @@ describe("the API and long writes", () => {
     expect(owes(world)).toBe(false);
     await catchUp.stop();
   }, 60_000);
+
+  it("closes at once in the middle of the rewrite, which is left for the next start", async () => {
+    const world = owing();
+    // The worker waits for this one, so the rewrite has begun and cannot end.
+    const holder = await world.worker({ type: "hold", announced: true });
+    const port = await freePort();
+    const api = world.sandbox.spawnEntry("apps/server/src/index.ts", [], { WORK_INTELLIGENCE_PORT: String(port) });
+    await api.waitForLine(/listening on/);
+    const started = performance.now();
+    api.child.kill("SIGTERM");
+    await api.exited;
+    expect(performance.now() - started).toBeLessThan(4_000);
+    holder.go();
+    await holder.exited;
+    // A worker left behind would pay now.
+    await new Promise((wake) => setTimeout(wake, 3_000));
+    expect(owes(world)).toBe(true);
+  }, 40_000);
 
   it("ends the rewrite in the middle when it stops, says nothing and leaves the debt for the next start", async () => {
     const world = owing();

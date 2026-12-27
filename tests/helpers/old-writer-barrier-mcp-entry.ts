@@ -5,7 +5,7 @@ import { McpStoreAccess } from "../../apps/mcp/src/store-access.js";
 
 // No dist/ under tsx, so skip the build-identity restart check; the per-write schema gate is what this experiment exercises.
 const databasePath = process.env.WORK_INTELLIGENCE_DB ?? "";
-const storeAccess = new McpStoreAccess(() => new WorkIntelligenceStore(databasePath), {
+const storeAccess = new McpStoreAccess(databasePath, (opening) => new WorkIntelligenceStore(databasePath, opening), {
   onFailure: (failure) =>
     console.error(`Work Intelligence MCP database unavailable (${failure.code}): ${failure.message}`),
 });

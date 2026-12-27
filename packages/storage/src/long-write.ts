@@ -3,12 +3,13 @@
  * as long as the data is large, so each announces itself first (U, `announceLongWrite`) and gives U back last:
  *
  *   long(w) => U before the write lock, one order everywhere, so no two of them wait for each other in a circle
- *   wait(save) = busy and announced ? until min(the lock is free, D) : its connection's own wait
+ *   entry(request) = repeat { probe; busy and announced => sleep } until free, or not announced, or D has passed
  *
- * D is one deadline for all a save waits for (`withWaitDeadline`): opening the database, another's announcement, the lock.
+ * A request that writes waits at its entry, on a timer, so the thread goes on answering others. After it, everything
+ * waits as its connection does, at most B = `DEFAULT_BUSY_TIMEOUT_MS` in one synchronous call.
  */
-import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   announceLongWrite,
   databaseName,
@@ -16,29 +17,15 @@ import {
   DEFAULT_BUSY_TIMEOUT_MS,
   isLongWriteAnnounced,
 } from "./database-open.js";
-import { hasSqliteBusyCode, isDatabaseBusyError, LongWriteInProgressError } from "./sqlite-errors.js";
+import { isDatabaseBusyError, LongWriteInProgressError } from "./sqlite-errors.js";
+import { withoutBusyWait } from "./sqlite-transaction.js";
 
-/** Below the 60 s a client of the MCP TypeScript SDK gives a tool call. */
+/** D: with one wait of a connection (B) after it, below the 60 s a client of the MCP TypeScript SDK gives a tool call. */
 export const SAVE_WAIT_MS = 45_000;
+const POLL_MS = 100;
 
-const deadlines = new AsyncLocalStorage<number>();
-
-/** The connections whose own long write is announced: what they wait for is not their own announcement. */
+/** The connections whose own long write is announced: what is inside it needs no announcement of its own. */
 const announcing = new WeakSet<DatabaseSync>();
-
-/** Everything `operation` waits for, also after an `await`, ends `ms` from now, or earlier when a caller said so. */
-export function withWaitDeadline<T>(ms: number, operation: () => T): T {
-  return deadlines.run(Math.min(deadlines.getStore() ?? Infinity, performance.now() + ms), operation);
-}
-
-/** `ms`, or what the caller's deadline leaves of it. */
-export function waitLeft(ms: number): number {
-  return Math.max(0, Math.min(ms, (deadlines.getStore() ?? Infinity) - performance.now()));
-}
-
-function busyTimeoutOf(db: DatabaseSync): number {
-  return Number((db.prepare("PRAGMA busy_timeout").get() as { timeout?: number } | undefined)?.timeout ?? 0);
-}
 
 export function usesExclusiveLocking(db: DatabaseSync): boolean {
   const row = db.prepare("PRAGMA locking_mode").get() as { locking_mode?: string } | undefined;
@@ -46,58 +33,32 @@ export function usesExclusiveLocking(db: DatabaseSync): boolean {
 }
 
 /**
- * `attempt(atMostMs)` again while it finds the database busy and a long write is announced. It fails only after a whole
- * attempt with nobody announcing: the attempt during which a long write ended is followed by one more, since others that
- * waited for it may go first.
+ * `attempt` again, `POLL_MS` apart and without holding the thread, while it finds the database at `path` busy and a long
+ * write on it is announced; `LongWriteInProgressError` once `deadline` (`performance.now()`) has passed. Any other
+ * failure, a busy database nobody announced included, goes up at once. `attempt` itself is not to wait.
  */
-function outwait<T>(announced: () => boolean, attempt: (atMostMs: number) => T): T {
-  const deadline = performance.now() + waitLeft(SAVE_WAIT_MS);
-  for (let before = false; ;) {
+export async function outwaitLongWrite<T>(path: string, deadline: number, attempt: () => T): Promise<T> {
+  for (;;) {
     try {
-      return attempt(Math.max(0, deadline - performance.now()));
+      return attempt();
     } catch (error) {
-      if (!hasSqliteBusyCode(error)) throw error;
-      const now = announced();
-      if (!now && !before) throw error;
+      if (!isDatabaseBusyError(error) || !isLongWriteAnnounced(databaseName(path))) throw error;
       if (performance.now() >= deadline) throw new LongWriteInProgressError({ cause: error });
-      before = now;
     }
+    await sleep(POLL_MS);
   }
 }
 
-/** Opens `path` by `open(busyTimeoutMs)`, waiting out a long write that keeps every other connection off the file. */
-export function openOutwaiting(path: string, open: (busyTimeoutMs: number) => DatabaseSync): DatabaseSync {
-  return outwait(
-    () => path !== ":memory:" && isLongWriteAnnounced(databaseName(path)),
-    (atMostMs) => {
-      if (atMostMs >= DEFAULT_BUSY_TIMEOUT_MS) return open(DEFAULT_BUSY_TIMEOUT_MS);
-      const db = open(atMostMs);
-      db.prepare(`PRAGMA busy_timeout = ${DEFAULT_BUSY_TIMEOUT_MS}`).run();
-      return db;
-    },
-  );
-}
-
-/**
- * `BEGIN IMMEDIATE`, waiting out another's long write. A connection that does not wait for a lock does not wait here, and
- * one that announced its own waits as it always does: the time its backup or rewrite took is not a wait of the caller.
- */
-export function beginImmediate(db: DatabaseSync): void {
-  if (announcing.has(db)) return db.exec("BEGIN IMMEDIATE");
+/** The entry of a request that writes on `db`: over once the write lock is free or nobody announced a long write. */
+export async function enterWrite(db: DatabaseSync, deadline: number): Promise<void> {
   const name = databaseNameOf(db);
-  outwait(
-    () => name !== undefined && busyTimeoutOf(db) > 0 && isLongWriteAnnounced(name),
-    (atMostMs) => {
-      if (atMostMs >= DEFAULT_BUSY_TIMEOUT_MS) return db.exec("BEGIN IMMEDIATE");
-      const own = busyTimeoutOf(db);
-      db.prepare(`PRAGMA busy_timeout = ${Math.trunc(Math.min(own, atMostMs))}`).run();
-      try {
-        db.exec("BEGIN IMMEDIATE");
-      } finally {
-        db.prepare(`PRAGMA busy_timeout = ${own}`).run();
-      }
-    },
-  );
+  if (name === undefined || db.isTransaction) return;
+  try {
+    await outwaitLongWrite(name, deadline, () => withoutBusyWait(db, () => db.exec("BEGIN IMMEDIATE; ROLLBACK")));
+  } catch (error) {
+    // Whatever else the probe met, the write meets it and answers for it.
+    if (error instanceof LongWriteInProgressError) throw error;
+  }
 }
 
 /**
@@ -108,7 +69,7 @@ export function beginImmediate(db: DatabaseSync): void {
 function announce(db: DatabaseSync, path: string, waitMs: number): DatabaseSync | undefined {
   const holdsLock = db.isTransaction || usesExclusiveLocking(db);
   try {
-    return announceLongWrite(path, holdsLock ? 0 : waitLeft(waitMs));
+    return announceLongWrite(path, holdsLock ? 0 : waitMs);
   } catch (error) {
     if (!isDatabaseBusyError(error)) throw error;
     if (holdsLock) return undefined;
@@ -123,7 +84,7 @@ function announce(db: DatabaseSync, path: string, waitMs: number): DatabaseSync 
 export function duringLongWrite<T>(
   db: DatabaseSync,
   operation: () => T,
-  { path = databaseNameOf(db), waitMs = SAVE_WAIT_MS }: { path?: string; waitMs?: number } = {},
+  { path = databaseNameOf(db), waitMs = DEFAULT_BUSY_TIMEOUT_MS }: { path?: string; waitMs?: number } = {},
 ): T {
   if (path === undefined || announcing.has(db)) return operation();
   const announcement = announce(db, path, waitMs);

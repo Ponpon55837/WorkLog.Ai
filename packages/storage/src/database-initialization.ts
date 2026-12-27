@@ -35,16 +35,17 @@ import {
   UnsupportedTextEncodingError,
 } from "./stored-times.js";
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
-import { announceUntilClosed, duringLongWrite, usesExclusiveLocking, waitLeft } from "./long-write.js";
+import { announceUntilClosed, duringLongWrite, usesExclusiveLocking } from "./long-write.js";
 import {
   databaseUnavailableMessage,
   databaseUnavailableReason,
+  isDatabaseBusyError,
   isDiskIoError,
   LongWriteInProgressError,
 } from "./sqlite-errors.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "./database-connection.js";
-import { assertWriteLock } from "./database-open.js";
+import { assertWriteLock, DEFAULT_BUSY_TIMEOUT_MS } from "./database-open.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
 import {
   journalBytesOnDisk,
@@ -62,7 +63,7 @@ const BEFORE_LOCK: UpgradeStop = { database: "unchanged", backup: "none" };
  */
 const UPGRADE_WAIT_MS = 10 * 60_000;
 const UPGRADE_DEFERRED_MESSAGE = "資料庫需要先升級到這個版本；第一次使用工具時才會升級，資料越多，需要的時間越長。";
-const UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, DatabaseInitializationErrorCode> = {
+export const DATABASE_UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, DatabaseInitializationErrorCode> = {
   busy: "DATABASE_BUSY",
   read_only: "DATABASE_READ_ONLY",
   disk_full: "DATABASE_DISK_FULL",
@@ -73,8 +74,6 @@ const SCHEMA_CREATED_OBJECTS = [...DATABASE_SCHEMA.matchAll(/CREATE (?:TABLE|IND
 const SCHEMA_DROPPED_OBJECTS = [...DATABASE_SCHEMA.matchAll(/DROP (?:TABLE|INDEX) IF EXISTS (\w+)/g)].map(
   (match) => match[1]!,
 );
-
-const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 
 function tableExists(db: DatabaseSync, name: string): boolean {
   return Boolean(db.prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
@@ -306,7 +305,7 @@ function useWriteAheadLog(db: DatabaseSync): void {
 function unavailableError(error: unknown): DatabaseInitializationError | undefined {
   const reason = databaseUnavailableReason(error);
   return reason
-    ? new DatabaseInitializationError(UNAVAILABLE_CODES[reason], databaseUnavailableMessage(reason, error), {
+    ? new DatabaseInitializationError(DATABASE_UNAVAILABLE_CODES[reason], databaseUnavailableMessage(reason, error), {
         cause: error,
       })
     : undefined;
@@ -846,11 +845,12 @@ export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unkn
   assertSchemaVersionSupported(db);
 }
 
-/** The state an upgrade is judged by; `undefined` where it cannot be read, and then the open itself tells why. */
+/** The state an upgrade is judged by; `undefined` where the open itself tells why. Busy is no answer: it may need one. */
 function peekMigrationState(db: DatabaseSync): MigrationState | undefined {
   try {
     return readMigrationState(db);
-  } catch {
+  } catch (error) {
+    if (isDatabaseBusyError(error)) throw unavailableError(error);
     return undefined;
   }
 }
@@ -966,7 +966,7 @@ function openOrUpgrade(
   try {
     if (waitsForMigrationLock) {
       previousBusyTimeout = readBusyTimeout(db);
-      db.prepare(`PRAGMA busy_timeout = ${Math.trunc(waitLeft(lockTimeoutMs))}`).run();
+      db.prepare(`PRAGMA busy_timeout = ${Math.trunc(lockTimeoutMs)}`).run();
     }
     if (exclusiveLocking) {
       // The exclusive lock is held already, so the file cannot change between this check and the backup.

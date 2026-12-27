@@ -1,5 +1,4 @@
 import type { DatabaseSync } from "node:sqlite";
-import { beginImmediate } from "./long-write.js";
 
 const immediateTransactions = new WeakSet<DatabaseSync>();
 /**
@@ -112,7 +111,7 @@ function abandon(operations: readonly AfterCommit[]): void {
 export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T): T {
   // A guarded MCP write already owns the immediate transaction; inner services share that atomic boundary.
   if (immediateTransactions.has(db)) return runNested(db, operation);
-  beginImmediate(db);
+  db.exec("BEGIN IMMEDIATE");
   immediateTransactions.add(db);
   openWrites += 1;
   const afterCommit = [] as AfterCommit[];

@@ -134,11 +134,10 @@ import {
   DIGEST_OPEN_ITEMS,
   databaseUnavailableMessage,
   databaseUnavailableReason,
-  type DatabaseUnavailableReason,
   isDatabaseBusyError,
   DATABASE_SCHEMA_CHANGED_CODE,
+  DATABASE_UNAVAILABLE_CODES,
   SAVE_WAIT_MS,
-  withWaitDeadline,
   toSessionDigest,
   toSessionDigests,
   agentContextFrameLength,
@@ -315,11 +314,6 @@ const RECALL_MATCHED_IN_LIMIT = 4;
 const OUTSTANDING_ITEM_TEXT_LENGTH = 4_000;
 /** The widest `openItems` a Session digest can hold: a control character takes six characters of JSON. */
 const WIDEST_OPEN_ITEMS = Array.from({ length: DIGEST_OPEN_ITEMS }, () => "\u0001".repeat(DIGEST_ITEM_LENGTH));
-const DATABASE_UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, string> = {
-  busy: "DATABASE_BUSY",
-  read_only: "DATABASE_READ_ONLY",
-  disk_full: "DATABASE_DISK_FULL",
-};
 const SOURCE_SUPPORT_TOOLS = new Set(["work_recall", "work_search", "work_get_context"]);
 const SOURCE_SUPPORT_GUIDANCE =
   "After reading the full source, cite it only if it directly supports the answer; otherwise say 資料不足 and do not infer from wording, confidence, rank, or recency.";
@@ -654,7 +648,7 @@ function registerToolDispatchers(server: McpServer, operations: Map<string, Regi
             ...textResult(servedElsewhere(operation)),
           };
         }
-        return withWaitDeadline(SAVE_WAIT_MS, () => operation.invoke(parsed.data.arguments ?? {}));
+        return operation.invoke(parsed.data.arguments ?? {});
       },
     );
   }
@@ -772,9 +766,15 @@ export function createWorkIntelligenceMcpServer(
   const segmentObserver = new SegmentObserver<SeenHead>();
   const connectionId = randomUUID();
 
-  function resolveStore(): StoreResolution {
-    if (access) return access.resolve();
+  async function resolveStore(deadline: number): Promise<StoreResolution> {
+    if (access) return access.resolve(deadline);
     return startupFailure ? { failure: startupFailure } : { store };
+  }
+
+  /** `write` in one transaction, once another process's announced long write is over. */
+  async function save(deadline: number, write: () => unknown): Promise<unknown> {
+    await store.enterWrite(deadline);
+    return store.withCompatibleSchema(schemaVersion, write);
   }
 
   function registerStoreTool<S extends z.ZodType, O extends object>(
@@ -795,7 +795,8 @@ export function createWorkIntelligenceMcpServer(
       validationNotes: definition.validationNotes,
       annotations: { title: definition.title, ...definition.annotations },
       invoke: async (input: unknown) => {
-        const resolved = resolveStore();
+        const deadline = performance.now() + SAVE_WAIT_MS;
+        const resolved = await resolveStore(deadline);
         if ("failure" in resolved) {
           return {
             isError: true,
@@ -920,7 +921,7 @@ export function createWorkIntelligenceMcpServer(
           const observed = definition.observe?.(parsed.data) as O;
           const stored = readOnly
             ? (skipped ?? (await definition.run(parsed.data, context, observed)))
-            : store.withCompatibleSchema(schemaVersion, () => definition.run(parsed.data, context, observed));
+            : await save(deadline, () => definition.run(parsed.data, context, observed));
           // A range the store refuses is invalid input, reported like a schema refusal (the same rule, its own clock).
           if (typeof stored === "object" && stored !== null && isCalendarRangeIssue(stored)) {
             const invalidResponse = {

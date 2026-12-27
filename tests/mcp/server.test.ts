@@ -930,9 +930,10 @@ describe("Work Intelligence MCP server", () => {
     holder.exec("BEGIN IMMEDIATE");
     let access: McpStoreAccess;
     try {
+      const backup = { directory: join(root, "backups") };
       access = new McpStoreAccess(
-        () =>
-          builtBeforeReads(new WorkIntelligenceStore(databasePath, { backup: { directory: join(root, "backups") } })),
+        databasePath,
+        (opening) => builtBeforeReads(new WorkIntelligenceStore(databasePath, { backup, ...opening })),
         { retryIntervalMs: 0 },
       );
     } finally {

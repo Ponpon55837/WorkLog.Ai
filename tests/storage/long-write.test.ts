@@ -1,6 +1,12 @@
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { announceLongWrite, databaseName, isLongWriteAnnounced } from "../../packages/storage/src/database-open.js";
+import {
+  announceLongWrite,
+  databaseName,
+  DEFAULT_BUSY_TIMEOUT_MS,
+  isLongWriteAnnounced,
+} from "../../packages/storage/src/database-open.js";
 import {
   DATABASE_BUSY_MESSAGE,
   databaseUnavailableMessage,
@@ -8,19 +14,19 @@ import {
   maintainDatabase,
   redactDatabase,
   SAVE_WAIT_MS,
-  withWaitDeadline,
-  type WorkIntelligenceStore,
+  WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { oweFileRewrite } from "../../packages/storage/src/file-rewrite.js";
-import { waitLeft } from "../../packages/storage/src/long-write.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
+import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { busyTimeout, finalize, LongWriteWorld } from "../helpers/long-write.js";
 
 /*
  * What another process sees of a long write (#659):
  *
  *   long(w) => U before the write lock, given back last
- *   wait(save) = busy and announced ? until min(the lock is free, D) : its connection's own wait
+ *   entry(request) = repeat { probe; busy and announced => sleep } until free, or not announced, or D has passed
  */
 
 const worlds: LongWriteWorld[] = [];
@@ -36,49 +42,63 @@ function world() {
   return { made, store, ...made.project(store, "apiary"), name: databaseName(made.databasePath) };
 }
 
-function failureOf(run: () => unknown): { error: unknown; ms: number } {
+async function failureOf(run: () => unknown): Promise<{ error: unknown; ms: number }> {
   const started = performance.now();
   try {
-    run();
+    await run();
   } catch (error) {
     return { error, ms: performance.now() - started };
   }
   throw new Error("It did not fail.");
 }
 
+/** Milliseconds until `run` is over. */
+async function timed(run: () => unknown): Promise<number> {
+  const started = performance.now();
+  await run();
+  return performance.now() - started;
+}
+
+/** What a request that writes does: its entry, then the write. */
+async function save(store: WorkIntelligenceStore, root: string, key: string, waitMs = SAVE_WAIT_MS) {
+  await store.enterWrite(performance.now() + waitMs);
+  return finalize(store, root, key);
+}
+
 const count = (store: WorkIntelligenceStore): unknown =>
   store.databaseHandle.prepare("SELECT count(*) AS n FROM sessions").get()?.n;
 
 describe("a save while another process writes for long", () => {
-  it("outlasts its connection's own wait, and is saved once the long write ends", async () => {
+  it("outlasts its connection's own wait without holding the thread, and is saved once the long write ends", async () => {
     const { made, store, root } = world();
     busyTimeout(store.databaseHandle, 100);
-    await made.worker({ type: "hold", announced: true, forMs: 1_500 });
+    await made.worker({ type: "hold", announced: true, forMs: 2_500 });
+    const delay = monitorEventLoopDelay({ resolution: 10 });
+    delay.enable();
     const started = performance.now();
-    expect(finalize(store, root, "waited")).toMatchObject({ outcome: "finalized" });
-    expect(performance.now() - started).toBeGreaterThan(1_000);
+    expect(await save(store, root, "waited")).toMatchObject({ outcome: "finalized" });
+    delay.disable();
+    expect(performance.now() - started).toBeGreaterThan(1_500);
+    expect(delay.max / 1e6).toBeLessThan(1_000);
     expect(count(store)).toBe(1);
   });
 
   it("goes on at once when the process that announced it dies", async () => {
     const { made, store, root } = world();
     const holder = await made.worker({ type: "hold", announced: true });
-    busyTimeout(store.databaseHandle, 50);
-    expect(failureOf(() => withWaitDeadline(300, () => finalize(store, root, "refused"))).error).toBeInstanceOf(
-      LongWriteInProgressError,
-    );
+    expect((await failureOf(() => save(store, root, "refused", 300))).error).toBeInstanceOf(LongWriteInProgressError);
     holder.child.kill("SIGKILL");
     await holder.exited;
-    const started = performance.now();
-    finalize(store, root, "after");
-    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(await timed(() => save(store, root, "after"))).toBeLessThan(2_000);
   });
 
   it("waits no longer than its own wait when nobody announced one", async () => {
     const { made, store, root } = world();
-    busyTimeout(store.databaseHandle, 200);
     await made.worker({ type: "hold", announced: false });
-    const { error, ms } = failureOf(() => finalize(store, root, "refused"));
+    // The entry only tries the lock: it is over long before the 5 s its connection waits.
+    expect(await timed(() => store.enterWrite())).toBeLessThan(1_000);
+    busyTimeout(store.databaseHandle, 200);
+    const { error, ms } = await failureOf(() => save(store, root, "refused"));
     expect(error).not.toBeInstanceOf(LongWriteInProgressError);
     expect(databaseUnavailableReason(error)).toBe("busy");
     expect(databaseUnavailableMessage("busy", error)).toBe(DATABASE_BUSY_MESSAGE);
@@ -86,10 +106,21 @@ describe("a save while another process writes for long", () => {
     expect(ms).toBeLessThan(2_000);
   });
 
+  it("does not wait for a long write that is announced and has not locked the database, as in its backup", async () => {
+    const { made, store, root } = world();
+    const other = announceLongWrite(made.databasePath, 0);
+    try {
+      expect(other).toBeDefined();
+      expect(await timed(() => save(store, root, "beside"))).toBeLessThan(1_000);
+    } finally {
+      other?.close();
+    }
+  });
+
   it("answers at its limit what is running and that the same key can be sent again, which saves one record", async () => {
     const { made, store, root } = world();
     const holder = await made.worker({ type: "hold", announced: true });
-    const { error, ms } = failureOf(() => withWaitDeadline(700, () => finalize(store, root, "again")));
+    const { error, ms } = await failureOf(() => save(store, root, "again", 700));
     expect(databaseUnavailableReason(error)).toBe("busy");
     const message = databaseUnavailableMessage("busy", error);
     expect(message).toBe(new LongWriteInProgressError().message);
@@ -100,39 +131,67 @@ describe("a save while another process writes for long", () => {
 
     holder.go();
     await holder.exited;
-    finalize(store, root, "again");
-    expect(finalize(store, root, "again")).toMatchObject({ duplicate: true });
+    await save(store, root, "again");
+    expect(await save(store, root, "again")).toMatchObject({ duplicate: true });
     expect(count(store)).toBe(1);
   });
 
-  it("shares one limit among everything it waits for, also after an await", async () => {
-    const { made, store, root } = world();
+  it("gives each request its own limit", async () => {
+    const { made, store } = world();
     await made.worker({ type: "hold", announced: true });
-    const started = performance.now();
-    await withWaitDeadline(600, async () => {
-      failureOf(() => finalize(store, root, "one"));
-      await Promise.resolve();
-      failureOf(() => finalize(store, root, "two"));
-      // A limit inside another never moves it.
-      withWaitDeadline(SAVE_WAIT_MS, () => failureOf(() => finalize(store, root, "three")));
-      expect(waitLeft(SAVE_WAIT_MS)).toBe(0);
-    });
-    expect(performance.now() - started).toBeLessThan(2_000);
-    expect(waitLeft(SAVE_WAIT_MS)).toBe(SAVE_WAIT_MS);
+    const wait = () => failureOf(() => store.enterWrite(performance.now() + 900));
+    const first = wait();
+    await new Promise((wake) => setTimeout(wake, 500));
+    for (const { error, ms } of await Promise.all([first, wait(), wait()])) {
+      expect(error).toBeInstanceOf(LongWriteInProgressError);
+      expect(ms).toBeGreaterThan(800);
+      expect(ms).toBeLessThan(1_400);
+    }
   });
 
-  it("keeps the limit below what an Agent's client gives a call", () => {
+  it("keeps the limit, and one wait of a connection after it, below what an Agent's client gives a call", () => {
     expect(SAVE_WAIT_MS).toBe(45_000);
+    expect(SAVE_WAIT_MS + DEFAULT_BUSY_TIMEOUT_MS).toBeLessThan(60_000);
   });
 
-  it("gives its connection's own wait back after it", async () => {
-    const { made, store, root } = world();
+  it("leaves its connection without a transaction and with the wait it had", async () => {
+    const { made, store } = world();
     const own = () => store.databaseHandle.prepare("PRAGMA busy_timeout").get()?.timeout;
     const before = own();
+    await store.enterWrite();
+    expect(store.databaseHandle.isTransaction).toBe(false);
     await made.worker({ type: "hold", announced: true });
-    failureOf(() => withWaitDeadline(200, () => finalize(store, root, "refused")));
+    await failureOf(() => store.enterWrite(performance.now() + 200));
+    expect(store.databaseHandle.isTransaction).toBe(false);
     expect(own()).toBe(before);
   });
+
+  it("asks nothing of a connection in a transaction, one that only reads, or a database in memory", async () => {
+    const { made, store } = world();
+    const reader = new WorkIntelligenceStore(made.databasePath, {
+      mode: "read-only",
+      expectedSchemaVersion: LATEST_SCHEMA_VERSION,
+    });
+    const memory = new WorkIntelligenceStore(":memory:");
+    await made.worker({ type: "hold", announced: true, forMs: 3_000 });
+    try {
+      expect(await timed(() => reader.enterWrite())).toBeLessThan(1_000);
+      expect(await timed(() => memory.enterWrite())).toBeLessThan(1_000);
+    } finally {
+      reader.close();
+      memory.close();
+    }
+    const db = store.databaseHandle;
+    await vi.waitFor(() => runImmediateTransaction(db, () => undefined), 10_000);
+    let entered: Promise<void> | undefined;
+    const statements = vi.spyOn(DatabaseSync.prototype, "exec");
+    runImmediateTransaction(db, () => {
+      statements.mockClear();
+      entered = store.enterWrite();
+      expect(statements).not.toHaveBeenCalled();
+    });
+    await entered;
+  }, 20_000);
 });
 
 describe("the order of a long write's two locks", () => {
@@ -222,7 +281,7 @@ describe("the order of a long write's two locks", () => {
     expect(isLongWriteAnnounced(name)).toBe(false);
   });
 
-  it("waits for another's announcement before it takes any lock, and says so at the limit", () => {
+  it("waits for another's announcement as its connection does, before it takes any lock, and says so", async () => {
     const { made, store, id } = world();
     const other = announceLongWrite(made.databasePath, 0);
     const seen: string[] = [];
@@ -232,12 +291,14 @@ describe("the order of a long write's two locks", () => {
       return exec.call(this, sql);
     });
     try {
-      const { error } = failureOf(() => withWaitDeadline(300, () => store.deleteProject(id, "apiary")));
+      const { error, ms } = await failureOf(() => store.deleteProject(id, "apiary"));
+      expect(ms).toBeGreaterThan(DEFAULT_BUSY_TIMEOUT_MS - 500);
+      expect(ms).toBeLessThan(DEFAULT_BUSY_TIMEOUT_MS + 2_000);
       expect(databaseUnavailableMessage("busy", error)).toBe(new LongWriteInProgressError().message);
       expect(seen.filter((sql) => sql.startsWith("BEGIN IMMEDIATE"))).toEqual([]);
     } finally {
       other?.close();
     }
     expect(store.getProjectById(id)).toBeDefined();
-  });
+  }, 20_000);
 });
