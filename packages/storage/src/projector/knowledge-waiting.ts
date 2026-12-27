@@ -120,7 +120,7 @@ export function comparedContext({ name, rootPath }: PathContext): PathContext {
   return { name: pathKey(name), rootPath: pathKey(rootPath) };
 }
 
-/** What a row keeps of a `comparedContext`. */
+/** What a row keeps of a `comparedContext`. @internal test-only */
 export function contextHash({ name, rootPath }: PathContext): Uint8Array<ArrayBuffer> {
   return new Uint8Array(
     createHash("sha256").update(`${name}\0${rootPath}`, "utf8").digest().subarray(0, CONTEXT_HASH_BYTES),
