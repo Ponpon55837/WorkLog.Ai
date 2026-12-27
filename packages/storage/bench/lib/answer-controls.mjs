@@ -6,7 +6,7 @@
  * @typedef {import("../../src/index.js").WorkIntelligenceStore} Store
  * @typedef {import("@work-intelligence/core").FinalizeSessionInput} FinalizeSessionInput
  * @typedef {{ id: string, root: string }} ControlProject
- * @typedef {{ few: ControlProject, empty: ControlProject, judged: ControlProject, crowded: ControlProject, sharingSessionId: string, aloneSessionId: string, judgedSessionId: string, days: { passed: string, failed: string, broad: string } }} AnswerControls `days`: when the control Sessions completed, the failed ones and the one of many files each on a day of their own
+ * @typedef {{ few: ControlProject, empty: ControlProject, judged: ControlProject, crowded: ControlProject, titled: ControlProject[], unwrittenPageId: string, sharingSessionId: string, aloneSessionId: string, judgedSessionId: string, days: { passed: string, failed: string, broad: string, crowded: string } }} AnswerControls `days`: when the control Sessions completed, the failed ones and the one of many files each on a day of their own
  */
 
 /** A word that only the Sessions of the project "few" hold. */
@@ -34,6 +34,8 @@ export const LARGEST_WORD = "capybara";
 /** The largest number of hits a recall shows (packages/schema, recall's limit). */
 export const MOST_HITS = 20;
 
+/** How many Knowledge each project of `titled` has: from the titles a candidate context reads (300) up. */
+const TITLED_KNOWLEDGE = [300, 310, 340];
 const CROWD = 500;
 /** The first instant of a week of the text index (weeks from 1970-01-01), before any other Session. */
 const CROWDED_WEEK = Date.parse("2020-06-04T00:00:00.000Z");
@@ -44,25 +46,35 @@ const FAILED = { status: "failed", summary: "synthetic" };
 
 /**
  * Adds what the generated data lacks: a project with a few Sessions, one with no Session, one whose records people
- * judged, and two of the most a store holds of one thing (a week, a text, a file, a document). Written after the scale cases and the finalize samples were measured, so it moves none of them. The
- * projections must be settled after it.
+ * judged, two of the most a store holds of one thing (a week, a text, a file, a document), and some with more Knowledge
+ * than a candidate context lists. Written after the scale cases and the finalize samples were measured, so it moves
+ * none of them. The projections must be settled after it.
  * @param {Store} store
  * @param {(name: string) => string} rootOf an existing directory for a project of this name
  * @returns {AnswerControls}
  */
 export function addAnswerControls(store, rootOf) {
-  const [few, empty, judged, crowded, largest] = ["few", "empty", "judged", "crowded", "largest"].map((name) => {
+  const added = (/** @type {string} */ name) => {
     const project = store.addProject(`Answer control ${name}`, rootOf(name));
     store.updateProject(project.id, { status: "tracked" });
     return { id: project.id, root: project.rootPath };
-  });
+  };
+  const [few, empty, judged, crowded, largest] = ["few", "empty", "judged", "crowded", "largest"].map(added);
   const { sharing, alone } = addFewSessions(store, few.root);
   const [reported] = addJudgedKnowledge(store, judged.root);
   const [passed, failed, broad] = [0, 1, 2].map((days) => new Date(Date.now() - days * DAY_MS).toISOString());
   const judgedSession = addJudgedSessions(store, judged.root, reported, { failed, broad });
   addCrowdedWeek(store, crowded.root);
   addLargestDocuments(store, largest.root);
+  const titled = TITLED_KNOWLEDGE.map((count) => {
+    const project = added(`titled-${count}`);
+    addTitledKnowledge(store, project.root, count);
+    return project;
+  });
+  closeSessionIndex(store);
   return {
+    titled,
+    unwrittenPageId: requestPage(store, few.root),
     few,
     empty,
     judged,
@@ -70,7 +82,12 @@ export function addAnswerControls(store, rootOf) {
     sharingSessionId: sharing.id,
     aloneSessionId: alone.id,
     judgedSessionId: judgedSession.id,
-    days: { passed: passed.slice(0, 10), failed: failed.slice(0, 10), broad: broad.slice(0, 10) },
+    days: {
+      passed: passed.slice(0, 10),
+      failed: failed.slice(0, 10),
+      broad: broad.slice(0, 10),
+      crowded: new Date(CROWDED_WEEK).toISOString().slice(0, 10),
+    },
   };
 }
 
@@ -185,6 +202,41 @@ function addLargestDocuments(store, projectRoot) {
       handoffContent: sections.join("\n\n"),
     });
   }
+}
+
+/**
+ * A Session, so candidates can be asked for, and `count` active Knowledge.
+ * @param {Store} store
+ * @param {string} projectRoot
+ * @param {number} count
+ */
+function addTitledKnowledge(store, projectRoot, count) {
+  finalizeControl(store, projectRoot, { title: `Titled control ${count}`, changedFiles: ["control/titled.ts"] });
+  for (let index = 0; index < count; index += 1)
+    recordControl(store, projectRoot, { title: `Titled control ${count} ${index}` });
+}
+
+/**
+ * Gives the project whose id sorts last a withdrawn Session, as every generated project has: a seek for its live ones
+ * past the end of the Session index takes fewer steps than one that meets a row, whatever the answer holds.
+ * @param {Store} store
+ */
+function closeSessionIndex(store) {
+  const last = store.listProjects().reduce((a, b) => (a.id > b.id ? a : b));
+  const added = finalizeControl(store, last.rootPath, { title: "The end of the index" });
+  store.setSessionVoid({ sessionId: added.id, voided: true, reason: "A withdrawn control." });
+}
+
+/**
+ * Asks for a Knowledge page that nobody wrote, so it has no version, and returns its id.
+ * @param {Store} store
+ * @param {string} projectRoot
+ * @returns {string}
+ */
+function requestPage(store, projectRoot) {
+  const requested = store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
+  if (requested.outcome !== "knowledge_page_update_requested") throw new Error("Could not ask for the control page.");
+  return requested.page.id;
 }
 
 /**

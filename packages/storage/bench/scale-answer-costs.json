@@ -9,10 +9,368 @@
       "reason": "The Node and SQLite the steps below were counted with."
     }
   ],
+  "sessions.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The page shows the exact total of its list, and the total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The page shows the exact total of its list, and the total visits what it counts."
+      }
+    },
+    "statements": [
+      {
+        "statement": "total",
+        "match": ["SELECT COUNT(*) AS count FROM sessions s INDEXED BY idx_sessions_project_voided_completed"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 13,
+        "reason": "The live Sessions of the project: an index row per Session."
+      }
+    ]
+  },
+  "sessions.list (page 40)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The page shows the exact total of its list, and the total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The page shows the exact total of its list, and the total visits what it counts."
+      }
+    },
+    "statements": [
+      {
+        "statement": "total",
+        "match": ["SELECT COUNT(*) AS count FROM sessions s INDEXED BY idx_sessions_project_voided_completed"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 13,
+        "reason": "The live Sessions of the project: an index row per Session."
+      }
+    ]
+  },
+  "sessions.list (all projects)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The page shows the exact total of its list, and the total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The page shows the exact total of its list, and the total visits what it counts."
+      }
+    },
+    "statements": [
+      {
+        "statement": "total",
+        "match": [
+          "SELECT COUNT(*) AS count FROM (SELECT p.id AS value",
+          "CROSS JOIN sessions s INDEXED BY idx_sessions_project_voided_completed"
+        ],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "projects",
+            "steps": 12
+          }
+        ],
+        "fixedSteps": 16,
+        "reason": "The live Sessions of the tracked projects: a seek per project and an index row per Session."
+      }
+    ]
+  },
+  "sessions.cursor (all projects, rare Agent)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The page merges one list per tracked project, and an Agent without Sessions is told by the end of each."
+      }
+    },
+    "statements": [
+      {
+        "statement": "the page",
+        "match": ["WITH RECURSIVE merged"],
+        "perRow": [
+          {
+            "fact": "projects",
+            "steps": 31
+          }
+        ],
+        "fixedSteps": 36,
+        "reason": "The newest Session of each tracked project's list: a seek per project, none found."
+      }
+    ]
+  },
+  "session.detail": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The detail shows every event of the Session."
+      }
+    },
+    "statements": [
+      {
+        "statement": "events",
+        "match": ["FROM work_events e INDEXED BY idx_events_session_occurred"],
+        "perRow": [
+          {
+            "fact": "events",
+            "steps": 10,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 11,
+        "reason": "The events of the Session: a row per event."
+      }
+    ]
+  },
+  "knowledge.list": {
+    "gates": {
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The page shows the exact total of its list, and the total visits what it counts."
+      }
+    },
+    "statements": [
+      {
+        "statement": "total",
+        "match": [
+          "SELECT COUNT(*) AS count FROM projects tracked_project",
+          "CROSS JOIN knowledge k INDEXED BY idx_knowledge_project_status_updated_walk"
+        ],
+        "perRow": [
+          {
+            "fact": "knowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 24,
+        "reason": "The active Knowledge of the project: an index row per Knowledge."
+      }
+    ]
+  },
+  "outstanding.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The page shows the exact total of its list, and the total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The page shows the exact total of its list, and the total visits what it counts."
+      }
+    },
+    "statements": [
+      {
+        "statement": "total",
+        "match": ["SELECT COUNT(*) AS count FROM outstanding_items i"],
+        "perRow": [
+          {
+            "fact": "items",
+            "steps": 19,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "The pending items of the project: an index row per item and its Session read to leave out a voided one."
+      }
+    ]
+  },
+  "knowledgePage.versionCount": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The delete confirmation says how many versions go with the page, and the count visits each."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The delete confirmation says how many versions go with the page, and the count visits each."
+      }
+    },
+    "statements": [
+      {
+        "statement": "versions",
+        "match": ["SELECT COUNT(*) AS count FROM knowledge_page_versions"],
+        "perRow": [
+          {
+            "fact": "versions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 12,
+        "reason": "The versions of the page: an index row per version."
+      }
+    ]
+  },
+  "timeline (month)": {
+    "gates": {
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The first page shows the exact totals of its range, and each total visits what it counts."
+      }
+    },
+    "statements": [
+      {
+        "statement": "Sessions by day",
+        "match": ["SELECT date, COUNT(*) AS sessions"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 31,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "dayProjects",
+            "steps": 14
+          },
+          {
+            "fact": "days",
+            "steps": 5
+          },
+          {
+            "fact": "activeDays",
+            "steps": 18,
+            "counted": "rows"
+          },
+          {
+            "fact": "unpassedSessions",
+            "steps": 2
+          }
+        ],
+        "fixedSteps": 37,
+        "reason": "The Sessions of each day: a seek per day and project, a row per Session with its verification read, and a line per day that has one."
+      },
+      {
+        "statement": "Knowledge created",
+        "match": ["SELECT COUNT(*) AS total", "idx_knowledge_project_created_walk"],
+        "perRow": [
+          {
+            "fact": "createdKnowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "projects",
+            "steps": 11
+          }
+        ],
+        "fixedSteps": 13,
+        "reason": "The Knowledge created in the range: a seek per project and an index row per Knowledge."
+      }
+    ]
+  },
+  "timeline (year)": {
+    "gates": {
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The first page shows the exact totals of its range, and each total visits what it counts."
+      }
+    },
+    "statements": [
+      {
+        "statement": "Sessions by day",
+        "match": ["SELECT date, COUNT(*) AS sessions"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 31,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "dayProjects",
+            "steps": 14
+          },
+          {
+            "fact": "days",
+            "steps": 5
+          },
+          {
+            "fact": "activeDays",
+            "steps": 18,
+            "counted": "rows"
+          },
+          {
+            "fact": "unpassedSessions",
+            "steps": 2
+          }
+        ],
+        "fixedSteps": 37,
+        "reason": "The Sessions of each day: a seek per day and project, a row per Session with its verification read, and a line per day that has one."
+      },
+      {
+        "statement": "Knowledge created",
+        "match": ["SELECT COUNT(*) AS total", "idx_knowledge_project_created_walk"],
+        "perRow": [
+          {
+            "fact": "createdKnowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "projects",
+            "steps": 11
+          }
+        ],
+        "fixedSteps": 13,
+        "reason": "The Knowledge created in the range: a seek per project and an index row per Knowledge."
+      }
+    ]
+  },
+  "candidates.context": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The context says how many titles it left out, and a full window counts what it was cut from."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The context says how many titles it left out, and a full window counts what it was cut from."
+      }
+    },
+    "statements": [
+      {
+        "statement": "active titles",
+        "match": ["SELECT COUNT(*) AS count FROM knowledge t INDEXED BY idx_knowledge_project_status_updated_walk"],
+        "perRow": [
+          {
+            "fact": "countedKnowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 14,
+        "reason": "The active Knowledge of the project, counted only when the window of titles is full: an index row per Knowledge."
+      }
+    ]
+  },
   "graph (first page)": {
     "gates": {
       "growth": {
         "issue": "#649",
+        "reason": "The page shows the project's exact totals, and each total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
         "reason": "The page shows the project's exact totals, and each total visits what it counts."
       }
     },
@@ -72,7 +430,7 @@
       },
       {
         "statement": "knowledge",
-        "match": ["COUNT(*)", "CROSS JOIN knowledge k"],
+        "match": ["SELECT COUNT(*) AS count FROM json_each(?) ids CROSS JOIN knowledge k"],
         "perRow": [
           {
             "fact": "knowledge",
@@ -125,6 +483,10 @@
       "rows": {
         "issue": "#658",
         "reason": "The history lists the best 5 rules for the file and says how many more there are, so every rule that may apply is read."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The history shows exact totals over every Session of the file (how many, verified, with decisions, with pending items)."
       }
     },
     "statements": [
@@ -216,6 +578,10 @@
       "rows": {
         "issue": "#658",
         "reason": "The ranking sorts every file changed in the range before it can list the first 20."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The files of a range are ranked by an exact count of its changes; no stored count exists for an arbitrary range."
       }
     },
     "statements": [
@@ -255,6 +621,11 @@
           {
             "fact": "projects",
             "steps": 18
+          },
+          {
+            "fact": "listedChanges",
+            "steps": 0,
+            "counted": "aggregatedRows"
           }
         ],
         "fixedSteps": 38,

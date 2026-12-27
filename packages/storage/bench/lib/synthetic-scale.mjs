@@ -233,7 +233,7 @@ export async function listTheirOwnRows({ store, databasePath, repositoryRoot }) 
 /**
  * What the generated database holds that a bench reads: the projects, two file paths, and per project the ids the
  * generator names (`knowledge<n>`, `page<n>`, `pageSlug<n>`).
- * @typedef {{ projects: Array<{ id: string, root: string, name: string }>, hotPath: string, coldPath: string, coldProjectIndex: number, sessionIds?: string[], newestSessionIds?: string[], wideSessionId?: string, [named: string]: unknown }} ScaleRefs
+ * @typedef {{ projects: Array<{ id: string, root: string, name: string }>, hotPath: string, coldPath: string, coldProjectIndex: number, sessionIds?: string[], newestSessionIds?: string[], wideSessionId?: string, page0?: string, [named: string]: unknown }} ScaleRefs
  */
 
 /**

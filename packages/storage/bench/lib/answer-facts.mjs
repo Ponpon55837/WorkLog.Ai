@@ -16,6 +16,7 @@
 const BROAD_CHANGE_FILES = 20;
 const LISTED_FILE_PREVIEW = 5;
 const WEEK_SECONDS = 604_800;
+const DAY_MS = 86_400_000;
 
 /**
  * The one number a counting query answers.
@@ -26,6 +27,119 @@ const WEEK_SECONDS = 604_800;
  */
 function countOf(db, sql, ...parameters) {
   return Number(Object.values(db.prepare(sql).get(...parameters) ?? { n: 0 })[0]);
+}
+
+/**
+ * The tracked projects, whose lists a read of every project goes through one by one.
+ * @param {DatabaseSync} db
+ * @returns {AnswerFacts}
+ */
+export function trackedProjectFacts(db) {
+  return { projects: countOf(db, "SELECT COUNT(*) FROM projects WHERE status = 'tracked'") };
+}
+
+/**
+ * The live Sessions of one project, or of every tracked one.
+ * @param {DatabaseSync} db
+ * @param {{ projectId?: string }} scope
+ * @returns {AnswerFacts}
+ */
+export function liveSessionFacts(db, { projectId }) {
+  const live = "SELECT COUNT(*) FROM sessions WHERE voided_at IS NULL AND project_id";
+  return {
+    ...trackedProjectFacts(db),
+    sessions:
+      projectId === undefined
+        ? countOf(db, `${live} IN (SELECT id FROM projects WHERE status = 'tracked')`)
+        : countOf(db, `${live} = ?`, projectId),
+  };
+}
+
+/**
+ * The active Knowledge of a project. `countedKnowledge` is the same number once the project has as many as `window`,
+ * the titles a candidate context reads, and 0 below it: only a full window needs to say how many it left out.
+ * @param {DatabaseSync} db
+ * @param {{ projectId: string, window?: number }} scope
+ * @returns {AnswerFacts}
+ */
+export function activeKnowledgeFacts(db, { projectId, window = 0 }) {
+  const knowledge = countOf(db, "SELECT COUNT(*) FROM knowledge WHERE project_id = ? AND status = 'active'", projectId);
+  return { knowledge, countedKnowledge: knowledge >= window ? knowledge : 0 };
+}
+
+/**
+ * The pending items of a project whose Session is live.
+ * @param {DatabaseSync} db
+ * @param {{ projectId: string }} scope
+ * @returns {AnswerFacts}
+ */
+export function pendingItemFacts(db, { projectId }) {
+  return {
+    items: countOf(
+      db,
+      `SELECT COUNT(*) FROM outstanding_items i JOIN sessions s ON s.id = i.source_session_id AND s.voided_at IS NULL
+        WHERE i.project_id = ? AND i.status = 'pending'`,
+      projectId,
+    ),
+  };
+}
+
+/**
+ * The stored versions of a Knowledge page.
+ * @param {DatabaseSync} db
+ * @param {string} pageId
+ * @returns {AnswerFacts}
+ */
+export function pageVersionFacts(db, pageId) {
+  return { versions: countOf(db, "SELECT COUNT(*) FROM knowledge_page_versions WHERE page_id = ?", pageId) };
+}
+
+/**
+ * The events a Session recorded.
+ * @param {DatabaseSync} db
+ * @param {string} sessionId
+ * @returns {AnswerFacts}
+ */
+export function sessionEventFacts(db, sessionId) {
+  return { events: countOf(db, "SELECT COUNT(*) FROM work_events WHERE session_id = ?", sessionId) };
+}
+
+/**
+ * What the totals of a timeline count: the live Sessions that completed in a range of days, those among them that did
+ * not pass, the days that have one, and the Knowledge created in it. `dayProjects` are the lists it seeks, one per day
+ * and project.
+ * @param {DatabaseSync} db
+ * @param {{ from: string, to: string, projectId?: string }} range
+ * @returns {AnswerFacts}
+ */
+export function timelineTotalsFacts(db, { from, to, projectId }) {
+  const projects = projectId === undefined ? trackedProjectFacts(db).projects : 1;
+  const inScope =
+    projectId === undefined ? "project_id IN (SELECT id FROM projects WHERE status = 'tracked')" : "project_id = ?3";
+  const scope = projectId === undefined ? [from, to] : [from, to, projectId];
+  const days = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
+  const sessions = /** @type {AnswerFacts} */ (
+    /** @type {unknown} */ (
+      db
+        .prepare(
+          `SELECT COUNT(*) AS sessions, COUNT(DISTINCT date(completed_at)) AS activeDays,
+                  COUNT(*) FILTER (WHERE json_extract(verification_json, '$.status') IS NOT 'passed') AS unpassedSessions
+             FROM sessions WHERE voided_at IS NULL AND date(completed_at) BETWEEN ?1 AND ?2 AND ${inScope}`,
+        )
+        .get(...scope)
+    )
+  );
+  return {
+    ...sessions,
+    projects,
+    days,
+    dayProjects: days * projects,
+    createdKnowledge: countOf(
+      db,
+      `SELECT COUNT(*) FROM knowledge WHERE date(created_at) BETWEEN ?1 AND ?2 AND ${inScope}`,
+      ...scope,
+    ),
+  };
 }
 
 /**
@@ -230,8 +344,9 @@ export function hotspotFacts(db, { from, to, limit }) {
     leftOutChanges: read.length - changes.length,
     unpassedChanges: changes.filter(({ status }) => status !== "passed").length,
     files: files.length,
-    projects: countOf(db, "SELECT COUNT(*) FROM projects WHERE status = 'tracked'"),
+    projects: trackedProjectFacts(db).projects,
     listedFiles: listed.length,
+    listedChanges: listed.reduce((sum, { sessions }) => sum + sessions.length, 0),
     rankChanges,
     previews: previews.length,
     shortFiles: listed.filter(({ sessions }) => sessions.length < LISTED_FILE_PREVIEW).length,

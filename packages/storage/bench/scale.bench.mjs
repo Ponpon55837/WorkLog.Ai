@@ -156,7 +156,7 @@ function buildCases(context) {
   const { store, refs } = context;
   const big = refs.projects[0];
   // The reads whose cost follows their answer are asked in several shapes (lib/answer-shapes.mjs); each case is one.
-  const answers = answerCases(store, refs);
+  const answers = answerCases(store, refs, context.candidateRequestId);
   const graphFirst = store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE });
   if (!graphFirst.nextCursor) throw new Error("The graph benchmark needs a second page; the first page had no cursor.");
   context.firstGraphNodeIds = new Set(graphFirst.nodes.map((node) => node.id));
@@ -213,17 +213,17 @@ function buildCases(context) {
       name: "sessions.list",
       budget: "sessions.list",
       items: PAGE,
-      run: () => store.listSessionsPage({ projectId: big.id, trackedOnly: true, page: 1, pageSize: PAGE }),
+      answer: answers["sessions.list"],
     },
     {
       name: "sessions.list (page 40)",
       items: PAGE,
-      run: () => store.listSessionsPage({ projectId: big.id, trackedOnly: true, page: 40, pageSize: PAGE }),
+      answer: answers["sessions.list (page 40)"],
     },
     {
       name: "sessions.list (all projects)",
       items: PAGE,
-      run: () => store.listSessionsPage({ trackedOnly: true, page: 1, pageSize: PAGE }),
+      answer: answers["sessions.list (all projects)"],
     },
     {
       name: "sessions.cursor (all projects, voided only)",
@@ -235,7 +235,7 @@ function buildCases(context) {
       name: "sessions.cursor (all projects, rare Agent)",
       budget: "sessions.cursor (all projects, one Agent)",
       items: PAGE,
-      run: () => store.listSessionsByCursor({ trackedOnly: true, agentClient: "absent-agent" }, { limit: PAGE }),
+      answer: answers["sessions.cursor (all projects, rare Agent)"],
     },
     {
       name: "sessions.cursor (all projects, commit)",
@@ -252,12 +252,12 @@ function buildCases(context) {
       name: "session.detail",
       budget: "session.detail",
       items: 1,
-      run: () => store.getSessionDetail(refs.wideSessionId),
+      answer: answers["session.detail"],
     },
     {
       name: "knowledge.list",
       items: PAGE,
-      run: () => store.searchKnowledge({ projectId: big.id, page: 1, pageSize: PAGE }),
+      answer: answers["knowledge.list"],
     },
     {
       // Text search walks the newest matches by key and stops at the page's look-ahead row (#699 card 2).
@@ -277,7 +277,7 @@ function buildCases(context) {
       name: "outstanding.list",
       budget: "outstanding.list",
       items: PAGE,
-      run: () => store.listOutstandingItems({ projectId: big.id, status: "pending", page: 1, pageSize: PAGE }),
+      answer: answers["outstanding.list"],
     },
     {
       // A cursor page reads its items and one look-ahead row through the walk index, and counts nothing.
@@ -381,8 +381,8 @@ function buildCases(context) {
       items: 20,
       answer: answers["hotspots (date range)"],
     },
-    { name: "timeline (month)", items: 1, run: () => store.getTimeline({ from: "2026-03-01", to: "2026-03-31" }) },
-    { name: "timeline (year)", items: 1, run: () => store.getTimeline({ from: "2026-01-01", to: "2026-12-31" }) },
+    { name: "timeline (month)", items: 1, answer: answers["timeline (month)"] },
+    { name: "timeline (year)", items: 1, answer: answers["timeline (year)"] },
     { name: "attention", items: PAGE, run: () => store.getAttention({}) },
     { name: "dashboard.summary", items: 1, run: () => store.getDashboardSummary() },
     { name: "knowledgePages.list", items: PAGE, run: () => store.listKnowledgePages({}) },
@@ -398,7 +398,7 @@ function buildCases(context) {
       // at S, M and L), so its cost is the growth this case shows. It runs only when a person presses Delete.
       name: "knowledgePage.versionCount",
       items: 1,
-      run: () => store.countKnowledgePageVersions(refs.page0),
+      answer: answers["knowledgePage.versionCount"],
     },
     {
       name: "knowledgePage.context",
@@ -429,7 +429,7 @@ function buildCases(context) {
     {
       name: "candidates.context",
       items: 1,
-      run: () => store.getKnowledgeCandidateContext({ requestId: context.candidateRequestId }),
+      answer: answers["candidates.context"],
     },
     { name: "agentReview.pending", items: 1, run: () => store.listAgentReviewPending() },
   ];
