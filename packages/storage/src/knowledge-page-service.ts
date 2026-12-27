@@ -112,7 +112,7 @@ import {
 } from "./query/single-candidate.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import { refusal } from "./policy-helper.js";
-import { writeFor } from "./observation-stamp.js";
+import { forFolder, writeFor } from "./observation-stamp.js";
 
 function focusedContext(
   page: KnowledgePageRecord,
@@ -1274,7 +1274,7 @@ export class KnowledgePageService {
         ...(redactions.total > 0 ? { redactions } : {}),
       };
     };
-    return writeFor(this.db, decision, write);
+    return writeFor(this.db, forFolder(decision), write);
   }
 
   /** One snapshot: what the read shows, what it counts and what its token vouches for are of one moment. */
@@ -1412,7 +1412,7 @@ export class KnowledgePageService {
         ...nearLimitFields(knowledgePageLimits(page.sections)),
       };
     };
-    return writeFor(this.db, decision, write);
+    return writeFor(this.db, forFolder(decision), write);
   }
 
   public markChecked(input: MarkKnowledgePageCheckedInput): MarkKnowledgePageCheckedResult {
@@ -1451,7 +1451,7 @@ export class KnowledgePageService {
         ...codedWarnings(result ? [NOT_ADVANCED_WARNINGS[result]] : []),
       };
     };
-    return writeFor(this.db, decision, write);
+    return writeFor(this.db, forFolder(decision), write);
   }
 
   /** Runs inside the finalize transaction. When other Sessions finished in between, nothing moves, so none is hidden. */
@@ -1486,31 +1486,36 @@ export class KnowledgePageService {
   }
 
   public updatePage(input: UpdateKnowledgePageInput): UpdateKnowledgePageResult {
-    const row = this.findPageById(input.pageId);
-    if (!row) {
-      return { outcome: "not_found", pageId: input.pageId, reason: "Knowledge page does not exist." };
-    }
-    const decision = this.dependencies.checkProjectById(row.project_id);
-    if (!decision.allowed) {
-      return skipped(decision);
-    }
-    const invalid = this.invalidSources(row.project_id, input.sections);
-    if (invalid.length > 0) {
-      return {
-        outcome: "invalid_sources",
-        reason: "Every cited Session must belong to this project and must not be voided.",
-        sessionIds: invalid,
-      };
-    }
-    const written = this.writeVersion(row, input.title ?? row.title, input.sections, "web", {
-      ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
-    });
-    if ("refusal" in written) return written.refusal;
-    return {
-      outcome: "knowledge_page_updated",
-      page: this.recordFor(this.findPageById(row.id)!),
-      ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
+    const missing: UpdateKnowledgePageResult = {
+      outcome: "not_found",
+      pageId: input.pageId,
+      reason: "Knowledge page does not exist.",
     };
+    const scope = this.pageScope(input.pageId);
+    if (!scope) return missing;
+    const decision = this.dependencies.checkProjectById(scope.project_id);
+    if (!decision.allowed) return skipped(decision);
+    return writeFor(this.db, forFolder(decision), (): UpdateKnowledgePageResult => {
+      const row = this.findPageById(input.pageId);
+      if (!row) return missing;
+      const invalid = this.invalidSources(row.project_id, input.sections);
+      if (invalid.length > 0) {
+        return {
+          outcome: "invalid_sources",
+          reason: "Every cited Session must belong to this project and must not be voided.",
+          sessionIds: invalid,
+        };
+      }
+      const written = this.writeVersion(row, input.title ?? row.title, input.sections, "web", {
+        ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
+      });
+      if ("refusal" in written) return written.refusal;
+      return {
+        outcome: "knowledge_page_updated",
+        page: this.recordFor(this.findPageById(row.id)!),
+        ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
+      };
+    });
   }
 
   /**

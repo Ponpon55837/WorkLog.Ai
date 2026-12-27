@@ -89,8 +89,14 @@ describe("storage policy helpers", () => {
   it("returns a project only for an allowed decision", () => {
     expect(trackedProject(undefined)).toBeUndefined();
     expect(trackedProject(denied)).toBeUndefined();
-    expect(trackedProject({ allowed: true, projectStatus: "tracked", canonicalRoot: project.rootPath, project })).toBe(
-      project,
-    );
+    expect(
+      trackedProject({
+        allowed: true,
+        projectStatus: "tracked",
+        canonicalRoot: project.rootPath,
+        project,
+        grant: { checkoutRoot: null, followWorktrees: false },
+      }),
+    ).toBe(project);
   });
 });

@@ -63,7 +63,7 @@ import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { existingColumns } from "./stored-times.js";
 import { refusal } from "./policy-helper.js";
-import { writeFor } from "./observation-stamp.js";
+import { forFolder, writeFor } from "./observation-stamp.js";
 import { settledStatus } from "./request-settlement.js";
 
 interface CleanupDependencies {
@@ -755,7 +755,7 @@ export class OutstandingCleanupService {
       }
       return result as RequestOutstandingCleanupResult;
     };
-    return writeFor(this.db, decision, write);
+    return writeFor(this.db, forFolder(decision), write);
   }
 
   public submit(input: SubmitOutstandingCleanupProposalsInput): SubmitOutstandingCleanupProposalsResult {

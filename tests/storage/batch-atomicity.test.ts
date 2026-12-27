@@ -169,9 +169,9 @@ describe("a failure after the items of a backfill", () => {
   it("undoes the batch and the claim when the remaining items cannot be read", () => {
     const f = fixture();
     const { ids, requestId } = gaps(f, 2);
-    const service = (f.store as unknown as { metadataBackfillService: { getMetadataBackfillContext: () => unknown } })
+    const service = (f.store as unknown as { metadataBackfillService: { contextOf: () => unknown } })
       .metadataBackfillService;
-    vi.spyOn(service, "getMetadataBackfillContext").mockImplementation(() => {
+    vi.spyOn(service, "contextOf").mockImplementation(() => {
       throw new Error(REFUSED);
     });
     const before = dump(f.db);

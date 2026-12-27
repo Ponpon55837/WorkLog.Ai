@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
-import type { DiagramContentInput } from "../../packages/core/src/index.js";
+import type { DiagramContentInput, ProjectRecord } from "../../packages/core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { DiagramService } from "../../packages/storage/src/diagram-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -329,6 +329,7 @@ describe("Session diagrams", () => {
     const { store, root, finalize } = setup(true);
     const sessionId = finalize("race", [{ title: "Flow", ...native, source: flow }]).session.id;
     const [diagram] = store.getSessionDetail(sessionId)!.diagrams;
+    const [project] = store.listProjects() as [ProjectRecord];
     const databasePath = join(root, "diagrams.sqlite");
     const writer = new DatabaseSync(databasePath);
     const reader = new DatabaseSync(databasePath);
@@ -345,7 +346,13 @@ describe("Session diagrams", () => {
               .run(earlierVoid, "Voided elsewhere.", diagram!.id);
             landed = true;
           }
-          return { allowed: true, projectStatus: "tracked", canonicalRoot: root };
+          return {
+            allowed: true,
+            projectStatus: "tracked",
+            canonicalRoot: root,
+            project,
+            grant: { checkoutRoot: null, followWorktrees: false },
+          };
         },
         touchSession: () => undefined,
       });

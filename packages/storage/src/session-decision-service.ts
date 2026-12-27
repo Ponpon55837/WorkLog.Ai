@@ -17,9 +17,8 @@ import { pairSameWords, rankBy } from "./outstanding-item-matching.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { refusal } from "./policy-helper.js";
-import { movedOn } from "./observation-stamp.js";
+import { writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
 
 export interface SessionDecisionDraft {
@@ -357,9 +356,8 @@ export class SessionDecisionService {
       return refusal(policy, { decisionId: input.decisionId });
     }
     const projectId = policy.project.id;
-    return runImmediateTransaction(this.db, () => {
-      const moved = movedOn(this.db, policy);
-      if (moved) return refusal(moved, { decisionId: input.decisionId });
+    const asked = { decision: policy, identity: { decisionId: input.decisionId } };
+    return writeFor(this.db, asked, () => {
       const row = this.db
         .prepare("SELECT * FROM session_decisions WHERE id = ? AND project_id = ?")
         .get(input.decisionId, projectId) as SessionDecisionRow | undefined;

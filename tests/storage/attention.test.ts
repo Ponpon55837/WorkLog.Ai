@@ -381,7 +381,13 @@ describe("a kind whose comparison read fails", () => {
       ).run(project.id, item.id, item.updatedAt);
     const read = () => new Map();
     const service = new AttentionService(db, {
-      checkProjectById: () => ({ allowed: true, projectStatus: "tracked", canonicalRoot: "/fictional" }),
+      checkProjectById: () => ({
+        allowed: true,
+        projectStatus: "tracked",
+        canonicalRoot: "/fictional",
+        project,
+        grant: { checkoutRoot: null, followWorktrees: false },
+      }),
       refreshRequests: () => {},
       catchUp: () => {},
       pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),

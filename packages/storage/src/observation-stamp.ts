@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { PolicyDecision, ProjectGrant, ProjectRecord } from "@work-intelligence/core";
+import type { AllowedDecision, PolicyDecision, ProjectGrant, ProjectRecord } from "@work-intelligence/core";
 import { ProjectPolicyGate } from "@work-intelligence/project-policy";
 import { refusal, type Refusal } from "./policy-helper.js";
 import { ProjectRepository } from "./project-repository.js";
@@ -39,8 +39,6 @@ declare const held: unique symbol;
 export type Held<T> = T & { readonly [held]: true };
 
 export type Holds = <T extends Stamped>(observation: T | undefined) => Held<T> | undefined;
-
-type MemberDecision = Pick<PolicyDecision, "member" | "project" | "grant" | "canonicalRoot">;
 
 type StampRow = {
   root_path: string;
@@ -81,17 +79,17 @@ function readRow(
  */
 
 /** The refusal to answer with when the membership a decision rests on no longer holds; for use inside the transaction. */
-export function movedOn(
+function movedOn(
   db: DatabaseSync,
-  { member, project, grant, canonicalRoot }: MemberDecision,
+  member: readonly string[],
+  { project, grant, canonicalRoot }: AllowedDecision,
 ): Moved | undefined {
-  if (!member || !project || !grant) return undefined;
   const projects = new ProjectRepository(db);
   const now = new ProjectPolicyGate({
     readProjectByRootPath: (root) => projects.readByRootPath(root),
     readRepositoryProjects: () => ({ checkouts: member, projects: projects.readByRootPaths(member) }),
   }).checkCanonical(canonicalRoot);
-  if (now.allowed && stampOf(now.project!, now.grant!) === stampOf(project, grant)) return undefined;
+  if (now.allowed && stampOf(now.project, now.grant) === stampOf(project, grant)) return undefined;
   return changedSince(readRow(db, project.id)?.status);
 }
 
@@ -127,13 +125,10 @@ function holdingUnder(current: () => string | undefined): Holds {
  * folder: `holds` then drops what Git showed and the request's own values are written. Cost: a registered folder reads
  * the project's row once, which `holds` shares; a member folder reads what `movedOn` reads.
  */
-export function atWrite(
-  db: DatabaseSync,
-  decision: MemberDecision & { project: ProjectRecord },
-): { readonly moved: Moved } | { readonly holds: Holds } {
+function atWrite(db: DatabaseSync, decision: AllowedDecision): { readonly moved: Moved } | { readonly holds: Holds } {
   const { member, project } = decision;
   if (member) {
-    const moved = movedOn(db, decision);
+    const moved = movedOn(db, member, decision);
     return moved ? { moved } : { holds: holdingUnder(() => readRow(db, project.id)?.stamp) };
   }
   const row = readRow(db, project.id);
@@ -141,20 +136,47 @@ export function atWrite(
   return { moved: changedSince(row?.status) };
 }
 
+/** Names the one project a write is for, as the gate allowed it, and what a refusal says was asked for. */
+export interface OneProject<Identity extends object> {
+  readonly decision: AllowedDecision;
+  readonly identity: Identity;
+}
+
 /**
- * Runs a write whose project was decided before it, in one transaction that first asks `atWrite`, answering the refusal
- * with nothing written when the project was paused, moved or deleted since. What the write reads, it reads under the
- * lock it writes with. A catch-up of a projection comes before this call, never inside `write`.
+ * The scope of a request that names no project (a report or a backfill of all of them): no single row can refuse it, so
+ * its write tests each Session's project itself, under the lock.
  */
-export function writeFor<Written>(
+export const EVERY_PROJECT = { projects: "every" } as const;
+
+export type WriteScope<Identity extends object> = OneProject<Identity> | typeof EVERY_PROJECT;
+
+/** A write for the folder the request named. */
+export function forFolder(decision: AllowedDecision): OneProject<{ projectRoot: string }> {
+  return { decision, identity: { projectRoot: decision.canonicalRoot } };
+}
+
+/** A write for the project the request, or the record it names, belongs to. */
+export function forProject(decision: AllowedDecision): OneProject<{ projectId: string }> {
+  return { decision, identity: { projectId: decision.project.id } };
+}
+
+/*
+ *   write = one transaction { Allowed_txn(p) ; UPDATE ... WHERE state ; the rows the answer shows }
+ *   committed ⟹ the answer is made       refused ⟹ nothing is written
+ *
+ * The one way a write whose project was decided before its transaction runs. Only an allowed decision, or the explicit
+ * `EVERY_PROJECT`, is a scope, so a caller that has not decided does not compile. A stale request is recovered inside
+ * `write`, so a call waits for the lock once; a projection is caught up before this call, never inside `write`; what can
+ * only be read after the commit is a `supplement`.
+ */
+export function writeFor<Written, Identity extends object>(
   db: DatabaseSync,
-  decision: MemberDecision | undefined,
-  write: () => Written,
-): Written | Refusal<{ projectRoot: string }> {
-  if (!decision?.project) return write();
-  const { project, canonicalRoot } = decision;
+  scope: WriteScope<Identity>,
+  write: (holds: Holds) => Written,
+): Written | Refusal<Identity> {
   return runImmediateTransaction(db, () => {
-    const gate = atWrite(db, { ...decision, project });
-    return "moved" in gate ? refusal(gate.moved, { projectRoot: canonicalRoot }) : write();
+    if (!("decision" in scope)) return write(holdingUnder(() => undefined));
+    const gate = atWrite(db, scope.decision);
+    return "moved" in gate ? refusal(gate.moved, scope.identity) : write(gate.holds);
   });
 }

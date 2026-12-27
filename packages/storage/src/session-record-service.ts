@@ -11,6 +11,7 @@ import type {
   OutstandingItemSyncSummary,
   KnowledgeRecord,
   PendingCompleteness,
+  AllowedDecision,
   PolicyDecision,
   PrivateSelection,
   PrivateSelectionField,
@@ -111,7 +112,7 @@ import {
   type StoredGit,
 } from "./git-facts.js";
 import { advancedAtSql } from "./version-rank.js";
-import { atWrite } from "./observation-stamp.js";
+import { writeFor } from "./observation-stamp.js";
 import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
 import {
   combineRedactionSummaries,
@@ -179,7 +180,7 @@ function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null)
 export type MetadataObservation =
   | { readonly answer: UpdateSessionMetadataResult }
   | {
-      readonly decision: PolicyDecision;
+      readonly decision: AllowedDecision;
       readonly project: ProjectRecord;
       /** The checkout label of the record when Git was read. */
       readonly label: string | null;
@@ -451,18 +452,24 @@ export class SessionRecordService {
     }
 
     const project = decision.project;
-    const { written, session } = runImmediateSqlTransaction(this.db, () => {
+    type Written = {
+      written: ReturnType<SessionRecordService["applyVerification"]>;
+      session: WorkSessionRecord;
+    };
+    const asked = { decision, identity: { sessionId } };
+    const saved = writeFor(this.db, asked, (): Written | { outcome: "not_found"; sessionId: string } => {
+      if (!this.readSessionRow(sessionId)) return { outcome: "not_found", sessionId };
       const at = nowIso();
       const dateContent = holdSessionContent(this.db, sessionId);
       const written = this.applyVerification(sessionId, project.id, verification, new Map(), source, at);
       dateContent(at);
       // Read back inside: a write that is reported as failed leaves nothing behind.
       const session = this.dependencies.getSessionById(sessionId);
-      if (!session) {
-        throw new Error("Session verification was updated but could not be loaded.");
-      }
+      if (!session) throw new Error("Session verification was updated but could not be loaded.");
       return { written, session };
     });
+    if ("outcome" in saved) return saved;
+    const { written, session } = saved;
     const privateTagWarnings = privateTagWarningsOf(written.tags, "update");
     return {
       outcome: "updated",
@@ -717,12 +724,10 @@ export class SessionRecordService {
     const askedGit =
       headBefore !== undefined ||
       (commitRead !== undefined && !(commitRead.ok && commitRead.commit.given !== undefined));
-    const written = runImmediateSqlTransaction<
-      { answer: UpdateSessionMetadataResult } | { feedback: KnowledgeFeedbackResult; session: WorkSessionRecord }
-    >(this.db, () => {
-      const gate = atWrite(this.db, { ...decision, project });
-      if ("moved" in gate) return { answer: refusal(gate.moved, { sessionId: input.sessionId }) };
-      const { holds } = gate;
+    type Written =
+      { answer: UpdateSessionMetadataResult } | { feedback: KnowledgeFeedbackResult; session: WorkSessionRecord };
+    const asked = { decision, identity: { sessionId: input.sessionId } };
+    const written = writeFor(this.db, asked, (holds): Written => {
       // Nothing is written from the row read above: a caller waits for this lock while others write, so every value
       // that is not the request's comes from the row as it is now, and a field the call does not send is not written.
       const held = this.db
@@ -946,6 +951,7 @@ export class SessionRecordService {
       }
       return { feedback, session };
     });
+    if ("outcome" in written) return written;
     if ("answer" in written) return written.answer;
     const { feedback: knowledgeFeedback, session } = written;
     const changedFileChangesFollowUp = leavesChangedFiles ? undefined : getChangedFileChangesFollowUp(session);
@@ -1558,7 +1564,7 @@ export class SessionRecordService {
       printedSelection(selection),
     ]);
 
-    return runImmediateSqlTransaction(this.db, (): SaveSessionEditsResult => {
+    return writeFor(this.db, { decision, identity: { sessionId: input.sessionId } }, (): SaveSessionEditsResult => {
       const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
         { voided_at: string | null } | undefined;
       if (!current) return { outcome: "not_found", sessionId: input.sessionId };
@@ -1825,16 +1831,11 @@ export class SessionRecordService {
     const projectId = decision.project.id;
     const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");
     const reason = reasonResult.value || undefined;
-    return runImmediateSqlTransaction(this.db, () => {
+    return writeFor(this.db, { decision, identity: { evidenceId: input.evidenceId } }, (): SetEvidenceVoidResult => {
       const current = this.db.prepare("SELECT * FROM evidence WHERE id = ?").get(input.evidenceId) as
         EvidenceRow | undefined;
       if (!current) {
         return { outcome: "not_found", evidenceId: input.evidenceId };
-      }
-      // Read again under the write lock: the project may have been paused since the read above.
-      const allowedNow = this.dependencies.checkProjectById(current.project_id);
-      if (!allowedNow.allowed) {
-        return refusal(allowedNow, { evidenceId: input.evidenceId });
       }
       const duplicate = Boolean(current.voided_at) === input.voided;
       if (!duplicate) {

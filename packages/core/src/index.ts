@@ -2361,16 +2361,9 @@ export interface Refused {
   cause?: RefusalCause;
 }
 
-export interface PolicyDecision {
-  allowed: boolean;
-  project?: ProjectRecord;
-  /** Present with `allowed`. For the store's own readers of Git: no answer carries it. */
-  grant?: ProjectGrant;
+interface DecidedFolder {
   projectStatus: PolicyStatus;
   canonicalRoot: string;
-  reason?: string;
-  /** With a refusal of a folder that is not itself registered. */
-  cause?: RefusalCause;
   /**
    * The folder is not registered: the project is the one that follows the worktrees of this repository. The other
    * checkouts of the repository, verified when the decision was made: a write for the folder takes the same decision
@@ -2378,6 +2371,25 @@ export interface PolicyDecision {
    */
   member?: readonly string[];
 }
+
+export interface AllowedDecision extends DecidedFolder {
+  allowed: true;
+  project: ProjectRecord;
+  /** For the store's own readers of Git: no answer carries it. */
+  grant: ProjectGrant;
+  reason?: undefined;
+  cause?: undefined;
+}
+
+export interface RefusedDecision extends DecidedFolder {
+  allowed: false;
+  project?: ProjectRecord;
+  reason?: string;
+  /** With a refusal of a folder that is not itself registered. */
+  cause?: RefusalCause;
+}
+
+export type PolicyDecision = AllowedDecision | RefusedDecision;
 
 export type TransientNextStepCategory =
   | "uncommitted"
@@ -2821,7 +2833,9 @@ export interface MetadataBackfillResult {
 }
 
 export type MetadataBackfillPreviewResult = MetadataBackfillPreview | SkippedResult;
-export type MetadataBackfillBatchResult = MetadataBackfillResult | MetadataBackfillRequestNotReadyResult;
+/** `skipped`: the project of the request the batch names is not recorded now; nothing was written. */
+export type MetadataBackfillBatchResult =
+  MetadataBackfillResult | MetadataBackfillRequestNotReadyResult | ProjectIdSkippedResult;
 
 export const HANDOFF_IMPORT_DECISIONS = ["eligible", "excluded", "already_imported", "error"] as const;
 export type HandoffImportDecision = (typeof HANDOFF_IMPORT_DECISIONS)[number];
