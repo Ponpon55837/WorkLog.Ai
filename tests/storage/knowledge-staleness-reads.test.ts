@@ -38,13 +38,15 @@ function checkReads({ store, db }: Opened, seen: { stale: number; contradicted: 
     for (const item of answer.items) listed.set(item.id, item);
   }
   expect(listed.size).toBe(truths.length);
-  for (const { row, stale } of truths) {
+  for (const { row, later, broad } of truths) {
+    const stale = later.length > 0;
     const flag = listed.get(row.knowledge_id)!.possiblyStale;
-    const opened = openedKnowledge(store, roots.get(row.project_id)!.root_path, row.knowledge_id).possiblyStale;
+    const record = openedKnowledge(store, roots.get(row.project_id)!.root_path, row.knowledge_id);
+    const opened = record.possiblyStale;
     const newest = stale ? [row.latest_session_id, new Date(row.latest_at!).toISOString()] : [undefined, undefined];
     expect([flag?.sessionId, flag?.completedAt]).toEqual(newest);
     expect([opened?.sessionId, opened?.completedAt]).toEqual(newest);
-    if (stale) expect(opened!.sessionCount! > 1).toBe(row.previous_session_id !== null);
+    expect([opened?.sessionCount ?? 0, record.broadChangesSince ?? 0]).toEqual([later.length, broad.length]);
   }
   const waiting = truths.filter(({ row }) => row.reason !== null).map(({ row }) => ({ ...row, id: row.knowledge_id }));
   const reminders = store.getAttention({ kind: "knowledge", pageSize: 100 });

@@ -109,8 +109,15 @@ export function waitingTruth(db: DatabaseSync): Waiting[] {
   return waitingTruths(db).map(({ row }) => row);
 }
 
-/** Each row with whether later work changed what the record covers, which a contradiction or the archive hides in it. */
-export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: boolean }> {
+export interface WaitingTruth {
+  row: Waiting;
+  /** The later Sessions that changed what the record covers, which a contradiction or the archive hides in its row. */
+  later: string[];
+  /** The same of those that list too many files to count. */
+  broad: string[];
+}
+
+export function waitingTruths(db: DatabaseSync): WaitingTruth[] {
   const projects = new Map(
     all<{ id: string; name: string; root_path: string }>(db, "SELECT id, name, root_path FROM projects").map((row) => [
       row.id,
@@ -143,14 +150,14 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
       byId,
     );
     const baseline = answers.confirmedAt && answers.confirmedAt > k.created_at ? answers.confirmedAt : k.created_at;
-    const touching = sessions
+    const changing = sessions
       .filter((s) => s.project_id === k.project_id && s.voided_at === null && s.id !== k.session_id)
       .filter(({ completed_at: at }) => at > baseline)
-      .filter(({ names }) => names.length <= 20)
       .filter(({ names }) =>
         names.some((text) => patterns.some((pattern) => covers(pattern, formOf(text, name, root)))),
       )
       .sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at) || a.walk_seq - b.walk_seq);
+    const touching = changing.filter(({ names }) => names.length <= 20);
     const latest = touching.at(-1);
     const previous = touching.at(-2);
     const since = k.status !== "active" ? undefined : (answers.doubtedAt ?? latest?.completed_at);
@@ -167,7 +174,8 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
       previous_walk_seq: previous?.walk_seq ?? null,
       previous_session_id: previous?.id ?? null,
     };
-    return { row, stale: latest !== undefined };
+    const ids = (list: readonly SessionFact[]) => list.map(({ id }) => id);
+    return { row, later: ids(touching), broad: ids(changing.filter((session) => !touching.includes(session))) };
   });
 }
 
@@ -342,7 +350,8 @@ export class WaitingHistory {
       idempotencyKey: `r${(this.serial += 1)}`,
       kind: "gotcha",
       title: `Rule ${this.serial}`,
-      body: "Synthetic.",
+      // Chosen without a draw, so a seed stays the history it was.
+      body: `See ${FILES[this.serial % FILES.length]}.`,
       appliesTo: this.patterns(),
       ...(own ? { sessionId: own } : {}),
     });

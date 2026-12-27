@@ -1,8 +1,9 @@
 /*
  * What later Sessions say against Knowledge (#659), read from the rows of `projector/knowledge-waiting.ts`: a list reads
- * the flag and the newest change, one record on its own also how many Sessions there are and what they changed. Both
- * compare only with the patterns, name and root stored in that row. Without a projection that is up to date nothing is
- * flagged: `StalenessState` says so, and no reader tells the absence of a flag as "not stale".
+ * the flag and the newest change, a review also every later Session and what it changed. The counts of a record opened
+ * by itself are in `knowledge-later-counts.ts`. All compare only with the patterns, name and root stored in that row.
+ * Without a projection that is up to date nothing is flagged: `StalenessState` says so, and no reader tells the absence
+ * of a flag as "not stale".
  */
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -15,7 +16,7 @@ import { createAppliesToBudget, hasAppliesToSql } from "./applies-to-match.js";
 import { throughIndex } from "./database-schema.js";
 import { appliesToBreadthOf, breadthWindowOf, isBroadAppliesTo, touchedInWindow } from "./knowledge-breadth.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
-import { COUNTED_PATH_SQL, OVER_COUNTED_LIMIT_SQL } from "./projector/counted-paths.js";
+import { COUNTED_PATH_SQL } from "./projector/counted-paths.js";
 import {
   comparable,
   matchedPaths,
@@ -236,7 +237,7 @@ function changesOf(db: DatabaseSync, group: readonly Subject[]): Map<Subject, Ma
 }
 
 /** Those of `paths` that the Knowledge names; undefined when there was too much text to compare. */
-function directPathsOf(
+export function directPathsOf(
   { patterns, context }: Subject,
   text: KnowledgeTextRow,
   paths: readonly string[],
@@ -305,37 +306,4 @@ export function shownChanges(db: DatabaseSync, ids: readonly string[], shown: nu
     });
   }
   return result;
-}
-
-/**
- * The live Sessions after the baseline that list too many files to count and changed what the Knowledge covers. They
- * flag nothing. The cost follows the project's Sessions since the baseline, so it is for a record opened by itself.
- */
-export function broadChangesSince(db: DatabaseSync, id: string): number {
-  const row = db
-    .prepare(
-      `SELECT ${PATTERN_ROW_SQL} FROM ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")}
-       WHERE w.knowledge_id = ?`,
-    )
-    .get(id) as PatternRow | undefined;
-  if (!row) return 0;
-  const subject = toSubject(row);
-  if (subject.patterns.length === 0) return 0;
-  const rows = db
-    .prepare(
-      `SELECT s.id, p.path_key AS key
-       FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
-       CROSS JOIN ${throughIndex("sqlite_autoindex_session_paths_1", "p")} ON p.session_id = s.id
-       WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at > ? AND s.id IS NOT ?
-         AND ${OVER_COUNTED_LIMIT_SQL("s.id")} AND p.role = 'changed' AND p.key_head = 1`,
-    )
-    .iterate(subject.projectId, new Date(subject.baseline).toISOString(), subject.ownSessionId) as Iterable<{
-    id: string;
-    key: string;
-  }>;
-  const touching = new Set<string>();
-  for (const { id: sessionId, key } of rows) {
-    if (!touching.has(sessionId) && subject.matches(comparable(key, subject.context))) touching.add(sessionId);
-  }
-  return touching.size;
 }

@@ -37,15 +37,8 @@ import type {
 } from "@work-intelligence/core";
 import { broadAppliesToWarning, scanAppliesToBreadth } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
-import {
-  broadChangesSince,
-  laterChanges,
-  newestChanges,
-  readStaleness,
-  shownChanges,
-  type LaterChange,
-  type ShownChanges,
-} from "./knowledge-staleness.js";
+import { laterCounts, type LaterCounts } from "./knowledge-later-counts.js";
+import { laterChanges, newestChanges, readStaleness, shownChanges, type LaterChange } from "./knowledge-staleness.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
 import {
   runAfterImmediateTransaction,
@@ -100,12 +93,12 @@ export interface TrustedKnowledge {
   completeness?: PendingCompleteness;
 }
 
-type LaterCounts = Pick<KnowledgeStaleness, "sessionCount" | "directSessions" | "areaSessions">;
+type LaterCountLabels = Pick<KnowledgeStaleness, "sessionCount" | "directSessions" | "areaSessions">;
 
 /** The later Sessions of a record, and what a reader is shown of them when that was asked for. */
 export interface LaterSessions {
   changes: readonly LaterChange[];
-  shown?: { sessions: readonly AgentReviewLaterSession[]; counts: LaterCounts };
+  shown?: { sessions: readonly AgentReviewLaterSession[]; counts: LaterCountLabels };
 }
 
 interface AppliedKnowledgeRow {
@@ -279,10 +272,10 @@ function withdrawConvention(
   return true;
 }
 
-function countsOf({ changes, direct }: ShownChanges): LaterCounts {
+function countLabels({ sessions, direct }: Pick<LaterCounts, "sessions" | "direct">): LaterCountLabels {
   return {
-    sessionCount: changes.length,
-    ...(direct === undefined ? {} : { directSessions: direct, areaSessions: changes.length - direct }),
+    sessionCount: sessions,
+    ...(direct === undefined ? {} : { directSessions: direct, areaSessions: sessions - direct }),
   };
 }
 
@@ -536,11 +529,10 @@ export class KnowledgeService {
       const state = pending ? { completeness: pending } : {};
       if (!told) return state;
       const newest = newestChanges(this.db, [id]).get(id);
-      const later = shownChanges(this.db, [id], 0).get(id);
-      const broad = broadChangesSince(this.db, id);
+      const { broad, ...later } = laterCounts(this.db, id);
       return {
         ...state,
-        ...(newest && later ? { possiblyStale: { ...newest, ...countsOf(later) } } : {}),
+        ...(newest ? { possiblyStale: { ...newest, ...countLabels(later) } } : {}),
         ...(broad > 0 ? { broadChangesSince: broad } : {}),
       };
     });
@@ -598,7 +590,13 @@ export class KnowledgeService {
       return new Map(
         [...shownChanges(this.db, ids, shown)].map(([id, later]) => [
           id,
-          { changes: later.changes, shown: { sessions: later.newest, counts: countsOf(later) } },
+          {
+            changes: later.changes,
+            shown: {
+              sessions: later.newest,
+              counts: countLabels({ sessions: later.changes.length, direct: later.direct }),
+            },
+          },
         ]),
       );
     });
