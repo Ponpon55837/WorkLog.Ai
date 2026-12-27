@@ -246,12 +246,33 @@ export const DISTURBANCES = {
     w.user.updateProject(w.user.addProject(NAME, w.root).id, { status: "tracked" });
   },
   cancel: (w) => cancelOpen(w.user, w.ids),
+  /** Every open request turns out to be taken by an Agent 31 minutes ago, and nobody has read it since. */
+  stale: (w) => {
+    const startedAt = new Date(Date.now() - 31 * MINUTE).toISOString();
+    for (const table of ["agent_review", "knowledge_candidate", "report_synthesis", "metadata_backfill"])
+      w.user.databaseHandle
+        .prepare(`UPDATE ${table}_requests SET status = 'processing', started_at = ? WHERE status = 'pending'`)
+        .run(startedAt);
+  },
   upgrade: (w) =>
     void w.user.databaseHandle
       .prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'later', '2026-09-20')")
       .run(LATEST_SCHEMA_VERSION + 1),
 } as const satisfies Record<string, (w: WriteWorld) => void>;
 export type Disturbance = keyof typeof DISTURBANCES;
+
+/**
+ * What a call finds after the disturbance once another process has read what it changed. A stale request is recovered by
+ * whoever comes first, so a call that meets one answers as if a reader had: Answer(stale) = Answer(recovered).
+ */
+const READ_SINCE: Partial<Record<Disturbance, (w: WriteWorld) => void>> = {
+  stale: ({ user }) => {
+    user.listAgentReviewRequests();
+    user.listKnowledgeCandidates();
+    user.listReportSynthesisRequests();
+    user.listMetadataBackfillRequests();
+  },
+};
 
 export function cancelOpen(store: WorkIntelligenceStore, ids: Seeded["ids"]): void {
   store.cancelKnowledgeCandidateRequest(ids.candidateRequest!);
@@ -411,6 +432,13 @@ function wrongOnceStored(plain: Answer, answer: Answer, entry: WriteEntry): stri
   return committed(answer, entry) === committed(plain, entry) ? [] : [difference(plain, answer)];
 }
 
+/** Whether the call stored more than what any reader puts back: `left` before it, `settled` once a reader came. */
+function holdsMore(w: WriteWorld, left: string, settled: string, name: Disturbance): boolean {
+  if (stored(w) === left) return false;
+  READ_SINCE[name]?.(w);
+  return stored(w) !== settled;
+}
+
 /** What is wrong with the answer of a call disturbed before its commit: it answers as one sent after, whole or not at all. */
 function wrongBeforeStored(sequential: Answer, answer: Answer, changed: boolean, name: Disturbance): string[] {
   const wrong: string[] = [];
@@ -435,6 +463,8 @@ export async function disturbed(
   const act = DISTURBANCES[name];
   const first = worlds.open(entry);
   act(first);
+  READ_SINCE[name]?.(first);
+  const settled = stored(first);
   const sequential = await call(first, entry);
   const wrong: string[] = [];
   let points = 0;
@@ -453,7 +483,7 @@ export async function disturbed(
     const place = `${name} before step ${at} (${step.sql.replace(/\s+/gu, " ").slice(0, 60)}), ${step.stored ? "stored" : "not stored"}`;
     const faults = step.stored
       ? wrongOnceStored(plain.answer, answer, entry)
-      : wrongBeforeStored(sequential, answer, stored(w) !== left, name);
+      : wrongBeforeStored(sequential, answer, holdsMore(w, left, settled, name), name);
     wrong.push(...faults.map((fault) => `${place}: ${fault}`));
   }
   return { points, wrong };
