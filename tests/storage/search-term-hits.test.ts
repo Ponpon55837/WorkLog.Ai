@@ -81,14 +81,14 @@ describe("the hits of a query's terms", () => {
     expect(termReads(store, { q: "alpha", limit: 5 })).toEqual({ hits: 5, reads: [] });
   });
 
-  it("reads each term once, its hits in sight of the probe, and the number of chunks from the record", () => {
+  it("counts every chunk once and every hit of each term once", () => {
     const { store, db } = corpus();
-    const chunks = ["SELECT block", 1, 1, 0];
+    const chunks = db.prepare("SELECT id FROM search_fts_docsize").all().length;
     const once = (hits: number, sql: string, terms: string[]) => ({
       hits,
       reads: [
         [sql, terms.length, terms.length, truth(db, terms).sets.reduce((sum, { size }) => sum + size, 0)],
-        chunks,
+        ["SELECT COUNT(*) AS chunks", 1, 1, chunks],
       ],
     });
     const count = "SELECT COUNT(*) AS count";

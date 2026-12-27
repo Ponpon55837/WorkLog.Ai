@@ -1,7 +1,6 @@
 /* The words of a query in the full-text index: what each weighs in the ranking, and which chunks hold it. */
 import type { DatabaseSync } from "node:sqlite";
 import { ftsTermExpression } from "./search-text.js";
-import { fullTextRowCount } from "./sqlite-fts.js";
 
 export interface QueryTermHits {
   /** One weight per term: ln(1 + (N - n + 0.5) / (n + 0.5)), of N chunks, n of which hold the term. Always above 0. */
@@ -11,7 +10,8 @@ export interface QueryTermHits {
 }
 
 function weights(db: DatabaseSync, hits: number[]): number[] {
-  const chunks = fullTextRowCount(db, "search_fts");
+  // The full-text table's own list of its rows: the narrowest B-tree with one row each.
+  const { chunks } = db.prepare("SELECT COUNT(*) AS chunks FROM search_fts_docsize").get() as { chunks: number };
   return hits.map((count) => Math.log(1 + (chunks - count + 0.5) / (count + 0.5)));
 }
 

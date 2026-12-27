@@ -23,7 +23,7 @@ function formatVersion(version: SqliteVersion): string {
   return `${version.major}.${version.minor}.${version.patch}`;
 }
 
-export function compareSqliteVersions(left: SqliteVersion, right: SqliteVersion): number {
+function compareVersions(left: SqliteVersion, right: SqliteVersion): number {
   return left.major - right.major || left.minor - right.minor || left.patch - right.patch;
 }
 
@@ -54,16 +54,15 @@ export function assessSqliteWalResetFix(version: string): SqliteWalResetAssessme
   if (!parsed) return { version: version.trim(), affected: true, recognized: false };
 
   const normalized = formatVersion(parsed);
-  if (compareSqliteVersions(parsed, WAL_INTRODUCED) < 0)
-    return { version: normalized, affected: true, recognized: true };
+  if (compareVersions(parsed, WAL_INTRODUCED) < 0) return { version: normalized, affected: true, recognized: true };
 
   const patched = WAL_RESET_FIXES.some(
     (fix, index) =>
-      compareSqliteVersions(parsed, fix) >= 0 &&
+      compareVersions(parsed, fix) >= 0 &&
       (index === WAL_RESET_FIXES.length - 1 || (parsed.major === fix.major && parsed.minor === fix.minor)),
   );
   if (patched) return { version: normalized, affected: false, recognized: true };
 
-  const fixedIn = WAL_RESET_FIXES.find((fix) => compareSqliteVersions(fix, parsed) > 0)!;
+  const fixedIn = WAL_RESET_FIXES.find((fix) => compareVersions(fix, parsed) > 0)!;
   return { version: normalized, affected: true, fixedIn: formatVersion(fixedIn), recognized: true };
 }
