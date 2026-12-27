@@ -39,7 +39,8 @@ export const importedVerificationSchema = z.looseObject({
   gaps: importedTextListSchema.optional(),
 });
 
-export const importedEventDetailsSchema = z.record(z.string(), z.unknown()).nullable();
+/** Free-form: no reader needs a field of it, and a list reads as details without one. */
+export const importedEventDetailsSchema = z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]).nullable();
 
 export const importedAppliesToSchema = z
   .array(text.max(MAX_STORED_APPLIES_TO_ENTRY_LENGTH))
@@ -51,12 +52,12 @@ export const importedKnowledgeReviewSchema = z
 
 export const importedConventionWithdrawalSchema = z.looseObject({ at: text, by: text, reason: text }).nullable();
 
-/** `appliesTo` came later than the first snapshots, so a snapshot may lack it. */
+/** The history shows a field a snapshot lacks as empty, so none is needed; one that is there has its type. */
 export const importedKnowledgeSnapshotSchema = z.looseObject({
-  title: text,
-  body: text,
-  tags: importedTextListSchema,
-  references: importedTextListSchema,
+  title: text.nullish(),
+  body: text.nullish(),
+  tags: importedTextListSchema.nullish(),
+  references: importedTextListSchema.nullish(),
   appliesTo: importedTextListSchema.nullish(),
 });
 
