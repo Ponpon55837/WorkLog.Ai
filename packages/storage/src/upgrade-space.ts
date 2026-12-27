@@ -169,6 +169,22 @@ function largestPageCount(room: number, currentPages: number, pageSize: number):
   return low;
 }
 
+/** Which of the upgrade's folders are on one volume; one whose volume is unknown shares it with no other. */
+function sharedVolumes(
+  disk: UpgradeDisk,
+  folders: Readonly<Record<UpgradeSpaceShortfall["volume"], string>>,
+): { backupOnDatabase: boolean; temporaryOnDatabase: boolean; temporaryOnBackup: boolean } {
+  const database = disk.volume(folders.database);
+  const backup = disk.volume(folders.backup);
+  const temporary = disk.volume(folders.temporary);
+  const temporaryOnDatabase = database !== undefined && temporary === database;
+  return {
+    backupOnDatabase: database !== undefined && backup === database,
+    temporaryOnDatabase,
+    temporaryOnBackup: !temporaryOnDatabase && backup !== undefined && temporary === backup,
+  };
+}
+
 /**
  * Whether the upgrade of the file `db` holds fits, and the page count its transaction may reach. Read on the connection,
  * so a WAL left by an interrupted transaction (frames never committed, which the upgrade reuses) counts for nothing; its
@@ -188,12 +204,11 @@ export function planUpgradeSpace(
   const backupBytes = copy === "none" ? 0 : Math.max(0, pages - pragmaNumber(db, "freelist_count")) * pageSize;
   const databaseDirectory = dirname(resolve(databasePath));
   const temporaryDirectory = resolve(disk.temporaryDirectory());
-  const databaseVolume = disk.volume(databaseDirectory);
-  const backupVolume = disk.volume(backupDirectory);
-  const temporaryVolume = disk.volume(temporaryDirectory);
-  const backupOnDatabase = databaseVolume !== undefined && backupVolume === databaseVolume;
-  const temporaryOnDatabase = databaseVolume !== undefined && temporaryVolume === databaseVolume;
-  const temporaryOnBackup = !temporaryOnDatabase && backupVolume !== undefined && temporaryVolume === backupVolume;
+  const { backupOnDatabase, temporaryOnDatabase, temporaryOnBackup } = sharedVolumes(disk, {
+    database: databaseDirectory,
+    backup: backupDirectory,
+    temporary: temporaryDirectory,
+  });
   const short = (
     volume: UpgradeSpaceShortfall["volume"],
     directory: string,
