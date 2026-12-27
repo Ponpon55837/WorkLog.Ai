@@ -20,7 +20,13 @@ import { setTimeout } from "node:timers";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { projectionSettler } from "./lib/settle-projections.mjs";
-import { FIXTURE_EPOCH_MS, FIXTURE_ROOT, fileSha256, pinFixtureInputs } from "./lib/upgrade-fixture.mjs";
+import {
+  FIXTURE_EPOCH_MS,
+  FIXTURE_ROOT,
+  SCHEMA_46_TIME_COPIES,
+  fileSha256,
+  pinFixtureInputs,
+} from "./lib/upgrade-fixture.mjs";
 
 /*
  * The upgrade of an old database at scale (#659 B32): a synthetic file written by the base build (schema 46, the
@@ -28,8 +34,8 @@ import { FIXTURE_EPOCH_MS, FIXTURE_ROOT, fileSha256, pinFixtureInputs } from "./
  * 57, commit). Two spellings of the same data: T (1 stored time in 67 respelled) and W (every stored time respelled).
  * Each variant runs twice in a fresh process on a fresh copy: once plain (wall time only), once staged, where a probe
  * on node:sqlite records every statement with its stage, time and query plan, so each stage has its time and its scans.
- * The search index copies its document's time (`doc_date`, `TIME_COLUMN_COPIES`): each copy follows
- * its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It rebuilds, in
+ * The search index copies its document's time (`doc_date`; `SCHEMA_46_TIME_COPIES` in the old file, `TIME_COLUMN_COPIES`
+ * after the upgrade): each copy follows its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It rebuilds, in
  * that transaction too, only the Sessions whose event or snapshot order the respelling changes (F-1, B32 round 3); the
  * plain run times the first search after it.
  * A digest run per variant checks the acceptance: the two index tables and the FTS vocabulary after the upgrade hash
@@ -500,10 +506,10 @@ async function runBuild() {
   const tier = option("tier");
   const baseRoot = option("base");
   const workspace = option("workspace");
-  const { TIME_COLUMN_LIST, TIME_COLUMN_COPIES } = await coreModule();
+  const { TIME_COLUMN_LIST } = await coreModule();
   const { timeColumnCopyFollowSql } = await storageModule();
   const { generateScaleDatabase, listTheirOwnRows } = await import("./lib/synthetic-scale.mjs");
-  const copySql = TIME_COLUMN_COPIES.map(timeColumnCopyFollowSql);
+  const copySql = SCHEMA_46_TIME_COPIES.map(timeColumnCopyFollowSql);
   const generationStarted = performance.now();
   const generated = await generateScaleDatabase({
     tier,
