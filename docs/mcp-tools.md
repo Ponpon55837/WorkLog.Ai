@@ -256,6 +256,8 @@ MCP client 的 stdio 設定可使用：
 
 修改檔案前先查它的過去：對 tracked 專案的 1–3 個 repository 相對路徑，列出所有未作廢、且記錄的 `changedFiles` 或改名清單（新舊兩端）含有該路徑的 Session。只採用已記錄的關聯（`relation: "changed_files"`），不推論同時修改或相似檔名。接受 `/` 或 `\` 分隔，去掉 `./`；大小寫與 Unicode 組合由 `match` 決定；絕對路徑、`~`、磁碟代號與 `..` 段落會被拒絕。只讀資料庫中的記錄，不讀 worktree；非「記錄中」的專案安靜略過（`outcome: "skipped"`）。
 
+`paths` 是檔案路徑，不展開樣式。先照字面查（檔名本來就可以含 `*`、`?`、`[`）；沒有紀錄、且含這些字元或是資料夾（結尾是 `/`、寫成 `.`，或底下有檔案紀錄）時，整個呼叫回 `outcome: "not_a_file"`、`reason: "folder_or_pattern"` 與這些 `paths`，不回任何路徑的歷史（路徑索引還沒趕上時另帶 `completeness`）。這不代表它們沒有改動紀錄。資料夾只認得有單次變更不超過 20 個檔案的紀錄。
+
 | 參數 | 說明 |
 | --- | --- |
 | `projectRoot` | 必填，先通過 policy gate |

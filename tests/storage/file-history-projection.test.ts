@@ -295,12 +295,12 @@ describe("file history over the path tables: which path an input means", () => {
     });
   });
 
-  it("candidates: an empty input or the root itself has no record, and one path is answered once", () => {
+  it("candidates: an empty input or the root itself names no file, and one path is answered once", () => {
     const t = setup();
     t.finalize(["a.ts"]);
     t.w.settle();
     for (const path of ["   ", "./", t.p.root]) {
-      expect(t.read([path]).files[0]).toMatchObject({ totals: { sessions: 0 }, recent: { items: [] } });
+      expect(t.w.read({ projectRoot: t.p.root, paths: [path] })).toMatchObject({ outcome: "not_a_file" });
     }
     expect(t.read(["a.ts", "A.ts", "a.ts:3"]).files).toHaveLength(1);
     expect(t.read(["a.ts", "A.ts"], { match: "exact" }).files).toHaveLength(2);

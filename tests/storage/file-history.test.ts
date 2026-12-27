@@ -331,3 +331,58 @@ describe("file history", () => {
       expect(entry.recent.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
   });
 });
+
+describe("a path that names no file", () => {
+  const history = () => {
+    const world = setup();
+    world.finalize("a", ["src/auth/login.ts", "docs/a*b.md", "docs/why?.md", "app/[id]/page.tsx", "Makefile"]);
+    const ask = (...paths: string[]) => world.store.getFileHistory({ projectRoot: world.root, paths });
+    return { ...world, ask };
+  };
+  const sessionsOf = (result: ReturnType<WorkIntelligenceStore["getFileHistory"]>) =>
+    result.outcome === "file_history" ? result.files.map((file) => file.totals.sessions) : result.outcome;
+
+  it.each(["docs/a*b.md", "docs/why?.md", "app/[id]/page.tsx", "Makefile", "src/auth/login.ts/"])(
+    "finds the recorded file %s",
+    (path) => {
+      expect(sessionsOf(history().ask(path))).toEqual([1]);
+    },
+  );
+
+  it.each([
+    "src/auth/*.ts",
+    "src/**",
+    "src/auth/login.t?",
+    "src/auth/logi[n].ts",
+    "src",
+    "src/auth",
+    "SRC\\Auth",
+    "src/auth/",
+    "unrecorded/",
+    ".",
+    "./",
+    "src/.",
+  ])("says %j is no file instead of 0 Sessions", (path) => {
+    expect(history().ask(path)).toStrictEqual({ outcome: "not_a_file", reason: "folder_or_pattern", paths: [path] });
+  });
+
+  it.each(["src/auth/new.ts", "src/aut", "docs/a"])("still answers 0 for the unrecorded file %s", (path) => {
+    expect(sessionsOf(history().ask(path))).toEqual([0]);
+  });
+
+  it("tells nothing of any path when one of several names no file, and names each that does not", () => {
+    expect(history().ask("Makefile", "src/*.ts", "src")).toStrictEqual({
+      outcome: "not_a_file",
+      reason: "folder_or_pattern",
+      paths: ["src/*.ts", "src"],
+    });
+  });
+
+  it("looks below the folder of this project only", () => {
+    const world = history();
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-file-history-"));
+    tempDirs.push(root);
+    track(world.store, "Beacon", root);
+    expect(sessionsOf(world.store.getFileHistory({ projectRoot: root, paths: ["src/auth"] }))).toEqual([0]);
+  });
+});
