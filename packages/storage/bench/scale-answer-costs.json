@@ -126,6 +126,10 @@
       "growth": {
         "issue": "#658",
         "reason": "The history shows exact totals over every Session of the file (how many, verified, with decisions, with pending items)."
+      },
+      "rows": {
+        "issue": "#658",
+        "reason": "The history lists the best 5 rules for the file and says how many more there are, so every rule that may apply is read."
       }
     },
     "statements": [
@@ -176,6 +180,31 @@
         ],
         "fixedSteps": 29,
         "reason": "A row per Session of the file, sorted into a group per way the Sessions wrote the path."
+      },
+      {
+        "statement": "rules that may apply",
+        "match": [
+          "SELECT k.id, k.title, k.updated_at, CASE",
+          "FROM json_each(?) wanted CROSS JOIN knowledge_applies a"
+        ],
+        "perRow": [
+          {
+            "fact": "applicableRules",
+            "steps": 35,
+            "counted": "rows"
+          },
+          {
+            "fact": "sameNameRules",
+            "steps": 35,
+            "counted": "rows"
+          },
+          {
+            "fact": "pathParts",
+            "steps": 9
+          }
+        ],
+        "fixedSteps": 59,
+        "reason": "A seek per part of the path, then an index row and the Knowledge itself per rule found, sorted by its last change. A rule for a file of the same name in another folder is found too, and left out only by the matcher."
       }
     ]
   },

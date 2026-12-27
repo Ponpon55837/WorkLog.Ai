@@ -82,14 +82,17 @@ function addFewSessions(store, projectRoot) {
 
 /**
  * The Knowledge of `JUDGED_WORD`, for the Sessions to report on, the one of `WITHDRAWN_WORD`, whose only confirmation
- * was withdrawn, and the one of `UNJUDGED_WORD`, which nobody judged. Returns their ids.
+ * was withdrawn, and the one of `UNJUDGED_WORD`, which nobody judged. The first is a rule for the Sessions' file, the
+ * second for a file of the same name in another folder. Returns their ids.
  * @param {Store} store
  * @param {string} projectRoot
  */
 function addJudgedKnowledge(store, projectRoot) {
-  const ids = [JUDGED_WORD, WITHDRAWN_WORD, UNJUDGED_WORD].map((word) =>
-    recordControl(store, projectRoot, { title: `Judged control ${word}` }),
-  );
+  const ids = [
+    { word: JUDGED_WORD, appliesTo: [JUDGED_PATH] },
+    { word: WITHDRAWN_WORD, appliesTo: ["elsewhere/judged.ts"] },
+    { word: UNJUDGED_WORD },
+  ].map(({ word, appliesTo }) => recordControl(store, projectRoot, { title: `Judged control ${word}`, appliesTo }));
   store.updateKnowledge({ projectRoot, knowledgeId: ids[1], confirm: true });
   // A person withdraws a confirmation by undoing the review that made it; the row it leaves is this one.
   store.databaseHandle
@@ -155,7 +158,7 @@ function finalizeControl(store, projectRoot, input) {
  * Records one control Knowledge and returns its id.
  * @param {Store} store
  * @param {string} projectRoot
- * @param {{ title: string }} input
+ * @param {{ title: string, appliesTo?: string[] }} input
  * @returns {string}
  */
 function recordControl(store, projectRoot, input) {

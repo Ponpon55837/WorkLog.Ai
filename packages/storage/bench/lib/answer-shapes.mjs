@@ -84,7 +84,8 @@ const graphPath = (store, file) => ({
 const fileHistory = (store, project, path) => ({
   read: () => store.getFileHistory({ projectRoot: project.root, paths: [path] }),
   facts: () => fileHistoryFacts(store.databaseHandle, { projectId: project.id, path }),
-  answered: ({ files: [{ totals }] }) => ({
+  answered: ({ files: [{ totals }], knowledge, knowledgeOmitted = 0 }) => ({
+    applicableRules: knowledge.length + knowledgeOmitted,
     sessions: totals.sessions,
     pendingItems: totals.pendingItems,
     broadSessions: totals.broadChanges,
