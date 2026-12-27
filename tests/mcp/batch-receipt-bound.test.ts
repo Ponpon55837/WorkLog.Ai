@@ -238,7 +238,7 @@ describe(RESOLVE, () => {
       "both_lists",
     ];
     const ids = times(200, (index) => wideName(index));
-    const reasons = (["resolved", "superseded"] as const).flatMap((list) =>
+    const reasons = (["resolvedOutstandingItemIds", "supersededOutstandingItemIds"] as const).flatMap((list) =>
       ids.map((id, index) => ({
         id,
         list,
@@ -280,7 +280,7 @@ describe(RESOLVE, () => {
           outstandingItemWarnings: {
             reasons: ids.map((id, index) => ({
               id,
-              list: "resolved",
+              list: "resolvedOutstandingItemIds",
               code: "held_by_cleanup",
               requestId: holding[index],
             })),

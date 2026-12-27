@@ -32,7 +32,7 @@ function randomResult(pick: (n: number) => number, chance: (p: number) => boolea
     const code = CODES[i % CODES.length]!;
     return {
       id,
-      list: "resolved" as const,
+      list: "resolvedOutstandingItemIds" as const,
       code,
       ...(code === "held_by_cleanup" ? { requestId: wideId("q", i) } : {}),
     };
@@ -116,7 +116,14 @@ describe("finalize receipt invariants", () => {
         unresolvedIds: [id],
         unsupersededIds: [],
         message: "",
-        reasons: [{ id, list: "resolved", code, ...(code === "held_by_cleanup" ? { requestId: "req-1" } : {}) }],
+        reasons: [
+          {
+            id,
+            list: "resolvedOutstandingItemIds",
+            code,
+            ...(code === "held_by_cleanup" ? { requestId: "req-1" } : {}),
+          },
+        ],
       };
       result.relatedOutstandingItems = { items: [], omitted: 0, completeness: { state: "complete" } };
       result.continuedOutstandingItems = { items: [], omitted: 0, completeness: { state: "complete" } };

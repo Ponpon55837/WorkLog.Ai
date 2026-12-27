@@ -9,7 +9,6 @@ export {
 } from "./report-agent-view.js";
 export { AttentionPreferenceError } from "./attention-service.js";
 export { ReportPresentationError } from "./report-presentation-service.js";
-export { requestedLinks } from "./finalize-first-write.js";
 export { WorkIntelligenceStore, type WorkIntelligenceStoreOptions } from "./store.js";
 export type { FinalizeSessionContext, SeenHead, TrackedScopeInput } from "./store.js";
 export {

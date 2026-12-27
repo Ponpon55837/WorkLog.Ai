@@ -132,11 +132,11 @@ describe("an id too wide for the finalize receipt never disappears without a mar
     const warnings = (requestId: string) => ({
       outstandingItemWarnings: {
         unresolvedIds: [UUID(3)],
-        reasons: [{ id: UUID(3), list: "resolved", code: "held_by_cleanup", requestId }],
+        reasons: [{ id: UUID(3), list: "resolvedOutstandingItemIds", code: "held_by_cleanup", requestId }],
       },
     });
     expect(toFinalizeReceipt({}, finalized(warnings(UUID(4)))).unresolved).toEqual({
-      items: [{ id: UUID(3), list: "resolved", code: "held_by_cleanup", requestId: UUID(4) }],
+      items: [{ id: UUID(3), list: "resolvedOutstandingItemIds", code: "held_by_cleanup", requestId: UUID(4) }],
     });
     expect(toFinalizeReceipt({}, finalized(warnings(WIDE_ID))).unresolved).toEqual({ omitted: 1 });
   });

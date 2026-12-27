@@ -14,8 +14,9 @@ import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 
-// `unresolved` names what a finalize was asked and did not do, of each of the request's five lists:
-//   listed + omitted = the ids left out and still not done, and the call the guide names for a code does what it says.
+// `unresolved` names what a finalize was asked and did not do, by the argument that asked for it:
+//   listed + omitted = the ids left out and still not done,   an entry has `tool` ⟺ its code is not_saved,
+// and the call an entry or the guide names does what it says.
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -32,16 +33,26 @@ const work = (...nextSteps: string[]) => ({
   nextSteps,
 });
 
-/** The field of the request each list of `unresolved` speaks of. */
-const FIELDS = {
-  resolved: "resolvedOutstandingItemIds",
-  superseded: "supersededOutstandingItemIds",
-  link: "relatedSessionIds",
-  applied: "appliedKnowledgeIds",
-  contradicted: "contradictedKnowledgeIds",
+/** The call that does what a finalize could not, for each argument that can name something left out. */
+const SAVED_BY = {
+  resolvedOutstandingItemIds: { tool: "work_resolve_outstanding_items" },
+  supersededOutstandingItemIds: { tool: "work_resolve_outstanding_items" },
+  parentSessionId: { tool: "work_link_sessions", relation: "continues" },
+  relatedSessionIds: { tool: "work_link_sessions" },
+  appliedKnowledgeIds: { tool: "work_update_session_metadata" },
+  contradictedKnowledgeIds: { tool: "work_update_session_metadata" },
 } as const;
-type List = keyof typeof FIELDS;
-type Entry = { list: List; code: string; id?: string; index?: number; requestId?: string };
+type List = keyof typeof SAVED_BY;
+const LISTS = Object.keys(SAVED_BY) as List[];
+type Entry = {
+  list: List;
+  code: string;
+  id?: string;
+  index?: number;
+  requestId?: string;
+  tool?: string;
+  relation?: string;
+};
 type Receipt = { duplicate: boolean; session: { id: string }; unresolved?: { items?: Entry[]; omitted?: number } };
 
 function world() {
@@ -95,6 +106,12 @@ function world() {
   return { store, project, request, send, source, rule };
 }
 
+/** The arguments of the call an entry names, from the entry alone; an argument it does not give keeps its default. */
+const argumentsOf = ({ list, id, tool, relation }: Entry, sessionId: string) =>
+  tool === "work_link_sessions"
+    ? { sessionId, relatedSessionId: id, ...(relation ? { relation } : {}) }
+    : { sessionId, [list]: [id] };
+
 async function connect() {
   const here = world();
   const server = createWorkIntelligenceMcpServer(here.store, "0.1.0-test", LATEST_SCHEMA_VERSION);
@@ -115,36 +132,41 @@ async function connect() {
   const finalize = async (input: FinalizeSessionInput) =>
     (await call("work_write_idempotent", "work_finalize_session", input)) as Receipt;
   const link = (args: object) => call("work_write_overwrite", "work_link_sessions", args);
-  const metadata = (args: object) => call("work_write_overwrite", "work_update_session_metadata", args);
   const resolve = (args: object) => call("work_write_overwrite", "work_resolve_outstanding_items", args);
   const read = (operation: string, args: object) => call("work_read", operation, args);
-  return { ...here, call, finalize, link, metadata, resolve, read };
+  const save = (entry: Entry, sessionId: string) =>
+    call("work_write_overwrite", entry.tool!, argumentsOf(entry, sessionId));
+  return { ...here, finalize, link, resolve, read, save };
 }
 
 const entries = (receipt: Receipt) => receipt.unresolved?.items ?? [];
 const told = (receipt: Receipt) => entries(receipt).length + (receipt.unresolved?.omitted ?? 0);
 
 describe("an entry of each list, for every code", () => {
-  const ITEM_CODES = ["not_pending", "source_voided", "held_by_cleanup", "not_earlier", "open_now"];
+  const ITEM_CODES = ["not_pending", "source_voided", "held_by_cleanup", "not_earlier", "not_saved"];
   // Written out apart from the code: which codes give a place and which an id.
+  const ITEMS = { placed: ["not_found", "other_project"], named: ITEM_CODES };
+  const LINKS = {
+    placed: ["related_not_found", "related_not_tracked"],
+    named: ["same_session", "removed_by_person", "not_saved"],
+  };
+  const KNOWLEDGE = { placed: ["not_found"], named: ["not_saved"] };
   const TABLE = {
-    resolved: { placed: ["not_found", "other_project"], named: ITEM_CODES },
-    superseded: { placed: ["not_found", "other_project"], named: ITEM_CODES },
-    link: {
-      placed: ["related_not_found", "related_not_tracked"],
-      named: ["same_session", "removed_by_person", "open_now"],
-    },
-    applied: { placed: ["not_found"], named: ["open_now"] },
-    contradicted: { placed: ["not_found"], named: ["open_now"] },
+    resolvedOutstandingItemIds: ITEMS,
+    supersededOutstandingItemIds: ITEMS,
+    parentSessionId: LINKS,
+    relatedSessionIds: LINKS,
+    appliedKnowledgeIds: KNOWLEDGE,
+    contradictedKnowledgeIds: KNOWLEDGE,
   } as const satisfies Record<List, { placed: readonly string[]; named: readonly string[] }>;
-  const cases = (Object.keys(TABLE) as List[]).flatMap((list) => [
+  const cases = LISTS.flatMap((list) => [
     ...TABLE[list].placed.map((code) => ({ list, code, placed: true })),
     ...TABLE[list].named.map((code) => ({ list, code, placed: false })),
   ]);
 
+  const lines = FINALIZE_RECEIPT_GUIDE.split("\n");
   /** The guide's part for one list: from the heading that names it to the next heading. */
   const linesOf = (list: List) => {
-    const lines = FINALIZE_RECEIPT_GUIDE.split("\n");
     const start = lines.findIndex((line) => line.endsWith(":") && line.slice(0, -1).split(", ").includes(list));
     const end = lines.findIndex((line, index) => index > start && !line.startsWith("- "));
     return lines.slice(start + 1, end === -1 ? undefined : end);
@@ -155,7 +177,7 @@ describe("an entry of each list, for every code", () => {
     const id = UUID(7);
     const requestId = code === "held_by_cleanup" ? { requestId: UUID(8) } : {};
     const reason = { id, list, code, ...requestId };
-    const item = list === "resolved" || list === "superseded";
+    const item = TABLE[list] === ITEMS;
     const result = {
       outcome: "finalized",
       duplicate: false,
@@ -163,61 +185,69 @@ describe("an entry of each list, for every code", () => {
       ...(item
         ? {
             outstandingItemWarnings: {
-              unresolvedIds: list === "resolved" ? [id] : [],
-              unsupersededIds: list === "superseded" ? [id] : [],
+              unresolvedIds: list === "resolvedOutstandingItemIds" ? [id] : [],
+              unsupersededIds: list === "supersededOutstandingItemIds" ? [id] : [],
               reasons: [reason],
             },
           }
         : { referenceWarnings: [reason] }),
     };
-    const receipt = toFinalizeReceipt({ [FIELDS[list]]: ["fictional-other", id] }, result as never);
+    const single = list === "parentSessionId";
+    // The other argument for links holds the id too, at a place of its own: a place is of the argument it came in.
+    const sent = single ? { parentSessionId: id, relatedSessionIds: ["a", "b", id] } : { [list]: ["other", id] };
+    const receipt = toFinalizeReceipt(sent, result as never);
+    const place = single ? {} : { index: 1 };
+    const call = code === "not_saved" ? SAVED_BY[list] : {};
     expect(receipt.unresolved).toEqual({
-      items: [placed ? { list, code, index: 1 } : { id, list, code, ...requestId }],
+      items: [placed ? { list, code, ...place } : { id, list, code, ...requestId, ...call }],
     });
     expect(JSON.stringify(receipt).includes(id)).toBe(!placed);
-    expect(codesOf(list)).toContain(code);
   });
 
-  it("has no line in the guide for a code that is not one of the list's", () => {
-    for (const list of Object.keys(TABLE) as List[]) {
-      expect(codesOf(list).sort()).toEqual([...TABLE[list].placed, ...TABLE[list].named].sort());
+  it("has a line in the guide for each code of the list and no other, and one for not_saved of any list", () => {
+    for (const list of LISTS) {
+      expect([...codesOf(list), "not_saved"].sort()).toEqual([...TABLE[list].placed, ...TABLE[list].named].sort());
     }
+    expect(lines.filter((line) => line.startsWith("- not_saved: "))).toHaveLength(1);
   });
 
-  it("counts a parentSessionId as the first place of the links", () => {
+  it("counts the places of relatedSessionIds apart from parentSessionId, which has none", () => {
     const { request, project, send } = world();
     const { root } = project("here");
     const input = request(root, "k", { parentSessionId: UUID(1), relatedSessionIds: [UUID(2)] });
     expect(toFinalizeReceipt(input, send(input)).unresolved).toEqual({
-      items: [0, 1].map((index) => ({ list: "link", code: "related_not_found", index })),
+      items: [
+        { list: "parentSessionId", code: "related_not_found" },
+        { list: "relatedSessionIds", code: "related_not_found", index: 0 },
+      ],
     });
   });
 });
 
-describe("the call the guide names for a code", () => {
-  it("open_now of a link: work_link_sessions joins them, as a continuation for the parent", async () => {
-    const { store, project, request, source, finalize, link, read } = await connect();
+describe("the call an entry or the guide names for a code", () => {
+  it("not_saved of a link: the entry's call joins them, as a continuation for the parent", async () => {
+    const { store, project, request, source, finalize, link, read, save } = await connect();
     const [here, other] = [project("here"), project("other")];
     const [parent, related] = [source(other, "parent", []).id, source(other, "related", []).id];
     store.updateProject(other.id, { status: "paused" });
     const input = request(here.root, "k", { parentSessionId: parent, relatedSessionIds: [related] });
     const first = await finalize(input);
-    expect(entries(first)).toEqual([0, 1].map((index) => ({ list: "link", code: "related_not_tracked", index })));
+    expect(entries(first)).toEqual([
+      { list: "parentSessionId", code: "related_not_tracked" },
+      { list: "relatedSessionIds", code: "related_not_tracked", index: 0 },
+    ]);
     const sessionId = first.session.id;
     expect(await link({ sessionId, relatedSessionId: related })).toMatchObject({ code: "related_not_tracked" });
 
     store.updateProject(other.id, { status: "tracked" });
-    expect(entries(await finalize(input))).toEqual([
-      { id: parent, list: "link", code: "open_now" },
-      { id: related, list: "link", code: "open_now" },
+    const now = entries(await finalize(input));
+    expect(now).toEqual([
+      { id: parent, list: "parentSessionId", code: "not_saved", tool: "work_link_sessions", relation: "continues" },
+      { id: related, list: "relatedSessionIds", code: "not_saved", tool: "work_link_sessions" },
     ]);
-    const joined = { outcome: "session_link_updated", duplicate: false };
-    expect(await link({ sessionId, relatedSessionId: parent, relation: "continues", linked: true })).toMatchObject(
-      joined,
-    );
-    expect(await link({ sessionId, relatedSessionId: related, relation: "related", linked: true })).toMatchObject(
-      joined,
-    );
+    for (const entry of now) {
+      expect(await save(entry, sessionId)).toMatchObject({ outcome: "session_link_updated", duplicate: false });
+    }
     expect(await finalize(input)).not.toHaveProperty("unresolved");
     expect(await read("work_get_session", { sessionId })).toMatchObject({
       links: {
@@ -234,7 +264,7 @@ describe("the call the guide names for a code", () => {
     const here = project("here");
     const meant = source(here, "meant", []).id;
     const first = await finalize(request(here.root, "k", { relatedSessionIds: [UUID(1)] }));
-    expect(entries(first)).toEqual([{ list: "link", code: "related_not_found", index: 0 }]);
+    expect(entries(first)).toEqual([{ list: "relatedSessionIds", code: "related_not_found", index: 0 }]);
     expect(JSON.stringify(await read("work_list_sessions", { projectRoot: here.root }))).toContain(meant);
     expect(await link({ sessionId: first.session.id, relatedSessionId: meant })).toMatchObject({
       outcome: "session_link_updated",
@@ -252,16 +282,18 @@ describe("the call the guide names for a code", () => {
     store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: false });
     const input = request(here.root, "k", { relatedSessionIds: [other, sessionId] });
     expect(entries(await finalize(input))).toEqual([
-      { id: other, list: "link", code: "removed_by_person" },
-      { id: sessionId, list: "link", code: "same_session" },
+      { id: other, list: "relatedSessionIds", code: "removed_by_person" },
+      { id: sessionId, list: "relatedSessionIds", code: "same_session" },
     ]);
     expect(await link({ sessionId, relatedSessionId: sessionId })).toMatchObject({ code: "same_session" });
     expect(await link({ sessionId, relatedSessionId: other })).toMatchObject({ outcome: "session_link_updated" });
-    expect(entries(await finalize(input))).toEqual([{ id: sessionId, list: "link", code: "same_session" }]);
+    expect(entries(await finalize(input))).toEqual([
+      { id: sessionId, list: "relatedSessionIds", code: "same_session" },
+    ]);
   });
 
-  it("Knowledge not_found and open_now: the search lists what there is, and the metadata update reports it", async () => {
-    const { store, project, request, rule, finalize, metadata, read } = await connect();
+  it("Knowledge not_found and not_saved: the search lists what there is, and the entry's call reports it", async () => {
+    const { store, project, request, rule, finalize, read, save } = await connect();
     const here = project("here");
     const elsewhere = world();
     const there = elsewhere.project("there");
@@ -270,21 +302,20 @@ describe("the call the guide names for a code", () => {
     const input = request(here.root, "k", { appliedKnowledgeIds: [known, used], contradictedKnowledgeIds: [wrong] });
     const first = await finalize(input);
     expect(entries(first)).toEqual([
-      { list: "applied", code: "not_found", index: 1 },
-      { list: "contradicted", code: "not_found", index: 0 },
+      { list: "appliedKnowledgeIds", code: "not_found", index: 1 },
+      { list: "contradictedKnowledgeIds", code: "not_found", index: 0 },
     ]);
     const found = JSON.stringify(await read("work_search_knowledge", { projectRoot: here.root }));
     expect([known, used, wrong].map((id) => found.includes(id))).toEqual([true, false, false]);
 
     const bundle = elsewhere.store.exportProjectData({ type: "project", projectId: there.id });
     store.importProjectData({ bundle, remap: [{ from: there.root, to: here.root }] } as never);
-    expect(entries(await finalize(input))).toEqual([
-      { id: used, list: "applied", code: "open_now" },
-      { id: wrong, list: "contradicted", code: "open_now" },
+    const now = entries(await finalize(input));
+    expect(now).toEqual([
+      { id: used, list: "appliedKnowledgeIds", code: "not_saved", tool: "work_update_session_metadata" },
+      { id: wrong, list: "contradictedKnowledgeIds", code: "not_saved", tool: "work_update_session_metadata" },
     ]);
-    const sessionId = first.session.id;
-    const reported = await metadata({ sessionId, appliedKnowledgeIds: [used], contradictedKnowledgeIds: [wrong] });
-    expect(reported).not.toHaveProperty("knowledgeWarnings");
+    for (const entry of now) expect(await save(entry, first.session.id)).not.toHaveProperty("knowledgeWarnings");
     expect(await finalize(input)).not.toHaveProperty("unresolved");
   });
 
@@ -301,11 +332,11 @@ describe("the call the guide names for a code", () => {
     const input = request(here.root, "k", { completedAt: day(5), resolvedOutstandingItemIds });
     const first = await finalize(input);
     const same = [
-      { id: closed, list: "resolved", code: "not_pending" },
-      { id: voided.items[0], list: "resolved", code: "source_voided" },
+      { id: closed, list: "resolvedOutstandingItemIds", code: "not_pending" },
+      { id: voided.items[0], list: "resolvedOutstandingItemIds", code: "source_voided" },
     ];
     expect(entries(first)).toEqual(
-      expect.arrayContaining([...same, { list: "resolved", code: "other_project", index: 3 }]),
+      expect.arrayContaining([...same, { list: "resolvedOutstandingItemIds", code: "other_project", index: 3 }]),
     );
     expect(await finalize(input)).toEqual({ ...first, duplicate: true });
     const answer = await resolve({ sessionId: first.session.id, resolvedOutstandingItemIds });
@@ -314,8 +345,8 @@ describe("the call the guide names for a code", () => {
     expect(JSON.stringify(answer)).toContain("other_project");
   });
 
-  it("held_by_cleanup and open_now of an item of either list: the item tool closes it once the hold is gone", async () => {
-    const { store, project, request, source, finalize, resolve } = await connect();
+  it("held_by_cleanup and not_saved of an item of either list: the entry's call closes it once the hold is gone", async () => {
+    const { store, project, request, source, finalize, save } = await connect();
     const here = project("here");
     const [done, replaced] = source(here, "seed", ["Water the trees", "Mend the gate"]).items;
     const cleanup = store.createOutstandingCleanupRequest({ projectId: here.id, idempotencyKey: "clean" });
@@ -325,29 +356,39 @@ describe("the call the guide names for a code", () => {
     const first = await finalize(input);
     const requestId = cleanup.request.id;
     expect(entries(first)).toEqual([
-      { id: done, list: "resolved", code: "held_by_cleanup", requestId },
-      { id: replaced, list: "superseded", code: "held_by_cleanup", requestId },
+      { id: done, list: "resolvedOutstandingItemIds", code: "held_by_cleanup", requestId },
+      { id: replaced, list: "supersededOutstandingItemIds", code: "held_by_cleanup", requestId },
     ]);
     store.cancelOutstandingCleanupRequest(requestId);
-    expect(entries(await finalize(input))).toEqual([
-      { id: done, list: "resolved", code: "open_now" },
-      { id: replaced, list: "superseded", code: "open_now" },
+    const now = entries(await finalize(input));
+    expect(now).toEqual([
+      { id: done, list: "resolvedOutstandingItemIds", code: "not_saved", tool: "work_resolve_outstanding_items" },
+      { id: replaced, list: "supersededOutstandingItemIds", code: "not_saved", tool: "work_resolve_outstanding_items" },
     ]);
-    expect(await resolve({ sessionId: first.session.id, ...asked })).not.toHaveProperty("unresolved");
+    const saved = [];
+    for (const entry of now) saved.push(await save(entry, first.session.id));
+    expect(saved).toMatchObject([
+      { resolved: 1, superseded: 0 },
+      { resolved: 0, superseded: 1 },
+    ]);
     expect(await finalize(input)).not.toHaveProperty("unresolved");
   });
 });
 
-describe("twenty entries in each of the five lists", () => {
+describe("twenty entries in each list of ids", () => {
   it("fit the receipt, listed and omitted adding up to every one, with some of each list shown", async () => {
     const { project, request, finalize } = await connect();
     const here = project("here");
     const twenty = (from: number) => Array.from({ length: 20 }, (_, index) => UUID(from + index));
-    const lists = Object.fromEntries(Object.values(FIELDS).map((field, index) => [field, twenty(100 * (index + 1))]));
-    const input = request(here.root, "k", { ...lists, workSummary: work("Paint the fence") });
+    const lists = Object.fromEntries(LISTS.map((list, index) => [list, twenty(100 * (index + 1))]));
+    const input = request(here.root, "k", {
+      ...lists,
+      parentSessionId: UUID(1),
+      workSummary: work("Paint the fence"),
+    });
     const first = await finalize(input);
-    expect(told(first)).toBe(100);
-    expect(new Set(entries(first).map(({ list }) => list))).toEqual(new Set(Object.keys(FIELDS)));
+    expect(told(first)).toBe(101);
+    expect(new Set(entries(first).map(({ list }) => list))).toEqual(new Set(LISTS));
     expect(await finalize(input)).toEqual({ ...first, duplicate: true });
   });
 });
@@ -393,23 +434,24 @@ describe("whatever others do between two calls", () => {
     const sessionId = start.session.id;
     store.linkSessions({ sessionId, relatedSessionId: unlinked, relation: "related", linked: false });
 
+    const parent = chance(0.5) ? "apart" : "missing";
     type Cause = { list: List; id: string; code?: string; since?: () => string | undefined };
     const causes: Cause[] = [
-      { list: "resolved", id: own.items[0]! },
-      { list: "resolved", id: own.items[1]!, code: "not_pending" },
+      { list: "resolvedOutstandingItemIds", id: own.items[0]! },
+      { list: "resolvedOutstandingItemIds", id: own.items[1]!, code: "not_pending" },
       {
-        list: "resolved",
+        list: "resolvedOutstandingItemIds",
         id: voided.items[0]!,
         code: "source_voided",
         since: () => {
           store.setSessionVoid({ sessionId: voided.id, voided: false });
-          if (chance(0.5)) return "open_now";
+          if (chance(0.5)) return "not_saved";
           store.updateOutstandingItemStatus(voided.items[0]!, "completed", "web");
           return undefined;
         },
       },
       {
-        list: "superseded",
+        list: "supersededOutstandingItemIds",
         id: theirs.items[0]!,
         code: "other_project",
         // How an item of another project stands there is not said here.
@@ -418,40 +460,50 @@ describe("whatever others do between two calls", () => {
           return "other_project";
         },
       },
-      { list: "superseded", id: `${key}-no-item`, code: "not_found" },
-      { list: "link", id: `${key}-no-session`, code: "related_not_found" },
+      { list: "supersededOutstandingItemIds", id: `${key}-no-item`, code: "not_found" },
       {
-        list: "link",
+        list: parent === "missing" ? "parentSessionId" : "relatedSessionIds",
+        id: `${key}-no-session`,
+        code: "related_not_found",
+      },
+      {
+        list: parent === "apart" ? "parentSessionId" : "relatedSessionIds",
         id: apart,
         code: "related_not_tracked",
         since: () => {
           store.updateProject(paused.id, { status: "tracked" });
-          if (chance(0.5)) return "open_now";
+          if (chance(0.5)) return "not_saved";
           store.linkSessions({ sessionId: apart, relatedSessionId: sessionId, relation: "related", linked: true });
           return undefined;
         },
       },
       {
-        list: "link",
+        list: "relatedSessionIds",
         id: unlinked,
         code: "removed_by_person",
         since: () =>
           void store.linkSessions({ sessionId, relatedSessionId: unlinked, relation: "related", linked: true }),
       },
-      { list: "applied", id: known },
-      { list: "applied", id: `${key}-no-rule`, code: "not_found" },
-      { list: "contradicted", id: foreignRule, code: "not_found" },
+      { list: "appliedKnowledgeIds", id: known },
+      { list: "appliedKnowledgeIds", id: `${key}-no-rule`, code: "not_found" },
+      { list: "contradictedKnowledgeIds", id: foreignRule, code: "not_found" },
     ];
     const named = causes.filter(() => chance(0.6));
     const idsOf = (list: List) => named.filter((cause) => cause.list === list).map(({ id }) => id);
     const input = request(here.root, key, {
-      ...Object.fromEntries((Object.keys(FIELDS) as List[]).map((list) => [FIELDS[list], idsOf(list)])),
+      ...Object.fromEntries(LISTS.map((list) => [list, idsOf(list)])),
+      parentSessionId: idsOf("parentSessionId")[0],
       workSummary: work("Paint the fence"),
       startedAt: day(2),
     });
     return { sessionId, input, named };
   }
 
+  const CALLS: Record<string, (store: WorkIntelligenceStore, args: object) => unknown> = {
+    work_resolve_outstanding_items: (store, args) => store.resolveOutstandingItems(args as never),
+    work_link_sessions: (store, args) => store.linkSessions({ relation: "related", linked: true, ...args } as never),
+    work_update_session_metadata: (store, args) => store.updateSessionMetadata(args as never),
+  };
   const reasonsOf = (result: ReturnType<ReturnType<typeof world>["send"]>) =>
     [...(result.outstandingItemWarnings?.reasons ?? []), ...(result.referenceWarnings ?? [])]
       .map(({ id, list, code }) => `${list} ${id} ${code}`)
@@ -480,7 +532,7 @@ describe("whatever others do between two calls", () => {
         if (code === undefined) return [];
         const now = since && chance(0.5) ? since() : code;
         seen.dropped += now === undefined ? 1 : 0;
-        seen.opened += now === "open_now" ? 1 : 0;
+        seen.opened += now === "not_saved" ? 1 : 0;
         return now === undefined ? [] : [`${list} ${id} ${now}`];
       });
       const voided = chance(0.1);
@@ -490,8 +542,15 @@ describe("whatever others do between two calls", () => {
       const changed = fingerprintConnection(f.store.databaseHandle);
       const last = f.send(input);
       expect(reasonsOf(last)).toEqual(voided ? [] : still.sort());
-      expect(told(toFinalizeReceipt(input, last) as unknown as Receipt)).toBe(voided ? 0 : still.length);
+      const said = toFinalizeReceipt(input, last) as unknown as Receipt;
+      expect(told(said)).toBe(voided ? 0 : still.length);
       expect(fingerprintConnection(f.store.databaseHandle)).toEqual(changed);
+
+      for (const entry of entries(said)) {
+        expect(entry.tool !== undefined, JSON.stringify(entry)).toBe(entry.code === "not_saved");
+        if (entry.tool) CALLS[entry.tool]!(f.store, argumentsOf(entry, sessionId));
+      }
+      expect(reasonsOf(f.send(input))).toEqual(reasonsOf(last).filter((reason) => !reason.endsWith(" not_saved")));
     }
     // Not vacuous: every kind of change came up.
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(TRIALS / 25);

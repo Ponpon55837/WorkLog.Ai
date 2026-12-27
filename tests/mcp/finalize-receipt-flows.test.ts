@@ -149,8 +149,8 @@ describe("receipt pointers lead to the record, through the tools the contract na
     const mine = ["not-an-item-0123456789", real.id, "not-an-item-9876543210"];
     const receipt = await finalize(payload("flow-unknown", { resolvedOutstandingItemIds: mine }));
     expect(receipt.unresolved.items).toEqual([
-      { list: "resolved", code: "not_found", index: 0 },
-      { list: "resolved", code: "not_found", index: 2 },
+      { list: "resolvedOutstandingItemIds", code: "not_found", index: 0 },
+      { list: "resolvedOutstandingItemIds", code: "not_found", index: 2 },
     ]);
     expect(JSON.stringify(receipt)).not.toContain("not-an-item");
   });
@@ -182,8 +182,8 @@ describe("receipt pointers lead to the record, through the tools the contract na
     );
     expect(receipt.unresolved).toEqual({
       items: [
-        { list: "link", code: "related_not_found", index: 0 },
-        { list: "applied", code: "not_found", index: 0 },
+        { list: "parentSessionId", code: "related_not_found" },
+        { list: "appliedKnowledgeIds", code: "not_found", index: 0 },
       ],
     });
     expect(JSON.stringify(receipt)).not.toContain("no-such-");

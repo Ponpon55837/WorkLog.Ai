@@ -159,7 +159,7 @@ describe("a finalize sent again after what it could not find has arrived", () =>
     expect(first.resolvedOutstandingItemIds).toEqual([item]);
     expect(first.outstandingItemWarnings).toMatchObject({
       unresolvedIds: [late.item],
-      reasons: [{ id: late.item, list: "resolved", code: "not_found" }],
+      reasons: [{ id: late.item, list: "resolvedOutstandingItemIds", code: "not_found" }],
     });
 
     arrive();
@@ -187,7 +187,7 @@ describe("a finalize sent again after what it could not find has arrived", () =>
     expectSaidAgain(here, input, first, {
       outstandingItemWarnings: {
         ...first.outstandingItemWarnings!,
-        reasons: [{ id: late.item, list: "superseded", code: "open_now" }],
+        reasons: [{ id: late.item, list: "supersededOutstandingItemIds", code: "not_saved" }],
       },
     });
   });
@@ -196,12 +196,12 @@ describe("a finalize sent again after what it could not find has arrived", () =>
     const { here, owner, late, arrive } = world();
     const input = request(owner, { parentSessionId: late.session, relatedSessionIds: [GONE] });
     const first = send(here.store, input);
-    const gone = { id: GONE, list: "link", code: "related_not_found" } as const;
-    expect(first.referenceWarnings).toEqual([{ ...gone, id: late.session }, gone]);
+    const gone = { id: GONE, list: "relatedSessionIds", code: "related_not_found" } as const;
+    expect(first.referenceWarnings).toEqual([{ ...gone, id: late.session, list: "parentSessionId" }, gone]);
     expectSaidAgain(here, input, first);
     arrive();
     const again = expectSaidAgain(here, input, first, {
-      referenceWarnings: [{ id: late.session, list: "link", code: "open_now" }, gone],
+      referenceWarnings: [{ id: late.session, list: "parentSessionId", code: "not_saved" }, gone],
     });
     expect(here.store.getSessionDetail(again.session.id)?.links.items).toEqual([]);
   });
@@ -212,14 +212,14 @@ describe("a finalize sent again after what it could not find has arrived", () =>
     const input = request(owner, { appliedKnowledgeIds: [known, late.rule], contradictedKnowledgeIds: [GONE] });
     const first = send(here.store, input);
     expect(first.knowledgeFeedback).toEqual({ applied: 1, contradicted: 0 });
-    const gone = { id: GONE, list: "contradicted", code: "not_found" } as const;
-    expect(first.referenceWarnings).toEqual([{ id: late.rule, list: "applied", code: "not_found" }, gone]);
+    const gone = { id: GONE, list: "contradictedKnowledgeIds", code: "not_found" } as const;
+    expect(first.referenceWarnings).toEqual([{ id: late.rule, list: "appliedKnowledgeIds", code: "not_found" }, gone]);
     expectSaidAgain(here, input, first);
     arrive();
     // Another Session's report does not stand for this one's.
     send(here.store, request(owner, { idempotencyKey: "reporter", appliedKnowledgeIds: [late.rule] }));
     const again = expectSaidAgain(here, input, first, {
-      referenceWarnings: [{ id: late.rule, list: "applied", code: "open_now" }, gone],
+      referenceWarnings: [{ id: late.rule, list: "appliedKnowledgeIds", code: "not_saved" }, gone],
     });
     here.store.updateSessionMetadata({ sessionId: again.session.id, appliedKnowledgeIds: [late.rule] });
     expectSaidAgain(here, input, first, { referenceWarnings: [gone] });
@@ -320,7 +320,7 @@ describe("a finalize sent again once what was left out has been done", () => {
     const input = request(owner, { completedAt, resolvedOutstandingItemIds: [item] });
     const first = send(here.store, input);
     expect(first.outstandingItemWarnings!.reasons).toEqual([
-      { id: item, list: "resolved", code: "held_by_cleanup", requestId: cleanup.request.id },
+      { id: item, list: "resolvedOutstandingItemIds", code: "held_by_cleanup", requestId: cleanup.request.id },
     ]);
     expectSaidAgain(here, input, first);
     here.store.cancelOutstandingCleanupRequest(cleanup.request.id);
@@ -330,9 +330,11 @@ describe("a finalize sent again once what was left out has been done", () => {
     return { here, item, input, first, again, remedy };
   }
 
-  it("says open_now of a released item, and the call it names then closes it", () => {
+  it("says not_saved of a released item, and the call it names then closes it", () => {
     const { here, item, input, again, remedy } = heldThenReleased(at(3));
-    expect(again.outstandingItemWarnings!.reasons).toEqual([{ id: item, list: "resolved", code: "open_now" }]);
+    expect(again.outstandingItemWarnings!.reasons).toEqual([
+      { id: item, list: "resolvedOutstandingItemIds", code: "not_saved" },
+    ]);
     expect(again.outstandingItemWarnings).not.toHaveProperty("hint");
     expect(remedy()).toMatchObject({ resolvedOutstandingItemIds: [item] });
     const after = send(here.store, input);
@@ -342,7 +344,7 @@ describe("a finalize sent again once what was left out has been done", () => {
 
   it("says not_earlier of a released item whose source completed after this Session", () => {
     const { item, again, remedy } = heldThenReleased(at(0, 1));
-    const reasons = [{ id: item, list: "resolved", code: "not_earlier" }];
+    const reasons = [{ id: item, list: "resolvedOutstandingItemIds", code: "not_earlier" }];
     expect(again.outstandingItemWarnings!.reasons).toEqual(reasons);
     expect(remedy()).toMatchObject({ outstandingItemWarnings: { reasons } });
   });
@@ -373,7 +375,7 @@ describe("a finalize sent again once what was left out has been done", () => {
     here.store.cancelOutstandingCleanupRequest(cleanup.request.id);
     here.store.updateSessionWorkSummary({ sessionId: first.session.id, idempotencyKey: "none", workSummary: work() });
     expect(send(here.store, input).outstandingItemWarnings!.reasons).toEqual([
-      { id: item, list: "superseded", code: "no_next_steps" },
+      { id: item, list: "supersededOutstandingItemIds", code: "no_next_steps" },
     ]);
     here.store.updateOutstandingItemStatus(item, "completed", "web");
     expect(send(here.store, input)).not.toHaveProperty("outstandingItemWarnings");
@@ -394,7 +396,7 @@ describe("a finalize sent again once its record was voided", () => {
     });
   const NOTHING_LEFT = { outstandingItemWarnings: undefined, referenceWarnings: undefined };
 
-  it("lists no released item: the call open_now names refuses a voided record", () => {
+  it("lists no released item: the call not_saved names refuses a voided record", () => {
     const { here, owner, item } = world();
     const cleanup = here.store.createOutstandingCleanupRequest({ projectId: owner.id, idempotencyKey: "clean" });
     if (cleanup.outcome !== "outstanding_cleanup_request_created") throw new Error(cleanup.outcome);
@@ -413,7 +415,11 @@ describe("a finalize sent again once its record was voided", () => {
     const input = leavingFive(owner);
     const first = send(here.store, input);
     expect(first.outstandingItemWarnings?.reasons).toHaveLength(2);
-    expect(first.referenceWarnings?.map(({ list }) => list)).toEqual(["link", "applied", "contradicted"]);
+    expect(first.referenceWarnings?.map(({ list }) => list)).toEqual([
+      "relatedSessionIds",
+      "appliedKnowledgeIds",
+      "contradictedKnowledgeIds",
+    ]);
     const { id: sessionId } = first.session;
     here.store.setSessionVoid({ sessionId, voided: true, reason: "Fictional reason" });
     expectSaidAgain(here, input, first, NOTHING_LEFT);
@@ -444,9 +450,9 @@ describe("a link or a Knowledge id the call left out", () => {
     });
     const first = send(here.store, input);
     expect(first.referenceWarnings).toEqual([
-      { id: GONE, list: "link", code: "related_not_found" },
-      { id: "fictional-other", list: "link", code: "related_not_found" },
-      { id: GONE, list: "applied", code: "not_found" },
+      { id: GONE, list: "parentSessionId", code: "related_not_found" },
+      { id: "fictional-other", list: "relatedSessionIds", code: "related_not_found" },
+      { id: GONE, list: "appliedKnowledgeIds", code: "not_found" },
     ]);
     expectSaidAgain(here, input, first);
   });
@@ -460,13 +466,13 @@ describe("a link or a Knowledge id the call left out", () => {
     const input = request(owner, { relatedSessionIds: [theirs, session.id] });
     const first = send(here.store, input);
     expect(first.referenceWarnings).toEqual([
-      { id: theirs, list: "link", code: "related_not_tracked" },
-      { id: session.id, list: "link", code: "same_session" },
+      { id: theirs, list: "relatedSessionIds", code: "related_not_tracked" },
+      { id: session.id, list: "relatedSessionIds", code: "same_session" },
     ]);
     expectSaidAgain(here, input, first);
     here.store.updateProject(other.id, { status: "tracked" });
     expectSaidAgain(here, input, first, {
-      referenceWarnings: [{ id: theirs, list: "link", code: "open_now" }, first.referenceWarnings![1]!],
+      referenceWarnings: [{ id: theirs, list: "relatedSessionIds", code: "not_saved" }, first.referenceWarnings![1]!],
     });
   });
 
@@ -475,8 +481,8 @@ describe("a link or a Knowledge id the call left out", () => {
     const theirs = rule(here, here.project("other"), "theirs");
     const input = request(owner, { appliedKnowledgeIds: [late.rule], contradictedKnowledgeIds: [theirs] });
     const first = send(here.store, input);
-    const other = { id: theirs, list: "contradicted", code: "not_found" } as const;
-    expect(first.referenceWarnings).toEqual([{ id: late.rule, list: "applied", code: "not_found" }, other]);
+    const other = { id: theirs, list: "contradictedKnowledgeIds", code: "not_found" } as const;
+    expect(first.referenceWarnings).toEqual([{ id: late.rule, list: "appliedKnowledgeIds", code: "not_found" }, other]);
     arrive();
     const { id: sessionId } = first.session;
     here.store.updateSessionMetadata({ sessionId, appliedKnowledgeIds: [late.rule] });
@@ -490,7 +496,7 @@ describe("what is said of an item left out, for every first reason and every sta
   const CODES = ["not_found", "other_project", "not_pending", "source_voided", "held_by_cleanup"] as const;
   const FIRST = [null, ...CODES];
   const STANDING: ReadonlyArray<OutstandingItemRejectionCode | undefined> = [undefined, ...CODES, "not_earlier"];
-  const cases = (["resolved", "superseded"] as const).flatMap((list) =>
+  const cases = (["resolvedOutstandingItemIds", "supersededOutstandingItemIds"] as const).flatMap((list) =>
     FIRST.flatMap((first) =>
       STANDING.flatMap((standing) => [true, false].map((hasNextSteps) => ({ list, first, standing, hasNextSteps }))),
     ),
@@ -504,15 +510,16 @@ describe("what is said of an item left out, for every first reason and every sta
       links: { done: new Set(), blocked: new Map() },
       knowledge: { done: new Set(), blocked: new Map() },
     };
-    const input = request({ id: "", root: "/fictional" }, { [`${list}OutstandingItemIds`]: [ID] });
-    const entry = { first: { [list]: [[0, first]] } } as never;
+    const input = request({ id: "", root: "/fictional" }, { [list]: [ID] });
+    const kept = list === "resolvedOutstandingItemIds" ? "resolved" : "superseded";
+    const entry = { first: { [kept]: [[0, first]] } } as never;
     const answer = firstWriteAnswer(input, entry, { completedAt: "" } as WorkSessionRecord, now);
 
     // Written out apart from the code: closed since the call, not told; else what stands, the lack of nextSteps, or
     // that nothing does, which is never said of an item refused for no reason.
     const closedSince = standing === "not_pending" && first !== "not_pending";
-    const lacking = list === "superseded" && !hasNextSteps ? "no_next_steps" : undefined;
-    const reason = standing ?? lacking ?? (first === null ? undefined : "open_now");
+    const lacking = list === "supersededOutstandingItemIds" && !hasNextSteps ? "no_next_steps" : undefined;
+    const reason = standing ?? lacking ?? (first === null ? undefined : "not_saved");
     const told = answer.outstandingItemWarnings?.reasons;
     if (closedSince) expect(told).toBeUndefined();
     else expect(told).toEqual(reason ? [{ id: ID, list, code: reason }] : []);

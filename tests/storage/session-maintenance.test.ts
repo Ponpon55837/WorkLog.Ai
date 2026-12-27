@@ -218,7 +218,9 @@ describe("linking Sessions", () => {
     if (build.outcome !== "finalized") {
       throw new Error("Expected finalize");
     }
-    expect(build.referenceWarnings).toEqual([{ id: "missing-session", list: "link", code: "related_not_found" }]);
+    expect(build.referenceWarnings).toEqual([
+      { id: "missing-session", list: "relatedSessionIds", code: "related_not_found" },
+    ]);
 
     expect(store.getSessionDetail(build.session.id)?.links.items).toEqual([
       expect.objectContaining({ sessionId: plan, relation: "continues" }),

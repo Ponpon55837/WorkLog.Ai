@@ -138,7 +138,7 @@ describe("finalize completing a start record whose nextSteps are removed", () =>
     const stored = itemsBySession(store, projectId, start.session.id);
     expect(stored.map((item) => item.status)).toEqual(["pending", "pending"]);
     expect(done.outstandingItemWarnings?.reasons).toEqual([
-      { id: listed.id, list: "resolved", code: "held_by_cleanup", requestId: request.request.id },
+      { id: listed.id, list: "resolvedOutstandingItemIds", code: "held_by_cleanup", requestId: request.request.id },
     ]);
     expect(done.nextStepsRewrite).toBeUndefined();
     expect(stored.map((item) => item.id).sort()).toEqual([listed.id, unlisted.id].sort());
@@ -217,8 +217,8 @@ describe("finalize completing a start record whose nextSteps are removed", () =>
     const again = save(store, root, "rewrite-invalid-2", ["Next work"], { resolved: [own.id, "missing-item-id"] });
 
     expect(again.outstandingItemWarnings?.reasons).toEqual([
-      { id: own.id, list: "resolved", code: "not_pending" },
-      { id: "missing-item-id", list: "resolved", code: "not_found" },
+      { id: own.id, list: "resolvedOutstandingItemIds", code: "not_pending" },
+      { id: "missing-item-id", list: "resolvedOutstandingItemIds", code: "not_found" },
     ]);
     expect(start.session.id).not.toBe(again.session.id);
   });

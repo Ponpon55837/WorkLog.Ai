@@ -18,6 +18,7 @@ import {
   type MetadataBackfillNotice,
   type OutstandingCleanupEvidenceIssueCode,
   type OutstandingCleanupRejectedResult,
+  type OutstandingItemList,
   type OutstandingItemRejectionCode,
   type RedactionSummary,
   type SubmitAgentReviewVerdictsInput,
@@ -150,14 +151,10 @@ export function toOutstandingItemsReceipt(
   const receipt = new Receipt(RESOLVE_SHAPES.outstanding_items_resolved);
   const reasons = result.outstandingItemWarnings?.reasons ?? [];
   const applied = result.alreadyAppliedIds ?? [];
-  const unchanged = (
-    sent: readonly string[] | undefined,
-    list: "resolved" | "superseded",
-    moved: readonly string[],
-  ) => {
+  const unchanged = (list: OutstandingItemList, moved: readonly string[]) => {
     const done = new Set([...moved, ...applied]);
     const codes = new Map(reasons.filter((reason) => reason.list === list).map(({ id, code }) => [id, code]));
-    return (sent ?? []).flatMap((id, index): Position[] =>
+    return (input[list] ?? []).flatMap((id, index): Position[] =>
       done.has(id) ? [] : [[codes.get(id) ?? UNKNOWN_CODE, index]],
     );
   };
@@ -169,11 +166,11 @@ export function toOutstandingItemsReceipt(
   receipt.put("alreadyApplied", count(applied.length));
   receipt.put(
     "unchanged.resolvedOutstandingItemIds",
-    groupBy(UNCHANGED, unchanged(input.resolvedOutstandingItemIds, "resolved", resolved)),
+    groupBy(UNCHANGED, unchanged("resolvedOutstandingItemIds", resolved)),
   );
   receipt.put(
     "unchanged.supersededOutstandingItemIds",
-    groupBy(UNCHANGED, unchanged(input.supersededOutstandingItemIds, "superseded", superseded)),
+    groupBy(UNCHANGED, unchanged("supersededOutstandingItemIds", superseded)),
   );
   const holding = [...new Set(reasons.flatMap(({ requestId }) => (requestId === undefined ? [] : [requestId])))];
   const named = holding.filter((id) => within(id, ID) !== undefined).slice(0, HOLDING_REQUESTS);

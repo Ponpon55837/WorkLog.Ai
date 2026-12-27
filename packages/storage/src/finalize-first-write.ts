@@ -4,6 +4,7 @@ import type {
   FinalizeLinkRefusalCode,
   FinalizeReferenceReason,
   FinalizeSessionInput,
+  OutstandingItemList,
   OutstandingItemRejectionReason,
   SessionLinkRelation,
   WorkSessionRecord,
@@ -33,20 +34,20 @@ type WriteAnswer<K extends keyof Fields> = (
   entry: FinalizeLogEntry,
   record: WorkSessionRecord,
 ) => Fields[K] | undefined;
-type ItemList = OutstandingItemRejectionReason["list"];
 
-const REQUESTED_ITEMS = {
-  resolved: "resolvedOutstandingItemIds",
-  superseded: "supersededOutstandingItemIds",
-} as const satisfies Record<ItemList, keyof Request>;
+/** One link a request asks for: the argument that names it and the relation that argument means. */
+interface RequestedLink {
+  id: string;
+  list: "parentSessionId" | "relatedSessionIds";
+  relation: SessionLinkRelation;
+}
 
 /** The links a request asks for, in the order they are written; a kept position counts in this list. */
-export function requestedLinks(
-  request: Pick<Request, "parentSessionId" | "relatedSessionIds">,
-): Array<{ id: string; relation: SessionLinkRelation }> {
+export function requestedLinks(request: Pick<Request, "parentSessionId" | "relatedSessionIds">): RequestedLink[] {
+  const { parentSessionId, relatedSessionIds = [] } = request;
   return [
-    ...(request.parentSessionId ? [{ id: request.parentSessionId, relation: "continues" as const }] : []),
-    ...(request.relatedSessionIds ?? []).map((id) => ({ id, relation: "related" as const })),
+    ...(parentSessionId ? [{ id: parentSessionId, list: "parentSessionId", relation: "continues" } as const] : []),
+    ...relatedSessionIds.map((id) => ({ id, list: "relatedSessionIds", relation: "related" }) as const),
   ];
 }
 
@@ -59,12 +60,12 @@ function positionsOf(list: readonly string[] = [], ids: readonly string[]): numb
 
 function refusedItems(
   request: Request,
-  list: ItemList,
+  list: OutstandingItemList,
   ids: readonly string[],
   reasons: readonly OutstandingItemRejectionReason[],
 ): RefusedItem[] {
   const reasonOf = new Map(reasons.filter((reason) => reason.list === list).map((reason) => [reason.id, reason]));
-  return positionsOf(request[REQUESTED_ITEMS[list]], ids).map((position, index): RefusedItem => {
+  return positionsOf(request[list], ids).map((position, index): RefusedItem => {
     const reason = reasonOf.get(ids[index]!);
     if (!reason) return [position, null];
     return reason.requestId ? [position, reason.code, reason.requestId] : [position, reason.code];
@@ -104,8 +105,8 @@ export function listFacts(request: Request, { links, items, notNeeded, knowledge
   const unsuperseded = items.unsupersededIds.filter((id) => !own.has(id));
   return {
     links,
-    resolved: refusedItems(request, "resolved", items.unresolvedIds, items.reasons),
-    superseded: refusedItems(request, "superseded", unsuperseded, items.reasons),
+    resolved: refusedItems(request, "resolvedOutstandingItemIds", items.unresolvedIds, items.reasons),
+    superseded: refusedItems(request, "supersededOutstandingItemIds", unsuperseded, items.reasons),
     supersededNow: positionsOf(request.supersededOutstandingItemIds, notNeeded.supersededIds),
     notNeeded: notNeeded.rewrittenIds,
     ...(applied.length + contradicted.length > 0 ? { knowledge: { applied, contradicted } } : {}),
@@ -121,9 +122,9 @@ function some<T>(list: T[]): T[] | undefined {
   return list.length > 0 ? list : undefined;
 }
 
-function refusedReasons(request: Request, list: ItemList, refused: readonly RefusedItem[] = []) {
+function refusedReasons(request: Request, list: OutstandingItemList, refused: readonly RefusedItem[] = []) {
   const ids = at(
-    request[REQUESTED_ITEMS[list]],
+    request[list],
     refused.map(([position]) => position),
   );
   const reasons = refused.flatMap(([, code, requestId], index): OutstandingItemRejectionReason[] =>
@@ -133,29 +134,41 @@ function refusedReasons(request: Request, list: ItemList, refused: readonly Refu
 }
 
 /**
- * What the first call left out, by the ids of its request, each id once in its list. Nothing of a voided record: its
- * work no longer counts, and the calls that would close an item for it refuse.
+ * What the first call left out, by the ids of its request, each id once in its list; a Session named as the parent and
+ * as related is one link, told as the parent. Nothing of a voided record: its work no longer counts, and the calls that
+ * would close an item for it refuse.
  */
 export function leftOut(request: Request, kept: FirstWrite | undefined, record: WorkSessionRecord) {
   const first = record.voided ? undefined : kept;
-  const links = requestedLinks(request).map(({ id }) => id);
+  const requested = requestedLinks(request);
+  const links = new Map<string, RequestedLink & { code: FinalizeLinkRefusalCode }>();
+  for (const [position, code] of first?.links ?? []) {
+    const link = requested[position]!;
+    if (!links.has(link.id)) links.set(link.id, { ...link, code });
+  }
   return {
-    resolved: refusedReasons(request, "resolved", first?.resolved),
-    superseded: refusedReasons(request, "superseded", first?.superseded),
-    links: [...new Map((first?.links ?? []).map(([position, code]) => [links[position]!, code]))],
-    applied: at(request.appliedKnowledgeIds, first?.knowledge?.applied),
-    contradicted: at(request.contradictedKnowledgeIds, first?.knowledge?.contradicted),
+    resolved: refusedReasons(request, "resolvedOutstandingItemIds", first?.resolved),
+    superseded: refusedReasons(request, "supersededOutstandingItemIds", first?.superseded),
+    links: [...links.values()],
+    knowledge: [
+      ...at(request.appliedKnowledgeIds, first?.knowledge?.applied).map(
+        (id) => ({ id, list: "appliedKnowledgeIds" }) as const,
+      ),
+      ...at(request.contradictedKnowledgeIds, first?.knowledge?.contradicted).map(
+        (id) => ({ id, list: "contradictedKnowledgeIds" }) as const,
+      ),
+    ],
   };
 }
 
 /** For the call that writes: everything left out stands as it was just found, so nothing is read again. */
 function asKept(request: Request, first: FirstWrite | undefined, record: WorkSessionRecord): LeftOutNow {
-  const { resolved, superseded, links, applied, contradicted } = leftOut(request, first, record);
+  const { resolved, superseded, links, knowledge } = leftOut(request, first, record);
   return {
     items: [...resolved.reasons, ...superseded.reasons],
     hasNextSteps: true,
-    links: { done: new Set(), blocked: new Map(links) },
-    knowledge: { done: new Set(), blocked: new Map([...applied, ...contradicted].map((id) => [id, "not_found"])) },
+    links: { done: new Set(), blocked: new Map(links.map(({ id, code }) => [id, code])) },
+    knowledge: { done: new Set(), blocked: new Map(knowledge.map(({ id }) => [id, "not_found"])) },
   };
 }
 
@@ -163,33 +176,32 @@ function asKept(request: Request, first: FirstWrite | undefined, record: WorkSes
  * The items of one list still to be told, each with what stands in its way now:
  *
  *   told   = { x ∈ refused | ¬(now(x) = not_pending ∧ first(x) ≠ not_pending) }   closed since the call: not told
- *   reason = now(x) ?? (superseded ∧ ¬hasNextSteps → no_next_steps) ?? (first(x) → open_now)
+ *   reason = now(x) ?? (superseded ∧ ¬hasNextSteps → no_next_steps) ?? (first(x) → not_saved)
  *
- * An item refused for no reason the store can name is never said to be open.
+ * An item refused for no reason the store can name is never said to be free.
  */
-function stillLeftOut(list: ItemList, refused: ReturnType<typeof refusedReasons>, now: LeftOutNow) {
+function stillLeftOut(list: OutstandingItemList, refused: ReturnType<typeof refusedReasons>, now: LeftOutNow) {
   const first = new Map(refused.reasons.map(({ id, code }) => [id, code]));
   const current = new Map(now.items.filter((reason) => reason.list === list).map((reason) => [reason.id, reason]));
   const ids = refused.ids.filter((id) => current.get(id)?.code !== "not_pending" || first.get(id) === "not_pending");
-  const unblocked = list === "superseded" && !now.hasNextSteps ? "no_next_steps" : undefined;
+  const unblocked = list === "supersededOutstandingItemIds" && !now.hasNextSteps ? "no_next_steps" : undefined;
   const reasons = ids.flatMap((id): FinalizeItemReason[] => {
     const standing = current.get(id);
     if (standing) return [standing];
-    const code = unblocked ?? (first.has(id) ? "open_now" : undefined);
+    const code = unblocked ?? (first.has(id) ? "not_saved" : undefined);
     return code ? [{ id, list, code }] : [];
   });
   return { ids, reasons };
 }
 
-/** The links or Knowledge ids of one list still to be told: { x ∈ refused | ¬done(x) }, reason = blocked(x) ?? open_now. */
+/** The links or Knowledge ids still to be told: { x ∈ refused | ¬done(x) }, reason = blocked(x) ?? not_saved. */
 function referencesLeftOut<List extends FinalizeReferenceReason["list"], Code extends string>(
-  list: List,
-  refused: readonly string[],
+  refused: ReadonlyArray<{ readonly id: string; readonly list: List }>,
   now: { readonly done: ReadonlySet<string>; readonly blocked: ReadonlyMap<string, Code> },
 ) {
   return refused
-    .filter((id) => !now.done.has(id))
-    .map((id) => ({ id, list, code: now.blocked.get(id) ?? ("open_now" as const) }));
+    .filter(({ id }) => !now.done.has(id))
+    .map(({ id, list }) => ({ id, list, code: now.blocked.get(id) ?? ("not_saved" as const) }));
 }
 
 const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(ids ?? [])];
@@ -232,7 +244,7 @@ const ANSWER: {
   startedAtSource: "writing_call",
   // Told by the request and what is kept of its refusals.
   resolvedOutstandingItemIds: (request, { first }) => {
-    const refused = new Set(refusedReasons(request, "resolved", first?.resolved).ids);
+    const refused = new Set(refusedReasons(request, "resolvedOutstandingItemIds", first?.resolved).ids);
     return distinct(request.resolvedOutstandingItemIds).filter((id) => !refused.has(id));
   },
   knowledgeFeedback: ({ appliedKnowledgeIds, contradictedKnowledgeIds }, { first }) => {
@@ -253,23 +265,18 @@ const ANSWER: {
   timestampWarnings: (_request, { first }, record) =>
     some(stillUnusual(first?.times ?? [], record).map(timeWarningText)),
   referenceWarnings: (request, { first }, record, now) => {
-    const { links, applied, contradicted } = leftOut(request, first, record);
+    const { links, knowledge } = leftOut(request, first, record);
     return some<FinalizeReferenceReason>([
-      ...referencesLeftOut(
-        "link",
-        links.map(([id]) => id),
-        now.links,
-      ),
-      ...referencesLeftOut("applied", applied, now.knowledge),
-      ...referencesLeftOut("contradicted", contradicted, now.knowledge),
+      ...referencesLeftOut(links, now.links),
+      ...referencesLeftOut(knowledge, now.knowledge),
     ]);
   },
   knowledgePagesAcknowledged: (request, { first }) => some(at(request.maintainedKnowledgePages, first?.pages)),
   supersededOutstandingItemIds: (request, { first }) => at(request.supersededOutstandingItemIds, first?.supersededNow),
   outstandingItemWarnings: (request, { first }, record, now) => {
     const refused = leftOut(request, first, record);
-    const resolved = stillLeftOut("resolved", refused.resolved, now);
-    const superseded = stillLeftOut("superseded", refused.superseded, now);
+    const resolved = stillLeftOut("resolvedOutstandingItemIds", refused.resolved, now);
+    const superseded = stillLeftOut("supersededOutstandingItemIds", refused.superseded, now);
     if (resolved.ids.length + superseded.ids.length === 0) return undefined;
     return finalizeItemWarnings({
       unresolvedIds: resolved.ids,
