@@ -86,6 +86,22 @@ function rule(f: Fixture, owner: Owner, name: string): string {
   return result.knowledge.id;
 }
 
+/** A page that has reviewed every Session so far, so the next one can say it maintained it. */
+function reviewedPage(f: Fixture, owner: Owner): void {
+  const page = { projectRoot: owner.root, slug: "architecture" };
+  f.store.requestKnowledgePageUpdate(page);
+  const read = f.store.getKnowledgePageContext(page);
+  if (read.outcome !== "knowledge_page_context") throw new Error(read.outcome);
+  const source = f.db.prepare("SELECT id FROM sessions WHERE project_id = ?").get(owner.id) as { id: string };
+  const saved = f.store.saveKnowledgePage({
+    ...page,
+    idempotencyKey: "page",
+    reviewToken: read.reviewToken,
+    sections: [{ heading: "Shed", content: "The fictional shed.", sourceSessionIds: [source.id] }],
+  });
+  if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
+}
+
 /** This database, with one pending item, and another one whose Session, item and rule can be brought in later. */
 function world() {
   const here = fixture({ onDisk: true });
@@ -289,6 +305,17 @@ describe("an item the start record superseded and the completion names again", (
     const first = send(here.store, input);
     expect(first.supersededOutstandingItemIds).toEqual([item]);
     expect(first).not.toHaveProperty("outstandingItemWarnings");
+    expectSaidAgain(here, input, first);
+  });
+});
+
+describe("a Knowledge page the call confirmed", () => {
+  it("is named by the call that writes and by its repeat", () => {
+    const { here, owner } = world();
+    reviewedPage(here, owner);
+    const input = request(owner, { maintainedKnowledgePages: ["architecture"] });
+    const first = send(here.store, input);
+    expect(first.knowledgePagesAcknowledged).toEqual(["architecture"]);
     expectSaidAgain(here, input, first);
   });
 });
