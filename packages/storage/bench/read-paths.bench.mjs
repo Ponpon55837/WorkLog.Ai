@@ -99,6 +99,7 @@ const [
     clearAppliesToCaches,
     compileAppliesTo,
     createAppliesToBudget,
+    settleAppliesTo,
     setAppliesToBudgetProbe,
     storedAppliesTo,
   },
@@ -2222,9 +2223,11 @@ try {
     },
     "appliesTo stored entries (2 MB entry, distinct 1,000-char entries)": () => {
       const budget = createAppliesToBudget();
+      const before = { ...budget };
       const crafted = JSON.stringify([`src/*${"a".repeat(2_000_000)}*.ts`, "src/*.ts"]);
       if (storedAppliesTo(crafted, [], budget, { count: 0, characters: 0 }).length !== 2)
         throw new Error("A loaded entry is normalized and charged, whatever its length.");
+      settleAppliesTo(budget, before);
       for (let entry = 0; !budget.exhausted; entry += 1)
         compileAppliesTo(`${entry}-*${"a".repeat(985)}*`, budget)("src/a.ts", budget);
     },

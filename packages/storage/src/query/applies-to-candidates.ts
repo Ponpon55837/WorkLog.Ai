@@ -5,6 +5,7 @@ import {
   APPLIES_TO_MATCH_UNIT_LIMIT,
   appliesToColumnSql,
   createAppliesToBudget,
+  settleAppliesTo,
   storedAppliesTo,
   type AppliesToBudget,
 } from "../applies-to-match.js";
@@ -71,11 +72,16 @@ export class AppliesToCandidates {
       .iterate(this.keys, ...this.statuses, ...given, ...parameters) as Iterable<Row>;
     for (const row of rows) {
       this.examined += 1;
-      yield row;
+      const before = { ...this.budget };
+      try {
+        yield row;
+      } finally {
+        settleAppliesTo(this.budget, before);
+      }
     }
   }
 
-  /** The row's entries as its project reads them. Its ordinary cost is added to the budget, so no number of rows spends it. */
+  /** The row's entries as its project reads them, with a grant of the budget that ends when the next row is read. */
   public entries(row: AppliesToCandidateRow, contexts: PathContext[]): Array<{ raw: string; pattern: string }> {
     return storedAppliesTo(row.applies_to_json, contexts, this.budget, this.paths);
   }

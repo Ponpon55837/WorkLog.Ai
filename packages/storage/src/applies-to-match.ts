@@ -385,6 +385,14 @@ export function grantAppliesTo(budget: AppliesToBudget, units: number): void {
   if (!budget.exhausted) budget.limit += units;
 }
 
+/**
+ * Takes back what was granted since `before` and not spent, so no later work has it:
+ *   limit = the fixed allowance + for each list what it spent, at most what was granted for it.
+ */
+export function settleAppliesTo(budget: AppliesToBudget, before: Pick<AppliesToBudget, "limit" | "units">): void {
+  budget.limit = Math.min(budget.limit, before.limit + (budget.units - before.units));
+}
+
 export function appliesToPairEstimate(pathLength: number, patternLength: number): number {
   return PAIR_UNITS + pathLength + patternLength;
 }
@@ -414,8 +422,9 @@ export function setAppliesToWorkCounter(counter: AppliesToWorkCounter | undefine
 }
 
 /**
- * The entries of one stored list. The ordinary cost of reading them and of comparing each with every one of `paths` is
- * granted first, so the number of lists never spends the budget and only entries of an extraordinary cost do.
+ * The entries of one stored list. `APPLIES_TO_GRANT_FACTOR` times the ordinary cost of reading them and of comparing each
+ * with every one of `paths` is granted first, for this list alone: the caller settles it (`settleAppliesTo`) when it is
+ * done with the list. So the number of lists never spends the budget; what a list costs above its grant does.
  */
 export function storedAppliesTo(
   stored: string | null,

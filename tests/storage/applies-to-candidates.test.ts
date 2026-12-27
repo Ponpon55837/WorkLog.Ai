@@ -1,6 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { setAppliesToBudgetProbe, type AppliesToBudget } from "../../packages/storage/src/applies-to-match.js";
+import {
+  APPLIES_TO_MATCH_UNIT_LIMIT,
+  appliesToStrength,
+  setAppliesToBudgetProbe,
+  type AppliesToBudget,
+} from "../../packages/storage/src/applies-to-match.js";
 import { findKnowledgeToReview } from "../../packages/storage/src/knowledge-review-hint.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import {
@@ -8,7 +13,8 @@ import {
   resetProjection,
   runProjectionSlice,
 } from "../../packages/storage/src/projector/projector.js";
-import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { AppliesToCandidates } from "../../packages/storage/src/query/applies-to-candidates.js";
+import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { buildProjections } from "../helpers/build-projections.js";
 
@@ -320,6 +326,72 @@ describe("an answer that may lack a Knowledge says so", () => {
     } finally {
       setAppliesToBudgetProbe(undefined);
     }
+  });
+});
+
+describe("what one list may spend of the match budget", () => {
+  const LONG = `src/special/${"a".repeat(900)}`;
+  // Walked once per character of LONG for each of its 1,000 wildcards and letters: about 900,000 units an entry.
+  const STARS = `src/special/${"a*".repeat(500)}`;
+
+  /** Reads every candidate for `path` until the budget ends, and what each list was granted and spent. */
+  function scan(f: Seeded, path: string) {
+    const contexts = [{ name: "none", rootPath: "/none" }];
+    return runReadTransaction(f.db, () => {
+      const covering = new AppliesToCandidates(f.db, f.owner.id, contexts, [path.toLowerCase()], ["active"]);
+      const { budget } = covering;
+      const lists: Array<{ granted: number; spent: number }> = [];
+      let matched = 0;
+      for (const row of covering.rows("k.id", "k.project_id = ?", [f.owner.id])) {
+        const { limit, units } = budget;
+        const strengths = covering
+          .entries(row, contexts)
+          .map(({ pattern }) => appliesToStrength(pattern, path.toLowerCase(), budget));
+        if (strengths.some((strength) => strength > 0)) matched += 1;
+        lists.push({ granted: budget.limit - limit, spent: budget.units - units });
+        if (budget.exhausted) break;
+      }
+      return { budget, lists, matched };
+    });
+  }
+  const ownSpending = (lists: ReadonlyArray<{ granted: number; spent: number }>) =>
+    lists.reduce((total, { granted, spent }) => total + Math.min(granted, spent), 0);
+
+  it("reads 5,000 lists that all match to the end, and leaves the fixed allowance whole", () => {
+    const f = seeded();
+    const scopes = [[PATH], ["src/special"], ["src/**"], ["**/*.ts", "docs/**"], ["src/*/widget.ts"]];
+    filled(f, 5_000, (index) => scopes[index % scopes.length]!);
+    const { budget, lists, matched } = scan(f, PATH);
+    expect(matched).toBe(5_000);
+    expect(lists.every(({ granted, spent }) => spent > 0 && spent <= granted)).toBe(true);
+    expect(budget).toMatchObject({ exhausted: false, limit: APPLIES_TO_MATCH_UNIT_LIMIT + budget.units });
+    expect(entries(f)).toEqual(
+      Object.fromEntries(
+        Object.entries(ALL_FOUND).map(([name, answer]) => [name, { ...answer, found: expect.any(Boolean) }]),
+      ),
+    );
+  });
+
+  it("is its own grant and the fixed allowance: a list of 2 MB lends nothing to the ones after it", () => {
+    const f = seeded();
+    // Read newest first: the large list, then the ones that cost far more than their length.
+    filled(f, 4, (index) => (index === 3 ? [LONG, "x".repeat(2_000_000)] : Array.from({ length: 30 }, () => STARS)));
+    const { budget, lists } = scan(f, LONG);
+    expect(lists[0]!.granted).toBeGreaterThan(5 * APPLIES_TO_MATCH_UNIT_LIMIT);
+    expect(lists[0]!.spent).toBeLessThan(lists[0]!.granted / 2);
+    expect(budget.exhausted).toBe(true);
+    expect(budget.limit).toBe(APPLIES_TO_MATCH_UNIT_LIMIT + ownSpending(lists));
+    expect(budget.units - lists[0]!.spent).toBeLessThan(1.2 * APPLIES_TO_MATCH_UNIT_LIMIT);
+  });
+
+  it("takes only what a list costs above its grant from the fixed allowance", () => {
+    const f = seeded();
+    filled(f, 40, (index) => (index % 4 === 0 ? [STARS] : ["src/**", LONG]));
+    const { budget, lists } = scan(f, LONG);
+    const above = lists.reduce((total, { granted, spent }) => total + Math.max(spent - granted, 0), 0);
+    expect(above).toBeGreaterThan(APPLIES_TO_MATCH_UNIT_LIMIT / 4);
+    expect(budget).toMatchObject({ exhausted: false, limit: APPLIES_TO_MATCH_UNIT_LIMIT + ownSpending(lists) });
+    expect(budget.limit - budget.units).toBe(APPLIES_TO_MATCH_UNIT_LIMIT - above);
   });
 });
 
