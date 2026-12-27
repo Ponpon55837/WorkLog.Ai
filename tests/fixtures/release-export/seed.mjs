@@ -1,12 +1,14 @@
 // Writes a store through the public API of a built release and exports it with that release's own code.
 // Synthetic data only: no real paths, names or emails.
 //
-// How `release-1.7.36.json` was made, and how to make one of another release (the build is the slow part):
+// How `release-1.7.36.json` and `release-1.6.40.json` were made, and how to make one of another release (the build is
+// the slow part):
 //   git worktree add --detach <release> v1.7.36
 //   pnpm --dir <release> install --frozen-lockfile
 //   for each of core, project-policy, shared, schema, storage: pnpm --dir <release>/packages/<name> build
 //   node tests/fixtures/release-export/seed.mjs <release> <new database> tests/fixtures/release-export/release-1.7.36.json
-// A step the release has no method for, or refuses, is printed as skipped; 1.7.36 skips none.
+// A step the release has no method for, or refuses, is printed as skipped. 1.7.36 skips none; 1.6.40 skips the
+// conventions, the Agent reviews and the save of one page section, which it lacks.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -59,7 +61,7 @@ function finalize(index, extra = {}) {
         { type: "note", summary: `Row ${index} is dry` },
       ],
       handoffContent: `# Handoff\nRow ${index} is dry.`,
-      completedAt: `2026-0${index}-10T08:00:00.000Z`,
+      completedAt: `2026-${String(index).padStart(2, "0")}-10T08:00:00.000Z`,
       ...extra,
     }),
     "finalized",
@@ -264,6 +266,97 @@ step("report with a presentation", () => {
       overrides: [{ section: "themes", ordinal: 0, title: "Watering", detail: "By hand." }],
     },
   });
+});
+
+step("verification in progress and not run", () => {
+  finalize(6, { verification: { status: "in_progress", summary: "The gauge is settling." } });
+  finalize(7, { verification: { status: "not_run" } });
+});
+step("changed files from git, with what happened to each", () => {
+  finalize(8, {
+    changedFiles: ["src/new.ts", "src/row.ts", "src/old.ts"],
+    changedFilesProvenance: ["src/new.ts", "src/row.ts", "src/old.ts"].map((path) => ({ path, sources: ["git"] })),
+    changedFileChanges: [
+      { path: "src/new.ts", status: "added" },
+      { path: "src/row.ts", status: "modified" },
+      { path: "src/old.ts", status: "deleted" },
+    ],
+  });
+});
+
+function convention(key) {
+  const id = record(key, { kind: "decision" });
+  must(store.setKnowledgeConvention({ projectRoot: root, knowledgeId: id, confirmed: true }), "knowledge_updated");
+  return id;
+}
+step("convention unmarked", () => {
+  const knowledgeId = convention("unmarked");
+  must(store.setKnowledgeConvention({ projectRoot: root, knowledgeId, confirmed: false }), "knowledge_updated");
+});
+step("convention archived", () => {
+  const knowledgeId = convention("archived");
+  must(store.updateKnowledge({ projectRoot: root, knowledgeId, status: "archived" }), "knowledge_updated");
+});
+step("convention superseded", () => record("successor", { supersedesId: convention("superseded") }));
+step("convention contradicted by a Session", () => {
+  finalize(9, { contradictedKnowledgeIds: [convention("needs-review")] });
+});
+step("convention changed by an import", () => {
+  const knowledgeId = convention("import-changed");
+  const exported = store.exportProjectData({ type: "all" });
+  const bundle = exported.bundle ?? exported;
+  const row = bundle.tables.knowledge.find(({ id }) => id === knowledgeId);
+  row.body = "The gauge sticks when it is wet.";
+  row.updated_at = "2099-01-01T00:00:00.000Z";
+  const result = store.importProjectData({ bundle, strategy: "newer-wins" });
+  if (result.updates.knowledge !== 1) throw new Error(`expected one update, got ${JSON.stringify(result.updates)}`);
+});
+step("agent review with a result skipped", () => {
+  const request = must(
+    store.requestAgentReview({ projectRoot: root, idempotencyKey: "orchard-review-request-2" }),
+    "agent_review_request",
+  );
+  const context = store.getAgentReviewContext({ requestId: request.request.id });
+  const item = context.items.find((entry) => entry.itemKind === "knowledge");
+  // The Knowledge changes after the Agent read it, so the verdict on it is not applied.
+  must(
+    store.updateKnowledge({ projectRoot: root, knowledgeId: item.id, body: "The gauge was replaced." }),
+    "knowledge_updated",
+  );
+  must(
+    store.submitAgentReviewVerdicts({
+      requestId: request.request.id,
+      idempotencyKey: "orchard-review-2",
+      verdicts: [{ itemKind: "knowledge", itemId: item.id, verdict: "confirm", reason: "The record says why." }],
+      complete: true,
+    }),
+    "agent_review_verdicts_submitted",
+  );
+});
+step("knowledge page with a section whose baseline is not the page's", () => {
+  const page = { projectRoot: root, slug: "gates", title: "Gates", question: "Do the gates swing?" };
+  must(store.requestKnowledgePageUpdate(page), "knowledge_page_update_requested");
+  must(
+    store.saveKnowledgePage({
+      projectRoot: root,
+      slug: "gates",
+      idempotencyKey: "orchard-gates",
+      sections: [{ heading: "Gate", content: "The gate swings.", sourceSessionIds: [first] }],
+    }),
+    "knowledge_page_saved",
+  );
+  // A save of one section keeps the other's baseline, which is older than the page's from then on.
+  const read = must(store.getKnowledgePageContext({ projectRoot: root, slug: "gates" }), "knowledge_page_context");
+  must(
+    store.saveKnowledgePage({
+      projectRoot: root,
+      slug: "gates",
+      idempotencyKey: "orchard-gates-latch",
+      reviewToken: read.reviewToken,
+      upsertSections: [{ heading: "Latch", content: "The latch sticks.", sourceSessionIds: [second] }],
+    }),
+    "knowledge_page_saved",
+  );
 });
 
 const bundle = store.exportProjectData({ type: "all" });

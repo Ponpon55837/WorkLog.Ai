@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { toFinalizeReceipt } from "../../apps/mcp/src/finalize-receipt.js";
-import { PRIVATE_TAGS, REDACTIONS, putPrivateTags, putRedactions } from "../../apps/mcp/src/receipt-blocks.js";
+import {
+  PRIVATE_TAGS,
+  REDACTIONS,
+  putPrivateTags,
+  putRedactions,
+  storedInstant,
+} from "../../apps/mcp/src/receipt-blocks.js";
 import {
   COUNT,
   ID,
@@ -29,6 +35,14 @@ function finalized(overrides: Record<string, unknown>, session: Record<string, u
 }
 
 describe("receipt shape", () => {
+  it("says a time that is held and unreadable, and nothing of one that is absent", () => {
+    expect(storedInstant(undefined)).toBeUndefined();
+    expect(storedInstant(null)).toBeUndefined();
+    expect(storedInstant("")).toBe(UNKNOWN_CODE);
+    expect(storedInstant("not a time")).toBe(UNKNOWN_CODE);
+    expect(storedInstant("2026-09-20T00:00:00.000Z")).toBe("2026-09-20T00:00:00.000Z");
+  });
+
   it("writes a leaf within its width and leaves a wider one out", () => {
     const shape = { id: ID, nested: { total: COUNT } } as const;
     const receipt = new Receipt(shape);
