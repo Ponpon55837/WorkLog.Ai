@@ -3,6 +3,9 @@
  * the paths that share a hash and is 0 but for those. `search_path_refs` holds which documents have it. A document's
  * `search_documents.paths` is a digest of its paths, which tells that they changed, then the hash of each, which finds
  * the rows it has now. A path leaves with the last document that has it.
+ *
+ * Which of two paths of one hash is 0 and which is 1 follows the order they came in, so `n` is the one value here that
+ * is no function of the facts: "caught up = rebuilt" holds for the paths and their documents, not for that number.
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";

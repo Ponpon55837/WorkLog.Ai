@@ -4,6 +4,8 @@
  *   id = walk_seq(Session) * 2^16 + the row's place in the Session * 2^5 + the tag of its spelling
  * A path's order is (completed_at, id) descending, which is display order; a cursor keeps the `walk_seq` alone. An index
  * holds the id of its rows, so the tag passes over another spelling of the path without reading the row.
+ * An id is an exact JavaScript number while walk_seq < 2^37. `walk_seq` counts the rows a store was ever given, so 137
+ * billion are out of reach and nothing checks it: past it an id would lose its tag, and reading one would throw.
  */
 import type { ReportVerificationStatus } from "@work-intelligence/core";
 import type { PathHash } from "./projector/path-hash.js";
