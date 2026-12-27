@@ -29,7 +29,7 @@ export function requestOf(root, overrides = {}) {
   return Object.fromEntries(Object.entries(request).filter(([, value]) => value !== undefined));
 }
 
-function earlier(store, world, extra) {
+export function earlier(store, world, extra) {
   return world.expect(
     store.finalizeSession({
       projectRoot: world.root,

@@ -50,7 +50,7 @@ function addPart(calls, part) {
   }
 }
 
-function transcript(stdout) {
+export function transcript(stdout) {
   const calls = new Map();
   const all = events(stdout);
   const init = all.find((event) => event.type === "system" && event.subtype === "init");
@@ -101,7 +101,8 @@ function runSubject({ scenario, server, prompt, model, id, raw }) {
   return new Promise((resolve) => child.on("close", (code) => resolve({ code, stdout, stderr, scratch })));
 }
 
-/** Runs the trials that `results` does not hold yet, a few at a time, and appends one record each. */
+/** Runs the trials that `results` does not hold yet, a few at a time, and appends one record each. A grader gets the
+ * run and what `subjectOf` said of the subject. */
 export async function runTrials({ trials, results, raw, subjectOf, graders }) {
   const done = new Set(
     existsSync(results)
@@ -116,7 +117,8 @@ export async function runTrials({ trials, results, raw, subjectOf, graders }) {
   await Promise.all(
     Array.from({ length: AT_ONCE }, async () => {
       for (let trial = queue.shift(); trial; trial = queue.shift()) {
-        const { code, stdout, stderr, scratch } = await runSubject({ ...subjectOf(trial), ...trial, raw });
+        const subject = subjectOf(trial);
+        const { code, stdout, stderr, scratch } = await runSubject({ ...subject, ...trial, raw });
         writeFileSync(join(scratch, "stream.jsonl"), stdout);
         const run = transcript(stdout);
         const record = {
@@ -124,7 +126,7 @@ export async function runTrials({ trials, results, raw, subjectOf, graders }) {
           served: run.model,
           ended: run.ended,
           exit: code,
-          verdict: run.ended === "success" ? graders[trial.question](run) : "error",
+          verdict: run.ended === "success" ? graders[trial.question](run, subject) : "error",
           calls: run.calls.length,
           characters: run.calls.reduce((sum, call) => sum + call.text.length, 0),
           operations: run.calls.map((call) => `${call.tool} ${call.op ?? ""}${call.error ? " (error)" : ""}`.trim()),
