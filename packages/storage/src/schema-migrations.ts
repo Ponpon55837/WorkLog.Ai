@@ -229,7 +229,7 @@ export const MIGRATION_85_CHANGES = {
   projects: [...MIGRATION_84_CHANGES.projects, { type: "page_project", id: "id" }],
   sessions: [
     ...MIGRATION_84_CHANGES.sessions,
-    { type: "page_project", id: "project_id" },
+    { type: "page_project", id: "project_id", of: "projects" },
     {
       type: "page_inputs",
       id: "project_id",
@@ -251,7 +251,7 @@ export const MIGRATION_85_CHANGES = {
     { type: "page_source", id: "session_id", when: CITED_BY_A_PAGE("session_id") },
     { type: "page_source", id: "related_session_id", when: CITED_BY_A_PAGE("related_session_id") },
   ],
-  knowledge_page_versions: [{ type: "knowledge_page", id: "page_id" }],
+  knowledge_page_versions: [{ type: "knowledge_page", id: "page_id", of: "knowledge_pages" }],
 } as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
 
 /**
