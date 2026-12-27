@@ -170,6 +170,23 @@ describe("the chunk a hit shows", () => {
     });
     expect(headings).toEqual(["outcomes", "decisions"]);
   });
+
+  it("is the verification list of a work summary that matched, and the list after it", () => {
+    const workSummary = {
+      outcomes: ["Pruned the medlar."],
+      scope: [],
+      decisions: [],
+      verification: ["Weighed the damson."],
+      nextSteps: ["Graft the quince."],
+    };
+    finalize({ workSummary });
+    for (const [q, excerpt] of [
+      ["damson", "Weighed the damson."],
+      ["quince", "Graft the quince."],
+    ]) {
+      expect(store.recall({ q: q!, limit: 5 })).toMatchObject({ hits: [{ excerpt }] });
+    }
+  });
 });
 
 describe("the work of an excerpt", () => {

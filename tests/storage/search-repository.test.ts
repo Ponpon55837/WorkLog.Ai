@@ -218,6 +218,23 @@ describe("recall", () => {
     }
   });
 
+  it("gives the first Session of each project full weight for a text two projects hold", () => {
+    const { store, root } = trackedStore();
+    const otherRoot = tempDir();
+    store.updateProject(store.addProject("Grove", otherRoot).id, { status: "tracked" });
+    const [here, there] = [root, otherRoot].map((projectRoot, at) =>
+      finalize(store, projectRoot, `raw-${at}`, {
+        title: "Imported handoff archive",
+        summary: "Imported planning notes.",
+        handoffContent: "# Handoff\n## Archive\nThe fictional heliotrope siphon calibration remains.",
+        completedAt: `2026-09-0${at + 1}T00:00:00.000Z`,
+      }),
+    );
+    const { hits } = recall(store, { q: "heliotrope siphon calibration" });
+    const [first, second] = [here, there].map((id) => hits.find((hit) => hit.id === id)!.score);
+    expect(second! / first!).toBeGreaterThan(0.9);
+  });
+
   it("ranks Sessions and Knowledge by normalized path and damps Sessions with polluted changed files", () => {
     const { store, root } = trackedStore();
     const focused = finalize(store, root, "focused", {

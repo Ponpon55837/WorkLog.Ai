@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { setListSearchScanProbe } from "../../packages/storage/src/list-search-scan.js";
 import { basenameHashes, pathHash } from "../../packages/storage/src/search-path-keys.js";
+import { SearchRepository } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections, indexSearch } from "../helpers/build-projections.js";
 import { expectProjectionsMatchFacts } from "../helpers/projection-truth.js";
@@ -146,14 +147,19 @@ describe("the paths of the search index", () => {
   });
 
   it("finds a file name only by itself where two share a range of hashes", () => {
-    const { db, project, session, found } = fixture();
+    const { db, project, session, knowledge, found } = fixture();
     const [one, other] = COLLIDING_NAMES;
     expect(basenameHashes(one)).toEqual(basenameHashes(other));
-    const { root } = project("one");
-    const ids = [session(root, [`src/${one}`]), session(root, [`src/${other}`])];
+    const { id, root } = project("one");
+    const ids = [one, other].map((name) => [session, knowledge].map((record) => record(root, [`src/${name}`])));
     indexSearch(db);
-    expect(found(one)).toEqual([[ids[0], [`src/${one}`]]]);
-    expect(found(other)).toEqual([[ids[1], [`src/${other}`]]]);
+    const search = new SearchRepository(db, { readOnly: true });
+    for (const [at, name] of [one, other].entries()) {
+      expect(found(name)).toEqual([...ids[at]!].sort().map((doc) => [doc, [`src/${name}`]]));
+      // The Knowledge of a context has a read of its own, which seeks the range of the name's hashes.
+      const related = search.knowledgeForWeightedPaths(new Map([[`lib/src/${name}`, 1]]), id, 5);
+      expect(related.map((row) => row.id)).toEqual([ids[at]![1]]);
+    }
   });
 
   it("keeps a path of two projects apart when one of them is deleted", () => {
