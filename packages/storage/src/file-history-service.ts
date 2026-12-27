@@ -158,7 +158,7 @@ const BROAD_FILE_COUNT = 20;
 const HINT_BYTES = 262_144;
 const SPELLINGS_SHOWN = 5;
 /** The characters of a path pattern. A file may be named with them, so they count only for a path with no record. */
-const PATTERN_CHARS = /[*?[]/;
+const PATTERN_CHARS = /[*?]/;
 /** A path written as a folder: "." itself, or ending in a separator, with or without a last ".". */
 const WRITTEN_AS_FOLDER = /(^\.|[\\/]\.?)$/;
 
