@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { AttentionItem } from "../../../packages/core/src/index.js";
+import type { AttentionItem, AttentionItemGroup } from "../../../packages/core/src/index.js";
 import {
   attentionGroupRoute,
   attentionRoute,
-  groupAttentionItems,
   isWaitingForAgent,
-  sharedAttentionReason,
+  remindersIn,
+  waitingInGroup,
 } from "../../../apps/web/src/utils/attention.js";
 
 function item(
@@ -27,41 +27,19 @@ function item(
   } satisfies AttentionItem;
 }
 
-describe("groupAttentionItems", () => {
-  it("folds same-kind same-project pointers into one group placed where the first one sat", () => {
-    const entries = groupAttentionItems([
-      item("d1", "decision", "p1"),
-      item("o1", "outstanding", "p1"),
-      item("d2", "decision", "p1"),
-      item("d3", "decision", "p2"),
-      item("d4", "decision", "p1"),
-    ]);
-    expect(entries.map((entry) => (entry.type === "group" ? `group:${entry.group.id}` : entry.item.sourceId))).toEqual([
-      "group:decision:p1",
-      "o1",
-      "d3",
-    ]);
-    const group = entries[0];
-    expect(group?.type === "group" && group.group.items.map((entry) => entry.sourceId)).toEqual(["d1", "d2", "d4"]);
-  });
+/** A group of decisions finished at `days`, the newest first, that holds `count` of them. */
+function group(count: number, days: readonly number[]): AttentionItemGroup {
+  const preview = days.map((day) => item(`d${day}`, "decision", "p1", `2026-11-0${day}T00:00:00Z`));
+  const updatedAt = preview[0]!.updatedAt;
+  return { id: "decision:pending:p1", kind: "decision", reason: "pending", projectId: "p1", count, updatedAt, preview };
+}
 
-  it("never groups kinds that already stand for a whole project or request, or items without a project", () => {
-    const entries = groupAttentionItems([
-      item("o1", "outstanding", "p1"),
-      item("o2", "outstanding", "p1"),
-      item("m1", "metadata", "p1"),
-      item("m2", "metadata", "p1"),
-      item("d1", "decision", undefined),
-      item("d2", "decision", undefined),
-    ]);
-    expect(entries.every((entry) => entry.type === "item")).toBe(true);
-    expect(entries).toHaveLength(6);
-  });
-
-  it("keeps a single pointer as a plain row", () => {
-    expect(groupAttentionItems([item("k1", "knowledge", "p1")])).toEqual([
-      { type: "item", item: item("k1", "knowledge", "p1") },
-    ]);
+describe("remindersIn", () => {
+  it("counts a group as all its members and any other row as one", () => {
+    expect(remindersIn([])).toBe(0);
+    expect(remindersIn([item("o1", "outstanding", "p1"), group(200, [3, 2, 1]), item("k1", "knowledge", "p1")])).toBe(
+      202,
+    );
   });
 });
 
@@ -80,6 +58,24 @@ describe("isWaitingForAgent", () => {
   });
 });
 
+describe("waitingInGroup", () => {
+  const requests = new Map([["p1", "2026-11-02T00:00:00Z"]]);
+
+  it("is all of a group whose newest member waits", () => {
+    expect(waitingInGroup(group(200, [2, 2, 1]), requests)).toBe(200);
+  });
+
+  it("leaves out the members newer than the request", () => {
+    expect(waitingInGroup(group(200, [4, 3, 2]), requests)).toBe(198);
+    expect(waitingInGroup(group(2, [3, 1]), requests)).toBe(1);
+  });
+
+  it("does not say when the preview shows none that waits", () => {
+    expect(waitingInGroup(group(200, [5, 4, 3]), requests)).toBeUndefined();
+    expect(waitingInGroup(group(200, [3, 2, 1]), new Map())).toBeUndefined();
+  });
+});
+
 describe("attention routes", () => {
   it("carries the decision id so the target page can find the record", () => {
     expect(attentionRoute(item("d1", "decision", "p1"))).toEqual({
@@ -90,8 +86,7 @@ describe("attention routes", () => {
   });
 
   it("sends a group to its list page without pointing at one record", () => {
-    const [group] = groupAttentionItems([item("d1", "decision", "p1"), item("d2", "decision", "p1")]);
-    expect(group?.type === "group" && attentionGroupRoute(group.group)).toEqual({
+    expect(attentionGroupRoute(group(2, [2, 1]))).toEqual({
       name: "knowledge",
       params: { tab: "decisions" },
       query: { project: "p1" },
@@ -102,25 +97,10 @@ describe("attention routes", () => {
 describe("attentionGroupRoute", () => {
   it("points each kind at its own list and keeps the project", () => {
     const routeOf = (kind: "decision" | "knowledge" | "knowledge_page") =>
-      attentionGroupRoute({ id: `${kind}:p1`, kind, projectId: "p1", items: [] });
+      attentionGroupRoute({ kind, projectId: "p1" });
     const route = (tab: string) => ({ name: "knowledge", params: { tab }, query: { project: "p1" } });
     expect(routeOf("decision")).toEqual(route("decisions"));
     expect(routeOf("knowledge")).toEqual(route("list"));
     expect(routeOf("knowledge_page")).toEqual(route("pages"));
-  });
-});
-
-describe("sharedAttentionReason", () => {
-  it("returns the reason every member shares and nothing when they differ", () => {
-    const stale = { ...item("k1", "knowledge", "p1"), reason: "stale" as const };
-    const review = { ...item("k2", "knowledge", "p1"), reason: "review" as const };
-    const group = (items: AttentionItem[]) => ({
-      id: "knowledge:p1",
-      kind: "knowledge" as const,
-      projectId: "p1",
-      items,
-    });
-    expect(sharedAttentionReason(group([stale, { ...stale, id: "knowledge:k3" }]))).toBe("stale");
-    expect(sharedAttentionReason(group([stale, review]))).toBeUndefined();
   });
 });

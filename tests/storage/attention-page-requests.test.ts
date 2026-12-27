@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
-import { attentionPage, everyReminder } from "../helpers/attention-pages.js";
+import { attentionPage, everyReminder, shownReminders } from "../helpers/attention-pages.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
@@ -71,21 +71,22 @@ describe("Knowledge page update requests in the waiting list (#654)", () => {
     });
   }
 
-  it("pages through every request without repeats or gaps, of equal times the last written first", () => {
+  it("pages through every request of a project without repeats or gaps, of equal times the last written first", () => {
     const { db, track, fill, list, ids } = setup();
     const first = track("first");
     const second = track("second");
     fill(first.id, "a", 120, REQUESTED);
     fill(second.id, "b", 130, REQUESTED);
     fill(first.id, "newer", 200);
-    const found = ids();
-    expect(found).toHaveLength(250);
-    expect(new Set(found).size).toBe(250);
-    expect(list().total).toBe(250);
     const lastFirst = db.prepare(
-      "SELECT id FROM knowledge_pages WHERE update_requested_at IS NOT NULL ORDER BY walk_seq DESC",
+      "SELECT id FROM knowledge_pages WHERE update_requested_at IS NOT NULL AND project_id = ? ORDER BY walk_seq DESC",
     );
-    expect(found).toEqual(lastFirst.all().map(({ id }) => id));
+    const requestsOf = ({ id: project }: { id: string }) => lastFirst.all(project).map(({ id }) => id);
+    expect([requestsOf(first).length, requestsOf(second).length]).toEqual([120, 130]);
+    for (const project of [first, second]) expect(ids(project.id)).toEqual(requestsOf(project));
+    // Of both, a row per project, the one last written to on top.
+    expect(ids()).toEqual([...requestsOf(second), ...requestsOf(first)]);
+    expect(list()).toMatchObject({ total: 250, items: [{ count: 130 }, { count: 120 }] });
   });
 
   it("leaves out untracked projects and drops a request once it is handled", () => {
@@ -111,7 +112,7 @@ describe("Knowledge page update requests in the waiting list (#654)", () => {
       const view = action === "restore" ? ("suppressed" as const) : undefined;
       const result = store.getAttention({ kind: "knowledge_page", projectId: asking.id, view });
       if (result.outcome !== "attention") throw new Error(result.outcome);
-      const item = result.items[0]!;
+      const item = shownReminders(result.items)[0]!;
       return store.updateAttentionPreference({
         projectId: asking.id,
         kind: item.kind,
@@ -173,8 +174,10 @@ describe("Knowledge page update requests in the waiting list (#654)", () => {
 
     fill(asking.id, "newer", 200);
     const behind = list(asking.id);
-    expect(behind.items.map((item) => [item.target.slug, item.reason])).toEqual([["architecture", "requested"]]);
-    expect(behind.items[0]!.sourceRevision).toBe(before.items[0]!.sourceRevision);
+    expect(shownReminders(behind.items).map((item) => [item.target.slug, item.reason])).toEqual([
+      ["architecture", "requested"],
+    ]);
+    expect(shownReminders(behind.items)[0]!.sourceRevision).toBe(shownReminders(before.items)[0]!.sourceRevision);
     expect(behind.total).toBe(1);
     expect(agentSlugs()).toEqual(["architecture"]);
   });

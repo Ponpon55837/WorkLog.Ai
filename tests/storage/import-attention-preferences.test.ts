@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROJECT_DATA_IMPORT_STRATEGIES, type ProjectDataImportStrategy } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { attentionPage, shownReminders } from "../helpers/attention-pages.js";
 
 const undo: Array<() => void> = [];
 
@@ -45,8 +46,8 @@ function pair() {
   };
   const reminder = (store: WorkIntelligenceStore) => {
     for (const view of [undefined, "suppressed"] as const) {
-      const result = store.getAttention({ projectId, kind: "outstanding", view });
-      if (result.outcome === "attention" && result.items[0]) return result.items[0];
+      const [item] = shownReminders(attentionPage(store, { projectId, kind: "outstanding", view }).items);
+      if (item) return item;
     }
     throw new Error("Expected a reminder");
   };

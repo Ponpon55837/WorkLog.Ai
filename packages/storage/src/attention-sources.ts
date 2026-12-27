@@ -1,14 +1,20 @@
 /** Everything that waits for a person, put away or not, as one snapshot of the database has it. */
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { ATTENTION_KINDS, type AttentionKind, type AttentionReason } from "@work-intelligence/core";
+import type { DatabaseSync } from "node:sqlite";
+import {
+  ATTENTION_KINDS,
+  isGroupedAttentionKind,
+  type AttentionKind,
+  type AttentionReason,
+} from "@work-intelligence/core";
 import {
   ATTENTION_STREAMS,
   compareWalkKeys,
+  headsSql,
   kindRank,
   placeAfter,
   startOf,
   streamByIdSql,
-  streamCountSql,
+  streamCountsSql,
   streamSql,
   toAttentionRow,
   type AttentionRow,
@@ -56,6 +62,7 @@ export function readingKind<T>(kind: AttentionKind, read: () => T): T {
 /** Rows no index holds in order: few, and kept in memory under the same keys as a stream's. */
 interface HeldRows {
   readonly kind: AttentionKind;
+  readonly reason: AttentionReason;
   readonly priority: number;
   readonly rows: readonly AttentionRow[];
 }
@@ -67,6 +74,17 @@ interface KindParts {
   readonly held: readonly HeldRows[];
   readonly without: ReadonlySet<string>;
 }
+
+/** How many reminders of one kind and reason a project has; `projectId` is null for a request of every project. */
+export interface AttentionCount {
+  readonly kind: AttentionKind;
+  readonly reason: AttentionReason;
+  readonly projectId: string | null;
+  readonly count: number;
+}
+
+/** Whether a reminder is left out of the list its group is placed by. */
+export type LeavesOut = (row: AttentionRow) => boolean;
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -85,13 +103,33 @@ function heldRows(
       projectId,
     }))
     .sort((a, b) => compareWalkKeys(a.key, b.key));
-  return { kind, priority, rows };
+  return { kind, reason, priority, rows };
+}
+
+function firstOfEachProject(rows: readonly AttentionRow[], leavesOut: LeavesOut): AttentionRow[] {
+  const placed = new Set<string | null>();
+  return rows.filter((row) => {
+    if (placed.has(row.projectId) || leavesOut(row)) return false;
+    placed.add(row.projectId);
+    return true;
+  });
+}
+
+function countsByProject(
+  kind: AttentionKind,
+  reason: AttentionReason,
+  rows: readonly AttentionRow[],
+): AttentionCount[] {
+  const counts = new Map<string | null, number>();
+  for (const { projectId } of rows) counts.set(projectId, (counts.get(projectId) ?? 0) + 1);
+  return [...counts].map(([projectId, count]) => ({ kind, reason, projectId, count }));
 }
 
 /** One per snapshot: it is made, asked and let go inside one transaction. */
 export class AttentionSources {
   public readonly kinds: readonly AttentionKind[];
   private readonly parts = new Map<AttentionKind, KindParts>();
+  private readonly counted = new Map<AttentionKind, readonly AttentionCount[]>();
   private forksFound?: ReadonlyMap<string, UndecidedFork>;
 
   public constructor(
@@ -114,22 +152,31 @@ export class AttentionSources {
     return this.partsOf(kind).pending;
   }
 
-  /** Every row after `after`, in the order of the list. Cost: a seek per row taken, and per project and stream of it. */
-  public *rows(after?: WalkKey): Generator<AttentionRow, void, undefined> {
+  /**
+   * Every row after `after`, in the order of the list; with `leavesOut`, of a kind that is grouped only the first member
+   * of each group it does not leave out, which is the group's place. Cost: a seek per row taken, and per project and
+   * stream of it, and per member left out before the first.
+   */
+  public *rows(after?: WalkKey, leavesOut?: LeavesOut): Generator<AttentionRow, void, undefined> {
     const parts = this.kinds.map((kind) => this.partsOf(kind));
     const priorities = new Set(
       parts.flatMap(({ streams, held }) => [...streams, ...held]).map((part) => part.priority),
     );
+    const follows = ({ key }: AttentionRow) => !after || compareWalkKeys(key, after) > 0;
     for (const priority of [...priorities].sort((a, b) => a - b)) {
       if (after && priority < after[0]) continue;
       yield* mergedInKeyOrder(
         parts.flatMap(({ streams, held, without }) => [
           ...streams
             .filter((stream) => stream.priority === priority)
-            .map((stream) => this.read(stream, without, after)),
+            .map((stream) =>
+              leavesOut && isGroupedAttentionKind(stream.kind)
+                ? this.heads(stream, without, leavesOut).filter(follows).values()
+                : this.read(stream, without, this.scope.projectId, after),
+            ),
           ...held
             .filter((part) => part.priority === priority)
-            .map(({ rows }) => rows.filter(({ key }) => !after || compareWalkKeys(key, after) > 0).values()),
+            .map(({ rows }) => (leavesOut ? firstOfEachProject(rows, leavesOut) : rows).filter(follows).values()),
         ]),
         (a, b) => compareWalkKeys(a.key, b.key),
       );
@@ -152,33 +199,79 @@ export class AttentionSources {
     });
   }
 
-  /** How many rows `rows()` has of the kind. Cost: the kind's index ranges, and a seek per row where one is checked. */
-  public count(kind: AttentionKind): number {
-    return readingKind(kind, () => {
+  /** The rows of `row`'s kind, reason and project after it. Cost: a seek per row taken. */
+  public *following(row: AttentionRow): Generator<AttentionRow, void, undefined> {
+    const { streams, held, without } = this.partsOf(row.kind);
+    const stream = streams.find(({ reason }) => reason === row.reason);
+    if (stream) return yield* this.read(stream, without, row.projectId ?? undefined, row.key);
+    const rows = held.find(({ reason }) => reason === row.reason)?.rows ?? [];
+    yield* rows.filter(({ projectId, key }) => projectId === row.projectId && compareWalkKeys(key, row.key) > 0);
+  }
+
+  /**
+   * How many rows `rows()` has of the kind, by reason and project. Cost: the kind's index ranges, and a seek per row
+   * where one is checked.
+   */
+  public counts(kind: AttentionKind): readonly AttentionCount[] {
+    const known = this.counted.get(kind);
+    if (known) return known;
+    const counts = readingKind(kind, () => {
       const { streams, held, without } = this.partsOf(kind);
-      const { projectId } = this.scope;
-      const given: SQLInputValue[] = projectId === undefined ? [] : [projectId];
-      const list = idListJson(without);
-      let count = held.reduce((sum, { rows }) => sum + rows.length, 0);
-      for (const stream of streams) {
-        const row = this.db.prepare(streamCountSql(stream, projectId !== undefined)).get(...given) as { count: number };
-        count += row.count;
-        if (without.size > 0) count -= this.db.prepare(streamByIdSql(stream)).all(list).length;
-      }
-      return count;
+      return [
+        ...streams.flatMap((stream) => this.streamCounts(stream, without)),
+        ...held.flatMap(({ reason, rows }) => countsByProject(kind, reason, rows)),
+      ];
     });
+    this.counted.set(kind, counts);
+    return counts;
   }
 
   private inScope(projectId: string | null): boolean {
     return this.scope.projectId === undefined || projectId === this.scope.projectId;
   }
 
+  private streamCounts(stream: AttentionStream, without: ReadonlySet<string>): AttentionCount[] {
+    const { projectId: given } = this.scope;
+    const { kind, reason } = stream;
+    const stored = this.db
+      .prepare(streamCountsSql(stream, given !== undefined))
+      .all(...(given === undefined ? [] : [given])) as Array<{ project_id: string | null; count: number }>;
+    const elsewhere =
+      without.size > 0 ? (this.db.prepare(streamByIdSql(stream)).all(idListJson(without)) as StreamRow[]) : [];
+    const taken = new Map<string | null, number>();
+    for (const { project_id: of } of elsewhere) taken.set(of, (taken.get(of) ?? 0) + 1);
+    return stored.map(({ project_id: projectId, count }) => ({
+      kind,
+      reason,
+      projectId,
+      count: count - (taken.get(projectId) ?? 0),
+    }));
+  }
+
+  /** The first row of each project that is listed and not left out, in the order of the list. */
+  private heads(stream: AttentionStream, without: ReadonlySet<string>, leavesOut: LeavesOut): AttentionRow[] {
+    const { projectId } = this.scope;
+    const newest = readingKind(stream.kind, () =>
+      this.db
+        .prepare(headsSql(stream, projectId !== undefined))
+        .all(...startOf(stream), ...(projectId === undefined ? [] : [projectId])),
+    ) as StreamRow[];
+    return newest
+      .map((row) => toAttentionRow(stream, row))
+      .flatMap((row) => {
+        if (!without.has(row.sourceId) && !leavesOut(row)) return [row];
+        for (const next of this.following(row)) if (!leavesOut(next)) return [next];
+        return [];
+      })
+      .sort((a, b) => compareWalkKeys(a.key, b.key));
+  }
+
   private *read(
     stream: AttentionStream,
     without: ReadonlySet<string>,
+    projectId: string | undefined,
     after: WalkKey | undefined,
   ): Generator<AttentionRow, void, undefined> {
-    const { projectId } = this.scope;
     const start = after ? placeAfter(stream, after) : startOf(stream);
     const resumed = after?.[0] === stream.priority ? after : undefined;
     let previous = resumed;

@@ -42,17 +42,22 @@ function stubChangeStream() {
   return { change: () => listeners.get("changed")?.() };
 }
 
-/** A list of fictional ids served two to a page; a cursor is the id the page ended at, as a keyset is. */
+/**
+ * A list of fictional ids served two to a page; a cursor is the id the page ended at, as a keyset is, and the revision
+ * it was read at.
+ */
 function listServer(ids: string[]) {
-  const server = { ids, fails: false, hold: undefined as Promise<void> | undefined };
+  const server = { ids, fails: false, hold: undefined as Promise<void> | undefined, revision: 0 };
   harness.setResponder(async ({ url }) => {
     if (url.pathname !== "/api/attention") return {};
-    const after = url.searchParams.get("cursor");
-    if (after) await server.hold;
-    if (after && server.fails) return jsonResponse({ code: "service_unavailable" }, 503);
+    const cursor = url.searchParams.get("cursor");
+    if (cursor) await server.hold;
+    if (cursor && server.fails) return jsonResponse({ code: "service_unavailable" }, 503);
+    const [after, revision] = cursor?.split("@") ?? [];
+    if (cursor && Number(revision) !== server.revision) return { outcome: "invalid_cursor", reason: "data_changed" };
     const from = after ? server.ids.filter((id) => id <= after).length : 0;
     const items = server.ids.slice(from, from + 2);
-    const next = from + 2 < server.ids.length ? items.at(-1) : undefined;
+    const next = from + 2 < server.ids.length ? `${items.at(-1)}@${server.revision}` : undefined;
     return {
       ...page(
         items.map((id) => ({ id })),
@@ -181,7 +186,7 @@ describe("attention view state", () => {
     await store.loadMore();
 
     expect(attentionCalls().at(-1)?.searchParams.get("cursor")).toBe("after-one");
-    expect(store.items.map(({ id }) => id)).toEqual(["one", "two"]);
+    expect(store.entries.map(({ id }) => id)).toEqual(["one", "two"]);
     expect(store.hasMore).toBe(false);
     expect(store.result).toMatchObject({ total: 2, suppressedCount: 3 });
   });
@@ -231,7 +236,7 @@ describe("attention view state", () => {
 
     store.setActive(true);
 
-    await vi.waitFor(() => expect(store.items.map(({ id }) => id)).toEqual(["found"]));
+    await vi.waitFor(() => expect(store.entries.map(({ id }) => id)).toEqual(["found"]));
     await nextTick();
     expect(store.readingOn).toBe(false);
     expect(harness.count("/api/attention")).toBe(3);
@@ -274,7 +279,7 @@ describe("attention view state", () => {
 
     fails = false;
     await store.loadMore();
-    expect(store.items.map(({ id }) => id)).toEqual(["found"]);
+    expect(store.entries.map(({ id }) => id)).toEqual(["found"]);
   });
   it("reads the list once per save, on the change the server announces", async () => {
     const stream = stubChangeStream();
@@ -300,7 +305,7 @@ describe("attention view state", () => {
         action: "hide",
       });
 
-      expect(store.items.map(({ id }) => id)).toEqual(["a", "b", "d", "e"]);
+      expect(store.entries.map(({ id }) => id)).toEqual(["a", "b", "d", "e"]);
       expect(harness.count("/api/attention") - listed).toBe(2);
     } finally {
       stop();
@@ -345,7 +350,7 @@ describe("attention view state", () => {
   });
 
   describe("an update of the list being read", () => {
-    const ids = (store: ReturnType<typeof useAttentionStore>) => store.items.map(({ id }) => id);
+    const ids = (store: ReturnType<typeof useAttentionStore>) => store.entries.map(({ id }) => id);
 
     it("reads back as much as was shown and swaps it in at once", async () => {
       const server = listServer(["a", "b", "c", "d", "e", "f", "g"]);
@@ -357,7 +362,7 @@ describe("attention view state", () => {
       expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f"]);
       const lengths: number[] = [];
       const stop = watch(
-        () => store.items.length,
+        () => store.entries.length,
         (length) => lengths.push(length),
         { flush: "sync" },
       );
@@ -418,6 +423,50 @@ describe("attention view state", () => {
       expect(store.hasMore).toBe(false);
     });
 
+    it("is read by the next page itself when that is refused for data that changed", async () => {
+      const server = listServer(["b", "c", "d", "e", "f"]);
+      const store = useAttentionStore();
+      store.setActive(true);
+      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      const before = harness.count("/api/attention");
+      server.ids = ["a", "b", "c", "d", "e", "f"];
+      server.revision = 1;
+
+      await store.loadMore();
+
+      // The row written meanwhile is on top, and none is listed twice.
+      expect(ids(store)).toEqual(["a", "b", "c", "d"]);
+      expect(store.result?.total).toBe(6);
+      expect([store.moreError, store.loadingMore, store.hasMore]).toEqual(["", false, true]);
+      // The page refused, the first page, the page asked for.
+      expect(harness.count("/api/attention") - before).toBe(3);
+    });
+
+    it("keeps what was shown when the page is refused and the first page cannot be read, until asked again", async () => {
+      const server = listServer(["a", "b", "c", "d", "e"]);
+      const store = useAttentionStore();
+      store.setActive(true);
+      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      server.revision = 1;
+      const list = harness.fetchMock.getMockImplementation()!;
+      harness.fetchMock.mockImplementation(async (input, init) =>
+        String(input instanceof Request ? input.url : input).includes("cursor=")
+          ? list(input, init)
+          : jsonResponse({ code: "service_unavailable" }, 503),
+      );
+
+      await store.loadMore();
+
+      expect(ids(store)).toEqual(["a", "b"]);
+      expect(store.moreError).toBeTruthy();
+      expect([store.loadingMore, store.hasMore]).toEqual([false, true]);
+
+      harness.fetchMock.mockImplementation(list);
+      await store.loadMore();
+      expect(ids(store)).toEqual(["a", "b", "c", "d"]);
+      expect(store.moreError).toBe("");
+    });
+
     it("reads one page further when more is asked for on the way", async () => {
       const server = listServer(["a", "b", "c", "d", "e", "f", "g"]);
       const store = useAttentionStore();
@@ -473,6 +522,16 @@ describe("attention view state", () => {
         target: { kind: "synthesis", sourceId: "request", period: "custom", from: "2026-09-01", to: "2026-09-03" },
       }),
     ).toMatchObject({ name: "reports", query: { from: "2026-09-01", to: "2026-09-03", period: "custom" } });
+  });
+  it("counts the reminders of a group, not its row", async () => {
+    const group = { id: "decision:pending:p", kind: "decision", count: 200, preview: [{ id: "one" }] };
+    harness.setResponder(({ url }) =>
+      url.pathname === "/api/attention" ? { ...page([group, { id: "two" }]), total: 201 } : {},
+    );
+    const store = useAttentionStore();
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.entries).toHaveLength(2));
+    expect([store.shownCount, store.listTotal]).toEqual([201, 201]);
   });
   it("refreshes display intent without resolving a source and rejects stale writes", async () => {
     harness.setResponder(({ method }) =>

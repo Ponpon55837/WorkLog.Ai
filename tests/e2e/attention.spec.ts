@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
-import type { AttentionPage } from "../../packages/core/src/index.js";
+import { expect, test, type APIRequestContext } from "@playwright/test";
+import type { AttentionItem, AttentionPage } from "../../packages/core/src/index.js";
 import { textIn, tt, type Locale } from "./helpers/i18n.js";
 
 let fixture: { projectId: string; knowledgeId: string; root: string };
@@ -59,12 +59,6 @@ async function seed(request: APIRequestContext) {
   return { projectId: project.id, knowledgeId, root };
 }
 
-async function expandDecisionGroup(box: Locator, locale: Locale = "zh-TW"): Promise<void> {
-  const group = box.getByTestId("attention-group");
-  await group.getByRole("button", { name: textIn(locale, "attention.expandGroup", { count: 3 }) }).click();
-  await expect(group.getByRole("list")).toBeVisible();
-}
-
 test.beforeAll(async ({ request }) => {
   fixture = await seed(request);
 });
@@ -104,44 +98,6 @@ test("jumps from the pending stat card to the needs-attention box @cross-browser
   await expect(box).toContainText("40");
   await page.getByTitle(tt("attention.jumpToNeedsAttention")).click();
   await expect(box).toBeFocused();
-});
-
-test("folds one project's decisions, and counts them once every batch is read @cross-browser", async ({
-  page,
-  request,
-}) => {
-  // The server answers in smaller batches than the page asks for, so the list does not fit in one.
-  await page.route("**/api/attention?*", (route) =>
-    route.continue({ url: route.request().url().replace("limit=50", "limit=20") }),
-  );
-  await page.goto(`/dashboard?attentionProject=${fixture.projectId}`);
-  const box = page.getByTestId("attention-box");
-  const group = box.getByTestId("attention-group");
-  const shown = box.getByTestId("attention-shown");
-  const more = box.getByTestId("attention-more");
-  await expect(group).toHaveCount(1);
-  await expect(group).toContainText(tt("attention.groupTitlesPartial.decision", { project: "Attention Orchard" }));
-  await expect(group).not.toContainText("40");
-  await expect(box.getByTestId("attention-merged")).toBeVisible();
-  const { total } = (await (
-    await request.get(`/api/attention?projectId=${fixture.projectId}`)
-  ).json()) as AttentionPage;
-  await expect(shown).toHaveText(tt("attention.shownOf", { shown: 20, count: total! }));
-  await expandDecisionGroup(box);
-  await expect(group.getByRole("listitem")).toHaveCount(4);
-  await expect(group).toContainText(tt("attention.groupMoreUnknown"));
-  await expect(group.getByRole("link", { name: tt("attention.openSource") }).first()).toHaveAttribute(
-    "href",
-    new RegExp(`/knowledge/decisions\\?project=${fixture.projectId}`),
-  );
-
-  await more.click();
-  await expect(shown).toHaveText(tt("attention.shownOf", { shown: 40, count: total! }));
-  await more.click();
-  await expect(shown).toHaveText(tt("attention.shownOf", { shown: total!, count: total! }));
-  await expect(more).toHaveCount(0);
-  const title = tt("attention.groupTitles.decision", { project: "Attention Orchard", count: 40 });
-  await expect(group.filter({ hasText: title })).toHaveCount(1);
 });
 
 test("opens the exact Knowledge source despite duplicate titles, then restores navigation @cross-browser", async ({
@@ -313,7 +269,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await page.getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true }).click();
       const hidden = (await (
         await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&view=suppressed`)
-      ).json()) as AttentionPage;
+      ).json()) as { items: AttentionItem[] };
       expect(hidden.items[0]?.preference?.state).toBe("snoozed");
       expect(Date.parse(hidden.items[0]!.preference!.snoozedUntil!) - Date.now()).toBeGreaterThan(6 * 86400000);
       await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
@@ -332,7 +288,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await page.setViewportSize({ width, height: 900 });
       const source = (await (
         await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision`)
-      ).json()) as AttentionPage;
+      ).json()) as { items: AttentionItem[] };
       await page.route("**/api/attention?*view=suppressed*", async (route) => {
         const preference = { ...source.items[0]!.preference, state: "snoozed", snoozedUntil: "2026-11-30T22:48:00Z" };
         const items = [{ ...source.items[0]!, preference }];

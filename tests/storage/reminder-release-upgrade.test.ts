@@ -6,6 +6,7 @@ import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 /*
  * `fixtures/reminders/release-1.7.36.sqlite.gz` holds reminders the 1.7.36 build itself hid (`generate.mjs` there). This
@@ -67,7 +68,7 @@ function listedByProject(store: WorkIntelligenceStore, view?: "suppressed") {
       .map((project) => {
         const result = store.getAttention({ projectId: project.id, view, limit: 50 });
         if (result.outcome !== "attention") throw new Error(result.outcome);
-        return [project.name, result.items] as const;
+        return [project.name, shownReminders(result.items)] as const;
       }),
   );
 }

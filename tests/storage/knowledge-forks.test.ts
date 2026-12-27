@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { onCircle } from "../../packages/storage/src/knowledge-forks.js";
+import { everyReminder } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { IMPORT_PATHS, importInputThrough, importThrough } from "../helpers/import-paths.js";
 import {
@@ -361,8 +362,7 @@ describe("two replacements of one Knowledge item", () => {
       const saved = work(`save-${(saves += 1)}`, startedAt);
       const reviewed = m.store.listAgentReviewedKnowledge({ projectRoot: m.root });
       if (reviewed.outcome !== "agent_reviewed_knowledge") throw new Error(reviewed.outcome);
-      const pending = m.store.getAttention({ kind: "knowledge" });
-      if (pending.outcome !== "attention") throw new Error(pending.outcome);
+      const pending = everyReminder(m.store, { kind: "knowledge" });
       const request = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: `review-${saves}` });
       if (request.outcome !== "agent_review_request") throw new Error(request.outcome);
       const context = m.store.getAgentReviewContext({ requestId: request.request.id });
@@ -372,9 +372,7 @@ describe("two replacements of one Knowledge item", () => {
         review: saved.knowledgeToReview?.map(({ id, forked }) => [id, forked]),
         unreported: saved.unreportedKnowledge?.items.map(({ id, forked }) => [id, forked]).sort(),
         successor: reviewed.items.map(({ successor }) => [successor?.id, successor?.forked]),
-        pending: pending.items
-          .filter(({ reason }) => reason !== "forked")
-          .map(({ sourceId, forked }) => [sourceId, forked]),
+        pending: pending.filter(({ reason }) => reason !== "forked").map(({ sourceId, forked }) => [sourceId, forked]),
         asked: context.items.map(({ id, forked }) => [id, forked]),
       };
     };

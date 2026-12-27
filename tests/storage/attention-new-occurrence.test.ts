@@ -10,6 +10,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; db: DatabaseSync; root: string }> = [];
 
@@ -53,7 +54,7 @@ function setup() {
   const item = (kind: AttentionKind, view?: "suppressed") => {
     const result = store.getAttention({ projectId, kind, view });
     if (result.outcome !== "attention") throw new Error(result.outcome);
-    return result.items[0];
+    return shownReminders(result.items)[0];
   };
   const hide = (kind: AttentionKind) => {
     const pointer = item(kind)!;

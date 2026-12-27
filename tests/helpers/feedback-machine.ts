@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { attentionPage, shownReminders } from "./attention-pages.js";
 import { buildProjections } from "./build-projections.js";
 
 /** One computer: a real store, a clock the test moves, and short names for the writes on Knowledge reports. */
@@ -180,9 +181,8 @@ export class Machine {
   /** The reminder of one record, shown or suppressed. */
   private reminder(knowledgeId: string) {
     for (const view of [undefined, "suppressed"] as const) {
-      const result = this.store.getAttention({ projectId: this.projectId, view, limit: 50, kind: "knowledge" });
-      if (result.outcome !== "attention") throw new Error(`Expected reminders: ${result.outcome}`);
-      const found = result.items.find((item) => item.sourceId === knowledgeId);
+      const { items } = attentionPage(this.store, { projectId: this.projectId, view, limit: 50, kind: "knowledge" });
+      const found = shownReminders(items).find((item) => item.sourceId === knowledgeId);
       if (found) return { ...found, hidden: view === "suppressed" };
     }
     return undefined;

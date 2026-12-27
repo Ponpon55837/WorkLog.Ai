@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 /*
  * A review token comes from a read and from nothing else: a write hands none out, so a further write or mark is made
@@ -387,7 +388,7 @@ describe("a version conflict hands out no token", () => {
     const items = (view?: "suppressed") => {
       const result = store.getAttention({ projectId, kind: "knowledge_page", ...(view ? { view } : {}), limit: 50 });
       if (result.outcome !== "attention") throw new Error(result.outcome);
-      return result.items;
+      return shownReminders(result.items);
     };
     const state = () => (items().length ? "shown" : items("suppressed").length ? "hidden" : "none");
     const first = read();

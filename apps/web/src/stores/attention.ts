@@ -1,20 +1,23 @@
 import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
-import type {
-  AgentReviewRequest,
-  AttentionItem,
-  AttentionKind,
-  AttentionPage,
-  AttentionPreference,
-  AttentionQuery,
-  AttentionResult,
-  UpdateAttentionPreference,
+import {
+  isAttentionItemGroup,
+  type AgentReviewRequest,
+  type AttentionEntry,
+  type AttentionItem,
+  type AttentionKind,
+  type AttentionPage,
+  type AttentionPreference,
+  type AttentionQuery,
+  type AttentionResult,
+  type UpdateAttentionPreference,
 } from "@work-intelligence/core";
 import { expectAnnouncedChange } from "../composables/useAppRefresh";
 import { useApi } from "../composables/useApi";
 import { useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
+import { remindersIn } from "../utils/attention";
 import { errorMessage } from "../utils/format";
 import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
@@ -46,8 +49,9 @@ export const useAttentionStore = defineStore("attention", () => {
     enabled: () => active.value && narrowed.value,
     query: ({ signal }) => useApi().client.getAttention({ ...filters.value, limit: BATCH }, signal),
   });
+  const shownQuery = () => (narrowed.value ? listQuery : overviewQuery);
   const shown = computed(() => {
-    const query = narrowed.value ? listQuery : overviewQuery;
+    const query = shownQuery();
     return { data: query.data.value, error: query.error.value, isLoading: query.isLoading.value };
   });
   const openRequestsQuery = useQuery<AgentReviewRequest[]>({
@@ -63,12 +67,17 @@ export const useAttentionStore = defineStore("attention", () => {
       return results.flatMap((list) => (list.outcome === "agent_review_requests" ? list.requests : []));
     },
   });
-  const later = useCursorPages<AttentionItem, AttentionPage>({
+  const later = useCursorPages<AttentionEntry, AttentionPage>({
     key: () => [...queryKeys.attention.list, filters.value],
     firstPage: () => (shown.value.data?.outcome === "attention" ? shown.value.data : undefined),
     loadPage: async (cursor, signal) => {
       const page = await useApi().client.getAttention({ ...filters.value, cursor, limit: BATCH }, signal);
       if (page.outcome === "attention") return page;
+      if (page.outcome === "invalid_cursor" && page.reason === "data_changed") {
+        // The new first page takes over from this request; the message is for one that could not be read.
+        await shownQuery().refetch();
+        await nextTick();
+      }
       return { message: t(page.outcome === "skipped" ? "attention.scopeSkipped" : "attention.loadFailed") };
     },
     failureMessage: () => t("attention.loadFailed"),
@@ -87,7 +96,9 @@ export const useAttentionStore = defineStore("attention", () => {
     }
     return requestedAt;
   });
-  const items = computed(() => [...(result.value?.items ?? []), ...later.more.value]);
+  /** The rows shown: a reminder, or a group of them. */
+  const entries = computed(() => [...(result.value?.items ?? []), ...later.more.value]);
+  const shownCount = computed(() => remindersIn(entries.value));
   /** A kind any page read could not read is missing from the list, however complete the first page found it. */
   const groups = computed(() => {
     const failed = new Set(
@@ -116,17 +127,19 @@ export const useAttentionStore = defineStore("attention", () => {
   const readingOn = computed(() => listTotal.value > 0 && later.checkedNothing.value && !later.error.value);
 
   function placePreference(preference: AttentionPreference, input: UpdateAttentionPreference): void {
+    const placed = (item: AttentionItem): AttentionItem =>
+      item.projectId === input.projectId &&
+      item.kind === input.kind &&
+      item.sourceId === input.sourceId &&
+      item.sourceRevision === input.sourceRevision
+        ? { ...item, preference: newest(item.preference, preference, ({ revision }) => revision) }
+        : item;
     placeAnswer<AttentionResult>(cache, { key: queryKeys.attention.list }, (shown) =>
       shown.outcome === "attention"
         ? {
             ...shown,
-            items: shown.items.map((item) =>
-              item.projectId === input.projectId &&
-              item.kind === input.kind &&
-              item.sourceId === input.sourceId &&
-              item.sourceRevision === input.sourceRevision
-                ? { ...item, preference: newest(item.preference, preference, ({ revision }) => revision) }
-                : item,
+            items: shown.items.map((entry) =>
+              isAttentionItemGroup(entry) ? { ...entry, preview: entry.preview.map(placed) } : placed(entry),
             ),
           }
         : shown,
@@ -187,7 +200,8 @@ export const useAttentionStore = defineStore("attention", () => {
     saving,
     setPreference,
     result,
-    items,
+    entries,
+    shownCount,
     listTotal,
     groups,
     loaded,

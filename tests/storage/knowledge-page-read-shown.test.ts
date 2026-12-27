@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 /*
  * Random histories of focused and full reads, saves of one or all sections, refused saves made again from another read,
@@ -168,7 +169,7 @@ function history(store: WorkIntelligenceStore, other: WorkIntelligenceStore, pro
       limit: 50,
     });
     if (result.outcome !== "attention") throw new Error(result.outcome);
-    return result.items;
+    return shownReminders(result.items);
   };
   const hide = () => {
     const item = reminders()[0];

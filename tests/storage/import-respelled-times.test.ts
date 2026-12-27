@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 const ROOT = resolve("/wi-fixture/import-respelled-times");
 const COVERED_THROUGH = "2031-03-01T05:00:00.000Z";
@@ -68,7 +69,7 @@ function projectWithPage() {
 function pageItem(store: WorkIntelligenceStore) {
   const attention = store.getAttention();
   if (attention.outcome !== "attention") throw new Error("Expected Attention.");
-  return attention.items.find((item) => item.kind === "knowledge_page");
+  return shownReminders(attention.items).find((item) => item.kind === "knowledge_page");
 }
 
 function hidePageItem(store: WorkIntelligenceStore, projectId: string): void {

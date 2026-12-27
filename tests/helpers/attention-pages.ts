@@ -1,4 +1,10 @@
-import type { AttentionItem, AttentionPage, AttentionQuery } from "../../packages/core/src/index.js";
+import {
+  isAttentionItemGroup,
+  type AttentionEntry,
+  type AttentionItem,
+  type AttentionPage,
+  type AttentionQuery,
+} from "../../packages/core/src/index.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 /** The cursor of the page after `page`, or none at the end of the list. */
@@ -12,14 +18,28 @@ export function attentionPage(store: WorkIntelligenceStore, query: AttentionQuer
   return page;
 }
 
-/** The reminders of every page, in the order they are listed. */
-export function everyReminder(store: WorkIntelligenceStore, query: Omit<AttentionQuery, "cursor">): AttentionItem[] {
-  const items: AttentionItem[] = [];
+/** The reminders a page shows, those of a group in its place. */
+export function shownReminders(entries: readonly AttentionEntry[]): AttentionItem[] {
+  return entries.flatMap((entry) => (isAttentionItemGroup(entry) ? entry.preview : [entry]));
+}
+
+/** The rows of every page, in the order they are listed. */
+function everyEntry(store: WorkIntelligenceStore, query: Omit<AttentionQuery, "cursor">): AttentionEntry[] {
+  const entries: AttentionEntry[] = [];
   let cursor: string | undefined;
   do {
     const page = attentionPage(store, { limit: 50, ...query, cursor });
-    items.push(...page.items);
+    entries.push(...page.items);
     cursor = nextAttentionCursor(page);
   } while (cursor !== undefined);
-  return items;
+  return entries;
+}
+
+/** Every reminder in the order of the list, all members of a group in its place: they are read from its own list. */
+export function everyReminder(store: WorkIntelligenceStore, query: Omit<AttentionQuery, "cursor">): AttentionItem[] {
+  return everyEntry(store, query).flatMap((entry) => {
+    if (!isAttentionItemGroup(entry)) return [entry];
+    const { projectId, kind, reason } = entry;
+    return shownReminders(everyEntry(store, { projectId, kind })).filter((item) => item.reason === reason);
+  });
 }

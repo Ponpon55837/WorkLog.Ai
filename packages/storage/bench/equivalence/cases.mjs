@@ -921,20 +921,30 @@ const laterPhaseCases = [
     "attention",
     3,
     "sequence",
-    () => ({}),
-    (store, _input, context) => {
+    (db) => {
+      const projects = db.prepare("SELECT id FROM projects WHERE status = 'tracked' ORDER BY id").all();
+      // The branch lists single records only when both the project and the kind are asked for.
+      const single = ["decision", "knowledge", "knowledge_page"];
+      return {
+        lists: [
+          ...["synthesis", "backfill", "outstanding", "metadata"].map((kind) => ({ kind })),
+          ...projects.flatMap(({ id }) => single.map((kind) => ({ projectId: id, kind }))),
+        ],
+      };
+    },
+    (store, { lists }, context) => {
       const ids = [];
-      let total = -1;
-      // The base goes by page number, the branch by cursor; each ignores what the other reads.
-      let cursor;
-      for (let page = 1; page <= capOf(context, 20); page += 1) {
-        const result = rows(store.getAttention({ page, pageSize: 50, limit: 50, cursor }));
-        if (page === 1) total = result.total ?? -1;
-        for (const item of result.items) ids.push(item.id);
-        cursor = result.completeness?.nextCursor;
-        if (!cursor && !result.pageInfo?.hasNext) break;
+      for (const list of lists) {
+        // The base goes by page number, the branch by cursor; each ignores what the other reads.
+        let cursor;
+        for (let page = 1; page <= capOf(context, 20); page += 1) {
+          const result = rows(store.getAttention({ ...list, page, pageSize: 50, limit: 50, cursor }));
+          for (const item of result.items) ids.push(item.id);
+          cursor = result.completeness?.nextCursor;
+          if (!cursor && !result.pageInfo?.hasNext) break;
+        }
       }
-      return { ids, facts: { total } };
+      return { ids, facts: { total: rows(store.getAttention({ limit: 50 })).total ?? -1 } };
     },
   ),
   both(

@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AttentionItem, KnowledgePageSection } from "../../packages/core/src/index.js";
 import { KnowledgePageDeletionError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -75,7 +76,7 @@ function writtenCustomPage(fixture: ReturnType<typeof setup>) {
 function attentionPage(store: WorkIntelligenceStore, projectId: string, pageId: string, view?: "suppressed") {
   const result = store.getAttention({ projectId, kind: "knowledge_page", view, limit: 50 });
   if (result.outcome !== "attention") throw new Error("Expected attention");
-  return result.items.find((item: AttentionItem) => item.sourceId === pageId);
+  return shownReminders(result.items).find((item: AttentionItem) => item.sourceId === pageId);
 }
 
 function slugs(store: WorkIntelligenceStore, projectRoot: string): string[] {

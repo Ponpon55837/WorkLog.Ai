@@ -22,6 +22,7 @@ import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { stalenessPending, withholdStaleness } from "../helpers/staleness-pending.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 const REPOSITORY = resolve(import.meta.dirname, "../..");
 const stores: WorkIntelligenceStore[] = [];
@@ -207,8 +208,16 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     if (attention.outcome !== "attention") throw new Error("Expected aggregate.");
     const request = fixture.open();
     const listed = fixture.context(request.id).items.map((item) => item.id);
-    expect(attention.items.map((item) => item.sourceId).sort()).toEqual([contradicted, stale].sort());
-    expect([...listed].sort()).toEqual(attention.items.map((item) => item.sourceId).sort());
+    expect(
+      shownReminders(attention.items)
+        .map((item) => item.sourceId)
+        .sort(),
+    ).toEqual([contradicted, stale].sort());
+    expect([...listed].sort()).toEqual(
+      shownReminders(attention.items)
+        .map((item) => item.sourceId)
+        .sort(),
+    );
     expect(fixture.store.listAgentReviewPending()).toMatchObject({ projects: [{ knowledgeCount: listed.length }] });
   });
 

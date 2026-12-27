@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 /** `FORK_HISTORIES=from-to` runs others than these. */
 const [FIRST, LAST] = (process.env.FORK_HISTORIES ?? "0-4").split("-").map(Number) as [number, number];
@@ -186,7 +187,7 @@ function check(c: Computer): void {
   const forks = undecided(items, c.decisions);
   const attention = c.store.getAttention({ kind: "knowledge", projectId: c.projectId });
   if (attention.outcome !== "attention") throw new Error(attention.outcome);
-  const reminded = attention.items.filter(({ reason }) => reason === "forked");
+  const reminded = shownReminders(attention.items).filter(({ reason }) => reason === "forked");
   expect(reminded.map(({ sourceId, count }) => [sourceId, count]).sort()).toEqual(
     [...forks].map(([id, { rules }]) => [id, rules.length]).sort(),
   );

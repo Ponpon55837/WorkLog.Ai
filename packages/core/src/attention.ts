@@ -14,6 +14,13 @@ export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 export type AttentionReason =
   "failed" | "pending" | "processing" | "review" | "forked" | "stale" | "requested" | "new_data" | "open" | "missing";
 
+/** Kinds whose reminders are single records: those of one reason in one project are listed as one row. */
+const GROUPED_ATTENTION_KINDS = ["decision", "knowledge", "knowledge_page"] as const satisfies readonly AttentionKind[];
+export type GroupedAttentionKind = (typeof GROUPED_ATTENTION_KINDS)[number];
+
+/** How many members a group row holds. */
+export const ATTENTION_GROUP_PREVIEW = 3;
+
 export interface AttentionQuery {
   projectId?: string;
   kind?: AttentionKind;
@@ -54,6 +61,26 @@ export interface AttentionItem {
   };
 }
 
+/**
+ * Two or more reminders of one kind, reason and project, at the place of the newest. A list of one project and one kind,
+ * and the suppressed view, hold none.
+ */
+export interface AttentionItemGroup {
+  /** `kind:reason:projectId`. */
+  id: string;
+  kind: GroupedAttentionKind;
+  reason: AttentionReason;
+  projectId: string;
+  /** All that wait and are not put away. */
+  count: number;
+  /** Of the newest member. */
+  updatedAt: string;
+  /** The first `ATTENTION_GROUP_PREVIEW` members, in the order of the list. */
+  preview: AttentionItem[];
+}
+
+export type AttentionEntry = AttentionItem | AttentionItemGroup;
+
 export interface AttentionGroup {
   kind: AttentionKind;
   /** `pending`: what is stored may lack some; `failed`: could not be read, and none of it is listed. */
@@ -63,19 +90,24 @@ export interface AttentionGroup {
 }
 
 /** A page can list nothing and still have a next one: the rows it examined were all put away. */
-export interface AttentionPage extends Page<AttentionItem> {
+export interface AttentionPage extends Page<AttentionEntry> {
   groups: AttentionGroup[];
   /**
-   * On a first page: how many the list has, which is what waits, is not put away and is stored. `groups` says of which
-   * kinds some may be missing.
+   * On a first page: how many reminders the list has, each member of a group one, which is what waits, is not put away
+   * and is stored. `groups` says of which kinds some may be missing.
    */
   total?: number;
   /** How many are put away, as `total`. */
   suppressedCount?: number;
 }
 
+export type AttentionCursorRefusal = {
+  outcome: "invalid_cursor";
+  /** `data_changed`: something was written since the first page, so the list is read again from there. */
+  reason: "malformed" | "other_query" | "other_version" | "other_database" | "data_changed";
+};
 export type AttentionResult =
-  ({ outcome: "attention" } & AttentionPage) | { outcome: "invalid_cursor"; reason: string } | ProjectIdSkippedResult;
+  ({ outcome: "attention" } & AttentionPage) | AttentionCursorRefusal | ProjectIdSkippedResult;
 
 export interface AttentionPreference {
   revision: number;
@@ -92,3 +124,8 @@ export interface UpdateAttentionPreference {
 }
 export type AttentionPreferenceResult =
   { outcome: "attention_preference"; preference: AttentionPreference } | ProjectIdSkippedResult;
+
+export const isGroupedAttentionKind = (kind: AttentionKind): kind is GroupedAttentionKind =>
+  (GROUPED_ATTENTION_KINDS as readonly AttentionKind[]).includes(kind);
+
+export const isAttentionItemGroup = (entry: AttentionEntry): entry is AttentionItemGroup => "preview" in entry;

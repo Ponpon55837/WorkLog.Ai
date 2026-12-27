@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import {
   ATTENTION_KINDS,
-  type AttentionItem,
+  isAttentionItemGroup,
+  type AttentionEntry,
   type AttentionPage,
   type AttentionQuery,
 } from "../../packages/core/src/index.js";
@@ -11,9 +12,17 @@ import { AttentionWalk } from "../../packages/storage/src/attention-walk.js";
 import { KnowledgeDoubtReader } from "../../packages/storage/src/knowledge-doubt.js";
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { AttentionTruth, AttentionWorld, instant, isPutAway, settleAttention } from "../helpers/attention-world.js";
+import {
+  AttentionTruth,
+  AttentionWorld,
+  groupedTruth,
+  instant,
+  isPutAway,
+  settleAttention,
+  type TrueEntry,
+} from "../helpers/attention-world.js";
 import { expectOpenSessions } from "../helpers/open-sessions.js";
-import { nextAttentionCursor } from "../helpers/attention-pages.js";
+import { nextAttentionCursor, shownReminders } from "../helpers/attention-pages.js";
 
 const HISTORIES = Number(process.env.ATTENTION_HISTORIES ?? 40);
 const SEED = Number(process.env.ATTENTION_SEED ?? 1);
@@ -25,6 +34,15 @@ const pages = () => store["knowledgePages"].remindersById();
 const truth = new AttentionTruth(db, pages);
 
 const ids = (items: readonly { id: string }[]) => items.map(({ id }) => id);
+const countOf = (entry: AttentionEntry) => (isAttentionItemGroup(entry) ? entry.count : 1);
+const asTrue = (entry: AttentionEntry): TrueEntry => ({
+  id: entry.id,
+  count: countOf(entry),
+  at: entry.updatedAt,
+  members: ids(shownReminders([entry])),
+});
+
+const dataRevision = () => Number(truth.all("SELECT data_revision AS at FROM change_revisions")[0]!.at);
 
 function walkAt(world: AttentionWorld, examine = 5_000): AttentionWalk {
   const doubt = new KnowledgeDoubtReader(db, false);
@@ -39,7 +57,7 @@ function pageOf(walk: AttentionWalk, query: AttentionQuery): AttentionPage {
 
 /** Every page joined, with what the first said of them all. `between` runs after a page that is not the last. */
 function walkAll(walk: AttentionWalk, query: AttentionQuery, between?: () => void) {
-  const items: AttentionItem[] = [];
+  const items: AttentionEntry[] = [];
   let first: AttentionPage | undefined;
   for (let cursor: string | undefined, count = 0; count < 10_000; count += 1) {
     const page = pageOf(walk, { ...query, cursor });
@@ -90,7 +108,14 @@ function expectList(world: AttentionWorld, label: string) {
     .sort((a, b) => (a.at === b.at ? b.seq - a.seq : a.at > b.at ? -1 : 1));
   const walk = walkAt(world, world.pick([1, 3, 10, 5_000]));
   const listed = walkAll(walk, query);
-  expect(ids(listed.items), `${label}: the list`).toEqual(ids(visible));
+  const single = (row: (typeof visible)[number]) => ({ id: row.id, count: 1, at: row.at, members: [row.id] });
+  const expected = query.projectId && query.kind ? visible.map(single) : groupedTruth(visible);
+  expect(listed.items.map(asTrue), `${label}: the list`).toEqual(expected);
+  expect(new Set(ids(listed.items)).size, `${label}: every row once`).toBe(listed.items.length);
+  expect(
+    listed.items.reduce((sum, entry) => sum + countOf(entry), 0),
+    `${label}: the counts make the total`,
+  ).toBe(listed.first.total);
   expect(ids(walkAll(walk, { ...query, view: "suppressed" }).items), `${label}: what is put away`).toEqual(ids(away));
   const { total, suppressedCount, groups } = listed.first;
   expect({ total, suppressedCount }, `${label}: the totals`).toEqual({
@@ -99,12 +124,17 @@ function expectList(world: AttentionWorld, label: string) {
   });
   for (const { kind, total: ofKind } of groups)
     expect(ofKind, `${label}: the total of ${kind}`).toBe(visible.filter((row) => row.kind === kind).length);
-  return { listed, visible, away, kinds: rows.map(({ kind }) => kind) };
+  return {
+    visible,
+    away,
+    grouped: listed.items.filter(isAttentionItemGroup).length,
+    kinds: rows.map(({ kind }) => kind),
+  };
 }
 
 describe("the waiting list read page by page", () => {
   it(`lists what the facts say, over ${HISTORIES} random histories`, { timeout: 115_000 }, () => {
-    const seen = { visible: 0, away: 0, checks: 0 };
+    const seen = { visible: 0, away: 0, grouped: 0, checks: 0 };
     const kinds = new Map<string, number>();
     for (let seed = SEED; seed < SEED + HISTORIES; seed += 1) {
       const world = new AttentionWorld(db, truth, seed);
@@ -118,39 +148,50 @@ describe("the waiting list read page by page", () => {
         const found = expectList(world, label);
         seen.visible += found.visible.length;
         seen.away += found.away.length;
+        seen.grouped += found.grouped;
         seen.checks += 1;
         for (const kind of found.kinds) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
       }
     }
     console.log(`${HISTORIES} histories from ${SEED}: ${JSON.stringify({ ...seen, ...Object.fromEntries(kinds) })}`);
     expect(seen.away).toBeGreaterThan(0);
+    expect(seen.grouped).toBeGreaterThan(0);
     expect(new Set(kinds.keys())).toEqual(new Set(ATTENTION_KINDS));
   });
 
-  it("lists once what does not move while others write between pages", { timeout: 115_000 }, () => {
-    for (let seed = SEED; seed < SEED + HISTORIES; seed += 1) {
-      const world = new AttentionWorld(db, truth, seed + 1_000_000);
-      world.project();
-      world.project();
-      for (let step = 0; step < 35; step += 1) world.step();
-      const asOf = instant(world.now);
-      const eligible = () => {
+  it(
+    "refuses the next page exactly when something was written, and lists all once from the start",
+    {
+      timeout: 115_000,
+    },
+    () => {
+      const found = { refused: 0, continued: 0 };
+      for (let seed = SEED; seed < SEED + HISTORIES; seed += 1) {
+        const world = new AttentionWorld(db, truth, seed + 1_000_000);
+        world.project();
+        world.project();
+        for (let step = 0; step < 35; step += 1) world.step();
         settleAttention(db);
-        const stored = truth.choices();
-        const rows = truth.rows().filter((row) => !isPutAway(row, stored.get(row.id), asOf));
-        return new Map(rows.map((row) => [row.id, JSON.stringify([row.priority, row.at, row.seq, row.position])]));
-      };
-      let still = eligible();
-      const { items } = walkAll(walkAt(world), { limit: 2 }, () => {
+        const walk = walkAt(world);
+        const cursor = nextAttentionCursor(pageOf(walk, { limit: 1 }));
+        if (cursor === undefined) continue;
+        const before = dataRevision();
         world.step();
-        const now = eligible();
-        still = new Map([...still].filter(([id, key]) => now.get(id) === key));
-      });
-      const times = new Map<string, number>();
-      for (const { id } of items) times.set(id, (times.get(id) ?? 0) + 1);
-      for (const id of still.keys()) expect(times.get(id), `seed ${seed} ${id}`).toBe(1);
-    }
-  });
+        settleAttention(db);
+        const next = walk.page({ limit: 1, cursor });
+        if (dataRevision() === before) {
+          found.continued += 1;
+          expect(next, `seed ${seed}`).toHaveProperty("items");
+        } else {
+          found.refused += 1;
+          expect(next, `seed ${seed}`).toEqual({ outcome: "invalid_cursor", reason: "data_changed" });
+        }
+        expectList(world, `seed ${seed}`);
+      }
+      expect(found.refused).toBeGreaterThan(0);
+      expect(found.continued).toBeGreaterThan(0);
+    },
+  );
 
   it("shows a snoozed reminder at the moment its time is up, and never in the middle of a walk", () => {
     const world = new AttentionWorld(db, truth, 7);
@@ -160,11 +201,12 @@ describe("the waiting list read page by page", () => {
     world.choose(oldest, "snoozed", instant(900), world.now + 1, seenRevisionOf(oldest.facts));
     settleAttention(db);
     const walk = walkAt(world);
-    const first = pageOf(walk, { limit: 2 });
+    const query = { projectId: project, kind: "decision" } as const;
+    const first = pageOf(walk, { ...query, limit: 2 });
     const cursor = nextAttentionCursor(first);
     world.now += 1;
-    expect(pageOf(walk, { cursor }).items).toHaveLength(3);
-    expect(ids(walkAll(walk, {}).items)).toContain(oldest.id);
+    expect(pageOf(walk, { ...query, cursor }).items).toHaveLength(3);
+    expect(ids(walkAll(walk, query).items)).toContain(oldest.id);
   });
 
   it.each(["visible", "suppressed"] as const)(
@@ -172,7 +214,8 @@ describe("the waiting list read page by page", () => {
     (view) => {
       const world = new AttentionWorld(db, truth, 13);
       const project = world.project();
-      manyDecisions(project, 3, 1);
+      for (const of of [project, world.project(), world.project()])
+        world.session(of, { at: instant(1), decisions: 1, items: 0, missing: false });
       // Older than the decisions, so it would be listed after the first page.
       world.request("synthesis", project, "pending", instant(0));
       settleAttention(db);
@@ -202,7 +245,8 @@ describe("the waiting list read page by page", () => {
 
   it("goes on past everything that is put away, page by page, and lists what is behind it", () => {
     const world = new AttentionWorld(db, truth, 11);
-    manyDecisions(world.project(), 5_003, 1);
+    const query = { projectId: world.project(), kind: "decision" } as const;
+    manyDecisions(query.projectId, 5_003, 1);
     // The three oldest stay.
     db.prepare(
       `INSERT INTO attention_preferences
@@ -212,24 +256,29 @@ describe("the waiting list read page by page", () => {
     ).run(seenRevisionOf({ own: [], related: [] }), instant(900));
     settleAttention(db);
     const walk = walkAt(world);
-    const first = pageOf(walk, { limit: 20 });
+    const first = pageOf(walk, { ...query, limit: 20 });
     expect(first.items).toEqual([]);
     expect(first).toMatchObject({ total: 3, suppressedCount: 5_000 });
     expect(first.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
-    const { items, pages: read } = walkAll(walk, { limit: 20 });
-    expect(items.map(({ sourceId }) => sourceId)).toEqual(["d5001", "d5002", "d5003"]);
+    const { items, pages: read } = walkAll(walk, { ...query, limit: 20 });
+    expect(shownReminders(items).map(({ sourceId }) => sourceId)).toEqual(["d5001", "d5002", "d5003"]);
     expect(read).toBe(2);
+    // As a group they are one row, placed and counted by what stays.
+    const grouped = pageOf(walk, { limit: 20 });
+    expect(grouped).toMatchObject({ total: 3, completeness: { state: "complete" }, items: [{ count: 3 }] });
+    expect(shownReminders(grouped.items).map(({ sourceId }) => sourceId)).toEqual(["d5001", "d5002", "d5003"]);
     expect(walkAll(walk, { limit: 50, view: "suppressed" }).items).toHaveLength(5_000);
   });
 
   it("lists 4,000 decisions of one millisecond once each, at the same work per page wherever it stands", () => {
     const world = new AttentionWorld(db, truth, 12);
-    manyDecisions(world.project(), 4_000, 4);
+    const query = { projectId: world.project(), kind: "decision" } as const;
+    manyDecisions(query.projectId, 4_000, 4);
     const walk = walkAt(world);
     const work: number[] = [];
     const seen: string[] = [];
     for (let cursor: string | undefined; ;) {
-      const { value: page, totals } = withReadProbe(db, () => pageOf(walk, { limit: 50, cursor }));
+      const { value: page, totals } = withReadProbe(db, () => pageOf(walk, { ...query, limit: 50, cursor }));
       seen.push(...ids(page.items));
       if (cursor !== undefined) work.push(totals.vmSteps!);
       cursor = nextAttentionCursor(page);
@@ -245,7 +294,7 @@ describe("the waiting list read page by page", () => {
     for (let i = 0; i < 200; i += 1) world.session(world.project(), { items: 1 });
     settleAttention(db);
     const { items } = walkAll(walkAt(world), { limit: 50 });
-    expect(ids(items)).toEqual(truth.rows().map(({ id }) => id));
+    expect(items.map(asTrue)).toEqual(groupedTruth(truth.rows()));
     expect(new Set(items.map(({ projectId }) => projectId)).size).toBe(200);
   });
 
@@ -253,14 +302,16 @@ describe("the waiting list read page by page", () => {
     const world = new AttentionWorld(db, truth, 14);
     const [paused, kept] = [world.project(), world.project()];
     for (let i = 0; i < 8; i += 1)
-      world.session(i % 2 ? paused : kept, { at: instant(i), decisions: 1, items: 0, missing: false });
-    const before = truth.rows();
-    let writes = 0;
-    const { items } = walkAll(walkAt(world), { limit: 3 }, () => {
-      if (writes++ === 0) db.prepare("UPDATE projects SET status = 'paused' WHERE id = ?").run(paused);
-    });
-    const expected = before.filter(({ projectId }, place) => place < 3 || projectId === kept);
-    expect(ids(items)).toEqual(expected.map(({ id }) => id));
+      world.session(i % 2 ? paused : kept, { at: instant(i), decisions: 1, items: 1, missing: false });
+    const walk = walkAt(world);
+    const cursor = nextAttentionCursor(pageOf(walk, { limit: 1 }));
+    db.prepare("UPDATE projects SET status = 'paused' WHERE id = ?").run(paused);
+    expect(walk.page({ limit: 1, cursor })).toEqual({ outcome: "invalid_cursor", reason: "data_changed" });
+    const { items } = walkAll(walk, { limit: 1 });
+    expect(items.map((entry) => [entry.kind, entry.projectId, countOf(entry)])).toEqual([
+      ["decision", kept, 4],
+      ["outstanding", kept, 1],
+    ]);
   });
 
   it("lists the other kinds and names the one that cannot be read", () => {
@@ -277,7 +328,7 @@ describe("the waiting list read page by page", () => {
         pages: () => other["knowledgePages"].remindersById(),
       });
       const page = pageOf(walk, {});
-      expect(page.items.map(({ kind }) => kind)).toEqual(["decision", "decision", "metadata", "outstanding"]);
+      expect(page.items.map(({ kind }) => kind)).toEqual(["decision", "metadata", "outstanding"]);
       expect(page.groups.filter(({ state }) => state !== "complete")).toEqual([
         { kind: "knowledge_page", state: "failed" },
       ]);
@@ -298,10 +349,15 @@ describe("the waiting list read page by page", () => {
     const walk = walkAt(world);
     const waiting = () => {
       settleAttention(db);
-      const page = pageOf(walk, { kind: "knowledge" });
+      const page = pageOf(walk, { projectId: project, kind: "knowledge" });
       const byId = (a: string[], b: string[]) => (a[0]! < b[0]! ? -1 : 1);
       expect(page.items.map(({ id }) => id)).toEqual(truth.rows().map(({ id }) => id));
-      return { total: page.total, items: page.items.map(({ sourceId, reason }) => [sourceId, reason]).sort(byId) };
+      return {
+        total: page.total,
+        items: shownReminders(page.items)
+          .map(({ sourceId, reason }) => [sourceId, reason])
+          .sort(byId),
+      };
     };
     // One to decide: the rule that was replaced twice.
     db.exec("UPDATE knowledge SET applies_to_json = '[]'");
@@ -334,7 +390,7 @@ describe("the waiting list read page by page", () => {
       ATTENTION_STREAMS.length,
     );
     const world = new AttentionWorld(db, truth, 15);
-    world.session(world.project(), { decisions: 3, items: 0, missing: false });
+    world.session(world.project(), { decisions: 3, items: 1, missing: false });
     const walk = walkAt(world);
     const page = pageOf(walk, { limit: 1 });
     const cursor = nextAttentionCursor(page);

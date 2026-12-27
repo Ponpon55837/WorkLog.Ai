@@ -15,7 +15,7 @@ import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { all } from "../helpers/projector-toy.js";
 import { closeStore, openStore, type Opened } from "../helpers/session-paths-world.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
-import { everyReminder } from "../helpers/attention-pages.js";
+import { everyReminder, shownReminders } from "../helpers/attention-pages.js";
 
 const HISTORIES = Number(process.env.READS_HISTORIES ?? 12);
 const FIRST = Number(process.env.READS_FIRST ?? 0);
@@ -190,7 +190,7 @@ const READERS: Record<string, (store: WorkIntelligenceStore, w: World) => Told> 
     if (answer.outcome !== "attention") throw new Error(answer.outcome);
     const group = answer.groups.find(({ kind }) => kind === "knowledge")!;
     return {
-      flagged: answer.items.some(({ sourceId }) => sourceId === w.stale),
+      flagged: shownReminders(answer.items).some(({ sourceId }) => sourceId === w.stale),
       partial: group.state === "pending",
     };
   },

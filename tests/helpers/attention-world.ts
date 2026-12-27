@@ -1,7 +1,7 @@
 // What waits for a person (#659): random histories of every record a reminder can be about, written by SQL through every
 // trigger, and the truth of the list read plainly from the facts. Few instants, so ties are common.
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { ATTENTION_KINDS, type AttentionKind } from "../../packages/core/src/index.js";
+import { ATTENTION_KINDS, type AttentionKind, type AttentionReason } from "../../packages/core/src/index.js";
 import { isSeen, seenRevisionOf, type ReminderFacts } from "../../packages/storage/src/attention-facts.js";
 import { KnowledgeDoubtReader } from "../../packages/storage/src/knowledge-doubt.js";
 import type { PageReminders } from "../../packages/storage/src/knowledge-page-reminders.js";
@@ -21,6 +21,7 @@ export interface TrueRow {
   /** As the list names an item. */
   id: string;
   kind: AttentionKind;
+  reason: AttentionReason;
   priority: number;
   at: string;
   seq: number;
@@ -41,6 +42,9 @@ const PRIORITY = {
   open: 5,
   processing: 6,
 } as const;
+
+/** A page's reasons are stored as their priorities. */
+const PAGE_REASONS = { 0: "requested", 3: "review", 4: "new_data" } as const;
 
 const key = (kind: unknown, projectId: unknown, sourceId: unknown) => JSON.stringify([kind, projectId, sourceId]);
 
@@ -138,7 +142,7 @@ export class AttentionTruth {
       if (answered || !whole) return [];
       const reason = r.status as "failed" | "pending" | "processing";
       return [
-        this.row(kind, PRIORITY[reason], r.project_id!, r.id, r.requested_at, r.walk_seq, {
+        this.row(kind, reason, PRIORITY[reason], r.project_id!, r.id, r.requested_at, r.walk_seq, {
           own: [reason],
           related: [],
         }),
@@ -152,7 +156,16 @@ export class AttentionTruth {
       if (!session || d.origin !== "agent_autonomous" || d.review_status !== "pending" || d.retired_at !== null)
         return [];
       const facts = { own: [], related: [] };
-      const row = this.row("decision", 1, d.project_id!, d.id, session.completed_at, session.walk_seq, facts);
+      const row = this.row(
+        "decision",
+        "pending",
+        1,
+        d.project_id!,
+        d.id,
+        session.completed_at,
+        session.walk_seq,
+        facts,
+      );
       return [{ ...row, position: Number(d.position) }];
     });
   }
@@ -172,12 +185,12 @@ export class AttentionTruth {
         ? [{ session, record: String(id) }]
         : [];
     });
-    return [...this.perProject("outstanding", 5, open), ...this.perProject("metadata", 4, missing)];
+    return [...this.perProject("outstanding", "open", open), ...this.perProject("metadata", "missing", missing)];
   }
 
   private perProject(
     kind: AttentionKind,
-    priority: number,
+    reason: "open" | "missing",
     records: ReadonlyArray<{ session: Row; record: string }>,
   ): TrueRow[] {
     return [...new Set(records.map(({ session }) => session.project_id))].map((project) => {
@@ -192,7 +205,7 @@ export class AttentionTruth {
               : 1,
         );
       const facts = { own: [], related: own.map(({ record }) => record) };
-      return this.row(kind, priority, project!, project, newest!.completed_at, newest!.walk_seq, facts);
+      return this.row(kind, reason, PRIORITY[reason], project!, project, newest!.completed_at, newest!.walk_seq, facts);
     });
   }
 
@@ -214,7 +227,9 @@ export class AttentionTruth {
         .sort()
         .at(-1);
       const facts = { own: ["forked"], related: rules.map(({ id }) => String(id)) };
-      return [this.row("knowledge", PRIORITY.forked, item.project_id!, item.id, newest!, item.walk_seq, facts)];
+      return [
+        this.row("knowledge", "forked", PRIORITY.forked, item.project_id!, item.id, newest!, item.walk_seq, facts),
+      ];
     });
     const forked = new Set(forks.map(({ sourceId }) => sourceId));
     const waiting = waitingTruth(this.db).filter((row) => row.reason !== null && !forked.has(row.knowledge_id));
@@ -224,9 +239,18 @@ export class AttentionTruth {
     return [
       ...forks,
       ...waiting.map((row) => {
-        const { knowledge_id: id, project_id: project, reason, at, walk_seq: seq } = row;
-        const priority = reason === 1 ? PRIORITY.review : PRIORITY.stale;
-        return this.row("knowledge", priority, project, id, new Date(at!).toISOString(), seq, facts.get(id)!);
+        const { knowledge_id: id, project_id: project, at, walk_seq: seq } = row;
+        const reason = row.reason === 1 ? "review" : "stale";
+        return this.row(
+          "knowledge",
+          reason,
+          PRIORITY[reason],
+          project,
+          id,
+          new Date(at!).toISOString(),
+          seq,
+          facts.get(id)!,
+        );
       }),
     ];
   }
@@ -237,6 +261,7 @@ export class AttentionTruth {
     return waiting.map((row) =>
       this.row(
         "knowledge_page",
+        PAGE_REASONS[row.reason as keyof typeof PAGE_REASONS],
         row.reason,
         row.project_id,
         row.page_id,
@@ -249,6 +274,7 @@ export class AttentionTruth {
 
   private row(
     kind: AttentionKind,
+    reason: AttentionReason,
     priority: number,
     project: string | number | null,
     source: unknown,
@@ -260,6 +286,7 @@ export class AttentionTruth {
     return {
       id: key(kind, projectId, sourceId),
       kind,
+      reason,
       priority,
       at: String(at),
       seq: Number(seq),
@@ -269,6 +296,31 @@ export class AttentionTruth {
       facts,
     };
   }
+}
+
+/** A row of the list as the rules say it: a reminder, or a group of two or more. */
+export interface TrueEntry {
+  id: string;
+  count: number;
+  at: string;
+  /** The reminders it shows. */
+  members: string[];
+}
+
+/** `rows` read one by one, each of a kind that is grouped put under the first of its kind, reason and project. */
+export function groupedTruth(rows: readonly TrueRow[]): TrueEntry[] {
+  const groups = new Map<string, TrueRow[]>();
+  for (const row of rows) {
+    const single = !["decision", "knowledge", "knowledge_page"].includes(row.kind);
+    const id = single ? row.id : `${row.kind}:${row.reason}:${row.projectId}`;
+    groups.set(id, [...(groups.get(id) ?? []), row]);
+  }
+  return [...groups].map(([id, members]) => ({
+    id: members.length > 1 ? id : members[0]!.id,
+    count: members.length,
+    at: members[0]!.at,
+    members: members.slice(0, 3).map((row) => row.id),
+  }));
 }
 
 export function isPutAway(row: TrueRow, stored: Row | undefined, now: string): boolean {

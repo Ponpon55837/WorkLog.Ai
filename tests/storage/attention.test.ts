@@ -10,7 +10,7 @@ import { KnowledgeDoubtReader } from "../../packages/storage/src/knowledge-doubt
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
 import { buildProjections } from "../helpers/build-projections.js";
-import { attentionPage, everyReminder, nextAttentionCursor } from "../helpers/attention-pages.js";
+import { attentionPage, everyReminder, nextAttentionCursor, shownReminders } from "../helpers/attention-pages.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
@@ -67,9 +67,9 @@ function setup() {
 }
 
 function firstItem(store: WorkIntelligenceStore, projectId: string, kind: AttentionItem["kind"], view?: "suppressed") {
-  const result = store.getAttention({ projectId, kind, view });
-  if (result.outcome !== "attention" || !result.items[0]) throw new Error("Expected a fictional pointer");
-  return result.items[0];
+  const [item] = shownReminders(attentionPage(store, { projectId, kind, view }).items);
+  if (!item) throw new Error("Expected a fictional pointer");
+  return item;
 }
 function intent(item: AttentionItem, action: UpdateAttentionPreference["action"]): UpdateAttentionPreference {
   if (!item.projectId || !item.preference) throw new Error("Expected single-project preference");
@@ -217,19 +217,20 @@ describe("attention aggregate", () => {
   });
 
   it("lists every decision, 50 at a time, and says how many there are on the first page", () => {
-    const { store, finalize } = setup();
+    const { store, project, finalize } = setup();
     for (let i = 0; i < 11; i++) finalize(`many-${i}`, { decisions: 20 });
-    const first = attentionPage(store, { kind: "decision", limit: 50 });
+    const query = { projectId: project.id, kind: "decision", limit: 50 } as const;
+    const first = attentionPage(store, query);
     expect(first).toMatchObject({
       total: 220,
       suppressedCount: 0,
       groups: [{ kind: "decision", state: "complete", total: 220 }],
     });
     expect(first.items).toHaveLength(50);
-    const next = attentionPage(store, { kind: "decision", limit: 50, cursor: nextAttentionCursor(first) });
+    const next = attentionPage(store, { ...query, cursor: nextAttentionCursor(first) });
     expect(next).not.toHaveProperty("total");
     expect(next.groups).toEqual([{ kind: "decision", state: "complete" }]);
-    expect(new Set(everyReminder(store, { kind: "decision" }).map((item) => item.id)).size).toBe(220);
+    expect(new Set(everyReminder(store, query).map((item) => item.id)).size).toBe(220);
   });
 
   it("examines every Knowledge record instead of a bounded window", () => {
@@ -266,9 +267,11 @@ describe("attention aggregate", () => {
     for (let i = 0; i < 10; i++) finalize(`touch-${i}`, { files: [`src/rule-${i}.ts`] });
     const result = store.getAttention({ projectId: project.id, kind: "knowledge" });
     if (result.outcome !== "attention") throw new Error("Expected aggregate");
-    expect(result.items.map((item) => item.sourceId).sort()).toEqual(
-      Array.from({ length: 10 }, (_, i) => `rule-${i}`).sort(),
-    );
+    expect(
+      shownReminders(result.items)
+        .map((item) => item.sourceId)
+        .sort(),
+    ).toEqual(Array.from({ length: 10 }, (_, i) => `rule-${i}`).sort());
     expect(result.items.every((item) => item.reason === "stale")).toBe(true);
     expect(result.groups).toEqual([{ kind: "knowledge", state: "complete", total: 10 }]);
   });
@@ -278,7 +281,11 @@ describe("attention aggregate", () => {
     seedKnowledge(store, project.id, "rule", 260, { reviewed: 3 });
     const result = store.getAttention({ projectId: project.id, kind: "knowledge" });
     if (result.outcome !== "attention") throw new Error("Expected aggregate");
-    expect(result.items.map((item) => [item.sourceId, item.reason]).sort()).toEqual([
+    expect(
+      shownReminders(result.items)
+        .map((item) => [item.sourceId, item.reason])
+        .sort(),
+    ).toEqual([
       ["rule-0", "review"],
       ["rule-1", "review"],
       ["rule-2", "review"],
@@ -294,7 +301,11 @@ describe("attention aggregate", () => {
     finalize("touch-apiary", { root: otherRoot, files: ["src/apiary-0.ts"] });
     const result = store.getAttention({ kind: "knowledge" });
     if (result.outcome !== "attention") throw new Error("Expected aggregate");
-    expect(result.items.map((item) => [item.projectId, item.sourceId]).sort()).toEqual(
+    expect(
+      shownReminders(result.items)
+        .map((item) => [item.projectId, item.sourceId])
+        .sort(),
+    ).toEqual(
       [
         [project.id, "orchard-0"],
         [other.id, "apiary-0"],
@@ -325,7 +336,7 @@ describe("attention aggregate", () => {
     finalize("touch", { files: ["src/rule-0.ts"] });
     const listed = store.getAttention({ projectId: project.id, kind: "knowledge" });
     if (listed.outcome !== "attention") throw new Error("Expected aggregate");
-    const choice = intent(listed.items[0]!, "hide");
+    const choice = intent(shownReminders(listed.items)[0]!, "hide");
     const restore = withholdStaleness(store.databaseHandle);
     expect(() => store.updateAttentionPreference(choice)).toThrow(
       expect.objectContaining({ name: "AttentionPreferenceError", code: "conflict" }),
@@ -463,7 +474,7 @@ describe("attention display preferences", () => {
     store.createReportSynthesisRequest({ period: "day", date: "2026-09-07", idempotencyKey: "global" });
     const global = store.getAttention({ kind: "synthesis" });
     if (global.outcome !== "attention") throw new Error("Expected aggregate");
-    expect(global.items[0]?.preference).toBeUndefined();
+    expect(shownReminders(global.items).map(({ preference }) => preference)).toEqual([undefined]);
     store.updateProject(project.id, { status: "paused" });
     expect(store.updateAttentionPreference(intent(item, "hide"))).toMatchObject({ outcome: "skipped" });
     store.updateProject(project.id, { status: "tracked" });
