@@ -33,6 +33,9 @@ export const importedWorkSummarySchema = z
   })
   .nullable();
 
+/** A cell of the update log: the request as sent, in any version's form, which its reader only hashes. */
+export const importedUpdateLogCellSchema = z.record(z.string(), z.unknown()).nullable();
+
 export const importedVerificationSchema = z.looseObject({
   status: text,
   summary: text.nullish(),
