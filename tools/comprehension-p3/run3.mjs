@@ -1,5 +1,6 @@
-// The third round: `node run3.mjs <pilot|rest> <tree> <worlds> <raw> <results.jsonl>`.
-// <worlds> holds what seed3.ts wrote in <tree>. Finished trials are not run again.
+// The third round: `node run3.mjs <pilot|rest|extra> <tree> <worlds> <raw> <results.jsonl>`.
+// <worlds> holds what seed3.ts wrote in <tree>. Finished trials are not run again. `extra` adds five b2 runs of haiku,
+// added after three of its first five never sent the pattern and so never met the answer the question is about.
 import process from "node:process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -29,19 +30,22 @@ function server(question, scenario) {
   return [join(import.meta.dirname, "behind-proxy.mjs"), mode, tree, join(scenario, "cedar-shop")];
 }
 
-const trials = Object.keys(TASKS_3)
-  .flatMap((question) =>
-    MODELS.flatMap((model) =>
-      Array.from({ length: REPEATS }, (_, index) => ({
-        id: `new-${question}-${model}-${index + 1}`,
-        version: "new",
-        question,
-        model,
-        repeat: index + 1,
-      })),
-    ),
-  )
-  .filter((trial) => (phase === "pilot" ? trial.repeat === 1 : trial.repeat > 1))
+const trialOf = (question, model, repeat) => ({
+  id: `new-${question}-${model}-${repeat}`,
+  version: "new",
+  question,
+  model,
+  repeat,
+});
+const planned = Object.keys(TASKS_3).flatMap((question) =>
+  MODELS.flatMap((model) => Array.from({ length: REPEATS }, (_, index) => trialOf(question, model, index + 1))),
+);
+const PHASES = {
+  pilot: planned.filter((trial) => trial.repeat === 1),
+  rest: planned.filter((trial) => trial.repeat > 1),
+  extra: Array.from({ length: REPEATS }, (_, index) => trialOf("b2", "haiku", REPEATS + index + 1)),
+};
+const trials = PHASES[phase]
   // A fixed shuffle: by the hash of the id.
   .map((trial) => [createHash("sha256").update(trial.id).digest("hex"), trial])
   .sort(([a], [b]) => a.localeCompare(b))
