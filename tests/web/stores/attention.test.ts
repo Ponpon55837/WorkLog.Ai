@@ -137,6 +137,34 @@ describe("attention view state", () => {
     expect(store.hasMore).toBe(false);
     expect(store.result).toMatchObject({ total: 2, suppressedCount: 3 });
   });
+  it("names a kind that a later page could not read until a new first page, and keeps the first page's totals", async () => {
+    let cursorGroups = [{ kind: "knowledge", state: "failed" }];
+    harness.setResponder(({ url }) => {
+      if (url.pathname !== "/api/attention") return {};
+      return url.searchParams.has("cursor")
+        ? { ...page([]), groups: cursorGroups }
+        : {
+            ...page([{ id: "one" }], "after-one"),
+            groups: [{ kind: "knowledge", state: "complete", total: 2 }],
+            total: 2,
+          };
+    });
+    const store = useAttentionStore();
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    expect(store.hasIncomplete).toBe(false);
+
+    await store.loadMore();
+
+    expect(store.groups).toEqual([{ kind: "knowledge", state: "failed", total: 2 }]);
+    expect(store.hasIncomplete).toBe(true);
+    expect(store.result).toMatchObject({ total: 2, groups: [{ state: "complete" }] });
+
+    cursorGroups = [];
+    store.projectId = "p1";
+    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    expect(store.hasIncomplete).toBe(false);
+  });
   it("reads on by itself while a page lists nothing and has a next one, and stops at the first that lists something", async () => {
     const next: Record<string, unknown> = {
       none: page([], "a"),

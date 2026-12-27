@@ -191,6 +191,28 @@ test("a source that failed or may lack some never renders a healthy empty queue 
   );
 });
 
+test("a later page that could not read a kind is said so, beside how much of the list is shown @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&limit=1`);
+  const body = (await response.json()) as AttentionPage;
+  await page.route("**/api/attention?*", (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).searchParams.has("cursor")
+        ? { ...body, items: [], groups: [{ kind: "decision", state: "failed" }], completeness: { state: "complete" } }
+        : { ...body, total: 3, completeness: { state: "partial", reason: "work_budget", nextCursor: "fictional" } },
+    }),
+  );
+  await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
+  const box = page.getByTestId("attention-box");
+  await box.getByTestId("attention-more").click();
+  await expect(box.getByRole("status")).toContainText(
+    tt("attention.sourceFailed", { source: tt("attention.kinds.decision") }),
+  );
+  await expect(box.getByTestId("attention-shown")).toHaveText(tt("attention.shownOf", { shown: 1, count: 3 }));
+});
+
 test("a page that examined only what is put away is read on from, not shown as an empty queue @cross-browser", async ({
   page,
   request,
