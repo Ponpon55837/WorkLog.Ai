@@ -5,8 +5,12 @@ import {
   MAX_STORED_APPLIES_TO_JSON_BYTES,
   setAppliesToWorkCounter,
 } from "../../packages/storage/src/applies-to-match.js";
-import { projectionStanding, resetProjection } from "../../packages/storage/src/projector/projector.js";
-import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import {
+  projectionStanding,
+  resetProjection,
+  type ProjectionRead,
+} from "../../packages/storage/src/projector/projector.js";
+import { APPLIES_TO_PATHS, CHANGED_PATHS, SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
@@ -439,6 +443,25 @@ describe("what a Knowledge waits for", () => {
     expect(between).not.toBe(other);
   });
 
+  it("finds a record again when changes were followed under another name, then the name is as it was", () => {
+    // However much of the queue was applied under the other name: the record may be derived again before the Session, or
+    // still be as it was derived under the first name.
+    for (let applied = 0; applied < 8; applied += 1) {
+      const w = world();
+      const rule = w.rule(["s*/a.ts"]);
+      const later = w.session(9, ["docs/a.md"]);
+      settle(w.db, SESSION_PATHS);
+      // Written directly: a save takes its own change in at once.
+      w.db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run('["app/src/a.ts"]', later);
+      w.store.updateProject(w.id, { name: "third" });
+      for (let i = 0; i < applied; i += 1) slice(w.db, SESSION_PATHS, "changes", 1);
+      w.store.updateProject(w.id, { name: "app" });
+      settle(w.db, SESSION_PATHS);
+      checkWaiting(w.db);
+      expect(w.latest(rule), `after ${applied} slices`).toBe(later);
+    }
+  });
+
   it("looks a path up by each root the project's rows were derived with while a move is taken in", () => {
     const w = world();
     // A pattern anchored at the root itself: only a lookup that knows the root finds it.
@@ -452,7 +475,7 @@ describe("what a Knowledge waits for", () => {
     w.db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(root, w.id);
     slice(w.db, SESSION_PATHS, "changes", 1);
     slice(w.db, SESSION_PATHS, "changes", 1);
-    expect(all(w.db, "SELECT DISTINCT root_path FROM knowledge_waiting")).toHaveLength(2);
+    expect(all(w.db, "SELECT DISTINCT context FROM knowledge_waiting")).toHaveLength(2);
     expect(w.latest(moved)).toBe(session);
   });
 
@@ -494,6 +517,21 @@ describe("what a Knowledge waits for", () => {
     expect(waitingHeld(w.db)).toEqual([]);
   });
 
+  it("takes a deleted project in one change at a time, while its rows still hold its Sessions", () => {
+    const w = world();
+    for (let i = 0; i < 3; i += 1) w.rule(["src"]);
+    for (let i = 1; i < 5; i += 1) w.session(i, ["src/a.ts"]);
+    settle(w.db, SESSION_PATHS);
+    // Each table's rows on their own, the Sessions first, as another process may read the queue between any two.
+    w.db.exec("PRAGMA foreign_keys = OFF");
+    w.db.prepare("DELETE FROM projects WHERE id = ?").run(w.id);
+    w.db.prepare("DELETE FROM sessions WHERE project_id = ?").run(w.id);
+    w.db.prepare("DELETE FROM knowledge WHERE project_id = ?").run(w.id);
+    w.db.exec("PRAGMA foreign_keys = ON");
+    settle(w.db, SESSION_PATHS, 1);
+    expect(waitingHeld(w.db)).toEqual([]);
+  });
+
   it.each([
     ["no list", "{}", "invalid_json"],
     ["no JSON", "[", "invalid_json"],
@@ -518,8 +556,8 @@ describe("what a Knowledge waits for", () => {
     const rule = w.rule(["src"]);
     settle(w.db, SESSION_PATHS);
     w.patterns(rule, ["lib"]);
-    const behind = (rowsOf: string) => projectionStanding(w.db, SESSION_PATHS, [w.id], rowsOf)?.behind;
-    expect([behind("session"), behind("knowledge")]).toEqual([false, true]);
+    const behind = (read: ProjectionRead) => projectionStanding(w.db, read, [w.id])?.behind;
+    expect([behind(CHANGED_PATHS), behind(APPLIES_TO_PATHS)]).toEqual([false, true]);
   });
 
   it("does not flag a change of the very millisecond of the confirmation", () => {

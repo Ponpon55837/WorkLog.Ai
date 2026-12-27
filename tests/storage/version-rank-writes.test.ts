@@ -861,8 +861,14 @@ describe("the remaining public writes", () => {
     const sessionId = fixture.finalize([], [], [], { verification: { status: "not_run" } });
     const backfill = expectOutcome(store.createMetadataBackfillRequest({ projectId }), "metadata_backfill_request")
       .request.id;
-    step(fixture, "read backfill", ["metadata_backfill_requests"], () =>
-      store.getMetadataBackfillContext({ requestId: backfill }),
+    step(
+      fixture,
+      "read backfill",
+      ["metadata_backfill_requests"],
+      () => store.getMetadataBackfillContext({ requestId: backfill }),
+      {
+        writesAgain: "each read re-stamps when the Agent last acted",
+      },
     );
     step(fixture, "apply backfill", ["sessions"], () =>
       expectOutcome(
@@ -877,8 +883,14 @@ describe("the remaining public writes", () => {
       store.createReportSynthesisRequest({ period: "day", date: "2030-01-01", projectId, idempotencyKey: "report" }),
       "report_synthesis_request",
     ).request.id;
-    step(fixture, "read report", ["report_synthesis_requests"], () =>
-      store.getReportSynthesisContext({ requestId: report }),
+    step(
+      fixture,
+      "read report",
+      ["report_synthesis_requests"],
+      () => store.getReportSynthesisContext({ requestId: report }),
+      {
+        writesAgain: "each read re-stamps when the Agent last acted",
+      },
     );
     step(fixture, "save report", ["report_synthesis_requests"], () =>
       expectOutcome(

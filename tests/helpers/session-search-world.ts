@@ -374,7 +374,7 @@ class SearchHistory {
 
   /** The way the answer is asked for: the store itself, a read-only one, or while another connection holds the lock. */
   private compare(): void {
-    const standing = projectionStanding(this.db, SESSION_TEXT);
+    const standing = projectionStanding(this.db, { projection: SESSION_TEXT });
     this.count(!standing || standing.building ? "asked unbuilt" : standing.behind ? "asked behind" : "asked current");
     const way = this.next(6);
     if (way === 0) {

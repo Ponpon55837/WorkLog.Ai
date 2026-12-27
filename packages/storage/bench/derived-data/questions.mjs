@@ -13,14 +13,14 @@ const MONTH = { from: "2026-11-01", to: "2026-11-30" };
 
 const parsed = (/** @type {string} */ answer) => (answer.startsWith("throw") ? {} : JSON.parse(answer));
 
-/** Every page of `call`, each from the cursor of the one before. */
-function walk(
-  /** @type {Read} */ read,
-  /** @type {string} */ what,
-  /** @type {(store: any, cursor: { cursor?: string }) => unknown} */ call,
-) {
-  /** @type {string | undefined} */
-  let cursor;
+/**
+ * Every page of `call` after `cursor`, each from the cursor of the one before.
+ * @param {Read} read
+ * @param {string} what
+ * @param {(store: any, cursor: { cursor?: string }) => unknown} call
+ * @param {string} [cursor]
+ */
+function walk(read, what, call, cursor) {
   for (let page = 0; page < LONGEST_WALK; page += 1) {
     const from = cursor === undefined ? {} : { cursor };
     cursor = parsed(read(what, (store) => call(store, from))).completeness?.nextCursor;
@@ -63,9 +63,14 @@ function askPaths(/** @type {Random} */ { next, pick, some }, /** @type {World} 
     store.getHotspotSessions({ projectId: home.id, path: paths[0], limit: 3, ...cursor }),
   );
   const match = pick([{}, { match: "key" }, { match: "exact" }]);
-  walk(read, "file history", (store, cursor) =>
-    store.getFileHistory({ projectRoot: home.root, paths, limit: 3, ...match, ...cursor }),
-  );
+  const history = (/** @type {any} */ store, /** @type {object} */ asked) =>
+    store.getFileHistory({ projectRoot: home.root, limit: 1, ...match, ...asked });
+  // The first answer has every path, each with a cursor for the older Sessions of that path alone.
+  for (const { path, recent } of parsed(read("file history", (store) => history(store, { paths }))).files ?? []) {
+    const older = (/** @type {any} */ store, /** @type {object} */ from) => history(store, { paths: [path], ...from });
+    const { nextCursor } = recent.completeness;
+    if (nextCursor) walk(read, "older Sessions of a file", older, nextCursor);
+  }
 }
 
 function askGraph(/** @type {Random} */ { next, pick }, /** @type {World} */ world, /** @type {Read} */ read) {

@@ -8,9 +8,9 @@ export function omissionWorld() {
   const store = new WorkIntelligenceStore(":memory:");
   let sequence = 0;
   let clock = Date.parse("2026-01-01T00:00:00.000Z");
-  const addProject = (name: string) => {
-    const { parent, root } = sizedRoot("wi-omission-");
-    directories.push(parent);
+  const addProject = (name: string, folder?: string) => {
+    const { parent, root } = folder ? { parent: undefined, root: folder } : sizedRoot("wi-omission-");
+    if (parent) directories.push(parent);
     const project = store.addProject(name, root);
     store.updateProject(project.id, { status: "tracked" });
     return { root, id: project.id };

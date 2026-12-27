@@ -126,6 +126,20 @@ describe("a file most Sessions spell one way", () => {
       fixed + perSession * SESSIONS,
     );
   });
+
+  it.runIf(vmStepsAvailable())("passes the rows of the old spelling once after a rename in case only", () => {
+    const w = world();
+    for (let at = 0; at < SESSIONS; at += 1) w.finalize(["src/lib/Cold.ts"]);
+    w.settled();
+    const reads = [2, 3, 4].map((day) => {
+      w.finalize(["src/lib/cold.ts"], { day });
+      const steps = largestRead(w.db, () => slice(w.db, SESSION_PATHS, "changes"));
+      w.settled();
+      return steps;
+    });
+    expect(reads[0]).toBeGreaterThan(3 * SESSIONS);
+    expect(Math.max(...reads.slice(1))).toBeLessThan(200);
+  });
 });
 
 describe("a Session that moves to another project", () => {
@@ -631,7 +645,7 @@ describe("kept counts that lack what the rows lose", () => {
       "graph_file_totals does not hold what session_paths lost.",
     );
     expect(pathTables(w.db)).toEqual(before);
-    expect(projectionStanding(w.db, SESSION_PATHS)).toMatchObject({ building: true });
+    expect(projectionStanding(w.db, { projection: SESSION_PATHS })).toMatchObject({ building: true });
   });
 
   it("any other error fails the slice, and a deletion, whole", () => {

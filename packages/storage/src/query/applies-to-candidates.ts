@@ -5,12 +5,13 @@ import {
   APPLIES_TO_MATCH_UNIT_LIMIT,
   appliesToColumnSql,
   createAppliesToBudget,
+  settleAppliesTo,
   storedAppliesTo,
   type AppliesToBudget,
 } from "../applies-to-match.js";
 import { throughIndex } from "../database-schema.js";
 import { projectionReadState, type ProjectionReadState } from "../projector/read-gate.js";
-import { SESSION_PATHS } from "../projector/session-paths.js";
+import { APPLIES_TO_PATHS } from "../projector/session-paths.js";
 import type { PathContext } from "../search-text.js";
 import { PROJECT_NUMBER_SQL } from "./single-candidate.js";
 import { windowHit } from "./scan-window.js";
@@ -43,7 +44,7 @@ export class AppliesToCandidates {
     private readonly statuses: readonly KnowledgeStatus[],
   ) {
     const projects = projectId === undefined ? "tracked" : [projectId];
-    this.state = projectionReadState(db, [SESSION_PATHS], projects, "knowledge");
+    this.state = projectionReadState(db, [APPLIES_TO_PATHS], projects);
     this.keys = JSON.stringify(appliesToLookupKeys(paths, contexts));
     this.paths = { count: paths.length, characters: paths.reduce((total, path) => total + path.length, 0) };
   }
@@ -71,11 +72,16 @@ export class AppliesToCandidates {
       .iterate(this.keys, ...this.statuses, ...given, ...parameters) as Iterable<Row>;
     for (const row of rows) {
       this.examined += 1;
-      yield row;
+      const before = { ...this.budget };
+      try {
+        yield row;
+      } finally {
+        settleAppliesTo(this.budget, before);
+      }
     }
   }
 
-  /** The row's entries as its project reads them. Its ordinary cost is added to the budget, so no number of rows spends it. */
+  /** The row's entries as its project reads them, with a grant of the budget that ends when the next row is read. */
   public entries(row: AppliesToCandidateRow, contexts: PathContext[]): Array<{ raw: string; pattern: string }> {
     return storedAppliesTo(row.applies_to_json, contexts, this.budget, this.paths);
   }

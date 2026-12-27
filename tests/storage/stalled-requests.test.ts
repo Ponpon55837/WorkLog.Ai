@@ -192,6 +192,26 @@ describe.each(Object.keys(QUEUES))("a stalled request of %s", (table) => {
   });
 });
 
+it("publishes no summary for a report request out of time, after another program's write", async () => {
+  const opened = open();
+  const status = processing(opened, "report_synthesis_requests", minutesAgo(31));
+  await writeElsewhere(opened.file, 300);
+  const answer = opened.store.saveReportSummary({
+    requestId: "request",
+    title: "Fictional",
+    executiveSummary: "Fictional",
+    highlights: [],
+    risks: [],
+    decisions: [],
+    nextSteps: [],
+    sourceSessionIds: [],
+    generatedByAgent: "Fictional",
+    promptVersion: "1",
+  });
+  expect(answer).toMatchObject({ outcome: "report_summary_request_not_ready", status: "failed" });
+  expect(status()).toBe("failed");
+});
+
 it("leaves the metadata request of a paused project as it is", () => {
   const opened = open();
   const status = processing(opened, "metadata_backfill_requests", minutesAgo(31));

@@ -322,6 +322,37 @@ describe("the relevant lists of a context", () => {
   });
 });
 
+describe("a context of paths under a budget", () => {
+  /** 14 Sessions and 9 Knowledge about one folder, in a project whose folder path has the given length. */
+  function pathContext(rootLength: number, words: number) {
+    const made = world();
+    const { root } = made.addProject("kiln", `/${"k".repeat(rootLength - 1)}`);
+    const pad = " and the plain shelf notes".repeat(words);
+    for (let index = 0; index < 14; index += 1)
+      made.session(root, `Studio day ${index}${pad}`, { changedFiles: [`kiln/glaze/${index}.ts`] });
+    for (let index = 0; index < 9; index += 1)
+      made.knowledge(root, `Shelf rule ${index}${pad}`, { appliesTo: ["kiln/glaze/**"] });
+    buildProjections(made.store);
+    return contextOf(made, root, { paths: ["kiln/glaze/3.ts", "kiln/glaze"] });
+  }
+
+  // With titles of these many added phrases, one of the longer folders leaves no room for the last record of a list.
+  it.each([
+    ["Session", 20, "sessions"],
+    ["Knowledge", 50, "knowledge"],
+  ] as const)("counts the %s a longer project folder pushes out", (_, words, pushed) => {
+    const answers = [20, 48, 128, 300].map((length) => {
+      const context = pathContext(length, words);
+      const left = (section: string) => omissionOf(context, section)?.count ?? 0;
+      expect(shownIds(context, "session").size + left("relevant.sessions")).toBe(14);
+      expect(shownIds(context, "knowledge").size + left("relevant.knowledge")).toBe(9);
+      return { listed: context.relevant![pushed].length, left: left(`relevant.${pushed}`) };
+    });
+    const [first, last] = [answers[0]!, answers.at(-1)!];
+    expect(last).toEqual({ listed: first.listed - 1, left: first.left + 1 });
+  });
+});
+
 describe("the omissions of a recall and a search", () => {
   it.each([
     ["15 Sessions and 12 Knowledge", 15, 12, {}],

@@ -4,7 +4,7 @@ import { byRowid, throughIndex } from "../database-schema.js";
 import { entriesOf } from "../projector/graph-file-counts.js";
 import { preparedOnce } from "../projector/projector.js";
 import { projectionReadState } from "../projector/read-gate.js";
-import { pathHash, SESSION_PATHS } from "../projector/session-paths.js";
+import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
 import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";
 import { parseChangedFiles, parseJson } from "../session-record-codecs.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./single-candidate.js";
@@ -118,7 +118,7 @@ function listedTotals(
  * While the projection is built or behind, its rows say nothing of the present lists: every live Session is counted.
  */
 export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[]): GraphFileTotals {
-  const { completeness } = projectionReadState(db, [SESSION_PATHS], projectIds);
+  const { completeness } = projectionReadState(db, [CHANGED_PATHS], projectIds);
   const projectList = idListJson(projectIds);
   if (completeness.state === "pending" && completeness.reason !== "skipped") {
     return listedTotals(liveSessions(db, projectList), () => false);

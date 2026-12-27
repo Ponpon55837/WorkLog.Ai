@@ -35,7 +35,7 @@ const countsOf = (pages: readonly PageState[]): Map<string, PageCounts> =>
 
 /** Whether the kept state of these projects is that of the records now. Call it in the transaction that reads the rows. */
 function isKept(db: DatabaseSync, projectIds: readonly string[]): boolean {
-  return projectionReadState(db, [KNOWLEDGE_PAGE_STATE], projectIds).completeness.state === "complete";
+  return projectionReadState(db, [{ projection: KNOWLEDGE_PAGE_STATE }], projectIds).completeness.state === "complete";
 }
 
 /** The counts of `rows` by page, or nothing while the kept state is not that of the records. Two seeks a page. */
@@ -44,7 +44,7 @@ export function keptCounts(db: DatabaseSync, rows: readonly PageRow[]): Map<stri
   const kept = db
     .prepare(
       `SELECT st.page_id, st.seen, st.late, st.apart, st.stale, r.readable
-       FROM knowledge_page_state st LEFT JOIN knowledge_page_projects r ON r.project_id = st.project_id
+       FROM knowledge_page_state st LEFT JOIN knowledge_page_projects r ON r.project = st.project
        WHERE st.page_id IN (SELECT value FROM json_each(?))`,
     )
     .all(idListJson(rows.map((row) => row.id)));

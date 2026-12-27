@@ -674,6 +674,10 @@
         "issue": "#659",
         "reason": "The list shows an exact number of matches and of pages, so every match is counted."
       },
+      "rows": {
+        "issue": "#659",
+        "reason": "The first page reads its own matches and those of one week, whatever the history holds: the week it ends in is read whole."
+      },
       "aggregated": {
         "issue": "#659",
         "reason": "The exact number of matches is a COUNT over them."

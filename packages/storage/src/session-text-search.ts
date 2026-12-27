@@ -133,7 +133,8 @@ class IndexedTextMatches implements SessionTextMatches {
   public static open(db: DatabaseSync, query: SessionTextQuery): IndexedTextMatches | undefined {
     if (query.words.length === 0 || query.sourceIsNarrow) return undefined;
     // The index's state and its rows are of one snapshot, or the state says nothing about the rows.
-    if (!db.isTransaction || unreadableReason(projectionStanding(db, SESSION_TEXT), SESSION_TEXT)) return undefined;
+    if (!db.isTransaction || unreadableReason(projectionStanding(db, { projection: SESSION_TEXT }), SESSION_TEXT))
+      return undefined;
     const words = lookUp(db, query.words);
     if (words.long.length + words.short.length === 0) return undefined;
     return new IndexedTextMatches(db, query, words, unsettledIds(db));

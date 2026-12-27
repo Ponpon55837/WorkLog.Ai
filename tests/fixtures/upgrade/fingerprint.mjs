@@ -25,7 +25,7 @@ export function fingerprintTableNames(db, excluded = EXCLUDED_TABLES) {
   const rows = db
     .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
     .all();
-  const ftsNames = rows.filter((row) => /USING\s+fts5/i.test(row.sql ?? "")).map((row) => row.name);
+  const ftsNames = rows.filter((row) => /USING\s+fts5\s*\(/i.test(row.sql ?? "")).map((row) => row.name);
   const shadow = new Set(ftsNames.flatMap((fts) => FTS_SHADOW_SUFFIXES.map((suffix) => `${fts}${suffix}`)));
   return rows.map((row) => row.name).filter((name) => !shadow.has(name) && !excluded.includes(name));
 }

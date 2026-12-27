@@ -3096,15 +3096,15 @@ const MIGRATIONS: SchemaMigration[] = [
     // (`DERIVED_TABLES`): the path projection builds it from the facts. `reason` and `at` are generated, so they cannot
     // differ from the columns they follow from; the reasons are exclusive and the least number is the first: 0 is kept
     // for diverged records. The row's key is the Knowledge's `walk_seq`, a project and a Session are theirs; the id of the
-    // Knowledge is kept because the facts no longer give it once it is deleted.
+    // Knowledge is kept because the facts no longer give it once it is deleted. `context` is a hash of the project's name
+    // and root, only to tell that the row was derived under another; NULL: it is to be found again (`contextNow`).
     sql: (db) => `CREATE TABLE knowledge_waiting (
         walk_seq INTEGER PRIMARY KEY,
         knowledge_id TEXT NOT NULL UNIQUE,
         project INTEGER NOT NULL,
         active INTEGER NOT NULL CHECK (active IN (0, 1)),
         own_walk_seq INTEGER,
-        project_name TEXT NOT NULL,
-        root_path TEXT NOT NULL,
+        context BLOB,
         patterns_json TEXT NOT NULL,
         baseline_at INTEGER NOT NULL,
         doubted_at INTEGER,
@@ -3126,7 +3126,7 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE latest_walk_seq IS NOT NULL;
       CREATE INDEX idx_knowledge_waiting_previous_session ON knowledge_waiting(previous_walk_seq)
         WHERE previous_walk_seq IS NOT NULL;
-      CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project, project_name, root_path);
+      CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project, context);
       CREATE INDEX idx_path_stats_newest ON path_stats(project, last_changed_at);
       ${stampedTableSql(db, {
         table: "knowledge_feedback",
@@ -3157,20 +3157,25 @@ const MIGRATIONS: SchemaMigration[] = [
         ON knowledge_pages(project_id, covered_through_completed_at, covered_through_session_id);
       CREATE INDEX idx_knowledge_pages_project_walk ON knowledge_pages(project_id, walk_seq, id);
       CREATE TABLE knowledge_page_state (
-        page_id TEXT PRIMARY KEY,
-        project_id TEXT NOT NULL,
+        walk_seq INTEGER PRIMARY KEY,
+        page_id TEXT NOT NULL UNIQUE,
+        project INTEGER NOT NULL,
         seen INTEGER,
         late INTEGER NOT NULL,
         apart INTEGER NOT NULL,
         stale INTEGER NOT NULL CHECK (stale IN (0, 1)),
-        requested_at TEXT,
-        saved_at TEXT NOT NULL,
-        walk_seq INTEGER NOT NULL
-      ) WITHOUT ROWID;
-      CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project_id, seen);
-      CREATE INDEX idx_knowledge_page_state_project_saved
-        ON knowledge_page_state(project_id, saved_at DESC, walk_seq DESC);
-      CREATE INDEX idx_knowledge_page_state_saved ON knowledge_page_state(saved_at DESC, walk_seq DESC, project_id);
+        requested_at INTEGER,
+        saved_at INTEGER NOT NULL,
+        reason INTEGER CHECK (reason IN (0, 3, 4)),
+        at INTEGER AS (COALESCE(requested_at, saved_at)) VIRTUAL
+      );
+      CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project, seen);
+      CREATE INDEX idx_knowledge_page_state_project_saved ON knowledge_page_state(project, saved_at);
+      CREATE INDEX idx_knowledge_page_state_saved ON knowledge_page_state(saved_at);
+      CREATE INDEX idx_knowledge_page_state_project_waiting ON knowledge_page_state(project, reason, at)
+        WHERE reason IS NOT NULL;
+      CREATE INDEX idx_knowledge_page_state_waiting ON knowledge_page_state(reason, at)
+        WHERE reason IS NOT NULL;
       CREATE TABLE knowledge_page_sources (
         page_id TEXT NOT NULL,
         session_id TEXT NOT NULL,
@@ -3178,23 +3183,15 @@ const MIGRATIONS: SchemaMigration[] = [
       ) WITHOUT ROWID;
       CREATE INDEX idx_knowledge_page_sources_session ON knowledge_page_sources(session_id, page_id);
       CREATE TABLE knowledge_page_projects (
-        project_id TEXT PRIMARY KEY,
+        project INTEGER PRIMARY KEY,
+        project_id TEXT NOT NULL UNIQUE,
         readable INTEGER NOT NULL
-      ) WITHOUT ROWID;
-      CREATE TABLE knowledge_page_waiting (
-        page_id TEXT PRIMARY KEY,
-        project_id TEXT NOT NULL,
-        reason INTEGER NOT NULL CHECK (reason IN (0, 3, 4)),
-        at TEXT NOT NULL,
-        walk_seq INTEGER NOT NULL
-      ) WITHOUT ROWID;
-      CREATE INDEX idx_knowledge_page_waiting_project ON knowledge_page_waiting(project_id, reason, at, walk_seq);
-      CREATE INDEX idx_knowledge_page_waiting_all ON knowledge_page_waiting(reason, at, walk_seq, project_id);
+      );
       CREATE TABLE knowledge_page_counts (
-        project_id TEXT PRIMARY KEY,
+        project INTEGER PRIMARY KEY,
         pages INTEGER NOT NULL,
         waiting INTEGER NOT NULL
-      ) WITHOUT ROWID;
+      );
       ${changeTriggersSql(db, {
         projects: MIGRATION_85_CHANGES.projects,
         sessions: MIGRATION_85_CHANGES.sessions,

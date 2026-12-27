@@ -6,6 +6,7 @@ import {
   chargeAppliesTo,
   compileAppliesTo,
   createAppliesToBudget,
+  settleAppliesTo,
   storedAppliesTo,
   type AppliesToBudget,
 } from "./applies-to-match.js";
@@ -114,7 +115,9 @@ function newlyInDoubt(db: DatabaseSync, focus: KnowledgeReviewFocus, files: Read
     .prepare(NEWLY_IN_DOUBT_SQL)
     .iterate(focus.sessionId, focus.projectId, focus.sessionId) as Iterable<DoubtedRow>;
   for (const row of rows) {
+    const before = { ...budget };
     const covered = coveredBy(row, context, files, budget);
+    settleAppliesTo(budget, before);
     if (budget.exhausted) break;
     if (!covered) continue;
     (covered.strength === EXACT_STRENGTH ? exact : others).push(toHint(row, covered));

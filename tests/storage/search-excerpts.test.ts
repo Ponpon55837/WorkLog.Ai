@@ -8,6 +8,7 @@ import { SearchRepository } from "../../packages/storage/src/search-repository.j
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
+import { copyRows } from "../helpers/repro-fixture.js";
 
 let directory: string;
 let store: WorkIntelligenceStore;
@@ -128,6 +129,32 @@ describe("an index caught up after a text changed and changed back", () => {
     expect(states.map((state) => state.hits)).toEqual([[], [second], []]);
     expect(states[2]!.caughtUp).toEqual(states[0]!.caughtUp);
   });
+
+  it("follows a record whose row was taken away and put back under its id, with a number of its own", () => {
+    const id = finalize({ handoffContent: "## Pears\nThe quince ripened." });
+    const db = store.databaseHandle;
+    const numbers = () => ({
+      session: db.prepare("SELECT walk_seq AS n FROM sessions WHERE id = ?").get(id),
+      chunks: db.prepare(`SELECT DISTINCT rowid / ${CHUNKS_PER_DOCUMENT} AS n FROM search_fts`).all(),
+      raw: db.prepare(`SELECT DISTINCT id / ${CHUNKS_PER_DOCUMENT} AS n FROM search_raw_chunks`).all(),
+    });
+    const before = numbers();
+    const row = db.prepare("SELECT * FROM sessions WHERE id = ?").get(id) as Record<string, unknown>;
+    db.exec("PRAGMA foreign_keys = OFF; BEGIN");
+    db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+    copyRows(db, "sessions", row)({});
+    db.exec("COMMIT; PRAGMA foreign_keys = ON");
+    indexSearch(db);
+    const { session, chunks, raw } = numbers();
+    expect(session).not.toEqual(before.session);
+    expect([chunks, raw]).toEqual([[session], [session]]);
+    for (const [q, excerpt] of [
+      ["quince", "## Pears The quince ripened."],
+      ["siphon", "The siphon was calibrated."],
+    ]) {
+      expect(store.recall({ q: q!, limit: 5 })).toMatchObject({ hits: [{ excerpt }] });
+    }
+  });
 });
 
 describe("the chunk a hit shows", () => {
@@ -144,6 +171,16 @@ describe("the chunk a hit shows", () => {
       const found = store.recall({ q: name, limit: 5 });
       expect(found).toMatchObject({
         hits: [{ excerpt: `## ${name} The ${name.toLowerCase()} ripened.`, section: name, matchedIn: ["raw"] }],
+      });
+    }
+  });
+
+  it("is the one that matched however far down its column it stands", () => {
+    const names = Array.from({ length: 200 }, (_, at) => `section${at}`);
+    finalize({ handoffContent: names.map((name) => `## ${name}\nThe ${name} ripened.`).join("\n") });
+    for (const at of [0, 63, 64, 90, 127, 128, 199]) {
+      expect(store.recall({ q: names[at]!, limit: 5 })).toMatchObject({
+        hits: [{ excerpt: `## ${names[at]} The ${names[at]} ripened.`, section: names[at], matchedIn: ["raw"] }],
       });
     }
   });

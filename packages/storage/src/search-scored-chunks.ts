@@ -24,7 +24,8 @@ interface ScoredRow {
   doc_type: DocType;
   doc_id: string;
   project: number;
-  project_id: string;
+  /** Absent with a given project, which every row is of. */
+  project_id?: string;
   doc_date: string;
   file_weight: number;
   column: string;
@@ -36,21 +37,27 @@ interface ScoredRow {
  * The hits filtered by `scope` (alias `d` for the document, `k` for its Knowledge). The match drives: SQLite plans the
  * FTS table first only when it is the outer loop, and with a plain join and a `doc_type` filter it drove from the
  * documents and re-ran the full-text scan for each. Each hit's document is read by its rowid (`byRowid`), the Knowledge
- * through its primary key by name (docs/architecture.md, "資料庫沒有規劃器統計"). The tracked check is a join on the
- * document's project after the document, with a given project too: as `GIVEN_PROJECT_TRACKED_SQL` SQLite tests it in the
- * first loop, once per full-text hit of any project (15,564 hits: 141,602 VM steps against 79,645). Cost: one rowid
- * seek per hit, a project seek per hit in scope and a Knowledge seek per Knowledge hit, else one for its raw hash.
- * The hits come in the order of their chunks, which is the match's own, so of equal scores a document's first chunk is
- * the one kept. Parameters: the match expression, then the scope's.
+ * through its primary key by name (docs/architecture.md, "資料庫沒有規劃器統計"). With a given project the scope compares
+ * the document with that project's number, which only a tracked one has (`TRACKED_PROJECT_NUMBER_SQL`), so no project is
+ * read per hit; without one the tracked check is a join on the document's project after the document. Cost: one rowid
+ * seek per hit, without a given project a project seek per hit, and per hit in scope a Knowledge seek or one for its raw
+ * hash. The hits come in the order of their chunks, which is the match's own, so of equal scores a document's first
+ * chunk is the one kept. Parameters: the match expression, then the scope's.
  */
-function scoredChunksSql(scope: string): string {
-  return `SELECT search_fts.rowid AS id, d.doc_type, d.doc_id, d.project, row_tracked.id AS project_id, d.doc_date, d.file_weight,
+function scoredChunksSql(scope: string, givenProject: boolean): string {
+  const [projectId, trackedProject] = givenProject
+    ? ["", ""]
+    : [
+        "row_tracked.id AS project_id,",
+        `CROSS JOIN ${throughIndex("ux_projects_walk_seq", "row_tracked")}
+      ON row_tracked.walk_seq = d.project AND row_tracked.status = 'tracked'`,
+      ];
+  return `SELECT search_fts.rowid AS id, d.doc_type, d.doc_id, d.project, ${projectId} d.doc_date, d.file_weight,
            hex(substr(d.chunks, (${CHUNK_OF_ROWID}) * ${ENTRY_BYTES} + 1, 1)) AS column,
            hex(raw.content_hash) AS content_hash, -bm25(search_fts) AS score
     FROM search_fts
     CROSS JOIN ${byRowid("search_documents", "d")} ON d.walk_seq = search_fts.rowid >> ${ORDINAL_BITS}
-    CROSS JOIN ${throughIndex("ux_projects_walk_seq", "row_tracked")}
-      ON row_tracked.walk_seq = d.project AND row_tracked.status = 'tracked'
+    ${trackedProject}
     LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON d.doc_type = 'knowledge' AND k.id = d.doc_id
     LEFT JOIN ${byRowid("search_raw_chunks", "raw")} ON d.doc_type = 'session' AND raw.id = search_fts.rowid
     WHERE search_fts MATCH ? AND ${scope}
@@ -82,12 +89,15 @@ function firstCopies(db: DatabaseSync, hashes: ReadonlySet<string>): Map<string,
   return first;
 }
 
+/** The hits in `scope`; with `projectId` the scope holds that project's number, so every hit is of it. */
 export function scoredChunks(
   db: DatabaseSync,
   match: string,
   scope: { clause: string; parameters: string[] },
+  projectId?: string,
 ): ScoredChunk[] {
-  const rows = db.prepare(scoredChunksSql(scope.clause)).all(match, ...scope.parameters) as unknown as ScoredRow[];
+  const sql = scoredChunksSql(scope.clause, projectId !== undefined);
+  const rows = db.prepare(sql).all(match, ...scope.parameters) as unknown as ScoredRow[];
   const first = firstCopies(db, new Set(rows.map((row) => row.content_hash).filter((hash) => hash !== "")));
   return rows.map((row) => {
     const kind = chunkKind(row.doc_type, Number.parseInt(row.column, 16));
@@ -96,7 +106,7 @@ export function scoredChunks(
       id: row.id,
       type: row.doc_type,
       docId: row.doc_id,
-      projectId: row.project_id,
+      projectId: projectId ?? row.project_id!,
       date: row.doc_date,
       kind,
       score: Math.max(0, row.score) * weight,

@@ -752,7 +752,7 @@ describe("build", () => {
       { id: "i1", reason: "derive_failed", project: "project of i1" },
       { id: "i2", reason: "derive_failed", project: null },
     ]);
-    const skipped = (project: string) => projectionStanding(db, TOLD, [project])?.skipped;
+    const skipped = (project: string) => projectionStanding(db, { projection: TOLD }, [project])?.skipped;
     expect([skipped("project of i1"), skipped("another")]).toEqual([true, true]);
     run(db, "DELETE FROM toy_items WHERE id = 'i2'");
     settle(db, TOLD);

@@ -331,6 +331,7 @@ describe("scale-answer-costs.json", () => {
       ["hotspots (date range)", "rows"],
       ["hotspots (date range)", "aggregated"],
       ["sessions.list (query)", "growth"],
+      ["sessions.list (query)", "rows"],
       ["sessions.list (query)", "aggregated"],
       ["relatedWork", "growth"],
       ["relatedWork", "rows"],

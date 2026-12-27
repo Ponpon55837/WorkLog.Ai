@@ -99,6 +99,7 @@ const [
     clearAppliesToCaches,
     compileAppliesTo,
     createAppliesToBudget,
+    settleAppliesTo,
     setAppliesToBudgetProbe,
     storedAppliesTo,
   },
@@ -1209,6 +1210,27 @@ try {
     }
     return result;
   };
+  /** Twenty changed files: those of the seeded modules and `lastFile`. */
+  const finalizeModuleRefactor = (lastFile) => {
+    const index = ++maintenanceFinalizeIndex;
+    const changedFiles = [
+      ...Array.from({ length: 9 }, (_, fileIndex) => [
+        `src/module-${fileIndex}.ts`,
+        `src/feature-${fileIndex}/index.ts`,
+      ]).flat(),
+      `src/module-9.ts`,
+      lastFile,
+    ];
+    return benchStore.finalizeSession({
+      projectRoot: alphaRoot,
+      idempotencyKey: `bench-changed-files-finalize-${index}`,
+      title: `Synthetic module refactor ${index}`,
+      summary: "Refactored synthetic modules and their feature entry points; verified with the synthetic suite.",
+      changedFiles,
+      verification: { status: "passed" },
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+    });
+  };
   const freshReviewKnowledge = { id: "", path: "" };
   let freshReviewIndex = 0;
   const seedFreshReviewKnowledge = () => {
@@ -1953,24 +1975,7 @@ try {
       return result;
     },
     "finalizeSession (changed files, Knowledge review)": () => {
-      const index = ++maintenanceFinalizeIndex;
-      const changedFiles = [
-        ...Array.from({ length: 9 }, (_, fileIndex) => [
-          `src/module-${fileIndex}.ts`,
-          `src/feature-${fileIndex}/index.ts`,
-        ]).flat(),
-        `src/module-9.ts`,
-        freshReviewKnowledge.path,
-      ];
-      const result = benchStore.finalizeSession({
-        projectRoot: alphaRoot,
-        idempotencyKey: `bench-changed-files-finalize-${index}`,
-        title: `Synthetic module refactor ${index}`,
-        summary: "Refactored synthetic modules and their feature entry points; verified with the synthetic suite.",
-        changedFiles,
-        verification: { status: "passed" },
-        workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
-      });
+      const result = finalizeModuleRefactor(freshReviewKnowledge.path);
       if (
         result.outcome !== "finalized" ||
         !result.relatedOutstandingItems?.total ||
@@ -2228,9 +2233,11 @@ try {
     },
     "appliesTo stored entries (2 MB entry, distinct 1,000-char entries)": () => {
       const budget = createAppliesToBudget();
+      const before = { ...budget };
       const crafted = JSON.stringify([`src/*${"a".repeat(2_000_000)}*.ts`, "src/*.ts"]);
       if (storedAppliesTo(crafted, [], budget, { count: 0, characters: 0 }).length !== 2)
         throw new Error("A loaded entry is normalized and charged, whatever its length.");
+      settleAppliesTo(budget, before);
       for (let entry = 0; !budget.exhausted; entry += 1)
         compileAppliesTo(`${entry}-*${"a".repeat(985)}*`, budget)("src/a.ts", budget);
     },
@@ -2363,11 +2370,19 @@ try {
         throw new Error("Agent read stats must cover the seeded tools");
       return result;
     },
-    // Last: a case between others moves the logical clock of those after it, and their results with it.
+    // From here on in the order added: a case between others moves the logical clock of those after it, and their
+    // results with it.
     "searchKnowledgePages (words in page text)": () => {
       const result = benchStore.searchKnowledgePages({ q: "synthetic digest" });
       if (!result.items.length || result.completeness.state !== "complete")
         throw new Error("The page search benchmark must find the seeded pages completely.");
+      return result;
+    },
+    // What most saves are: the only change waiting for the path projection is the Session just saved.
+    "finalizeSession (changed files, no Knowledge waiting)": () => {
+      const result = finalizeModuleRefactor("src/feature-9/index.ts");
+      if (result.outcome !== "finalized" || !result.relatedOutstandingItems?.total || result.knowledgeToReview?.length)
+        throw new Error("The finalize with no Knowledge waiting must return related items and no Knowledge to review.");
       return result;
     },
     // The last case: the page it asks for would change what the cases before it read.
@@ -2574,6 +2589,7 @@ try {
   const consumesItsData = new Set([
     "finalizeSession (related pending reminder)",
     "finalizeSession (changed files, Knowledge review)",
+    "finalizeSession (changed files, no Knowledge waiting)",
     "finalizeSession (knowledge page reminder)",
     "MCP guarded finalize (schema check)",
     "requestKnowledgeCandidates selection",
@@ -2612,6 +2628,7 @@ try {
   const reportedTransactions = new Set([
     "finalizeSession (related pending reminder)",
     "finalizeSession (changed files, Knowledge review)",
+    "finalizeSession (changed files, no Knowledge waiting)",
   ]);
   // A stall guard well above the usual event-loop block on CI, not a speed claim (docs/testing.md).
   const eventLoopBlockLimitMs = 100;

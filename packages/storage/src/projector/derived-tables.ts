@@ -31,7 +31,6 @@ export const DERIVED_TABLES = [
   "knowledge_page_state",
   "knowledge_page_sources",
   "knowledge_page_projects",
-  "knowledge_page_waiting",
   "knowledge_page_counts",
 ] as const;
 

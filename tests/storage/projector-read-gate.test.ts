@@ -53,13 +53,15 @@ function write(db: DatabaseSync, count: number, from = 0): void {
   }
 }
 
+const whole = (projections: readonly ProjectionDefinition[]) => projections.map((projection) => ({ projection }));
+
 const state = (db: DatabaseSync, projections: ProjectionDefinition[], projects: string[] = ["mine"]) =>
-  runReadTransaction(db, () => projectionReadState(db, projections, projects));
+  runReadTransaction(db, () => projectionReadState(db, whole(projections), projects));
 
 const pending = (projection: string, reason: string) => ({ state: "pending", projection, reason });
 
 const catchUp = (db: DatabaseSync, projections: ProjectionDefinition[], now?: () => number): void =>
-  catchUpForRead(db, projections, { readOnly: false, ...(now ? { now } : {}) });
+  catchUpForRead(db, whole(projections), { readOnly: false, ...(now ? { now } : {}) });
 
 const stateRows = (db: DatabaseSync) => all(db, "SELECT name, version FROM projection_state ORDER BY name");
 
@@ -140,7 +142,7 @@ describe("projectionReadState", () => {
 
   it("refuses to be asked outside a transaction", () => {
     const { db } = toy(F);
-    expect(() => projectionReadState(db, [F], [])).toThrow("in the transaction");
+    expect(() => projectionReadState(db, whole([F]), [])).toThrow("in the transaction");
   });
 
   it("stays true of the rows read after it when another connection commits in between", () => {
@@ -149,7 +151,7 @@ describe("projectionReadState", () => {
     catchUp(db, [F]);
     const other = second();
     const read = runReadTransaction(db, () => {
-      const answer = projectionReadState(db, [F], []);
+      const answer = projectionReadState(db, whole([F]), []);
       write(other, 1, 1);
       return {
         answer,
@@ -306,7 +308,7 @@ describe("catchUpForRead", () => {
     const { db, path } = toy(F);
     write(db, 1);
     const reader = keep(new DatabaseSync(path, { readOnly: true }));
-    catchUpForRead(reader, [F], { readOnly: true });
+    catchUpForRead(reader, whole([F]), { readOnly: true });
     expect(state(reader, [F]).completeness).toEqual(pending("f", "behind"));
   });
 
@@ -390,7 +392,7 @@ describe("a random history", () => {
       const reader = random(8) === 0 ? builds[random(2)]! : current;
       const scope = PROJECTS.filter(() => random(2) === 0);
       runReadTransaction(db, () => {
-        const answer = projectionReadState(db, [reader, S], scope);
+        const answer = projectionReadState(db, whole([reader, S]), scope);
         note(answer.completeness);
         if (answer.completeness.state !== "complete") return;
         const within = `SELECT id FROM toy_items WHERE group_id IN (SELECT value FROM json_each(?))`;
