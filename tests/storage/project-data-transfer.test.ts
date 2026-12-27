@@ -17,7 +17,6 @@ import { reportCalendarInstants, serializeReportCalendar } from "../../packages/
 import {
   projectDataExportSchema,
   projectDataExportTableColumns,
-  projectDataColumnValue,
   projectDataImportInputSchema,
   MAX_STORED_JSON_DEPTH,
 } from "../../packages/schema/src/index.js";
