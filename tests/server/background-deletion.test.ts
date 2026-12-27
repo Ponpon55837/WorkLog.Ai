@@ -1,5 +1,6 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BackupWorkerClient, type BackupWorkerClientOptions } from "../../apps/server/src/backup-worker-client.js";
@@ -66,10 +67,15 @@ const CONFIRMED = {
   page: { confirm: true, expectedVersionCount: 0 },
 } as const;
 
+/** Not beside the database where backups go by default, so a worker that lost its settings writes elsewhere. */
+function chosenBackups({ sandbox }: LongWriteWorld): string {
+  return join(sandbox.root, "chosen", "backups");
+}
+
 function newWorker({ world }: Fixture, options?: BackupWorkerClientOptions): BackupWorkerClient {
   return new BackupWorkerClient(
     world.databasePath,
-    { directory: world.backupDirectory },
+    { directory: chosenBackups(world) },
     LATEST_SCHEMA_VERSION,
     options,
   );
@@ -138,9 +144,42 @@ describe("a permanent deletion in the background worker", () => {
       // What the API remembers of the records follows the other process.
       expect((await ask("GET", "/api/projects")).body).toHaveLength(kind === "project" ? 0 : 1);
       expect((await ask("DELETE", made.paths[kind], CONFIRMED[kind])).status).toBe(404);
-      if (kind === "project") expect(made.world.backups()).toEqual([body.backupFileName]);
+      if (kind === "project") expect(readdirSync(chosenBackups(made.world))).toContain(body.backupFileName);
     },
   );
+
+  it("has what the API remembers follow, and open pages told, when a project is gone", async () => {
+    const made = fixture();
+    const { root } = made.world.project(made.store, "orchard");
+    made.store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "decided",
+      title: "Synthetic decision",
+      summary: "Synthetic summary.",
+      changedFiles: ["src/fixture.ts"],
+      workSummary: { outcomes: [], scope: [], decisions: ["Synthetic decision"], verification: [], nextSteps: [] },
+    });
+    const { id } = made.store.listProjects().find(({ name }) => name === "orchard")!;
+    const ask = await serve(made.store, workerOf(made));
+    const backlog = async () => (await ask("GET", "/api/knowledge/candidates")).body.backlog;
+    expect(await backlog()).toHaveLength(1);
+
+    const { port } = servers.at(-1)!.address() as { port: number };
+    const stop = new AbortController();
+    const events = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: stop.signal });
+    const told = (async () => {
+      let text = "";
+      for await (const chunk of events.body!) {
+        text += Buffer.from(chunk).toString();
+        if (text.includes("event: changed")) return true;
+      }
+      return false;
+    })();
+    expect((await ask("DELETE", `/api/projects/${id}`, { confirmationName: "orchard" })).status).toBe(200);
+    expect(await told).toBe(true);
+    stop.abort();
+    expect(await backlog()).toEqual([]);
+  }, 40_000);
 
   it("answers each refusal with the status, code and text of a deletion on the API's own thread", async () => {
     const refusals: Record<string, (made: Fixture) => [path: string, body: object]> = {
@@ -149,6 +188,7 @@ describe("a permanent deletion in the background worker", () => {
       project_backup_failed: ({ paths, world }) => {
         rmSync(world.backupDirectory, { recursive: true, force: true });
         writeFileSync(world.backupDirectory, "a file where the backup folder should be");
+        writeFileSync(dirname(chosenBackups(world)), "a file where the backup folder should be");
         return [paths.project, CONFIRMED.project];
       },
       project_delete_failed: ({ paths, world }) => {
