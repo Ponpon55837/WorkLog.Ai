@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
+import { readsOnlyCommitted } from "./sqlite-transaction.js";
 
 /*
  * A contentless_delete FTS5 table writes tombstone rowids above 2^53, which become the connection's last insert rowid;
@@ -49,6 +50,41 @@ export function emptyDerivedTables(
   } finally {
     db.exec(`PRAGMA secure_delete = ${setting}`);
   }
+}
+
+/**
+ * The numbers of a record of SQLite varints: seven bits a byte, highest first, the last byte of each below 0x80.
+ * Undefined when the bytes end inside one or one is no exact number here.
+ */
+function varints(bytes: Uint8Array): number[] | undefined {
+  const values: number[] = [];
+  let value = 0;
+  for (const byte of bytes) {
+    value = value * 128 + (byte & 0x7f);
+    if (!Number.isSafeInteger(value)) return undefined;
+    if (byte < 0x80) {
+      values.push(value);
+      value = 0;
+    }
+  }
+  return (bytes.at(-1) ?? 0) < 0x80 ? values : undefined;
+}
+
+/**
+ * How many rows a full-text table has. FTS5 keeps the number, and ranks by it, in its averages record: the rows, then
+ * the tokens of each column; empty in a table without rows (https://www.sqlite.org/fts5.html, "The %_data Table"). It
+ * writes the record at the COMMIT, so a connection that is writing counts the rows, as it does when the record is not
+ * of that form.
+ */
+export function fullTextRowCount(db: DatabaseSync, table: string, columns = 1): number {
+  if (readsOnlyCommitted(db)) {
+    const record = db.prepare(`SELECT block FROM ${table}_data WHERE id = 1`).get() as { block: unknown } | undefined;
+    const numbers = record?.block instanceof Uint8Array ? varints(record.block) : undefined;
+    if (numbers?.length === 0) return 0;
+    if (numbers?.length === columns + 1) return numbers[0]!;
+  }
+  // The narrowest B-tree with one row each.
+  return (db.prepare(`SELECT COUNT(*) AS rows FROM ${table}_docsize`).get() as { rows: number }).rows;
 }
 
 /** The full-text table among a projection's tables, if it has one. */
