@@ -57,13 +57,14 @@ describe("nextSteps warnings on finalize", () => {
     ]);
   });
 
-  it("omits the field when nothing matches or on an idempotent replay", () => {
+  it("omits the field when nothing matches and repeats it on an idempotent replay", () => {
     const { finalize } = setup();
     expect(finalize("clean", [LASTING_STEP])).not.toHaveProperty("nextStepsWarnings");
-    expect(finalize("replay", [TRANSIENT_STEP])).toHaveProperty("nextStepsWarnings");
+    const first = finalize("replay", [TRANSIENT_STEP]);
+    if (first.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+    expect(first.nextStepsWarnings).toBeDefined();
     const replay = finalize("replay", [TRANSIENT_STEP]);
-    expect(replay).toMatchObject({ duplicate: true });
-    expect(replay).not.toHaveProperty("nextStepsWarnings");
+    expect(replay).toMatchObject({ duplicate: true, nextStepsWarnings: first.nextStepsWarnings });
   });
 });
 
