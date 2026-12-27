@@ -19,7 +19,7 @@ import {
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { redactRow } from "./project-data-export.js";
-import { jsonShapeIssue, withoutJsonNulls } from "./project-data-json-shapes.js";
+import { canonicalJsonColumns, jsonShapeIssue, withoutJsonNulls } from "./project-data-json-shapes.js";
 
 interface StoredListIssue {
   path: (string | number)[];
@@ -72,23 +72,6 @@ export type ImportedRow =
     }
   | { issue: StoredListIssue };
 
-/**
- * Stored lists an import writes in one spelling. The reads' byte bounds are derived from the compact form, so an
- * import stores a list of strings as `JSON.stringify` of its parsed array: whitespace a file added is gone, each string
- * keeps its value, order and repeats, and what every write stores is unchanged. A list with any other entry is kept as
- * the file has it, since re-serializing could change a number or an object's keys.
- *
- * An import may refuse a stored value only by a bound at or above the largest value any write path of any version
- * stores; otherwise it would refuse a file the product wrote. `sessions.changed_files_json` has no such bound (a
- * metadata merge adds to it with no total), so it is compacted and has no bound of its own here, only the 2,000,000
- * characters every stored value has (`storedRowIssue`); a read that meets a list above its load bound says so instead.
- */
-const STORED_LISTS: Partial<Record<ProjectDataTable, string>> = {
-  knowledge: "applies_to_json",
-  knowledge_candidates: "applies_to_json",
-  sessions: "changed_files_json",
-};
-
 /** Per table, its stored times (`TIME_COLUMNS`) and the stored times inside its JSON (`TIME_JSON_FIELDS`). */
 const TABLE_TIMES = new Map<string, { columns: Array<[string, TimeColumnEntry]>; json: TimeJsonField[] }>(
   [...new Set([...Object.keys(TIME_COLUMNS), ...TIME_JSON_FIELDS.map((field) => field.table)])].map((table) => [
@@ -135,27 +118,6 @@ function storedTimesForm(table: ProjectDataTable, row: ProjectDataRow): { row: P
   return { row: stored, rewritten };
 }
 
-function parsedList(value: ProjectDataRow[string] | undefined): unknown[] | undefined {
-  if (typeof value !== "string") return undefined;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The row with its stored list in its one spelling; the same row when nothing changes. */
-function compactStoredLists(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
-  const column = STORED_LISTS[table];
-  if (column === undefined) return row;
-  const value = row[column];
-  const list = parsedList(value);
-  if (list === undefined || !list.every((entry) => typeof entry === "string")) return row;
-  const compact = JSON.stringify(list);
-  return compact === value ? row : { ...row, [column]: compact };
-}
-
 /**
  * An imported Session's Git facts as the predicates take them (`packages/schema/src/git-facts.ts`), the one rule of every
  * writer. The file is not trusted to have been written by this product: a complete commit id and a
@@ -194,31 +156,38 @@ export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): 
 }
 
 /**
- * The row an import stores, and what masking it hid: the file's row with its list and its JSON nulls in their one
- * spelling, masked once.
- * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and never changes what
- * stands between a list's entries, so the result `y` is compact and `redactRow(y)` is `y` itself: an export, which
- * masks every row, writes `y`, and a row an import stored imports again as the same row. Masking reads a
- * document by its value, not by how it is spelled, so compacting before or after it stores the same row
- * (`tests/storage/adv675-p10-written-form.test.ts`). A row neither step changes is returned as it is.
+ * A row with its JSON nulls as SQL NULL, masked once.
+ * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and keeps a canonical
+ * document canonical, so for the row `y` it gives of a canonical one, `redactRow(y)` is `y` itself: an export, which
+ * masks every row, writes `y`, and a row an import stored imports again as the same row. A row neither step changes is
+ * returned as it is.
  */
-export function importedForm(
+function maskedForm(
   table: ProjectDataTable,
-  input: ProjectDataRow,
+  row: ProjectDataRow,
 ): { row: ProjectDataRow; redactions: ReturnType<typeof redactRow>["redactions"] } {
-  return redactRow(table, compactStoredLists(table, withoutJsonNulls(table, input)), redactArchitectureDiagramSource);
+  return redactRow(table, withoutJsonNulls(table, row), redactArchitectureDiagramSource);
+}
+
+/**
+ * A row already stored as an import would store it (`canonicalJsonColumns`, then `maskedForm`), to compare it with a
+ * file's row.
+ */
+export function importedForm(table: ProjectDataTable, input: ProjectDataRow): ReturnType<typeof maskedForm> {
+  return maskedForm(table, canonicalJsonColumns(table, input));
 }
 
 /**
  * The one row pipeline of both import paths (the whole file and the stream), run on each row of the file as read, before
- * the stream sets any long value aside: stored times in their stored value (`storedTimesForm`), then the list in its
- * one spelling and masking (`importedForm`), then `storedRowIssue` on exactly the row that will be stored. `redactions`
- * counts what that masking hid. The respelling runs first so that the refusal bounds see the
- * stored text: a respelled baseline lengthens a page's sections by seven characters each.
+ * the stream sets any long value aside: JSON in its one spelling (`canonicalJsonColumns`), Git facts
+ * (`importedGitFacts`), stored times (`storedTimesForm`), JSON nulls and masking (`maskedForm`), then `storedRowIssue`
+ * on exactly the row that will be stored. `redactions` counts what that masking hid. The spellings come first so that
+ * masking and the refusal bounds see the stored text: a respelled baseline lengthens a page's sections by seven
+ * characters each.
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
-  const timed = storedTimesForm(table, importedGitFacts(table, input));
-  const stored = importedForm(table, timed.row);
+  const timed = storedTimesForm(table, importedGitFacts(table, canonicalJsonColumns(table, input)));
+  const stored = maskedForm(table, timed.row);
   const issue = storedRowIssue(table, stored.row, index);
   if (issue) return { issue };
   const lists: RewrittenLists = {};
@@ -237,7 +206,7 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
 }
 
 /**
- * Why an import refuses the row it would store (`importedForm`'s row), or undefined. Two checks, both on the stored
+ * Why an import refuses the row it would store (`maskedForm`'s row), or undefined. Two checks, both on the stored
  * value and not on the file's, because redaction lengthens a value: it is at most 2,000,000 characters, and each JSON
  * column has the shape its readers need (`jsonShapeIssue`; appliesTo is at most 100 strings of at most 4,096
  * characters). A row that fails would fail the same check when its export is imported, so this

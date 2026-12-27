@@ -1,7 +1,7 @@
 import {
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
-  type PROJECT_DATA_EXPORT_COLUMNS,
+  PROJECT_DATA_EXPORT_COLUMNS,
   type ProjectDataRow,
   type ProjectDataTable,
 } from "@work-intelligence/core";
@@ -180,6 +180,14 @@ const NULL_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   agent_review_requests: ["completion_pages_json"],
 };
 
+/** Per table, its exported JSON columns. */
+const JSON_COLUMNS = new Map(
+  Object.entries(PROJECT_DATA_EXPORT_COLUMNS).map(([table, columns]: [string, readonly string[]]) => [
+    table,
+    columns.filter((column) => column.endsWith("_json")),
+  ]),
+);
+
 /** The same table by column, built once: the check runs for every row of a file. */
 const TABLE_SHAPES = new Map(
   Object.entries(IMPORTED_JSON_SHAPES).map(([table, columns]: [string, Record<string, Shape>]) => [
@@ -194,6 +202,32 @@ function hasShape(value: string, { schema }: ColumnShape): boolean {
   } catch {
     return false;
   }
+}
+
+/** `canon(v) = JSON.stringify(JSON.parse(v))`; text that does not parse stays for `jsonShapeIssue` to refuse. */
+function canon(value: string): string {
+  try {
+    return JSON.stringify(JSON.parse(value));
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * The row with each JSON column as `canon` writes it, the one spelling in which SQLite and `JSON.parse` read a repeated
+ * key alike. `canon(canon(v)) = canon(v)`, and a value the product wrote is its own. The same row when none changes.
+ */
+export function canonicalJsonColumns(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
+  let result = row;
+  for (const column of JSON_COLUMNS.get(table) ?? []) {
+    const value = row[column];
+    if (typeof value !== "string") continue;
+    const text = canon(value);
+    if (text === value) continue;
+    if (result === row) result = { ...row };
+    result[column] = text;
+  }
+  return result;
 }
 
 function isJsonNull(value: ProjectDataRow[string] | undefined): boolean {

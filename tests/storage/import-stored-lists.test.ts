@@ -660,13 +660,13 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
   });
 
-  it("L-1: keeps a changed-files list with a non-string entry as the file has it", () => {
+  it("L-1: keeps a changed-files list with a non-string entry, spelled as JSON.stringify writes it", () => {
     const { bundle } = source();
     const text = '[1e2, 1.0, 12345678901234567890, "src/a.ts"]';
     for (const path of IMPORT_PATHS) {
       const { store, db } = open();
       importThrough(path, store, withValue(bundle, "sessions", "changed_files_json", text));
-      expect(storedText(db, "sessions", "changed_files_json"), path).toBe(text);
+      expect(storedText(db, "sessions", "changed_files_json"), path).toBe('[100,1,12345678901234567000,"src/a.ts"]');
     }
   });
 
