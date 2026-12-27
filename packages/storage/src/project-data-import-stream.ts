@@ -105,6 +105,11 @@ function isSpace(byte: number): boolean {
   return byte === SPACE || byte === LF || byte === CR || byte === TAB;
 }
 
+/** An object of the file as it is read: without a prototype, so a `__proto__` key is a key as in `JSON.parse`. */
+function emptyObject(): Record<string, unknown> {
+  return Object.create(null) as Record<string, unknown>;
+}
+
 function issueOrder(issue: { path: PropertyKey[]; code?: string }): number[] {
   const order: number[] = [];
   const [first, second] = issue.path;
@@ -299,7 +304,7 @@ class ProjectDataImportStreamReader {
       this.rootStarted = true;
       if (byte === OPEN_OBJECT) {
         this.position += 1;
-        const target: Record<string, unknown> = {};
+        const target = emptyObject();
         if (this.options.envelope === "request") {
           this.root = target;
           this.frames.push({ kind: "object", container: "root", target, state: "keyOrEnd", key: "" });
@@ -351,7 +356,7 @@ class ProjectDataImportStreamReader {
       (frame.container === "bundle" && frame.key === "tables" && byte === OPEN_OBJECT);
     if (descend) {
       this.position += 1;
-      const target: Record<string, unknown> = {};
+      const target = emptyObject();
       frame.target[frame.key] = target;
       frame.state = "commaOrEnd";
       if (frame.container === "root") this.beginBundle(target);
