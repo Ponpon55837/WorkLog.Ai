@@ -225,28 +225,31 @@ describe("the shape of every JSON column of an import (#659)", () => {
     expect(rowsOf(world, "sessions").length).toBeGreaterThan(1);
   });
 
-  it.each(COLUMNS)("refuses $place in another shape: names the row, writes nothing", ({ table, column, refused }) => {
-    const store = open();
-    const project = store.addProject("Synthetic local project", resolve("/wi-fixture/json-shapes"));
-    store.updateProject(project.id, { status: "tracked" });
-    const before = databaseRows(store);
-    for (const value of refused) {
-      const { bundle, index } = withLast(table, column, value);
-      const named = `tables.${table}[${index}].${column} `;
-      for (const path of IMPORT_PATHS) {
-        const runs = {
-          preview: () => store.previewProjectDataImport(importInputThrough(path, bundle)),
-          import: () => importThrough(path, store, bundle),
-        };
-        for (const [name, run] of Object.entries(runs))
-          expect(refusal(run), `${path} ${name} of ${value.slice(0, 80)}`).toEqual({
-            code: "invalid_input",
-            message: expect.stringContaining(named) as string,
-          });
+  it.each(COLUMNS.map((entry) => [entry.place, entry] as const))(
+    "refuses %s in another shape: names the row, writes nothing",
+    (_place, { table, column, refused }) => {
+      const store = open();
+      const project = store.addProject("Synthetic local project", resolve("/wi-fixture/json-shapes"));
+      store.updateProject(project.id, { status: "tracked" });
+      const before = databaseRows(store);
+      for (const value of refused) {
+        const { bundle, index } = withLast(table, column, value);
+        const named = `tables.${table}[${index}].${column} `;
+        for (const path of IMPORT_PATHS) {
+          const runs = {
+            preview: () => store.previewProjectDataImport(importInputThrough(path, bundle)),
+            import: () => importThrough(path, store, bundle),
+          };
+          for (const [name, run] of Object.entries(runs))
+            expect(refusal(run), `${path} ${name} of ${value.slice(0, 80)}`).toEqual({
+              code: "invalid_input",
+              message: expect.stringContaining(named) as string,
+            });
+        }
       }
-    }
-    expect(databaseRows(store)).toEqual(before);
-  });
+      expect(databaseRows(store)).toEqual(before);
+    },
+  );
 
   it.each(IMPORT_PATHS)("stores what an older version may hold as it is (%s)", (path: ImportPath) => {
     const most = Math.max(...COLUMNS.map(({ taken }) => taken.length));
