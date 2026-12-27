@@ -74,10 +74,13 @@ export function listFacts(request: Request, { links, items, notNeeded, knowledge
     knowledge.filter((item) => item.code === code).map((item) => item.id);
   const applied = positionsOf(request.appliedKnowledgeIds, missing("applied_not_found"));
   const contradicted = positionsOf(request.contradictedKnowledgeIds, missing("contradicted_not_found"));
+  // An item this Session closed before (by its start record) is told as superseded, never also as refused.
+  const own = new Set(notNeeded.supersededIds);
+  const unsuperseded = items.unsupersededIds.filter((id) => !own.has(id));
   return {
     links,
     resolved: refusedItems(request, "resolved", items.unresolvedIds, items.reasons),
-    superseded: refusedItems(request, "superseded", items.unsupersededIds, items.reasons),
+    superseded: refusedItems(request, "superseded", unsuperseded, items.reasons),
     supersededNow: positionsOf(request.supersededOutstandingItemIds, notNeeded.supersededIds),
     notNeeded: notNeeded.rewrittenIds,
     ...(applied.length + contradicted.length > 0 ? { knowledge: { applied, contradicted } } : {}),
