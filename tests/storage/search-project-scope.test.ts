@@ -65,6 +65,7 @@ describe("full-text hits of one project", () => {
   it("are the hits of that project alone, and read no project per hit", () => {
     for (const { id, root } of projects) {
       const { result, reads } = recallOf(root);
+      if (!("hits" in result)) throw new Error("The recall was refused.");
       expect(result.hits.length).toBeGreaterThan(0);
       expect(new Set(result.hits.map((hit) => hit.projectId))).toEqual(new Set([id]));
       const ranking = rankingOf(reads);
