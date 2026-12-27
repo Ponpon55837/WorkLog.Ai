@@ -10,6 +10,7 @@ import {
   type ProjectDataRow,
 } from "../../packages/core/src/index.js";
 import { ProjectDataTransferError } from "../../packages/storage/src/index.js";
+import { KNOWLEDGE_ANSWERS_SQL } from "../../packages/storage/src/knowledge-feedback.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
@@ -164,6 +165,11 @@ it("leaves every JSON value the product writes, through SQL too, in that spellin
     summary: "Fictional doubt.",
     contradictedKnowledgeIds: [id],
   });
+  // The doubt is read as what `json_object` writes of the reports.
+  const { review_json } = database(store)
+    .prepare(`SELECT ${KNOWLEDGE_ANSWERS_SQL("k")} FROM knowledge AS k WHERE k.id = ?`)
+    .get(id) as { review_json: string };
+  expect(canon(review_json)).toBe(review_json);
   store.updateKnowledge({ projectRoot: root, knowledgeId: id, confirm: true });
   expect(otherSpellings(store)).toEqual([]);
   expect(
@@ -172,8 +178,6 @@ it("leaves every JSON value the product writes, through SQL too, in that spellin
   store.setSessionVoid({ sessionId: sessionIds[0][2]!, voided: true, reason: "Fictional mistake." });
   store.deleteSession(sessionIds[0][2]!);
   expect(otherSpellings(store)).toEqual([]);
-  for (const row of store.exportProjectData({ type: "all" }).tables.knowledge)
-    if (typeof row.review_json === "string") expect(canon(row.review_json)).toBe(row.review_json);
 });
 
 it("shows a report it saved after masking made its text longer than what a save takes", () => {
