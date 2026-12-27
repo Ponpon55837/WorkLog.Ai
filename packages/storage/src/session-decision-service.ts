@@ -18,7 +18,7 @@ import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { refusal } from "./policy-helper.js";
-import { writeFor } from "./observation-stamp.js";
+import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
 
 export interface SessionDecisionDraft {
@@ -357,7 +357,7 @@ export class SessionDecisionService {
     }
     const projectId = policy.project.id;
     const asked = { decision: policy, identity: { decisionId: input.decisionId } };
-    return writeFor(this.db, asked, () => {
+    return writeFor(this.db, asked, UNDER_LOCK, () => {
       const row = this.db
         .prepare("SELECT * FROM session_decisions WHERE id = ? AND project_id = ?")
         .get(input.decisionId, projectId) as SessionDecisionRow | undefined;

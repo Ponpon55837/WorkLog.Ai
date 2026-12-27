@@ -75,7 +75,7 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
-import { forFolder, writeFor } from "./observation-stamp.js";
+import { forFolder, UNDER_LOCK, writeFor } from "./observation-stamp.js";
 
 export interface KnowledgeFeedbackResult {
   /** Each id not recorded as sent, with the code that says which list holds it. */
@@ -793,7 +793,7 @@ export class KnowledgeService {
         return recorded;
       });
     };
-    return writeFor(this.db, forFolder(decision), write);
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
   /**
@@ -1003,7 +1003,7 @@ export class KnowledgeService {
         return updated;
       });
     };
-    return writeFor(this.db, forFolder(decision), write);
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
   public setKnowledgeConvention(input: {
@@ -1084,7 +1084,7 @@ export class KnowledgeService {
         });
       });
     };
-    return writeFor(this.db, forFolder(decision), write);
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
   public getKnowledgeFork(input: { projectRoot: string; knowledgeId: string }): KnowledgeForkQueryResult {
@@ -1159,7 +1159,7 @@ export class KnowledgeService {
         });
         return { ...kept, duplicate: false };
       });
-    return writeFor(this.db, forFolder(decision), write);
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
   public listConventionPointers(projectId: string): Array<{ id: string; title: string; forked?: true }> {

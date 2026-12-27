@@ -73,7 +73,7 @@ import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
-import { forFolder, writeFor, type OneProject } from "./observation-stamp.js";
+import { forFolder, UNDER_LOCK, writeFor, type OneProject } from "./observation-stamp.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -606,7 +606,7 @@ export class KnowledgeCandidateService {
       return skipped(decision);
     }
     const project = decision.project;
-    return writeFor(this.db, forFolder(decision), (): RequestKnowledgeCandidatesResult => {
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): RequestKnowledgeCandidatesResult => {
       this.recoverStale();
       const open = this.openRequestOf(project.id);
       if (open) {
@@ -730,7 +730,7 @@ export class KnowledgeCandidateService {
       { projectId: request.projectId, requestId: request.id, createdAtOrBefore: createdAt },
       sanitizedCandidates.map((candidate) => candidate.value),
     );
-    return writeFor(this.db, forFolder(decision), (): SubmitKnowledgeCandidatesResult => {
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): SubmitKnowledgeCandidatesResult => {
       const live = liveSourceIds(this.db, request.projectId, [...sources]);
       const kept = sanitizedCandidates.flatMap((candidate, index) =>
         live.has(candidate.value.sourceSessionId) ? [{ ...candidate, index }] : [],
@@ -792,7 +792,7 @@ export class KnowledgeCandidateService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    return writeFor(this.db, forFolder(decision), (): CancelKnowledgeCandidateRequestResult => {
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): CancelKnowledgeCandidateRequestResult => {
       const current = this.getRequest(requestId);
       if (!current) return requestNotFound(requestId);
       if (current.status === "completed") {

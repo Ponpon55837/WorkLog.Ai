@@ -110,7 +110,7 @@ import {
 } from "./query/pending-decisions.js";
 import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { refusal, type Refusal } from "./policy-helper.js";
-import { forFolder, forProject, writeFor, type OneProject } from "./observation-stamp.js";
+import { forFolder, forProject, UNDER_LOCK, writeFor, type OneProject } from "./observation-stamp.js";
 import { writeWhenCurrent } from "./projector/read-gate.js";
 import { settledStatus } from "./request-settlement.js";
 
@@ -699,13 +699,12 @@ export class AgentReviewService {
       this.dependencies.catchUpStaleness();
       return readAhead(this.db, () => this.pendingRows(row, itemIds));
     };
+    const replay = () => this.replay(row.id, input.idempotencyKey, hash);
     const write = (pending: () => PendingRows) =>
-      writeFor(this.db, forProject(policy), (): SubmitAgentReviewVerdictsResult => {
+      writeFor(this.db, forProject(policy), replay, (): SubmitAgentReviewVerdictsResult => {
         this.recoverStale();
         const current = this.requestRow(row.id);
         if (!current) return { outcome: "not_found", requestId: row.id };
-        const replay = this.replay(current.id, input.idempotencyKey, hash);
-        if (replay) return replay;
         if (!isOpen(current.status)) return { outcome: "rejected", reason: "request_not_open", requestId: current.id };
         // Before the mark, which raises `data_revision` and would have the rows read again under the lock.
         const rows = pending();
@@ -740,7 +739,7 @@ export class AgentReviewService {
     if (!row) return { outcome: "not_found", requestId };
     const policy = this.dependencies.checkProjectById(row.project_id);
     if (!policy.allowed) return skippedById(row.project_id, policy);
-    return writeFor(this.db, forProject(policy), (): CancelAgentReviewRequestResult => {
+    return writeFor(this.db, forProject(policy), UNDER_LOCK, (): CancelAgentReviewRequestResult => {
       const current = this.requestRow(requestId);
       if (!current) return { outcome: "not_found", requestId };
       if (current.status === "completed") return { outcome: "rejected", reason: "request_closed", requestId };
@@ -769,7 +768,7 @@ export class AgentReviewService {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) return skippedByRoot(policy);
     const { id: projectId, rootPath: projectRoot } = policy.project;
-    return writeFor(this.db, forFolder(policy), (): OverturnAgentReviewResult => {
+    return writeFor(this.db, forFolder(policy), UNDER_LOCK, (): OverturnAgentReviewResult => {
       if (!this.itemExists(projectId, input.itemKind, input.itemId))
         return { outcome: "not_found", itemId: input.itemId };
       if (input.expectedRequestId === undefined)
@@ -910,14 +909,17 @@ export class AgentReviewService {
   ): CreateAgentReviewRequestResult | Refusal<Identity> {
     const projectId = scope.decision.project.id;
     this.dependencies.catchUpStaleness();
+    // Before the replay, which writes nothing and so tells a request as it is stored.
+    this.recoverStale();
     const read = () => this.snapshot(projectId);
-    // Read only for a call that seems to open one. The answer itself is given under the lock, where a stalled request
-    // has been marked.
-    const snapshotNow = this.answeredBefore(projectId, idempotencyKey) ? read : readAhead(this.db, read);
-    return writeFor(this.db, scope, (): CreateAgentReviewRequestResult => {
+    const replay = () => this.requestOfKey(projectId, idempotencyKey);
+    // Read only for a call that seems to open one.
+    const answered = replay() ?? this.openRequestOf(projectId);
+    const snapshotNow = answered ? read : readAhead(this.db, read);
+    return writeFor(this.db, scope, replay, (): CreateAgentReviewRequestResult => {
       this.recoverStale();
-      const answered = this.answeredBefore(projectId, idempotencyKey);
-      if (answered) return answered;
+      const open = this.openRequestOf(projectId);
+      if (open) return open;
       const snapshot = snapshotNow();
       if (snapshot.items.length === 0) {
         if (snapshot.unchecked) return { outcome: "agent_review_unchecked", projectId, unchecked: snapshot.unchecked };
@@ -954,15 +956,18 @@ export class AgentReviewService {
     });
   }
 
-  /** What a call that opens no request answers: the request this key opened or the project has open. */
-  private answeredBefore(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult | undefined {
+  /** The request this key opened before. */
+  private requestOfKey(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult | undefined {
     const previous = this.db
       .prepare("SELECT id, project_id FROM agent_review_requests WHERE idempotency_key = ?")
       .get(idempotencyKey) as { id: string; project_id: string } | undefined;
-    if (previous) {
-      if (previous.project_id !== projectId) return { outcome: "rejected", reason: "idempotency_conflict" };
-      return { outcome: "agent_review_request", request: this.request(previous.id)!, duplicate: true };
-    }
+    if (!previous) return undefined;
+    if (previous.project_id !== projectId) return { outcome: "rejected", reason: "idempotency_conflict" };
+    return { outcome: "agent_review_request", request: this.request(previous.id)!, duplicate: true };
+  }
+
+  /** The request the project has open, once the stale ones are recovered: one read before would be told as it was. */
+  private openRequestOf(projectId: string): CreateAgentReviewRequestResult | undefined {
     const open = this.db
       .prepare(`SELECT id FROM agent_review_requests WHERE project_id = ? AND status IN ${OPEN_STATUSES}`)
       .get(projectId) as { id: string } | undefined;

@@ -79,7 +79,7 @@ import {
   type ReportGroup,
 } from "./report-versions.js";
 import { refusal, type Refusal } from "./policy-helper.js";
-import { EVERY_PROJECT, forProject, writeFor, type WriteScope } from "./observation-stamp.js";
+import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 
 type ReportReaderOptions = {
   period: ReportPeriod;
@@ -416,7 +416,7 @@ export class ReportSynthesisService {
   ): Answer | Refusal<{ projectId: string }> | ReportSynthesisRequestNotFoundResult {
     const scope = this.requestScope(requestId);
     if ("outcome" in scope) return scope;
-    return writeFor(this.db, scope, () => {
+    return writeFor(this.db, scope, UNDER_LOCK, () => {
       this.recoverStaleReportSynthesisRequests();
       const row = this.readRequest(requestId);
       return row ? write(row) : { outcome: "not_found" as const, requestId };
@@ -629,7 +629,7 @@ export class ReportSynthesisService {
   public createReportSynthesisRequest(input: CreateReportSynthesisRequestInput): CreateReportSynthesisRequestResult {
     const scope = this.writeScope(input.projectId);
     if ("outcome" in scope) return scope;
-    return writeFor(this.db, scope, (): CreateReportSynthesisRequestResult => {
+    return writeFor(this.db, scope, UNDER_LOCK, (): CreateReportSynthesisRequestResult => {
       this.recoverStaleReportSynthesisRequests();
       const projectId = input.projectId || null;
       // The calendar is computed here, once, and stored: the Agent's context, the Session list and the saved summary read
@@ -1196,7 +1196,7 @@ export class ReportSynthesisService {
 
     // Any version can be removed. Its records stay: a missing version is passed through, so what replaced it still
     // replaces what it replaced.
-    return writeFor(this.db, scope, (): DeleteReportSummaryResult => {
+    return writeFor(this.db, scope, UNDER_LOCK, (): DeleteReportSummaryResult => {
       const deleted = this.db.prepare("DELETE FROM report_summaries WHERE id = ? RETURNING id").get(summaryId);
       return deleted
         ? { outcome: "report_summary_deleted", summaryId, deleted: true }

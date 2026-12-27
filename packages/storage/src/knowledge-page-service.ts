@@ -113,7 +113,7 @@ import {
 } from "./query/single-candidate.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import { refusal } from "./policy-helper.js";
-import { forFolder, writeFor } from "./observation-stamp.js";
+import { forFolder, UNDER_LOCK, writeFor } from "./observation-stamp.js";
 
 function focusedContext(
   page: KnowledgePageRecord,
@@ -1275,7 +1275,7 @@ export class KnowledgePageService {
         ...(redactions.total > 0 ? { redactions } : {}),
       };
     };
-    return writeFor(this.db, forFolder(decision), write);
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
   /** One snapshot: what the read shows, what it counts and what its token vouches for are of one moment. */
@@ -1413,7 +1413,7 @@ export class KnowledgePageService {
         ...nearLimitFields(knowledgePageLimits(page.sections)),
       };
     };
-    return writeFor(this.db, forFolder(decision), write);
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
   public markChecked(input: MarkKnowledgePageCheckedInput): MarkKnowledgePageCheckedResult {
@@ -1452,7 +1452,7 @@ export class KnowledgePageService {
         ...codedWarnings(result ? [NOT_ADVANCED_WARNINGS[result]] : []),
       };
     };
-    return writeFor(this.db, forFolder(decision), write);
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
   /** Runs inside the finalize transaction. When other Sessions finished in between, nothing moves, so none is hidden. */
@@ -1496,7 +1496,7 @@ export class KnowledgePageService {
     if (!scope) return missing;
     const decision = this.dependencies.checkProjectById(scope.project_id);
     if (!decision.allowed) return skipped(decision);
-    return writeFor(this.db, forFolder(decision), (): UpdateKnowledgePageResult => {
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): UpdateKnowledgePageResult => {
       const row = this.findPageById(input.pageId);
       if (!row) return missing;
       const invalid = this.invalidSources(row.project_id, input.sections);

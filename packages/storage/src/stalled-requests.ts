@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
-import { readFor, writeFor, type WriteScope } from "./observation-stamp.js";
+import { readFor, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import type { Refusal } from "./policy-helper.js";
 import { runReadUpkeep } from "./read-upkeep.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
@@ -65,7 +65,9 @@ export function markRead<Identity extends object>(
   scope: WriteScope<Identity>,
   requestId: string,
 ): void {
-  runReadUpkeep(() => withoutBusyWait(db, () => writeFor(db, scope, () => markActive(db, queue, requestId))));
+  runReadUpkeep(() =>
+    withoutBusyWait(db, () => writeFor(db, scope, UNDER_LOCK, () => markActive(db, queue, requestId))),
+  );
 }
 
 /**
@@ -86,5 +88,5 @@ export function readContext<Answer, Identity extends object>(
     claim();
     return read()!;
   };
-  return readFor(db, scope, read) ?? writeFor(db, scope, claimed);
+  return readFor(db, scope, read) ?? writeFor(db, scope, UNDER_LOCK, claimed);
 }
