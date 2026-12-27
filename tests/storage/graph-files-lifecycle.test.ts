@@ -11,7 +11,8 @@ import { pathToFileURL } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { projectionStanding } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
-import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { endChildren } from "../helpers/end-children.js";
 import { totalsOfFacts } from "../helpers/graph-totals-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
@@ -72,15 +73,18 @@ it("two processes that write and sweep at once keep every entry once, and each r
     return lines;
   });
   const sizes = new Set<number>();
+  // A read-only store catches nothing up, so its answer can be asked inside a transaction.
+  const reader = new WorkIntelligenceStore(file, { mode: "read-only", expectedSchemaVersion: LATEST_SCHEMA_VERSION });
   while (writing) {
     // One snapshot for both: the other processes go on writing.
-    db.exec("BEGIN");
-    const [answered, facts] = [totals(store), totalsOfFacts(db)];
-    db.exec("COMMIT");
+    reader.databaseHandle.exec("BEGIN");
+    const [answered, facts] = [totals(reader), totalsOfFacts(reader.databaseHandle)];
+    reader.databaseHandle.exec("COMMIT");
     expect(answered).toEqual(facts);
     sizes.add(facts.totalNodesByKind.session);
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+  reader.close();
   expect(await done).toEqual(["done", "done"]);
   // The reads were made while Sessions arrived, not only before or after.
   expect(sizes.size).toBeGreaterThan(3);
