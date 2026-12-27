@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick } from "vue";
+import { nextTick, watch } from "vue";
 import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
 import { attentionRoute } from "../../../apps/web/src/utils/attention.js";
@@ -24,6 +24,31 @@ afterEach(async () => harness.cleanup());
 
 const attentionCalls = () =>
   harness.calls.map(({ url }) => url).filter(({ pathname }) => pathname === "/api/attention");
+
+/** A list of fictional ids served two to a page; a cursor is the id the page ended at, as a keyset is. */
+function listServer(ids: string[]) {
+  const server = { ids, fails: false, hold: undefined as Promise<void> | undefined };
+  harness.setResponder(async ({ url }) => {
+    if (url.pathname !== "/api/attention") return {};
+    const after = url.searchParams.get("cursor");
+    if (after) await server.hold;
+    if (after && server.fails) return jsonResponse({ code: "service_unavailable" }, 503);
+    const from = after ? server.ids.filter((id) => id <= after).length : 0;
+    const items = server.ids.slice(from, from + 2);
+    const next = from + 2 < server.ids.length ? items.at(-1) : undefined;
+    return { ...page(items.map((id) => ({ id })), next), total: server.ids.length };
+  });
+  return server;
+}
+
+/** The store showing every page of the list. */
+async function shownInFull() {
+  const store = useAttentionStore();
+  store.setActive(true);
+  await vi.waitFor(() => expect(store.hasMore).toBe(true));
+  while (store.hasMore) await store.loadMore();
+  return store;
+}
 
 function page(items: Array<{ id: string }>, nextCursor?: string) {
   return {
@@ -205,6 +230,118 @@ describe("attention view state", () => {
     fails = false;
     await store.loadMore();
     expect(store.items.map(({ id }) => id)).toEqual(["found"]);
+  });
+  describe("an update of the list being read", () => {
+    const ids = (store: ReturnType<typeof useAttentionStore>) => store.items.map(({ id }) => id);
+
+    it("reads back as much as was shown and swaps it in at once", async () => {
+      const server = listServer(["a", "b", "c", "d", "e", "f", "g"]);
+      const store = useAttentionStore();
+      store.setActive(true);
+      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      await store.loadMore();
+      await store.loadMore();
+      expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f"]);
+      const lengths: number[] = [];
+      const stop = watch(
+        () => store.items.length,
+        (length) => lengths.push(length),
+        { flush: "sync" },
+      );
+      const before = harness.count("/api/attention");
+
+      server.ids = ["a", "b", "c", "e", "f", "g"];
+      await harness.invalidateAll();
+
+      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "b", "c", "e", "f", "g"]));
+      stop();
+      expect(lengths.every((length) => length === 6)).toBe(true);
+      expect(store.result?.total).toBe(6);
+      expect(harness.count("/api/attention") - before).toBe(3);
+    });
+
+    it("starts from the first page for another filter", async () => {
+      listServer(["a", "b", "c", "d", "e"]);
+      const store = await shownInFull();
+
+      store.projectId = "p1";
+
+      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "b"]));
+      await nextTick();
+      expect(ids(store)).toEqual(["a", "b"]);
+    });
+
+    it("reads the newest when something changes again on the way", async () => {
+      const server = listServer(["a", "b", "c", "d", "e"]);
+      const store = await shownInFull();
+      let release = () => {};
+      server.hold = new Promise<void>((resolve) => (release = resolve));
+      server.ids = ["a", "b", "d", "e"];
+      await harness.invalidateAll();
+
+      server.ids = ["a", "d", "e"];
+      await harness.invalidateAll();
+      expect(ids(store)).toEqual(["a", "b", "c", "d", "e"]);
+      release();
+
+      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "d", "e"]));
+    });
+
+    it("keeps what was shown when reading back fails, and reads back again when asked", async () => {
+      const server = listServer(["a", "b", "c", "d", "e"]);
+      const store = await shownInFull();
+      server.fails = true;
+      server.ids = ["a", "b", "c", "d"];
+      await harness.invalidateAll();
+
+      await vi.waitFor(() => expect(store.moreError).toBeTruthy());
+      expect(ids(store)).toEqual(["a", "b", "c", "d", "e"]);
+      expect(store.hasMore).toBe(true);
+
+      server.fails = false;
+      await store.loadMore();
+      expect(ids(store)).toEqual(["a", "b", "c", "d"]);
+      expect(store.moreError).toBe("");
+      expect(store.hasMore).toBe(false);
+    });
+
+    it("reads one page further when more is asked for on the way", async () => {
+      const server = listServer(["a", "b", "c", "d", "e", "f", "g"]);
+      const store = useAttentionStore();
+      store.setActive(true);
+      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      await store.loadMore();
+      let release = () => {};
+      server.hold = new Promise<void>((resolve) => (release = resolve));
+      await harness.invalidateAll();
+
+      const asked = store.loadMore();
+      expect(store.loadingMore).toBe(true);
+      release();
+      await asked;
+
+      expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f"]);
+      expect(store.loadingMore).toBe(false);
+    });
+
+    it("reads the page asked for before the update too", async () => {
+      const server = listServer(["a", "b", "c", "d", "e", "f", "g"]);
+      const store = useAttentionStore();
+      store.setActive(true);
+      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      await store.loadMore();
+      let release = () => {};
+      server.hold = new Promise<void>((resolve) => (release = resolve));
+      const asked = store.loadMore();
+      await nextTick();
+
+      await harness.invalidateAll();
+      release();
+      await asked;
+
+      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f"]));
+      expect(store.loadingMore).toBe(false);
+    });
   });
   it("maps exact cleanup and custom-report scopes only to application routes", () => {
     const base = {

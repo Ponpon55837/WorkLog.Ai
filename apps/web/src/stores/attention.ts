@@ -1,6 +1,6 @@
 import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type {
   AgentReviewRequest,
   AttentionItem,
@@ -61,17 +61,19 @@ export const useAttentionStore = defineStore("attention", () => {
       return results.flatMap((list) => (list.outcome === "agent_review_requests" ? list.requests : []));
     },
   });
-  const result = computed(() => (shown.value.data?.outcome === "attention" ? shown.value.data : null));
   const later = useCursorPages<AttentionItem, AttentionPage>({
     key: () => [...queryKeys.attention.list, filters.value],
-    firstPage: () => result.value ?? undefined,
+    firstPage: () => (shown.value.data?.outcome === "attention" ? shown.value.data : undefined),
     loadPage: async (cursor, signal) => {
       const page = await useApi().client.getAttention({ ...filters.value, cursor, limit: BATCH }, signal);
       if (page.outcome === "attention") return page;
       return { message: t(page.outcome === "skipped" ? "attention.scopeSkipped" : "attention.loadFailed") };
     },
     failureMessage: () => t("attention.loadFailed"),
+    keepPlace: true,
   });
+  /** The first page shown: the one the pages after it were read from. */
+  const result = computed(() => later.first.value ?? null);
   /** When the newest open Agent review request that carries decisions was made, per project. */
   const openDecisionRequestAt = computed(() => {
     const requestedAt = new Map<string, string>();
@@ -129,6 +131,9 @@ export const useAttentionStore = defineStore("attention", () => {
           : shown,
       );
       await Promise.allSettled([cache.invalidateQueries({ key: queryKeys.attention.list })]);
+      // The next choice is made against the list read back.
+      await nextTick();
+      await later.settled();
     },
   });
   const saving = computed(() => preferenceMutation.isLoading.value);

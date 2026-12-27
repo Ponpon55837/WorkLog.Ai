@@ -1,5 +1,5 @@
 import type { EntryKey } from "@pinia/colada";
-import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from "vue";
+import { computed, nextTick, ref, shallowRef, watch, type ComputedRef, type Ref } from "vue";
 import type { Completeness } from "@work-intelligence/core";
 import { useApi } from "./useApi";
 import { useQuery } from "./useStoreQuery";
@@ -10,6 +10,8 @@ export interface CursorPage<Item> {
 }
 
 export interface CursorPages<Item, Page extends CursorPage<Item> = CursorPage<Item>> {
+  /** The first page the later ones follow: `firstPage`, except while a newer one of the same key is being read back. */
+  first: Ref<Page | undefined>;
   /** The pages after the first, in order. */
   pages: Ref<Page[]>;
   /** Their items. */
@@ -20,6 +22,8 @@ export interface CursorPages<Item, Page extends CursorPage<Item> = CursorPage<It
   loading: ComputedRef<boolean>;
   error: ComputedRef<string>;
   loadMore(): Promise<void>;
+  /** Resolves when no newer first page is being read back. */
+  settled(): Promise<void>;
 }
 
 export function nextCursorOf(completeness: Completeness | undefined): string | undefined {
@@ -33,6 +37,10 @@ export function nextCursorOf(completeness: Completeness | undefined): string | u
  * candidates examined), so a page may list nothing and still carry a cursor; the list then says so and the next action
  * continues from there. The cursor moves only when a response arrives, so a request aborted in flight leaves it where
  * it was and the next action sends it again.
+ *
+ * With `keepPlace`, a new first page of the same key keeps the place: the pages after it are read again from it, one
+ * request each (a page holds at most the server's limit), until as many items are read as were shown, and what was
+ * shown stays until all of them arrived. A "load more" meanwhile asks for one item more than that.
  */
 export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<Item>>(options: {
   /** The first page's query key; the page query adds its cursor to it. */
@@ -40,14 +48,21 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
   firstPage: () => Page | undefined;
   loadPage: (cursor: string, signal: AbortSignal) => Promise<Page | { message: string }>;
   failureMessage: () => string;
+  keepPlace?: boolean;
 }): CursorPages<Item, Page> {
+  const first = shallowRef<Page | undefined>();
   const pages = ref<Page[]>([]) as Ref<Page[]>;
   const cursor = ref<string | undefined>();
   const requested = ref<string | undefined>();
-  const lastListed = ref(0);
+  /** A newer first page of the same key, until the pages after it are read. */
+  const newer = shallowRef<Page | undefined>();
   const loadingMore = ref(false);
   const pageError = ref("");
   let generation = 0;
+  let heldKey = "";
+  /** How many items reading back reads up to, the first page's among them. */
+  let target = 0;
+  let reading: Promise<void> | undefined;
   const pageQuery = useQuery<Page | { message: string }>({
     key: () => [...options.key(), "page", requested.value ?? "none"],
     enabled: false,
@@ -57,59 +72,110 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
     },
   });
   const more = computed(() => pages.value.flatMap(({ items }) => items));
-  const hasMore = computed(() => Boolean(cursor.value));
-  const checkedNothing = computed(() => hasMore.value && lastListed.value === 0);
+  const hasMore = computed(() => Boolean(cursor.value) || (newer.value !== undefined && pageError.value !== ""));
+  const checkedNothing = computed(
+    () => Boolean(cursor.value) && !newer.value && (pages.value.at(-1) ?? first.value)?.items.length === 0,
+  );
   const loading = computed(() => loadingMore.value);
   const error = computed(() => pageError.value);
+  const shownCount = () => (first.value?.items.length ?? 0) + more.value.length;
 
-  /**
-   * Reads the next page once. The server writes a cursor only past the position it was sent; a cursor sent back
-   * unchanged is a broken reader, and the list shows its failure message instead of offering it again.
-   */
-  async function loadMore(): Promise<void> {
-    if (!cursor.value || loadingMore.value) return;
-    const started = generation;
+  /** The page after `sent`, or nothing when it failed or what asked for it is gone; the failure is the list's error. */
+  async function readPage(sent: string, started: number): Promise<Page | undefined> {
     pageError.value = "";
-    loadingMore.value = true;
     try {
-      requested.value = cursor.value;
+      requested.value = sent;
       await nextTick();
       const response = await pageQuery.refetch(true);
-      if (started !== generation || response.status !== "success") return;
-      const page = response.data;
-      if ("message" in page) {
-        pageError.value = page.message;
-        return;
-      }
-      pages.value = [...pages.value, page];
-      lastListed.value = page.items.length;
-      const next = nextCursorOf(page.completeness);
-      if (next !== undefined && next === requested.value) {
-        cursor.value = undefined;
-        pageError.value = options.failureMessage();
-        return;
-      }
-      cursor.value = next;
+      if (started !== generation || response.status !== "success") return undefined;
+      if (!("message" in response.data)) return response.data;
+      pageError.value = response.data.message;
     } catch (failure) {
       if (started === generation && !useApi().isAbortError(failure)) pageError.value = options.failureMessage();
-    } finally {
-      if (started === generation) loadingMore.value = false;
     }
+    return undefined;
+  }
+
+  /**
+   * Shows `read` after `head`. The server writes a cursor only past the position it was sent; a cursor sent back
+   * unchanged (`sent`) is a broken reader, and the list shows its failure message instead of offering it again.
+   */
+  function show(head: Page | undefined, read: Page[], sent?: string): void {
+    first.value = head;
+    pages.value = read;
+    newer.value = undefined;
+    const next = nextCursorOf((read.at(-1) ?? head)?.completeness);
+    const stuck = next !== undefined && next === sent;
+    cursor.value = stuck ? undefined : next;
+    if (stuck) pageError.value = options.failureMessage();
+  }
+
+  /** Reads the pages after `head` up to `target` items and shows them all at once. */
+  async function readBack(head: Page, started: number): Promise<void> {
+    const read: Page[] = [];
+    let count = head.items.length;
+    let next = nextCursorOf(head.completeness);
+    let sent: string | undefined;
+    while (next !== undefined && next !== sent && count < target) {
+      sent = next;
+      const page = await readPage(sent, started);
+      if (!page) return;
+      read.push(page);
+      count += page.items.length;
+      next = nextCursorOf(page.completeness);
+    }
+    show(head, read, sent);
+  }
+
+  function startReading(head: Page): Promise<void> {
+    const started = generation;
+    reading = readBack(head, started).finally(() => {
+      if (started !== generation) return reading;
+      loadingMore.value = false;
+      reading = undefined;
+    });
+    return reading;
+  }
+
+  /** Reads the next page once, or what a newer first page still lacks. */
+  async function loadMore(): Promise<void> {
+    if (loadingMore.value || !hasMore.value) return;
+    loadingMore.value = true;
+    if (newer.value) {
+      target = Math.max(target, shownCount() + 1);
+      return reading ?? startReading(newer.value);
+    }
+    const started = generation;
+    const sent = cursor.value!;
+    const page = await readPage(sent, started);
+    // A newer first page took over; its reading answers this.
+    if (started !== generation) return reading;
+    if (page) show(first.value, [...pages.value, page], sent);
+    loadingMore.value = false;
   }
 
   watch(
     options.firstPage,
-    (first) => {
+    (head) => {
+      const key = JSON.stringify(options.key());
+      const keeps = options.keepPlace && key === heldKey && (pages.value.length > 0 || loadingMore.value);
+      heldKey = key;
       generation += 1;
-      pages.value = [];
       requested.value = undefined;
-      loadingMore.value = false;
       pageError.value = "";
-      lastListed.value = first?.items.length ?? 0;
-      cursor.value = nextCursorOf(first?.completeness);
+      if (keeps && head) {
+        // A page asked for and not yet read is one more than is shown.
+        if (!newer.value) target = shownCount() + (loadingMore.value ? 1 : 0);
+        newer.value = head;
+        void startReading(head);
+        return;
+      }
+      reading = undefined;
+      loadingMore.value = false;
+      show(head, []);
     },
     { immediate: true },
   );
 
-  return { pages, more, hasMore, checkedNothing, loading, error, loadMore };
+  return { first, pages, more, hasMore, checkedNothing, loading, error, loadMore, settled: async () => reading };
 }
