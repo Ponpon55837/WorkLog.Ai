@@ -59,6 +59,7 @@ import {
   compareCursor,
   parseStoredSections,
   publicSection,
+  PAGE_COLUMNS,
   publicSections,
   sectionsText,
   sessionCoverage,
@@ -70,6 +71,7 @@ import {
 import { pageCounts, readableSessions, type PageCounts } from "./knowledge-page-counts.js";
 import { readCitedSources, reviewSectionsOf, type CitedSources } from "./knowledge-page-source-review.js";
 import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-versions.js";
+import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
 import { parseChangedFiles, parseWorkSummarySections } from "./session-record-codecs.js";
@@ -1460,8 +1462,8 @@ export class KnowledgePageService {
   /** Runs inside the finalize transaction. When other Sessions finished in between, nothing moves, so none is hidden. */
   public acknowledgeMaintenance(projectId: string, sessionId: string, slugs: readonly string[]): string[] {
     const acknowledged: string[] = [];
-    const firstAfter = this.db.prepare(FIRST_SESSION_AFTER_SQL);
-    const cursorOf = this.db.prepare("SELECT id, completed_at FROM sessions WHERE id = ?");
+    const firstAfter = prepared(this.db, FIRST_SESSION_AFTER_SQL);
+    const cursorOf = prepared(this.db, "SELECT id, completed_at FROM sessions WHERE id = ?");
     const readRevision = currentDataRevision(this.db);
     for (const slug of new Set(slugs)) {
       const row = this.findPage(projectId, slug);
@@ -1687,7 +1689,7 @@ export class KnowledgePageService {
   }
 
   private findPage(projectId: string, slug: string): PageRow | undefined {
-    return this.db.prepare("SELECT * FROM knowledge_pages WHERE project_id = ? AND slug = ?").get(projectId, slug) as
+    return prepared(this.db, "SELECT * FROM knowledge_pages WHERE project_id = ? AND slug = ?").get(projectId, slug) as
       PageRow | undefined;
   }
 
@@ -1706,7 +1708,7 @@ export class KnowledgePageService {
   }
 
   private pagesForProjects(projectIds: readonly string[]): KnowledgePageRecord[] {
-    return this.toRecords(readPagesInOrder(this.db, projectIds));
+    return this.toRecords(readPagesInOrder(this.db, projectIds, PAGE_COLUMNS));
   }
 
   /** `read`: the context read of the one page in `rows`, whose basis, counts and late list are not worked out again. */

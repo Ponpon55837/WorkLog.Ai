@@ -4,6 +4,7 @@ import type { KnowledgePageReviewReason, KnowledgePageReviewSection } from "@wor
 import type { SessionFileColumns } from "./knowledge-page-progress.js";
 import { citedSessionIds, type PageRow, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
 import { baselineOf, parseMarks, sourceNeedsCheck, voidReasons } from "./knowledge-page-source-marks.js";
+import { prepared } from "./prepared-statements.js";
 import { byIdList, ID_PROJECT_MATCH, idProjectListJson } from "./query/single-candidate.js";
 
 type CitedSessionRow = SessionFileColumns & {
@@ -29,7 +30,7 @@ export interface CitedSources {
 /** The Sessions the pages cite and what was voided or restored of them, each kind in one read. */
 export function readCitedSources(
   db: DatabaseSync,
-  rows: readonly PageRow[],
+  rows: ReadonlyArray<Pick<PageRow, "id" | "project_id">>,
   sectionsByPage: ReadonlyMap<string, readonly StoredKnowledgePageSection[]>,
 ): CitedSources {
   const sessions = new Map<string, CitedSessionRow>();
@@ -40,22 +41,20 @@ export function readCitedSources(
   const citedKeys = idProjectListJson(
     rows.flatMap((row) => citedSessionIds(sectionsByPage.get(row.id) ?? []).map((id) => [id, row.project_id] as const)),
   );
-  for (const source of db
-    .prepare(
-      `SELECT s.id, s.project_id, s.title, s.voided_at, s.changed_files_json, s.changed_files_confirmed,
+  for (const source of prepared(
+    db,
+    `SELECT s.id, s.project_id, s.title, s.voided_at, s.changed_files_json, s.changed_files_confirmed,
               s.content_seq AS changed_revision
        FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
-    )
-    .all(citedKeys) as unknown as CitedSessionRow[]) {
+  ).all(citedKeys) as unknown as CitedSessionRow[]) {
     sessions.set(source.id, source);
   }
-  for (const event of db
-    .prepare(
-      `SELECT target_id, action, occurred_at FROM void_audit
+  for (const event of prepared(
+    db,
+    `SELECT target_id, action, occurred_at FROM void_audit
        WHERE target_type = 'session' AND target_id IN (SELECT value FROM json_each(?))
        ORDER BY occurred_at ASC, rowid ASC`,
-    )
-    .all(JSON.stringify(citedIds)) as CitedSessionVoidEventRow[]) {
+  ).all(JSON.stringify(citedIds)) as CitedSessionVoidEventRow[]) {
     const events = voidEvents.get(event.target_id) ?? [];
     events.push(event);
     voidEvents.set(event.target_id, events);
@@ -65,7 +64,7 @@ export function readCitedSources(
 
 /** The sections of a page with a source to check, each with its sources and what happened to them. */
 export function reviewSectionsOf(
-  row: PageRow,
+  row: Pick<PageRow, "project_id" | "sourced_through" | "source_marks_json">,
   sections: readonly StoredKnowledgePageSection[],
   cited: CitedSources,
 ): KnowledgePageReviewSection[] {

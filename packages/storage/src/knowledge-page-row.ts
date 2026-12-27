@@ -24,6 +24,28 @@ export type PageRow = {
   source_marks_json: string | null;
 };
 
+/** What a record of a page is made of. */
+export const PAGE_COLUMNS = [
+  "id",
+  "project_id",
+  "slug",
+  "title",
+  "question",
+  "sections_json",
+  "version",
+  "sourced_through",
+  "update_requested_at",
+  "last_author",
+  "created_at",
+  "updated_at",
+  "checked_through_session_id",
+  "covered_through_completed_at",
+  "covered_through_session_id",
+  "reviewed_through_revision",
+  "review_basis_json",
+  "source_marks_json",
+] as const satisfies ReadonlyArray<keyof PageRow>;
+
 /** sourcedThrough: a string is that time, null is unknown, an absent key means the page's own sourced_through. */
 export type StoredKnowledgePageSection = KnowledgePageSection & { sourcedThrough?: string | null };
 

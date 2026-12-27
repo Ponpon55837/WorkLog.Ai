@@ -6,7 +6,7 @@ import type {
   KnowledgePageSection,
 } from "@work-intelligence/core";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
-import { citedSessionIds } from "./knowledge-page-row.js";
+import { citedSessionIds, publicSections, type PageRow } from "./knowledge-page-row.js";
 
 const DIGEST_PAGE_CHARS = 1_500;
 const DIGEST_TOTAL_CHARS = 4_500;
@@ -83,22 +83,30 @@ function sourceIdsOf(
   );
 }
 
-/** `pages` in the order they are shown, written ones only. No page is taken once the text is full. */
-export function digestKnowledgePages(pages: Iterable<KnowledgePageRecord>): KnowledgePageDigest[] {
-  const shown: Array<{ page: KnowledgePageRecord; content: string; truncated: boolean }> = [];
+/**
+ * `pages` in the order they are shown, written ones only. No page is taken once the text is full, and `recordsOf` gives
+ * the records of those shown, in their order.
+ */
+export function digestKnowledgePages(
+  pages: Iterable<PageRow>,
+  recordsOf: (shown: readonly PageRow[]) => readonly KnowledgePageRecord[],
+): KnowledgePageDigest[] {
+  const shown: Array<{ page: PageRow; content: string; truncated: boolean }> = [];
   let remaining = DIGEST_TOTAL_CHARS;
   for (const page of pages) {
     const { text, truncated } = truncateAtSentenceBoundary(
-      renderKnowledgePage(page.sections),
+      renderKnowledgePage(publicSections(page)),
       Math.min(DIGEST_PAGE_CHARS, remaining),
     );
     shown.push({ page, content: text, truncated });
     remaining -= text.length;
     if (remaining <= 0) break;
   }
-  const sourceIds = sourceIdsOf(shown.map(({ page }) => page));
+  const records = recordsOf(shown.map(({ page }) => page));
+  const sourceIds = sourceIdsOf(records);
   let remainingReviewSources = DIGEST_REVIEW_SOURCE_LIMIT;
-  return shown.map(({ page, content, truncated }) => {
+  return records.map((page, index) => {
+    const { content, truncated } = shown[index]!;
     const reviewSections = page.needsReview
       ? limitKnowledgePageReviewSections(page.reviewSections ?? [], remainingReviewSources)
       : undefined;

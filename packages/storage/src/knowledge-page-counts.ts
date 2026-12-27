@@ -4,6 +4,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { PageRow } from "./knowledge-page-row.js";
+import { prepared } from "./prepared-statements.js";
 import { countReadable, KNOWLEDGE_PAGE_STATE, type StateRow } from "./projector/knowledge-page-state.js";
 import { projectionReadState } from "./projector/read-gate.js";
 import { idListJson } from "./query/single-candidate.js";
@@ -22,7 +23,9 @@ export interface PageCounts {
 /** A page's row of the state, with R of its project. */
 type PageState = Pick<StateRow, "page_id" | "seen" | "late" | "apart" | "stale"> & { readable: number };
 
-const projectsOf = (rows: readonly PageRow[]): string[] => [...new Set(rows.map((row) => row.project_id))];
+type PageKey = Pick<PageRow, "id" | "project_id">;
+
+const projectsOf = (rows: readonly PageKey[]): string[] => [...new Set(rows.map((row) => row.project_id))];
 
 /** `after = R − seen − late`. */
 const countsOf = (pages: readonly PageState[]): Map<string, PageCounts> =>
@@ -39,15 +42,14 @@ function isKept(db: DatabaseSync, projectIds: readonly string[]): boolean {
 }
 
 /** The counts of `rows` by page, or nothing while the kept state is not that of the records. Two seeks a page. */
-export function keptCounts(db: DatabaseSync, rows: readonly PageRow[]): Map<string, PageCounts> | undefined {
+export function keptCounts(db: DatabaseSync, rows: readonly PageKey[]): Map<string, PageCounts> | undefined {
   if (!isKept(db, projectsOf(rows))) return undefined;
-  const kept = db
-    .prepare(
-      `SELECT st.page_id, st.seen, st.late, st.apart, st.stale, r.readable
+  const kept = prepared(
+    db,
+    `SELECT st.page_id, st.seen, st.late, st.apart, st.stale, r.readable
        FROM knowledge_page_state st LEFT JOIN knowledge_page_projects r ON r.project = st.project
        WHERE st.page_id IN (SELECT value FROM json_each(?))`,
-    )
-    .all(idListJson(rows.map((row) => row.id)));
+  ).all(idListJson(rows.map((row) => row.id)));
   return countsOf(kept as unknown as PageState[]);
 }
 
