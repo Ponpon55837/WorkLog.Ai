@@ -12,7 +12,7 @@ const DOCUMENTS = [
 describe("fenced code blocks", () => {
   it.each(DOCUMENTS)("end only where they end: %s", (_name, lines) => {
     const markdown = ["## before", ...lines].join("\n");
-    expect(splitMarkdownSections(markdown).map((section) => section.heading)).toEqual(["before", "after"]);
+    expect([...splitMarkdownSections(markdown)].map((section) => section.heading)).toEqual(["before", "after"]);
     const visible = stripFencedCodeBlocks(markdown);
     expect(visible).toContain("## after");
     expect(visible).not.toContain("## inside");
@@ -25,7 +25,7 @@ describe("lines that look like fences and are not", () => {
     ["a backtick in the text of an opening backtick line", ["``` a`b", "## after"]],
   ])("by CommonMark: %s", (_name, lines) => {
     const markdown = ["## before", ...lines].join("\n");
-    expect(splitMarkdownSections(markdown).map((section) => section.heading)).toEqual(["before", "after"]);
+    expect([...splitMarkdownSections(markdown)].map((section) => section.heading)).toEqual(["before", "after"]);
     const visible = stripFencedCodeBlocks(markdown);
     expect(visible).toContain("## after");
     expect(visible).not.toContain("## inside");
