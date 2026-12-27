@@ -1,6 +1,8 @@
 import {
   projectReportSummary,
   reportMarkdownText,
+  type ProjectedReportSection,
+  type ReportOtherSource,
   type ReportPresentation,
   type ReportSummary,
   type ReportWork,
@@ -15,7 +17,32 @@ const WORK_PARAGRAPHS = 12;
 const PROJECT_GROUP_DAYS = 31;
 const SINCE_LINES = 3;
 
-type Locale = "zh-TW" | "en-US";
+type Block = ProjectedReportSection["blocks"][number];
+
+interface WorkEntry {
+  readonly block: Block;
+  readonly work: ReportWork;
+}
+
+interface WorksReportInput {
+  readonly summary: ReportSummary;
+  readonly presentation: ReportPresentation;
+  readonly facts: ReportWorks;
+  readonly locale: "zh-TW" | "en-US";
+  readonly form: ReportSourceForm;
+}
+
+/** What every section of the report is written from. */
+interface WorksReport extends Omit<WorksReportInput, "locale"> {
+  readonly t: (typeof REPORT_WORKS_TEXT)[WorksReportInput["locale"]];
+  readonly l: (typeof REPORT_PRESENTATION_TEXT)[WorksReportInput["locale"]];
+  /** In the order the agent wrote them, which the report keeps everywhere. */
+  readonly works: readonly WorkEntry[];
+  readonly decisions: readonly Block[];
+  readonly risks: readonly Block[];
+  /** The days of the report's period, both ends included. */
+  readonly days: number;
+}
 
 /** How many rows the top of a report has, by the days of its period; none for a day of a few works. */
 function topLimits(days: number, works: number) {
@@ -39,66 +66,89 @@ function statusTime(readAt: string, timeZone: string | undefined): string {
   return timeZone === undefined ? `${time} UTC` : time;
 }
 
-/** A report written by work as Markdown: the agent's words for each work, and where the records say it stands. */
-export function reportWorksMarkdown(
-  summary: ReportSummary,
-  presentation: ReportPresentation,
-  facts: ReportWorks,
-  locale: Locale,
-  form: ReportSourceForm,
-): string {
-  const t = REPORT_WORKS_TEXT[locale],
-    l = REPORT_PRESENTATION_TEXT[locale];
-  const text = (value: string) => reportMarkdownText(value);
-  const line = (value: string) => text(value.replace(/\s+/g, " ").trim());
-  const code = (value: string) => `\`${value.replace(/\s+/g, " ").replaceAll("`", "")}\``;
-  const sourceIds = (ids: readonly string[]) =>
-    form === "list" && ids.length ? ["", `${l.sources}: ${ids.map(text).join(", ")}`] : [];
+const text = reportMarkdownText;
+const line = (value: string) => text(value.replace(/\s+/g, " ").trim());
+const code = (value: string) => `\`${value.replace(/\s+/g, " ").replaceAll("`", "")}\``;
 
+function periodDays({ from, to }: ReportSummary["range"]): number {
+  return Math.round((Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10))) / 86_400_000) + 1;
+}
+
+/** Everything the sections read, worked out once. */
+function worksReport({ locale, ...input }: WorksReportInput): WorksReport {
+  const { summary, presentation, facts } = input;
   const shown = new Map(
     projectReportSummary(summary, presentation.state).map((section) => [section.key, section.blocks]),
   );
-  const blocks = shown.get("highlights") ?? [];
-  const titleOf = (ordinal: number) =>
-    line(blocks.find((block) => block.ordinal === ordinal)?.title ?? summary.highlights[ordinal]!.title);
-  // In the order the agent wrote them, which the report keeps everywhere.
-  const works = blocks.map((block) => ({ block, work: facts.works[block.ordinal]! }));
-
-  const state = (work: ReportWork): string => {
-    switch (work.state) {
-      case "failure_left":
-        return t.failureLeft(work.verification!, work.leftCount);
-      case "open":
-        return t.unfinished[work.verification!];
-      case "done":
-        return t.done[work.verification!];
-      default:
-        return t.state[work.state];
-    }
+  return {
+    ...input,
+    t: REPORT_WORKS_TEXT[locale],
+    l: REPORT_PRESENTATION_TEXT[locale],
+    works: (shown.get("highlights") ?? []).map((block) => ({ block, work: facts.works[block.ordinal]! })),
+    decisions: shown.get("decisions") ?? [],
+    risks: shown.get("risks") ?? [],
+    days: periodDays(summary.range),
   };
-  const label = (work: ReportWork) =>
-    [
-      state(work),
-      ...(work.laterUnread ? [t.unread] : []),
-      ...(isUnfinished(work) && work.continuedIn !== undefined ? [t.continuedIn(titleOf(work.continuedIn))] : []),
-    ].join(t.clauses);
-  const stands = (work: ReportWork): string => {
-    const { since } = work;
-    if (!since) return label(work);
-    const afterReport = since.when === "new" || since.when === "changed";
-    const now = (afterReport ? t.after : t.later)(line(since.title), label(work));
-    if (!since.then) return now.charAt(0).toUpperCase() + now.slice(1);
-    return (afterReport ? t.then : t.before)(t.status[since.then], now);
-  };
+}
 
-  const decisions = shown.get("decisions") ?? [];
-  const workOf = (ids: readonly string[]) =>
-    works.find(({ block }) => ids.length > 0 && ids.every((id) => block.sourceSessionIds.includes(id)));
+/** The title of a work, also of one whose section is hidden. */
+function workTitle({ works, summary }: WorksReport, ordinal: number): string {
+  return line(works.find(({ block }) => block.ordinal === ordinal)?.block.title ?? summary.highlights[ordinal]!.title);
+}
 
-  const from = summary.range.from.slice(0, 10),
-    to = summary.range.to.slice(0, 10);
-  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
-  const lines = [
+/** The work whose block cites every one of `ids`. */
+function workCiting({ works }: WorksReport, ids: readonly string[]): WorkEntry | undefined {
+  return works.find(({ block }) => ids.length > 0 && ids.every((id) => block.sourceSessionIds.includes(id)));
+}
+
+function sourceIds({ form, l }: WorksReport, ids: readonly string[]): string[] {
+  return form === "list" && ids.length ? ["", `${l.sources}: ${ids.map(text).join(", ")}`] : [];
+}
+
+function stateText({ t }: WorksReport, work: ReportWork): string {
+  switch (work.state) {
+    case "failure_left":
+      return t.failureLeft(work.verification!, work.leftCount);
+    case "open":
+      return t.unfinished[work.verification!];
+    case "done":
+      return t.done[work.verification!];
+    default:
+      return t.state[work.state];
+  }
+}
+
+/** The state of a work and what qualifies it. */
+function label(report: WorksReport, work: ReportWork): string {
+  const { t } = report;
+  return [
+    stateText(report, work),
+    ...(work.laterUnread ? [t.unread] : []),
+    ...(isUnfinished(work) && work.continuedIn !== undefined
+      ? [t.continuedIn(workTitle(report, work.continuedIn))]
+      : []),
+  ].join(t.clauses);
+}
+
+/** Where a work stands, with what it was when the report was written where that differs. */
+function stands(report: WorksReport, work: ReportWork): string {
+  const { t } = report;
+  const { since } = work;
+  if (!since) return label(report, work);
+  const afterReport = since.when === "new" || since.when === "changed";
+  const now = (afterReport ? t.after : t.later)(line(since.title), label(report, work));
+  if (!since.then) return now.charAt(0).toUpperCase() + now.slice(1);
+  return (afterReport ? t.then : t.before)(t.status[since.then], now);
+}
+
+/** A block as one list item, with its sources under it. */
+function blockItem(report: WorksReport, block: Block): string[] {
+  return [`- ${line(block.title)}${report.t.colon}${line(block.detail)}`, ...sourceIds(report, block.sourceSessionIds)];
+}
+
+function headLines({ summary, presentation, l }: WorksReport): string[] {
+  const { hidden } = presentation.state;
+  return [
     `# ${line(summary.title)}`,
     "",
     `${text(summary.range.from)} — ${text(summary.range.to)} · ${
@@ -106,186 +156,218 @@ export function reportWorksMarkdown(
     }`,
     "",
     text(summary.executiveSummary),
+    ...(hidden.length ? ["", `${l.hidden}: ${hidden.map((key) => l.sections[key]).join(", ")}`] : []),
   ];
-  if (presentation.state.hidden.length)
-    lines.push("", `${l.hidden}: ${presentation.state.hidden.map((key) => l.sections[key]).join(", ")}`);
+}
 
-  const limits = topLimits(days, works.length);
-  if (limits) {
-    // The top has so many unfinished works and so many others, each at its own place.
-    const chosen = new Set([
-      ...works.filter(({ work }) => isUnfinished(work)).slice(0, limits.unfinished),
-      ...works.filter(({ work }) => !isUnfinished(work)).slice(0, limits.done),
+/** The table at the top: so many unfinished works and so many others, each at its own place. */
+function topWorkLines(report: WorksReport, limits: { done: number; unfinished: number }): string[] {
+  const { t, works } = report;
+  const chosen = new Set([
+    ...works.filter(({ work }) => isUnfinished(work)).slice(0, limits.unfinished),
+    ...works.filter(({ work }) => !isUnfinished(work)).slice(0, limits.done),
+  ]);
+  const top = works.length - chosen.size === 1 ? works : works.filter((entry) => chosen.has(entry));
+  return [
+    ...(top.length
+      ? [
+          "",
+          `| ${t.did} | ${t.stands} |`,
+          "| --- | --- |",
+          ...top.map(({ block, work }) => `| ${line(block.title)} | ${stands(report, work)} |`),
+        ]
+      : []),
+    ...(works.length > top.length ? ["", t.more(works.length - top.length)] : []),
+  ];
+}
+
+function topDecisionLines({ t, decisions }: WorksReport, limit: number): string[] {
+  if (!decisions.length) return [];
+  const first = capped(decisions, limit);
+  return [
+    "",
+    `**${t.decisions}**`,
+    "",
+    ...first.map((decision) => `- ${line(decision.title)}`),
+    ...(decisions.length > first.length ? [`- ${t.more(decisions.length - first.length)}`] : []),
+  ];
+}
+
+function topLines(report: WorksReport): string[] {
+  const limits = topLimits(report.days, report.works.length);
+  return limits ? [...topWorkLines(report, limits), ...topDecisionLines(report, limits.decisions)] : [];
+}
+
+function runningLines({ t, facts: { running } }: WorksReport): string[] {
+  if (!running?.total) return [];
+  const more = running.total - running.titles.length;
+  return [
+    "",
+    `${t.running(running.total)}${running.titles.map(line).join(t.list)}${more ? t.aside(t.moreWorks(more)) : ""}`,
+  ];
+}
+
+/** What came or changed after the report. */
+function laterLines({ t, facts, works }: WorksReport): string[] {
+  if (facts.laterUnknown) return ["", t.unknownSince];
+  const later = [
+    ...new Map(works.flatMap(({ work }) => work.later).map((record) => [record.sessionId, record])).values(),
+  ];
+  // Every work is shown or, with its section hidden, none is, so the count over all works is this list's.
+  if (!later.length) return [];
+  // A list some work cut holds far more than the lines here, so this never ends on "one more" for one line.
+  const first = capped(later, SINCE_LINES);
+  const more = facts.laterCount - first.length;
+  return [
+    "",
+    `**${t.since}**`,
+    "",
+    ...first.map((record) => {
+      const about = [t.status[record.verification], ...(record.when === "changed" ? [t.changedSince] : [])];
+      return `- ${line(record.title)}${t.aside(about.join(t.list))}`;
+    }),
+    ...(more ? [`- ${t.moreItems(more)}`] : []),
+  ];
+}
+
+/** What nothing checked, and what the work still has to do. */
+function leftOfWorkLines({ t }: WorksReport, work: ReportWork): string[] {
+  const listed = (lead: string, items: readonly string[], separator: string, omitted: number) => [
+    "",
+    `${lead}${items.map(line).join(separator)}${omitted > 0 ? t.aside(t.moreItems(omitted)) : ""}`,
+  ];
+  return [
+    ...(work.gapCount ? listed(t.notChecked, work.gaps, t.list, work.gapCount - work.gaps.length) : []),
+    ...(work.earlierGapCount
+      ? listed(t.earlierGaps, work.earlierGaps, t.list, work.earlierGapCount - work.earlierGaps.length)
+      : []),
+    ...(work.openItems.length ? listed(t.stillOpen, work.openItems, t.clauses, work.openItemsOmitted) : []),
+  ];
+}
+
+/** The branch and files an unfinished work stopped at. */
+function lastTouchedLines({ t }: WorksReport, work: ReportWork): string[] {
+  const stopped = [...(work.branch ? [code(work.branch)] : []), ...work.files.map(code)];
+  if (!stopped.length) return [];
+  const files = work.fileCount > work.files.length ? ` ${t.files(work.fileCount)}` : "";
+  return ["", `${t.lastTouched}${t.colon}${stopped.join(t.list)}${files}`];
+}
+
+function workLines(report: WorksReport, { block, work }: WorkEntry, heading: string): string[] {
+  const { t, l, decisions } = report;
+  return [
+    "",
+    `${heading} ${line(block.title)} · ${label(report, work)}${block.edited ? ` (${l.edited})` : ""}`,
+    "",
+    text(block.detail),
+    ...decisions
+      .filter((decision) => workCiting(report, decision.sourceSessionIds)?.block === block)
+      .flatMap((decision) => ["", `- ${line(decision.title)}${t.colon}${line(decision.detail)}`]),
+    ...leftOfWorkLines(report, work),
+    ...lastTouchedLines(report, work),
+    ...sourceIds(report, block.sourceSessionIds),
+  ];
+}
+
+/** A paragraph for each of the first works, under their projects in a long period. */
+function paragraphLines(report: WorksReport): string[] {
+  const entries = report.works.slice(0, WORK_PARAGRAPHS);
+  const under = (own: readonly WorkEntry[], heading: string) =>
+    own.flatMap((entry) => workLines(report, entry, heading));
+  if (report.days > PROJECT_GROUP_DAYS) {
+    const projectOf = ({ work }: WorkEntry) => work.projectName ?? report.t.noProject;
+    return [...new Set(entries.map(projectOf))].flatMap((project) => [
+      "",
+      `## ${line(project)}`,
+      ...under(
+        entries.filter((entry) => projectOf(entry) === project),
+        "###",
+      ),
     ]);
-    let top = works.filter((entry) => chosen.has(entry));
-    if (works.length - top.length === 1) top = works;
-    if (top.length)
-      lines.push(
-        "",
-        `| ${t.did} | ${t.stands} |`,
-        "| --- | --- |",
-        ...top.map(({ block, work }) => `| ${line(block.title)} | ${stands(work)} |`),
-      );
-    if (works.length > top.length) lines.push("", t.more(works.length - top.length));
-    if (decisions.length) {
-      const first = capped(decisions, limits.decisions);
-      lines.push("", `**${t.decisions}**`, "", ...first.map((decision) => `- ${line(decision.title)}`));
-      if (decisions.length > first.length) lines.push(`- ${t.more(decisions.length - first.length)}`);
-    }
   }
+  return under(entries, "##");
+}
 
-  if (facts.running?.total) {
-    const more = facts.running.total - facts.running.titles.length;
-    lines.push(
-      "",
-      `${t.running(facts.running.total)}${facts.running.titles.map(line).join(t.list)}${
-        more ? t.aside(t.moreWorks(more)) : ""
-      }`,
-    );
-  }
-
-  if (facts.laterUnknown) lines.push("", t.unknownSince);
-  else {
-    const later = [
-      ...new Map(works.flatMap(({ work }) => work.later).map((record) => [record.sessionId, record])).values(),
-    ];
-    // Every work is shown or, with its section hidden, none is, so the count over all works is this list's.
-    if (later.length) {
-      // A list some work cut holds far more than the lines here, so this never ends on "one more" for one line.
-      const first = capped(later, SINCE_LINES);
-      lines.push(
-        "",
-        `**${t.since}**`,
-        "",
-        ...first.map((record) => {
-          const about = [t.status[record.verification], ...(record.when === "changed" ? [t.changedSince] : [])];
-          return `- ${line(record.title)}${t.aside(about.join(t.list))}`;
-        }),
-      );
-      const more = facts.laterCount - first.length;
-      if (more) lines.push(`- ${t.moreItems(more)}`);
-    }
-  }
-
-  lines.push("", "---");
-  const paragraphs = works.slice(0, WORK_PARAGRAPHS);
-  const projects =
-    days > PROJECT_GROUP_DAYS
-      ? [...new Set(paragraphs.map(({ work }) => work.projectName ?? t.noProject))]
-      : [undefined];
-  for (const project of projects) {
-    if (project !== undefined) lines.push("", `## ${line(project)}`);
-    for (const { block, work } of paragraphs.filter(
-      ({ work }) => project === undefined || (work.projectName ?? t.noProject) === project,
-    )) {
-      const heading = project === undefined ? "##" : "###";
-      lines.push(
-        "",
-        `${heading} ${line(block.title)} · ${label(work)}${block.edited ? ` (${l.edited})` : ""}`,
-        "",
-        text(block.detail),
-      );
-      for (const decision of decisions)
-        if (workOf(decision.sourceSessionIds)?.block === block)
-          lines.push("", `- ${line(decision.title)}${t.colon}${line(decision.detail)}`);
-      for (const [label, gaps, count] of [
-        [t.notChecked, work.gaps, work.gapCount],
-        [t.earlierGaps, work.earlierGaps, work.earlierGapCount],
-      ] as const)
-        if (count)
-          lines.push(
-            "",
-            `${label}${gaps.map(line).join(t.list)}${
-              count > gaps.length ? t.aside(t.moreItems(count - gaps.length)) : ""
-            }`,
-          );
-      if (work.openItems.length)
-        lines.push(
-          "",
-          `${t.stillOpen}${work.openItems.map(line).join(t.clauses)}${
-            work.openItemsOmitted ? t.aside(t.moreItems(work.openItemsOmitted)) : ""
-          }`,
-        );
-      const stopped = [...(work.branch ? [code(work.branch)] : []), ...work.files.map(code)];
-      if (stopped.length)
-        lines.push(
-          "",
-          `${t.lastTouched}${t.colon}${stopped.join(t.list)}${
-            work.fileCount > work.files.length ? ` ${t.files(work.fileCount)}` : ""
-          }`,
-        );
-      lines.push(...sourceIds(block.sourceSessionIds));
-    }
-  }
-
+/** The decisions no paragraph states. */
+function acrossLines(report: WorksReport): string[] {
+  const { t, works, decisions } = report;
+  const paragraphs = new Set(works.slice(0, WORK_PARAGRAPHS));
   const across = decisions.filter((decision) => {
-    const owner = workOf(decision.sourceSessionIds);
-    return !owner || !paragraphs.some(({ block }) => block === owner.block);
+    const owner = workCiting(report, decision.sourceSessionIds);
+    return !owner || !paragraphs.has(owner);
   });
-  if (across.length)
-    lines.push(
-      "",
-      `## ${t.decisionsAcross}`,
-      "",
-      ...across.flatMap((decision) => [
-        `- ${line(decision.title)}${t.colon}${line(decision.detail)}`,
-        ...sourceIds(decision.sourceSessionIds),
-      ]),
-    );
-  const risks = shown.get("risks") ?? [];
-  if (risks.length)
-    lines.push(
-      "",
-      `## ${t.uncertain}`,
-      "",
-      ...risks.flatMap((risk) => [
-        `- ${line(risk.title)}${t.colon}${line(risk.detail)}`,
-        ...sourceIds(risk.sourceSessionIds),
-      ]),
-    );
+  if (!across.length) return [];
+  return ["", `## ${t.decisionsAcross}`, "", ...across.flatMap((decision) => blockItem(report, decision))];
+}
 
+function riskLines(report: WorksReport): string[] {
+  const { t, risks } = report;
+  return risks.length ? ["", `## ${t.uncertain}`, "", ...risks.flatMap((risk) => blockItem(report, risk))] : [];
+}
+
+/** A work past the paragraphs; it counts the open items its paragraph would have named. */
+function otherWorkLine(report: WorksReport, { block, work }: WorkEntry): string {
+  const { t } = report;
+  const open = work.openItems.length + work.openItemsOmitted;
+  return `- ${line(block.title)} · ${label(report, work)}${open ? t.aside(t.openItems(open)) : ""}`;
+}
+
+function otherSourceState({ t }: WorksReport, source: ReportOtherSource): string {
+  if (source.state === "failure_left")
+    return t.failureLeft(source.next?.verification ?? source.verification, source.leftCount);
+  const then = t.status[source.verification];
+  return source.next ? `${then} → ${t.after(line(source.next.title), t.status[source.next.verification])}` : then;
+}
+
+/** A source no work cites. */
+function otherSourceLine(report: WorksReport, source: ReportOtherSource): string {
+  const { t } = report;
+  const about = [
+    line(source.projectName),
+    otherSourceState(report, source),
+    ...(source.state === "unknown" ? [t.state.unknown] : []),
+    ...(source.continuedIn === undefined ? [] : [t.continuedIn(workTitle(report, source.continuedIn))]),
+    ...(source.openItems ? [t.openItems(source.openItems)] : []),
+  ];
+  const id = report.form === "list" ? ` ${text(source.sessionId)}` : "";
+  return `- ${line(source.title)}${t.aside(about.join(t.list))}${id}`;
+}
+
+function otherLines(report: WorksReport): string[] {
+  const { t, facts, works } = report;
   const other = [
-    // A work past the paragraphs has a line, so it counts the open items its paragraph would have named.
-    ...works.slice(WORK_PARAGRAPHS).map(({ block, work }) => {
-      const open = work.openItems.length + work.openItemsOmitted;
-      return `- ${line(block.title)} · ${label(work)}${open ? t.aside(t.openItems(open)) : ""}`;
-    }),
-    ...facts.others.map((source) => {
-      const stands = source.next
-        ? `${t.status[source.verification]} → ${t.after(line(source.next.title), t.status[source.next.verification])}`
-        : t.status[source.verification];
-      const verification = source.next?.verification ?? source.verification;
-      const about = [
-        line(source.projectName),
-        source.state === "failure_left" ? t.failureLeft(verification, source.leftCount) : stands,
-        ...(source.state === "unknown" ? [t.state.unknown] : []),
-        ...(source.continuedIn === undefined ? [] : [t.continuedIn(titleOf(source.continuedIn))]),
-        ...(source.openItems ? [t.openItems(source.openItems)] : []),
-      ];
-      const id = form === "list" ? ` ${text(source.sessionId)}` : "";
-      return `- ${line(source.title)}${t.aside(about.join(t.list))}${id}`;
-    }),
+    ...works.slice(WORK_PARAGRAPHS).map((entry) => otherWorkLine(report, entry)),
+    ...facts.others.map((source) => otherSourceLine(report, source)),
     ...facts.othersOmitted.map((more) => `- ${t.projectMore(line(more.projectName), more.count, more.unfinished)}`),
     ...(facts.voided ? [`- ${t.voided(facts.voided)}`] : []),
     ...(facts.unreadable ? [`- ${t.unreadable(facts.unreadable)}`] : []),
   ];
-  if (other.length) lines.push("", `## ${t.otherWork}`, "", ...other);
-  if (facts.unhandled.length)
-    lines.push(
-      "",
-      `## ${t.left}`,
-      "",
-      t.leftRule,
-      "",
-      ...facts.unhandled.map((item) => `- ${line(item.text)}${t.aside(line(item.sessionTitle))}`),
-      ...(facts.unhandledOmitted ? [`- ${t.moreItems(facts.unhandledOmitted)}`] : []),
-    );
+  return other.length ? ["", `## ${t.otherWork}`, "", ...other] : [];
+}
 
+/** The open items nothing picked up. */
+function unhandledLines({ t, facts }: WorksReport): string[] {
+  if (!facts.unhandled.length) return [];
+  return [
+    "",
+    `## ${t.left}`,
+    "",
+    t.leftRule,
+    "",
+    ...facts.unhandled.map((item) => `- ${line(item.text)}${t.aside(line(item.sessionTitle))}`),
+    ...(facts.unhandledOmitted ? [`- ${t.moreItems(facts.unhandledOmitted)}`] : []),
+  ];
+}
+
+/** What the report was made from: how many records, as of when, what changed in them, and each by id in the list form. */
+function sourceLines({ summary, presentation, facts, form, t, l }: WorksReport): string[] {
   // The request's own list: a source the report did not keep is still one it was made from.
   const requested = facts.requested ?? { ids: summary.sourceSessionIds, notices: presentation.sources };
-  const reasons = new Map<string, number>();
-  for (const { reason } of requested.notices) reasons.set(l.reasons[reason], (reasons.get(l.reasons[reason]) ?? 0) + 1);
-  lines.push(
+  const noted = requested.notices.map(({ sessionId, reason }) => [sessionId, l.reasons[reason]] as const);
+  const counts = new Map<string, number>();
+  for (const [, reason] of noted) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  const reasonOf = new Map(noted);
+  return [
     "",
     "---",
     "",
@@ -296,21 +378,37 @@ export function reportWorksMarkdown(
       ...(presentation.revision ? [t.adjusted(presentation.revision)] : []),
       t.statusAsOf(statusTime(facts.readAt, summary.timeZone)),
     ].join(" · "),
-  );
-  if (reasons.size)
-    lines.push(
-      "",
-      `${t.sourceChanges}${t.colon}${[...reasons].map(([reason, count]) => `${reason} ${count}`).join(t.list)}`,
-    );
-  if (form === "list") {
-    const noted = new Map(requested.notices.map(({ sessionId, reason }) => [sessionId, l.reasons[reason]]));
-    lines.push(
-      "",
-      `## ${l.allSources}`,
-      "",
-      ...requested.ids.map((id) => `- ${text(id)}${noted.has(id) ? ` — ${noted.get(id)}` : ""}`),
-    );
-  }
-  lines.push("");
-  return lines.join("\n");
+    ...(counts.size
+      ? ["", `${t.sourceChanges}${t.colon}${[...counts].map(([reason, count]) => `${reason} ${count}`).join(t.list)}`]
+      : []),
+    ...(form === "list"
+      ? [
+          "",
+          `## ${l.allSources}`,
+          "",
+          ...requested.ids.map((id) => `- ${text(id)}${reasonOf.has(id) ? ` — ${reasonOf.get(id)}` : ""}`),
+        ]
+      : []),
+  ];
+}
+
+/** The report from top to bottom; each section is its own lines, or none. */
+const SECTIONS: ReadonlyArray<(report: WorksReport) => string[]> = [
+  headLines,
+  topLines,
+  runningLines,
+  laterLines,
+  () => ["", "---"],
+  paragraphLines,
+  acrossLines,
+  riskLines,
+  otherLines,
+  unhandledLines,
+  sourceLines,
+];
+
+/** A report written by work as Markdown: the agent's words for each work, and where the records say it stands. */
+export function reportWorksMarkdown(input: WorksReportInput): string {
+  const report = worksReport(input);
+  return [...SECTIONS.flatMap((section) => section(report)), ""].join("\n");
 }

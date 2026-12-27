@@ -15,7 +15,7 @@ export function reportPresentationMarkdown(
   form: ReportSourceForm = "list",
 ): string {
   const { works } = presentation;
-  if (works) return reportWorksMarkdown(summary, presentation, works, locale, form);
+  if (works) return reportWorksMarkdown({ summary, presentation, facts: works, locale, form });
   const l = REPORT_PRESENTATION_TEXT[locale],
     text = reportMarkdownText;
   const lines = [
