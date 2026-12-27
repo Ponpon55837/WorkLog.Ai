@@ -25,6 +25,7 @@ export const STATUS_NAMES: readonly ReportVerificationStatus[] = [
   "passed",
 ];
 export const FAILED = STATUS_NAMES.indexOf("failed");
+export const IN_PROGRESS = STATUS_NAMES.indexOf("in_progress");
 export const NOT_RUN = STATUS_NAMES.indexOf("not_run");
 
 const NEWEST_FIRST = [

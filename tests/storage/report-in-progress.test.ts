@@ -4,7 +4,10 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReportSynthesisContextResult, WorkReport } from "../../packages/core/src/index.js";
+import { HotspotRepository, type HotspotOptions } from "../../packages/storage/src/hotspot-repository.js";
+import { runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 type VerificationInput = NonNullable<Parameters<WorkIntelligenceStore["finalizeSession"]>[0]["verification"]>;
 
@@ -24,14 +27,18 @@ function setup() {
   function finalize(
     key: string,
     verification: VerificationInput | undefined,
-    extra: { decisions?: Array<{ text: string; origin: "agent_autonomous" }>; summary?: string } = {},
+    extra: {
+      decisions?: Array<{ text: string; origin: "agent_autonomous" }>;
+      summary?: string;
+      changedFiles?: string[];
+    } = {},
   ) {
     const result = store.finalizeSession({
       projectRoot: root,
       idempotencyKey: key,
       title: `Fictional ${key}`,
       summary: extra.summary ?? `Fictional ${key} summary.`,
-      changedFiles: [],
+      changedFiles: extra.changedFiles ?? [],
       workSummary: { outcomes: [], scope: [], decisions: extra.decisions ?? [], verification: [], nextSteps: [] },
       events: [{ type: "note", summary: `note of ${key}` }],
       ...(verification ? { verification } : {}),
@@ -108,6 +115,40 @@ describe("start records in reports", () => {
 
     advance("2031-03-10T10:00:00.000Z");
     expect(request("fresh", "2031-03-10").sourceSessionIds).toEqual([done]);
+  });
+
+  it("counts a hotspot from the finished Sessions alone, and the hotspots page from all of them", () => {
+    const { store, finalize, report } = setup();
+    buildProjections(store);
+    const on = (file: string) => ({ changedFiles: [file] });
+    finalize("one", { status: "passed" }, on("src/busy.ts"));
+    for (const key of ["start-1", "start-2"]) finalize(key, { status: "in_progress" }, on("src/busy.ts"));
+    const done = [1, 2].map((n) => finalize(`twice-${n}`, { status: "failed" }, on("src/twice.ts")));
+    finalize("start-3", { status: "in_progress" }, on("src/twice.ts"));
+
+    // One finished Session is no hotspot; two are, and neither the number nor the sources hold the start records.
+    const hotspots = report("day", "2031-03-10").risks.filter((risk) => risk.kind === "hotspot");
+    expect(hotspots).toHaveLength(1);
+    expect(hotspots[0]!.label).toBe("熱點：src/twice.ts");
+    expect(hotspots[0]!.detail).toContain("2 筆 Session");
+    expect([...hotspots[0]!.sourceSessionIds].sort()).toEqual([...done].sort());
+
+    const countsOf = (options: Pick<HotspotOptions, "groupBy" | "finishedOnly">) =>
+      runReadTransaction(store.databaseHandle, () =>
+        new HotspotRepository(store.databaseHandle).hotspots({ limit: 5, ...options }),
+      ).items.map(({ path, sessionCount, recentSessions }) => [path, sessionCount, recentSessions.length]);
+    expect(countsOf({ groupBy: "file", finishedOnly: true })).toEqual([
+      ["src/twice.ts", 2, 2],
+      ["src/busy.ts", 1, 1],
+    ]);
+    expect(countsOf({ groupBy: "directory", finishedOnly: true })).toEqual([["src", 3, 3]]);
+    expect(countsOf({ groupBy: "directory" })).toEqual([["src", 6, 5]]);
+    const page = store.getHotspots({});
+    if (page.outcome !== "hotspots") throw new Error("Expected the hotspots");
+    expect(page.items.map(({ path, sessionCount }) => [path, sessionCount]).sort()).toEqual([
+      ["src/busy.ts", 3],
+      ["src/twice.ts", 3],
+    ]);
   });
 
   it("exports the start record in its own Markdown section without an In progress verification row", () => {
