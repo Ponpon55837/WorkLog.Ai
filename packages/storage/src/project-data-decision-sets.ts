@@ -278,7 +278,10 @@ export function planDecisionSets(
       lists.get(sessionId)?.decisions ?? { before: fileList, after: fileList },
     ).map((entry) => fileRow(entry, fileWins));
     const local = localBySession.get(sessionId) ?? [];
-    const localById = new Map(local.map((decision) => [decision.id, decision]));
+    // Against the file the local rows are read under today's rules, as its rows are; against their own summary they
+    // already agree.
+    const readLocal = readAsStored(local, (entry) => entry.retiredAt === null);
+    const localById = new Map(readLocal.map((decision) => [decision.id, decision]));
     for (const { id } of file) {
       if (localById.has(id)) (fileWins ? plan.followUpdateIds : plan.followKeepIds).add(id);
     }
@@ -286,12 +289,7 @@ export function planDecisionSets(
     const winner = fileWins ? fromFile : here;
     const target = decisionsOf(winner);
     if (!target) continue;
-    // Against the file's summary the local rows are read under today's rules; against their own they already agree.
-    const rows = mergedRows(
-      fileWins ? readAsStored(local, (entry) => entry.retiredAt === null) : local,
-      file,
-      fileWins,
-    );
+    const rows = mergedRows(fileWins ? readLocal : local, file, fileWins);
     // A time of the winning version, so both machines record the same one.
     const leftAt = new Date(versionRank("sessions", winner)!).toISOString();
     const placed = placeDecisions(target, rows, { decided, leftAt });
