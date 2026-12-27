@@ -123,7 +123,9 @@ describe("report presentation revisions", () => {
         JSON.stringify([{ ...summary.highlights[0], sourceSessionIds: [source.session.id] }]),
         summary.id,
       );
-      expect(() => store.getReportPresentation(summary.id)).toThrowError(ReportPresentationError);
+      expect(() => store.getReportPresentation(summary.id)).toThrowError(
+        expect.objectContaining({ code: "report_unreadable" }),
+      );
     } finally {
       db.close();
     }

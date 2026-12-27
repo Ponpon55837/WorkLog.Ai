@@ -110,10 +110,14 @@ export function readAuditPage(
   return { items: page.items.map(toKnowledgeAudit), completeness: page.completeness };
 }
 
-/** `snapshot`'s values of the row's changed fields, taken in SQL so that the fields left as they were stay there. */
+/**
+ * `snapshot`'s values of the row's changed fields, taken in SQL so that the fields left as they were stay there. A field
+ * name is compared with the snapshot's own keys and never read as a JSON path: an imported one may be any text.
+ */
 function changedValuesSql(snapshot: "a.before_json" | "a.after_json"): string {
-  return `(SELECT json_group_object(field.value, ${snapshot} -> field.value)
-           FROM json_each(a.changed_fields_json) AS field WHERE (${snapshot} -> field.value) IS NOT NULL)`;
+  return `(SELECT json_group_object(part.key, CASE WHEN part.type IN ('object', 'array') THEN json(part.value)
+             WHEN part.type IN ('true', 'false') THEN json(part.type) ELSE part.value END)
+           FROM json_each(${snapshot}) AS part WHERE part.key IN (SELECT value FROM json_each(a.changed_fields_json)))`;
 }
 
 interface ChangeRow extends AuditKeyRow {

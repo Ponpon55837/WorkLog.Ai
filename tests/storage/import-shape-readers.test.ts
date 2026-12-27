@@ -85,6 +85,37 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
     expect(tables.knowledge_audit.map((row) => row.before_json)).toEqual(tables.knowledge_audit.map(() => null));
   });
 
+  it.each(["$x", "", '"', "$[", "content"])("reads the changed field of a history by its name: %j", (field) => {
+    const store = imported(path, (tables) => {
+      for (const row of tables.knowledge_audit) {
+        row.action = "updated";
+        row.before_json = JSON.stringify({ [field]: { nested: [true, null, "a"] }, other: 1 });
+        row.after_json = JSON.stringify({ [field]: null, other: 2 });
+        row.changed_fields_json = JSON.stringify([field]);
+      }
+    });
+    for (const { knowledge_id } of world.tables.knowledge_audit) {
+      const history = store.getKnowledgeHistory({ knowledgeId: String(knowledge_id), view: "changes" });
+      if (history.outcome !== "knowledge_changes") throw new Error("Expected the changes");
+      expect(history.changes.items.length).toBeGreaterThan(0);
+      for (const change of history.changes.items)
+        expect(change).toMatchObject({
+          before: { [field]: { nested: [true, null, "a"] } },
+          after: { [field]: null },
+        });
+    }
+  });
+
+  it("reads a history whose changed field is a NUL character", () => {
+    const store = imported(path, (tables) => {
+      for (const row of tables.knowledge_audit) row.changed_fields_json = '["\\u0000"]';
+    });
+    for (const { knowledge_id } of world.tables.knowledge_audit)
+      expect(store.getKnowledgeHistory({ knowledgeId: String(knowledge_id), view: "changes" }).outcome).toBe(
+        "knowledge_changes",
+      );
+  });
+
   it("reads the null parts of a verification as undeclared, and the same verification again changes nothing", () => {
     const store = imported(path, (tables) => {
       for (const row of tables.sessions) row.verification_json = '{"status":"passed","summary":null,"gaps":null}';

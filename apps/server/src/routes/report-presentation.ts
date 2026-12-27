@@ -8,24 +8,21 @@ import {
 import { readJsonObject, sendError } from "../http.js";
 import { validatedRoute, type Route } from "./router.js";
 
+const REFUSALS: Record<ReportPresentationError["code"], { status: number; message: string }> = {
+  not_found: { status: 404, message: "Report source is unavailable." },
+  report_unreadable: { status: 409, message: "The stored report cannot be read." },
+  conflict: { status: 409, message: "Report presentation changed. Reload before saving." },
+  invalid_input: { status: 400, message: "Invalid report presentation." },
+};
+
 function guarded(handler: Route["handler"]): Route["handler"] {
   return async (context) => {
     try {
       await handler(context);
     } catch (error) {
       if (!(error instanceof ReportPresentationError)) throw error;
-      const status = error.code === "conflict" ? 409 : error.code === "invalid_input" ? 400 : 404;
-      sendError(
-        context.response,
-        status,
-        error.code === "conflict"
-          ? "Report presentation changed. Reload before saving."
-          : error.code === "invalid_input"
-            ? "Invalid report presentation."
-            : "Report source is unavailable.",
-        undefined,
-        error.code,
-      );
+      const { status, message } = REFUSALS[error.code];
+      sendError(context.response, status, message, undefined, error.code);
     }
   };
 }
