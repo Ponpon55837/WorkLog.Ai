@@ -280,6 +280,19 @@ describe("where the start came from", () => {
   });
 });
 
+describe("an item the start record superseded and the completion names again", () => {
+  it("is told as superseded and not also as refused", () => {
+    const { here, owner, item } = world();
+    const change = { supersededOutstandingItemIds: [item], workSummary: work(["Paint the fence"]) };
+    send(here.store, request(owner, { ...change, verification: { status: "in_progress" } }));
+    const input = request(owner, change);
+    const first = send(here.store, input);
+    expect(first.supersededOutstandingItemIds).toEqual([item]);
+    expect(first).not.toHaveProperty("outstandingItemWarnings");
+    expectSaidAgain(here, input, first);
+  });
+});
+
 describe("what is kept of the first write", () => {
   it("is codes, counts and places: no word of the request, and no id it named that is not its own", () => {
     const { here, owner, item, late } = world();
