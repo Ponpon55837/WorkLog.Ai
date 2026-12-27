@@ -1650,10 +1650,11 @@ export class KnowledgeService {
           delete next.lastConfirmedSessionId;
           delete next.review;
         }
-        const edited = textEdited(cleanCurrent, next);
-        const judged = actor === "agent" && !verdictId ? this.judgeUpdate(row, input, edited) : undefined;
-        if (judged && "outcome" in judged) return judged;
-        const auditId = verdictId ?? judged?.verdictId;
+        const judged: JudgedWrite | KnowledgeVerdictRefusedResult =
+          actor === "agent" && !verdictId
+            ? this.judgeUpdate(row, input, textEdited(cleanCurrent, next))
+            : { verdictId };
+        if ("outcome" in judged) return judged;
         const conventionWithdrawn =
           next.status === "archived" && current.status !== "archived"
             ? withdrawConvention(next, "archived", actor, updatedAt)
@@ -1711,7 +1712,7 @@ export class KnowledgeService {
         next.updatedAt = written.updated_at;
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
         const writtenAuditId = this.insertKnowledgeAudit({
-          ...(auditId ? { id: auditId } : {}),
+          id: judged.verdictId,
           knowledge: next,
           before: cleanCurrent,
           action,
@@ -1721,17 +1722,13 @@ export class KnowledgeService {
         if (input.confirm) {
           this.insertFeedback(writtenAuditId, next, "manual_confirm", updatedAt);
         }
-        if (judged?.verdictId) {
-          recordDirectVerdict(this.db, {
-            id: judged.verdictId,
-            projectId: project.id,
-            knowledgeId: next.id,
-            verdict: input.confirm ? "confirm" : "archive",
-            seen: input.review?.seen ?? "",
-            reason: input.review ? redactText(input.review.reason.trim()).value : "",
-            at: updatedAt,
-          });
-        }
+        this.recordVerdictOf(judged, {
+          projectId: project.id,
+          knowledgeId: next.id,
+          verdict: input.confirm ? "confirm" : "archive",
+          review: input.review,
+          at: updatedAt,
+        });
         const restored = current.status !== "active" && next.status === "active";
         const predecessorConventions = restored
           ? archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn
@@ -1810,7 +1807,7 @@ export class KnowledgeService {
     row: KnowledgeRow,
     input: UpdateKnowledgeInput,
     edited: boolean,
-  ): { verdictId?: VerdictId } | KnowledgeVerdictRefusedResult {
+  ): JudgedWrite | KnowledgeVerdictRefusedResult {
     // The same status sent again, as after a lost answer, changes nothing.
     const archive = input.status === "archived" && row.status !== "archived";
     const restore = input.status === "active" && row.status !== "active";
@@ -1822,7 +1819,7 @@ export class KnowledgeService {
       review: input.review,
     });
     if ("refusal" in judged) return refusedVerdict(judged);
-    return input.confirm || judged.verdict ? { verdictId: randomUUID() } : {};
+    return input.confirm || judged.verdict ? { verdictId: randomUUID(), direct: true } : {};
   }
 
   /** What an update touches that may be a person's: the record they stand behind, else what restoring it would archive. */
