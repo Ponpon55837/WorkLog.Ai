@@ -95,7 +95,6 @@ export {
   assertDatabaseSchemaVersion,
   assertNodeSqliteSupported,
   DatabaseInitializationError,
-  DEFAULT_BUSY_TIMEOUT_MS,
   type DatabaseInitializationErrorCode,
   type DatabaseConnectionOptions,
   openDatabaseConnection,

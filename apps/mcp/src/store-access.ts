@@ -4,9 +4,6 @@ import {
   DatabaseInitializationError,
   databaseUnavailableMessage,
   databaseUnavailableReason,
-  DEFAULT_BUSY_TIMEOUT_MS,
-  isDatabaseBusyError,
-  LongWriteInProgressError,
   outwaitLongWrite,
   SAVE_WAIT_MS,
   StoredTimesNeedReadingError,
@@ -96,9 +93,10 @@ export class McpStoreAccess {
   public async resolve(deadline = performance.now() + SAVE_WAIT_MS): Promise<StoreResolution> {
     if (this.mayOpen()) {
       try {
-        await outwaitLongWrite(this.databasePath, deadline, () => this.openOnce(0));
+        await outwaitLongWrite(this.databasePath, deadline, (waitMs) => this.openOnce(waitMs));
       } catch (error) {
-        this.settle(error);
+        this.fail(error);
+        this.lastFailureAt = this.now();
       }
     }
     return this.store ? { store: this.store } : { failure: this.failure! };
@@ -115,25 +113,14 @@ export class McpStoreAccess {
     );
   }
 
-  /**
-   * After an open failed with `error`: a lock nobody announced is waited for as a connection does, and any other failure
-   * is the answer. In one step, so of the calls one lock holds up only the first waits.
-   */
-  private settle(error: unknown): void {
-    if (!this.mayOpen()) return;
-    try {
-      if (error instanceof LongWriteInProgressError || !isDatabaseBusyError(error)) throw error;
-      this.openOnce(DEFAULT_BUSY_TIMEOUT_MS);
-    } catch (last) {
-      this.fail(last);
-      this.lastFailureAt = this.now();
-    }
-  }
-
-  /** Another call may have opened it while this one waited. */
+  /** Another call may have opened it while this one waited. One that waits here holds up the others, so it answers them. */
   private openOnce(lockTimeoutMs: number): void {
-    this.store ??= this.open({ lockTimeoutMs });
-    this.failure = undefined;
+    try {
+      this.store ??= this.open({ lockTimeoutMs });
+      this.failure = undefined;
+    } finally {
+      if (lockTimeoutMs > 0) this.lastFailureAt = this.now();
+    }
   }
 
   private fail(error: unknown): void {
