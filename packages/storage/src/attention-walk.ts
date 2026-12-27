@@ -204,15 +204,11 @@ class AttentionReading {
     private readonly known: Known,
     private readonly limits: AttentionLimits,
   ) {
-    this.sources = new AttentionSources(db, (projectId) => doubt.doubted(projectId), {
-      ...query,
-      ...known,
-      counts: known.constants?.counts,
-    });
-    this.away = known.constants?.away;
+    this.sources = new AttentionSources(db, (projectId) => doubt.doubted(projectId), { ...query, ...known });
     this.items = new AttentionItems(db, { doubt, forks: () => this.sources.forks(), pages: pages() });
     this.unread = bitsOf(known.failed);
     this.grouped = query.view !== "suppressed" && !(query.projectId && query.kind);
+    if (known.constants && !this.preparing()) this.resume(known.constants);
   }
 
   public page(): AttentionPage | AttentionCursorRefusal {
@@ -241,13 +237,22 @@ class AttentionReading {
     };
   }
 
-  /**
-   * What the next page of this walk need not read again. Nothing while a kind is still being prepared: its rows change
-   * without a write, so they do not follow from the revision.
-   */
+  /** What the next page of this walk need not read again. */
   public constants(): WalkConstants | undefined {
-    if (!this.away || this.sources.kinds.some((kind) => this.sources.pending(kind))) return undefined;
-    return { away: this.away, counts: this.sources.counted };
+    return this.away && !this.preparing() ? { away: this.away, counts: this.sources.counted } : undefined;
+  }
+
+  private resume({ away, counts }: WalkConstants): void {
+    this.away = away;
+    for (const [kind, counted] of counts) this.sources.counted.set(kind, counted);
+  }
+
+  /**
+   * Whether a kind is still being prepared: its rows change without a write, so they do not follow from the revision.
+   * What is kept is neither made nor used then, as a kind can be prepared again at the same revision.
+   */
+  private preparing(): boolean {
+    return this.sources.kinds.some((kind) => this.sources.pending(kind));
   }
 
   private *visible(from: readonly CursorValue[] | undefined, count: number): Generator<Place, void, undefined> {
