@@ -78,8 +78,14 @@ describe("the receipt of a finalize sent again", () => {
     expect(first).toMatchObject({
       duplicate: false,
       gitOmitted: "backfill",
-      unresolved: { items: [{ list: "resolved", code: "not_found", index: 1 }] },
-      counts: { redacted: 1, linkWarnings: 1, knowledgeWarnings: 1, timestampWarnings: 2, privateTagsUnclosed: 1 },
+      unresolved: {
+        items: [
+          { list: "resolved", code: "not_found", index: 1 },
+          { list: "link", code: "related_not_found", index: 0 },
+          { list: "applied", code: "not_found", index: 0 },
+        ],
+      },
+      counts: { redacted: 1, timestampWarnings: 2, privateTagsUnclosed: 1 },
     });
     expect(await finalize("whole", everyRefusal(item))).toEqual({ ...first, duplicate: true });
   });

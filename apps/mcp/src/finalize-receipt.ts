@@ -2,12 +2,13 @@ import {
   VERIFICATION_STATUSES,
   type ExecutionStatus,
   type FinalizeItemReason,
+  type FinalizeReferenceReason,
   type FinalizeRejectionCode,
   type FinalizeSessionInput,
   type PrivateSelectionRejectedResult,
   type TransientNextStepCategory,
 } from "@work-intelligence/core";
-import { isCommitSha, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import { isCommitSha, requestedLinks, type WorkIntelligenceStore } from "@work-intelligence/storage";
 import {
   REVISION,
   SERVER,
@@ -66,8 +67,8 @@ const OID: Leaf = { width: 66 };
  * can only be written when its line exists.
  */
 const NEXT_ACTIONS = {
-  complete_start_record: "start record saved; finalize again, same key, to complete it",
-  started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence; never estimate",
+  complete_start_record: "finalize again, same key, to complete it",
+  started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence",
   verification_missing:
     "work_update_session_metadata { sessionId, verification } with the confirmed result, or not_run",
   changed_files_unconfirmed:
@@ -91,10 +92,8 @@ const WIDEST_NEXT = NEXT_CODES.filter((code) => code !== "gaps_without_next_step
 const COUNT_MEANINGS = {
   redacted: "values masked",
   notNeeded: "own pending items closed as not_needed",
-  linkWarnings: "links not written; compare links in work_get_session",
-  knowledgeWarnings: "Knowledge ids not recorded; compare in work_get_session",
   timestampWarnings: "times not applied or unusual; compare startedAt and completedAt in work_get_session",
-  changeStatusMissing: "changed files without a status now; see change_status_missing",
+  changeStatusMissing: "changed files without a status now",
   serverObservedChanges: "statuses the server added from Git",
   baselineExcluded: "baseline paths left out",
   baselineReattributed: "baseline paths kept: you edited them again",
@@ -126,11 +125,12 @@ const GIT_OMITTED = {
 } as const satisfies { tool: string; send: string; causes: Record<GitOmittedCode, string> };
 export const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED.causes) as GitOmittedCode[];
 
+const ONE_LIST = "an id is in both lists of its kind: keep it in one";
 /** A rejected request wrote nothing: what to change before sending it again with the same idempotencyKey. */
 const REJECTION_ACTIONS = {
-  both_lists: "an id is in both outstanding-item lists: keep it in one",
+  both_lists: ONE_LIST,
   superseded_without_next_steps: "write workSummary.nextSteps or drop the superseded ids",
-  knowledge_applied_and_contradicted: "an id is in both Knowledge lists: keep it in one",
+  knowledge_applied_and_contradicted: ONE_LIST,
   started_after_completed: "fix or omit startedAt",
   commit_ambiguous: COMMIT_ACTION,
   commit_not_found: COMMIT_ACTION,
@@ -151,15 +151,22 @@ const REJECTION_FIELDS = [
   "git.commitSha",
 ] as const;
 
+/** What the request named and the Session still does not hold: an entry of one of the request's five lists. */
+type LeftOut = FinalizeItemReason | FinalizeReferenceReason;
+type LeftOutList = LeftOut["list"];
+
 /**
  * Why the store left an outstanding item you named unchanged (the item stays as it was). both_lists never reaches a
  * finalized receipt (REJECTION_ACTIONS), and nor does no_next_steps from the call that writes; a repeat finds it only
  * once the record has lost its nextSteps, and it has no line here: the item is counted in `omitted`.
  */
-type UnresolvedCode = Exclude<FinalizeItemReason["code"], "both_lists" | "no_next_steps">;
+type ItemCode = Exclude<FinalizeItemReason["code"], "both_lists" | "no_next_steps">;
+type LinkCode = Extract<FinalizeReferenceReason, { list: "link" }>["code"];
+type KnowledgeCode = Exclude<FinalizeReferenceReason, { list: "link" }>["code"];
+
 const LEAVE_IT = "another project's, closed, voided or later item: nothing to do";
-const UNRESOLVED_ACTIONS = {
-  not_found: "not in this project (index: its place in your list): see work_list_outstanding_items",
+const ITEM_ACTIONS = {
+  not_found: "not in this project: see work_list_outstanding_items",
   other_project: LEAVE_IT,
   not_pending: LEAVE_IT,
   source_voided: LEAVE_IT,
@@ -167,8 +174,44 @@ const UNRESOLVED_ACTIONS = {
     "a cleanup request holds it (requestId): answer via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
   not_earlier: LEAVE_IT,
   open_now: "nothing holds it now: work_resolve_outstanding_items with this sessionId",
-} as const satisfies Record<UnresolvedCode, string>;
-const UNRESOLVED_CODE_LIST = Object.keys(UNRESOLVED_ACTIONS) as Array<keyof typeof UNRESOLVED_ACTIONS>;
+} as const satisfies Record<ItemCode, string>;
+const NOT_LINKABLE = "cannot be linked: nothing to do";
+const LINK_ACTIONS = {
+  same_session: NOT_LINKABLE,
+  related_not_found: "no such Session: find it with work_list_sessions, then work_link_sessions",
+  related_not_tracked: NOT_LINKABLE,
+  removed_by_person: "a person unlinked it: leave it unless the user asks",
+  open_now:
+    "work_link_sessions with this sessionId, linked: true, relation continues for parentSessionId, else related",
+} as const satisfies Record<LinkCode, string>;
+const KNOWLEDGE_ACTIONS = {
+  not_found: "not in this project: see work_search_knowledge",
+  open_now: "work_update_session_metadata with this sessionId, same list",
+} as const satisfies Record<KnowledgeCode, string>;
+
+/** What to do about an entry of each list, by its code. A list, or a code of one, without its line does not compile. */
+const UNRESOLVED_ACTIONS = {
+  resolved: ITEM_ACTIONS,
+  superseded: ITEM_ACTIONS,
+  link: LINK_ACTIONS,
+  applied: KNOWLEDGE_ACTIONS,
+  contradicted: KNOWLEDGE_ACTIONS,
+} as const satisfies {
+  resolved: Record<ItemCode, string>;
+  superseded: Record<ItemCode, string>;
+  link: Record<LinkCode, string>;
+  applied: Record<KnowledgeCode, string>;
+  contradicted: Record<KnowledgeCode, string>;
+} & Record<LeftOutList, Record<string, string>>;
+const UNRESOLVED_LISTS = Object.keys(UNRESOLVED_ACTIONS) as LeftOutList[];
+
+/** The codes of an id that is not a row of this project's to name: the entry gives its place in the request instead. */
+const NAMED_BY_PLACE: ReadonlySet<string> = new Set([
+  "not_found",
+  "other_project",
+  "related_not_found",
+  "related_not_tracked",
+] satisfies Array<ItemCode | LinkCode | KnowledgeCode>);
 
 /** The keys every list may hold beside its items. */
 const LIST = { omitted: COUNT, partial: TRUE } as const satisfies Shape;
@@ -254,8 +297,8 @@ const ITEMS = {
   unresolved: {
     id: ID,
     index: COUNT,
-    list: oneOf("resolved", "superseded"),
-    code: oneOf(...UNRESOLVED_CODE_LIST),
+    list: oneOf(...UNRESOLVED_LISTS),
+    code: oneOf(...new Set(UNRESOLVED_LISTS.flatMap((list) => Object.keys(UNRESOLVED_ACTIONS[list])))),
     requestId: ID,
   },
   nextStepsFlags: { index: COUNT, category: oneOf(...NEXT_STEP_CATEGORIES) },
@@ -283,6 +326,14 @@ export const FINALIZE_RECEIPT_BOUNDS = {
   >,
 };
 
+/** One line per action, after the codes that call for it, in the order of the table. */
+function actionLines(actions: Readonly<Record<string, string>>): string[] {
+  const codes = Object.keys(actions);
+  return [...new Set(Object.values(actions))].map(
+    (action) => `- ${codes.filter((code) => actions[code] === action).join(", ")}: ${action}`,
+  );
+}
+
 /**
  * The table of the tool description: one line per `next` code and per `counts` key, each with the tool to call.
  * Generated from the same tables the receipt is written from, so a code cannot exist without its line.
@@ -296,13 +347,12 @@ export const FINALIZE_RECEIPT_GUIDE = [
   ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
   "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
   "A `rejected` code (fix, then resend with the same idempotencyKey):",
-  ...[...new Set(REJECTION_CODES.map((code) => REJECTION_ACTIONS[code]))].map(
-    (action) => `- ${REJECTION_CODES.filter((code) => REJECTION_ACTIONS[code] === action).join(", ")}: ${action}`,
-  ),
-  "An `unresolved` item code:",
-  ...[...new Set(UNRESOLVED_CODE_LIST.map((code) => UNRESOLVED_ACTIONS[code]))].map(
-    (action) => `- ${UNRESOLVED_CODE_LIST.filter((code) => UNRESOLVED_ACTIONS[code] === action).join(", ")}: ${action}`,
-  ),
+  ...actionLines(REJECTION_ACTIONS),
+  "`unresolved`: ids you sent, still not done, by `list` and `code` (index: place in your list; link: parentSessionId, then relatedSessionIds).",
+  ...[...new Set(Object.values(UNRESOLVED_ACTIONS))].flatMap((actions) => [
+    `${UNRESOLVED_LISTS.filter((list) => UNRESOLVED_ACTIONS[list] === actions).join(", ")}:`,
+    ...actionLines(actions),
+  ]),
 ].join("\n");
 
 type Candidate = Record<string, string | number | true | undefined>;
@@ -381,34 +431,40 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
-/** The outstanding items the store left as they were, as the receipt names them; the ones it cannot name are counted. */
-function unresolvedItems(
+/** One of each list in turn, each list in its own order (round-robin): a cut leaves something of every list. O(n). */
+function inTurn<T>(lists: ReadonlyArray<readonly T[]>): T[] {
+  const longest = Math.max(...lists.map((list) => list.length));
+  return Array.from({ length: longest }, (_, rank) => lists.flatMap((list) => list.slice(rank, rank + 1))).flat();
+}
+
+/** What the request named that is still not done, as the receipt names it; what it cannot name is counted. */
+function unresolvedEntries(
   input: FinalizeReceiptRequest,
-  warnings: FinalizedResult["outstandingItemWarnings"],
+  { outstandingItemWarnings: items, referenceWarnings: references = [] }: FinalizedResult,
 ): { candidates: Candidate[]; uncounted: number } {
-  // An id the request named that this project does not hold is not echoed: the item says where in its list it was.
-  const positions = {
+  const places = {
     resolved: positionsOf(input.resolvedOutstandingItemIds),
     superseded: positionsOf(input.supersededOutstandingItemIds),
-  };
-  const candidates: Candidate[] = [];
-  for (const reason of warnings?.reasons ?? []) {
-    if (reason.code === "both_lists" || reason.code === "no_next_steps") continue; // no line in the guide
-    if (reason.code === "not_found" || reason.code === "other_project") {
-      const index = positions[reason.list].get(reason.id);
-      if (index !== undefined) candidates.push({ list: reason.list, code: reason.code, index });
-    } else if (within(reason.id, ID) && (reason.requestId === undefined || within(reason.requestId, ID))) {
-      candidates.push({
-        id: reason.id,
-        list: reason.list,
-        code: codeOf(ITEMS.unresolved.code, reason.code),
-        ...(reason.requestId !== undefined ? { requestId: reason.requestId } : {}),
-      });
+    link: positionsOf(requestedLinks(input).map(({ id }) => id)),
+    applied: positionsOf(input.appliedKnowledgeIds),
+    contradicted: positionsOf(input.contradictedKnowledgeIds),
+  } satisfies Record<LeftOutList, Map<string, number>>;
+  const named = ({ id, list, code, requestId }: LeftOut): Candidate[] => {
+    if (code === "both_lists" || code === "no_next_steps") return []; // no line in the guide
+    if (NAMED_BY_PLACE.has(code)) {
+      const index = places[list].get(id);
+      return index === undefined ? [] : [{ list, code, index }];
     }
-  }
-  // Every id the store refused is counted once: the ones that cannot be shown go to `omitted`.
-  const refused = (warnings?.unresolvedIds.length ?? 0) + (warnings?.unsupersededIds?.length ?? 0);
-  return { candidates, uncounted: Math.max(0, refused - candidates.length) };
+    if (!within(id, ID) || (requestId !== undefined && !within(requestId, ID))) return [];
+    return [{ id, list, code: codeOf(ITEMS.unresolved.code, code), ...(requestId !== undefined ? { requestId } : {}) }];
+  };
+  const leftOut: readonly LeftOut[] = [...(items?.reasons ?? []), ...references];
+  const candidates = inTurn(UNRESOLVED_LISTS.map((list) => leftOut.filter((entry) => entry.list === list))).flatMap(
+    named,
+  );
+  // Every id left out is counted once: the ones that cannot be shown go to `omitted`.
+  const total = (items?.unresolvedIds.length ?? 0) + (items?.unsupersededIds?.length ?? 0) + references.length;
+  return { candidates, uncounted: Math.max(0, total - candidates.length) };
 }
 
 function finalizedReceipt(
@@ -480,8 +536,6 @@ function finalizedReceipt(
   const counts: Record<CountKey, unknown> = {
     redacted: result.redactions?.total,
     notNeeded: result.nextStepsRewrite?.notNeededIds.length,
-    linkWarnings: result.linkWarnings?.length,
-    knowledgeWarnings: result.knowledgeWarnings?.length,
     timestampWarnings: result.timestampWarnings?.length,
     changeStatusMissing: result.changedFileChangesFollowUp?.missingCount,
     serverObservedChanges: result.changedFileChangesSource?.serverObservedGit,
@@ -501,7 +555,7 @@ function finalizedReceipt(
   const unreported = ids(result.unreportedKnowledge?.items);
   const fixed = JSON.stringify(receipt.value).length;
   fill(receipt.value, FINALIZE_RECEIPT_BUDGET - STRUCTURED_EXTRA - fixed, [
-    { key: "unresolved", ...unresolvedItems(input, result.outstandingItemWarnings) },
+    { key: "unresolved", ...unresolvedEntries(input, result) },
     {
       key: "nextStepsFlags",
       candidates: (result.nextStepsWarnings?.items ?? []).map((item) => ({

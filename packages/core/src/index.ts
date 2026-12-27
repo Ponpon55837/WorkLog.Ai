@@ -509,6 +509,17 @@ export interface OutstandingItemRejectionReason {
 export type FinalizeItemReason =
   OutstandingItemRejectionReason | { id: string; list: "resolved" | "superseded"; code: "open_now"; requestId?: never };
 
+/** Why a finalize did not write a link it was asked for. */
+export type FinalizeLinkRefusalCode = InvalidLinkCode | "removed_by_person";
+
+/**
+ * A link or a Knowledge id a finalize named that the Session still does not hold, by the request's list it came in and
+ * what stands in its way now (`open_now`: nothing). `link` is parentSessionId, then relatedSessionIds.
+ */
+export type FinalizeReferenceReason =
+  | { id: string; list: "link"; code: FinalizeLinkRefusalCode | "open_now"; requestId?: never }
+  | { id: string; list: "applied" | "contradicted"; code: "not_found" | "open_now"; requestId?: never };
+
 export interface ResolveOutstandingItemsInput {
   sessionId: string;
   resolvedOutstandingItemIds?: string[];
@@ -2380,8 +2391,7 @@ export interface FinalizedSessionResult {
   changedFileChangesSource?: { serverObservedGit: number };
   baselineChangedFiles?: { excluded: number; reattributed: number };
   workSummaryFollowUp?: WorkSummaryFollowUp;
-  linkWarnings?: string[];
-  knowledgeWarnings?: string[];
+  referenceWarnings?: FinalizeReferenceReason[];
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   unreportedKnowledge?: UnreportedKnowledge;
   timestampWarnings?: string[];
@@ -2875,8 +2885,6 @@ export interface UpdatedSessionMetadataResult {
   /** The code of each sentence of `timestampWarnings`, in its order. */
   timestampWarningCodes?: TimestampWarningCode[];
   changedFileChangesFollowUp?: ChangedFileChangesFollowUp;
-  knowledgeWarnings?: string[];
-  /** The id and the code of each sentence of `knowledgeWarnings`, in its order. */
   knowledgeWarningItems?: Array<{ id: string; code: KnowledgeFeedbackWarningCode }>;
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   /** Why completing a start record stored no commit or branch, the codes of a finalize receipt (`FinalizedSessionResult`). */

@@ -2537,15 +2537,11 @@ describe("Work Intelligence MCP server", () => {
       "work_finalize_session",
       finalizePayload(root, "mcp-link-plan", "Plan"),
     );
-    const build = await callJson<{ session: { id: string }; linkWarnings?: string[] }>(
-      client,
-      "work_finalize_session",
-      {
-        ...finalizePayload(root, "mcp-link-build", "Build"),
-        parentSessionId: plan.session.id,
-      },
-    );
-    expect(build.linkWarnings).toBeUndefined();
+    const build = await callJson<{ session: { id: string } }>(client, "work_finalize_session", {
+      ...finalizePayload(root, "mcp-link-build", "Build"),
+      parentSessionId: plan.session.id,
+    });
+    expect(build).not.toHaveProperty("unresolved");
     expect(await callJson(client, "work_get_session", { sessionId: plan.session.id })).toMatchObject({
       links: { items: [{ sessionId: build.session.id, relation: "continued_by" }] },
     });

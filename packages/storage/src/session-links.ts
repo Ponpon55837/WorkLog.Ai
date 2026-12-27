@@ -25,12 +25,11 @@ import { runReadTransaction } from "./sqlite-transaction.js";
  */
 const DETAIL_MODE = "detail";
 
-/** Why a link was not written, as the sentence of each code; only a finalize meets a link a person removed. */
-export const LINK_REFUSALS: Readonly<Record<InvalidLinkCode | "removed_by_person", string>> = {
+/** Why two Sessions cannot be linked, as the sentence of each code. */
+export const LINK_REFUSALS: Readonly<Record<InvalidLinkCode, string>> = {
   same_session: "A Session cannot be linked to itself.",
   related_not_found: "The related Session does not exist.",
   related_not_tracked: "The related Session belongs to a project that is not tracked.",
-  removed_by_person: "The link was removed by a person and was not restored.",
 };
 
 function relationSeenFrom(row: LinkCandidate): SessionLinkDirection {

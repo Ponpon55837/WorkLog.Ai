@@ -124,8 +124,10 @@ function everything(overrides: Record<string, unknown> = {}): Result {
     changedFileChangesSource: { serverObservedGit: 1e12 },
     baselineChangedFiles: { excluded: 1e12, reattributed: 1e12 },
     workSummaryFollowUp: { required: true, sessionId: WIDE, message: WIDE },
-    linkWarnings: Array(21).fill(WIDE),
-    knowledgeWarnings: Array(60).fill(WIDE),
+    referenceWarnings: [
+      ...Array.from({ length: 21 }, () => ({ id: WIDE, list: "link", code: "removed_by_person" })),
+      ...Array.from({ length: 60 }, () => ({ id: WIDE, list: "applied", code: "open_now" })),
+    ],
     knowledgeFeedback: { applied: 1e12, contradicted: 1e12 },
     unreportedKnowledge: {
       items: Array.from({ length: 50 }, (_, index) => ({ id: UUID(900 + index), title: WIDE })),
@@ -182,7 +184,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect({ fixed, structuredExtra, item }).toMatchInlineSnapshot(`
       {
         "fixed": {
-          "finalized": 1691,
+          "finalized": 1640,
           "idempotency_conflict": 360,
           "private_selection_rejected": 365,
           "rejected": 261,
@@ -194,7 +196,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           "nextStepsFlags": 50,
           "related": 208,
           "unreportedKnowledge": 73,
-          "unresolved": 213,
+          "unresolved": 219,
         },
         "structuredExtra": 177,
       }
@@ -233,7 +235,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       const { items = [], omitted = 0 } = list as { items?: unknown[]; omitted?: number };
       return items.length + omitted;
     };
-    expect(total(text.unresolved)).toBe(800);
+    expect(total(text.unresolved)).toBe(881);
     expect(total(text.continued)).toBe(17);
     expect(total(text.related)).toBe(12);
     expect(total(text.knowledgeToReview)).toBe(50);
@@ -263,10 +265,10 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       toFinalizeReceipt({ changedFiles: ["a.ts", "b.ts"] }, plain, {}),
     );
     const unresolved = text.unresolved as { items: Array<{ id: string }>; omitted: number };
-    // 400 of the 800 refused ids are too wide to show; the others are shown in the store's order until room ends.
+    // 681 of the 881 ids left out are too wide to show; the others are shown in the store's order until room ends.
     expect(unresolved.items.length).toBeGreaterThan(0);
     expect(unresolved.items.map((item) => item.id)).toEqual(unresolved.items.map((_, index) => UUID(400 + 2 * index)));
-    expect(unresolved.items.length + unresolved.omitted).toBe(800);
+    expect(unresolved.items.length + unresolved.omitted).toBe(881);
     // The first list took the room: the later ones name nothing and say how many they hold.
     expect(text.related).toEqual({ omitted: 12, partial: true });
     // Filled to the limit, not to a guess below it: less than one more pointer of room is left.
@@ -422,8 +424,8 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(text.unresolved).toMatchObject({
       items: [
         { list: "resolved", code: "not_found", index: 1 },
-        { id: UUID(5), list: "resolved", code: "not_pending" },
         { list: "superseded", code: "other_project", index: 1 },
+        { id: UUID(5), list: "resolved", code: "not_pending" },
       ],
     });
   });

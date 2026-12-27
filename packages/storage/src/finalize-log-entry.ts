@@ -1,9 +1,13 @@
-import type { FinalizedSessionResult, InvalidLinkCode, OutstandingItemRejectionCode } from "@work-intelligence/core";
+import type {
+  FinalizedSessionResult,
+  FinalizeLinkRefusalCode,
+  OutstandingItemRejectionCode,
+} from "@work-intelligence/core";
 import { readUpdateLogEntry, updateLogEntryOf, type UpdateLogEntry } from "./session-text-writes.js";
 import type { TimeWarning } from "./work-timestamps.js";
 
 /** A link not written: its place in `requestedLinks` and why. */
-export type RefusedLink = readonly [position: number, code: InvalidLinkCode | "removed_by_person"];
+export type RefusedLink = readonly [position: number, code: FinalizeLinkRefusalCode];
 /** An outstanding item left as it was: its place in the request's list, why, and the cleanup request that holds it. */
 export type RefusedItem = readonly [position: number, code: OutstandingItemRejectionCode | null, requestId?: string];
 

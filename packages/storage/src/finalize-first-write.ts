@@ -1,20 +1,21 @@
 import type {
   FinalizedSessionResult,
   FinalizeItemReason,
+  FinalizeLinkRefusalCode,
+  FinalizeReferenceReason,
   FinalizeSessionInput,
   OutstandingItemRejectionReason,
   SessionLinkRelation,
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import type { FinalizeLogEntry, FirstWrite, RefusedItem, RefusedLink } from "./finalize-log-entry.js";
-import { feedbackWarningText, type KnowledgeFeedbackResult } from "./knowledge-service.js";
+import type { KnowledgeFeedbackResult, NamedKnowledge } from "./knowledge-service.js";
 import {
   finalizeItemWarnings,
   nextStepsRewrite,
   type FinalizeItemRefusals,
   type NotNeededItems,
 } from "./outstanding-item-service.js";
-import { LINK_REFUSALS } from "./session-links.js";
 import { timeWarningText, stillUnusual } from "./work-timestamps.js";
 
 type Request = FinalizeSessionInput;
@@ -40,7 +41,9 @@ const REQUESTED_ITEMS = {
 } as const satisfies Record<ItemList, keyof Request>;
 
 /** The links a request asks for, in the order they are written; a kept position counts in this list. */
-export function requestedLinks(request: Request): Array<{ id: string; relation: SessionLinkRelation }> {
+export function requestedLinks(
+  request: Pick<Request, "parentSessionId" | "relatedSessionIds">,
+): Array<{ id: string; relation: SessionLinkRelation }> {
   return [
     ...(request.parentSessionId ? [{ id: request.parentSessionId, relation: "continues" as const }] : []),
     ...(request.relatedSessionIds ?? []).map((id) => ({ id, relation: "related" as const })),
@@ -73,9 +76,12 @@ export interface LeftOutNow {
   /** What stands in the way of an item left out; an item nothing stands against has no row. */
   readonly items: readonly OutstandingItemRejectionReason[];
   readonly hasNextSteps: boolean;
-  /** The ids of links left out that a live link joins to the Session, and what keeps others out. */
-  readonly linked: ReadonlySet<string>;
-  readonly blockedLinks: ReadonlyMap<string, RefusedLink[1]>;
+  /** `done`: a live link joins them to the Session. */
+  readonly links: {
+    readonly done: ReadonlySet<string>;
+    readonly blocked: ReadonlyMap<string, FinalizeLinkRefusalCode>;
+  };
+  readonly knowledge: NamedKnowledge;
 }
 
 /** What the write told of the request's lists once the Session's row was there. */
@@ -126,24 +132,30 @@ function refusedReasons(request: Request, list: ItemList, refused: readonly Refu
   return { ids, reasons };
 }
 
-/** What the first call left out, by the ids of its request. */
-export function leftOut(request: Request, first: FirstWrite | undefined) {
-  const links = requestedLinks(request);
+/**
+ * What the first call left out, by the ids of its request, each id once in its list. Nothing of a voided record: its
+ * work no longer counts, and the calls that would close an item for it refuse.
+ */
+export function leftOut(request: Request, kept: FirstWrite | undefined, record: WorkSessionRecord) {
+  const first = record.voided ? undefined : kept;
+  const links = requestedLinks(request).map(({ id }) => id);
   return {
     resolved: refusedReasons(request, "resolved", first?.resolved),
     superseded: refusedReasons(request, "superseded", first?.superseded),
-    links: (first?.links ?? []).map(([position, code]) => ({ id: links[position]!.id, code })),
+    links: [...new Map((first?.links ?? []).map(([position, code]) => [links[position]!, code]))],
+    applied: at(request.appliedKnowledgeIds, first?.knowledge?.applied),
+    contradicted: at(request.contradictedKnowledgeIds, first?.knowledge?.contradicted),
   };
 }
 
 /** For the call that writes: everything left out stands as it was just found, so nothing is read again. */
-function asKept(request: Request, first: FirstWrite | undefined): LeftOutNow {
-  const { resolved, superseded, links } = leftOut(request, first);
+function asKept(request: Request, first: FirstWrite | undefined, record: WorkSessionRecord): LeftOutNow {
+  const { resolved, superseded, links, applied, contradicted } = leftOut(request, first, record);
   return {
     items: [...resolved.reasons, ...superseded.reasons],
     hasNextSteps: true,
-    linked: new Set(),
-    blockedLinks: new Map(links.map(({ id, code }) => [id, code])),
+    links: { done: new Set(), blocked: new Map(links) },
+    knowledge: { done: new Set(), blocked: new Map([...applied, ...contradicted].map((id) => [id, "not_found"])) },
   };
 }
 
@@ -169,6 +181,17 @@ function stillLeftOut(list: ItemList, refused: ReturnType<typeof refusedReasons>
   return { ids, reasons };
 }
 
+/** The links or Knowledge ids of one list still to be told: { x ∈ refused | ¬done(x) }, reason = blocked(x) ?? open_now. */
+function referencesLeftOut<List extends FinalizeReferenceReason["list"], Code extends string>(
+  list: List,
+  refused: readonly string[],
+  now: { readonly done: ReadonlySet<string>; readonly blocked: ReadonlyMap<string, Code> },
+) {
+  return refused
+    .filter((id) => !now.done.has(id))
+    .map((id) => ({ id, list, code: now.blocked.get(id) ?? ("open_now" as const) }));
+}
+
 const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(ids ?? [])];
 
 /**
@@ -179,8 +202,8 @@ const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(i
  *   first(k).f = ANSWER[f](q, e_k, r, s),   again(k, t).f = ANSWER[f](q', e_k, r_t, s_t),   print(q') = print(q)
  *
  * A function reads the record and `now` (s) only to drop what has since been done and to say what stands in the way:
- * shown ⟺ left out by the first call ∧ still needed. Two are told whatever happened since: a Knowledge id that was not
- * found, and an item that was already closed when the call named it.
+ * shown ⟺ left out by the first call ∧ still needed. An item already closed when the call named it is told whatever
+ * happened since.
  *
  * A field added to the answer does not compile until it has its row.
  */
@@ -229,26 +252,22 @@ const ANSWER: {
   baselineChangedFiles: (_request, { first }) => first?.baseline,
   timestampWarnings: (_request, { first }, record) =>
     some(stillUnusual(first?.times ?? [], record).map(timeWarningText)),
-  linkWarnings: (request, { first }, _record, now) =>
-    some(
-      leftOut(request, first)
-        .links.filter(({ id }) => !now.linked.has(id))
-        .map(({ id }) => {
-          const code = now.blockedLinks.get(id);
-          return `${id}: ${code ? LINK_REFUSALS[code] : "Nothing blocks it now; it is still not linked."}`;
-        }),
-    ),
-  knowledgeWarnings: ({ appliedKnowledgeIds, contradictedKnowledgeIds }, { first }) =>
-    some([
-      ...at(appliedKnowledgeIds, first?.knowledge?.applied).map((id) => feedbackWarningText(id, "applied_not_found")),
-      ...at(contradictedKnowledgeIds, first?.knowledge?.contradicted).map((id) =>
-        feedbackWarningText(id, "contradicted_not_found"),
+  referenceWarnings: (request, { first }, record, now) => {
+    const { links, applied, contradicted } = leftOut(request, first, record);
+    return some<FinalizeReferenceReason>([
+      ...referencesLeftOut(
+        "link",
+        links.map(([id]) => id),
+        now.links,
       ),
-    ]),
+      ...referencesLeftOut("applied", applied, now.knowledge),
+      ...referencesLeftOut("contradicted", contradicted, now.knowledge),
+    ]);
+  },
   knowledgePagesAcknowledged: (request, { first }) => some(at(request.maintainedKnowledgePages, first?.pages)),
   supersededOutstandingItemIds: (request, { first }) => at(request.supersededOutstandingItemIds, first?.supersededNow),
-  outstandingItemWarnings: (request, { first }, _record, now) => {
-    const refused = leftOut(request, first);
+  outstandingItemWarnings: (request, { first }, record, now) => {
+    const refused = leftOut(request, first, record);
     const resolved = stillLeftOut("resolved", refused.resolved, now);
     const superseded = stillLeftOut("superseded", refused.superseded, now);
     if (resolved.ids.length + superseded.ids.length === 0) return undefined;
@@ -266,7 +285,7 @@ export function firstWriteAnswer(
   request: Request,
   entry: FinalizeLogEntry,
   record: WorkSessionRecord,
-  now: LeftOutNow = asKept(request, entry.first),
+  now: LeftOutNow = asKept(request, entry.first, record),
   written: Partial<FinalizedSessionResult> = {},
 ): Partial<FinalizedSessionResult> {
   return Object.fromEntries(
