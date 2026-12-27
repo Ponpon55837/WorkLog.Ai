@@ -25,13 +25,23 @@ const SESSION_FIELDS: Readonly<Record<string, string>> = {
   changed_file_changes_json: "changedFileChanges",
   verification_json: "verification",
 };
+/** A refused value as its message names it, each part already worded. */
+interface SaidExcess {
+  readonly field: string;
+  readonly size: string;
+  readonly unit: string;
+  readonly max: string;
+  /** What the field holds now, when that is known. */
+  readonly held?: string;
+}
+
 const TEXT: Record<
   MessageLanguage,
   {
     wholeRow: string;
     named: (field: string) => string;
     units: Record<ProjectDataExcess["limit"], string>;
-    say: (field: string, size: string, unit: string, max: string, held?: string) => string;
+    say: (excess: SaidExcess) => string;
     remedy: Record<OversizeRemedy, string>;
   }
 > = {
@@ -39,7 +49,7 @@ const TEXT: Record<
     wholeRow: "The whole Session",
     named: (field: string) => field,
     units: { length: "characters", depth: "levels of nesting", bytes: "bytes" },
-    say: (field, size, unit, max, held) =>
+    say: ({ field, size, unit, max, held }) =>
       `${field} would be ${size} ${unit}; the limit is ${max}${held === undefined ? "" : ` and it now holds ${held}`}. Nothing was stored. `,
     remedy: {
       session:
@@ -55,7 +65,7 @@ const TEXT: Record<
     wholeRow: "這筆工作記錄整筆",
     named: (field: string) => `${field} `,
     units: { length: "字元", depth: "層巢狀", bytes: "位元組" },
-    say: (field, size, unit, max, held) =>
+    say: ({ field, size, unit, max, held }) =>
       `${field}會變成 ${size} ${unit}，上限是 ${max}${held === undefined ? "" : `，目前是 ${held}`}。這次沒有寫入任何資料。`,
     remedy: {
       session:
@@ -98,14 +108,13 @@ export class StoredValueTooLargeError extends Error {
   public describe(language: MessageLanguage): string {
     const text = TEXT[language];
     const number = (value: number) => value.toLocaleString("en-US");
-    const field = this.field === undefined ? text.wholeRow : text.named(this.field);
-    const said = text.say(
-      field,
-      number(this.excess.size),
-      text.units[this.excess.limit],
-      number(this.excess.max),
-      this.held === undefined ? undefined : number(this.held),
-    );
+    const said = text.say({
+      field: this.field === undefined ? text.wholeRow : text.named(this.field),
+      size: number(this.excess.size),
+      unit: text.units[this.excess.limit],
+      max: number(this.excess.max),
+      ...(this.held === undefined ? {} : { held: number(this.held) }),
+    });
     return `${said}${text.remedy[this.remedy]}`;
   }
 }
