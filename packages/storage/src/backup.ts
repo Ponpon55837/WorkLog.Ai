@@ -39,7 +39,9 @@ import {
   leftoversWithoutDatabase,
   isReservedName,
   SQLITE_SIDE_FILE_SUFFIXES,
-  stagingDirectoryOwner,
+  isStagingDirectoryName,
+  stagingDirectoryInUse,
+  stagingDirectoryNameFor,
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js";
@@ -336,8 +338,7 @@ export function removeDatabaseFiles(databasePath: string, isTheOne: () => boolea
  * the work bench seeds (`seedRandomUuids`) would shift every id after it.
  */
 export function stagingDirectoryName(): string {
-  const hex = randomBytes(16).toString("hex");
-  return `.wi-${process.pid}-${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}.tmp`;
+  return stagingDirectoryNameFor(randomBytes(16).toString("hex"));
 }
 
 /** Removes the staging directories (`stagingDirectoryName`) in `directory` whose process is gone. */
@@ -353,8 +354,7 @@ export function cleanupOrphanedStagingDirectories(
   }
 
   for (const entry of entries) {
-    const ownerProcessId = stagingDirectoryOwner(entry.name);
-    if (ownerProcessId === undefined || isProcessAlive(ownerProcessId)) continue;
+    if (!isStagingDirectoryName(entry.name) || stagingDirectoryInUse(entry.name, isProcessAlive)) continue;
 
     const stagingDirectory = join(directory, entry.name);
     try {

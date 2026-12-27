@@ -7,7 +7,7 @@ import {
   isBackupFileName,
   KEPT_SET_MARK,
   NAME_LOCK_MARK,
-  stagingDirectoryOwner,
+  isOwnStagingDirectory,
 } from "@work-intelligence/shared/database-path";
 import { databaseUnavailableReason, isDatabaseBusyError } from "./sqlite-errors.js";
 
@@ -136,14 +136,14 @@ function connectionWaitMs(options: DatabaseConnectionOptions): number {
 /**
  * A file no product process puts another file in place of while it is open, so S has nothing to guard; each condition
  * is checked on the name T(p), none is the caller's word:
- * - in this process's own staging directory (`stagingDirectoryOwner` is this pid): a private 0700 directory under a
+ * - in this process's own staging directory (`isOwnStagingDirectory`): a private 0700 directory under a
  *   random name, which no other process knows and only this one removes while it runs;
  * - the name this process holds X on, or one of that name's kept sets (`<name>.replaced-…`): X excludes every swap;
  * - a backup file (`isBackupFileName`): written once under a fresh name by a no-clobber publish and only ever removed by
  *   pruning, never replaced (a database configured at a backup's name is outside this, docs/architecture.md).
  */
 function isStableFile(file: DatabaseName): boolean {
-  if (stagingDirectoryOwner(nodePath.basename(nodePath.dirname(file))) === process.pid) return true;
+  if (isOwnStagingDirectory(nodePath.basename(nodePath.dirname(file)))) return true;
   for (const name of heldNames) if (file === name || file.startsWith(`${name}${KEPT_SET_MARK}`)) return true;
   return isBackupFileName(nodePath.basename(file));
 }
