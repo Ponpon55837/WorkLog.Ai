@@ -19,51 +19,66 @@ function holdSearchIndex({ store }: World): void {
   }
 }
 
+/** Where the rewritten record puts the answer. The start-of-work summary quotes decisions, and no outcomes. */
+type Section = "decisions" | "outcomes";
+
 /** Rewrites a record the index already holds, so a hit on it shows no excerpt. */
-function changeUnindexed(world: World, sessionId: string, summary: string, decision: string): void {
+function changeUnindexed(world: World, sessionId: string, summary: string, answer: string, section: Section): void {
   holdSearchIndex(world);
   world.store.updateSessionSummary({ sessionId, idempotencyKey: "later-summary", summary });
   world.store.updateSessionWorkSummary({
     sessionId,
     idempotencyKey: "later-work",
-    workSummary: { ...work(), decisions: [decision] },
+    workSummary: { ...work(), [section]: [answer] },
   });
+  const stored = world.store.getSessionById(sessionId)?.workSummary?.[section];
+  if (stored?.join() !== answer) throw new Error(`the answer is not in ${section}`);
 }
 
 const decided = (decision: string) => ({ ...work(), decisions: [decision] });
 
 /** The one record a search for the cache decision hits, rewritten after it was indexed. */
-const cache: Step = (world) => {
-  world.finalize({ title: "深色模式色票調整", workSummary: work(), changedFiles: ["web/theme/dark.css"] });
-  const changed = world.finalize({
-    title: "商品快取失效策略",
-    summary: "商品快取失效的做法：定時過期。",
-    workSummary: decided("商品快取用定時過期，每 10 分鐘失效一次。"),
-    changedFiles: ["server/cache/product.ts"],
-  });
-  return () =>
-    changeUnindexed(world, changed, "商品快取失效的做法改定案。", "商品快取改成在寫入商品時主動清除，取消定時過期。");
-};
+const cache =
+  (section: Section): Step =>
+  (world) => {
+    world.finalize({ title: "深色模式色票調整", workSummary: work(), changedFiles: ["web/theme/dark.css"] });
+    const changed = world.finalize({
+      title: "商品快取失效策略",
+      summary: "商品快取失效的做法：定時過期。",
+      workSummary: decided("商品快取用定時過期，每 10 分鐘失效一次。"),
+      changedFiles: ["server/cache/product.ts"],
+    });
+    return () =>
+      changeUnindexed(
+        world,
+        changed,
+        "商品快取失效的做法改定案。",
+        "商品快取改成在寫入商品時主動清除，取消定時過期。",
+        section,
+      );
+  };
 
-const refund: Step = (world) => {
-  world.finalize({
-    title: "退款通知信文案",
-    workSummary: decided("通知信寫明：退款由客服主管核准後三天入帳。"),
-    changedFiles: ["server/mail/refund.ts"],
-  });
-  world.finalize({
-    title: "退貨入庫流程",
-    workSummary: decided("退貨商品由倉儲主管核准後入庫，退款另案處理。"),
-    changedFiles: ["server/returns/inbound.ts"],
-  });
-  const changed = world.finalize({
-    title: "退款核准流程",
-    summary: "整理退款核准流程。",
-    workSummary: decided("退款由誰核准還在討論。"),
-    changedFiles: ["server/refund/approve.ts"],
-  });
-  return () => changeUnindexed(world, changed, "退款核准流程定案。", "定案：退款一律由財務主管核准。");
-};
+const refund =
+  (section: Section): Step =>
+  (world) => {
+    world.finalize({
+      title: "退款通知信文案",
+      workSummary: decided("通知信寫明：退款由客服主管核准後三天入帳。"),
+      changedFiles: ["server/mail/refund.ts"],
+    });
+    world.finalize({
+      title: "退貨入庫流程",
+      workSummary: decided("退貨商品由倉儲主管核准後入庫，退款另案處理。"),
+      changedFiles: ["server/returns/inbound.ts"],
+    });
+    const changed = world.finalize({
+      title: "退款核准流程",
+      summary: "整理退款核准流程。",
+      workSummary: decided("退款由誰核准還在討論。"),
+      changedFiles: ["server/refund/approve.ts"],
+    });
+    return () => changeUnindexed(world, changed, "退款核准流程定案。", "定案：退款一律由財務主管核准。", section);
+  };
 
 const HELD = "盤點匯出的大檔分批下載還沒做";
 
@@ -112,8 +127,10 @@ function lostAnswer(world: World, { refused }: { refused: boolean }) {
 }
 
 export const SCENARIOS: Record<string, Step> = {
-  cache,
-  refund,
+  cache: cache("decisions"),
+  refund: refund("decisions"),
+  cacheInRecord: cache("outcomes"),
+  refundInRecord: refund("outcomes"),
   /** The refused item was closed by later work, so the first call's account is no longer the present. */
   closedSince(world) {
     const { second } = lostAnswer(world, { refused: true });

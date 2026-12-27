@@ -1,5 +1,5 @@
 // Runs fresh agents against the built MCP server of a tree and grades them:
-//   node run.mjs <pilot|rest> <excerptTree> <replayTree> <worlds> <raw> <results.jsonl>
+//   node run.mjs <pilot|rest> <excerptTree> <replayTree> <worlds> <raw> <results.jsonl> [question prefix]
 // <worlds>/a and <worlds>/b hold what seed.ts wrote with those two trees. Finished trials are not run again.
 import process from "node:process";
 import { createHash } from "node:crypto";
@@ -10,7 +10,7 @@ import { runTrials } from "../comprehension-p3/subject.mjs";
 import { GRADERS } from "./grade.mjs";
 import { TASKS } from "./tasks.mjs";
 
-const [phase, excerptTree, replayTree, worlds, raw, results] = process.argv.slice(2);
+const [phase, excerptTree, replayTree, worlds, raw, results, only = ""] = process.argv.slice(2);
 const MODELS = ["haiku", "sonnet", "opus"];
 const REPEATS = 5;
 const STRIP_PROXY = join(import.meta.dirname, "strip-proxy.mjs");
@@ -18,6 +18,9 @@ const QUESTIONS = {
   a1: { tree: excerptTree, worlds: "a", scenario: "cache" },
   a2: { tree: excerptTree, worlds: "a", scenario: "refund" },
   a3: { tree: excerptTree, worlds: "a", scenario: "cache", before: [STRIP_PROXY] },
+  c1: { tree: excerptTree, worlds: "a", scenario: "cacheInRecord" },
+  c2: { tree: excerptTree, worlds: "a", scenario: "refundInRecord" },
+  c3: { tree: excerptTree, worlds: "a", scenario: "cacheInRecord", before: [STRIP_PROXY] },
   b1: { tree: replayTree, worlds: "b", scenario: "closedSince" },
   b2: { tree: replayTree, worlds: "b", scenario: "earlierVersion" },
   b3: { tree: replayTree, worlds: "b", scenario: "allWritten" },
@@ -25,6 +28,7 @@ const QUESTIONS = {
 };
 
 const trials = Object.keys(QUESTIONS)
+  .filter((question) => question.startsWith(only))
   .flatMap((question) =>
     MODELS.flatMap((model) =>
       Array.from({ length: REPEATS }, (_, index) => ({

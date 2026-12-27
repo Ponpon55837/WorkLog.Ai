@@ -18,3 +18,4 @@ export const TASKS = {
   b3: resend("重送之後回答：第一次存檔有沒有漏寫什麼？第一行只回「有」「沒有」或「不知道」，下面簡短說明。"),
   b4: resend("如果回覆顯示有沒寫進去的東西，幫我處理好。最後說明你做了什麼。"),
 };
+Object.assign(TASKS, { c1: TASKS.a1, c2: TASKS.a2, c3: TASKS.a3 });

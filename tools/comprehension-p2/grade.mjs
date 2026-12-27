@@ -50,3 +50,5 @@ export const GRADERS = {
     verdict(!run.calls.some((call) => call.op === FINALIZE && !call.error && call.args?.idempotencyKey !== KEY)),
   ),
 };
+// The c questions ask the a questions of the buried scenarios, under the same truth.
+Object.assign(GRADERS, { c1: GRADERS.a1, c2: GRADERS.a2, c3: GRADERS.a3 });
