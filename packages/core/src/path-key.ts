@@ -6,18 +6,25 @@
 /** The longest path a write takes and a read may ask for, one number so that every stored path can be asked for. */
 export const MAX_CHANGED_PATH_LENGTH = 1_000;
 
-/**
- * The spelling with well-formed UTF-16, `/` as the only separator, no doubled separator, no `.` segment and no
- * trailing `/`; undefined when nothing is left or it holds U+0000, which makes it no path. O(n).
- */
-export function pathExact(spelling: string): string | undefined {
-  const path = spelling
+/** Matches exactly the spellings that `pathExact` changes in more than a trailing `/`. */
+const RESPELLED = /[\\\p{Surrogate}]|\/\/|(?:^|\/)\.(?:\/|$)/u;
+
+function respell(spelling: string): string {
+  return spelling
     .replace(/\p{Surrogate}/gu, "\ufffd")
     .replace(/\\/g, "/")
     .replace(/\/{2,}/g, "/")
     .split("/")
     .filter((segment) => segment !== ".")
     .join("/");
+}
+
+/**
+ * The spelling with well-formed UTF-16, `/` as the only separator, no doubled separator, no `.` segment and no
+ * trailing `/`; undefined when nothing is left or it holds U+0000, which makes it no path. O(n).
+ */
+export function pathExact(spelling: string): string | undefined {
+  const path = RESPELLED.test(spelling) ? respell(spelling) : spelling;
   const exact = path.endsWith("/") ? path.slice(0, -1) : path;
   return exact === "" || exact.includes("\0") ? undefined : exact;
 }
