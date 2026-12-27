@@ -24,7 +24,7 @@ function linuxStart(process: number | "self"): ProcessStart {
   return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
 }
 
-function commandStart(command: string, args: readonly string[]): ProcessStart {
+function outputOf(command: string, args: readonly string[]): string {
   const output = execFileSync(command, args, {
     encoding: "utf8",
     timeout: LOOKUP_TIMEOUT_MS,
@@ -32,14 +32,17 @@ function commandStart(command: string, args: readonly string[]): ProcessStart {
     stdio: ["ignore", "pipe", "ignore"],
     env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
   });
-  return Date.parse(`${output.trim()} UTC`) / 1000;
+  return output.trim();
 }
 
 function readStart(processId: number): ProcessStart {
   if (process.platform === "linux") return linuxStart(processId);
-  if (process.platform !== "win32") return commandStart("ps", ["-o", "lstart=", "-p", String(processId)]);
-  const script = `(Get-Process -Id ${Math.trunc(processId)}).StartTime.ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss')`;
-  return commandStart(windowsPowerShell(), ["-NoProfile", "-NonInteractive", "-Command", script]);
+  if (process.platform !== "win32") {
+    return Date.parse(`${outputOf("ps", ["-o", "lstart=", "-p", String(processId)])} UTC`) / 1000;
+  }
+  // As a number: Windows writes a date in the calendar of the user's region.
+  const script = `([DateTimeOffset](Get-Process -Id ${Math.trunc(processId)}).StartTime).ToUnixTimeSeconds()`;
+  return Number(outputOf(windowsPowerShell(), ["-NoProfile", "-NonInteractive", "-Command", script]));
 }
 
 function readOwnStart(): ProcessStart {
