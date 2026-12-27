@@ -46,7 +46,7 @@ import type {
   VoidTargetType,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import { answersLinkRequest, LINK_REFUSALS, pairLinks, pairRelation, readSessionLinks } from "./session-links.js";
+import { answersLinkRequest, LINK_REFUSALS, pairRelation, readSessionLinks, type PairLink } from "./session-links.js";
 import { deleteLocalFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
@@ -467,7 +467,7 @@ export class SessionRecordService {
     }
     return runImmediateSqlTransaction(this.db, () => {
       // A removed link keeps its row, so an import cannot add it back; at most one direction of a pair is live.
-      const readPair = () => pairLinks(this.db, input.sessionId, input.relatedSessionId);
+      const readPair = () => this.pairLinks(input.sessionId, input.relatedSessionId);
       const rows = readPair();
       const live = rows.filter(isLiveLink);
       const duplicate = answersLinkRequest(live, input);
@@ -517,6 +517,16 @@ export class SessionRecordService {
       return linkRefusal("related_not_tracked");
     }
     return undefined;
+  }
+
+  /** The live and removed links of a pair, in both directions. */
+  private pairLinks(sessionId: string, relatedSessionId: string): PairLink[] {
+    return this.db
+      .prepare(
+        `SELECT id, session_id, relation, removed_at FROM session_links
+         WHERE (session_id = ? AND related_session_id = ?) OR (session_id = ? AND related_session_id = ?)`,
+      )
+      .all(sessionId, relatedSessionId, relatedSessionId, sessionId) as PairLink[];
   }
 
   public linkRemovedByPerson(sessionId: string, relatedSessionId: string): boolean {
