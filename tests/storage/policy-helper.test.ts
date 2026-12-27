@@ -48,6 +48,21 @@ describe("storage policy helpers", () => {
     expect(check).not.toHaveBeenCalled();
   });
 
+  it("does not take the project that has the folder now for the one asked for", () => {
+    const other = { ...project, id: "project-2" };
+    const { gate } = gateReturning({
+      allowed: true,
+      project: other,
+      grant: { checkoutRoot: null, followWorktrees: false },
+      projectStatus: "tracked",
+      canonicalRoot: project.rootPath,
+    });
+    expect(checkTrackedProjectById(gate, { getProjectById: () => project } as never, project.id)).toMatchObject({
+      allowed: false,
+      projectStatus: "unregistered",
+    });
+  });
+
   it("passes on the cause of a decision, and is the only way to a skipped answer", () => {
     const identity = { projectRoot: "/fictional/orchard" };
 

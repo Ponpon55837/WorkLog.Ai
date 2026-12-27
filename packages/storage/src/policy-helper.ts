@@ -22,20 +22,21 @@ export function checkTrackedProjectByRoot(gate: ProjectPolicyGate, projectRoot: 
   return gate.check(projectRoot);
 }
 
+/** Id and folder are two reads: a folder that is another project's by the second one says nothing of the one asked for. */
 export function checkTrackedProjectById(
   gate: ProjectPolicyGate,
   reader: ProjectByIdReader,
   projectId: string,
 ): PolicyDecision {
   const project = reader.getProjectById(projectId);
-  return project
-    ? gate.check(project.rootPath)
-    : {
-        allowed: false,
-        projectStatus: "unregistered",
-        canonicalRoot: "",
-        reason: "Project is not registered.",
-      };
+  const decision = project && gate.check(project.rootPath);
+  if (decision && (!decision.project || decision.project.id === projectId)) return decision;
+  return {
+    allowed: false,
+    projectStatus: "unregistered",
+    canonicalRoot: "",
+    reason: "Project is not registered.",
+  };
 }
 
 /**
