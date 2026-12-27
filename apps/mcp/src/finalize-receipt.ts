@@ -169,7 +169,8 @@ type CodeOf<List extends LeftOutList, Entry = LeftOut> = Entry extends LeftOut
  */
 type BlockedCode<List extends LeftOutList> = Exclude<CodeOf<List>, "both_lists" | "no_next_steps" | "not_saved">;
 
-const LEAVE_IT = "another project's, closed, voided or later item: nothing to do";
+const NOTHING_TO_DO = "nothing to do";
+const LEAVE_IT = `another project's, closed, voided or later item: ${NOTHING_TO_DO}`;
 const ITEM_ACTIONS = {
   not_found: "not in this project: see work_list_outstanding_items",
   other_project: LEAVE_IT,
@@ -179,15 +180,15 @@ const ITEM_ACTIONS = {
     "a cleanup request holds it (requestId): answer via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
   not_earlier: LEAVE_IT,
 } as const satisfies Record<BlockedCode<"resolvedOutstandingItemIds">, string>;
-const NOT_LINKABLE = "cannot be linked: nothing to do";
 const LINK_ACTIONS = {
-  same_session: NOT_LINKABLE,
+  same_session: NOTHING_TO_DO,
   related_not_found: "no such Session: find it with work_list_sessions, then work_link_sessions",
-  related_not_tracked: NOT_LINKABLE,
+  related_not_tracked: NOTHING_TO_DO,
   removed_by_person: "a person unlinked it: leave it unless the user asks",
 } as const satisfies Record<BlockedCode<"parentSessionId">, string>;
 const KNOWLEDGE_ACTIONS = {
   not_found: "not in this project: see work_search_knowledge",
+  already_corrected: NOTHING_TO_DO,
 } as const satisfies Record<BlockedCode<"appliedKnowledgeIds">, string>;
 
 /**

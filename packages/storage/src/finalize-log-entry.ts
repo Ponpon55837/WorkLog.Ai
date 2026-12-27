@@ -11,6 +11,12 @@ export type RefusedLink = readonly [position: number, code: FinalizeLinkRefusalC
 /** An outstanding item left as it was: its place in the request's list, why, and the cleanup request that holds it. */
 export type RefusedItem = readonly [position: number, code: OutstandingItemRejectionCode | null, requestId?: string];
 
+/** Places in the request's two lists of Knowledge ids. */
+export interface ReportPlaces {
+  applied?: readonly number[];
+  contradicted?: readonly number[];
+}
+
 /**
  * What only the call that wrote a Session knows, as codes, counts and places in the lists of its request. A repeat
  * sends the same lists (they are in the print as sent), so no id the request names is kept a second time. The ids kept
@@ -23,7 +29,9 @@ export interface FirstWrite {
   baseline?: FinalizedSessionResult["baselineChangedFiles"];
   times?: readonly TimeWarning[];
   links?: readonly RefusedLink[];
-  knowledge?: { applied?: readonly number[]; contradicted?: readonly number[] };
+  knowledge?: ReportPlaces;
+  /** Reports the record took back before this call completed it: a withdrawal never ends, so no later call saves them. */
+  corrected?: ReportPlaces;
   pages?: readonly number[];
   resolved?: readonly RefusedItem[];
   superseded?: readonly RefusedItem[];

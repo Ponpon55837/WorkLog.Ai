@@ -476,6 +476,28 @@ describe("a link or a Knowledge id the call left out", () => {
     });
   });
 
+  it.each(["applied", "contradicted"] as const)(
+    "is told of a report as %s the record had taken back, however often it is sent",
+    (kind) => {
+      const { here, owner } = world();
+      const known = rule(here, owner, "known");
+      const other = kind === "applied" ? "contradicted" : "applied";
+      const input = request(owner, { [`${kind}KnowledgeIds`]: [known], [`${other}KnowledgeIds`]: [GONE] });
+      const { session } = send(here.store, request(owner, { verification: { status: "in_progress" } }));
+      for (const said of [kind, other]) {
+        here.store.updateSessionMetadata({ sessionId: session.id, [`${said}KnowledgeIds`]: [known] });
+      }
+      const first = send(here.store, input);
+      expect(first).toMatchObject({ duplicate: false, session: { id: session.id } });
+      expect(first.knowledgeFeedback).toEqual({ applied: 0, contradicted: 0 });
+      expect(first.referenceWarnings).toEqual([
+        { id: GONE, list: `${other}KnowledgeIds`, code: "not_found" },
+        { id: known, list: `${kind}KnowledgeIds`, code: "already_corrected" },
+      ]);
+      expectSaidAgain(here, input, first);
+    },
+  );
+
   it("is told of Knowledge of another project as not found, and not after it was reported, though the report was taken back", () => {
     const { here, owner, late, arrive } = world();
     const theirs = rule(here, here.project("other"), "theirs");

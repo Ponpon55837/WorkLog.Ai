@@ -531,7 +531,7 @@ export type FinalizeReferenceReason =
   | {
       id: string;
       list: "appliedKnowledgeIds" | "contradictedKnowledgeIds";
-      code: "not_found" | "not_saved";
+      code: "not_found" | "already_corrected" | "not_saved";
       requestId?: never;
     };
 

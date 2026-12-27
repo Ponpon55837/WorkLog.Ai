@@ -150,7 +150,7 @@ describe("an entry of each list, for every code", () => {
     placed: ["related_not_found", "related_not_tracked"],
     named: ["same_session", "removed_by_person", "not_saved"],
   };
-  const KNOWLEDGE = { placed: ["not_found"], named: ["not_saved"] };
+  const KNOWLEDGE = { placed: ["not_found"], named: ["already_corrected", "not_saved"] };
   const TABLE = {
     resolvedOutstandingItemIds: ITEMS,
     supersededOutstandingItemIds: ITEMS,

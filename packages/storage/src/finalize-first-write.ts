@@ -9,7 +9,7 @@ import type {
   SessionLinkRelation,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import type { FinalizeLogEntry, FirstWrite, RefusedItem, RefusedLink } from "./finalize-log-entry.js";
+import type { FinalizeLogEntry, FirstWrite, RefusedItem, RefusedLink, ReportPlaces } from "./finalize-log-entry.js";
 import type { KnowledgeFeedbackResult, NamedKnowledge } from "./knowledge-service.js";
 import {
   finalizeItemWarnings,
@@ -96,10 +96,13 @@ export interface ListOutcomes {
 
 /** The outcomes as they are kept: every id the request named as its position. */
 export function listFacts(request: Request, { links, items, notNeeded, knowledge, pages }: ListOutcomes): FirstWrite {
-  const missing = (code: KnowledgeFeedbackResult["warningItems"][number]["code"]) =>
+  const refused = (code: KnowledgeFeedbackResult["warningItems"][number]["code"]) =>
     knowledge.filter((item) => item.code === code).map((item) => item.id);
-  const applied = positionsOf(request.appliedKnowledgeIds, missing("applied_not_found"));
-  const contradicted = positionsOf(request.contradictedKnowledgeIds, missing("contradicted_not_found"));
+  const reports = (outcome: "not_found" | "already_corrected"): ReportPlaces | undefined => {
+    const applied = positionsOf(request.appliedKnowledgeIds, refused(`applied_${outcome}`));
+    const contradicted = positionsOf(request.contradictedKnowledgeIds, refused(`contradicted_${outcome}`));
+    return applied.length + contradicted.length > 0 ? { applied, contradicted } : undefined;
+  };
   // An item this Session closed before (by its start record) is told as superseded, never also as refused.
   const own = new Set(notNeeded.supersededIds);
   const unsuperseded = items.unsupersededIds.filter((id) => !own.has(id));
@@ -109,13 +112,23 @@ export function listFacts(request: Request, { links, items, notNeeded, knowledge
     superseded: refusedItems(request, "supersededOutstandingItemIds", unsuperseded, items.reasons),
     supersededNow: positionsOf(request.supersededOutstandingItemIds, notNeeded.supersededIds),
     notNeeded: notNeeded.rewrittenIds,
-    ...(applied.length + contradicted.length > 0 ? { knowledge: { applied, contradicted } } : {}),
+    knowledge: reports("not_found"),
+    corrected: reports("already_corrected"),
     pages: positionsOf(request.maintainedKnowledgePages, pages),
   };
 }
 
 function at(list: readonly string[] | undefined, positions: readonly number[] | undefined): string[] {
   return (positions ?? []).map((position) => list![position]!);
+}
+
+function reportsAt(request: Request, places: ReportPlaces | undefined) {
+  return [
+    ...at(request.appliedKnowledgeIds, places?.applied).map((id) => ({ id, list: "appliedKnowledgeIds" }) as const),
+    ...at(request.contradictedKnowledgeIds, places?.contradicted).map(
+      (id) => ({ id, list: "contradictedKnowledgeIds" }) as const,
+    ),
+  ];
 }
 
 function some<T>(list: T[]): T[] | undefined {
@@ -150,14 +163,8 @@ export function leftOut(request: Request, kept: FirstWrite | undefined, record: 
     resolved: refusedReasons(request, "resolvedOutstandingItemIds", first?.resolved),
     superseded: refusedReasons(request, "supersededOutstandingItemIds", first?.superseded),
     links: [...links.values()],
-    knowledge: [
-      ...at(request.appliedKnowledgeIds, first?.knowledge?.applied).map(
-        (id) => ({ id, list: "appliedKnowledgeIds" }) as const,
-      ),
-      ...at(request.contradictedKnowledgeIds, first?.knowledge?.contradicted).map(
-        (id) => ({ id, list: "contradictedKnowledgeIds" }) as const,
-      ),
-    ],
+    knowledge: reportsAt(request, first?.knowledge),
+    corrected: reportsAt(request, first?.corrected),
   };
 }
 
@@ -250,10 +257,9 @@ const ANSWER: {
   knowledgeFeedback: ({ appliedKnowledgeIds, contradictedKnowledgeIds }, { first }) => {
     const [applied, contradicted] = [distinct(appliedKnowledgeIds).length, distinct(contradictedKnowledgeIds).length];
     if (applied + contradicted === 0) return undefined;
-    return {
-      applied: applied - (first?.knowledge?.applied?.length ?? 0),
-      contradicted: contradicted - (first?.knowledge?.contradicted?.length ?? 0),
-    };
+    const refused = (kind: keyof ReportPlaces) =>
+      (first?.knowledge?.[kind]?.length ?? 0) + (first?.corrected?.[kind]?.length ?? 0);
+    return { applied: applied - refused("applied"), contradicted: contradicted - refused("contradicted") };
   },
   // Kept.
   redactions: (_request, { redactions }) => redactions ?? { total: 0, byKind: {} },
@@ -265,10 +271,11 @@ const ANSWER: {
   timestampWarnings: (_request, { first }, record) =>
     some(stillUnusual(first?.times ?? [], record).map(timeWarningText)),
   referenceWarnings: (request, { first }, record, now) => {
-    const { links, knowledge } = leftOut(request, first, record);
+    const { links, knowledge, corrected } = leftOut(request, first, record);
     return some<FinalizeReferenceReason>([
       ...referencesLeftOut(links, now.links),
       ...referencesLeftOut(knowledge, now.knowledge),
+      ...corrected.map((report) => ({ ...report, code: "already_corrected" as const })),
     ]);
   },
   knowledgePagesAcknowledged: (request, { first }) => some(at(request.maintainedKnowledgePages, first?.pages)),

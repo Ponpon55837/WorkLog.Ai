@@ -120,7 +120,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 - `resolvedOutstandingItemIds`、`supersededOutstandingItemIds`（未結項）：`not_found`、`other_project`、`not_pending`、`source_voided`、`held_by_cleanup`（另帶 `requestId`，指向保護該項目的進行中整理請求）、`not_earlier`、`not_saved`。
 - `parentSessionId`、`relatedSessionIds`（關聯）：`related_not_found`、`related_not_tracked`、`same_session`、`removed_by_person`（有人移除過這個關聯，不自動恢復）、`not_saved`。
-- `appliedKnowledgeIds`、`contradictedKnowledgeIds`（Knowledge）：`not_found`（這個專案沒有這筆）、`not_saved`（後來有了，但這筆 Session 還沒回報）。
+- `appliedKnowledgeIds`、`contradictedKnowledgeIds`（Knowledge）：`not_found`（這個專案沒有這筆）、`already_corrected`（這筆 Session 完成前已經改掉這個回報，不能改回；不必處理）、`not_saved`（後來有了，但這筆 Session 還沒回報）。
 
 `not_saved` 是現在就能補的，只有這種會帶 `tool`：用這筆 Session 的 `sessionId` 與該 id 呼叫它，重送結案就不再列出。未結項是 `work_resolve_outstanding_items`，Knowledge 是 `work_update_session_metadata`，id 都放回同名的參數；關聯是 `work_link_sessions`，id 放 `relatedSessionId`，`parentSessionId` 那一筆另帶 `relation: "continues"`，要一起送（省略時預設是 `related`）。
 
