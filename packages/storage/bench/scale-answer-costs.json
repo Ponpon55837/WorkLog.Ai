@@ -144,6 +144,10 @@
   },
   "knowledge.list": {
     "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list shows an exact number of Knowledge and of pages, so every active one is counted."
+      },
       "aggregated": {
         "issue": "#659",
         "reason": "The page shows the exact total of its list, and the total visits what it counts."

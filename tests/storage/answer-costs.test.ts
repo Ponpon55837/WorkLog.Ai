@@ -312,6 +312,7 @@ describe("scale-answer-costs.json", () => {
       ["sessions.list (all projects)", "aggregated"],
       ["sessions.cursor (all projects, rare Agent)", "growth"],
       ["session.detail", "growth"],
+      ["knowledge.list", "growth"],
       ["knowledge.list", "aggregated"],
       ["outstanding.list", "growth"],
       ["outstanding.list", "aggregated"],
