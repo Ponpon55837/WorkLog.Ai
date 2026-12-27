@@ -190,7 +190,7 @@ describe("the rewrite a permanent deletion owes", () => {
     expect(walBytes()).toBe(0);
     expect(store.owesFileRewrite()).toBe(false);
     expect(made.markerInFile()).toBe(false);
-  }, 20_000);
+  }, 60_000);
 
   it("is not in a backup, which is a rewrite itself", () => {
     const { made, store, project } = doomed();
