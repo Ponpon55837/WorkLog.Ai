@@ -496,6 +496,7 @@ class ProjectDataImportStreamReader {
   }
 
   private overLimit(capture: Capture): never {
+    assertImportableSchemaVersion(this.root);
     if (capture.row) throw new ProjectDataImportSyntaxError("row_too_large");
     throw new ProjectDataTransferError("invalid_input", "匯入檔格式錯誤：內容結構異常或過於龐大。");
   }
@@ -644,6 +645,7 @@ class ProjectDataImportStreamReader {
   }
 
   private validate(): ValidatedProjectDataImport {
+    assertImportableSchemaVersion(this.root);
     const envelope = projectDataImportEnvelopeSchema.safeParse(this.root);
     const structural: ZodIssueLike[] = envelope.success ? [] : (envelope.error.issues as ZodIssueLike[]);
     for (const [table, state] of this.tableStates) {
@@ -675,7 +677,6 @@ class ProjectDataImportStreamReader {
     const { bundle, ...choices } = data;
     const options = projectDataImportOptionsSchema.safeParse(choices);
     if (!options.success) throw invalidFormat(options.error.issues[0] as ZodIssueLike);
-    assertImportableSchemaVersion(bundle.schemaVersion);
 
     // Table order as the whole-file validation builds it, so the import audit's source digest matches the bundle path.
     const tables = Object.fromEntries(

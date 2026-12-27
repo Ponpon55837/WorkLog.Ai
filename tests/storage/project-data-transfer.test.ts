@@ -1826,37 +1826,9 @@ describe("portable project data transfer", () => {
       /schema 版本/,
     );
     const legacy = structuredClone(bundle) as unknown as { schemaVersion: number; tables: Record<string, unknown> };
-    legacy.schemaVersion = 22;
-    delete legacy.tables.outstanding_cleanup_requests;
-    delete legacy.tables.outstanding_cleanup_submissions;
-    delete legacy.tables.outstanding_cleanup_request_items;
-    delete legacy.tables.outstanding_cleanup_proposals;
-    delete legacy.tables.outstanding_cleanup_proposal_evidence;
-    const legacyEvents = legacy.tables.outstanding_item_events as ProjectDataRow[];
-    for (const event of legacyEvents) {
-      delete event.cleanup_request_id;
-      delete event.cleanup_proposal_id;
-    }
-    const parsedLegacy = projectDataExportSchema.safeParse(legacy);
-    expect(parsedLegacy.success).toBe(true);
-    if (parsedLegacy.success) {
-      expect(parsedLegacy.data.tables.outstanding_cleanup_requests).toEqual([]);
-      expect(parsedLegacy.data.tables.outstanding_cleanup_submissions).toEqual([]);
-      expect(parsedLegacy.data.tables.outstanding_cleanup_request_items).toEqual([]);
-      expect(parsedLegacy.data.tables.outstanding_cleanup_proposals).toEqual([]);
-      expect(parsedLegacy.data.tables.outstanding_cleanup_proposal_evidence).toEqual([]);
-    }
-    expect(
-      projectDataColumnValue(
-        "outstanding_item_events",
-        legacyEvents[0] ?? ({} as ProjectDataRow),
-        "cleanup_request_id",
-      ),
-    ).toBeNull();
     legacy.schemaVersion = 21;
     delete legacy.tables.outstanding_items;
     delete legacy.tables.outstanding_item_events;
-    expect(projectDataExportSchema.safeParse(legacy).success).toBe(true);
     expect(() => destination.previewProjectDataImport({ bundle: legacy as unknown as ProjectDataExport })).toThrow(
       /schema 版本/,
     );

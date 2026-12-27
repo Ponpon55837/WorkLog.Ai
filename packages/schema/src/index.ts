@@ -3086,7 +3086,7 @@ export function checkProjectDataBundleSummary(
   }
 }
 
-const projectDataExportBaseSchema = z
+const projectDataExportEnvelopeSchema = z
   .object({
     format: z.literal("work-intelligence-export"),
     formatVersion: z.literal([1, 2]),
@@ -3097,7 +3097,7 @@ const projectDataExportBaseSchema = z
   })
   .strict();
 
-const projectDataExportObjectSchema = projectDataExportBaseSchema.superRefine((bundle, context) => {
+export const projectDataExportSchema = projectDataExportEnvelopeSchema.superRefine((bundle, context) => {
   const addIssue: ProjectDataBundleIssueSink = (issue) => context.addIssue({ code: "custom", ...issue });
   let totalRows = 0;
   const times = new ProjectDataTimeFindings();
@@ -3118,44 +3118,6 @@ const projectDataExportObjectSchema = projectDataExportBaseSchema.superRefine((b
     addIssue,
   );
 });
-
-// The storage importer separately rejects unsupported versions.
-export function withLegacyProjectDataTables(input: unknown): unknown {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
-  const bundle = input as Record<string, unknown>;
-  const tables = bundle.tables;
-  if (
-    typeof bundle.schemaVersion !== "number" ||
-    bundle.schemaVersion >= 23 ||
-    !tables ||
-    typeof tables !== "object" ||
-    Array.isArray(tables)
-  ) {
-    return input;
-  }
-  const sourceTables = tables as Record<string, unknown>;
-  return {
-    ...bundle,
-    tables: {
-      ...sourceTables,
-      ...(bundle.schemaVersion < 22
-        ? {
-            outstanding_items: sourceTables.outstanding_items ?? [],
-            outstanding_item_events: sourceTables.outstanding_item_events ?? [],
-          }
-        : {}),
-      outstanding_cleanup_requests: sourceTables.outstanding_cleanup_requests ?? [],
-      outstanding_cleanup_submissions: sourceTables.outstanding_cleanup_submissions ?? [],
-      outstanding_cleanup_request_items: sourceTables.outstanding_cleanup_request_items ?? [],
-      outstanding_cleanup_proposals: sourceTables.outstanding_cleanup_proposals ?? [],
-      outstanding_cleanup_proposal_evidence: sourceTables.outstanding_cleanup_proposal_evidence ?? [],
-    },
-  };
-}
-
-export const projectDataExportSchema = z.preprocess(withLegacyProjectDataTables, projectDataExportObjectSchema);
-
-export const projectDataExportEnvelopeSchema = z.preprocess(withLegacyProjectDataTables, projectDataExportBaseSchema);
 
 export const projectDataExportRequestSchema = z
   .object({ scope: z.enum(["all", "project"]), projectId: z.string().trim().min(1).max(200).optional() })

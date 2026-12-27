@@ -371,17 +371,25 @@ function firstIssueMessage(issues: Parameters<typeof validationIssueMessage>[0][
   return validationIssueMessage(issues[0]) ?? "欄位驗證失敗。";
 }
 
-export function assertImportableSchemaVersion(schemaVersion: number): void {
-  if (schemaVersion > LATEST_SCHEMA_VERSION) {
+/**
+ * Refuses an import request whose file has a version outside `[OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION,
+ * LATEST_SCHEMA_VERSION]`. Asked before anything else of the file, since only the version says what the rest means. A
+ * version that is absent or no number is left to the schema, which refuses it as `invalid_input`.
+ */
+export function assertImportableSchemaVersion(request: unknown): void {
+  const { bundle } = (request ?? {}) as { bundle?: { schemaVersion?: unknown } | null };
+  const version = bundle?.schemaVersion;
+  if (typeof version !== "number") return;
+  if (version > LATEST_SCHEMA_VERSION) {
     throw new ProjectDataTransferError(
       "unsupported_schema",
-      `匯入檔使用較新的 schema 版本 ${schemaVersion}，此程式最高支援 ${LATEST_SCHEMA_VERSION}。請先更新 Work Intelligence 再匯入。`,
+      `匯入檔使用較新的 schema 版本 ${version}，此程式最高支援 ${LATEST_SCHEMA_VERSION}。請先更新 Work Intelligence 再匯入。`,
     );
   }
-  if (schemaVersion < OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION) {
+  if (version < OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION) {
     throw new ProjectDataTransferError(
       "unsupported_schema",
-      `匯入檔使用 schema 版本 ${schemaVersion}，此程式可匯入 ${OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION} 至 ${LATEST_SCHEMA_VERSION} 的匯出檔。`,
+      `匯入檔使用 schema 版本 ${version}，此程式可匯入 ${OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION} 至 ${LATEST_SCHEMA_VERSION} 的匯出檔。`,
     );
   }
 }
@@ -443,11 +451,11 @@ export class ValidatedProjectDataImport {
   }
 
   private static validateUnchecked(value: unknown): ValidatedProjectDataImport {
+    assertImportableSchemaVersion(value);
     const parsed = projectDataImportInputSchema.safeParse(value);
     if (!parsed.success) {
       throw new ProjectDataTransferError("invalid_input", `匯入檔格式錯誤：${firstIssueMessage(parsed.error.issues)}`);
     }
-    assertImportableSchemaVersion(parsed.data.bundle.schemaVersion);
     const input = parsed.data.bundle.tables;
     // Each row through the one row pipeline the streamed import runs, so both store and digest the same text.
     const tally = new SessionRedactionTally();
