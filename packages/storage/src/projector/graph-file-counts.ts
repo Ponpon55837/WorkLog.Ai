@@ -1,53 +1,92 @@
 /*
- * `graph_files` counts the lists of the Sessions in `session_paths` by the name as stored, which is what the graph calls
- * a file. With N(r) the names a `changed` row r stands for, at rest:
- *   graph_files = SELECT project, name, COUNT(*) FROM session_paths r, N(r) WHERE changed GROUP BY 1, 2
- * so its rows are the graph's file nodes and their entries its changed-file edges, for Sessions without a skip.
+ * What the graph's first page counts of a project's files. The graph calls a file a name as a Session lists it; with N(r)
+ * the names a changed row r of `session_paths` stands for, `graph_file_totals` holds at rest, per project:
+ *   edges = Σ |N(r)|     its changed-file edges
+ *   files = |⋃ N(r)|     its file nodes
+ * for the Sessions without a skip. A name joins or leaves the union only when no other Session lists it, which one seek
+ * of `session_paths` tells, so the names themselves are not kept again.
  */
+import { pathExact } from "@work-intelligence/core";
+import { throughIndex } from "../database-schema.js";
+import { PATHS_PER_SESSION } from "../session-path-rows.js";
 import type { PrepareOnce } from "./projector.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 import type { PathRow } from "./session-paths.js";
+
+type NamedRow = Pick<PathRow, "path_exact" | "stored_as">;
 
 /** `stored_as` of a row: the names one list spells `exact` with, or null when that is `exact` once. */
 export function storedAs(exact: string, names: readonly string[]): string | null {
   return names.length === 1 && names[0] === exact ? null : JSON.stringify(names);
 }
 
-/** N(r): the inverse of `storedAs`; the other end of a rename is listed by no name. */
-function listedNames(row: PathRow): readonly string[] {
-  if (!row.changed) return [];
+/** N(r) of a changed row: the inverse of `storedAs`. */
+function listedNames(row: NamedRow): readonly string[] {
   return row.stored_as === null ? [row.path_exact] : (JSON.parse(row.stored_as) as string[]);
 }
 
 /**
- * A stored name as `graph_files` keys it. SQLite text holds no unpaired surrogate, so each is written as U+0000 and its
- * code: a name with U+0000 of its own has no row, so two names never share a key.
+ * How often the lists of the project's live Sessions, other than Session `besides`, name the file so: exact below
+ * `enough`, where it stops. The rows passed on the way are those of the key's other spellings.
  */
-export function graphFileKey(name: string): string {
-  return name.replace(/\p{Surrogate}/gu, (half) => `\0${half.charCodeAt(0).toString(16)}`);
+export function entriesOf(
+  prepare: PrepareOnce,
+  file: { project: number; keyHash: number; name: string },
+  enough: number,
+  besides = -1,
+): number {
+  const exact = pathExact(file.name)!;
+  const sought = [file.keyHash, file.project, exact, besides] as const;
+  const listing = `FROM ${throughIndex("idx_session_paths_key", "sp")} WHERE sp.key_hash = ? AND sp.project = ?
+    AND sp.path_exact = ? AND sp.session_walk_seq <> ? AND sp.changed = 1`;
+  let entries = 0;
+  if (exact === file.name) {
+    const plain = prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 ${listing} AND sp.stored_as IS NULL LIMIT ?)`);
+    entries = (plain.get(...sought, enough) as { n: number }).n;
+    if (entries >= enough) return entries;
+  }
+  const spelled = prepare(`SELECT sp.path_exact, sp.stored_as ${listing} AND sp.stored_as IS NOT NULL`);
+  for (const row of spelled.iterate(...sought) as unknown as Iterable<NamedRow>) {
+    entries += listedNames(row).filter((name) => name === file.name).length;
+    if (entries >= enough) break;
+  }
+  return entries;
 }
 
-/** graph_files += Σ N(added) − Σ N(removed), per (project, name); a name left with no entry has no row. */
+/** What one Session's difference does to each project's totals; a project left with no edge has no row. */
 export function maintainGraphFiles(prepare: PrepareOnce, removed: readonly PathRow[], added: readonly PathRow[]): void {
-  const changes = new Map<string, { project: number; path: string; entries: number }>();
+  const names = new Map<string, { row: PathRow; name: string; was: boolean; is: boolean }>();
+  const totals = new Map<number, { files: number; edges: number }>();
   for (const [row, sign] of signedRows(removed, added)) {
-    const { project } = row;
-    for (const path of listedNames(row).map(graphFileKey)) {
-      const at = `${project}/${path}`;
-      const change = changes.get(at);
-      if (change) change.entries += sign;
-      else changes.set(at, { project, path, entries: sign });
+    if (!row.changed) continue;
+    const listed = listedNames(row);
+    const edges = (totals.get(row.project)?.edges ?? 0) + sign * listed.length;
+    totals.set(row.project, { files: 0, edges });
+    for (const name of listed) {
+      const at = `${row.project}/${name}`;
+      const change = names.get(at) ?? { row, name, was: false, is: false };
+      names.set(at, { ...change, [sign === 1 ? "is" : "was"]: true });
     }
   }
+  for (const { row, name, was, is } of names.values()) {
+    if (was === is) continue;
+    const file = { project: row.project, keyHash: row.key_hash, name };
+    const others = entriesOf(prepare, file, 1, Math.floor(row.id / PATHS_PER_SESSION));
+    if (others === 0) totals.get(row.project)!.files += is ? 1 : -1;
+  }
+  addToTotals(prepare, totals);
+}
+
+function addToTotals(prepare: PrepareOnce, totals: ReadonlyMap<number, { files: number; edges: number }>): void {
   const add = prepare(
-    `INSERT INTO graph_files (project, path, entries) VALUES (?, ?, ?)
-     ON CONFLICT (project, path) DO UPDATE SET entries = entries + excluded.entries RETURNING entries`,
+    `INSERT INTO graph_file_totals (project, files, edges) VALUES (?, ?, ?)
+     ON CONFLICT (project) DO UPDATE SET files = files + excluded.files, edges = edges + excluded.edges
+     RETURNING files, edges`,
   );
-  const drop = prepare("DELETE FROM graph_files WHERE project = ? AND path = ?");
-  for (const { project, path, entries } of changes.values()) {
-    if (entries === 0) continue;
-    const left = (add.get(project, path, entries) as { entries: number }).entries;
-    if (left < 0) throw new KeptCountError("graph_files");
-    if (left === 0) drop.run(project, path);
+  for (const [project, { files, edges }] of totals) {
+    if (files === 0 && edges === 0) continue;
+    const left = add.get(project, files, edges) as { files: number; edges: number };
+    if (left.files < 0 || left.edges < left.files) throw new KeptCountError("graph_file_totals");
+    if (left.edges === 0) prepare("DELETE FROM graph_file_totals WHERE project = ?").run(project);
   }
 }

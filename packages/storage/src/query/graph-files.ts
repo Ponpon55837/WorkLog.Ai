@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
-import { graphFileKey } from "../projector/graph-file-counts.js";
+import { entriesOf } from "../projector/graph-file-counts.js";
+import { preparedOnce } from "../projector/projector.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "../projector/session-paths.js";
 import { NEWEST_FIRST_SQL, pathsOfSession } from "../session-path-rows.js";
@@ -41,13 +42,13 @@ export interface GraphFileTotals {
   readonly edges: number;
 }
 
-/** From the counts the path projection keeps per name: one index range per project, a few steps per file. */
+/** From the totals the path projection keeps: one row per project. */
 function keptFileTotals(db: DatabaseSync, projectList: string): GraphFileTotals {
   return db
     .prepare(
-      `SELECT COUNT(*) AS files, COALESCE(SUM(g.entries), 0) AS edges
+      `SELECT COALESCE(SUM(g.files), 0) AS files, COALESCE(SUM(g.edges), 0) AS edges
        FROM ${byIdList("sqlite_autoindex_projects_1", "p")} ON p.id = ids.value
-       CROSS JOIN ${byRowid("graph_files", "g")} ON g.project = p.walk_seq`,
+       CROSS JOIN ${byRowid("graph_file_totals", "g")} ON g.project = p.walk_seq`,
     )
     .get(projectList) as unknown as GraphFileTotals;
 }
@@ -113,7 +114,7 @@ function listedTotals(
  * The exact totals in the caller's read transaction, whatever the projection's state. With K the live Sessions it
  * passed over, L(s) a Session's list and N(s) the names its rows stand for:
  *   edges = Σ entries + Σ over K of (|L(s)| − |N(s)|)
- *   files = |graph_files| + |{ (project, name) : name in L(s), s in K } not in graph_files|
+ *   files = Σ files + |{ (project, name) : name in L(s), s in K } that no Session with rows lists|
  * While the projection is built or behind, its rows say nothing of the present lists: every live Session is counted.
  */
 export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[]): GraphFileTotals {
@@ -125,21 +126,21 @@ export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[])
   const kept = keptFileTotals(db, projectList);
   if (completeness.state === "complete") return kept;
   const entries = fileEntriesOf(db);
-  const more = listedTotals(skippedSessions(db, projectList), (projectId, name) => entries(projectId, name) > 0);
+  const more = listedTotals(skippedSessions(db, projectList), (projectId, name) => entries(projectId, name, 1) > 0);
   return { files: kept.files + more.files, edges: kept.edges + more.edges };
 }
 
 /**
- * How many entries of the lists of the project's live Sessions name the file so, as far as the path projection has got;
- * 0 for a name none lists. One seek of the primary key. A name that is no path (one with U+0000) is not counted, and
- * only such a one could equal another's key.
+ * How many entries of the lists of the project's live Sessions name the file so, as far as the path projection has got,
+ * counted no further than `enough`; 0 for a name none lists or that is no path (one with U+0000).
  */
-export function fileEntriesOf(db: DatabaseSync): (projectId: string, path: string) => number {
-  const read = db.prepare(`SELECT entries FROM graph_files WHERE project = ${PROJECT_NUMBER_SQL} AND path = ?`);
-  return (projectId, path) => {
-    if (pathExact(path) === undefined) return 0;
-    const row = read.get(projectId, graphFileKey(path)) as { entries: number } | undefined;
-    return row?.entries ?? 0;
+export function fileEntriesOf(db: DatabaseSync): (projectId: string, path: string, enough: number) => number {
+  const prepare = preparedOnce(db);
+  return (projectId, path, enough) => {
+    const exact = pathExact(path);
+    const { project } = prepare(`SELECT ${PROJECT_NUMBER_SQL} AS project`).get(projectId) as { project: number | null };
+    if (exact === undefined || project === null) return 0;
+    return entriesOf(prepare, { project, keyHash: pathHash(projectId, pathKey(exact)), name: path }, enough);
   };
 }
 
@@ -189,15 +190,12 @@ export function* sessionsOfFile(
 }
 
 /**
- * |{ s : s is live, of the project, not broad and lists both files }|: the Sessions of the file with fewer entries,
- * each kept when the index has it under the other file too and its own row lists both. O(the fewer entries, and those
- * of the key's other spellings) seeks, and the rows of the Sessions both share.
+ * |{ s : s is live, of the project, not broad and lists both files }|: the Sessions of the first file, each kept when
+ * the index has it under the other file too and its own row lists both. O(the entries of the first file, and those of
+ * its key's other spellings) seeks, and the rows of the Sessions both share: the caller names the smaller file first.
  */
 export function sessionsOfBoth(db: DatabaseSync, projectId: string, paths: readonly [string, string]): number {
-  const entries = fileEntriesOf(db);
-  const [few, many] = [...paths]
-    .sort((a, b) => entries(projectId, a) - entries(projectId, b))
-    .map((path) => pathExact(path));
+  const [few, many] = paths.map(pathExact);
   if (few === undefined || many === undefined) return 0;
   const rows = db
     .prepare(

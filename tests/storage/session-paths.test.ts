@@ -427,7 +427,7 @@ describe("product writers", () => {
     w.settled();
     const bundle = JSON.stringify(w.store.exportProjectData({ type: "project", projectId: w.projects[0]!.id }));
     expect(bundle).toContain("changed_files_json");
-    expect(bundle).not.toMatch(/path_exact|path_stats|graph_files|session_paths/);
+    expect(bundle).not.toMatch(/path_exact|path_stats|graph_file_totals|session_paths/);
   });
 });
 
@@ -480,8 +480,9 @@ describe("redaction and restore", () => {
 describe("kept counts that lack what the rows lose", () => {
   /** What damages a count from outside, and a Session whose void then takes more from it than it holds. */
   const DAMAGES: ReadonlyArray<{ name: string; sql: string }> = [
-    { name: "a name's entries gone", sql: "DELETE FROM graph_files WHERE path = 'a.ts'" },
-    { name: "a name's entries too few", sql: "UPDATE graph_files SET entries = 0 WHERE path = 'a.ts'" },
+    { name: "a project's file totals gone", sql: "DELETE FROM graph_file_totals" },
+    { name: "a project's files too few", sql: "UPDATE graph_file_totals SET files = 0" },
+    { name: "a project's entries too few", sql: "UPDATE graph_file_totals SET edges = 1" },
     { name: "a path's counts gone", sql: "DELETE FROM path_stats WHERE path_key = 'a.ts'" },
     { name: "a path's Sessions too few", sql: "UPDATE path_stats SET session_count = 0 WHERE path_key = 'a.ts'" },
     { name: "a path's failures too few", sql: "UPDATE path_stats SET failed_count = 0 WHERE path_key = 'a.ts'" },
@@ -541,15 +542,17 @@ describe("kept counts that lack what the rows lose", () => {
     w.settled();
     resetProjection(w.db, SESSION_PATHS);
     slice(w.db, SESSION_PATHS, "walk", 2);
-    run(w.db, "DELETE FROM graph_files");
+    run(w.db, "DELETE FROM graph_file_totals");
     // A change queued during the build takes the row of a Session already walked.
     const [walked] = all<{ id: string }>(
       w.db,
-      "SELECT session_id AS id FROM session_paths ORDER BY session_id LIMIT 1",
+      "SELECT id FROM sessions WHERE walk_seq = (SELECT MIN(session_walk_seq) FROM session_paths)",
     );
     w.files(walked!.id, []);
     const before = pathTables(w.db);
-    expect(() => slice(w.db, SESSION_PATHS, "changes")).toThrow("graph_files does not hold what session_paths lost.");
+    expect(() => slice(w.db, SESSION_PATHS, "changes")).toThrow(
+      "graph_file_totals does not hold what session_paths lost.",
+    );
     expect(pathTables(w.db)).toEqual(before);
     expect(projectionStanding(w.db, SESSION_PATHS)).toMatchObject({ building: true });
   });
@@ -557,7 +560,7 @@ describe("kept counts that lack what the rows lose", () => {
   it("any other error fails the slice, and a deletion, whole", () => {
     // A reset inserts nothing, so it would go through.
     const w = damaged(DAMAGES[0]!.sql);
-    run(w.db, "CREATE TRIGGER planted BEFORE INSERT ON graph_files BEGIN SELECT RAISE(ABORT, 'planted'); END");
+    run(w.db, "CREATE TRIGGER planted BEFORE INSERT ON graph_file_totals BEGIN SELECT RAISE(ABORT, 'planted'); END");
     const before = pathTables(w.db);
     expect(() => slice(w.db, SESSION_PATHS, "changes")).toThrow("planted");
     expect(() => w.store.deleteSession(w.id)).toThrow(expect.objectContaining({ code: "session_delete_failed" }));

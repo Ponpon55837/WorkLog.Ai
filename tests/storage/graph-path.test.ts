@@ -638,7 +638,7 @@ describe("graph path search", () => {
         .prepare("SELECT id FROM sessions WHERE walk_seq IN (SELECT session_walk_seq FROM session_paths)")
         .all() as Array<{ id: string }>;
       expect(built).toHaveLength(1);
-      const [{ path }] = f.db.prepare("SELECT path FROM graph_files").all() as [{ path: string }];
+      const [{ path }] = f.db.prepare("SELECT path_exact AS path FROM session_paths").all() as [{ path: string }];
       // Its own file is one relation away, and the rows that say so are there.
       for (const from of [file("a"), `session:${built[0]!.id}`]) {
         const answer = f.store.getGraphPath({ from, to: `file:${owner.id}:${path}` }) as unknown as PathResult;

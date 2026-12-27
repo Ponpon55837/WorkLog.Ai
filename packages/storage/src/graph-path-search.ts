@@ -102,7 +102,8 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
  * project's history. Each node's relations are one lazy stream of candidates; a statement's WHERE holds only what its
  * index serves, and everything else that decides whether a row is a relation (a voided Session, a project that is not
  * tracked or out of scope, a removed Knowledge) is returned as a column and decided here, so every row SQLite reads is
- * a candidate this search pays for. One meter of `maxEdges` candidates serves the whole search.
+ * a candidate this search pays for, but for the rows of a file's other spellings (case, Unicode form), which stand in
+ * the same index range. One meter of `maxEdges` candidates serves the whole search.
  *
  * Shortest-path proof: `closed` counts a side's fully expanded levels, so between two levels each side holds exactly the
  * nodes within `closed` of its start. While no node is held by both, the distance is above closed_from + closed_to: a
@@ -131,6 +132,8 @@ export class GraphPathSearch {
   private askedRoot: string | undefined;
   private includeDerived = false;
   private readonly fileEntries: ReturnType<typeof fileEntriesOf>;
+  /** The least number of candidates the budget does not cover. */
+  private readonly uncovered: number;
 
   public constructor(
     private readonly db: DatabaseSync,
@@ -138,6 +141,7 @@ export class GraphPathSearch {
     private readonly budget: PathSearchBudget = PATH_SEARCH_BUDGET,
   ) {
     this.fileEntries = fileEntriesOf(db);
+    this.uncovered = budget.maxEdges + 1;
   }
 
   /** In the caller's read transaction, after its try to bring the path index up to date. */
@@ -295,17 +299,23 @@ export class GraphPathSearch {
    * more Sessions than the meter, so a path costs at most the meter and the smaller file of that one edge.
    */
   private coChanged(a: GraphNode, b: GraphNode): GraphEdge {
-    const paths = [a.label, b.label] as const;
-    const count = sessionsOfBoth(this.db, a.projectId!, paths);
+    const [few, many] = this.expansionSize(b.id) < this.expansionSize(a.id) ? [b, a] : [a, b];
+    const count = sessionsOfBoth(this.db, a.projectId!, [few.label, many.label]);
     return coChangedEdge(a.id, b.id, Math.max(DEFAULT_CO_CHANGE_SESSIONS, count));
   }
 
   /**
-   * What reading the side's waiting nodes will cost, in candidates; the lighter side is expanded next, which the proof
-   * does not depend on. So an end that a few candidates read whole is not kept waiting by a file every Session changed.
+   * What reading the side's waiting nodes will cost, in candidates, or `uncovered` when that is more than the budget;
+   * the lighter side is expanded next, which the proof does not depend on. So an end that a few candidates read whole is
+   * not kept waiting by a file every Session changed.
    */
   private weight(side: SearchSide): number {
-    return side.frontier.reduce((sum, id) => sum + this.expansionSize(id), 0);
+    let sum = 0;
+    for (const id of side.frontier) {
+      sum += this.expansionSize(id);
+      if (sum >= this.uncovered) return this.uncovered;
+    }
+    return sum;
   }
 
   private expansionSize(nodeId: string): number {
@@ -314,11 +324,14 @@ export class GraphPathSearch {
     return size;
   }
 
-  /** A project's Sessions, a file's entries in their lists, and 1 for a node of another kind, whose relations are few. */
+  /**
+   * A project's Sessions, a file's entries in their lists, and 1 for a node of another kind, whose relations are few.
+   * Counted no further than the budget: past it neither side could expand the node whole.
+   */
   private readSize(nodeId: string): number {
     const parsed = parseNodeId(nodeId);
     if (parsed?.kind === "project") return this.projectWeight(parsed.parts[0]!);
-    return parsed?.kind === "file" ? this.fileEntries(parsed.parts[0]!, parsed.parts[1]!) : 1;
+    return parsed?.kind === "file" ? this.fileEntries(parsed.parts[0]!, parsed.parts[1]!, this.uncovered) : 1;
   }
 
   /**
@@ -417,7 +430,7 @@ export class GraphPathSearch {
   }
 
   private fileInScope(projectId: string, path: string): boolean {
-    return this.inScope(projectId) && this.fileIndexReadable(projectId) && this.fileEntries(projectId, path) > 0;
+    return this.inScope(projectId) && this.fileIndexReadable(projectId) && this.fileEntries(projectId, path, 1) > 0;
   }
 
   private knowledgeNode(row: KnowledgeNodeRow): GraphNode {
@@ -462,7 +475,7 @@ export class GraphPathSearch {
       : undefined;
   }
 
-  /** A project's live Sessions, counted no further than the budget: past it neither side could expand it whole. */
+  /** A project's live Sessions, counted no further than the budget. */
   private projectWeight(projectId: string): number {
     return (
       this.db
@@ -470,7 +483,7 @@ export class GraphPathSearch {
           `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${LIVE_SESSIONS_OF_PROJECT}
             WHERE s.project_id = ? AND s.voided_at IS NULL LIMIT ?)`,
         )
-        .get(projectId, this.budget.maxEdges + 1) as { n: number }
+        .get(projectId, this.uncovered) as { n: number }
     ).n;
   }
 

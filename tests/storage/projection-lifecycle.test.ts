@@ -222,7 +222,7 @@ describe("permanent deletion", () => {
           "session_path_sets",
           "session_paths",
           "path_stats",
-          "graph_files",
+          "graph_file_totals",
           "search_documents",
         ].map((table) => w.db.prepare(`SELECT * FROM ${table}`).all());
       const held = facts();

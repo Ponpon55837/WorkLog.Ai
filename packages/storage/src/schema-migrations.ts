@@ -2913,12 +2913,11 @@ const MIGRATIONS: SchemaMigration[] = [
     name: "graph-files",
     // Derived like the rest of migration 77: no row is filled in here, version 2 of the path projection builds them.
     sql: `ALTER TABLE session_paths ADD COLUMN stored_as TEXT;
-      CREATE TABLE graph_files (
-        project INTEGER NOT NULL,
-        path TEXT NOT NULL,
-        entries INTEGER NOT NULL,
-        PRIMARY KEY (project, path)
-      ) WITHOUT ROWID;`,
+      CREATE TABLE graph_file_totals (
+        project INTEGER PRIMARY KEY,
+        files INTEGER NOT NULL,
+        edges INTEGER NOT NULL
+      );`,
   },
   {
     version: 79,

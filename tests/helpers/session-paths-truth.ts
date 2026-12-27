@@ -176,7 +176,7 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
   const rows: Row[] = [];
   const skips: Row[] = [];
   const stats = new Map<string, Row>();
-  const files = new Map<string, Row>();
+  const files = new Map<string, { names: Set<unknown>; edges: number }>();
   const sessions = all<Session>(
     db,
     `SELECT id, project_id, completed_at, walk_seq, voided_at, changed_files_confirmed, changed_files_json,
@@ -186,7 +186,7 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
     const own = sessionTruth(session, bits);
     for (const row of own.rows) rows.push(row);
     for (const reason of own.skips) skips.push({ entity_id: session.id, reason, project_id: session.project_id });
-    // Every name a Session with rows lists, as stored; half a surrogate pair is spelled out, as SQLite text cannot hold it.
+    // Every name a Session with rows lists, as stored.
     const names = own.rows.flatMap((row) =>
       row.changed === 0
         ? []
@@ -194,13 +194,10 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
           ? [row.path_exact]
           : (JSON.parse(String(row.stored_as)) as string[]),
     );
-    for (const name of names) {
-      const path = [...String(name)]
-        .map((c) => (/^[\ud800-\udfff]$/.test(c) ? `\0${c.charCodeAt(0).toString(16)}` : c))
-        .join("");
-      const at = JSON.stringify([session.project_id, path]);
-      const entries = ((files.get(at)?.entries as number | undefined) ?? 0) + 1;
-      files.set(at, { project_id: session.project_id, path, entries });
+    if (names.length > 0) {
+      const held = files.get(session.project_id) ?? { names: new Set(), edges: 0 };
+      for (const name of names) held.names.add(name);
+      files.set(session.project_id, { ...held, edges: held.edges + names.length });
     }
     // A Session counts for a key when it lists some spelling of it as changed and lists at most 20 names.
     const listed = own.rows.filter((row) => row.counted === 1);
@@ -227,7 +224,10 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
   return {
     rows: sorted(rows, "session_id", "path_exact"),
     stats: sorted([...stats.values()], "project_id", "path_key"),
-    files: sorted([...files.values()], "project_id", "path"),
+    files: sorted(
+      [...files].map(([project_id, { names, edges }]) => ({ project_id, files: names.size, edges })),
+      "project_id",
+    ),
     skips: sorted(skips, "entity_id", "reason"),
   };
 }
@@ -260,9 +260,8 @@ export function pathTables(db: DatabaseSync) {
       "path_key",
     ),
     files: sorted(
-      all(db, `SELECT ${idOf("projects", "p.project")} AS project_id, path, entries FROM graph_files p`),
+      all(db, `SELECT ${idOf("projects", "p.project")} AS project_id, files, edges FROM graph_file_totals p`),
       "project_id",
-      "path",
     ),
     skips: sorted(
       all(db, "SELECT entity_id, reason, project_id FROM projection_skips WHERE name = 'session_paths'"),

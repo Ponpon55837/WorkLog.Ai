@@ -65,8 +65,17 @@ export interface Derived {
   readonly skips?: ReadonlyArray<{ readonly reason: SkipReason; readonly projectId: string | null }>;
 }
 
-/** `db.prepare`, once for each text within a slice. */
+/** `db.prepare`, once for each text. */
 export type PrepareOnce = (sql: string) => StatementSync;
+
+export function preparedOnce(db: DatabaseSync): PrepareOnce {
+  const statements = new Map<string, StatementSync>();
+  return (sql) => {
+    let found = statements.get(sql);
+    if (!found) statements.set(sql, (found = db.prepare(sql)));
+    return found;
+  };
+}
 
 /** @internal test-only until a product projection is written. */
 export interface ProjectionDefinition {
@@ -153,15 +162,10 @@ interface Slice {
 }
 
 function sliceOf(db: DatabaseSync): Slice {
-  const statements = new Map<string, StatementSync>();
   const tables = new Map<string, ReturnType<Slice["table"]>>();
   return {
     db,
-    statement(sql) {
-      let found = statements.get(sql);
-      if (!found) statements.set(sql, (found = db.prepare(sql)));
-      return found;
-    },
+    statement: preparedOnce(db),
     table(name) {
       let found = tables.get(name);
       if (!found) {
