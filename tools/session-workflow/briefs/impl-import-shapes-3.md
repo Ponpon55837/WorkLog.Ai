@@ -4,7 +4,8 @@
 不變式範圍：單點（匯入的 JSON 欄存成一種寫法；網頁遇到不認得的名稱有退路）
 共用狀態：無（不新增存下的狀態）
 先前 WI：S/wi-q/q-imp3-ctx.out、S/wi-q/q-imp3-rec.out、S/wi-q/q-imp3-kn.out
-研究：S/redesign/research-import-shapes-r3.md；裁定全在下面
+研究：S/redesign/research-import-shapes-r3.md；顧問：S/redesign/advice-catchup-canon.md；裁定全在下面
+退一步：「停止再加檢查」「只拒收重複鍵」都比過；採用的做法刪掉一個舊函式、加一個，規則數不變。某一項做起來比刪掉更複雜就停下回報。
 畫面基準：不適用（只補退路文字，不改版面）
 Agent 看得到的回應：不變（理由：正常資料的回應逐字相同）
 
@@ -16,13 +17,19 @@ Agent 看得到的回應：不變（理由：正常資料的回應逐字相同�
 
 ## 式子
 ```
-stored(c) = JSON.stringify(JSON.parse(檔案的值))      產品寫的值本來就等於它自己，不變
+canon(v) = JSON.stringify(JSON.parse(v))；匯入存下的 ∈ 產品寫得出的寫法
+canon(canon(v)) = canon(v)；產品寫的 v：canon(v) = v
 顯示(名稱) = 表裡有就用，沒有就是「未提供／未知」      用 Object.hasOwn 判斷，不可以查到原型上的東西
 ```
 
 ## 要做的事（一項一個提交）
 1. **網頁查表的退路。** `verification.status` 是 `partial` 時整個工作清單丟例外（`SessionRow.vue:69`）。`verificationOf` 遇到不認得的名稱回 `not_supplied`。同類一起：`grep -rn "verificationStatus\[" apps/web/src` 的每一處、慣例撤回的 `by`／`reason` 標籤、匯出的 Markdown；一個共用的小函式，不要每處各寫一份。
-2. **每個 JSON 欄存成一種寫法。** 重複的鍵，SQLite 取第一個、JSON.parse 取最後一個，同一筆會顯示兩種內容。匯入時存 `stringify(parse(v))`，在 `importedForm` 一處做，順序：統一寫法 → null 處理 → 遮蔽。不要去改各個 SQL。證明：四個舊版寫出的檔逐字不變；重複鍵、多餘空白、大整數、`__proto__` 鍵匯入後，所有讀者看到同一個值；同檔再匯入 0 變動。量 5 萬筆的時間。
+2. **每個 JSON 欄存成一種寫法。** 重複的鍵，SQLite 取第一個、JSON.parse 取最後一個，同一筆會顯示兩種內容。
+   - 新函式一個，放 `project-data-json-shapes.ts`：匯出欄裡名稱以 `_json` 結尾的，文字能解析就換成 canon，不能解析原樣返回給既有檢查拒收；沒變動回同一個列物件。
+   - `importedRow` 第一步呼叫：canon → 提交資訊 → 時間改寫 → null 處理 → 遮蔽 → 形狀檢查。
+   - 刪掉 `STORED_LISTS`、`parsedList`、`compactStoredLists`（同一件事的舊做法），改寫那段註解。
+   - 證明：四個舊版自己寫出的檔，每個 JSON 格 canon(v) 等於 v，有例外就停下回報，不加白名單；重複鍵三例在 MCP handoff、REST、清單篩選一致；同檔再匯入 0 變動；匯出 → 匯入 → 匯出相同；遮蔽後再 canon 不變；`knowledge-feedback` 用 SQL 寫的 `seen_json` 與 `json_object` 那欄寫入後 canon(v) 等於 v（SQLite 會把實數寫成 1.0，這條釘住欄裡只有文字）。5 萬與 20 萬筆的時間和基準比。
+   - 不加檢查、寫進文件：孤立代理字元與 2^53 以上的整數，兩個解析器仍讀得不同；大整數會被四捨五入。
 3. **歷史欄位逐字顯示**：`changedValuesSql` 改用 `snapshot -> part.fullkey`，拿掉 CASE；`-0`、孤立代理字元、大整數、`1.10`、含引號與 `$` 的鍵都和存的逐字相同。
 4. **串流讀取器的物件用 `Object.create(null)`**，`__proto__` 不能冒充版本，兩條路徑結果相同。
 5. **自己存的報告遮蔽後變長就打不開**：`base()` 用輸入的長度上限檢查已遮蔽的值，改用讀取用的形狀。
