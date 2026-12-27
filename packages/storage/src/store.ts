@@ -373,6 +373,7 @@ import {
 } from "./session-agent-read-service.js";
 import {
   completes,
+  insertVerificationUpdate,
   sessionCompleted,
   SessionRecordService,
   type LinkProblem,
@@ -3163,7 +3164,8 @@ export class WorkIntelligenceStore {
           sessionCompleted(this.db, sessionId, held, facts, createdAt);
         }
         if (sanitizedVerification && !sameVerification(rewritten.verification, sanitizedVerification.value)) {
-          this.sessionRecords.insertVerificationUpdate(
+          insertVerificationUpdate(
+            this.db,
             sessionId,
             "agent",
             rewritten.verification,

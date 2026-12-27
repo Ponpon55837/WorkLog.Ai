@@ -130,6 +130,8 @@ const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAM
 const KNOWLEDGE_BY_IDS_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value ORDER BY ids.key`;
 const FORK_RULES_LIMIT = 20;
+/** The fields a person or an Agent writes into a Knowledge item, in the order its history lists them. */
+const KNOWLEDGE_CONTENT_FIELDS = ["kind", "title", "body", "tags", "references", "status", "appliesTo"] as const;
 /** An active Knowledge item replacing `k`, found through the index of replacements by what they replace. */
 const ACTIVE_SUCCESSOR_SQL = (alias: string) => `SELECT 1 FROM ${throughIndex("idx_knowledge_supersedes", "successor")}
   WHERE successor.supersedes_id = ${alias}.id AND successor.status = 'active'`;
@@ -280,6 +282,19 @@ function withdrawConvention(
   delete record.conventionConfirmedAt;
   record.conventionWithdrawal = { at, by, reason };
   return true;
+}
+
+/** What a write that turns `before` into `after` is called in the history, and the fields whose value it replaced. */
+function knowledgeChange(
+  before: KnowledgeRecord,
+  after: KnowledgeRecord,
+): { action: KnowledgeAuditAction; changedFields: string[] } {
+  const changedFields = KNOWLEDGE_CONTENT_FIELDS.filter(
+    (field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
+  ) as string[];
+  if (before.conventionConfirmedAt !== after.conventionConfirmedAt) changedFields.push("convention");
+  const action = before.status === after.status ? "updated" : after.status === "archived" ? "archived" : "restored";
+  return { action, changedFields };
 }
 
 function countsOf({ changes, direct }: ShownChanges): LaterCounts {
@@ -914,18 +929,7 @@ export class KnowledgeService {
         const conventionWithdrawn = conventionReason
           ? withdrawConvention(next, conventionReason, actor, updatedAt)
           : false;
-        const changedFields = [
-          ...(current.kind !== next.kind ? ["kind"] : []),
-          ...(current.title !== next.title ? ["title"] : []),
-          ...(current.body !== next.body ? ["body"] : []),
-          ...(JSON.stringify(current.tags) !== JSON.stringify(next.tags) ? ["tags"] : []),
-          ...(JSON.stringify(current.references) !== JSON.stringify(next.references) ? ["references"] : []),
-          ...(current.status !== next.status ? ["status"] : []),
-          ...(JSON.stringify(current.appliesTo) !== JSON.stringify(next.appliesTo) ? ["appliesTo"] : []),
-          ...(conventionWithdrawn ? ["convention"] : []),
-        ];
-        const action: KnowledgeAuditAction =
-          current.status !== next.status ? (next.status === "archived" ? "archived" : "restored") : "updated";
+        const { action, changedFields } = knowledgeChange(current, next);
 
         const written = this.db
           .prepare(
