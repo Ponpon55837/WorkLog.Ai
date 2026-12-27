@@ -188,6 +188,12 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     },
   );
 
+  it("counts a report once when the page ends among those of its time", () => {
+    const { f, root } = seeded(1, 9);
+    const evidence = Array.from({ length: 9 }, (_, index) => first(f, root, index + 1).knowledge.evidence?.confirmed);
+    expect(evidence).toEqual(Array(9).fill(9));
+  });
+
   it("refuses a cursor of another record or a malformed one", () => {
     const { f, root } = seeded(150, 150);
     const cursor = nextOf(first(f, root, 100).history.completeness);
