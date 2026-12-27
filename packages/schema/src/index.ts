@@ -95,6 +95,7 @@ export * from "./imported-json.js";
 import { cursorSchema } from "./cursor.js";
 import { COMMIT_PREFIX_MESSAGE, COMMIT_PREFIX_PATTERN, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
 export {
+  COMMIT_PREFIX_SOURCE,
   isCommitPrefix,
   isFullOid,
   isValidBranchName,
