@@ -39,6 +39,7 @@ import { SearchExcerpts } from "./search-excerpts.js";
 import { readHitHeaders, type HitHeader, type HitHeaders } from "./search-hit-headers.js";
 import { basenameHashes, pathHash } from "./search-path-keys.js";
 import { scoredChunks, type ScoredChunk } from "./search-scored-chunks.js";
+import { readTermHits } from "./search-term-hits.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import type { ProjectionRead } from "./projector/projector.js";
@@ -1011,33 +1012,19 @@ export class SearchRepository {
     return factors;
   }
 
-  /** The chunk count, read from the full-text table's own list of its rows: the narrowest B-tree with one row each. */
-  private chunkCount(): number {
-    return (this.db.prepare("SELECT COUNT(*) AS count FROM search_fts_docsize").get() as { count: number }).count;
-  }
-
   private scoreTerms(
     terms: string[],
     accumulator: (type: DocType, id: string, projectId: string, date: string) => DocAccumulator,
     options: RecallOptions,
   ): { idf: number[]; totalIdf: number } {
-    const totalChunks = this.chunkCount();
-    const countStatement = this.db.prepare("SELECT COUNT(*) AS count FROM search_fts WHERE search_fts MATCH ?");
-    const termCounts = terms.map((term) => (countStatement.get(ftsTermExpression(term)) as { count: number }).count);
-    const idf = termCounts.map((count) => Math.log(1 + (totalChunks - count + 0.5) / (count + 0.5)));
-    const totalIdf = idf.reduce((sum, value) => sum + value, 0);
-    if (totalIdf === 0) {
-      return { idf, totalIdf };
-    }
-
     const rows = this.scoredChunksOf(terms, options);
-    const termSets = this.termMembership(terms, termCounts, rows.length);
+    const { idf, holds } = readTermHits(this.db, terms, rows.length > 0);
 
     for (const row of rows) {
       const { field, verification } = row.kind;
       const doc = accumulator(row.type, row.docId, row.projectId, row.date);
-      termSets.forEach((set, index) => {
-        if (set.has(row.id)) {
+      holds.forEach((holdsTerm, index) => {
+        if (holdsTerm(row.id)) {
           doc.terms.add(index);
           if (field !== "raw" && field !== "verificationGaps") doc.structuredTerms.add(index);
         }
@@ -1060,33 +1047,12 @@ export class SearchRepository {
       }
       doc.fields.set(field, (doc.fields.get(field) ?? 0) + score);
     }
-    return { idf, totalIdf };
+    return { idf, totalIdf: idf.reduce((sum, value) => sum + value, 0) };
   }
 
   private scoredChunksOf(terms: string[], options: RecallOptions): ScoredChunk[] {
     const match = terms.map(ftsTermExpression).join(" OR ");
     return scoredChunks(this.db, match, this.scopeClause("d", options), options.projectId || undefined);
-  }
-
-  private termMembership(
-    terms: string[],
-    termCounts: number[],
-    returnedRows: number,
-  ): Array<{ has(chunkId: number): boolean }> {
-    const none = { has: () => false };
-    const matchedTerms = termCounts.filter((count) => count > 0).length;
-    if (returnedRows === 0) {
-      return terms.map(() => none);
-    }
-    if (matchedTerms === 1) {
-      return termCounts.map((count) => (count > 0 ? { has: () => true } : none));
-    }
-    const matchStatement = this.db.prepare("SELECT rowid AS id FROM search_fts WHERE search_fts MATCH ?");
-    return terms.map((term, index) =>
-      termCounts[index] === 0
-        ? none
-        : new Set((matchStatement.all(ftsTermExpression(term)) as Array<{ id: number }>).map((row) => row.id)),
-    );
   }
 
   private scoreSynonyms(
