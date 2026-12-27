@@ -1463,7 +1463,8 @@ export class KnowledgeService {
             projectId: project.id,
             knowledgeId: superseded.id,
             verdict: "supersede",
-            review: input.review,
+            seen: input.review?.seen,
+            reason: input.review && redactText(input.review.reason.trim()).value,
             successorId: knowledge.id,
             at: createdAt,
           });
@@ -1726,7 +1727,8 @@ export class KnowledgeService {
           projectId: project.id,
           knowledgeId: next.id,
           verdict: input.confirm ? "confirm" : "archive",
-          review: input.review,
+          seen: input.review?.seen,
+          reason: input.review && redactText(input.review.reason.trim()).value,
           at: updatedAt,
         });
         const restored = current.status !== "active" && next.status === "active";
@@ -1781,21 +1783,17 @@ export class KnowledgeService {
     return supersededKnowledge(this.db, [id], new Map([[id, { id, projectId, status: "active", supersedesId }]]));
   }
 
-  /** Stores the verdict a general tool's write was; one an Agent review gave is stored by the review. */
+  /** Stores the verdict a general tool's write was, its reason masked; one an Agent review gave is stored by the review. */
   private recordVerdictOf(
     judged: JudgedWrite,
     write: Omit<Parameters<typeof recordDirectVerdict>[1], "id" | "seen" | "reason"> & {
-      review: RecordKnowledgeInput["review"];
+      seen: string | undefined;
+      reason: string | undefined;
     },
   ): void {
     if (!judged.direct) return;
-    const { review, ...verdict } = write;
-    recordDirectVerdict(this.db, {
-      ...verdict,
-      id: judged.verdictId!,
-      seen: review?.seen ?? "",
-      reason: review ? redactText(review.reason.trim()).value : "",
-    });
+    const { seen = "", reason = "", ...verdict } = write;
+    recordDirectVerdict(this.db, { ...verdict, id: judged.verdictId!, seen, reason });
   }
 
   /**
