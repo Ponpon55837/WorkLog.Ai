@@ -314,6 +314,16 @@ export function normalizePath(raw: string, projects: readonly PathContext[] = []
   return key;
 }
 
+/** `normalizePath` for the projects, worked out once for each spelling. */
+export function pathKeys(projects: readonly PathContext[]): (path: string) => string {
+  const known = new Map<string, string>();
+  return (path) => {
+    let key = known.get(path);
+    if (key === undefined) known.set(path, (key = normalizePath(path, projects)));
+    return key;
+  };
+}
+
 export function normalizeReference(reference: string, projects: PathContext[] = []): NormalizedReference[] {
   const results: NormalizedReference[] = [];
   for (const part of reference.split(REFERENCE_SEPARATOR)) {

@@ -11,7 +11,7 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { subjectIndex, subjectOf, type Subject } from "./projector/knowledge-waiting.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
-import { normalizePath, type PathContext } from "./search-text.js";
+import { pathKeys, type PathContext } from "./search-text.js";
 
 export interface AppliesToBreadthScan {
   breadth?: KnowledgeWriteBreadth;
@@ -82,18 +82,7 @@ export function breadthWindowOf(
     sessions: Math.min(rows.length, BREADTH_SCAN_LIMIT),
     truncated: rows.length > BREADTH_SCAN_LIMIT,
     sessionsOf,
-    comparedAs: comparedOnce(context),
-  };
-}
-
-function comparedOnce(context: PathContext): (file: string) => string {
-  const compared = new Map<string, string>();
-  return (file) => {
-    const held = compared.get(file);
-    if (held !== undefined) return held;
-    const path = normalizePath(file, [context]);
-    compared.set(file, path);
-    return path;
+    comparedAs: pathKeys([context]),
   };
 }
 

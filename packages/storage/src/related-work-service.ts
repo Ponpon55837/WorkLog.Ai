@@ -20,7 +20,7 @@ import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import { pathHash, CHANGED_PATHS } from "./projector/session-paths.js";
 import { linkedSessionRows } from "./query/link-candidates.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
-import { normalizePath, type PathContext } from "./search-text.js";
+import { pathKeys, type PathContext } from "./search-text.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { parseChangedFiles } from "./stored-json.js";
@@ -62,12 +62,7 @@ const NO_FILE = /^(?:\.{0,2}(?:\/\.{1,2})*$|\/|[a-z]:\/)/;
 
 /** The files of a stored list as one project names them. */
 function fileReader(context: PathContext): (listed: readonly string[]) => Set<string> {
-  const known = new Map<string, string>();
-  const nameOf = (path: string): string => {
-    let name = known.get(path);
-    if (name === undefined) known.set(path, (name = normalizePath(path, [context])));
-    return name;
-  };
+  const nameOf = pathKeys([context]);
   return (listed) => new Set(listed.map(nameOf).filter((path) => !NO_FILE.test(path)));
 }
 

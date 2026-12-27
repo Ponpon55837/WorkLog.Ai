@@ -13,7 +13,7 @@ import type { OutstandingItemFocus } from "./outstanding-item-service.js";
 import { createPathQueryCounter } from "./path-query-counter.js";
 import { windowHit } from "./query/scan-window.js";
 import { perTrackedProject } from "./query/single-candidate.js";
-import { normalizePath, parseQueryWords, type PathContext } from "./search-text.js";
+import { parseQueryWords, pathKeys, type PathContext } from "./search-text.js";
 import { createTermCounter } from "./term-counter.js";
 
 /** One item of the answer: its marks, not its content. */
@@ -92,15 +92,6 @@ const MAX_SOURCES = 20;
 
 function firstDistinct<T>(values: Iterable<T>, count: number): T[] {
   return [...new Set(values)].slice(0, count);
-}
-
-function pathKeys(projects: readonly PathContext[]): (path: string) => string {
-  const known = new Map<string, string>();
-  return (path) => {
-    let key = known.get(path);
-    if (key === undefined) known.set(path, (key = normalizePath(path, projects)));
-    return key;
-  };
 }
 
 function pathContexts(db: DatabaseSync, projectId: string | undefined): PathContext[] {
