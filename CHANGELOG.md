@@ -120,6 +120,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A report counts a hotspot from the period's finished Sessions, as its totals do; Sessions still in progress no longer raise it. The Hotspots page still counts every Session (#659). / 報告的熱點只計這段期間已完成的 Session，和同一份報告的總數一致；進行中的不再算進去。熱點頁仍計全部（#659）。
 - The list of Knowledge that later work put in doubt no longer names a record without saying why when another connection confirms it while the list is read (#659). / 列出可能過時的 Knowledge 時，別的連線剛好在這時確認其中一筆，也不會再列出卻沒有標記（#659）。
 - `verification.gaps` is accepted with any verification status, and the Web editor no longer drops the gaps of a Session that is in progress or not run. / 任何驗證狀態都可以帶 `verification.gaps`，網頁編輯器不再清掉進行中或未執行 Session 的未驗證範圍。
 - **Search finds Japanese words with a long vowel mark, and words with combining marks (storage, Web, MCP).** `サーバー` was cut into single characters, and Thai or Hindi words lost their vowel marks or were not indexed. The index is rebuilt by the 1.8 upgrade. In a database that mixes Japanese, Thai or Hindi text, the order of search results may differ slightly from before.

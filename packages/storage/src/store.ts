@@ -1659,8 +1659,9 @@ export class WorkIntelligenceStore {
   }
 
   /**
-   * `report` with the period's hotspots among its risks, in the caller's read transaction, after it tried to catch the
-   * path index up. While the index is not current the report says so; unreadable, it adds no hotspot risk.
+   * `report` with the period's hotspots among its risks, counted from its finished Sessions as its totals are, in the
+   * caller's read transaction, after it tried to catch the path index up. While the index is not current the report says
+   * so; unreadable, it adds no hotspot risk.
    */
   private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"], language: DisplayLanguage): WorkReport {
     const hotspots = this.hotspots.hotspots({
@@ -1668,6 +1669,7 @@ export class WorkIntelligenceStore {
       range,
       limit: REPORT_HOTSPOT_LIMIT,
       groupBy: "file",
+      finishedOnly: true,
     });
     const risks = hotspots.items
       .filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS)

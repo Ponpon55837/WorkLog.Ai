@@ -40,6 +40,8 @@ export interface HotspotOptions {
   range?: CalendarRange;
   limit: number;
   groupBy: HotspotGroup;
+  /** Leaves out the Sessions still in progress, as a report does; without it they count. */
+  finishedOnly?: boolean;
 }
 
 export interface HotspotAnswer {
@@ -112,6 +114,10 @@ interface Fact {
 }
 
 const RECENT_SESSIONS = 5;
+
+/** The condition of `finishedOnly` on a row of the path index: a status it could not read is none, so it counts. */
+const finishedSql = (alias: string, finishedOnly: boolean | undefined): string =>
+  finishedOnly ? `AND ${alias}.verification_status <> 'in_progress'` : "";
 
 /**
  * The counted Sessions of one file, newest completion first, `walk_seq` within one instant: the order and the key of
@@ -212,7 +218,8 @@ export class HotspotRepository {
    * unreadable none of its tables is read. Each previewed Session is checked against its own row, and left out when it
    * is gone, voided or another project's; the counts are the index's. Cost, R the `session_paths`
    * rows of the Sessions completed in the range:
-   *   files, all time      each project's first path and at most `limit` next ones in rank order, then per listed
+   *   files, all time      (a stored count holds the Sessions in progress, so with `finishedOnly` as a range)
+   *                        each project's first path and at most `limit` next ones in rank order, then per listed
    *                        path one seek of `RECENT_SESSIONS` rows;
    *   files, a range       about 60 per R, then the same seek inside the range;
    *   folders, any range   about 120 per R (all of them without a range: a Session counts once per folder, which the
@@ -227,13 +234,13 @@ export class HotspotRepository {
       "session",
     );
     if (!state.readable) return { items: [], completeness: state.completeness };
-    const { range, groupBy } = options;
-    const allTime = range?.start === undefined && range?.end === undefined;
+    const { range, groupBy, finishedOnly } = options;
+    const stored = range?.start === undefined && range?.end === undefined && !finishedOnly;
     let ranked: RankedPath[];
     if (groupBy === "directory") ranked = this.folders(projects, options);
     else {
-      ranked = allTime ? this.allTimeFiles(projects, options.limit) : this.rangeFiles(projects, options);
-      this.addNewest(ranked, range);
+      ranked = stored ? this.allTimeFiles(projects, options.limit) : this.rangeFiles(projects, options);
+      this.addNewest(ranked, range, finishedOnly);
     }
     return { items: this.listed(ranked, groupBy), completeness: state.completeness };
   }
@@ -381,14 +388,18 @@ export class HotspotRepository {
             FROM ${perTrackedProject("idx_sessions_project_voided_completed", "s", given)}
             CROSS JOIN ${throughIndex("sqlite_autoindex_session_paths_1", "sp")} ON sp.session_id = s.id
             WHERE s.voided_at IS NULL ${period.clauses.map((clause) => `AND ${clause}`).join(" ")}
-              AND ${COUNTED_PATH_SQL("sp")}`,
+              AND ${COUNTED_PATH_SQL("sp")} ${finishedSql("sp", options.finishedOnly)}`,
       parameters: [...(given ? [options.projectId!] : []), ...period.parameters],
     };
   }
 
   /** The newest rows of each listed file inside the range. */
-  private addNewest(ranked: readonly RankedPath[], range: CalendarRange | undefined): void {
-    const newest = this.newestRows<PreviewRow>("", range, undefined);
+  private addNewest(
+    ranked: readonly RankedPath[],
+    range: CalendarRange | undefined,
+    finishedOnly: boolean | undefined,
+  ): void {
+    const newest = this.newestRows<PreviewRow>("", range, undefined, finishedOnly);
     for (const path of ranked) path.preview = newest(path.project.id, path.key, RECENT_SESSIONS);
   }
 
@@ -400,12 +411,14 @@ export class HotspotRepository {
     position: "" | ", s.completed_at, s.session_walk_seq",
     range: CalendarRange | undefined,
     after: readonly CursorValue[] | undefined,
+    finishedOnly?: boolean,
   ): (projectId: string, key: string, limit: number) => Row[] {
     const bounds = keyBoundsSql(HOTSPOT_SESSIONS.columns, instants(range), after);
     const statement = this.db.prepare(
       `SELECT s.session_id, s.path_exact, s.verification_status${position}
        FROM ${throughIndex("idx_session_paths_narrow", "s")}
-       WHERE s.key_hash = ? AND ${COUNTED_PATH_SQL("s")} AND s.project_id = ? AND s.path_key = ? ${bounds.sql}
+       WHERE s.key_hash = ? AND ${COUNTED_PATH_SQL("s")} AND s.project_id = ? AND s.path_key = ?
+         ${finishedSql("s", finishedOnly)} ${bounds.sql}
        ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT ?`,
     );
     return (projectId, key, limit) =>
