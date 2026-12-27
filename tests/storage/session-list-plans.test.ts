@@ -534,8 +534,6 @@ describe("Sessions list query plans", () => {
         // The state of the Knowledge pages follows the count of a project's Sessions, the pages of a project and the
         // pages that cite a Session.
         idx_sessions_readable: (opened) => followPages(opened),
-        // A finalize looks for a page whose position three Sessions have passed.
-        idx_knowledge_pages_position: (opened) => unreportedKnowledgeSave(opened, "position"),
         idx_knowledge_pages_project_walk: (opened) => followPages(opened),
         idx_knowledge_page_state_seen: (opened) => followPages(opened),
         idx_knowledge_page_sources_session: (opened) => followPages(opened),

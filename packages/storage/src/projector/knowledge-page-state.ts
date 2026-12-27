@@ -30,7 +30,7 @@ import type { Derived, EntityRef, OwnerBatch, PrepareOnce, ProjectionDefinition,
 import { KeptCountError } from "./row-difference.js";
 
 /** A page needs an update from this many Sessions that wait for it. */
-export const NEW_WORK_THRESHOLD = 3;
+const NEW_WORK_THRESHOLD = 3;
 
 /** Why a page needs an update, the first that holds; a smaller number is asked for first. */
 const WAITING_REASONS = { requested: 0, sourceCheck: 3, newWork: 4 } as const;

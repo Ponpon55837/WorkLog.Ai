@@ -5,14 +5,16 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import * as reminder from "../../packages/storage/src/knowledge-page-reminder.js";
+import { currentDataRevision } from "../../packages/storage/src/session-receipt.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { factsFingerprint } from "../helpers/facts-fingerprint.js";
 
 vi.mock("../../packages/storage/src/knowledge-page-reminder.js", { spy: true });
 
 // The reminders of a finalize are read after its commit, and a failed lookup only leaves its reminder out: the answer
 // does not tell "none" from "not looked up". What makes that safe is held here: the same request sent again under its
-// idempotencyKey looks them up again and writes nothing.
+// idempotencyKey looks them up again and writes no fact; derived data is caught up at most once.
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -75,7 +77,7 @@ function world() {
   return { root, store, project, finalize, knowledge };
 }
 
-it("a request sent again under its idempotencyKey looks its reminders up again and writes nothing", () => {
+it("a request sent again under its idempotencyKey looks its reminders up again and writes no fact", () => {
   const { root, store, project, finalize, knowledge } = world();
   const parent = finalize("parent", ["Verify the Orbit cache lock"]).session;
   finalize("neighbour", ["Document the Orbit cache lock"]);
@@ -115,10 +117,15 @@ it("a request sent again under its idempotencyKey looks its reminders up again a
 
   const db = (store as unknown as { db: DatabaseSync }).db;
   const changes = () => (db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
-  const before = changes();
+  const revision = currentDataRevision(db);
+  const facts = factsFingerprint(db);
   const again = finalize("child", [], request);
   expect(again.duplicate).toBe(true);
-  expect(changes()).toBe(before);
+  expect(currentDataRevision(db)).toBe(revision);
+  expect(factsFingerprint(db)).toEqual(facts);
+  const caughtUp = changes();
+  expect(finalize("child", [], request)).toEqual(again);
+  expect(changes()).toBe(caughtUp);
   expect(again.session.id).toBe(first.session.id);
   // The one that failed is there now, and the two that read Knowledge are the same.
   expect(again.knowledgePageMaintenanceHint).toBe(reminder.PAGE_WAITS_HINT);

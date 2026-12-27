@@ -311,11 +311,6 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision)
         WHERE voided_at IS NULL AND ${sessionNotInProgressSql("")}`,
   },
-  idx_knowledge_pages_position: {
-    table: "knowledge_pages",
-    sql: `CREATE INDEX idx_knowledge_pages_position
-        ON knowledge_pages(project_id, covered_through_completed_at, covered_through_session_id)`,
-  },
   idx_knowledge_pages_project_walk: {
     table: "knowledge_pages",
     sql: "CREATE INDEX idx_knowledge_pages_project_walk ON knowledge_pages(project_id, walk_seq, id)",

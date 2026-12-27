@@ -124,7 +124,6 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     for (const name of ["given", "alone"]) db.exec(`DROP TRIGGER trg_stamp_knowledge_pages_${name}`);
     db.exec(`DROP INDEX idx_sessions_readable;
     DROP INDEX ux_knowledge_pages_walk_seq;
-    DROP INDEX idx_knowledge_pages_position;
     DROP INDEX idx_knowledge_pages_project_walk;
     DROP TABLE knowledge_page_state;
     DROP TABLE knowledge_page_sources;
