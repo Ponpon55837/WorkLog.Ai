@@ -1,4 +1,5 @@
-import { readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,8 +12,10 @@ const TIME = "2026-01-01T00:00:00.000Z";
 const LATER = "2026-01-02T00:00:00.000Z";
 
 const stores: WorkIntelligenceStore[] = [];
+const roots: string[] = [];
 afterEach(() => {
   for (const store of stores.splice(0)) store.close();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function opened(path: string): DatabaseSync {
@@ -91,5 +94,61 @@ describe("the Sessions with an open decision or item (migration 86)", () => {
     expect(joined()).toBe(second);
     db.exec("UPDATE outstanding_items SET status = 'pending' WHERE id = 'a'");
     expect(joined()).toBeGreaterThan(second);
+  });
+
+  it("are made again by an import, and go with their Session and with their project", () => {
+    const directory = mkdtempSync(join(tmpdir(), "wi-open-sessions-"));
+    roots.push(directory);
+    const projectRoot = join(directory, "orchard");
+    mkdirSync(projectRoot);
+    const kept = (name: string) => new WorkIntelligenceStore(join(directory, `${name}.sqlite`));
+    const [here, there] = [kept("here"), kept("there")];
+    stores.push(here, there);
+    const projectId = here.addProject("Orchard", projectRoot).id;
+    here.updateProject(projectId, { status: "tracked" });
+    const sessionIds = ["one", "two"].map((name) => {
+      const saved = here.finalizeSession({
+        projectRoot,
+        idempotencyKey: name,
+        title: `Fictional ${name}`,
+        summary: "Fictional work.",
+        workSummary: {
+          outcomes: [],
+          scope: [],
+          decisions: [{ text: `Prune row ${name}.`, origin: "agent_autonomous" }],
+          verification: [],
+          nextSteps: [`Water row ${name}.`],
+        },
+        changedFiles: [],
+        verification: { status: "passed" },
+      });
+      if (saved.outcome !== "finalized") throw new Error("Expected a Session.");
+      return saved.session.id;
+    });
+    const listed = here.getAttention({ projectId });
+    if (listed.outcome !== "attention") throw new Error("Expected reminders.");
+    for (const { kind, sourceId, sourceRevision } of listed.items)
+      here.updateAttentionPreference({
+        projectId,
+        kind,
+        sourceId,
+        sourceRevision,
+        expectedRevision: 0,
+        action: "hide",
+      });
+    there.importProjectData({ bundle: here.exportProjectData({ type: "all" }), strategy: "newer-wins" });
+    there.updateProject(projectId, { status: "tracked" });
+    const choices = "SELECT count(*) AS n FROM attention_preferences";
+    for (const store of [here, there]) {
+      const db = store.databaseHandle;
+      expect(expectOpenSessions(db, "after the import")).toBe(4);
+      expect(db.prepare(choices).get()).toEqual({ n: 3 });
+      store.setSessionVoid({ sessionId: sessionIds[0]!, voided: true, reason: "Fictional." });
+      store.deleteSession(sessionIds[0]!);
+      expect(expectOpenSessions(db, "after a Session")).toBe(2);
+      store.deleteProject(projectId, "Orchard");
+      expect(expectOpenSessions(db, "after the project")).toBe(0);
+      expect(db.prepare(choices).get()).toEqual({ n: 0 });
+    }
   });
 });

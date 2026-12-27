@@ -12,7 +12,7 @@ import { throughIndex } from "./database-schema.js";
 import type { InDoubtKnowledge, KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import type { UndecidedFork } from "./knowledge-forks.js";
 import type { PageReminders } from "./knowledge-page-reminders.js";
-import { MISSING_DETAILS_SQL } from "./open-sessions-schema.js";
+import { MISSING_DETAILS_SQL } from "./query/attention-index-sql.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 
 const TITLE_LENGTH = 500;
