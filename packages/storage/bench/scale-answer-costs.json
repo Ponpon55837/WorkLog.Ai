@@ -87,9 +87,17 @@
   },
   "graph (path search)": {
     "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The search reads each Session that changed the file, and counts the project's Sessions to one past them to see which end is the lighter."
+      },
       "rows": {
         "issue": "#649",
         "reason": "A file's neighbours in the graph are the Sessions that changed it, so the search reads each of them."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The project's Sessions are counted to one past the file's, no further than the budget of the search."
       }
     },
     "statements": [
@@ -113,6 +121,17 @@
         ],
         "fixedSteps": 45,
         "reason": "An index row per Session of the file and the Session's own row, to leave out a voided one. The Sessions of many files are a list of their own, merged with the rest by time; a Session of another spelling is passed over in the index."
+      },
+      {
+        "statement": "Sessions of the project",
+        "match": ["SELECT COUNT(*) AS n FROM (SELECT 1 FROM sessions"],
+        "executions": "weighings",
+        "perRow": [
+          { "fact": "weighedSessions", "steps": 8, "counted": "aggregatedRows" },
+          { "fact": "weighings", "steps": 18, "counted": "rows" }
+        ],
+        "fixedSteps": 0,
+        "reason": "An index row per Session counted, to one past the file's own: that settles which end of the search is the lighter. A file whose number is not kept is first counted to 16, and the project with it."
       }
     ]
   },

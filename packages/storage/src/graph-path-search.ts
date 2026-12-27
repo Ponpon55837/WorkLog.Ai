@@ -15,11 +15,12 @@ import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
+import { isKeyName } from "./projector/graph-file-counts.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { parseJson } from "./session-record-codecs.js";
 import {
   changedFileEdge,
-  fileEntriesOf,
+  FileEntries,
   fileNode,
   sessionFiles,
   sessionsOfBoth,
@@ -35,7 +36,10 @@ import { refusal } from "./policy-helper.js";
  * the two ends is found by one, so nodes are at most maxEdges + 2).
  */
 const PATH_SEARCH_BUDGET: PathSearchBudget = { maxEdges: 1_000 };
-/** How far both ends are first counted: more than nearly every file has Sessions. */
+/**
+ * How far two ends whose sizes are not kept are first counted: more than nearly every file has Sessions. A size is kept
+ * when fewer rows than that tell it.
+ */
 const FIRST_CAP = 16;
 
 type PathAnswer = Extract<GraphPathResult, { outcome: "graph_path" }>;
@@ -126,6 +130,8 @@ export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
   /** What each node a side waited to expand will add, as far as it was counted (`expansionSize`). */
   private readonly sizes = new Map<string, { size: number; exact: boolean }>();
+  /** Whether a few seeks told the size of a file; the size is in `sizes` then. */
+  private readonly keptSizes = new Map<string, boolean>();
   /** What the path index can say of each project whose files were asked for. */
   private readonly fileIndexes = new Map<string, ProjectionReadState>();
   private readonly projectsInScope = new Map<string, TrackedProjectRow | null>();
@@ -133,7 +139,7 @@ export class GraphPathSearch {
   /** The folder a request by `projectRoot` named; the project node shows it as `projectAsAsked` does. */
   private askedRoot: string | undefined;
   private includeDerived = false;
-  private readonly fileEntries: ReturnType<typeof fileEntriesOf>;
+  private readonly fileEntries: FileEntries;
   /** The least number of candidates the budget does not cover. */
   private readonly uncovered: number;
 
@@ -142,7 +148,7 @@ export class GraphPathSearch {
     private readonly scope: PathSearchScope,
     private readonly budget: PathSearchBudget = PATH_SEARCH_BUDGET,
   ) {
-    this.fileEntries = fileEntriesOf(db);
+    this.fileEntries = new FileEntries(db);
     this.uncovered = budget.maxEdges + 1;
   }
 
@@ -309,19 +315,52 @@ export class GraphPathSearch {
   /**
    * Whether reading the nodes `a` costs fewer candidates than reading `b`. The lighter side is expanded next, which the
    * proof does not depend on: so an end that a few candidates read whole is not kept waiting by a file every Session
-   * changed. With W the full size, min(W(a), cap) < min(W(b), cap) is W(a) < W(b) as soon as either is below `cap`, so
-   * `cap` grows until one is. With F = FIRST_CAP, U = `uncovered` and w the lighter side's size, each side counts at most
+   * changed. With W the full size, W(a) < W(b) is W(a) < min(W(b), W(a) + 1): once one side is counted, the other needs no
+   * more than one entry past it. So the side cheaper to count goes first, and where a few seeks tell its size the other
+   * counts at most W + 1 entries. Otherwise both are counted up to `cap`, which grows until one is below it: with F =
+   * FIRST_CAP, U = `uncovered` and w the lighter side's size, each counts at most
    *   F             entries where w < F, whatever the heavier one's size
    *   F + U         where w < U: a step in between would cost two large files a further count
    *   F + 16/3 · w  past that, `cap` growing by 4
-   * An entry counted is a row read only for a name that is not its key (one with a capital): two such files that both have
-   * many Sessions still cost O(w). The count of a name that is its key is kept (`entriesOf`), a few seeks at any size.
    */
   private costsLess(a: readonly string[], b: readonly string[]): boolean {
-    for (let cap = FIRST_CAP; ; cap = Math.max(this.uncovered, cap * 4)) {
-      const [sizeOfA, sizeOfB] = [this.weight(a, cap), this.weight(b, cap)];
-      if (Math.min(sizeOfA, sizeOfB) < cap) return sizeOfA < sizeOfB;
+    const [costOfA, costOfB] = [this.costOfWeighing(a), this.costOfWeighing(b)];
+    const [first, other] = costOfB < costOfA ? [b, a] : [a, b];
+    const firstCap = Math.min(costOfA, costOfB) === 0 ? this.uncovered : FIRST_CAP;
+    for (let cap = firstCap; ; cap = Math.max(this.uncovered, cap * 4)) {
+      const size = this.weight(first, cap);
+      const sizeOfOther = this.weight(other, Math.min(cap, size + 1));
+      if (Math.min(size, sizeOfOther) < cap) return first === a ? size < sizeOfOther : sizeOfOther < size;
     }
+  }
+
+  /**
+   * What telling the size of a side takes, the least first:
+   *   0  a few seeks: nodes of few relations, and at most one file, whose count is kept
+   *   1  a few seeks per file
+   *   2  a row read per Session: a project's, or those of a file whose count is not kept
+   */
+  private costOfWeighing(nodeIds: readonly string[]): 0 | 1 | 2 {
+    const files: string[] = [];
+    for (const id of nodeIds) {
+      const node = parseNodeId(id);
+      if (node?.kind === "project" || (node?.kind === "file" && !isKeyName(node.parts[1]!))) return 2;
+      if (node?.kind === "file") files.push(id);
+    }
+    if (files.length > 1) return 1;
+    return files.every((id) => this.hasKeptSize(id)) ? 0 : 2;
+  }
+
+  private hasKeptSize(fileId: string): boolean {
+    let kept = this.keptSizes.get(fileId);
+    if (kept === undefined) {
+      const [projectId, path] = parseNodeId(fileId)!.parts;
+      const size = this.fileEntries.kept(projectId!, path!, FIRST_CAP, this.uncovered);
+      kept = size !== undefined;
+      this.keptSizes.set(fileId, kept);
+      if (size !== undefined) this.sizes.set(fileId, { size, exact: true });
+    }
+    return kept;
   }
 
   /** What reading the nodes will cost, in candidates: exact below `cap`, where the count stops. */
@@ -350,7 +389,7 @@ export class GraphPathSearch {
   private readSize(nodeId: string, enough: number): number {
     const parsed = parseNodeId(nodeId);
     if (parsed?.kind === "project") return this.projectWeight(parsed.parts[0]!, enough);
-    return parsed?.kind === "file" ? this.fileEntries(parsed.parts[0]!, parsed.parts[1]!, enough) : 1;
+    return parsed?.kind === "file" ? this.fileEntries.count(parsed.parts[0]!, parsed.parts[1]!, enough) : 1;
   }
 
   /**
@@ -449,7 +488,9 @@ export class GraphPathSearch {
   }
 
   private fileInScope(projectId: string, path: string): boolean {
-    return this.inScope(projectId) && this.fileIndexReadable(projectId) && this.fileEntries(projectId, path, 1) > 0;
+    return (
+      this.inScope(projectId) && this.fileIndexReadable(projectId) && this.fileEntries.count(projectId, path, 1) > 0
+    );
   }
 
   private knowledgeNode(row: KnowledgeNodeRow): GraphNode {
