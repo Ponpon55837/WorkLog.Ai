@@ -118,7 +118,6 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `graph.pathSearch` | `graph-path-search.ts` `PATH_SEARCH_BUDGET` | 1,000 | completeness | 否 | 保留 |
 | `context.supplementLinks` | `context-recall-service.ts` `CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE` | 2 | completeness | 否 | 保留 |
 | `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |
-| `attention.pages` | `knowledge-page-reminders.ts` `newest 200 Knowledge pages (attentionPages)` | 200 | 舊旗標 | 否 | 階段 3 |
 | `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
 | `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 3，階段 1 加標記 |
 | `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | 舊旗標 | 否 | 階段 3 |

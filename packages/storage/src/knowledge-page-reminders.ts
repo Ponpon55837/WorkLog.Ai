@@ -18,7 +18,7 @@ import {
 import { parseStoredSections, sessionCoverage, type PageRow } from "./knowledge-page-row.js";
 import { parseMarks } from "./knowledge-page-source-marks.js";
 import { byPosition, placeUnder, SessionsAfter, type PageWaiting } from "./knowledge-page-waiting.js";
-import { byIdList, idListJson, perTrackedProject } from "./query/single-candidate.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { compareSqlText } from "./sql-text-order.js";
 
@@ -35,13 +35,6 @@ export interface PageReminders {
   revisionsOf(pageIds: readonly string[]): ReadonlyMap<string, unknown>;
 }
 
-/** The pages that ask for a person. */
-export interface ListedPageReminders extends PageReminders {
-  /** The pages of the budget read, listed or not. A requested page beyond it is listed and not counted here. */
-  examined: number;
-  items: PageReminderItem[];
-}
-
 /** The rows and records of the asked pages, and what `records` filled in for them. */
 interface TakenPages {
   take(pageIds: readonly string[]): { rows: PageRow[]; asked: KnowledgePageRecord[] };
@@ -49,9 +42,8 @@ interface TakenPages {
   basis: Map<string, PageBasis>;
 }
 
-/** What the reminders take of the page service: one row, its records, and the passed Sessions that came back to it. */
+/** What the reminders take of the page service: the records of rows and the passed Sessions that came back to it. */
 export interface ReminderPageReader {
-  find(projectId: string, slug: string): PageRow | undefined;
   records(rows: readonly PageRow[], out: PageRecordDetails): KnowledgePageRecord[];
   returned(
     row: PageRow,
@@ -131,82 +123,6 @@ export class KnowledgePageReminders {
     private readonly pages: ReminderPageReader,
   ) {}
 
-  /**
-   * The newest 200 pages of the tracked projects, and every page beyond them that has an update request. A request is
-   * stored, so no budget applies to it; a source to check and new Sessions are worked out from the page, within the
-   * budget. Cost: the sort of the tracked projects' pages for the 200, and the requests beyond them.
-   */
-  public attentionPages(projectId?: string): ListedPageReminders & { total: number } {
-    // Each tracked project's pages through their (project, slug) index; cost the pages of the tracked projects, sorted.
-    const from = `FROM ${perTrackedProject("idx_knowledge_pages_project_slug", "k", projectId !== undefined)}`;
-    const args = projectId ? [projectId] : [];
-    const { total } = this.db.prepare(`SELECT COUNT(*) AS total ${from}`).get(...args) as { total: number };
-    const rows = this.db
-      .prepare(`SELECT k.* ${from} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`)
-      .all(...args) as PageRow[];
-    const read = new Set(rows.map((row) => row.id));
-    const beyond = this.requestedPages(projectId).filter((page) => !read.has(page.id));
-    return { ...this.reminders(rows, beyond), total };
-  }
-
-  /**
-   * The pages of the tracked projects with an update request, through their partial index. The columns taken from the
-   * row stand before its sections, and the request time comes from the index, so no section text is read. Cost: a seek
-   * per tracked project and the requests, not the pages.
-   */
-  private requestedPages(projectId?: string): PageReminderItem[] {
-    const rows = this.db
-      .prepare(
-        `SELECT k.id, k.project_id, k.slug, k.title, k.update_requested_at
-         FROM ${perTrackedProject("idx_knowledge_pages_update_requested", "k", projectId !== undefined)}
-         WHERE k.update_requested_at IS NOT NULL`,
-      )
-      .all(...(projectId ? [projectId] : [])) as Array<
-      Pick<PageRow, "id" | "project_id" | "slug" | "title"> & { update_requested_at: string }
-    >;
-    // The Sessions after the page are not counted here: the reminder is the request.
-    return rows.map((row) => ({
-      id: row.id,
-      projectId: row.project_id,
-      slug: row.slug,
-      title: row.title,
-      newSessionCount: 0,
-      updateRequestedAt: row.update_requested_at,
-      updatedAt: row.update_requested_at,
-    }));
-  }
-
-  /** `beyond`: listed pages whose rows are not in `rows`; each is read when its facts or revision are asked for. */
-  private reminders(rows: readonly PageRow[], beyond: readonly PageReminderItem[]): ListedPageReminders {
-    const basis = new Map<string, PageBasis>();
-    const late = new Map<string, string[]>();
-    const records = this.pages.records(rows, { late, basis });
-    const items = [
-      ...records.filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3),
-      ...beyond,
-    ];
-    const listed = new Set(items.map((page) => page.id));
-    const unread = new Map(beyond.map((page) => [page.id, page]));
-    const rowsById = new Map(rows.map((row) => [row.id, row]));
-    const recordsById = new Map(records.map((page) => [page.id, page]));
-    /** The rows and records of the listed pages among `pageIds`. */
-    const taken = (pageIds: readonly string[]) => {
-      const wanted = [...new Set(pageIds)].filter((id) => listed.has(id));
-      const missing = wanted.flatMap((id) => (rowsById.has(id) ? [] : (unread.get(id) ?? [])));
-      if (missing.length > 0) {
-        const read = missing.flatMap((page) => this.pages.find(page.projectId, page.slug) ?? []);
-        for (const row of read) rowsById.set(row.id, row);
-        for (const page of this.pages.records(read, { late, basis })) recordsById.set(page.id, page);
-      }
-      // A page that was gone by the time it was read is in neither.
-      return {
-        rows: wanted.flatMap((id) => rowsById.get(id) ?? []),
-        asked: wanted.flatMap((id) => recordsById.get(id) ?? []),
-      };
-    };
-    return { examined: rows.length, items, ...this.answers({ take: taken, late, basis }) };
-  }
-
   /** The pages by id: each is read when it is first asked for. */
   public byId(): PageReminders {
     const basis = new Map<string, PageBasis>();
@@ -229,11 +145,11 @@ export class KnowledgePageReminders {
     return this.answers({ take, late, basis });
   }
 
-  private answers({ take: taken, late, basis }: TakenPages): PageReminders {
+  private answers({ take, late, basis }: TakenPages): PageReminders {
     return {
-      itemsOf: (pageIds) => taken(pageIds).asked,
+      itemsOf: (pageIds) => take(pageIds).asked,
       factsOf: (pageIds) => {
-        const { rows: askedRows, asked } = taken(pageIds);
+        const { rows: askedRows, asked } = take(pageIds);
         const waiting = this.waitingOf(askedRows, basis);
         const occurrences = this.sourceOccurrences(asked.flatMap(flaggedSources));
         const marks = new Map(askedRows.map((row) => [row.id, sectionChecks(row)]));
@@ -245,7 +161,7 @@ export class KnowledgePageReminders {
         );
       },
       revisionsOf: (pageIds) => {
-        const { rows: askedRows, asked } = taken(pageIds);
+        const { rows: askedRows, asked } = take(pageIds);
         const after = this.sessionsAfterPositions(askedRows);
         const latestOf = this.db.prepare(
           `SELECT MAX(s.change_seq) AS latest

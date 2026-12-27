@@ -69,29 +69,15 @@ export function attentionRoute(item: AttentionItem): RouteLocationRaw {
   }
 }
 
-/** The list page that holds every pointer of one kind, optionally narrowed to a project. */
-export function attentionSourceRoute(kind: AttentionKind, projectId?: string): RouteLocationRaw {
-  const project = projectId ? { project: projectId } : {};
-  switch (kind) {
-    case "synthesis":
-      return { name: "reports", query: project };
-    case "backfill":
-    case "metadata":
-      return { name: "projects", params: { tab: "backfill" }, query: project };
-    case "decision":
-      return { name: "knowledge", params: { tab: "decisions" }, query: project };
-    case "knowledge_page":
-      return { name: "knowledge", params: { tab: "pages" }, query: project };
-    case "knowledge":
-      return { name: "knowledge", params: { tab: "list" }, query: project };
-    case "outstanding":
-      return { name: "sessions", params: { tab: "outstanding" }, query: projectId ? { itemProject: projectId } : {} };
-  }
-}
+const GROUP_TABS: Record<GroupedAttentionKind, string> = {
+  decision: "decisions",
+  knowledge: "list",
+  knowledge_page: "pages",
+};
 
 /** The list page that holds a whole group, without pointing at one record. */
 export function attentionGroupRoute(group: AttentionGroup): RouteLocationRaw {
-  return attentionSourceRoute(group.kind, group.projectId);
+  return { name: "knowledge", params: { tab: GROUP_TABS[group.kind] }, query: { project: group.projectId } };
 }
 
 /** The reason every member of a group shares, or `undefined` when they differ. */

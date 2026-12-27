@@ -411,12 +411,6 @@ export function openForks(db: DatabaseSync, projectId?: string): UndecidedFork[]
   return describeForks(db, families.openForks());
 }
 
-/** The undecided fork of one item, read by its key. */
-export function openForkOf(db: DatabaseSync, projectId: string, id: string): UndecidedFork | undefined {
-  const fork = forkOf(db, id);
-  return fork?.open && fork.projectId === projectId ? describeForks(db, [fork])[0] : undefined;
-}
-
 /** What an import brings to the replacements: its plan, and what the file says. */
 export interface ImportedKnowledge {
   /** The Knowledge rows the import writes. */
