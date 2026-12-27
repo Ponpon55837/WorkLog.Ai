@@ -194,8 +194,10 @@ export class KnowledgePageList {
   /** The pages that need an update as the startup context names them. */
   public pendingRequests(
     projectId: string | undefined,
-  ): Pick<ContextResult["pendingRequests"], "knowledgePages" | "knowledgePagesTotal" | "knowledgePagesCompleteness"> {
+  ): Pick<ContextResult["pendingRequests"], "knowledgePages" | "knowledgePagesOmitted" | "knowledgePagesCompleteness"> {
     const { items, total, state } = this.waiting(projectId, WAITING_PAGES_SHOWN);
+    // Without a total (the state is behind) nothing says how many more there are.
+    const omitted = (total ?? items.length) - items.length;
     return {
       knowledgePages: items.map((page) => {
         const status = statusOf(page);
@@ -208,7 +210,7 @@ export class KnowledgePageList {
           ...(page.needsReview ? { needsReview: true } : {}),
         };
       }),
-      ...(total ? { knowledgePagesTotal: total } : {}),
+      ...(omitted > 0 ? { knowledgePagesOmitted: omitted } : {}),
       ...(state.state === "complete" ? {} : { knowledgePagesCompleteness: state }),
     };
   }
