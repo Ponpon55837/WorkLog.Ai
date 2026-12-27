@@ -300,7 +300,13 @@ export const callOf =
     const [method, pattern] = route.split(" ") as [string, string];
     const { params = {}, body } = (entry as RestEntry).input(w);
     const path = pattern.replace(/:(\w+)/gu, (_, name: string) => encodeURIComponent(params[name]!));
-    const server = createServer(createApiHandler(w.store));
+    let handler: ReturnType<typeof createApiHandler>;
+    try {
+      handler = createApiHandler(w.store);
+    } catch (error) {
+      return { failed: true, body: { error: String(error) } }; // The server did not start.
+    }
+    const server = createServer(handler);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
       const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
