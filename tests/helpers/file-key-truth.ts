@@ -1,8 +1,10 @@
 // The one key of a file among its project's (#659), written apart from the product's `normalizePath`: by whole segments,
 // with nothing shared.
 const segmentsOf = (path: string): string[] => {
-  const parts = path.replace(/\p{Surrogate}/gu, "\ufffd").split(/[\\/]+/);
-  while (parts[0] === "." && parts.length > 1) parts.shift();
+  const parts = path
+    .replace(/\p{Surrogate}/gu, "\ufffd")
+    .split(/[\\/]+/)
+    .filter((part) => part !== ".");
   if (parts.length > 1 && parts.at(-1) === "") parts.pop();
   return parts;
 };

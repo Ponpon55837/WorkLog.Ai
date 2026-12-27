@@ -1,6 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pathExact, pathKey } from "../../packages/core/src/path-key.js";
 import { normalizePath } from "../../packages/storage/src/search-text.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { fileKeyTruth } from "../helpers/file-key-truth.js";
 
 const ROUNDS = 60_000;
@@ -75,5 +80,38 @@ describe("the key of a path", () => {
     expect(normalizePath("/work/apples/a.ts", contexts)).toBe("/work/apples/a.ts");
     expect(normalizePath("apples/a.ts", contexts)).toBe("apples/a.ts");
     expect(normalizePath("/a.ts", [{ name: "", rootPath: "/" }])).toBe("/a.ts");
+  });
+
+  it("has no dot segment, also one that cutting the line suffix bares", () => {
+    expect(normalizePath("a/.:12")).toBe("a");
+    expect(normalizePath("./a/./b.ts:3")).toBe("a/b.ts");
+    expect(normalizePath(".:12")).toBe("");
+  });
+
+  it("finds one file under a spelling with a dot segment, whichever side wrote it", () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-dot-segment-"));
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
+    try {
+      store.updateProject(store.addProject("Apiary", root).id, { status: "tracked" });
+      ["src/auth/login.ts", "src/./hive/comb.ts"].forEach((path, index) => {
+        store.finalizeSession({
+          projectRoot: root,
+          idempotencyKey: `dot-${index}`,
+          title: path,
+          summary: "Routine maintenance.",
+          workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+          changedFiles: [path],
+          verification: { status: "passed" },
+        });
+      });
+      const spellings = ["src/./auth/login.ts", "src/hive/comb.ts"];
+      expect(store.getFileHistory({ projectRoot: root, paths: spellings })).toMatchObject({
+        completeness: { state: "complete" },
+        files: spellings.map(() => ({ totals: { sessions: 1 } })),
+      });
+    } finally {
+      store.close();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

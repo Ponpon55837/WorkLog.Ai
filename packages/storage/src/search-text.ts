@@ -282,15 +282,16 @@ function withoutLine(path: string): string {
 /**
  * The key of a path among the files of its project, empty for no path. Two spellings name one file exactly when their
  * keys are equal, for every reader:
- *   key(p) = cut(pathKey(withoutLine(pathExact(trim(p)))))
+ *   key(p) = cut(pathKey(pathExact(withoutLine(pathExact(trim(p))))))
  * where `cut` removes a leading project root or, without one, a leading `<project name>/`. `pathKey` maps each segment
  * by itself, so cutting the key gives the key of the path below, and the key of a stored `path_key` is that of its path.
  */
 export function normalizePath(raw: string, projects: readonly PathContext[] = []): string {
   const exact = pathExact(raw.trim());
-  if (exact === undefined) return "";
-  const path = withoutLine(exact);
-  const key = pathKey(path.endsWith("/") ? path.slice(0, -1) : path);
+  // Cutting the line suffix can bare a trailing "/" or "." segment.
+  const path = exact === undefined ? undefined : pathExact(withoutLine(exact));
+  if (path === undefined) return "";
+  const key = pathKey(path);
   for (const { rootPath } of projects) {
     const below = belowPrefix(key, prefixKey(rootPath));
     if (below !== undefined) return below;
