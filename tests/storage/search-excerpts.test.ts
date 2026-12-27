@@ -6,6 +6,7 @@ import { CHUNKS_PER_DOCUMENT, splitEntries } from "../../packages/storage/src/se
 import { SearchExcerpts } from "../../packages/storage/src/search-excerpts.js";
 import { SearchRepository } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { observeReads } from "../helpers/observe-reads.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 
 let directory: string;
@@ -214,5 +215,33 @@ describe("the work of an excerpt", () => {
     const { hits, read } = textReads("siphon", 2);
     expect(hits).toHaveLength(2);
     expect(new Set(read.map(({ id }) => id))).toEqual(new Set(hits.map(({ id }) => id)));
+  });
+
+  it("reads what the hits show of their records in one statement per type, however many there are", () => {
+    const source = finalize();
+    for (const key of ["b", "c", "d"]) {
+      store.finalizeSession({ projectRoot: root, idempotencyKey: key, title: key, summary: "A siphon." });
+      store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: `k-${key}`,
+        kind: "gotcha",
+        title: `Siphon ${key}`,
+        body: "Prime it.",
+        sessionId: source,
+      });
+    }
+    indexSearch(store.databaseHandle);
+    const search = new SearchRepository(store.databaseHandle, { readOnly: true });
+    const { result, reads } = observeReads(store.databaseHandle, () => search.recall({ q: "siphon", limit: 8 }));
+    expect(result.hits.map(({ type }) => type).sort()).toEqual([
+      ...Array(3).fill("knowledge"),
+      ...Array(4).fill("session"),
+    ]);
+    expect(result.hits.every(({ projectName }) => projectName === "orchard")).toBe(true);
+    // Each Knowledge record stands above the Session it was written from.
+    expect(result.hits.at(-1)!.type).toBe("session");
+    const titles = reads.filter(({ sql }) => /\bAS project_name\b/u.test(sql));
+    expect(titles.map(({ rows }) => rows).sort()).toEqual([3, 4]);
+    expect(reads.filter(({ sql }) => /\bk\.session_id\b/u.test(sql))).toHaveLength(1);
   });
 });

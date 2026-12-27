@@ -36,6 +36,7 @@ import { compareSqlText } from "./sql-text-order.js";
 import type { DocType } from "./search-documents.js";
 import { ENTRY_BYTES, ORDINAL_BITS } from "./search-entries.js";
 import { SearchExcerpts } from "./search-excerpts.js";
+import { readHitHeaders, type HitHeader, type HitHeaders } from "./search-hit-headers.js";
 import { basenameHashes, pathHash } from "./search-path-keys.js";
 import { scoredChunks } from "./search-scored-chunks.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -49,7 +50,6 @@ import { byRowid, throughIndex } from "./database-schema.js";
 import {
   byIdList,
   idListJson,
-  PROJECT_NAME_SQL,
   leadingProjectNumbers,
   PROJECT_NUMBER_SQL,
 } from "./query/single-candidate.js";
@@ -450,12 +450,16 @@ export class SearchRepository {
     const page = this.reserveKnowledgeSlots(ordered, options.limit);
     const floor = this.belowFloor(ordered, page, options.floorPerType ?? 0);
     // Floor records stay behind the page, so none outranks a page record of its type and each gives way first.
-    const selected = [...this.preferKnowledgeOverSource(page), ...floor];
+    const headers = readHitHeaders(
+      this.db,
+      [...page, ...floor].map(({ doc }) => doc),
+    );
+    const selected = [...this.preferKnowledgeOverSource(page, headers), ...floor];
     const matches = new RankedMatches(totals, new Set(floor.map((entry) => entry.doc.id)), docs, ordered);
     const excerpts = new SearchExcerpts(this.db);
     const returned = selected.flatMap((entry) => {
-      const hit = this.toHit(entry.doc, entry.score, excerptTerms, excerpts);
-      return hit ? [{ entry, hit }] : [];
+      const header = headers[entry.doc.type].get(entry.doc.id);
+      return header ? [{ entry, hit: this.toHit(entry.doc, entry.score, header, excerptTerms, excerpts) }] : [];
     });
     const hits = returned.map(({ hit }) => hit);
     const extraPathKnowledge = options.extraPathKnowledge
@@ -941,33 +945,21 @@ export class SearchRepository {
     );
   }
 
-  private preferKnowledgeOverSource<T extends { doc: { type: DocType; id: string } }>(selected: T[]): T[] {
+  private preferKnowledgeOverSource<T extends { doc: { type: DocType; id: string } }>(
+    selected: T[],
+    headers: HitHeaders,
+  ): T[] {
     const sessions = new Map<string, number>();
-    const knowledgeIds: string[] = [];
     selected.forEach((entry, index) => {
       if (entry.doc.type === "session") sessions.set(entry.doc.id, index);
-      else knowledgeIds.push(entry.doc.id);
     });
-    if (sessions.size === 0 || knowledgeIds.length === 0) {
-      return selected;
-    }
-    const sources = new Map(
-      (
-        this.db
-          .prepare(
-            `SELECT k.id, k.session_id FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
-             WHERE k.session_id IS NOT NULL`,
-          )
-          .all(idListJson(knowledgeIds)) as Array<{ id: string; session_id: string }>
-      ).map((row) => [row.id, row.session_id]),
-    );
     const above = new Map<string, T[]>();
     const moved = new Set<T>();
     selected.forEach((entry, index) => {
       if (entry.doc.type !== "knowledge") return;
-      const sessionId = sources.get(entry.doc.id);
-      const source = sessionId === undefined ? undefined : sessions.get(sessionId);
-      if (sessionId === undefined || source === undefined || source > index) {
+      const sessionId = headers.knowledge.get(entry.doc.id)?.session_id;
+      const source = sessionId ? sessions.get(sessionId) : undefined;
+      if (!sessionId || source === undefined || source > index) {
         return;
       }
       above.set(sessionId, [...(above.get(sessionId) ?? []), entry]);
@@ -1333,25 +1325,13 @@ export class SearchRepository {
     return { clauses: [...clauses, ...dated.clauses], parameters: [...parameters, ...dated.parameters] };
   }
 
-  private toHit(doc: DocAccumulator, score: number, terms: string[], excerpts: SearchExcerpts): RecallHit | undefined {
-    const header =
-      doc.type === "session"
-        ? (this.db
-            .prepare(
-              `SELECT s.title, ${PROJECT_NAME_SQL("s")} AS project_name, NULL AS kind
-               FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
-            )
-            .get(doc.id) as { title: string; project_name: string | null; kind: null } | undefined)
-        : (this.db
-            .prepare(
-              `SELECT k.title, ${PROJECT_NAME_SQL("k")} AS project_name, k.kind
-               FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ?`,
-            )
-            .get(doc.id) as { title: string; project_name: string | null; kind: KnowledgeKind } | undefined);
-    if (!header) {
-      return undefined;
-    }
-
+  private toHit(
+    doc: DocAccumulator,
+    score: number,
+    header: HitHeader,
+    terms: string[],
+    excerpts: SearchExcerpts,
+  ): RecallHit {
     // A gap reads as something verified unless the hit says it matched nothing but the gaps.
     const onlyGaps = doc.matchedPaths.size === 0 && doc.fields.size === 1 && doc.fields.has("verificationGaps");
     const excerptChunkId = (
