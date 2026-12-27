@@ -14,7 +14,7 @@ const registered = readRegisteredStorage();
 let db: DatabaseSync;
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  initializeWorkIntelligenceDatabase(db);
+  initializeWorkIntelligenceDatabase(db, ":memory:");
 });
 afterEach(() => db.close());
 
