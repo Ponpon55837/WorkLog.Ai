@@ -82,8 +82,12 @@ const REPORT_BLOCKS: ColumnShape = {
   expected: "不是有效的報告段落：必須是清單，每段有文字的 title 和 detail，sourceSessionIds 是文字清單。",
 };
 
-/** The shape an import needs of each JSON column it stores: a reader fails on any other, or takes it for empty. */
-const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
+/**
+ * The shape an import needs of each JSON column it stores: a reader fails on any other, or takes it for empty.
+ *
+ * @internal test-only outside this module: the enumeration of boundary values is made from it.
+ */
+export const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
   sessions: {
     work_summary_json: WORK_SUMMARY,
     changed_files_json: { schema: importedChangedFilesSchema, expected: "必須是清單。" },
