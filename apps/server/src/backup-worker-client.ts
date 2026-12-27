@@ -99,8 +99,14 @@ export interface BackupWorkerClientOptions {
   idleTimeoutMs?: number;
   heapMb?: number;
   operationTimeoutMs?: number;
-  /** After a permanent deletion ended in any way, also when the worker died: it may have left a rewrite owed. */
-  onDeletionEnded?: () => void;
+  deletions?: DeletionObserver;
+}
+
+/** Told of every permanent deletion the worker is asked for. */
+export interface DeletionObserver {
+  deletionStarted(): void;
+  /** In any way, also when the worker died: it may have left a rewrite owed. */
+  deletionEnded(): void;
 }
 
 /**
@@ -335,10 +341,15 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
   }
 
   /** Ends the worker in the middle of its work, for work that can be taken up again; what waited for it fails. */
+  public interrupt(): void {
+    this.lifetime?.child.kill("SIGKILL");
+  }
+
+  /** `interrupt`, and takes no more work. */
   public async stopNow(): Promise<void> {
     this.accepting = false;
     clearTimeout(this.idleTimer);
-    this.lifetime?.child.kill("SIGKILL");
+    this.interrupt();
     await Promise.allSettled([...this.active]);
   }
 
@@ -348,6 +359,8 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
     }
     clearTimeout(this.idleTimer);
     this.idleTimer = undefined;
+    const deletions = OPERATION_TRAITS[operation.type].activity === "deletion" ? this.options.deletions : undefined;
+    deletions?.deletionStarted();
     const promise = this.send<T>(operation);
     this.active.add(promise);
     this.inFlight.set(operation.type, (this.inFlight.get(operation.type) ?? 0) + 1);
@@ -356,7 +369,7 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
         this.active.delete(promise);
         this.inFlight.set(operation.type, (this.inFlight.get(operation.type) ?? 1) - 1);
         this.scheduleIdleClose();
-        if (OPERATION_TRAITS[operation.type].activity === "deletion") this.options.onDeletionEnded?.();
+        deletions?.deletionEnded();
       })
       .catch(() => undefined);
     return promise;
