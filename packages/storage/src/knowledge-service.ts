@@ -360,6 +360,12 @@ function withdrawConvention(
   return true;
 }
 
+/** The Agent verdict a write carries, whose ID its audit row takes; `direct` when the write itself is the verdict. */
+interface JudgedWrite {
+  verdictId?: VerdictId;
+  direct?: true;
+}
+
 const VERDICT_FIXES: Record<KnowledgeVerdictRefusal, string> = {
   review_needed:
     "A person confirmed this Knowledge, so nothing was written. Read it with work_get_knowledge_history (view current), then send the same call with review { seen, reason }: seen from that read, reason the evidence.",
@@ -1387,12 +1393,8 @@ export class KnowledgeService {
         appliesTo: cleanList(input.appliesTo),
       });
       return runImmediateSqlTransaction(this.db, () => {
-        if (input.sessionId) {
-          const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
-            { project_id?: string } | undefined;
-          if (!session || session.project_id !== project.id) {
-            return { outcome: "not_found", sessionId: input.sessionId };
-          }
+        if (input.sessionId && !this.isSessionOf(input.sessionId, project.id)) {
+          return { outcome: "not_found", sessionId: input.sessionId };
         }
 
         const existing = this.db
@@ -1446,74 +1448,25 @@ export class KnowledgeService {
         if (superseded) {
           knowledge.supersedesId = superseded.id;
         }
-        // A review is compared also when its record is not here: nothing has that seen.
-        const judged =
-          actor === "agent" && (superseded || input.review)
-            ? this.judgeSupersede(knowledge, input, verdictId)
-            : undefined;
-        if (judged && "outcome" in judged) return judged;
+        const judged = this.judgeSupersede(knowledge, input, actor, verdictId);
+        if ("outcome" in judged) return judged;
 
-        this.db
-          .prepare(
-            `INSERT INTO knowledge (
-             id, project_id, session_id, idempotency_key, kind, title, body,
-             tags_json, references_json, status, created_at, updated_at, applies_to_json, supersedes_id
-           ) VALUES (
-             @id, @projectId, @sessionId, @idempotencyKey, @kind, @title, @body,
-             @tags, @references, @status, @createdAt, @updatedAt, @appliesTo, @supersedesId
-           )`,
-          )
-          .run({
-            id: knowledge.id,
-            projectId: knowledge.projectId,
-            sessionId: knowledge.sessionId ?? null,
-            idempotencyKey: knowledge.idempotencyKey,
-            kind: knowledge.kind,
-            title: knowledge.title,
-            body: knowledge.body,
-            tags: JSON.stringify(knowledge.tags),
-            references: JSON.stringify(knowledge.references),
-            status: knowledge.status,
-            createdAt: knowledge.createdAt,
-            updatedAt: knowledge.updatedAt,
-            appliesTo: JSON.stringify(knowledge.appliesTo),
-            supersedesId: knowledge.supersedesId ?? null,
-          });
-        this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, project.id);
-        this.insertKnowledgeAudit({
-          knowledge,
-          action: "created",
-          changedFields: [
-            "kind",
-            "title",
-            "body",
-            "tags",
-            "references",
-            "status",
-            ...(knowledge.appliesTo.length > 0 ? ["appliesTo"] : []),
-            ...(knowledge.supersedesId ? ["supersedesId"] : []),
-          ],
-          occurredAt: createdAt,
-        });
+        this.insertKnowledge(knowledge);
         if (superseded) {
           const archived = archiveKnowledge(
             this.db,
             supersededKnowledge(this.db, [knowledge.id]),
             createdAt,
-            judged?.verdictId ? { id: judged.verdictId, knowledgeId: superseded.id } : undefined,
+            judged.verdictId ? { id: judged.verdictId, knowledgeId: superseded.id } : undefined,
           );
-          if (judged?.direct) {
-            recordDirectVerdict(this.db, {
-              id: judged.verdictId!,
-              projectId: project.id,
-              knowledgeId: superseded.id,
-              verdict: "supersede",
-              seen: input.review!.seen,
-              reason: redactText(input.review!.reason.trim()).value,
-              successorId: knowledge.id,
-              at: createdAt,
-            });
-          }
+          this.recordVerdictOf(judged, {
+            projectId: project.id,
+            knowledgeId: superseded.id,
+            verdict: "supersede",
+            review: input.review,
+            successorId: knowledge.id,
+            at: createdAt,
+          });
           if (archived.conventionsWithdrawn > 0) warnings.push(["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]);
         }
 
@@ -1529,6 +1482,58 @@ export class KnowledgeService {
       });
     };
     return writeFor(this.db, decision, write);
+  }
+
+  private isSessionOf(sessionId: string, projectId: string): boolean {
+    const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
+      { project_id: string } | undefined;
+    return session?.project_id === projectId;
+  }
+
+  /** Stores a new Knowledge record and the audit row of its creation. */
+  private insertKnowledge(knowledge: KnowledgeRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO knowledge (
+         id, project_id, session_id, idempotency_key, kind, title, body,
+         tags_json, references_json, status, created_at, updated_at, applies_to_json, supersedes_id
+       ) VALUES (
+         @id, @projectId, @sessionId, @idempotencyKey, @kind, @title, @body,
+         @tags, @references, @status, @createdAt, @updatedAt, @appliesTo, @supersedesId
+       )`,
+      )
+      .run({
+        id: knowledge.id,
+        projectId: knowledge.projectId,
+        sessionId: knowledge.sessionId ?? null,
+        idempotencyKey: knowledge.idempotencyKey,
+        kind: knowledge.kind,
+        title: knowledge.title,
+        body: knowledge.body,
+        tags: JSON.stringify(knowledge.tags),
+        references: JSON.stringify(knowledge.references),
+        status: knowledge.status,
+        createdAt: knowledge.createdAt,
+        updatedAt: knowledge.updatedAt,
+        appliesTo: JSON.stringify(knowledge.appliesTo),
+        supersedesId: knowledge.supersedesId ?? null,
+      });
+    this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(knowledge.createdAt, knowledge.projectId);
+    this.insertKnowledgeAudit({
+      knowledge,
+      action: "created",
+      changedFields: [
+        "kind",
+        "title",
+        "body",
+        "tags",
+        "references",
+        "status",
+        ...(knowledge.appliesTo.length > 0 ? ["appliesTo"] : []),
+        ...(knowledge.supersedesId ? ["supersedesId"] : []),
+      ],
+      occurredAt: knowledge.createdAt,
+    });
   }
 
   /**
@@ -1749,12 +1754,17 @@ export class KnowledgeService {
     return writeFor(this.db, decision, write);
   }
 
-  /** What an Agent's replacement would archive, judged before anything is written. */
+  /**
+   * What an Agent's replacement would archive, judged before anything is written. A review is compared also when its
+   * record is not here: nothing has that seen.
+   */
   private judgeSupersede(
     planned: KnowledgeRecord,
     input: RecordKnowledgeInput,
+    actor: KnowledgeConventionActor,
     verdictId: VerdictId | undefined,
-  ): { verdictId?: VerdictId; direct?: true } | KnowledgeVerdictRefusedResult {
+  ): JudgedWrite | KnowledgeVerdictRefusedResult {
+    if (actor !== "agent" || !(planned.supersedesId || input.review)) return {};
     const row = { id: planned.id, projectId: planned.projectId, status: "active", supersedesId: input.supersedesId! };
     const archived = supersededKnowledge(this.db, [planned.id], new Map([[planned.id, row]]));
     const touched = verdictId ? archived.filter((id) => id !== input.supersedesId) : archived;
@@ -1767,6 +1777,23 @@ export class KnowledgeService {
     if ("refusal" in judged) return refusedVerdict(judged);
     if (verdictId) return { verdictId };
     return judged.verdict ? { verdictId: randomUUID(), direct: true } : {};
+  }
+
+  /** Stores the verdict a general tool's write was; one an Agent review gave is stored by the review. */
+  private recordVerdictOf(
+    judged: JudgedWrite,
+    write: Omit<Parameters<typeof recordDirectVerdict>[1], "id" | "seen" | "reason"> & {
+      review: RecordKnowledgeInput["review"];
+    },
+  ): void {
+    if (!judged.direct) return;
+    const { review, ...verdict } = write;
+    recordDirectVerdict(this.db, {
+      ...verdict,
+      id: judged.verdictId!,
+      seen: review?.seen ?? "",
+      reason: review ? redactText(review.reason.trim()).value : "",
+    });
   }
 
   /**
