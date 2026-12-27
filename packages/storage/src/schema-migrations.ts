@@ -200,7 +200,7 @@ export const MIGRATION_76_CHANGES = {
 } as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
 
 /** The map from migration 84 on: a report also changes the Knowledge it is on, whose stored reason to wait reads it. */
-export const MIGRATION_84_CHANGES = {
+const MIGRATION_84_CHANGES = {
   ...MIGRATION_76_CHANGES,
   knowledge_feedback: [
     { type: "feedback", id: "id" },
