@@ -15,6 +15,8 @@ import { settle } from "../helpers/session-paths-world.js";
 // migration gave another table cannot be built at schema 80 by this build: it stands there as an earlier version left it.
 
 const PROJECTED_SCHEMA = 80;
+/** The last schema before the changes after a rule and the state of the Knowledge pages were stored (84, 85). */
+const BEFORE_STORED_ANSWERS = 83;
 const directory = mkdtempSync(join(tmpdir(), "wi-projection-routes-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
@@ -26,16 +28,16 @@ function released(name: string): string {
   return path;
 }
 
-/** The path projection as schema 80 has it: an earlier version, with a row that its next build must not keep. */
+/** The path projection as those schemas have it: an earlier version, with a row that its next build must not keep. */
 const EARLIER_PATHS = `INSERT INTO projection_state (name, version, last_revision)
   VALUES ('session_paths', 3, (SELECT data_revision FROM change_revisions));
   INSERT INTO path_stats VALUES ('gone', 'src/gone.ts', 1, 0, 0, 0)`;
 
-/** The released database `name` taken to schema 80 with its projections built there, after `change` to its rows. */
-function projected(name: string, change: (db: DatabaseSync) => void = () => {}): string {
+/** The released database `name` taken to `schema` with its projections built there, after `change` to its rows. */
+function projected(name: string, schema: number, change: (db: DatabaseSync) => void = () => {}): string {
   const path = released(name);
   const db = new DatabaseSync(path);
-  applyMigrationsThrough(db, PROJECTED_SCHEMA);
+  applyMigrationsThrough(db, schema);
   change(db);
   const exists = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?");
   const runs = PROJECTIONS.filter(({ tables }) => tables.every((table) => exists.get(table)));
@@ -98,19 +100,22 @@ function caughtUpAndRebuilt(store: WorkIntelligenceStore, db: DatabaseSync): [Ta
 }
 
 describe("the upgrade past schema 80", () => {
-  it("gives a released database and one with projections built the same facts and projections", () => {
-    const [direct, stopped] = [released("direct"), projected("stopped")].map((path) =>
-      upgraded(path, (store, db) => ({ facts: facts(db), projections: caughtUpAndRebuilt(store, db) })),
-    );
-    expect(stopped!.facts).toEqual(direct!.facts);
-    expect(stopped!.projections[0]).toEqual(stopped!.projections[1]);
-    expect(stopped!.projections[0]).toEqual(direct!.projections[0]);
-    for (const table of PROJECTIONS.flatMap(({ tables }) => tables))
-      if (table !== "knowledge_applies") expect(stopped!.projections[0][table], table).not.toEqual([]);
-  });
+  it.each([PROJECTED_SCHEMA, BEFORE_STORED_ANSWERS])(
+    "gives a released database and one with projections built at schema %i the same facts and projections",
+    (schema) => {
+      const [direct, stopped] = [released(`direct-${schema}`), projected(`stopped-${schema}`, schema)].map((path) =>
+        upgraded(path, (store, db) => ({ facts: facts(db), projections: caughtUpAndRebuilt(store, db) })),
+      );
+      expect(stopped!.facts).toEqual(direct!.facts);
+      expect(stopped!.projections[0]).toEqual(stopped!.projections[1]);
+      expect(stopped!.projections[0]).toEqual(direct!.projections[0]);
+      for (const table of PROJECTIONS.flatMap(({ tables }) => tables))
+        if (table !== "knowledge_applies") expect(stopped!.projections[0][table], table).not.toEqual([]);
+    },
+  );
 
   it("queues the conventions it withdraws, so the projections built before it catch up", () => {
-    const path = projected("convention", (db) => {
+    const path = projected("convention", PROJECTED_SCHEMA, (db) => {
       const ids = db.prepare("SELECT id FROM knowledge WHERE status = 'active' ORDER BY id").all();
       expect(ids.length).toBeGreaterThan(1);
       db.exec(`UPDATE knowledge SET convention_confirmed_at = '2027-01-01T00:00:00.000Z',
