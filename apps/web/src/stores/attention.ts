@@ -107,8 +107,13 @@ export const useAttentionStore = defineStore("attention", () => {
     () => Boolean(error.value) || groups.value.some((group) => group.state !== "complete"),
   );
 
-  /** What the server examined was all put away, so there is more to read before anything can be said of the list. */
-  const readingOn = computed(() => later.checkedNothing.value && !later.error.value);
+  /** How many the list on screen has in all, as its first page counted them. */
+  const listTotal = computed(() =>
+    view.value === "suppressed" ? (result.value?.suppressedCount ?? 0) : (result.value?.total ?? 0),
+  );
+
+  /** What the server examined held none of the list, so there is more to read before anything can be said of it. */
+  const readingOn = computed(() => listTotal.value > 0 && later.checkedNothing.value && !later.error.value);
 
   function placePreference(preference: AttentionPreference, input: UpdateAttentionPreference): void {
     placeAnswer<AttentionResult>(cache, { key: queryKeys.attention.list }, (shown) =>
@@ -181,6 +186,7 @@ export const useAttentionStore = defineStore("attention", () => {
     setPreference,
     result,
     items,
+    listTotal,
     groups,
     loaded,
     loading,
