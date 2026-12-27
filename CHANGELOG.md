@@ -122,6 +122,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A write that names a project (Session details, reports, backfill and review requests) checks that the project is still tracked under the same lock it writes with. A project paused, moved or deleted a moment earlier by another process refuses the write instead of storing it. / 寫入專案資料時（Session 細節、報告、回補與審查請求），會在同一把寫入鎖內確認專案仍在追蹤。別的程序剛暫停、移動或刪除專案時，寫入會被拒絕，不會存進去。
 - `verification.gaps` is accepted with any verification status, and the Web editor no longer drops the gaps of a Session that is in progress or not run. / 任何驗證狀態都可以帶 `verification.gaps`，網頁編輯器不再清掉進行中或未執行 Session 的未驗證範圍。
 - **Search finds Japanese words with a long vowel mark, and words with combining marks (storage, Web, MCP).** `サーバー` was cut into single characters, and Thai or Hindi words lost their vowel marks or were not indexed. The index is rebuilt by the 1.8 upgrade. In a database that mixes Japanese, Thai or Hindi text, the order of search results may differ slightly from before.
 - **搜尋找得到含長音的日文詞和含組合記號的詞（儲存層、Web、MCP）。** 以前 `サーバー` 被切成單字，泰文、印地文的詞會掉母音記號或沒被索引。1.8 升級本來就會重建索引。資料庫混有日文、泰文、印地文時，搜尋結果的先後可能和以前略有不同。

@@ -643,11 +643,7 @@ export class AgentReviewService {
   public requestForRoot(input: RequestAgentReviewInput): RequestAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) return skippedByRoot(policy);
-    const project = policy.project;
-    const write = (): RequestAgentReviewResult => {
-      return this.open(project.id, input.idempotencyKey ?? randomUUID());
-    };
-    return writeFor(this.db, policy, write);
+    return this.open(policy.project.id, input.idempotencyKey ?? randomUUID(), policy);
   }
 
   public context(input: AgentReviewContextQuery): AgentReviewContextResult {
@@ -901,13 +897,13 @@ export class AgentReviewService {
     return knowledge ? { knowledge } : {};
   }
 
-  private open(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult {
+  private open(projectId: string, idempotencyKey: string, asked?: PolicyDecision): RequestAgentReviewResult {
     this.recoverStale();
     catchUpStaleness(this.db);
     const answered = this.answeredBefore(projectId, idempotencyKey);
     if (answered) return answered;
     const snapshotNow = readAhead(this.db, () => this.snapshot(projectId));
-    return runImmediateTransaction(this.db, (): CreateAgentReviewRequestResult => {
+    const write = (): CreateAgentReviewRequestResult => {
       const concurrent = this.answeredBefore(projectId, idempotencyKey);
       if (concurrent) return concurrent;
       const snapshot = snapshotNow();
@@ -941,7 +937,8 @@ export class AgentReviewService {
         ...(snapshot.omitted > 0 ? { remaining: snapshot.omitted } : {}),
         ...(snapshot.unchecked ? { unchecked: snapshot.unchecked } : {}),
       };
-    });
+    };
+    return writeFor(this.db, asked, () => runImmediateTransaction(this.db, write));
   }
 
   /** What a call that opens no request answers: a refusal, or the request this key opened or the project has open. */
