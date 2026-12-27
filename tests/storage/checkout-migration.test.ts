@@ -51,7 +51,9 @@ function schema67(): DatabaseSync {
     -- Migration 86 makes the triggers of \`sessions\` again, over a column an older schema has not.
     (86, 'attention-streams', 'fixture'),
     -- Migration 87 adds indexes, which an older schema has not.
-    (87, 'foreign-key-child-indexes', 'fixture')`);
+    (87, 'foreign-key-child-indexes', 'fixture'),
+    -- Migration 88 adds a column to \`change_revisions\`, which an older schema has not.
+    (88, 'file-rewrite-debt', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
