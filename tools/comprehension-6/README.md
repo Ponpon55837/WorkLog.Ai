@@ -37,9 +37,22 @@ l2、n2 是重送，其餘是第一次送出。題目與判分在 `tasks.mjs`、
 node tools/comprehension-rw/seed.mjs <新版樹> <worlds2> tools/comprehension-6/worlds2.mjs
 node --test tools/comprehension-6/grade2.test.mjs
 node tools/comprehension-6/run2.mjs <新版樹> <worlds2> <raw> tools/comprehension-6/results-2.jsonl
-node tools/comprehension-6/pick.mjs tools/comprehension-6/results-2.jsonl
+node tools/comprehension-6/pick.mjs code tools/comprehension-6/results-2.jsonl
 node tools/comprehension-6/run2.mjs <新版樹> <worlds2> <raw> tools/comprehension-6/results-2.jsonl <選出的代號>
 node tools/comprehension-6/run2.mjs <新版樹> <worlds2> <raw> tools/comprehension-6/results-2.jsonl unread
 ```
 
 結果在 `results-2.md`。
+
+## 第 3 輪：回條的三種設計
+
+```sh
+node tools/comprehension-rw/seed.mjs <新版樹> <worlds3> tools/comprehension-6/worlds3.mjs
+node --test tools/comprehension-6/grade3.test.mjs
+node tools/comprehension-6/run3.mjs <新版樹> <worlds3> <raw> tools/comprehension-6/results-3.jsonl
+node tools/comprehension-6/pick.mjs design tools/comprehension-6/results-3.jsonl
+node tools/comprehension-6/run3.mjs <新版樹> <worlds3> <raw> tools/comprehension-6/results-3.jsonl <選出的設計>
+node tools/comprehension-6/measure.mjs <新版樹>
+```
+
+設計在 `design.mjs`，結果在 `results-3.md`。
