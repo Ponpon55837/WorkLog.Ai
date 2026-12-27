@@ -74,6 +74,14 @@ export interface LaterChange {
   readonly paths: readonly string[];
 }
 
+/** Which later Sessions there are, each told once however many Knowledge it is later work for. */
+export interface LaterSessions {
+  /** By `walk_seq`. */
+  readonly sessions: ReadonlyMap<number, Pick<LaterChange, "id" | "completedAt">>;
+  /** Of each Knowledge, the `walk_seq` of its own. */
+  readonly of: ReadonlyMap<string, ReadonlySet<number>>;
+}
+
 /** The later Sessions of one Knowledge with what a reader is shown of them. */
 export interface ShownChanges {
   /** Every one, the newest first. */
@@ -363,7 +371,26 @@ export function laterChanges(db: DatabaseSync, ids: readonly string[]): Map<stri
   return new Map(changesFound(db, subjectsOf(db, ids)).map(([{ id }, changes]) => [id, changes.map(toLaterChange)]));
 }
 
-/** The same with how direct they are and `shown` of each in full. */
+/** As `laterChanges`, without their paths and in no order. */
+export function laterSessions(db: DatabaseSync, ids: readonly string[]): LaterSessions {
+  const completed = new Map<number, number>();
+  const of = new Map<string, Set<number>>();
+  for (const group of walkGroups(subjectsOf(db, ids))) {
+    const found = new Map(group.map((subject) => [subject, new Set<number>()]));
+    for (const { at, seq, subjects } of laterPaths(db, group)) {
+      if (subjects.length > 0) completed.set(seq, at);
+      for (const subject of subjects) found.get(subject)!.add(seq);
+    }
+    for (const [{ id }, seqs] of found) of.set(id, seqs);
+  }
+  const sessionOf = sessionsBySeq(db, completed.keys());
+  const sessions = new Map(
+    [...completed].map(([seq, at]) => [seq, { id: sessionOf.get(seq)!.id, completedAt: new Date(at).toISOString() }]),
+  );
+  return { sessions, of };
+}
+
+/** As `laterChanges`, with how direct they are and `shown` of each in full. */
 export function shownChanges(db: DatabaseSync, ids: readonly string[], shown: number): Map<string, ShownChanges> {
   const subjects = subjectsOf(db, ids);
   const texts = new Map<string, KnowledgeTextRow>();

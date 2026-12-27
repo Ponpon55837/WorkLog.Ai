@@ -23,7 +23,14 @@ import {
   type AttentionQuery,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { isSeen, SEEN_PREFIX, sourceRevisionOf, tellingRecords, type ReminderFacts } from "./attention-facts.js";
+import {
+  digestsOfOneRead,
+  isSeen,
+  SEEN_PREFIX,
+  sourceRevisionOf,
+  tellingRecords,
+  type ReminderFacts,
+} from "./attention-facts.js";
 import { AttentionGroups, entryOf } from "./attention-groups.js";
 import { attentionItemId, AttentionItems } from "./attention-items.js";
 import { AttentionSources, KindReadError, type AttentionCounts, type AttentionScope } from "./attention-sources.js";
@@ -178,6 +185,7 @@ class AttentionReading {
   /** By item id, as the facts. */
   private readonly choices = new Map<string, Choice>();
   private readonly facts = new Map<string, ReminderFacts>();
+  private readonly digestOf = digestsOfOneRead();
   /** The kinds left out, as the cursors of this page carry them. */
   private readonly unread: number;
   /** A list of one project and one kind is that list as it is. */
@@ -334,7 +342,7 @@ class AttentionReading {
     return new Map(
       chosen.flatMap(({ id, row, seen }) => {
         const facts = this.facts.get(id);
-        return facts && isSeen(seen, facts) ? [[id, row] as const] : [];
+        return facts && isSeen(seen, facts, this.digestOf) ? [[id, row] as const] : [];
       }),
     );
   }

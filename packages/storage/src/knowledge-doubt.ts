@@ -15,7 +15,7 @@ import {
 } from "./knowledge-feedback.js";
 import {
   hasKnowledgeWithAppliesTo,
-  laterChanges,
+  laterSessions,
   readStaleness,
   readStalenessAsKept,
   STALE_SQL,
@@ -162,6 +162,13 @@ export class KnowledgeDoubtReader {
     return rows.map(toInDoubt);
   }
 
+  /** What each reminder names its later Sessions by: one text per Session, whatever the number of reminders about it. */
+  private laterRecords(ids: readonly string[]): Map<string, string[]> {
+    const { sessions, of } = laterSessions(this.db, ids);
+    const named = new Map([...sessions].map(([seq, { id, completedAt }]) => [seq, `changed:${id}@${completedAt}`]));
+    return new Map([...of].map(([id, seqs]) => [id, [...seqs].map((seq) => named.get(seq)!)]));
+  }
+
   /** The Sessions whose contradiction of each reviewed record stands, by record. */
   private standingContradictions(items: readonly InDoubtKnowledge[]): Map<string, string[]> {
     const reviewed = items.filter((item) => item.review);
@@ -198,7 +205,7 @@ export class KnowledgeDoubtReader {
     const list = items.map((item) => item.id);
     const projects = [...new Set(items.map((item) => item.projectId))];
     return readStaleness(this.db, projects, this.readOnly, ({ pending, told }) => {
-      const later = told ? laterChanges(this.db, list) : new Map<string, never>();
+      const changed = told ? this.laterRecords(list) : new Map<string, never>();
       const bodies = new Map(
         (
           this.db
@@ -213,10 +220,7 @@ export class KnowledgeDoubtReader {
           {
             ...(pending && item.appliesTo.length > 0 ? { undetermined: 1 } : {}),
             own: [item.title, bodies.get(item.id) ?? "", [...new Set(item.appliesTo)].sort(compareSqlText)],
-            related: [
-              ...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`),
-              ...(later.get(item.id) ?? []).map(({ id, completedAt }) => `changed:${id}@${completedAt}`),
-            ],
+            related: [...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`), ...(changed.get(item.id) ?? [])],
           },
         ]),
       );
