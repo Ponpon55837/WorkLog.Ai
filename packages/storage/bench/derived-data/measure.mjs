@@ -69,7 +69,13 @@ function main() {
   const roots = { new: resolve(options.new), old: resolve(options.old) };
   const workspace = resolve(options.workspace);
   mkdirSync(workspace, { recursive: true });
-  const report = Object.fromEntries(options.tier.split(",").map((tier) => [tier, measureTier(tier, roots, workspace)]));
+  let report;
+  try {
+    report = Object.fromEntries(options.tier.split(",").map((tier) => [tier, measureTier(tier, roots, workspace)]));
+  } finally {
+    // The project roots facts.mjs made: the upgrade bench refuses to start while they are there.
+    rmSync(FIXTURE_ROOT, { recursive: true, force: true });
+  }
   const text = JSON.stringify(report, null, 2);
   if (options.report) writeFileSync(options.report, `${text}\n`);
   else console.log(text);
