@@ -155,18 +155,27 @@ describe("the order of a long write's two locks", () => {
     return seen;
   }
 
-  type Write = (store: WorkIntelligenceStore, ids: { project: string; session: string }) => unknown;
+  type Write = (store: WorkIntelligenceStore, ids: { project: string; session: string; page: string }) => unknown;
+
+  function makePage(store: WorkIntelligenceStore, projectRoot: string): string {
+    const page = { slug: "custom-page", title: "Custom page", question: "How?" };
+    const requested = store.requestKnowledgePageUpdate({ projectRoot, ...page });
+    if (requested.outcome !== "knowledge_page_update_requested") throw new Error(requested.outcome);
+    return requested.page.id;
+  }
 
   it.each<[string, Write]>([
     ["a project's deletion", (store, { project }) => store.deleteProject(project, "apiary")],
     ["a Session's deletion", (store, { session }) => store.deleteSession(session)],
+    ["a Knowledge page's deletion", (store, { page }) => store.deleteKnowledgePage(page)],
     ["what a deletion left owed", (store) => store.finishOwedDeletion()],
   ])("announces %s before the write lock and until its last write", (_name, write) => {
     const { made, store, id, root, name } = world();
     const session = finalize(store, root, "one").session.id;
+    const page = makePage(store, root);
     store.setSessionVoid({ sessionId: session, voided: true, reason: "Synthetic." });
     oweFileRewrite(store.databaseHandle);
-    const seen = watched(made.databasePath, () => write(store, { project: id, session })).filter(([sql]) =>
+    const seen = watched(made.databasePath, () => write(store, { project: id, session, page })).filter(([sql]) =>
       /^BEGIN|^COMMIT|^VACUUM/.test(sql),
     );
     expect(seen.map(([sql]) => sql)).toContain("VACUUM");
