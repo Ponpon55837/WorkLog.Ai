@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
-import { repositoryTolerance, toleranceBand, workGrowth } from "./work-gates.mjs";
+import { MEASURED_WITH, engineProblem, repositoryTolerance, workGrowth } from "./work-gates.mjs";
 import { ROW_GROWTH_FACTOR, ROW_GROWTH_SLACK } from "./scale-gates.mjs";
 
 /*
@@ -9,11 +9,12 @@ import { ROW_GROWTH_FACTOR, ROW_GROWTH_SLACK } from "./scale-gates.mjs";
  * statements listed in scale-answer-costs.json the gate is what one counted thing costs. With A_i the numbers of things
  * the answer is made of, counted from the fact tables (lib/answer-facts.mjs), and k_i, c the recorded steps:
  *
- *   | steps - (sum of k_i x A_i + c) | <= the ledgers' tolerance (toleranceBand)
- *   rows returned = A_i, rows aggregated = A_j       for the things the entry says are counted there, exactly
+ *   | steps - (sum of k_i x A_i + c) | <= the fixed steps of the ledgers' tolerance, whatever the size of the answer
+ *   rows returned, rows aggregated = the sum of the A_i the entry says are counted there, exactly
  *   executions = 1, or the listed fact               and 0 is allowed only when every A_i is 0
  *
- * The rest of the case, without those statements, keeps the growth formulas as they are.
+ * The k_i and c are whole numbers, and the measured shapes leave no other choice of them (answerCostProblems). The rest
+ * of the case keeps the growth formulas as they are; what leaves it is a quantity that one of these equations holds.
  */
 
 /**
@@ -21,9 +22,9 @@ import { ROW_GROWTH_FACTOR, ROW_GROWTH_SLACK } from "./scale-gates.mjs";
  * @typedef {import("./work-gates.mjs").KnownViolations} KnownViolations
  * @typedef {import("./scale-gates.mjs").ScaleCase} ScaleCase
  * @typedef {import("./answer-facts.mjs").AnswerFacts} AnswerFacts
- * @typedef {"growth" | "rows"} AnswerGate
+ * @typedef {"growth" | "rows" | "aggregated"} AnswerGate
  * @typedef {{ executions: number, vmSteps?: number, rows: number, aggregatedRows: number }} StatementWork
- * @typedef {{ fact: string, steps: number, counted?: "rows" | "aggregatedRows" }} AnswerTerm one kind of thing: `steps` per one of it, and the count of the probe that must equal it
+ * @typedef {{ fact: string, steps: number, counted?: "rows" | "aggregatedRows" }} AnswerTerm one kind of thing: `steps` per one of it, and the count of the probe it is part of
  * @typedef {{ statement: string, match: string[], executions?: string, perRow: AnswerTerm[], fixedSteps: number, reason: string }} StatementCost
  * @typedef {{ gates: Partial<Record<AnswerGate, { issue: string, reason: string }>>, statements: StatementCost[] }} AnswerCost
  * @typedef {Record<string, AnswerCost>} AnswerCosts
@@ -37,12 +38,18 @@ const COSTS_FILE = fileURLToPath(new URL("../scale-answer-costs.json", import.me
 /** The shape of a measurement that is the scale case itself. */
 export const CASE_SHAPE = "case";
 
-/** What each gate of a case takes out of its work when the answer's own statements are judged by their cost. */
-const TAKEN_BY_GATE = /** @type {const} */ ({ growth: ["statements", "vmSteps"], rows: ["rows"] });
+/** The count each gate of a case compares, beside growth, which compares executions and steps. */
+const COUNT_OF_GATE = /** @type {const} */ ({ rows: "rows", aggregated: "aggregatedRows" });
 
-/** @returns {AnswerCosts} */
-export function readAnswerCosts() {
-  return JSON.parse(readFileSync(COSTS_FILE, "utf8"));
+/**
+ * The recorded costs, and why this engine cannot be judged by them: steps follow the Node and SQLite that ran them.
+ * @param {import("./work-gates.mjs").Engine} now
+ * @returns {{ costs: AnswerCosts, engineMismatch?: string }}
+ */
+export function readAnswerCosts(now) {
+  const { [MEASURED_WITH]: events, ...costs } = JSON.parse(readFileSync(COSTS_FILE, "utf8"));
+  const mismatch = engineProblem({ [MEASURED_WITH]: events }, now);
+  return { costs, ...(mismatch ? { engineMismatch: `scale-answer-costs.json: ${mismatch}` } : {}) };
 }
 
 /**
@@ -85,8 +92,15 @@ function factOf(facts, name) {
  * @returns {number}
  */
 export function expectedSteps(cost, facts) {
-  return Math.round(cost.perRow.reduce((sum, term) => sum + term.steps * factOf(facts, term.fact), cost.fixedSteps));
+  return cost.perRow.reduce((sum, term) => sum + term.steps * factOf(facts, term.fact), cost.fixedSteps);
 }
+
+/**
+ * The things whose number is one count of a statement; none when no equation holds that count.
+ * @param {StatementCost} cost
+ * @param {"rows" | "aggregatedRows"} count
+ */
+const countedIn = (cost, count) => cost.perRow.filter((term) => term.counted === count).map(({ fact }) => fact);
 
 /**
  * Why a statement did other work than its answer costs.
@@ -102,13 +116,16 @@ export function statementProblems(cost, facts, work, tolerance) {
   const problems = [];
   const executions = cost.executions === undefined ? 1 : factOf(facts, cost.executions);
   if (work.executions !== executions) problems.push(`ran ${work.executions} times, not ${executions}`);
-  for (const { fact, counted } of cost.perRow)
-    if (counted && work[counted] !== factOf(facts, fact))
-      problems.push(`${counted} ${work[counted]}, but the facts hold ${factOf(facts, fact)} ${fact}`);
+  for (const count of Object.values(COUNT_OF_GATE)) {
+    const names = countedIn(cost, count);
+    const held = names.reduce((sum, name) => sum + factOf(facts, name), 0);
+    if (names.length > 0 && work[count] !== held)
+      problems.push(`${count} ${work[count]}, but the facts hold ${held} ${names.join(" + ")}`);
+  }
   const expected = expectedSteps(cost, facts);
-  const { low, high } = toleranceBand("vmSteps", expected, tolerance);
-  if (work.vmSteps !== undefined && (work.vmSteps < low || work.vmSteps > high))
-    problems.push(`VM steps ${work.vmSteps}, but its answer costs ${expected} (allowed ${low} to ${high})`);
+  const { slack } = tolerance.vmSteps;
+  if (work.vmSteps !== undefined && Math.abs(work.vmSteps - expected) > slack)
+    problems.push(`VM steps ${work.vmSteps}, but its answer costs ${expected} (allowed ${slack} either way)`);
   return problems.map((problem) => `${cost.statement}: ${problem}`);
 }
 
@@ -160,21 +177,67 @@ function ruleOf(cost) {
 }
 
 /**
- * A case's work without what `gate` leaves to the answer's cost.
+ * The number of independent rows of a matrix of whole numbers, exactly.
+ * @param {number[][]} numbers
+ * @returns {number}
+ */
+function rankOf(numbers) {
+  let rows = numbers.map((row) => row.map(BigInt));
+  let rank = 0;
+  for (let column = 0; column < (numbers[0]?.length ?? 0); column += 1) {
+    const pivot = rows.find((row) => row[column] !== 0n);
+    if (pivot === undefined) continue;
+    rank += 1;
+    rows = rows
+      .filter((row) => row !== pivot)
+      .map((row) => row.map((value, index) => value * pivot[column] - pivot[index] * row[column]));
+  }
+  return rank;
+}
+
+/**
+ * Why the recorded costs of a read are no count of its work: a number that is not whole is an average, and with too few
+ * shapes, or shapes whose things grow together, other numbers fit the same measurements. O(shapes x things^2).
+ * @param {AnswerCost} cost
+ * @param {AnswerMeasurement[]} measured every shape of one tier
+ * @returns {string[]}
+ */
+export function answerCostProblems(cost, measured) {
+  return cost.statements.flatMap(({ statement, perRow, fixedSteps }, index) => {
+    const problems = [...perRow, { fact: "(fixed)", steps: fixedSteps }]
+      .filter(({ steps }) => !Number.isSafeInteger(steps))
+      .map(({ fact, steps }) => `${statement}: ${steps} steps for ${fact} is not a whole number`);
+    const shapes = measured
+      .filter(({ statements }) => statements[index].executions > 0)
+      .map(({ facts }) => [...perRow.map(({ fact }) => factOf(facts, fact)), 1]);
+    const distinct = new Set(shapes.map(String)).size;
+    const unknowns = perRow.length + 1;
+    const rank = rankOf(shapes);
+    if (rank < unknowns || distinct <= unknowns)
+      problems.push(`${statement}: ${distinct} different shapes of rank ${rank} do not settle ${unknowns} numbers`);
+    return problems;
+  });
+}
+
+/**
+ * A case's work without what `gate` leaves to the answer's cost: the executions and steps of its statements, or the
+ * rows of those whose rows an equation holds to the facts. A count that no equation holds stays in the case.
  * @param {ScaleCase} entry
+ * @param {AnswerCost} cost
  * @param {AnswerMeasurement} measured
  * @param {AnswerGate} gate
  * @returns {ScaleCase}
  */
-export function withoutAnswer(entry, measured, gate) {
-  const taken = { statements: 0, vmSteps: 0, rows: 0 };
-  for (const { executions, vmSteps = 0, rows } of measured.statements) {
-    taken.statements += executions;
-    taken.vmSteps += vmSteps;
-    taken.rows += rows;
-  }
+export function withoutAnswer(entry, cost, measured, gate) {
   const rest = { ...entry };
-  for (const field of TAKEN_BY_GATE[gate]) if (rest[field] !== undefined) rest[field] -= taken[field];
+  for (const [index, { executions, vmSteps = 0, ...counts }] of measured.statements.entries())
+    if (gate === "growth") {
+      rest.statements -= executions;
+      if (rest.vmSteps !== undefined) rest.vmSteps -= vmSteps;
+    } else {
+      const count = COUNT_OF_GATE[gate];
+      if (countedIn(cost.statements[index], count).length > 0) rest[count] -= counts[count];
+    }
   return rest;
 }
 
@@ -188,10 +251,20 @@ export function withoutAnswer(entry, measured, gate) {
  * @returns {RestVerdict}
  */
 export function judgeRest(name, gate, tier, small, big) {
-  const rowLimit = small.rows * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK;
-  const grownRows = big.rows > rowLimit ? `rows ${small.rows} at S, ${big.rows} at ${tier}` : undefined;
-  const detail = gate === "growth" ? workGrowth(small, big) : grownRows;
+  const detail = gate === "growth" ? workGrowth(small, big) : countGrowth(COUNT_OF_GATE[gate], tier, small, big);
   return { name, gate, tier, outcome: detail ? "fail" : "pass", ...(detail ? { detail } : {}) };
+}
+
+/**
+ * How a count of a case grew past the limit of the scale gates (evaluateScale), or undefined when it did not.
+ * @param {"rows" | "aggregatedRows"} count
+ * @param {string} tier
+ * @param {ScaleCase} small
+ * @param {ScaleCase} big
+ */
+function countGrowth(count, tier, small, big) {
+  const limit = small[count] * ROW_GROWTH_FACTOR + ROW_GROWTH_SLACK;
+  return big[count] > limit ? `${count} ${small[count]} at S, ${big[count]} at ${tier}` : undefined;
 }
 
 /**
@@ -220,12 +293,13 @@ export function casesWithoutAnswers(cases, answers, costs, known) {
     if (!measured) return entry;
     return gates
       .filter((gate) => !isExcused(known, entry.name, gate))
-      .reduce((rest, gate) => withoutAnswer(rest, measured, gate), entry);
+      .reduce((rest, gate) => withoutAnswer(rest, costs[entry.name], measured, gate), entry);
   });
 }
 
 /**
- * Judges every listed case of a run: each shape at each tier by its cost, and the rest of the case at each tier above S.
+ * Judges every listed case of a run: whether its shapes settle the recorded numbers, each shape at each tier by its
+ * cost, and the rest of the case at each tier above S.
  * A listed case that was measured without its answer is a failure, as a gate nobody judged.
  * @param {Record<string, { cases: ScaleCase[], answers: Record<string, AnswerMeasurement[]> }>} results
  * @param {string[]} tiers
@@ -242,7 +316,7 @@ export function judgeAnswers(results, tiers, { costs, tolerance = repositoryTole
   const restAt = (/** @type {string} */ tier, /** @type {string} */ name, /** @type {AnswerGate} */ gate) => {
     const entry = results[tier]?.cases.find((candidate) => candidate.name === name);
     const measured = results[tier]?.answers[name]?.find(({ shape }) => shape === CASE_SHAPE);
-    return entry && measured ? withoutAnswer(entry, measured, gate) : undefined;
+    return entry && measured ? withoutAnswer(entry, costs[name], measured, gate) : undefined;
   };
   for (const [name, cost] of Object.entries(costs))
     for (const tier of tiers) {
@@ -250,6 +324,7 @@ export function judgeAnswers(results, tiers, { costs, tolerance = repositoryTole
       const measured = results[tier].answers[name] ?? [];
       if (!measured.some(({ shape }) => shape === CASE_SHAPE))
         failures.push(`${name}: scale-answer-costs.json lists it, but its answer was not measured at ${tier}`);
+      else failures.push(...answerCostProblems(cost, measured).map((problem) => `${name} at ${tier}: ${problem}`));
       verdicts.push(...measured.map((shape) => judgeAnswer(name, tier, cost, shape, tolerance)));
       for (const gate of /** @type {AnswerGate[]} */ (Object.keys(cost.gates))) {
         const small = tier === "S" ? undefined : restAt("S", name, gate);

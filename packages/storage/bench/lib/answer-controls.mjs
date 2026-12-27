@@ -4,73 +4,168 @@
 
 /**
  * @typedef {import("../../src/index.js").WorkIntelligenceStore} Store
- * @typedef {{ fewId: string, emptyId: string, sharingSessionId: string, aloneSessionId: string }} AnswerControls
+ * @typedef {import("@work-intelligence/core").FinalizeSessionInput} FinalizeSessionInput
+ * @typedef {{ id: string, root: string }} ControlProject
+ * @typedef {{ few: ControlProject, empty: ControlProject, judged: ControlProject, sharingSessionId: string, aloneSessionId: string, judgedSessionId: string, days: { passed: string, failed: string, broad: string } }} AnswerControls `days`: when the control Sessions completed, the failed ones and the one of many files each on a day of their own
  */
 
-/** A word that only the Sessions of `addAnswerControls` hold. */
+/** A word that only the Sessions of the project "few" hold. */
 export const RARE_WORD = "quokka";
+/** A file that two Sessions of the project "few" changed. */
+export const SHARED_PATH = "control/shared.ts";
+/** The file every Session of the project "judged" changed, two of them in another spelling. */
+export const JUDGED_PATH = "control/judged.ts";
+/** One of the 20 other files of the one Session there that changed more files than a hotspot counts. */
+export const BROAD_PATH = "control/broad.ts";
+/** The Knowledge of the project "judged", each by the one word only it holds. */
+export const JUDGED_WORD = "narwhal";
+export const WITHDRAWN_WORD = "okapi";
+export const UNJUDGED_WORD = "numbat";
+
+const DAY_MS = 86_400_000;
+const OTHER_SPELLING = "Control/Judged.ts";
+/** @type {FinalizeSessionInput["verification"]} */
+const FAILED = { status: "failed", summary: "synthetic" };
 
 /**
- * Adds what the generated data lacks: a project with a few Sessions (no link, no live Evidence, no active Knowledge,
- * one file that two of them share) and one with no Session. The few hold one withdrawn record of each kind as well (a
- * voided Session with its Evidence, an archived Knowledge), so a total that forgets to leave them out is off by one.
- * Written after the scale cases and the finalize samples were measured, so it moves none of them. The projections must
- * be settled after it.
+ * Adds what the generated data lacks: a project with a few Sessions, one with no Session and one whose records people
+ * judged. Written after the scale cases and the finalize samples were measured, so it moves none of them. The
+ * projections must be settled after it.
  * @param {Store} store
  * @param {(name: string) => string} rootOf an existing directory for a project of this name
  * @returns {AnswerControls}
  */
 export function addAnswerControls(store, rootOf) {
-  const [few, empty] = ["few", "empty"].map((name) => {
+  const [few, empty, judged] = ["few", "empty", "judged"].map((name) => {
     const project = store.addProject(`Answer control ${name}`, rootOf(name));
     store.updateProject(project.id, { status: "tracked" });
-    return project;
+    return { id: project.id, root: project.rootPath };
   });
-  const sharing = finalizeControl(store, few.rootPath, 0, ["control/shared.ts", "control/own-0.ts"]);
-  finalizeControl(store, few.rootPath, 1, ["control/shared.ts", "control/own-1.ts"]);
-  const alone = finalizeControl(store, few.rootPath, 2, ["control/alone.ts"]);
-  const withdrawn = finalizeControl(store, few.rootPath, 3, ["control/shared.ts"]);
-  store.attachEvidence({ sessionId: withdrawn, kind: "test", reference: "answer-control" });
-  store.setSessionVoid({ sessionId: withdrawn, voided: true, reason: "A withdrawn control." });
-  archiveControlKnowledge(store, few.rootPath);
-  return { fewId: few.id, emptyId: empty.id, sharingSessionId: sharing, aloneSessionId: alone };
+  const { sharing, alone } = addFewSessions(store, few.root);
+  const [reported] = addJudgedKnowledge(store, judged.root);
+  const [passed, failed, broad] = [0, 1, 2].map((days) => new Date(Date.now() - days * DAY_MS).toISOString());
+  const judgedSession = addJudgedSessions(store, judged.root, reported, { failed, broad });
+  return {
+    few,
+    empty,
+    judged,
+    sharingSessionId: sharing.id,
+    aloneSessionId: alone.id,
+    judgedSessionId: judgedSession.id,
+    days: { passed: passed.slice(0, 10), failed: failed.slice(0, 10), broad: broad.slice(0, 10) },
+  };
 }
 
 /**
- * Finalizes one Session of the control project and returns its id.
+ * A few Sessions: no link, no live Evidence, no active Knowledge, one file that two of them share. They hold one
+ * withdrawn record of each kind as well (a voided Session with its Evidence, an archived Knowledge), so a total that
+ * forgets to leave them out is off by one. The archived Knowledge does not hold the rare word: recall's index keeps it,
+ * so its matches would no longer be the texts it ranks (lib/answer-facts.mjs, recallFacts).
  * @param {Store} store
  * @param {string} projectRoot
- * @param {number} index
- * @param {string[]} changedFiles
- * @returns {string}
  */
-function finalizeControl(store, projectRoot, index, changedFiles) {
+function addFewSessions(store, projectRoot) {
+  const [sharing, , alone, withdrawn] = [
+    [SHARED_PATH, "control/own-0.ts"],
+    [SHARED_PATH, "control/own-1.ts"],
+    ["control/alone.ts"],
+    [SHARED_PATH],
+  ].map((changedFiles, index) =>
+    finalizeControl(store, projectRoot, { title: `Answer control ${index} ${RARE_WORD}`, changedFiles }),
+  );
+  store.attachEvidence({ sessionId: withdrawn.id, kind: "test", reference: "answer-control" });
+  store.setSessionVoid({ sessionId: withdrawn.id, voided: true, reason: "A withdrawn control." });
+  const archived = recordControl(store, projectRoot, { title: "Answer control" });
+  store.updateKnowledge({ projectRoot, knowledgeId: archived, status: "archived" });
+  return { sharing, alone };
+}
+
+/**
+ * The Knowledge of `JUDGED_WORD`, for the Sessions to report on, the one of `WITHDRAWN_WORD`, whose only confirmation
+ * was withdrawn, and the one of `UNJUDGED_WORD`, which nobody judged. Returns their ids.
+ * @param {Store} store
+ * @param {string} projectRoot
+ */
+function addJudgedKnowledge(store, projectRoot) {
+  const ids = [JUDGED_WORD, WITHDRAWN_WORD, UNJUDGED_WORD].map((word) =>
+    recordControl(store, projectRoot, { title: `Judged control ${word}` }),
+  );
+  store.updateKnowledge({ projectRoot, knowledgeId: ids[1], confirm: true });
+  // A person withdraws a confirmation by undoing the review that made it; the row it leaves is this one.
+  store.databaseHandle
+    .prepare("UPDATE knowledge_feedback SET reversed_at = occurred_at WHERE knowledge_id = ?")
+    .run(ids[1]);
+  return ids;
+}
+
+/**
+ * The Sessions of one file: the two oldest but one failed, with pending items, under enough passed ones that the
+ * history looks for them below its list; three report on `knowledgeId`, one of them against it; two wrote the path in
+ * another letter case, one changed many files and one took a decision. Returns the last one, which passed.
+ * @param {Store} store
+ * @param {string} projectRoot
+ * @param {string} knowledgeId
+ * @param {{ failed: string, broad: string }} completedAt
+ */
+function addJudgedSessions(store, projectRoot, knowledgeId, { failed, broad }) {
+  const failure = { verification: FAILED, completedAt: failed };
+  const manyFiles = [JUDGED_PATH, BROAD_PATH, ...Array.from({ length: 19 }, (_, index) => `control/more-${index}.ts`)];
+  /** @type {Array<Partial<FinalizeSessionInput>>} */
+  const inputs = [
+    { ...failure, workSummary: leaving("Judge the first.", "Judge the second.") },
+    { ...failure, workSummary: leaving("Judge the third.") },
+    { appliedKnowledgeIds: [knowledgeId], changedFiles: [OTHER_SPELLING] },
+    { appliedKnowledgeIds: [knowledgeId], changedFiles: [OTHER_SPELLING] },
+    { contradictedKnowledgeIds: [knowledgeId] },
+    { changedFiles: manyFiles, completedAt: broad },
+    { workSummary: { ...leaving(), decisions: ["Judge the rest."] } },
+  ];
+  const sessions = inputs.map((input, index) =>
+    finalizeControl(store, projectRoot, { title: `Judged control ${index}`, changedFiles: [JUDGED_PATH], ...input }),
+  );
+  return sessions[sessions.length - 1];
+}
+
+/**
+ * A work summary that leaves pending items.
+ * @param {string[]} nextSteps
+ */
+const leaving = (...nextSteps) => ({ outcomes: [], scope: [], decisions: [], verification: [], nextSteps });
+
+/**
+ * Finalizes one control Session, passed unless `input` says otherwise.
+ * @param {Store} store
+ * @param {string} projectRoot
+ * @param {Partial<FinalizeSessionInput> & { title: string }} input
+ */
+function finalizeControl(store, projectRoot, input) {
   const result = store.finalizeSession({
     projectRoot,
-    idempotencyKey: `answer-control-${index}`,
-    title: `Answer control ${index} ${RARE_WORD}`,
-    summary: "A Session of the control project.",
-    changedFiles,
+    idempotencyKey: input.title,
+    summary: "A Session of a control project.",
+    workSummary: leaving(),
     verification: { status: "passed", summary: "synthetic" },
+    ...input,
   });
-  if (result.outcome !== "finalized") throw new Error(`Could not add answer control Session ${index}.`);
-  return result.session.id;
+  if (result.outcome !== "finalized") throw new Error(`Could not add the Session "${input.title}".`);
+  return result.session;
 }
 
 /**
- * Records one Knowledge of the control project and archives it. It does not hold the rare word: recall's index keeps an
- * archived Knowledge, so its matches would no longer be the texts it ranks (lib/answer-facts.mjs, recallFacts).
+ * Records one control Knowledge and returns its id.
  * @param {Store} store
  * @param {string} projectRoot
+ * @param {{ title: string }} input
+ * @returns {string}
  */
-function archiveControlKnowledge(store, projectRoot) {
+function recordControl(store, projectRoot, input) {
   const recorded = store.recordKnowledge({
     projectRoot,
-    idempotencyKey: "answer-control",
+    idempotencyKey: input.title,
     kind: "pattern",
-    title: "Answer control",
-    body: "An archived Knowledge of the control project.",
+    body: "A Knowledge of a control project.",
+    ...input,
   });
-  if (recorded.outcome !== "knowledge_recorded") throw new Error("Could not add the answer control Knowledge.");
-  store.updateKnowledge({ projectRoot, knowledgeId: recorded.knowledge.id, status: "archived" });
+  if (recorded.outcome !== "knowledge_recorded") throw new Error(`Could not add the Knowledge "${input.title}".`);
+  return recorded.knowledge.id;
 }
