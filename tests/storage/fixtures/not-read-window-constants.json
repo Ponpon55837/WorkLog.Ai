@@ -36,6 +36,7 @@
       "INFERRED_POINTER_LIMIT": "ranked-top-n",
       "RECALL_DEFAULT_LIMIT": "input-cap",
       "RECALL_MAX_LIMIT": "input-cap",
+      "RECENT_DECISION_LIMIT": "ranked-top-n",
       "RECENT_KNOWLEDGE_LIMIT": "ranked-top-n",
       "RELEVANT_LIMIT": "ranked-top-n",
       "SEARCH_LIMIT": "ranked-top-n"

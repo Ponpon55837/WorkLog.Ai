@@ -25,13 +25,6 @@
       "reason": "attention source rows inside a bounded window; replaced in Phase 3"
     }
   },
-  "packages/storage/src/context-recall-service.ts": {
-    "windows": {
-      "constants": ["RECENT_DECISION_LIMIT"],
-      "reason": "recent decisions shown in a context block; a display cap",
-      "displayCaps": ["RECENT_DECISION_LIMIT"]
-    }
-  },
   "packages/storage/src/diagram-service.ts": {
     "selectStar": {
       "count": 3,
