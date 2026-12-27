@@ -16,8 +16,9 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 
 /**
- * own      the write that made the value left it in a history that stays (void_audit, page versions, item events, a kept row)
- * import   the import writes it to the history of that value
+ * own      the write that made the value left it in a history that stays (verification updates, notes of a correction,
+ *          knowledge_audit, void_audit, page versions, item events, a kept row)
+ * import   that write may leave none, so the import notes the value it replaces
  * none     a person or an Agent wrote it and nothing keeps it: the open list
  * fixed    no write of the product changes it after the row is made, so two copies cannot differ in it
  * local    the import leaves this computer's value (or joins both)
@@ -45,7 +46,7 @@ const FATES = {
     changed_file_changes_json: "none",
     changed_files_confirmed: "none",
     redaction_count: "derived",
-    verification_json: "import",
+    verification_json: "own",
     voided_at: "derived",
     void_reason: "own",
     started_at: "import",
@@ -58,7 +59,7 @@ const FATES = {
     session_id: "fixed",
     kind: "fixed",
     reference: "fixed",
-    summary: "import",
+    summary: "own",
     captured_at: "fixed",
     voided_at: "derived",
     void_reason: "own",
@@ -76,20 +77,20 @@ const FATES = {
   knowledge: {
     session_id: "fixed",
     idempotency_key: "fixed",
-    kind: "import",
-    title: "import",
-    body: "import",
-    tags_json: "import",
-    references_json: "import",
-    status: "import",
+    kind: "own",
+    title: "own",
+    body: "own",
+    tags_json: "own",
+    references_json: "own",
+    status: "own",
     created_at: "fixed",
     updated_at: "derived",
-    applies_to_json: "import",
+    applies_to_json: "own",
     last_confirmed_at: "derived",
     last_confirmed_session_id: "derived",
     supersedes_id: "fixed",
     review_json: "derived",
-    convention_confirmed_at: "import",
+    convention_confirmed_at: "own",
     convention_withdrawal_json: "derived",
   },
   session_decisions: {
@@ -316,9 +317,11 @@ type Marked = Partial<Record<ProjectDataTable, Record<string, (mark: string) => 
 const json = (value: unknown) => JSON.stringify(value);
 const COMMITS: Record<string, string> = { old: "a1".repeat(20), new: "b2".repeat(20) };
 const said = (mark: string) => `${mark} value`;
-const listed = (mark: string) => json([said(mark)]);
 
-/** One replaceable value per column that holds free text; every other column of these tables is a key, a word of a list or a time. */
+/**
+ * One value per column of free text that an import has to keep or that nothing keeps, put into the row without the write of
+ * the product, so without the history that write leaves: what the other test file reads is not looked for here.
+ */
 const MARKED: Marked = {
   sessions: {
     external_session_id: said,
@@ -331,17 +334,8 @@ const MARKED: Marked = {
     changed_files_json: (mark) => json([`${mark}.ts`]),
     changed_files_provenance_json: (mark) => json([{ path: `${mark}.ts`, source: "agent_reported" }]),
     changed_file_changes_json: (mark) => json([{ path: `${mark}.ts`, change: "modified" }]),
-    verification_json: (mark) => json({ status: "passed", summary: said(mark) }),
     agent_client: said,
     agent_model: said,
-  },
-  evidence: { summary: said },
-  knowledge: {
-    title: said,
-    body: said,
-    tags_json: listed,
-    references_json: listed,
-    applies_to_json: (mark) => json([`${mark}/file.ts`]),
   },
   session_decisions: { review_reason: said },
   knowledge_pages: { title: said, question: said },

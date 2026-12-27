@@ -1,5 +1,6 @@
-// A value an import replaced is read back from the history the product already keeps of it, and that history follows the
-// record: it is masked, deleted, exported and imported with it. Synthetic data only.
+// A value an import replaced is read back from the history the product already keeps of it: the one the write that made it
+// left, or a note of the import where that write left none. The note follows its record: it is masked, deleted, exported
+// and imported with it. Synthetic data only.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +21,8 @@ const START = Date.UTC(2031, 0, 1);
 /** The clock of both computers, in minutes. */
 const at = (minute: number) => vi.setSystemTime(START + minute * 60_000);
 const time = (minute: number) => new Date(START + minute * 60_000).toISOString();
+
+const COMMIT = { here: "a1".repeat(20), there: "b2".repeat(20) };
 
 const undo: Array<() => void> = [];
 beforeEach(() => {
@@ -117,21 +120,46 @@ function rule(on: Computer, key: string): string {
   return result.knowledge.id;
 }
 
-/** Two computers that hold the same Session and the same Knowledge. */
+const START_RECORD = "Work that both computers finish";
+
+/** The record of one piece of work: its start, or, sent again with the same key, its completion on `name`. */
+function work(on: Computer, name?: "here" | "there"): string {
+  const minute = name === "here" ? 0 : 1;
+  const result = on.store.finalizeSession({
+    projectRoot: on.root,
+    idempotencyKey: START_RECORD,
+    externalSessionId: START_RECORD,
+    title: name ? `Title from ${name}` : START_RECORD,
+    summary: `Summary ${name ?? "at the start"}.`,
+    workSummary: { outcomes: ["Done"], scope: [], decisions: [], verification: [], nextSteps: [] },
+    changedFiles: ["README.md"],
+    verification: { status: name ? "passed" : "in_progress", summary: `Checked ${name ?? "nothing yet"}.` },
+    ...(name
+      ? {
+          startedAt: time(-30 + minute),
+          completedAt: time(-5 + minute),
+          git: { commitSha: COMMIT[name], branch: `branch-${name}` },
+        }
+      : {}),
+  });
+  if (result.outcome !== "finalized") throw new Error(JSON.stringify(result));
+  return result.session.id;
+}
+
+/** Two computers that hold the same Session, the same start record and the same Knowledge. */
 function pair() {
   const [here, there] = [computer("here"), computer("there")];
   const project = there.store.addProject("Fiction", there.root);
   there.store.updateProject(project.id, { status: "tracked" });
   const session = record(there, "one");
+  const started = work(there);
   const knowledge = rule(there, "one");
   at(1);
   take(here, there);
   const [local] = here.store.listProjects();
   here.store.updateProject(local!.id, { status: "tracked" });
-  return { here, there, session, knowledge, projectId: local!.id };
+  return { here, there, session, started, knowledge, projectId: local!.id };
 }
-
-const COMMIT = { here: "a1".repeat(20), there: "b2".repeat(20) };
 
 function correct(on: Computer, name: "here" | "there", ids: { session: string; knowledge: string }): void {
   const minute = name === "here" ? 0 : 1;
@@ -176,13 +204,32 @@ function replaced(on: Computer, session: string) {
   );
 }
 
+/** The values the server's notes of a field hold, as the Session's own read gives them. */
+const noted = (on: Computer, session: string, field: string) =>
+  on.store
+    .getSessionDetail(session)!
+    .events.filter((event) => event.details?.field === field)
+    .flatMap(({ details }) => [details!.previous, details!.next, details!.claimed]);
+
 const knowledgeHistory = (on: Computer, knowledgeId: string) => {
   const read = on.store.getKnowledgeHistory({ knowledgeId });
   if (read.outcome !== "knowledge_history") throw new Error(read.outcome);
   return read.history.items;
 };
 
-function diverged() {
+/** Both computers finished the same start record, the other one later. */
+function finishedTwice() {
+  const world = pair();
+  at(10);
+  work(world.here, "here");
+  at(20);
+  work(world.there, "there");
+  at(30);
+  return world;
+}
+
+/** Both computers corrected the same Session and the same Knowledge, the other one later. */
+function correctedTwice() {
   const world = pair();
   at(10);
   correct(world.here, "here", world);
@@ -192,42 +239,51 @@ function diverged() {
   return world;
 }
 
-describe("a value an import replaced", () => {
-  it.each(IMPORT_PATHS)("is read from the record's own history (%s)", (path) => {
-    const { here, there, session, knowledge } = diverged();
-    take(here, there, { path });
+const FROM_HERE = {
+  title: "Title from here",
+  completedAt: time(-5),
+  startedAt: time(-30),
+  git: { commitSha: COMMIT.here, branch: "branch-here", checkout: null },
+};
 
+describe("a value an import replaced", () => {
+  it.each(IMPORT_PATHS)("is noted when the record was finished on both computers (%s)", (path) => {
+    const { here, there, started } = finishedTwice();
+    take(here, there, { path });
+    expect(here.store.getSessionById(started)).toMatchObject({ title: "Title from there", commitSha: COMMIT.there });
+    expect(replaced(here, started)).toEqual(FROM_HERE);
+    // The completion wrote the verification to its own history.
+    expect(here.store.getSessionDetail(started)!.verificationHistory.map(({ resulting }) => resulting.summary)).toEqual(
+      expect.arrayContaining(["Checked here.", "Checked there."]),
+    );
+  });
+
+  it.each(IMPORT_PATHS)("is in the history of the correction that made it, and noted no second time (%s)", (path) => {
+    const { here, there, session, knowledge } = correctedTwice();
+    take(here, there, { path });
     expect(here.store.getSessionById(session)).toMatchObject({ title: "Title from there", commitSha: COMMIT.there });
-    expect(replaced(here, session)).toEqual({
-      title: "Title from here",
-      completedAt: time(-5),
-      startedAt: time(-30),
-      git: { commitSha: COMMIT.here, branch: "branch-here", checkout: null },
-      "evidence.summary": "Evidence from here.",
-    });
-    expect(here.store.getSessionDetail(session)!.verificationHistory[0]).toMatchObject({
-      source: "web",
-      createdAt: time(30),
-      previous: { status: "failed", summary: "Checked here.", gaps: ["Gap here"] },
-      resulting: { summary: "Checked there." },
-    });
-    expect(knowledgeHistory(here, knowledge)[0]).toMatchObject({
-      action: "updated",
-      occurredAt: time(30),
-      changedFields: ["kind", "title", "body", "tags", "references", "appliesTo"],
-      before: {
+    expect(replaced(here, session)).toEqual({});
+    expect(noted(here, session, "title")).toContain("Title from here");
+    expect(noted(here, session, "completedAt")).toContain(time(-5));
+    expect(noted(here, session, "startedAt")).toContain(time(-30));
+    expect(noted(here, session, "git")).toContainEqual({ commitSha: COMMIT.here, branch: "branch-here" });
+    expect(noted(here, session, "evidence.summary")).toContain("Evidence from here.");
+    expect(here.store.getSessionDetail(session)!.verificationHistory.map(({ resulting }) => resulting)).toContainEqual(
+      expect.objectContaining({ summary: "Checked here.", gaps: ["Gap here"] }),
+    );
+    expect(knowledgeHistory(here, knowledge).map(({ after }) => after)).toContainEqual(
+      expect.objectContaining({
         kind: "pattern",
         title: "Rule from here",
         body: "Body from here.",
         tags: ["here"],
         references: ["ref-here"],
         appliesTo: ["src/here.ts"],
-      },
-      after: { title: "Rule from there" },
-    });
+      }),
+    );
   });
 
-  it("names an archive or a restore, and a convention the import withdrew", () => {
+  it("is in the history of a rule: the convention mark an archived copy takes away", () => {
     const { here, there, knowledge } = pair();
     at(10);
     here.store.setKnowledgeConvention({ projectRoot: here.root, knowledgeId: knowledge, confirmed: true });
@@ -236,30 +292,24 @@ describe("a value an import replaced", () => {
     at(20);
     there.store.updateKnowledge({ projectRoot: there.root, knowledgeId: knowledge, status: "archived" });
     take(here, there);
-    expect(knowledgeHistory(here, knowledge)[0]).toMatchObject({
-      action: "archived",
-      changedFields: ["status", "convention"],
-      before: { status: "active", conventionConfirmedAt: confirmedAt },
-    });
+    const history = knowledgeHistory(here, knowledge);
+    expect(history[0]).toMatchObject({ action: "archived" });
+    expect(history.map(({ after }) => after.conventionConfirmedAt)).toContain(confirmedAt);
   });
 
-  it("is not kept twice: the file's own history of the same value is enough", () => {
+  it("is not noted when only the other computer changed it: the file's own note holds it", () => {
     const { here, there, session, knowledge } = pair();
     at(20);
     correct(there, "there", { session, knowledge });
     const file = there.store.exportProjectData({ type: "all" }).tables;
     at(30);
     take(here, there);
-    expect(replaced(here, session)).toEqual({});
-    for (const table of ["work_events", "session_verification_updates", "knowledge_audit"] as const) {
-      expect(here.read(`SELECT id FROM ${table} ORDER BY id`), table).toEqual(
-        file[table].map(({ id }) => ({ id })).sort((left, right) => (String(left.id) < String(right.id) ? -1 : 1)),
-      );
-    }
+    const ids = (rows: ReadonlyArray<{ id?: unknown }>) => rows.map(({ id }) => String(id)).sort();
+    expect(ids(here.read("SELECT id FROM work_events"))).toEqual(ids(file.work_events));
   });
 
   it.each(IMPORT_PATHS)("adds no history when the same file is imported again (%s)", (path) => {
-    const { here, there } = diverged();
+    const { here, there } = finishedTwice();
     take(here, there, { path });
     const before = everything(here);
     at(40);
@@ -268,20 +318,11 @@ describe("a value an import replaced", () => {
   });
 
   it("travels: the other computer reads it too, and exchanging files settles", () => {
-    const { here, there, session, knowledge } = diverged();
+    const { here, there, started } = finishedTwice();
     take(here, there);
     at(40);
     take(there, here);
-    expect(replaced(there, session)).toEqual(replaced(here, session));
-    expect(
-      knowledgeHistory(there, knowledge)
-        .map(({ id }) => id)
-        .sort(),
-    ).toEqual(
-      knowledgeHistory(here, knowledge)
-        .map(({ id }) => id)
-        .sort(),
-    );
+    expect(replaced(there, started)).toEqual(FROM_HERE);
     expect(take(here, there).changed).toBe(false);
     expect(take(there, here).changed).toBe(false);
   });
@@ -289,10 +330,8 @@ describe("a value an import replaced", () => {
   it.each([
     ["the import", "project_data_import_audits", "1"],
     ["a note", "work_events", "json_extract(NEW.details_json, '$.source') = 'import'"],
-    ["a verification update", "session_verification_updates", "NEW.source = 'web'"],
-    ["a Knowledge audit", "knowledge_audit", "json_extract(NEW.before_json, '$.title') = 'Rule from here'"],
   ])("is written with the import or not at all: a failure to write %s", (_, table, when) => {
-    const { here, there } = diverged();
+    const { here, there } = finishedTwice();
     const before = everything(here);
     const db = new DatabaseSync(here.path);
     db.exec(`CREATE TRIGGER late_failure BEFORE INSERT ON ${table} WHEN ${when}
@@ -302,64 +341,67 @@ describe("a value an import replaced", () => {
     expect(everything(here)).toEqual(before);
   });
 
-  it("is no history when nothing replaced it: an empty value, or a time alone", () => {
-    const { here, there, session } = pair();
+  it("is no history when nothing replaced it: a value that stayed, or an empty one", () => {
+    const { here, there, session, started } = pair();
     at(20);
-    there.store.updateSessionMetadata({ sessionId: session, git: { commitSha: COMMIT.there, branch: "main" } });
+    there.store.updateSessionMetadata({ sessionId: session, changedFiles: ["src/later.ts"] });
+    work(there, "there");
     take(here, there);
     expect(replaced(here, session)).toEqual({});
+    const { completedAt, ...others } = replaced(here, started);
+    expect(others).toEqual({ title: START_RECORD });
+    expect(completedAt).toBeTruthy();
   });
 
   it("is masked by the rules of the day it is kept", () => {
-    const { here, there, session } = diverged();
+    const { here, there, started } = finishedTwice();
     const token = `ghp_${"A1b2".repeat(9)}`;
     const db = new DatabaseSync(here.path);
-    db.prepare("UPDATE sessions SET title = ? WHERE id = ?").run(`Deploy ${token}`, session);
+    db.prepare("UPDATE sessions SET title = ? WHERE id = ?").run(`Deploy ${token}`, started);
     db.close();
     take(here, there);
-    expect(String(replaced(here, session).title)).toMatch(/^Deploy \[REDACTED/);
+    expect(String(replaced(here, started).title)).toMatch(/^Deploy \[REDACTED/);
     expect(holds(here, token)).toEqual([]);
   });
 
   it("is masked with the rest of the database when a later rule finds a secret in it", () => {
-    const { here, there, session } = diverged();
+    const { here, there, started } = finishedTwice();
     take(here, there);
     const token = `ghp_${"A1b2".repeat(9)}`;
     const db = new DatabaseSync(here.path);
-    for (const [table, column] of [
-      ["work_events", "details_json"],
-      ["session_verification_updates", "previous_json"],
-      ["knowledge_audit", "before_json"],
-    ]) {
-      db.prepare(`UPDATE ${table} SET ${column} = replace(${column}, ' here', ?)`).run(` ${token}`);
-    }
+    db.prepare("UPDATE work_events SET details_json = replace(details_json, 'Title from here', ?)").run(token);
     db.close();
     here.close();
-    expect(holds(here, token).sort()).toEqual(["knowledge_audit", "session_verification_updates", "work_events"]);
+    expect(holds(here, token)).toEqual(["work_events"]);
     redactDatabase({ databasePath: here.path, apply: true, backup: { directory: join(here.root, "backups") } });
     expect(holds(here, token)).toEqual([]);
-    const [note] = here.read<{ details_json: string }>(
-      `SELECT details_json FROM work_events WHERE session_id = ? AND json_extract(details_json, '$.field') = 'title'
-         AND json_extract(details_json, '$.source') = 'import'`,
-      session,
+    const notes = here.read<{ details_json: string }>(
+      "SELECT details_json FROM work_events WHERE session_id = ? AND instr(details_json, '\"import\"') > 0",
+      started,
     );
-    expect(note!.details_json).toContain("[REDACTED");
+    expect(notes.some((note) => note.details_json.includes("[REDACTED"))).toBe(true);
   });
 
   it("is hidden with the block a person hides later", () => {
-    const { here, there, session } = pair();
+    const { here, there, started } = finishedTwice();
     const secret = "SYNTHETICxSECRET";
-    const title = (name: string) => `Title ${name} <private>${secret}</private>`;
-    at(10);
-    here.store.updateSessionTitle({ sessionId: session, title: title("here") });
-    at(20);
-    there.store.updateSessionTitle({ sessionId: session, title: title("there") });
-    at(30);
+    // The same block in both titles, as it was typed at the start of the work.
+    for (const [on, name] of [
+      [here, "here"],
+      [there, "there"],
+    ] as const) {
+      const db = new DatabaseSync(on.path);
+      db.prepare("UPDATE sessions SET title = ? WHERE id = ?").run(
+        `Title ${name} <private>${secret}</private>`,
+        started,
+      );
+      db.close();
+    }
     take(here, there);
-    expect(JSON.stringify(replaced(here, session))).toContain(secret);
-    const read = here.store.getSessionById(session)!;
+    expect(JSON.stringify(replaced(here, started))).toContain(secret);
+    const read = here.store.getSessionById(started)!;
     const saved = here.store.saveSessionEdits({
-      sessionId: session,
+      sessionId: started,
       idempotencyKey: "hide",
       baseVersion: read.writeRevision!,
       title: read.title,
@@ -367,21 +409,20 @@ describe("a value an import replaced", () => {
     });
     expect(saved.outcome).toBe("session_edits_saved");
     expect(holds(here, secret)).toEqual([]);
-    expect(replaced(here, session).title).toBe("Title here [REDACTED:private_block]");
+    expect(replaced(here, started).title).toBe("Title here [REDACTED:private_block]");
   });
 
-  it("is deleted for good with its Session, and with its project", () => {
-    const { here, there, session, projectId } = diverged();
+  it.each(["Session", "project"])("is deleted for good with its %s", (parent) => {
+    const { here, there, started, projectId } = finishedTwice();
     take(here, there);
     expect(holds(here, "Title from here")).toEqual(["work_events"]);
-    here.store.setSessionVoid({ sessionId: session, voided: true, reason: "Synthetic" });
-    expect(here.store.deleteSession(session).outcome).toBe("session_deleted");
-    for (const text of ["Title from here", "Checked here", "Evidence from here", COMMIT.here]) {
-      expect(holds(here, text), text).toEqual([]);
+    if (parent === "Session") {
+      here.store.setSessionVoid({ sessionId: started, voided: true, reason: "Synthetic" });
+      expect(here.store.deleteSession(started).outcome).toBe("session_deleted");
+    } else {
+      here.store.deleteProject(projectId, here.store.listProjects()[0]!.name);
     }
-    expect(holds(here, "Rule from here")).toEqual(["knowledge_audit"]);
-    here.store.deleteProject(projectId, here.store.listProjects()[0]!.name);
-    expect(holds(here, "from here")).toEqual([]);
+    for (const text of ["Title from here", COMMIT.here, "branch-here"]) expect(holds(here, text), text).toEqual([]);
   });
 });
 
@@ -457,9 +498,9 @@ describe("a choice made on a preview that is out of date", () => {
         expect(everything(here)).toEqual(before);
 
         expect(apply(preview().planDigest).changed).toBe(true);
-        for (const id of sessions) expect(replaced(here, id).title).toMatch(/^(here|Changed)/);
+        for (const id of sessions) expect(noted(here, id, "title")).toContain(`here ${id}`);
         for (const id of rules) {
-          expect(knowledgeHistory(here, id).map(({ before }) => before?.title)).toContain(`here ${id}`);
+          expect(knowledgeHistory(here, id).map(({ after }) => after.title)).toContain(`here ${id}`);
         }
       },
     );
