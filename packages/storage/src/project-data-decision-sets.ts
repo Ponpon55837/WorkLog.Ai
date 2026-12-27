@@ -177,6 +177,31 @@ function decisionsOf(session: ProjectDataRow): string[] | undefined {
   return sections && listItems(sections.decisions);
 }
 
+interface PlacedSession {
+  row: ProjectDataRow;
+  fileWins: boolean;
+  /** Whether one version of the Session won: false where the two conflict and the local one stays. */
+  decided: boolean;
+}
+
+/** The Sessions whose decisions are placed: those the import updates, and those that stay while the file has rows of them. */
+function placedSessions(
+  sessions: readonly PlannedSession[],
+  fileRows: ReadonlyMap<string, readonly ProjectDataRow[]>,
+): Map<string, PlacedSession> {
+  const placed = new Map<string, PlacedSession>();
+  for (const { row, disposition, category } of sessions) {
+    const id = String(row.id);
+    const fileWins = disposition === "update";
+    // A conflicting Session stays local but no version of it lost: the file's rows off its list are not taken in.
+    const decided = fileWins || disposition === "skip" || disposition === "keep";
+    if ((decided || NON_BLOCKING.has(category ?? "")) && (fileWins || fileRows.has(id))) {
+      placed.set(id, { row, fileWins, decided });
+    }
+  }
+  return placed;
+}
+
 /**
  * Plans the decisions of every Session the import updates, and of every Session that stays local while the file holds
  * rows of it. A Session with a list place no row can take is left to the row-by-row planning. O(m log m) for m rows.
@@ -191,16 +216,7 @@ export function planDecisionSets(
 ): DecisionSetPlan {
   const plan = emptyDecisionSets();
   const fileRows = grouped(importedRows, (row) => String(row.session_id));
-  const candidates = new Map<string, { row: ProjectDataRow; fileWins: boolean; decided: boolean }>();
-  for (const { row, disposition, category } of sessions) {
-    const id = String(row.id);
-    const fileWins = disposition === "update";
-    // A conflicting Session stays local but no version of it lost: the file's rows off its list are not taken in.
-    const decided = fileWins || disposition === "skip" || disposition === "keep";
-    if ((decided || NON_BLOCKING.has(category ?? "")) && (fileWins || fileRows.has(id))) {
-      candidates.set(id, { row, fileWins, decided });
-    }
-  }
+  const candidates = placedSessions(sessions, fileRows);
   if (candidates.size === 0) return plan;
 
   const sessionIds = JSON.stringify([...candidates.keys()]);
