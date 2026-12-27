@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
-import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
@@ -115,7 +115,7 @@ describe("which Sessions are the first five", () => {
     const after = measure();
     expect(after.value).toEqual(before.value);
     expect(after.totals.rows).toBe(before.totals.rows);
-    expect(after.totals.vmSteps).toBeLessThan(before.totals.vmSteps! + 100);
+    if (vmStepsAvailable()) expect(after.totals.vmSteps).toBeLessThan(before.totals.vmSteps! + 100);
     expect(related(focus).partial).toBe(false);
   });
 });
