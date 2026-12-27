@@ -1167,6 +1167,32 @@ export class ReportSynthesisService {
     });
   }
 
+  /** The Sessions a summary cites, each once; throws for one its request did not name or a report may not show. */
+  private citedSources(request: ReportSynthesisRequest, cited: readonly string[]): string[] {
+    const allowedSourceIds = new Set(request.sourceSessionIds);
+    const sourceSessionIds = [...new Set(cited)];
+    const invalidSourceId = sourceSessionIds.find((sessionId) => !allowedSourceIds.has(sessionId));
+    if (invalidSourceId) {
+      throw new Error(`Summary sourceSessionIds must belong to the synthesis request: ${invalidSourceId}`);
+    }
+    if (sourceSessionIds.length > 0) {
+      const trackedCount = this.db
+        .prepare(
+          `SELECT COUNT(*) AS count
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
+           AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)`,
+        )
+        .get(idListJson(sourceSessionIds), request.requestedAt, request.requestedAt) as { count: number };
+      if (trackedCount.count !== sourceSessionIds.length) {
+        throw new Error(
+          "Summary sourceSessionIds must reference nonvoided Sessions of tracked projects only, not Sessions still in progress or completed after the request was made.",
+        );
+      }
+    }
+    return sourceSessionIds;
+  }
+
   public saveReportSummary(input: SaveReportSummaryInput): SaveReportSummaryResult {
     this.recoverStaleReportSynthesisRequests();
     return runImmediateSqlTransaction(this.db, (): SaveReportSummaryResult => {
@@ -1215,28 +1241,7 @@ export class ReportSynthesisService {
       }
 
       const request = toReportSynthesisRequest(row);
-      const allowedSourceIds = new Set(request.sourceSessionIds);
-      const sourceSessionIds = [...new Set(input.sourceSessionIds)];
-      const invalidSourceId = sourceSessionIds.find((sessionId) => !allowedSourceIds.has(sessionId));
-      if (invalidSourceId) {
-        throw new Error(`Summary sourceSessionIds must belong to the synthesis request: ${invalidSourceId}`);
-      }
-      if (sourceSessionIds.length > 0) {
-        const trackedCount = this.db
-          .prepare(
-            `SELECT COUNT(*) AS count
-           FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
-           WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
-             AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)`,
-          )
-          .get(idListJson(sourceSessionIds), request.requestedAt, request.requestedAt) as { count: number };
-        if (trackedCount.count !== sourceSessionIds.length) {
-          throw new Error(
-            "Summary sourceSessionIds must reference nonvoided Sessions of tracked projects only, not Sessions still in progress or completed after the request was made.",
-          );
-        }
-      }
-
+      const sourceSessionIds = this.citedSources(request, input.sourceSessionIds);
       const topLevelSourceIds = new Set(sourceSessionIds);
       const incompleteBlocks: ReportSummaryIncompleteSource[] = [];
       for (const section of REPORT_SECTION_KEYS) {
