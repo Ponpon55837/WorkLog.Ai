@@ -285,6 +285,7 @@ import {
 import { segmentLengthWarnings, startedAfterCompletedWarning, suppliedCompletedAtWarnings } from "./work-timestamps.js";
 import { finalizeCellOf, readFinalizeCell, type FinalizeLogEntry, type RefusedLink } from "./finalize-log-entry.js";
 import { firstWriteAnswer, listFacts, requestedLinks } from "./finalize-first-write.js";
+import { pairedLinks } from "./query/link-candidates.js";
 import {
   HandoffImportService,
   MAX_HANDOFF_FILE_BYTES,
@@ -2805,7 +2806,6 @@ export class WorkIntelligenceStore {
       },
     ];
 
-    let linkedIds: string[] = [];
     const result = runImmediateSqlTransaction<FinalizeSessionResult>(this.db, () => {
       // Git ran since the gate: whether the project still takes this write is asked before anything else.
       const gate = atWrite(this.db, { ...decision, project });
@@ -3273,7 +3273,6 @@ export class WorkIntelligenceStore {
         this.sessionRecords.touchSession(linkedSessionId, createdAt, { content: false });
       }
 
-      linkedIds = [...linkedSessionIds];
       const knowledgeFeedback = this.applyKnowledgeFeedback(project.id, sessionId, completedAt, input);
       // A start record rewritten in place holds the diagrams of this request, as a new record of it would.
       const diagramRedactions =
@@ -3330,8 +3329,7 @@ export class WorkIntelligenceStore {
       // Read-only reminders after the commit, outside the write lock; a failed lookup only omits its reminder. The
       // answer does not tell "none" from "could not be looked up": the write stands either way, and a reminder is a
       // function of the committed rows, so the same request sent again with its idempotencyKey (a duplicate, which
-      // writes nothing) looks them up again. A duplicate writes no links, so the pending items of the linked Sessions
-      // come back under relatedOutstandingItems instead of continuedOutstandingItems.
+      // writes nothing) looks them up again.
       runAfterImmediateTransaction(this.db, () => {
         try {
           const knowledgePageMaintenanceHint = this.knowledgePages.maintenanceHintForProject(session.projectId);
@@ -3341,6 +3339,7 @@ export class WorkIntelligenceStore {
         }
         let continuedIds: string[] = [];
         try {
+          const linkedIds = this.namedAndLinked(session.id, input);
           if (linkedIds.length > 0) {
             const continued = this.contextRecallService.continuedOutstandingItems(session.projectId, linkedIds);
             continuedIds = continued.allIds;
@@ -3740,6 +3739,18 @@ export class WorkIntelligenceStore {
       ...(verification?.tags ?? []).map((tag) => ({ ...tag, path: `verification.${tag.path}` })),
     ];
     return { title, summary, workSummary, verification, tags };
+  }
+
+  /**
+   * continuedOutstandingItems = pending(L), L = the ids the request names as links ∩ the ids a live link joins to the
+   * Session, either way; in the request's order. The writing call and a repeat of it read L the same way.
+   */
+  private namedAndLinked(sessionId: string, request: FinalizeSessionInput): string[] {
+    const named = [...new Set(requestedLinks(request).map(({ id }) => id))];
+    if (named.length === 0) return [];
+    const linked = pairedLinks(this.db, JSON.stringify([sessionId]), JSON.stringify(named));
+    const joined = new Set(linked.map((link) => link.cited_id));
+    return named.filter((id) => joined.has(id));
   }
 
   /**

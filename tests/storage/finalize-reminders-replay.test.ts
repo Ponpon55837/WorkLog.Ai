@@ -123,12 +123,30 @@ it("a request sent again under its idempotencyKey looks its reminders up again a
   expect(again.knowledgePageMaintenanceHint).toContain("3");
   expect(again.knowledgeToReview).toEqual(first.knowledgeToReview);
   expect(again.unreportedKnowledge).toEqual(first.unreportedKnowledge);
-  // A duplicate writes no links, so what the first answer listed as continued is listed as related: no item is lost.
-  expect(again.continuedOutstandingItems).toBeUndefined();
-  const listed = (result: typeof first) =>
-    [...(result.continuedOutstandingItems?.items ?? []), ...(result.relatedOutstandingItems?.items ?? [])]
-      .map((item) => item.id)
-      .sort();
-  expect(listed(first)).toHaveLength(2);
-  expect(listed(again)).toEqual(listed(first));
+  expect(first.continuedOutstandingItems?.total).toBe(1);
+  expect(again.continuedOutstandingItems).toEqual(first.continuedOutstandingItems);
+  expect(again.relatedOutstandingItems).toEqual(first.relatedOutstandingItems);
+});
+
+// The related list holds five and is chosen by words, so it cannot stand in for the continued one.
+it("says again every pending item of the work it continues, however many", () => {
+  const { finalize } = world();
+  const steps = Array.from({ length: 12 }, (_, index) => `Fictional chore number ${index + 1}`);
+  const parent = finalize("parent", steps).session;
+  const first = finalize("child", [], { parentSessionId: parent.id });
+  const again = finalize("child", [], { parentSessionId: parent.id });
+  expect(first.continuedOutstandingItems?.total).toBe(12);
+  expect(again.continuedOutstandingItems).toEqual(first.continuedOutstandingItems);
+});
+
+it("says nothing of a link the request does not name or that was removed since", () => {
+  const { store, finalize } = world();
+  const parent = finalize("parent", ["Fictional chore"]).session;
+  const other = finalize("other", ["Another fictional chore"]).session;
+  const request = { parentSessionId: parent.id };
+  const child = finalize("child", [], request).session;
+  store.linkSessions({ sessionId: child.id, relatedSessionId: other.id, relation: "related", linked: true });
+  expect(finalize("child", [], request).continuedOutstandingItems?.total).toBe(1);
+  store.linkSessions({ sessionId: child.id, relatedSessionId: parent.id, relation: "continues", linked: false });
+  expect(finalize("child", [], request).continuedOutstandingItems).toBeUndefined();
 });
