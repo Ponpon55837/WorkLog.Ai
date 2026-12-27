@@ -44,6 +44,11 @@ const WORK_SUMMARY: ColumnCase = {
   refused: ["5", "[]", '"a"', '{"outcomes":"a"}', '{"scope":{}}', '{"decisions":[{"text":"a"}]}', '{"nextSteps":[5]}'],
   taken: ["{}", "null", '{"outcomes":["a"]}', '{"verification":null,"retired":5}'],
 };
+/** The request as sent: up to 1.7 a decision there was `{text, origin}`, and no reader looks inside. */
+const UPDATE_LOG_CELL: ColumnCase = {
+  refused: ["5", "[]", '"a"'],
+  taken: ["{}", "null", '{"decisions":[{"text":"a","origin":"user_requested"}]}', '{"outcomes":"a"}'],
+};
 const VERIFICATION: ColumnCase = {
   refused: ["5", "[]", "{}", '"passed"', '{"status":5}', '{"status":"passed","gaps":"a"}'],
   taken: ['{"status":"retired_status"}', '{"status":"passed","summary":"a","gaps":[],"retired":5}'],
@@ -87,9 +92,9 @@ const CASES: Partial<Record<ProjectDataTable, Record<string, ColumnCase>>> = {
     resulting_json: { ...VERIFICATION, refused: [...VERIFICATION.refused, "null"] },
   },
   session_work_summary_updates: {
-    work_summary_json: WORK_SUMMARY,
-    previous_work_summary_json: WORK_SUMMARY,
-    resulting_work_summary_json: WORK_SUMMARY,
+    work_summary_json: UPDATE_LOG_CELL,
+    previous_work_summary_json: UPDATE_LOG_CELL,
+    resulting_work_summary_json: UPDATE_LOG_CELL,
   },
   knowledge: {
     tags_json: TEXT_LIST,

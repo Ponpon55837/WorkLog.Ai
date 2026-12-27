@@ -19,6 +19,7 @@ import {
   importedKnowledgeSnapshotSchema,
   importedReportBlocksSchema,
   importedTextListSchema,
+  importedUpdateLogCellSchema,
   importedVerificationSchema,
   importedWorkSummarySchema,
   reportPresentationStateSchema,
@@ -58,6 +59,7 @@ const WORK_SUMMARY: ColumnShape = {
   schema: importedWorkSummarySchema,
   expected: "不是有效的工作摘要：必須是物件，outcomes、scope、decisions、verification、nextSteps 若有就是文字清單。",
 };
+const UPDATE_LOG_CELL: ColumnShape = { schema: importedUpdateLogCellSchema, expected: "必須是物件。" };
 const VERIFICATION_EXPECTED =
   "不是有效的驗證結果：必須是物件，有文字的 status，summary 若有就是文字，gaps 若有就是文字清單。";
 const VERIFICATION: ColumnShape = { schema: importedVerificationSchema, expected: VERIFICATION_EXPECTED };
@@ -94,9 +96,9 @@ const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
   work_events: { details_json: { schema: importedEventDetailsSchema, expected: "必須是物件或清單。" } },
   session_verification_updates: { previous_json: OPTIONAL_VERIFICATION, resulting_json: VERIFICATION },
   session_work_summary_updates: {
-    work_summary_json: WORK_SUMMARY,
-    previous_work_summary_json: WORK_SUMMARY,
-    resulting_work_summary_json: WORK_SUMMARY,
+    work_summary_json: UPDATE_LOG_CELL,
+    previous_work_summary_json: UPDATE_LOG_CELL,
+    resulting_work_summary_json: UPDATE_LOG_CELL,
   },
   knowledge: {
     tags_json: TEXT_LIST,
