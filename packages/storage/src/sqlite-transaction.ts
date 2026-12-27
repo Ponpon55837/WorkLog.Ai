@@ -223,11 +223,6 @@ export function readSnapshot(db: DatabaseSync): object | undefined {
   return snapshot.changes === changes ? snapshot : undefined;
 }
 
-/** False in a transaction that may write: what SQLite still keeps in memory for its COMMIT is not in the tables yet. */
-export function readsOnlyCommitted(db: DatabaseSync): boolean {
-  return !db.isTransaction || readSnapshots.has(db);
-}
-
 /**
  * Runs `operation` in one read transaction, so every statement of it sees the database at one moment. Inside any
  * transaction already open on this connection it runs in that one.
