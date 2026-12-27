@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { fillDisk } from "../helpers/unwritable.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -99,6 +100,29 @@ describe("a write through MCP after another process saved 100 files", () => {
       verdicts: [{ itemKind: "knowledge", itemId, verdict: "confirm", reason: "The latch still holds." }],
     });
     expect(answer).toMatchObject({ outcome: "agent_review_verdicts_submitted", results: { applied: [0] } });
+  });
+
+  it("says that the disk is full, and answers the verdict it stored once there is room", async () => {
+    const { store, root, call, save, record, saveElsewhere } = await world();
+    const itemId = record("gates");
+    save(store, "touch", ["src/gates/latch.ts"]);
+    const opened = store.requestAgentReview({ projectRoot: root, idempotencyKey: "review-1" });
+    if (opened.outcome !== "agent_review_request") throw new Error(opened.outcome);
+    saveElsewhere("sheds");
+    const submit = () =>
+      call("work_write_overwrite", "work_submit_agent_review_verdicts", {
+        requestId: opened.request.id,
+        idempotencyKey: "submit-1",
+        verdicts: [{ itemKind: "knowledge", itemId, verdict: "confirm", reason: "The latch still holds." }],
+      });
+
+    const free = fillDisk(store.databaseHandle);
+    await expect(submit()).rejects.toThrow("DATABASE_DISK_FULL");
+    free();
+    expect(await submit()).toMatchObject({ results: { applied: [0] } });
+    saveElsewhere("barns");
+    fillDisk(store.databaseHandle);
+    expect(await submit()).toMatchObject({ duplicate: true });
   });
 
   it("opens the review request of Knowledge in doubt", async () => {

@@ -52,7 +52,7 @@ const state = (db: DatabaseSync, projections: ProjectionDefinition[], projects: 
 
 const pending = (projection: string, reason: string) => ({ state: "pending", projection, reason });
 
-const catchUp = (db: DatabaseSync, projections: ProjectionDefinition[], now?: () => number): void =>
+const catchUp = (db: DatabaseSync, projections: ProjectionDefinition[], now?: () => number) =>
   catchUpForRead(db, projections, { readOnly: false, ...(now ? { now } : {}) });
 
 const stateRows = (db: DatabaseSync) => all(db, "SELECT name, version FROM projection_state ORDER BY name");

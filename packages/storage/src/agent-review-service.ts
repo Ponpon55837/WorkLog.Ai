@@ -82,7 +82,7 @@ import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
-import { runReadUpkeep } from "./read-upkeep.js";
+import { runReadUpkeep, type GaveUp } from "./read-upkeep.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
@@ -123,7 +123,7 @@ interface Dependencies {
   withKnowledgeTrustMany(items: KnowledgeRecord[], scans: PendingCompleteness[]): KnowledgeRecord[];
   trustedOnceCommitted<Answer extends KnowledgeWithTrust>(answer: Answer): Answer;
   /** Before a read of what later work changed, and outside its transaction. */
-  catchUpStaleness(): void;
+  catchUpStaleness(): GaveUp;
   knowledgeInDoubt(projectId?: string): InDoubtResult;
   laterSessionsOf(
     items: readonly KnowledgeRecord[],
@@ -688,8 +688,8 @@ export class AgentReviewService {
     const rootPath = policy.project.rootPath;
     const itemIds = input.verdicts.map((verdict) => verdict.itemId);
     const catchUp = () => {
-      this.dependencies.catchUpStaleness();
-      return readAhead(this.db, () => this.pendingRows(row, itemIds));
+      const gaveUp = this.dependencies.catchUpStaleness();
+      return { gaveUp, ahead: readAhead(this.db, () => this.pendingRows(row, itemIds)) };
     };
     const replay = () => this.replay(row.id, input.idempotencyKey, hash);
     const write = (pending: () => PendingRows) =>
