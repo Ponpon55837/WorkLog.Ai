@@ -16,4 +16,6 @@ for f in $(find redesign/cloud -maxdepth 1 -name 'rep-*.md' -newermt '2026-12-26
   [ $m = 0 ] || { echo "驗收紀錄沒匯入（$m 筆）：$(basename "$f" .md)，跑 adopt-gate.py"; bad=1; }; done
 bash "$S/wi-upkeep.sh" || bad=1
 bash "$S/cloud-slots.sh" idle || bad=1
+# phase-due.at: "<ref> <phase>" of the newest stack; an entry that ends there and has no card is work nobody planned.
+[ ! -s "$S/phase-due.at" ] || bash "$S/phase-due.sh" $(cat "$S/phase-due.at") || bad=1
 [ $bad = 0 ] && echo "收尾齊全"; exit $bad

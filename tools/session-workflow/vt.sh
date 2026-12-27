@@ -30,4 +30,9 @@ rc=0; for c in "${!group[@]}"; do
     # 12-26: four files failed and the kept 30 lines named one; every failed test is named, with the first line of why.
     jq -r '.testResults[]|.name as $f|(.assertionResults[]|select(.status=="failed")|"failed: \($f|sub(".*/tests/";"tests/")) > \(.title) | \(.failureMessages[0]//""|split("\n")[0])"), (select((.assertionResults|length)==0)|"not loaded: \(.name)")' "$o"; fi
   echo "$v node=$(node -v) config=$c files=$ran/${#fs[@]} passed=$n failed_or_skipped=$bad | ${fs[*]}" | tee -a "$ev"; rm -f "$o" "$o.log"
-done; exit $rc
+done
+# 12-27: Node 24 has no VM step count, so a step assertion without vmStepsAvailable() is red there only; four of them
+# reached the last run of phase 2 and a fifth the next branch. A file that reads vmSteps also runs on Node 24.
+if [ -z "${NODE:-}" ]; then mapfile -t steps < <(grep -lE 'vmSteps|withReadProbe' "$@")
+  [ ${#steps[@]} = 0 ] || { exec 9>&-; NODE=v24.24.0 bash "$S/vt.sh" "$wt" "${steps[@]}" || rc=1; }; fi
+exit $rc

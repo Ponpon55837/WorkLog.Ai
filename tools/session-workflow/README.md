@@ -23,3 +23,5 @@ directory the scripts call `S`), with briefs and reports under `S/redesign/` and
 | `gate-hook.sh` | The PreToolUse hook (installed at `~/.claude/hooks/gate.sh`) that routes WI calls, merges and issue comments through the scripts above and requires a checked brief for long agent messages |
 
 `brief-principles.md` is the user's principles text that every brief cites.
+- `phase-due.sh <ref> <phase>`: names every excused entry of the work and scale ledgers that ends with the phase and has no card in `phase-due.tsv`; `closeout-check.sh` runs it.
+- `uirun.sh <worktree> <script>`: runs a screenshot script against the built app on an empty database, with a home folder of its own.
