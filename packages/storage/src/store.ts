@@ -1118,14 +1118,15 @@ export class WorkIntelligenceStore {
     };
   }
 
+  /**
+   * Runs an MCP write as any other caller runs it, after one comparison of the schema with the one the MCP was built
+   * for. It opens no transaction, so a write can catch up a projection before its own; each write transaction asks its
+   * gate again under the lock (`setImmediateTransactionGate`), and either refusal is told as `MCP_RESTART_REQUIRED`.
+   */
   public withCompatibleSchema<T>(schemaVersion: number, operation: () => T): T {
     try {
-      return runImmediateSqlTransaction(this.db, () => {
-        // The registered gate already checked this process's own version right after BEGIN IMMEDIATE.
-        if (schemaVersion !== this.schemaWriteGate.expectedVersion)
-          this.schemaWriteGate.assertCompatible(schemaVersion);
-        return operation();
-      });
+      this.schemaWriteGate.assertCompatible(schemaVersion);
+      return operation();
     } catch (error) {
       if (!isDatabaseSchemaChangedError(error)) throw error;
       throw Object.assign(new Error("資料庫 schema 已更新，請重新連線 Work Intelligence MCP。"), {
