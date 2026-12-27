@@ -27,6 +27,7 @@ import {
   splitCall,
   statementsSince,
 } from "./lib/finalize-call.mjs";
+import { derivedStorage, derivedStorageProblems, readRegisteredStorage } from "./lib/derived-storage.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import { projectionSettler } from "./lib/settle-projections.mjs";
 import { liveViolations, readKnownViolations, repositoryTolerance } from "./lib/work-gates.mjs";
@@ -65,6 +66,9 @@ if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
 
 const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
+);
+const { DERIVED_TABLES } = await import(
+  pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "projector", "derived-tables.js")).href
 );
 const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, itemWeight, listFrameLength } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href
@@ -708,6 +712,8 @@ function evaluate(results) {
     owedTiers(process.env.GITHUB_JOB, tiers),
   );
   if (engineMismatch) outcome.failures.push(engineMismatch);
+  const registered = readRegisteredStorage();
+  for (const tier of tiers) outcome.failures.push(...derivedStorageProblems(tier, results[tier].derived, registered));
   outcome.failures.push(...answers.failures, ...jobTierProblems(process.env.GITHUB_JOB, tiers));
   if (!caseFilter)
     for (const tier of tiers) outcome.failures.push(...caseSetProblems(tier, results[tier].cases, expected));
@@ -812,6 +818,7 @@ async function measureTier(tier) {
     // The path tables are the sweep's to build; a read measured before that would answer from nothing.
     const settle = await projectionSettler(repositoryRoot);
     settle(store);
+    const derived = derivedStorage(store.databaseHandle, DERIVED_TABLES);
     // The reads, then finalize, which writes, then the control shapes, which need projects of their own.
     const entries = buildCases(context);
     const timedStarted = performance.now();
@@ -832,6 +839,7 @@ async function measureTier(tier) {
       rssMb: round(process.memoryUsage().rss / 1048576, 0),
       cases,
       answers: context.answers,
+      derived,
       finalize,
     };
     printTable(tier, summary);
