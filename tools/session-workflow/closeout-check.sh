@@ -9,5 +9,11 @@ for f in $(find redesign/cloud redesign -maxdepth 1 \( -name 'rep-*.md' -o -name
   [ -n "$l" ] || { echo "沒收尾（工作紀錄、issue）：$n"; bad=1; continue; }
   k=$(cut -f2 <<<"$l"); grep -qxF -- "$k" <<<"$has" || { echo "工作紀錄裡沒有 $k（$n）"; bad=1; }
   for c in $(cut -f3 <<<"$l"); do case $c in -*) ;; *) [ -s "comments/$c.md" ] || { echo "沒有留言檔 $c（$n）"; bad=1; } ;; esac; done; done
+# 12-27: six acceptance reports were read but their records never adopted, and the merge gate found it only at the merge.
+#   adopted(r) <=> every ledger key in the report stands in gates/ledger.jsonl
+for f in $(find redesign/cloud -maxdepth 1 -name 'rep-*.md' -newermt '2026-12-26 08:00 UTC'); do
+  m=0; for k in $(grep -oE '"key":"[0-9a-f]{40}:[0-9a-f]{40}"' "$f" | sort -u); do grep -qF -- "$k" gates/ledger.jsonl || m=$((m+1)); done
+  [ $m = 0 ] || { echo "驗收紀錄沒匯入（$m 筆）：$(basename "$f" .md)，跑 adopt-gate.py"; bad=1; }; done
 bash "$S/wi-upkeep.sh" || bad=1
+bash "$S/cloud-slots.sh" idle || bad=1
 [ $bad = 0 ] && echo "收尾齊全"; exit $bad

@@ -9,13 +9,15 @@
 # 使用者 12-26 21:3x：「先調回上限15 先做好第二階段收尾」、「晚上12點後調回上限8」⟹ 00:00-08:59 是 8，其餘 15；取代上面 20:00 起算
 h=${HOUR:-$(TZ=Asia/Taipei date +%-H)}; TOTAL=$((h < 9 ? 8 : 15))
 # open = child sessions created and not archived, one file per id in $CLOUD. An idle one counts: its report is still to be read.
-#   |open| < TOTAL for an acceptance session (title 「雲端驗收…」); any other leaves two free for acceptance when TOTAL > 3
+#   |open| < TOTAL for an acceptance session (title 「雲端驗收…」); any other leaves min(2, acceptance briefs waiting in gates/accept-queue.txt) free
 # ~/.claude/hooks/cloud.sh calls check before create_session, add after it, drop after archive_session.
 S=$(cd "$(dirname "$0")" && pwd); D=${CLOUD:-$S/cloud-open}; mkdir -p "$D"
 case "$1" in
-check) n=$(find "$D" -type f -name 'session_*' | wc -l); case "$2" in 雲端驗收*) cap=$TOTAL ;; *) cap=$((TOTAL > 3 ? TOTAL - 2 : TOTAL)) ;; esac
+check) n=$(find "$D" -type f -name 'session_*' | wc -l); case "$2" in 雲端驗收*) cap=$TOTAL ;; *) q=$(grep -c . "$S/gates/accept-queue.txt" 2>/dev/null); q=${q:-0}; cap=$((TOTAL - (q < 2 ? q : 2))) ;; esac
   [ "$n" -lt "$cap" ] || { echo "雲端工作階段還有 $n 個沒收掉，這一類的上限是 $cap（總上限 $TOTAL）。先收件並 archive，再開新的"; exit 1; } ;;
 add) [[ "$2" =~ ^session_[A-Za-z0-9]+$ ]] && echo "$3" > "$D/$2" ;;
 drop) [[ "$2" =~ ^session_[A-Za-z0-9]+$ ]] && rm -f "$D/$2" ;;
+idle) # 12-27，使用者：「感覺空閒蠻多的」. More than a third of the slots free is said by a program at every close-out, not left to memory.
+  n=$(find "$D" -type f -name 'session_*' | wc -l); [ $(((TOTAL - n) * 3)) -le $TOTAL ] || { echo "雲端空位 $((TOTAL - n))／$TOTAL：找不互撞、前提已成立的工作派出去，或說明為什麼不派"; exit 1; } ;;
 list) for f in "$D"/session_*; do [ -e "$f" ] && echo "${f##*/} $(cat "$f")"; done; true ;;
 esac
