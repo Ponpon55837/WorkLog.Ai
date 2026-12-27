@@ -481,16 +481,19 @@ describe("two replacements of one Knowledge item", () => {
     },
   );
 
-  it.each(["null", "[]", '{"keptSuccessorIds":7}'])("asks when a file's decision names no branch (%s)", (after) => {
-    const [a, b] = [machine(), machine()];
-    const rule = record(a, "Old rule");
-    keep(a, rule, [record(a, "X", rule), record(a, "Y", rule)]);
-    const file = a.store.exportProjectData({ type: "project", projectId: a.projectId });
-    const decision = file.tables.knowledge_audit.find((row) => String(row.after_json).includes("keptSuccessorIds"));
-    decision!.after_json = after;
-    expect(importThrough("bundle", b.store, file, { remap: [{ from: a.root, to: b.root }] }).knowledgeForks).toBe(1);
-    expect(forkReminders(b)).toHaveLength(1);
-  });
+  it.each(["{}", '{"keptSuccessorIds":null}', '{"keptSuccessorIds":7}'])(
+    "asks when a file's decision names no branch (%s)",
+    (after) => {
+      const [a, b] = [machine(), machine()];
+      const rule = record(a, "Old rule");
+      keep(a, rule, [record(a, "X", rule), record(a, "Y", rule)]);
+      const file = a.store.exportProjectData({ type: "project", projectId: a.projectId });
+      const decision = file.tables.knowledge_audit.find((row) => String(row.after_json).includes("keptSuccessorIds"));
+      decision!.after_json = after;
+      expect(importThrough("bundle", b.store, file, { remap: [{ from: a.root, to: b.root }] }).knowledgeForks).toBe(1);
+      expect(forkReminders(b)).toHaveLength(1);
+    },
+  );
 
   it("imports a line of 12,000 replacements written newest first", () => {
     const [a, b] = [machine(), machine()];

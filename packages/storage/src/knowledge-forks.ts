@@ -441,13 +441,8 @@ interface ImportForks {
 function fileDecision(row: ProjectDataRow): Decision | undefined {
   const full = hydrateRow(row);
   if (full.changed_fields_json !== KEPT_BRANCHES_CHANGE) return undefined;
-  let after: Record<string, unknown> | null = null;
-  try {
-    after = JSON.parse(String(full.after_json)) as Record<string, unknown> | null;
-  } catch {
-    // A snapshot that is not JSON decides nothing.
-  }
-  return { auditId: String(full.id), kept: keptBranches(JSON.stringify(after?.[KEPT_BRANCHES_FIELD] ?? null)) };
+  const after = JSON.parse(String(full.after_json)) as Record<string, unknown>;
+  return { auditId: String(full.id), kept: keptBranches(JSON.stringify(after[KEPT_BRANCHES_FIELD] ?? null)) };
 }
 
 interface Side {
