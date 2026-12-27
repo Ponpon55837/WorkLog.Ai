@@ -3355,6 +3355,11 @@
             },
             "issue": "#659",
             "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ],
         "L": [
@@ -3372,6 +3377,11 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts; a page's arrival range starts at the reviewed revision"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ]
       }
@@ -3398,6 +3408,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ],
         "L": [
@@ -3408,6 +3423,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ]
       }
@@ -3431,6 +3451,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ],
         "L": [
@@ -3440,6 +3465,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ]
       }
@@ -3473,6 +3503,11 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ],
         "L": [
@@ -3490,6 +3525,11 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ]
       }
@@ -3513,6 +3553,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ],
         "L": [
@@ -3522,6 +3567,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The page reminder of finalize reads the stored state of the pages (knowledge_page_state, migration 85), so this statement is no longer in the call"
           }
         ]
       }
@@ -3548,6 +3598,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
           }
         ],
         "L": [
@@ -3558,6 +3613,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
           }
         ]
       }
@@ -3581,6 +3641,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
           }
         ],
         "L": [
@@ -3590,6 +3655,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
           }
         ]
       }
@@ -3616,6 +3686,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
           }
         ],
         "L": [
@@ -3626,6 +3701,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
           }
         ]
       }
@@ -3649,6 +3729,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
           }
         ],
         "L": [
@@ -3658,6 +3743,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
           }
         ]
       }
