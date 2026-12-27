@@ -175,12 +175,12 @@ describe("file history over the path tables: the one try to catch up", () => {
     }
   });
 
-  it("catch-up: inside a transaction it does not try and does not throw", () => {
+  it("catch-up: inside a transaction it throws, where no snapshot could show what it did", () => {
     const t = store();
     t.finalize(["a.ts"]);
     t.w.db.exec("BEGIN");
     try {
-      expect(t.read().completeness).toEqual(pending("behind"));
+      expect(t.read).toThrow("A projection is caught up before the transaction that reads it.");
     } finally {
       t.w.db.exec("ROLLBACK");
     }

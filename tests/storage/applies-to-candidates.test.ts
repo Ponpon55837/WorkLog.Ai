@@ -17,6 +17,7 @@ import { AppliesToCandidates } from "../../packages/storage/src/query/applies-to
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { whileWriteLocked } from "../helpers/write-lock.js";
 
 // #612: a Knowledge whose appliesTo covers a path is found through every entry of a path read, however many Knowledge
 // there are and whatever the others say. The oldest row of every fixture is the one asked for. Synthetic data only.
@@ -215,17 +216,15 @@ describe("what a change of the project or the Knowledge does to the keys", () =>
   });
 
   it("an archived, restored, edited and deleted Knowledge is judged by its live row", () => {
-    const f = seeded();
+    const f = seeded({ onDisk: true });
     filled(f, 3, () => ["docs/**"]);
     const run = (sql: string) => f.db.prepare(sql).run(OLDEST);
-    f.db.exec("BEGIN");
     run("UPDATE knowledge SET status = 'archived' WHERE id = ?");
     // The projection is behind here, and the live row alone says the Knowledge is archived.
-    const behind = f.store.getFileHistory({ projectRoot: f.owner.root, paths: [PATH] });
+    const behind = whileWriteLocked(f.db, () => f.store.getFileHistory({ projectRoot: f.owner.root, paths: [PATH] }));
     if (behind.outcome !== "file_history") throw new Error("Expected file history.");
     expect(behind.knowledge).toEqual([]);
     expect(behind.completeness).toEqual({ state: "pending", projection: "session_paths", reason: "behind" });
-    f.db.exec("COMMIT");
     expect(entries(f).history).toEqual({ found: false, completeness: COMPLETE });
     run("UPDATE knowledge SET status = 'active' WHERE id = ?");
     expect(entries(f)).toEqual(ALL_FOUND);

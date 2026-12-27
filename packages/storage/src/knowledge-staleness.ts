@@ -114,7 +114,7 @@ export function catchUpStaleness(db: DatabaseSync, readOnly = false): void {
   catchUpForRead(db, [{ projection: SESSION_PATHS }], { readOnly });
 }
 
-/** `read` runs in the snapshot the state describes. The entry of the read has called `catchUpStaleness`. */
+/** `read` runs in the snapshot the state describes. The caller has called `catchUpStaleness` before its transaction. */
 export function readStaleness<T>(db: DatabaseSync, projects: ProjectsAsked, read: (state: StalenessState) => T): T {
   return runReadTransaction(db, () => {
     const { completeness } = projectionReadState(db, [{ projection: SESSION_PATHS }], projects);

@@ -549,6 +549,7 @@ export class KnowledgeService {
   private stalenessOfOne(knowledge: KnowledgeRecord): Omit<TrustedKnowledge, "knowledge"> & StalenessSignals {
     if (knowledge.appliesTo.length === 0) return {};
     const { id, projectId } = knowledge;
+    catchUpStaleness(this.db, this.readOnly);
     return readStaleness(this.db, [projectId], ({ pending, told }) => {
       const state = pending ? { completeness: pending } : {};
       if (!told) return state;
@@ -1252,7 +1253,6 @@ export class KnowledgeService {
       return "outcome" in changes ? changes : { outcome: "knowledge_changes", knowledgeId: input.knowledgeId, changes };
     }
 
-    catchUpStaleness(this.db, this.readOnly);
     const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, decision.project.id) as
       KnowledgeRow | undefined;
     if (!row) {
