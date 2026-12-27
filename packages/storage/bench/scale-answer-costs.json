@@ -72,7 +72,7 @@
       },
       {
         "statement": "knowledge",
-        "match": ["COUNT(*)", "CROSS JOIN knowledge k"],
+        "match": ["COUNT(*)", "ON k.project_id = ids.value"],
         "perRow": [
           {
             "fact": "knowledge",
