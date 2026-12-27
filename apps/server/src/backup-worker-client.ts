@@ -30,7 +30,8 @@ export type BackupWorkerOperation =
   | { type: "exportProjectData"; scope: ProjectDataExportScope; target: string; maxBytes?: number }
   | { type: "previewProjectDataImport"; upload: ProjectDataImportUpload }
   | { type: "importProjectData"; upload: ProjectDataImportUpload }
-  | { type: "inspectStagedProjectDataImport"; upload: ProjectDataImportUpload };
+  | { type: "inspectStagedProjectDataImport"; upload: ProjectDataImportUpload }
+  | { type: "finishOwedDeletion" };
 
 export interface BackupWorkerRequest {
   id: number;
@@ -142,7 +143,8 @@ export function createOutOfMemoryScanner(): OutOfMemoryScanner {
     },
   };
 }
-const ACTIVITY_OF_OPERATION: Readonly<Record<BackupWorkerOperation["type"], DesktopBackendActivity>> = {
+/** What closing the App would break off; the rewrite a deletion owes is taken up again, so it is none. */
+const ACTIVITY_OF_OPERATION: Readonly<Record<BackupWorkerOperation["type"], DesktopBackendActivity | undefined>> = {
   createBackup: "backup",
   backupIfDue: "backup",
   exportTo: "export",
@@ -150,6 +152,7 @@ const ACTIVITY_OF_OPERATION: Readonly<Record<BackupWorkerOperation["type"], Desk
   previewProjectDataImport: "import",
   importProjectData: "import",
   inspectStagedProjectDataImport: "import",
+  finishOwedDeletion: undefined,
 };
 
 const HEAVY_OPERATIONS: ReadonlySet<BackupWorkerOperation["type"]> = new Set([
@@ -274,9 +277,16 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
     return this.run({ type: "inspectStagedProjectDataImport", upload });
   }
 
+  public finishOwedDeletion(): Promise<boolean> {
+    return this.run({ type: "finishOwedDeletion" });
+  }
+
   public activity(): DesktopBackendActivity[] {
     const kinds = new Set<DesktopBackendActivity>();
-    for (const [type, count] of this.inFlight) if (count > 0) kinds.add(ACTIVITY_OF_OPERATION[type]);
+    for (const [type, count] of this.inFlight) {
+      const kind = ACTIVITY_OF_OPERATION[type];
+      if (count > 0 && kind) kinds.add(kind);
+    }
     return [...kinds];
   }
 
@@ -289,6 +299,14 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
       this.closePromise = this.drainAndClose();
     }
     return this.closePromise;
+  }
+
+  /** Ends the worker in the middle of its work, for work that can be taken up again; what waited for it fails. */
+  public async stopNow(): Promise<void> {
+    this.accepting = false;
+    clearTimeout(this.idleTimer);
+    this.lifetime?.child.kill("SIGKILL");
+    await Promise.allSettled([...this.active]);
   }
 
   private run<T>(operation: BackupWorkerOperation): Promise<T> {
