@@ -102,7 +102,9 @@ describe("search text", () => {
   });
 
   it("splits Markdown by level 1-3 headings outside code fences", () => {
-    const sections = splitMarkdownSections("intro\n# One\nbody\n```\n# not a heading\n```\n#### deep\n## Two\nmore");
+    const sections = [
+      ...splitMarkdownSections("intro\n# One\nbody\n```\n# not a heading\n```\n#### deep\n## Two\nmore"),
+    ];
     expect(sections.map((section) => section.heading)).toEqual(["", "One", "Two"]);
     expect(sections[1]?.content).toContain("# not a heading");
   });

@@ -54,13 +54,16 @@ interface Piece {
   content: string;
 }
 
+/** Chunks in order, each cut when it is asked for. */
+type Chunks = Generator<SearchChunk, void>;
+
 interface IndexedColumn {
   table: "sessions" | "work_events" | "raw_snapshots" | "knowledge";
   column: string;
   field: ChunkField;
   weight: number;
   /** The chunks of the column's stored values: one value of the document's own row, or one per row in their order. */
-  pieces(values: Array<string | null>): Piece[];
+  pieces(values: Array<string | null>): Iterable<Piece>;
 }
 // Sessions listing more changed files than this are likely polluted by unrelated dirty worktrees.
 export const CHANGED_FILES_NORMAL = 20;
@@ -140,8 +143,8 @@ function joinedRows(values: Array<string | null>): Piece[] {
   return values.length > 0 ? [{ content: values.join("\n") }] : [];
 }
 
-function markdownSections(values: Array<string | null>): Piece[] {
-  return values.flatMap((value) => splitMarkdownSections(value ?? ""));
+function* markdownSections(values: Array<string | null>): Generator<Piece> {
+  for (const value of values) yield* splitMarkdownSections(value ?? "");
 }
 
 /**
@@ -269,21 +272,17 @@ function wellFormed(text: string): string {
 }
 
 /** One column's chunks, from its stored values. A chunk without a word is none: nothing could find it. */
-function columnChunks(type: DocType, column: number, values: Array<string | null>): SearchChunk[] {
+function* columnChunks(type: DocType, column: number, values: Array<string | null>): Chunks {
   const { field, pieces } = SEARCH_INDEXED_COLUMNS[type][column]!;
-  return pieces(values)
-    .map(({ heading = "", content }) => ({
-      column,
-      field,
-      heading: wellFormed(heading),
-      content: wellFormed(content),
-    }))
-    .filter(({ content }) => hasWord(content));
+  for (const { heading = "", content: written } of pieces(values)) {
+    const content = wellFormed(written);
+    if (hasWord(content)) yield { column, field, heading: wellFormed(heading), content };
+  }
 }
 
 /** The document's chunks in the order of `SEARCH_INDEXED_COLUMNS`, from each column's stored values. */
 function documentChunks(type: DocType, valuesOf: (entry: IndexedColumn) => Array<string | null>): SearchChunk[] {
-  return SEARCH_INDEXED_COLUMNS[type].flatMap((entry, column) => columnChunks(type, column, valuesOf(entry)));
+  return SEARCH_INDEXED_COLUMNS[type].flatMap((entry, column) => [...columnChunks(type, column, valuesOf(entry))]);
 }
 
 /** The key is the text as stored, so it is made well-formed before repeats are merged. */
@@ -385,7 +384,7 @@ function columnSql({ table, column }: IndexedColumn): string {
  * The chunks `searchDocument` has of one column, reading that column alone. For a record a read of the index has found:
  * whether it should be found is not asked again.
  */
-export function readColumnChunks(prepare: PrepareOnce, type: DocType, id: string, column: number): SearchChunk[] {
+export function readColumnChunks(prepare: PrepareOnce, type: DocType, id: string, column: number): Chunks {
   const entry = SEARCH_INDEXED_COLUMNS[type][column]!;
   const rows = prepare(columnSql(entry)).all(id) as Array<Record<string, string | null>>;
   return columnChunks(

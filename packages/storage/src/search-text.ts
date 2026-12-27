@@ -9,6 +9,8 @@ const SYMBOL_LANGUAGE = `(?<!${NON_CJK_LETTER}|(?![${CJK_CLASS}])\\p{N}|[+#])(?:
 // A word starts with a letter or digit and keeps the combining marks that follow (Thai, Devanagari and the like).
 const WORD = `(?:(?![${CJK_CLASS}])[\\p{L}\\p{N}])(?:(?![${CJK_CLASS}])[\\p{L}\\p{N}\\p{M}])*`;
 const TOKEN_RUN = new RegExp(`(${SYMBOL_LANGUAGE})|([${CJK_CLASS}]+)|(${WORD})`, "giu");
+/** Enough for a word, not needed for one: NFKC keeps two ASCII letters or digits side by side and a CJK character CJK. */
+const SURE_WORD = new RegExp(`[A-Za-z0-9]{2}|[${CJK_CLASS}]`, "u");
 
 // Dropped from queries only; the index keeps them so document statistics stay honest.
 const QUERY_STOPWORDS = new Set([
@@ -108,7 +110,7 @@ export function tokenize(text: string): string[] {
 
 /** Whether `tokenize` finds a word in the text. */
 export function hasWord(text: string): boolean {
-  return firstTokens(text, 1).length > 0;
+  return SURE_WORD.test(text) || firstTokens(text, 1).length > 0;
 }
 
 export interface QueryWord {
@@ -162,32 +164,26 @@ export function fenceAfter(open: string, line: string): string {
   return fence.startsWith(open) && /^[ \t]*$/.test(rest) ? "" : open;
 }
 
-export function splitMarkdownSections(markdown: string): MarkdownSection[] {
-  const sections: MarkdownSection[] = [];
+/** The lines that can be a heading or a fence, by how they begin: no other line decides where a section starts. */
+const MARKED_LINE = /(?:^|\n)([^\S\n]{0,3}[#`~][^\n]*?)(?=\r?\n|$)/g;
+
+/** The sections in order, each cut when it is asked for: the text is read no further than the heading that ends it. */
+export function* splitMarkdownSections(markdown: string): Generator<MarkdownSection> {
   let heading = "";
-  let lines: string[] = [];
+  let start = 0;
   let fence = "";
-  const flush = () => {
-    const content = lines.join("\n").trim();
-    if (content.length > 0) {
-      sections.push({ heading, content });
-    }
-  };
-  for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s{0,3}[`~]/.test(line)) {
-      fence = fenceAfter(fence, line);
-    }
+  const contentTo = (end?: number) => markdown.slice(start, end).replaceAll("\r\n", "\n").trim();
+  for (const { 1: line = "", index } of markdown.matchAll(MARKED_LINE)) {
+    fence = fenceAfter(fence, line);
     const headingMatch = fence ? null : /^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$/.exec(line);
-    if (headingMatch) {
-      flush();
-      heading = headingMatch[1] ?? "";
-      lines = [line];
-    } else {
-      lines.push(line);
-    }
+    if (!headingMatch) continue;
+    const content = contentTo(index);
+    if (content) yield { heading, content };
+    heading = headingMatch[1] ?? "";
+    start = index;
   }
-  flush();
-  return sections;
+  const content = contentTo();
+  if (content) yield { heading, content };
 }
 
 /**
