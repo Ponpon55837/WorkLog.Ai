@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 /*
  * Random histories of focused and full reads, saves of one or all sections, refused saves made again from another read,
@@ -164,7 +165,7 @@ function history(store: WorkIntelligenceStore, other: WorkIntelligenceStore, pro
       projectId: project.id,
       kind: "knowledge_page",
       ...(view ? { view } : {}),
-      pageSize: 50,
+      limit: 50,
     });
     if (result.outcome !== "attention") throw new Error(result.outcome);
     return result.items;
@@ -263,6 +264,7 @@ describe("a write counts only what its read showed", () => {
   it(`names exactly the unread sources over ${HISTORIES} histories`, { timeout: 600_000 }, () => {
     const directory = mkdtempSync(join(tmpdir(), "wi-read-shown-"));
     const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
     const other = new WorkIntelligenceStore(":memory:");
     const total = { conflicts: 0, focused: 0, blindWrites: 0, renames: 0, added: 0, twins: 0, hidden: 0, exports: 0 };
     vi.useFakeTimers({ toFake: ["Date"] });

@@ -1,17 +1,19 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { ATTENTION_KINDS, type AttentionItem } from "../../packages/core/src/index.js";
+import {
+  ATTENTION_KINDS,
+  type AttentionItem,
+  type AttentionPage,
+  type AttentionQuery,
+} from "../../packages/core/src/index.js";
 import { seenRevisionOf } from "../../packages/storage/src/attention-facts.js";
 import { ATTENTION_STREAMS } from "../../packages/storage/src/attention-streams.js";
-import {
-  AttentionWalk,
-  type AttentionPage,
-  type AttentionWalkQuery,
-} from "../../packages/storage/src/attention-walk.js";
+import { AttentionWalk } from "../../packages/storage/src/attention-walk.js";
 import { KnowledgeDoubtReader } from "../../packages/storage/src/knowledge-doubt.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { AttentionTruth, AttentionWorld, instant, isPutAway, settleAttention } from "../helpers/attention-world.js";
 import { expectOpenSessions } from "../helpers/open-sessions.js";
+import { nextAttentionCursor } from "../helpers/attention-pages.js";
 
 const HISTORIES = Number(process.env.ATTENTION_HISTORIES ?? 40);
 const SEED = Number(process.env.ATTENTION_SEED ?? 1);
@@ -29,14 +31,14 @@ function walkAt(world: AttentionWorld, examine = 5_000): AttentionWalk {
   return new AttentionWalk(db, { doubt, pages }, { examine, now: () => instant(world.now) });
 }
 
-function pageOf(walk: AttentionWalk, query: AttentionWalkQuery): AttentionPage {
+function pageOf(walk: AttentionWalk, query: AttentionQuery): AttentionPage {
   const page = walk.page(query);
   if ("outcome" in page) throw new Error(page.reason);
   return page;
 }
 
 /** Every page joined, with what the first said of them all. `between` runs after a page that is not the last. */
-function walkAll(walk: AttentionWalk, query: AttentionWalkQuery, between?: () => void) {
+function walkAll(walk: AttentionWalk, query: AttentionQuery, between?: () => void) {
   const items: AttentionItem[] = [];
   let first: AttentionPage | undefined;
   for (let cursor: string | undefined, count = 0; count < 10_000; count += 1) {
@@ -44,8 +46,8 @@ function walkAll(walk: AttentionWalk, query: AttentionWalkQuery, between?: () =>
     first ??= page;
     expect(page.items.length).toBeLessThanOrEqual(query.limit ?? 20);
     items.push(...page.items);
-    if (page.completeness.state !== "partial") return { items, first, pages: count + 1 };
-    cursor = page.completeness.nextCursor;
+    cursor = nextAttentionCursor(page);
+    if (cursor === undefined) return { items, first, pages: count + 1 };
     between?.();
   }
   throw new Error("The walk does not end.");
@@ -72,7 +74,7 @@ function expectList(world: AttentionWorld, label: string) {
   const now = instant(world.now);
   const stored = truth.choices();
   const projects = truth.all("SELECT id FROM projects WHERE status = 'tracked'").map(({ id }) => String(id));
-  const query: AttentionWalkQuery = {
+  const query: AttentionQuery = {
     limit: world.pick([1, 2, 3, 7, 20]),
     ...(world.chance(0.3) && projects.length > 0 ? { projectId: world.pick(projects) } : {}),
     ...(world.chance(0.3) ? { kind: world.pick(ATTENTION_KINDS) } : {}),
@@ -159,7 +161,7 @@ describe("the waiting list read page by page", () => {
     settleAttention(db);
     const walk = walkAt(world);
     const first = pageOf(walk, { limit: 2 });
-    const cursor = first.completeness.state === "partial" ? first.completeness.nextCursor : undefined;
+    const cursor = nextAttentionCursor(first);
     world.now += 1;
     expect(pageOf(walk, { cursor }).items).toHaveLength(3);
     expect(ids(walkAll(walk, {}).items)).toContain(oldest.id);
@@ -196,9 +198,9 @@ describe("the waiting list read page by page", () => {
     for (let cursor: string | undefined; ;) {
       const { value: page, totals } = withReadProbe(db, () => pageOf(walk, { limit: 50, cursor }));
       seen.push(...ids(page.items));
-      if (cursor !== undefined) work.push(totals.vmSteps);
-      if (page.completeness.state !== "partial") break;
-      cursor = page.completeness.nextCursor;
+      if (cursor !== undefined) work.push(totals.vmSteps!);
+      cursor = nextAttentionCursor(page);
+      if (cursor === undefined) break;
     }
     expect(seen).toEqual(truth.rows().map(({ id }) => id));
     expect(seen).toHaveLength(4_000);
@@ -260,7 +262,7 @@ describe("the waiting list read page by page", () => {
     world.session(world.project(), { decisions: 3, items: 0, missing: false });
     const walk = walkAt(world);
     const page = pageOf(walk, { limit: 1 });
-    const cursor = page.completeness.state === "partial" ? page.completeness.nextCursor : undefined;
+    const cursor = nextAttentionCursor(page);
     expect(walk.page({ kind: "decision", cursor })).toEqual({ outcome: "invalid_cursor", reason: "other_query" });
     expect(walk.page({ view: "suppressed", cursor })).toMatchObject({ outcome: "invalid_cursor" });
   });

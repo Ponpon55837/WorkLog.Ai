@@ -126,7 +126,7 @@ function hive() {
 
   function item(kind: AttentionKind, sourceId: string): (AttentionItem & { hidden: boolean }) | undefined {
     for (const view of [undefined, "suppressed"] as const) {
-      const result = must(store.getAttention({ projectId: project.id, kind, view, pageSize: 50 }), "attention");
+      const result = must(store.getAttention({ projectId: project.id, kind, view, limit: 50 }), "attention");
       const found = result.items.find((candidate) => candidate.sourceId === sourceId);
       if (found) return { ...found, hidden: view === "suppressed" };
     }
@@ -559,7 +559,7 @@ describe("what is stored", () => {
 describe("a comparison that runs out of budget", () => {
   const RULES = 40;
   const listed = (h: Hive, view?: "suppressed") =>
-    h.must(h.store.getAttention({ projectId: h.projectId, kind: "knowledge", view, pageSize: 50 }), "attention").items;
+    h.must(h.store.getAttention({ projectId: h.projectId, kind: "knowledge", view, limit: 50 }), "attention").items;
 
   /** Hidden rules, each with something about it that was not seen. */
   function conflicted(h: Hive, count: number): string[] {

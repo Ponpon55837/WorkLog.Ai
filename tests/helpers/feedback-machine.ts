@@ -180,7 +180,7 @@ export class Machine {
   /** The reminder of one record, shown or suppressed. */
   private reminder(knowledgeId: string) {
     for (const view of [undefined, "suppressed"] as const) {
-      const result = this.store.getAttention({ projectId: this.projectId, view, pageSize: 50, kind: "knowledge" });
+      const result = this.store.getAttention({ projectId: this.projectId, view, limit: 50, kind: "knowledge" });
       if (result.outcome !== "attention") throw new Error(`Expected reminders: ${result.outcome}`);
       const found = result.items.find((item) => item.sourceId === knowledgeId);
       if (found) return { ...found, hidden: view === "suppressed" };

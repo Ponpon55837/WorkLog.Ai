@@ -7,6 +7,7 @@ import type { KnowledgePageRecord, KnowledgePageSection } from "../../packages/c
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withoutTableTriggers } from "../../packages/storage/src/table-triggers.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /*
@@ -203,6 +204,7 @@ describe("a section's sources are checked by the order of this database's writes
     if (listed.outcome !== "knowledge_pages") throw new Error("Expected pages.");
     expect(listed.items[0]!.reviewSections).toEqual(expected);
     expect(read().page.reviewSections).toEqual(expected);
+    buildProjections(store);
     const attention = store.getAttention({ projectId: projectId() });
     if (attention.outcome !== "attention") throw new Error("Expected reminders.");
     expect(attention.items).toEqual(
@@ -538,6 +540,7 @@ describe("one source cited by two sections", () => {
     b.save(both("written on B"), b.read().reviewToken);
 
     const named = () => {
+      buildProjections(b.store);
       const attention = b.store.getAttention({ projectId: b.projectId() });
       if (attention.outcome !== "attention") throw new Error("Expected reminders.");
       const headings = (sections: KnowledgePageRecord["reviewSections"]) =>

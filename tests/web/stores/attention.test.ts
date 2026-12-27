@@ -13,14 +13,28 @@ beforeEach(() => {
       : {
           outcome: "attention",
           items: [],
-          groups: [{ kind: "knowledge", state: "partial", total: null, examined: 200, available: 201 }],
-          total: null,
-          minimumTotal: 0,
-          pageInfo: {},
+          groups: [{ kind: "knowledge", state: "pending", total: 0 }],
+          total: 0,
+          suppressedCount: 0,
+          completeness: { state: "complete" },
         },
   );
 });
 afterEach(async () => harness.cleanup());
+
+const attentionCalls = () =>
+  harness.calls.map(({ url }) => url).filter(({ pathname }) => pathname === "/api/attention");
+
+function page(items: Array<{ id: string }>, nextCursor?: string) {
+  return {
+    outcome: "attention",
+    items,
+    groups: [],
+    total: 1,
+    suppressedCount: 0,
+    completeness: nextCursor ? { state: "partial", reason: "work_budget", nextCursor } : { state: "complete" },
+  };
+}
 
 describe("attention view state", () => {
   it("keys every scope and preserves unknown coverage", async () => {
@@ -32,16 +46,13 @@ describe("attention view state", () => {
     store.projectId = "p1";
     store.kind = "knowledge";
     store.view = "suppressed";
-    store.page = 2;
-    store.pageSize = 50;
     await store.reload();
     const query = harness.calls.at(-1)?.url.searchParams;
     expect(Object.fromEntries(query ?? [])).toEqual({
       projectId: "p1",
       kind: "knowledge",
       view: "suppressed",
-      page: "2",
-      pageSize: "50",
+      limit: "50",
     });
     store.setActive(false);
     store.projectId = "p2";
@@ -99,13 +110,73 @@ describe("attention view state", () => {
       items: [],
       groups: [],
       total: 1,
-      minimumTotal: 1,
-      pageInfo: {},
+      suppressedCount: 0,
+      completeness: { state: "complete" },
     }));
     await store.reload();
     expect(store.error).toBe("");
     expect(dashboard.attentionFailed).toBe(false);
     expect(dashboard.attentionCount).toBe(1);
+  });
+  it("reads the next batch on request and adds it to the list, whose totals stay those of the first page", async () => {
+    harness.setResponder(({ url }) => {
+      if (url.pathname !== "/api/attention") return {};
+      return url.searchParams.has("cursor")
+        ? { ...page([{ id: "two" }]), groups: [] }
+        : { ...page([{ id: "one" }], "after-one"), total: 2, suppressedCount: 3 };
+    });
+    const store = useAttentionStore();
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    expect(harness.count("/api/attention")).toBe(1);
+
+    await store.loadMore();
+
+    expect(attentionCalls().at(-1)?.searchParams.get("cursor")).toBe("after-one");
+    expect(store.items.map(({ id }) => id)).toEqual(["one", "two"]);
+    expect(store.hasMore).toBe(false);
+    expect(store.result).toMatchObject({ total: 2, suppressedCount: 3 });
+  });
+  it("reads on by itself while a page lists nothing and has a next one, and stops at the first that lists something", async () => {
+    const next: Record<string, unknown> = {
+      none: page([], "a"),
+      a: page([], "b"),
+      b: page([{ id: "found" }], "c"),
+      c: page([{ id: "unasked" }]),
+    };
+    harness.setResponder(({ url }) =>
+      url.pathname === "/api/attention" ? next[url.searchParams.get("cursor") ?? "none"] : {},
+    );
+    const store = useAttentionStore();
+    await store.loadOverview();
+    expect(store.readingOn).toBe(true);
+    // Nobody looks at the list yet: the count is all the sidebar needs.
+    expect(harness.count("/api/attention")).toBe(1);
+
+    store.setActive(true);
+
+    await vi.waitFor(() => expect(store.items.map(({ id }) => id)).toEqual(["found"]));
+    await nextTick();
+    expect(store.readingOn).toBe(false);
+    expect(harness.count("/api/attention")).toBe(3);
+  });
+  it("does not read on by itself after a page that failed, and does when asked", async () => {
+    let fails = true;
+    harness.setResponder(({ url }) => {
+      if (url.pathname !== "/api/attention") return {};
+      if (!url.searchParams.has("cursor")) return page([], "a");
+      return fails ? jsonResponse({ code: "service_unavailable" }, 503) : page([{ id: "found" }]);
+    });
+    const store = useAttentionStore();
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.moreError).toBeTruthy());
+    await nextTick();
+    expect(harness.count("/api/attention")).toBe(2);
+    expect(store.readingOn).toBe(false);
+
+    fails = false;
+    await store.loadMore();
+    expect(store.items.map(({ id }) => id)).toEqual(["found"]);
   });
   it("maps exact cleanup and custom-report scopes only to application routes", () => {
     const base = {
@@ -129,7 +200,14 @@ describe("attention view state", () => {
     harness.setResponder(({ method }) =>
       method === "PATCH"
         ? { outcome: "attention_preference", preference: { revision: 1, state: "hidden" } }
-        : { outcome: "attention", items: [], groups: [], total: 1, minimumTotal: 1, suppressedCount: 1, pageInfo: {} },
+        : {
+            outcome: "attention",
+            items: [],
+            groups: [],
+            total: 1,
+            suppressedCount: 1,
+            completeness: { state: "complete" },
+          },
     );
     const store = useAttentionStore();
     store.setActive(true);
@@ -167,7 +245,14 @@ describe("attention view state", () => {
                 ? [request("p1", "2026-11-01T00:00:00Z", 2), request("p2", "2026-11-01T00:00:00Z", 0)]
                 : [request("p1", "2026-11-02T00:00:00Z", 1)],
           }
-        : { outcome: "attention", items: [], groups: [], total: 0, minimumTotal: 0, pageInfo: {} },
+        : {
+            outcome: "attention",
+            items: [],
+            groups: [],
+            total: 0,
+            suppressedCount: 0,
+            completeness: { state: "complete" },
+          },
     );
     const store = useAttentionStore();
     store.setActive(true);

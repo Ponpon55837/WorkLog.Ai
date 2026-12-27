@@ -20,13 +20,16 @@ export interface WindowEntry {
 /** Every fixed window that cuts a read to "the newest N". Phase 3 ends with this list empty except for entries kept with a reason. */
 export const WINDOW_REGISTRY: readonly WindowEntry[] = [
   {
-    id: "attention.sources",
-    file: "packages/storage/src/attention-service.ts",
-    constant: "SOURCE_LIMIT",
-    limit: 200,
-    signal: "legacy-flag",
-    resumable: false,
-    removedIn: 3,
+    id: "attention.list",
+    file: "packages/storage/src/attention-walk.ts",
+    constant: "ATTENTION_EXAMINE_LIMIT",
+    limit: 5000,
+    signal: "exact",
+    boundedBy: "A page that reaches it ends as `work_budget` with a cursor, so reading on returns every reminder.",
+    resumable: true,
+    removedIn: "kept",
+    reason:
+      "A page of what waits for a person examines at most that many reminders, so it can be short, even empty, when that many in a row were put away. The totals are counted apart from it (#659).",
   },
   {
     id: "report.sessions",

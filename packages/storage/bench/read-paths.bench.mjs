@@ -1778,7 +1778,7 @@ try {
       return result;
     },
     "getAttention (mixed sources)": () => {
-      const result = benchStore.getAttention({ page: 1, pageSize: 20 });
+      const result = benchStore.getAttention({ limit: 20 });
       if (
         result.outcome !== "attention" ||
         !result.items.length ||
@@ -1794,8 +1794,8 @@ try {
         kind: "knowledge",
       });
       const [group] = result.outcome === "attention" ? result.groups : [];
-      if (!group || group.state !== "complete" || group.examined !== 600 || !result.items.length)
-        throw new Error("Attention must examine all 600 Knowledge records and find some in doubt.");
+      if (group?.state !== "complete" || !result.items.length)
+        throw new Error("Attention must tell of all 600 Knowledge records and find some in doubt.");
       return result;
     },
     "getSessionDetail (200 architecture nodes)": () => {

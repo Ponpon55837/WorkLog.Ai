@@ -1,4 +1,5 @@
-import type { PageInfo, ProjectIdSkippedResult, WorkReportPeriod } from "./index.js";
+import type { ProjectIdSkippedResult, WorkReportPeriod } from "./index.js";
+import type { Page } from "./query-contract.js";
 
 export const ATTENTION_KINDS = [
   "synthesis",
@@ -17,8 +18,9 @@ export interface AttentionQuery {
   projectId?: string;
   kind?: AttentionKind;
   view?: "visible" | "suppressed";
-  page?: number;
-  pageSize?: number;
+  /** `completeness.nextCursor` of the page before. */
+  cursor?: string;
+  limit?: number;
 }
 
 export interface AttentionItem {
@@ -52,27 +54,28 @@ export interface AttentionItem {
   };
 }
 
-export interface AttentionCoverage {
+export interface AttentionGroup {
   kind: AttentionKind;
-  state: "complete" | "partial" | "failed";
-  /** Exact matching total, or null when only a bounded sample was examined. */
-  total: number | null;
-  examined: number;
-  available: number;
+  /** `pending`: what is stored may lack some; `failed`: could not be read, and none of it is listed. */
+  state: "complete" | "pending" | "failed";
+  /** How many the list has of the kind, on a first page; none of a kind that failed. */
+  total?: number;
 }
 
-export interface AttentionList {
-  outcome: "attention";
-  items: AttentionItem[];
-  groups: AttentionCoverage[];
-  /** Lower bound when total is null; never means everything has been checked. */
-  minimumTotal: number;
-  total: number | null;
-  pageInfo: PageInfo;
-  suppressedCount: number;
+/** A page can list nothing and still have a next one: the rows it examined were all put away. */
+export interface AttentionPage extends Page<AttentionItem> {
+  groups: AttentionGroup[];
+  /**
+   * On a first page: how many the list has, which is what waits, is not put away and is stored. `groups` says of which
+   * kinds some may be missing.
+   */
+  total?: number;
+  /** How many are put away, as `total`. */
+  suppressedCount?: number;
 }
 
-export type AttentionResult = AttentionList | ProjectIdSkippedResult;
+export type AttentionResult =
+  ({ outcome: "attention" } & AttentionPage) | { outcome: "invalid_cursor"; reason: string } | ProjectIdSkippedResult;
 
 export interface AttentionPreference {
   revision: number;

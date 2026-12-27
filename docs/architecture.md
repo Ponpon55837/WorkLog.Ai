@@ -102,7 +102,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 <!-- window-registry:start -->
 | 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
 | --- | --- | ---: | --- | --- | --- |
-| `attention.sources` | `attention-service.ts` `SOURCE_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
+| `attention.list` | `attention-walk.ts` `ATTENTION_EXAMINE_LIMIT` | 5,000 | 精確 | 是 | 保留 |
 | `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
 | `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 3 |
 | `knowledge.appliesTo.match` | `applies-to-match.ts` `APPLIES_TO_MATCH_UNIT_LIMIT` | 20,000,000 | completeness | 否 | 保留 |

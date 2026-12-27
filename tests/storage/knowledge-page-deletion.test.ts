@@ -73,7 +73,7 @@ function writtenCustomPage(fixture: ReturnType<typeof setup>) {
 }
 
 function attentionPage(store: WorkIntelligenceStore, projectId: string, pageId: string, view?: "suppressed") {
-  const result = store.getAttention({ projectId, kind: "knowledge_page", view, pageSize: 50 });
+  const result = store.getAttention({ projectId, kind: "knowledge_page", view, limit: 50 });
   if (result.outcome !== "attention") throw new Error("Expected attention");
   return result.items.find((item: AttentionItem) => item.sourceId === pageId);
 }

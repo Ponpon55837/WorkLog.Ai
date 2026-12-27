@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgePageContext } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const SLUG = "architecture";
 const PAST = "2026-01-01T10:00:00.000Z";
@@ -26,6 +27,7 @@ function hiddenPage() {
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));
   const store = new WorkIntelligenceStore(join(root, "work.db"));
   stores.push(store);
+  buildProjections(store);
   const projectId = store.addProject("Apiary", projectRoot).id;
   store.updateProject(projectId, { status: "tracked" });
   let counter = 0;
@@ -67,7 +69,7 @@ function hiddenPage() {
   });
   if (marked.outcome !== "knowledge_page_checked") throw new Error(marked.outcome);
   const item = (view?: "suppressed") => {
-    const result = store.getAttention({ projectId, kind: "knowledge_page", view, pageSize: 50 });
+    const result = store.getAttention({ projectId, kind: "knowledge_page", view, limit: 50 });
     if (result.outcome !== "attention") throw new Error(result.outcome);
     return result.items[0];
   };
