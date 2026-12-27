@@ -9,7 +9,7 @@
  * one per project, whatever the number of rows stored.
  */
 import { ATTENTION_KINDS, type AttentionKind, type AttentionReason } from "@work-intelligence/core";
-import { throughIndex, type NamedReadIndex } from "./database-schema.js";
+import { byRowid, throughIndex, type KeyedTable, type NamedReadIndex } from "./database-schema.js";
 import { MISSING_DETAILS_SQL, OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
 import { answersReportRequestSql } from "./report-versions.js";
 import { byIdList, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
@@ -40,7 +40,7 @@ interface ProjectKey {
 
 /** Rows of one table in the order (time desc, walk_seq desc) of an index that starts with the project. */
 export interface OrderedRows {
-  table: string;
+  table: KeyedTable;
   project: ProjectKey;
   index: NamedReadIndex;
   at: string;
@@ -175,7 +175,7 @@ function headStream(kind: "outstanding" | "metadata", priority: number): Attenti
     reason: kind === "outstanding" ? "open" : "missing",
     priority,
     shape: "heads",
-    byId: `json_each(?) ids CROSS JOIN ${table} t ON t.rowid = ${newestSql(rows, "ids.value")}`,
+    byId: `json_each(?) ids CROSS JOIN ${byRowid(table, "t")} ON t.rowid = ${newestSql(rows, "ids.value")}`,
   };
 }
 
@@ -259,13 +259,13 @@ export function orderedRowsSql(rows: OrderedRows, given: boolean, columns = ""):
   return `WITH RECURSIVE parts(p) AS MATERIALIZED (${partitionsSql(rows, given)}),
     queue(p, at, seq, id) AS (
       SELECT parts.p, t.${at}, t.walk_seq, t.rowid
-        FROM parts CROSS JOIN ${table} t ON t.rowid = ${newestSql(rows, "parts.p", after("?1", "?2"))}
+        FROM parts CROSS JOIN ${byRowid(table, "t")} ON t.rowid = ${newestSql(rows, "parts.p", after("?1", "?2"))}
       UNION ALL
       SELECT queue.p, t.${at}, t.walk_seq, t.rowid
-        FROM queue CROSS JOIN ${table} t ON t.rowid = ${newestSql(rows, "queue.p", after("queue.at", "queue.seq"))}
+        FROM queue CROSS JOIN ${byRowid(table, "t")} ON t.rowid = ${newestSql(rows, "queue.p", after("queue.at", "queue.seq"))}
       ORDER BY 2 DESC, 3 DESC)
     SELECT queue.at, queue.seq, ${columnsOf(rows)}${columns}
-    FROM queue CROSS JOIN ${table} t ON t.rowid = queue.id ${join} ${conditions([rows.holds])}`;
+    FROM queue CROSS JOIN ${byRowid(table, "t")} ON t.rowid = queue.id ${join} ${conditions([rows.holds])}`;
 }
 
 /** As `orderedRowsSql`. Every project's head is read and sorted: a project's place is its newest row's. */
@@ -273,7 +273,7 @@ function headsSql(rows: OrderedRows, given: boolean): string {
   const { table, at } = rows;
   return `WITH parts(p) AS MATERIALIZED (${partitionsSql(rows, given)})
     SELECT t.${at} AS at, t.walk_seq AS seq, ${columnsOf(rows)}
-    FROM parts CROSS JOIN ${table} t ON t.rowid = ${newestSql(rows, "parts.p")}
+    FROM parts CROSS JOIN ${byRowid(table, "t")} ON t.rowid = ${newestSql(rows, "parts.p")}
     WHERE (t.${at}, t.walk_seq) < (?1, ?2) ORDER BY 1 DESC, 2 DESC`;
 }
 

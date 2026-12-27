@@ -680,24 +680,30 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
   return `${NAMED_READ_INDEXES[index].table} ${alias} INDEXED BY ${index}`;
 }
 
+/** The tables a read joins by their own key. */
+export type KeyedTable =
+  | "attention_preferences"
+  | "graph_file_totals"
+  | "knowledge_page_state"
+  | "knowledge_waiting"
+  | "metadata_backfill_requests"
+  | "open_sessions"
+  | "path_stats"
+  | "report_synthesis_requests"
+  | "search_documents"
+  | "search_path_refs"
+  | "search_paths"
+  | "search_raw_chunks"
+  | "session_paths"
+  | "sessions";
+
 /**
  * A FROM-clause table read by its rowid, or a WITHOUT ROWID table by its primary key: `<table> <alias> NOT INDEXED`.
  * On a rowid table that leaves the rowid as the only seek. On a WITHOUT ROWID table SQLite still takes a secondary
  * index whose leading column a condition names, so such a condition is written `+alias.column`. Neither key has an
  * index `throughIndex` could name.
  */
-export function byRowid(
-  table:
-    | "search_documents"
-    | "search_raw_chunks"
-    | "search_paths"
-    | "search_path_refs"
-    | "session_paths"
-    | "path_stats"
-    | "graph_file_totals"
-    | "knowledge_waiting",
-  alias: string,
-): string {
+export function byRowid(table: KeyedTable, alias: string): string {
   return `${table} ${alias} NOT INDEXED`;
 }
 

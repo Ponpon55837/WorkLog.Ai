@@ -21,7 +21,7 @@
     "packages/storage/src/applies-to-match.ts": {
       "CACHE_LIMIT": "cache"
     },
-    "packages/storage/src/attention-service.ts": {
+    "packages/storage/src/attention-items.ts": {
       "FORK_NAMED_LIMIT": "display-cap-with-count"
     },
     "packages/storage/src/context-recall-service.ts": {
