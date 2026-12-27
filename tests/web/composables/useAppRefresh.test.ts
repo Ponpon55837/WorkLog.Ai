@@ -2,18 +2,26 @@ import { useQueryCache } from "@pinia/colada";
 import { getActivePinia } from "pinia";
 import { nextTick } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { EVENT_STREAM_RETRY_SECONDS } from "../../../packages/core/src/index.js";
 import { invalidateActiveQueries, startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
-import { updateApiConnection } from "../../../apps/web/src/composables/useApiConnection.js";
+import { useRelatedWorkStore } from "../../../apps/web/src/stores/related-work.js";
+import { updateApiConnection, useApiConnection } from "../../../apps/web/src/composables/useApiConnection.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 
 class EventSourceMock {
+  public static readonly CONNECTING = 0;
+  public static readonly OPEN = 1;
+  public static readonly CLOSED = 2;
   public static instance: EventSourceMock | undefined;
+  public static opened = 0;
+  public readyState = EventSourceMock.CONNECTING;
   public readonly listeners = new Map<string, EventListener[]>();
 
   public constructor() {
     EventSourceMock.instance = this;
+    EventSourceMock.opened += 1;
   }
 
   public addEventListener(name: string, listener: EventListener): void {
@@ -24,8 +32,23 @@ class EventSourceMock {
     this.listeners.get(name)?.forEach((listener) => listener(new Event(name)));
   }
 
-  public close(): void {}
+  public open(): void {
+    this.readyState = EventSourceMock.OPEN;
+    this.emit("open");
+  }
+
+  /** What a browser does with an answer that is no event stream (a 503, or a proxy's 500): it never tries again. */
+  public refuse(): void {
+    this.readyState = EventSourceMock.CLOSED;
+    this.emit("error");
+  }
+
+  public close(): void {
+    this.readyState = EventSourceMock.CLOSED;
+  }
 }
+
+const RETRY_MS = EVENT_STREAM_RETRY_SECONDS * 1_000;
 
 let cleanup: (() => Promise<void>) | undefined;
 let stopRefreshEvents: (() => void) | undefined;
@@ -38,9 +61,11 @@ afterEach(async () => {
   cleanup = undefined;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function startRefreshEventsHarness() {
+  EventSourceMock.opened = 0;
   const harness = createStoreHarness();
   cleanup = harness.cleanup;
   vi.stubGlobal("EventSource", EventSourceMock as unknown as typeof EventSource);
@@ -54,6 +79,13 @@ function startRefreshEventsHarness() {
   const invalidateQueries = vi.spyOn(useQueryCache(pinia), "invalidateQueries");
   stopRefreshEvents = startAppRefreshEvents();
   return invalidateQueries;
+}
+
+function setVisibility(visibilityState: "visible" | "hidden"): void {
+  const page = document as unknown as { visibilityState: string; addEventListener: ReturnType<typeof vi.fn> };
+  page.visibilityState = visibilityState;
+  const [, onVisibilityChange] = page.addEventListener.mock.calls.find(([name]) => name === "visibilitychange")!;
+  onVisibilityChange();
 }
 
 describe("App refresh SSE events", () => {
@@ -81,6 +113,90 @@ describe("App refresh SSE events", () => {
   });
 });
 
+describe("an event stream the browser has given up", () => {
+  it("is opened again after the wait the server asks for, and every active query is asked once", async () => {
+    vi.useFakeTimers();
+    const invalidateQueries = startRefreshEventsHarness();
+    EventSourceMock.instance!.open();
+    EventSourceMock.instance!.refuse();
+    await vi.advanceTimersByTimeAsync(RETRY_MS - 1);
+    expect(EventSourceMock.opened).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(EventSourceMock.opened).toBe(2);
+    expect(invalidateQueries).not.toHaveBeenCalled();
+    EventSourceMock.instance!.open();
+    await nextTick();
+    expect(invalidateQueries).toHaveBeenCalledOnce();
+
+    EventSourceMock.instance!.emit("changed");
+    expect(invalidateQueries).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
+    expect(EventSourceMock.opened).toBe(2);
+  });
+
+  it("asks once on the reconnect too when an API answer had ended the offline notice before it", async () => {
+    vi.useFakeTimers();
+    const invalidateQueries = startRefreshEventsHarness();
+    EventSourceMock.instance!.refuse();
+    await nextTick();
+    updateApiConnection(true);
+    await nextTick();
+    expect(invalidateQueries).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    EventSourceMock.instance!.open();
+    await nextTick();
+    expect(invalidateQueries).toHaveBeenCalledTimes(2);
+  });
+
+  it("says the API is offline at the first failure and not again at the retries", async () => {
+    vi.useFakeTimers();
+    const invalidateQueries = startRefreshEventsHarness();
+    const { isApiOffline } = useApiConnection();
+    EventSourceMock.instance!.refuse();
+    expect(isApiOffline.value).toBe(true);
+    await nextTick();
+    updateApiConnection(true);
+    await nextTick();
+    for (let retry = 0; retry < 3; retry += 1) {
+      await vi.advanceTimersByTimeAsync(RETRY_MS);
+      EventSourceMock.instance!.refuse();
+      expect(isApiOffline.value).toBe(false);
+    }
+    expect(EventSourceMock.opened).toBe(4);
+    expect(invalidateQueries).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a stream the browser itself is reconnecting alone", async () => {
+    vi.useFakeTimers();
+    startRefreshEventsHarness();
+    EventSourceMock.instance!.emit("error");
+    await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
+    expect(EventSourceMock.opened).toBe(1);
+  });
+
+  it("is not opened while the page is hidden, and once when it is shown again", async () => {
+    vi.useFakeTimers();
+    const invalidateQueries = startRefreshEventsHarness();
+    EventSourceMock.instance!.refuse();
+    setVisibility("hidden");
+    await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
+    expect(EventSourceMock.opened).toBe(1);
+    setVisibility("visible");
+    expect(invalidateQueries).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
+    expect(EventSourceMock.opened).toBe(2);
+  });
+
+  it("is not opened after the refresh was stopped", async () => {
+    vi.useFakeTimers();
+    startRefreshEventsHarness();
+    EventSourceMock.instance!.refuse();
+    stopRefreshEvents!();
+    await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
+    expect(EventSourceMock.opened).toBe(1);
+  });
+});
+
 describe("App refresh button", () => {
   it("rejects with the failure of a read it asked again, and resolves when every read answers", async () => {
     let fail = false;
@@ -92,5 +208,26 @@ describe("App refresh button", () => {
 
     fail = true;
     await expect(invalidateActiveQueries()).rejects.toThrow("Fictional outage");
+  });
+
+  it("asks again a question whose first answer is still on its way, and shows the later answer", async () => {
+    const answers: ((partial: boolean) => void)[] = [];
+    const harness = createStoreHarness(
+      () =>
+        new Promise((resolve) => {
+          answers.push((partial) => resolve({ outcome: "related_work", sessionId: "s1", coverage: { partial } }));
+        }),
+    );
+    cleanup = harness.cleanup;
+    const related = useRelatedWorkStore();
+    related.setSource("s1");
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+
+    const refreshed = invalidateActiveQueries();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]!(false);
+    answers[0]!(true);
+    await refreshed;
+    expect(related.data?.coverage.partial).toBe(false);
   });
 });

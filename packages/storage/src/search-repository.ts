@@ -761,10 +761,9 @@ export class SearchRepository {
     const terms = allTerms.slice(0, MAX_QUERY_TERMS);
     const termsTruncated = allTerms.length > MAX_QUERY_TERMS;
     const synonyms = expandSoftwareTermSynonyms(terms);
-    const contexts = this.pathContexts(options.projectId);
-    const queriedPaths = [
-      ...new Set((options.paths ?? []).map((path) => normalizePath(path, contexts)).filter(Boolean)),
-    ];
+    const paths = options.paths ?? [];
+    const contexts = paths.length > 0 ? this.pathContexts(options.projectId) : [];
+    const queriedPaths = [...new Set(paths.map((path) => normalizePath(path, contexts)).filter(Boolean))];
     const docs = new Map<string, DocAccumulator>();
     const accumulator = (type: DocType, id: string, projectId: string, date: string): DocAccumulator => {
       const key = docKey(type, id);

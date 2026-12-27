@@ -311,13 +311,11 @@ import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
 import { MetadataBackfillService, type MetadataBackfillObservation } from "./metadata-backfill-service.js";
-import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { REPORT_HOTSPOT_TEXT } from "./report-summary-text.js";
 import { reportInLanguage } from "./report-wording.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
-import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import {
   SessionRepository,
   sessionColumns,
@@ -343,7 +341,7 @@ import {
 } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
 import { PROJECTIONS } from "./projector/projections.js";
-import { catchUpForRead } from "./projector/read-gate.js";
+import { catchUpForRead, hasCaughtUp, passingAnswerCounts } from "./projector/read-gate.js";
 import { SESSION_TEXT } from "./projector/session-text.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { startSweep } from "./projector/sweep.js";
@@ -936,31 +934,23 @@ export class WorkIntelligenceStore {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       readOnly: this.readOnly,
     });
-    this.reportSynthesis = new ReportSynthesisService(
-      this.db,
-      {
-        getProjectById: (projectId) => this.getProjectById(projectId),
-        checkProjectById: (projectId) => this.checkProjectById(projectId),
-        getReport: (options) => this.getReport(options),
-        listReportIds: (options) => this.sessions.listReportIds(options),
-        walkReportSources: (requestId, ids, options, request) =>
-          this.sessions.walkReportSources(requestId, ids, options, request),
-        countReportSources: (ids, options) => this.sessions.countReportSources(ids, options),
-      },
-      new ReportSynthesisRequestRepository(this.db),
-    );
-    this.metadataBackfillService = new MetadataBackfillService(
-      this.db,
-      {
-        checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
-        checkProjectById: (projectId) => this.checkProjectById(projectId),
-        getProjectById: (projectId) => this.getProjectById(projectId),
-        observeSessionMetadata: (input) => this.observeSessionMetadata(input),
-        updateSessionMetadata: (input, observed) => this.updateSessionMetadata(input, observed),
-        toSession: (row) => toSession(row),
-      },
-      new MetadataBackfillRepository(this.db),
-    );
+    this.reportSynthesis = new ReportSynthesisService(this.db, {
+      getProjectById: (projectId) => this.getProjectById(projectId),
+      checkProjectById: (projectId) => this.checkProjectById(projectId),
+      getReport: (options) => this.getReport(options),
+      listReportIds: (options) => this.sessions.listReportIds(options),
+      walkReportSources: (requestId, ids, options, request) =>
+        this.sessions.walkReportSources(requestId, ids, options, request),
+      countReportSources: (ids, options) => this.sessions.countReportSources(ids, options),
+    });
+    this.metadataBackfillService = new MetadataBackfillService(this.db, {
+      checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+      checkProjectById: (projectId) => this.checkProjectById(projectId),
+      getProjectById: (projectId) => this.getProjectById(projectId),
+      observeSessionMetadata: (input) => this.observeSessionMetadata(input),
+      updateSessionMetadata: (input, observed) => this.updateSessionMetadata(input, observed),
+      toSession: (row) => toSession(row),
+    });
     this.searchIndex = new SearchRepository(this.db, { readOnly: this.readOnly });
     this.knowledgeSearch = new KnowledgeSearchService({
       searchKnowledgeByCursor: (query) => this.knowledgeService.searchKnowledgeByCursor(query),
@@ -1098,6 +1088,16 @@ export class WorkIntelligenceStore {
       dataRevision: Number(row.dataRevision ?? 0),
       auditRevision: Number(row.auditRevision ?? 0),
     };
+  }
+
+  /** Per projection, how many answers of this store said it was behind or being built. Runs no statement. */
+  public passingAnswerCounts(): ReadonlyMap<ProjectionDefinition, number> {
+    return passingAnswerCounts(this.db);
+  }
+
+  /** Whether an answer that waited for the projection can now be asked again. One statement. */
+  public hasCaughtUp(projection: ProjectionDefinition): boolean {
+    return hasCaughtUp(this.db, projection);
   }
 
   public withCompatibleSchema<T>(schemaVersion: number, operation: () => T): T {

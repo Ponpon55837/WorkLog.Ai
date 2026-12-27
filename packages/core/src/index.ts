@@ -33,6 +33,9 @@ export * from "./whole-characters.js";
 /** The request header naming the language the user picked in the web app ("zh-TW" or "en-US"). */
 export const DISPLAY_LANGUAGE_HEADER = "x-work-intelligence-locale";
 
+/** How long the server asks a refused event stream to wait (`Retry-After`), and the web app waits before it reconnects. */
+export const EVENT_STREAM_RETRY_SECONDS = 5;
+
 export const PROJECT_STATUSES = ["unregistered", "tracked", "paused", "ignored"] as const;
 
 export const API_ERROR_CODES = [

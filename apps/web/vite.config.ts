@@ -10,7 +10,14 @@ export default defineConfig({
   server: {
     port: webPort,
     proxy: {
-      "/api": `http://127.0.0.1:${apiPort}`,
+      "/api": {
+        target: `http://127.0.0.1:${apiPort}`,
+        // The proxy leaves a started answer open when the API stops, and the page would wait on its event stream forever.
+        configure: (proxy) =>
+          proxy.on("proxyRes", (answer, _request, response) => {
+            answer.once("close", () => answer.complete || response.destroy());
+          }),
+      },
     },
   },
 });

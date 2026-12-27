@@ -9,13 +9,19 @@ import {
   runProjectionSlice,
   type ProjectionDefinition,
 } from "../../packages/storage/src/projector/projector.js";
-import { catchUpForRead, projectionReadState } from "../../packages/storage/src/projector/read-gate.js";
+import {
+  catchUpForRead,
+  hasCaughtUp,
+  passingAnswerCounts,
+  projectionReadState,
+} from "../../packages/storage/src/projector/read-gate.js";
 import { DatabaseSchemaChangedError } from "../../packages/storage/src/schema-write-gate.js";
 import {
   runImmediateTransaction,
   runReadTransaction,
   setImmediateTransactionGate,
 } from "../../packages/storage/src/sqlite-transaction.js";
+import { observeReads } from "../helpers/observe-reads.js";
 import { addGroup, addItem, addRef, all, F, openToy, run, S, seed } from "../helpers/projector-toy.js";
 
 const open: DatabaseSync[] = [];
@@ -150,6 +156,47 @@ describe("projectionReadState", () => {
     expect(read.answer.completeness).toEqual({ state: "complete" });
     expect(read.stored).toEqual(read.facts);
     expect(state(db, [F]).completeness).toEqual(pending("f", "behind"));
+  });
+});
+
+describe("answers to ask again", () => {
+  it("counts per projection and connection the answers that were behind or being built, and no others", () => {
+    const { db, second } = toy(F, S);
+    state(db, [F, S]);
+    skip(db, "mine");
+    state(db, [F]);
+    state(db, [{ ...F, version: 0 }]);
+    expect(passingAnswerCounts(db).size).toBe(0);
+
+    write(db, 1);
+    state(db, [F, S]);
+    state(db, [F]);
+    const rebuilt = { ...F, version: 2 };
+    state(db, [rebuilt]);
+    expect([F, S, rebuilt].map((projection) => passingAnswerCounts(db).get(projection))).toEqual([2, 1, 1]);
+    expect(passingAnswerCounts(second()).size).toBe(0);
+  });
+
+  it("has caught up unless the reason passes by itself", () => {
+    const { db } = toy(F);
+    expect(hasCaughtUp(db, F)).toBe(true);
+    write(db, 1);
+    expect(hasCaughtUp(db, F)).toBe(false);
+    catchUp(db, [F]);
+    skip(db, "mine");
+    expect(hasCaughtUp(db, F)).toBe(true);
+    expect(hasCaughtUp(db, { ...F, version: 2 })).toBe(false);
+    expect(hasCaughtUp(db, { ...F, version: 0 })).toBe(true);
+    run(db, "DELETE FROM projection_state");
+    expect(hasCaughtUp(db, F)).toBe(false);
+  });
+
+  it("counts without a statement and looks with one", () => {
+    const { db } = toy(F);
+    write(db, 1);
+    state(db, [F]);
+    expect(observeReads(db, () => passingAnswerCounts(db)).reads).toHaveLength(0);
+    expect(observeReads(db, () => hasCaughtUp(db, F)).reads).toHaveLength(1);
   });
 });
 
