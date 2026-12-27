@@ -3,27 +3,23 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { buildProjections } from "../helpers/build-projections.js";
-import { fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 const TWO_HOURS_AGO = new Date(Date.now() - 2 * 3_600_000).toISOString();
 
 type Owner = ReturnType<Fixture["project"]>;
 
-function finalize(f: Fixture, owner: Owner): void {
-  const result = f.store.finalizeSession({
-    projectRoot: owner.root,
-    idempotencyKey: "s",
-    title: "Session",
-    summary: "Fictional summary.",
-    changedFiles: ["src/a.ts"],
-    knowledge: [{ kind: "convention", title: "Rule", body: "Fictional rule.", appliesTo: ["src/**"] }],
-  });
-  if (result.outcome !== "finalized") throw new Error(result.outcome);
-}
-
 /** Every kind of upkeep a read does: a stalled request, and Sessions the projections are behind. */
 function leaveUpkeep(f: Fixture, owner: Owner): void {
-  finalize(f, owner);
+  f.store.recordKnowledge({
+    projectRoot: owner.root,
+    idempotencyKey: "rule",
+    kind: "gotcha",
+    title: "Rule",
+    body: "Fictional rule.",
+    appliesTo: ["src/**"],
+  });
+  f.finalize(owner, "s", { completedAt: at(1), files: ["src/a.ts"] });
   const requested = f.store.requestKnowledgeCandidates(owner.root);
   if (requested.outcome !== "knowledge_candidate_request") throw new Error(requested.outcome);
   buildProjections(f.store);
