@@ -54,6 +54,7 @@ const {
   saving,
   result,
   items,
+  listTotal,
   groups,
   loaded,
   loading,
@@ -90,8 +91,6 @@ const suppressedCount = computed(() => result.value?.suppressedCount ?? 0);
 const viewLabel = computed(() =>
   suppressedCount.value ? t("attention.viewPutAway", { count: suppressedCount.value }) : t("attention.view"),
 );
-/** How many the list on screen has in all. */
-const listTotal = computed(() => (view.value === "suppressed" ? suppressedCount.value : (result.value?.total ?? 0)));
 const failedSources = computed(() =>
   groups.value
     .filter((group) => group.state === "failed")

@@ -214,6 +214,27 @@ describe("attention view state", () => {
     expect(store.readingOn).toBe(false);
     expect(harness.count("/api/attention")).toBe(3);
   });
+  it("does not read on for a list that the first page says holds nothing", async () => {
+    harness.setResponder(({ url }) =>
+      url.pathname !== "/api/attention"
+        ? {}
+        : url.searchParams.has("cursor")
+          ? page([])
+          : { ...page([], "a"), total: 0, suppressedCount: 5 },
+    );
+    const store = useAttentionStore();
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.loaded).toBe(true));
+    await nextTick();
+
+    expect(store.readingOn).toBe(false);
+    expect(harness.count("/api/attention")).toBe(1);
+
+    store.view = "suppressed";
+
+    // What is put away is another list, with another total: it is read on to.
+    await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(3));
+  });
   it("does not read on by itself after a page that failed, and does when asked", async () => {
     let fails = true;
     harness.setResponder(({ url }) => {
