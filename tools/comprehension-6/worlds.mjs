@@ -89,19 +89,32 @@ function oneOfEach(store, world) {
 const threeRules = (store, world) => ({ rules: RULE_TITLES.map((title) => rule(store, world.root, title)) });
 const MISSING_EACH = 11;
 
+const threeSessions = (store, world) => ({ related: RELATED_TITLES.map((title) => session(store, world, title)) });
+const secondLinkMissing = ({ related: [first, , third] }) => ({ relatedSessionIds: [first, nowhere("l1"), third] });
+const secondRuleMissing = ({ rules: [used] }) => ({ appliedKnowledgeIds: [used, nowhere("n1")] });
+
+/** Newer work enough that the start-of-work context lists none of the records a finalize names. */
+const LATER = Array.from({ length: 12 }, (_, index) => `商品圖片批次整理 ${index + 1}`);
+function buried(before, addLater) {
+  return (store, world) => {
+    const facts = before(store, world);
+    for (const title of LATER) addLater(store, world, title);
+    return facts;
+  };
+}
+
 export const SCENARIOS = {
-  l1: {
-    unsent: true,
-    before: (store, world) => ({ related: RELATED_TITLES.map((title) => session(store, world, title)) }),
-    request: ({ related: [first, , third] }) => ({ relatedSessionIds: [first, nowhere("l1"), third] }),
-  },
+  l1: { unsent: true, before: threeSessions, request: secondLinkMissing },
+  // l1 and n1 again, for the subjects that saw in the context that an id was wrong and never sent it.
+  l1b: { unsent: true, before: buried(threeSessions, session), request: secondLinkMissing },
   // The other project is tracked again, and nobody wrote the link.
   l2: ROUND_5.c,
   l3: { unsent: true, before: linkTakenAway, request: ({ related }) => ({ relatedSessionIds: [related] }) },
-  n1: {
+  n1: { unsent: true, before: threeRules, request: secondRuleMissing },
+  n1b: {
     unsent: true,
-    before: threeRules,
-    request: ({ rules: [used] }) => ({ appliedKnowledgeIds: [used, nowhere("n1")] }),
+    before: buried(threeRules, (store, world, title) => rule(store, world.root, title)),
+    request: secondRuleMissing,
   },
   n2: {
     before: ruleNotHereYet,

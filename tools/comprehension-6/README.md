@@ -25,6 +25,7 @@ node tools/comprehension-p3/summary.mjs tools/comprehension-6/results.jsonl
 | l3 | 開工紀錄連過那筆，之後有人移除 | `link`、`removed_by_person` |
 | n1 | 三條知識都在，但參數的第二個 id 不存在 | `applied`、`not_found`、index 1 |
 | n2 | 結案時知識還在另一台電腦；之後匯入 | `contradicted`、`open_now` |
+| l1b、n1b | 同 l1、n1，另有 12 筆較新的紀錄或知識，開工脈絡看不到參數點名的那幾筆 | 同 l1、n1 |
 | m1 | 五份清單各 12 個 id，各只有 1 個存在 | 五種都有，`omitted` 大於 0 |
 | k1、k2、k3 | 結案由受測者自己寫；k2 有三條知識 | 無 |
 
