@@ -1,5 +1,5 @@
 /**
- * The list of what waits for a person (#659), page by page:
+ * The list of what waits for a person (#659), its first rows at once or page by page:
  *
  *   A = what waits        H = { i in A | put away(i, asOf) }        list(asOf) = A - H in key order (`attention-streams.ts`)
  *   put away(i, t) <=> its choice stands at t (hidden, or snoozed until after t) and nothing it is about is new to it
@@ -7,11 +7,15 @@
  * What is not put away is listed a row per group (`attention-groups.ts`), or one by one when both the project and the
  * kind are asked for. Every page of that walk is of one data revision and judges snoozes at the instant of the first, so
  * nothing moves between two pages, and leaves out what any page before it could not read, so no kind is listed in part
- * without being named. The totals are |A| - |H| and |H|, each counted, and only for a first page.
+ * without being named. The totals are |A| - |H| and |H|, each counted, and only for a first page. An answer to `rows = N`
+ * is of one snapshot:
+ *
+ *   rows(N) = list[0..N)        there are more <=> |list| > N, told by the row after them
  */
 import type { DatabaseSync } from "node:sqlite";
 import {
   ATTENTION_KINDS,
+  ATTENTION_ROW_LIMIT,
   KEYSET_CURSOR_SHAPES,
   type AttentionCursorRefusal,
   type AttentionEntry,
@@ -45,7 +49,10 @@ import { byIdList } from "./query/single-candidate.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
-/** The rows one request may examine: a page can end there, even empty, and goes on after the last row examined. */
+const DEFAULT_ROWS = 50;
+const PAGE_LIMIT = 50;
+
+/** The rows one page may examine: it can end there, even empty, and goes on after the last row examined. */
 const ATTENTION_EXAMINE_LIMIT = 5_000;
 
 export interface AttentionWalkDependencies {
@@ -99,7 +106,7 @@ const WAITING: KeysetSpec<Place> = {
     { sql: "as_of", direction: "asc", kind: "timestamp", read: ({ cursor }) => cursor.at(-1)! },
   ],
   defaultLimit: 20,
-  maxLimit: 50,
+  maxLimit: PAGE_LIMIT,
 };
 
 const PUT_AWAY: KeysetSpec<Place> = {
@@ -112,8 +119,22 @@ const PUT_AWAY: KeysetSpec<Place> = {
     { sql: "as_of", direction: "asc", kind: "timestamp", read: ({ cursor }) => cursor.at(-1)! },
   ],
   defaultLimit: 20,
-  maxLimit: 50,
+  maxLimit: PAGE_LIMIT,
 };
+
+/** How much of a list one request is for, and how many rows it may examine for that. */
+interface Extent {
+  readonly limit?: number;
+  readonly maxLimit: number;
+  readonly examine: number;
+}
+
+/** The first rows of the list, however many are put away before them, unless a page is asked for. */
+function extentOf({ rows, limit, cursor }: AttentionQuery, examine: number): Extent {
+  if (rows === undefined && (limit !== undefined || cursor !== undefined))
+    return { limit, maxLimit: PAGE_LIMIT, examine };
+  return { limit: rows ?? DEFAULT_ROWS, maxLimit: ATTENTION_ROW_LIMIT, examine: Infinity };
+}
 
 const CHOICE_COLUMNS = ", t.kind, t.source_revision, t.state, t.snoozed_until, t.revision";
 
@@ -186,6 +207,7 @@ class AttentionReading {
   private readonly choices = new Map<string, Choice>();
   private readonly facts = new Map<string, ReminderFacts>();
   private readonly digestOf = digestsOfOneRead();
+  private readonly extent: Extent;
   /** The kinds left out, as the cursors of this page carry them. */
   private readonly unread: number;
   /** A list of one project and one kind is that list as it is. */
@@ -202,8 +224,9 @@ class AttentionReading {
     { doubt, pages }: AttentionWalkDependencies,
     private readonly query: AttentionQuery,
     private readonly known: Known,
-    private readonly limits: AttentionLimits,
+    { examine }: AttentionLimits,
   ) {
+    this.extent = extentOf(query, examine);
     this.sources = new AttentionSources(db, (projectId) => doubt.doubted(projectId), { ...query, ...known });
     this.items = new AttentionItems(db, { doubt, forks: () => this.sources.forks(), pages: pages() });
     this.unread = bitsOf(known.failed);
@@ -212,7 +235,9 @@ class AttentionReading {
   }
 
   public page(): AttentionPage | AttentionCursorRefusal {
-    const { view = "visible", projectId, kind, cursor, limit } = this.query;
+    const { view = "visible", projectId, kind, cursor } = this.query;
+    const spec = view === "visible" ? WAITING : PUT_AWAY;
+    const { limit, maxLimit } = this.extent;
     const filter = keysetFilterOf({ view, projectId, kind });
     if (view === "visible" && cursor !== undefined) {
       const place = readKeysetCursor(WAITING, cursor, { filter }, keysetScope(this.db));
@@ -223,7 +248,7 @@ class AttentionReading {
     if (cursor === undefined) this.everythingPutAway();
     const page = runKeysetRows<Place>(
       this.db,
-      view === "visible" ? WAITING : PUT_AWAY,
+      { ...spec, maxLimit },
       { cursor, limit, filter },
       ({ from, fetchLimit }) => (view === "visible" ? this.visible(from, fetchLimit) : this.putAway(from, fetchLimit)),
       undefined,
@@ -270,7 +295,7 @@ class AttentionReading {
   private *putAway(from: readonly CursorValue[] | undefined, count: number): Generator<Place, void, undefined> {
     const placeOf = ({ at, seq }: ChoiceRow): Place => ({ cursor: [at, seq, this.unread, this.known.asOf] });
     for (const choices of this.examined(this.storedChoices(from), count, placeOf)) {
-      const away = this.putAwayAmong(this.rowsOf(choices));
+      const away = this.away?.rows ?? this.putAwayAmong(this.rowsOf(choices));
       yield* choices.flatMap((choice) => {
         const row = away.get(choiceKey(choice));
         return row ? [{ ...placeOf(choice), row }] : [];
@@ -278,14 +303,14 @@ class AttentionReading {
     }
   }
 
-  /** `source` in chunks of `count`, up to the limit of one request; the place reached there is kept. */
+  /** `source` in chunks of `count`, up to the limit of the request; the place reached there is kept. */
   private *examined<T>(
     source: Iterator<T>,
     count: number,
     placeOf: (value: T) => Place,
   ): Generator<T[], void, undefined> {
     try {
-      for (let left = this.limits.examine; left > 0; left -= count) {
+      for (let left = this.extent.examine; left > 0; left -= count) {
         const wanted = Math.min(count, left);
         const chunk = take(source, wanted);
         if (left <= count && chunk.length === wanted) this.examinedTo = placeOf(chunk.at(-1)!);
