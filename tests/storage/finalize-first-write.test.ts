@@ -115,7 +115,6 @@ function expectSaidAgain(f: Fixture, input: FinalizeSessionInput, first: Finaliz
   const before = fingerprintConnection(f.db);
   const again = send(f.store, input);
   expect(again.duplicate).toBe(true);
-  expect(again).not.toHaveProperty("firstWriteUnknown");
   expect(said(again)).toEqual(said(first));
   expect(fingerprintConnection(f.db)).toEqual(before);
   return again;
@@ -335,33 +334,16 @@ describe("what is kept of the first write", () => {
   });
 });
 
-describe("a record whose first write is not known here", () => {
-  /** The bare print the version before this one kept. */
-  const asEarlierVersion = (db: DatabaseSync, key = KEY) => {
-    const { fingerprint } = JSON.parse(cellOf(db, key)) as { fingerprint: string };
-    db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE idempotency_key = ?").run(fingerprint, key);
-  };
-
-  it("says so instead of saying nothing was left out", () => {
-    const { here, owner, item, late } = world();
-    const input = request(owner, { resolvedOutstandingItemIds: [item, late.item] });
+describe("a record with no readable entry", () => {
+  it("is refused as unconfirmed and left as it is", () => {
+    const { here, owner } = world();
+    const input = request(owner);
     send(here.store, input);
-    asEarlierVersion(here.db);
+    const { fingerprint } = JSON.parse(cellOf(here.db)) as { fingerprint: string };
+    here.db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE idempotency_key = ?").run(fingerprint, KEY);
     const before = fingerprintConnection(here.db);
-    const again = send(here.store, input);
-    expect(again).toMatchObject({ duplicate: true, firstWriteUnknown: true });
-    for (const field of FIRST_WRITE) expect(again).not.toHaveProperty(field);
+    expect(here.store.finalizeSession(input)).toMatchObject({ outcome: "idempotency_conflict", cause: "unconfirmed" });
     expect(fingerprintConnection(here.db)).toEqual(before);
-  });
-
-  it("knows it from the call that completes a start record of the earlier version", () => {
-    const { here, owner, late } = world();
-    send(here.store, request(owner, { verification: { status: "in_progress" } }));
-    asEarlierVersion(here.db);
-    const input = request(owner, { relatedSessionIds: [late.session] });
-    const first = send(here.store, input);
-    expect(first).toMatchObject({ duplicate: false, linkWarnings: [expect.stringContaining(late.session)] });
-    expectSaidAgain(here, input, first);
   });
 
   it("is refused as unconfirmed in a database it was imported into, and still told in its own", () => {

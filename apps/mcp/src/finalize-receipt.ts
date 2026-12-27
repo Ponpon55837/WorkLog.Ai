@@ -66,7 +66,6 @@ const OID: Leaf = { width: 66 };
  * can only be written when its line exists.
  */
 const NEXT_ACTIONS = {
-  first_write_unknown: "an older version's save: what it left out is unknown, not none; compare work_get_session",
   complete_start_record: "start record saved; finalize again, same key, to complete it",
   started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence",
   verification_missing:
@@ -431,7 +430,6 @@ function finalizedReceipt(
   receipt.put("session.voidedAt", instant(session.voided?.at));
 
   const next: NextCode[] = [];
-  if (result.firstWriteUnknown) next.push("first_write_unknown");
   // Only a start record sent is one the Agent still has to complete: a completion sent again to a record someone set back
   // to in progress is answered as it stands.
   if (inProgress && !input.completedAt && input.verification?.status === "in_progress") {

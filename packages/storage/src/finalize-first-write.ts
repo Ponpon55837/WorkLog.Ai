@@ -119,7 +119,6 @@ const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(i
 const ANSWER: { readonly [K in keyof Fields]: "now" | "writing_call" | Answer<K> } = {
   outcome: "now",
   duplicate: "now",
-  firstWriteUnknown: "now",
   session: "now",
   position: "now",
   elsewhere: "now",
@@ -188,10 +187,9 @@ const ANSWER: { readonly [K in keyof Fields]: "now" | "writing_call" | Answer<K>
 /** The fields that say what the call that wrote did, for that call and for every repeat of it. */
 export function firstWriteAnswer(
   request: Request,
-  entry: FinalizeLogEntry | undefined,
+  entry: FinalizeLogEntry,
   record: WorkSessionRecord,
 ): Partial<FinalizedSessionResult> {
-  if (!entry) return { firstWriteUnknown: true };
   return Object.fromEntries(
     Object.entries(ANSWER).flatMap(([field, answer]) => {
       const value = typeof answer === "function" ? answer(request, entry, record) : undefined;

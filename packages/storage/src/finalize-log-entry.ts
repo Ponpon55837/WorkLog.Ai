@@ -32,12 +32,10 @@ export interface FinalizeLogEntry extends UpdateLogEntry {
   first?: FirstWrite;
 }
 
-/** What `sessions.request_fingerprint` says of the call that wrote the row. */
-export interface StoredCall {
-  fingerprint: string | null;
-  /** Absent for a row written before the first write was kept: what it left out is unknown, not none. */
-  entry?: FinalizeLogEntry;
-}
+/** What `sessions.request_fingerprint` says of the call that wrote the row: an entry with its print, or nothing. */
+export type StoredCall =
+  | { readonly fingerprint: string; readonly entry: FinalizeLogEntry }
+  | { readonly fingerprint: null; readonly entry?: undefined };
 
 function isEmpty(value: unknown): boolean {
   return value === undefined || (typeof value === "object" && value !== null && Object.keys(value).length === 0);
@@ -54,9 +52,8 @@ export function finalizeCellOf({ redactions, first, ...entry }: FinalizeLogEntry
   return updateLogEntryOf(kept);
 }
 
-/** The one reading of the cell. A cell that is no entry is the bare print an earlier build wrote. */
+/** The one reading of the cell. A cell that is no entry keeps no print. */
 export function readFinalizeCell(cell: string | null): StoredCall {
-  if (cell === null) return { fingerprint: null };
-  const entry: FinalizeLogEntry = readUpdateLogEntry(cell);
-  return entry.fingerprint === undefined ? { fingerprint: cell } : { fingerprint: entry.fingerprint, entry };
+  const entry: FinalizeLogEntry | undefined = cell === null ? undefined : readUpdateLogEntry(cell);
+  return entry?.fingerprint === undefined ? { fingerprint: null } : { fingerprint: entry.fingerprint, entry };
 }
