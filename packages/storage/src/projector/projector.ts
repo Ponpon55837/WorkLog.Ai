@@ -643,9 +643,9 @@ function takeDeletionsOut(
  * the rows to apply = the queue's deletions above the projection's checkpoint, those of this transaction and any that
  * were still waiting. Deleted facts derive no rows, so the rule takes the entity's rows, skips and aggregate shares away.
  * No checkpoint moves; a slice meets the same rows again and finds nothing to change. The words stay in the segments of
- * a full-text table that this records as owed, and in the file, owed too; `finishDeletion` pays both, the sweep the first. A projection with no
- * state row holds nothing; one stored at a lower version, or whose kept counts prove wrong, is reset; one stored higher
- * cannot be corrected by this build, so the deletion fails whole.
+ * a full-text table that this records as owed, and in the file, owed too; `finishDeletion` pays both, the sweep the
+ * first. A projection with no state row holds nothing; one stored at a lower version, or whose kept counts prove wrong,
+ * is reset; one stored higher cannot be corrected by this build, so the deletion fails whole.
  *
  * `project`: the `walk_seq` of a project deleted with all it had; its rows leave by set (`forgetProject`). With n rows of
  * it among N, that is O(n log N) in a fixed number of statements, not a number per owner and per path.
