@@ -332,7 +332,7 @@ const MARKED: Marked = {
     commit_sha: (mark) => COMMITS[mark.split("-")[0]!]!,
     git_branch: (mark) => `${mark}/branch`,
     changed_files_json: (mark) => json([`${mark}.ts`]),
-    changed_files_provenance_json: (mark) => json([{ path: `${mark}.ts`, source: "agent_reported" }]),
+    changed_files_provenance_json: (mark) => json([{ path: `${mark}.ts`, sources: ["agent_reported"] }]),
     changed_file_changes_json: (mark) => json([{ path: `${mark}.ts`, change: "modified" }]),
     agent_client: said,
     agent_model: said,
