@@ -719,44 +719,44 @@ describe.skipIf(process.platform !== "linux")(
     // the red team's 369 MiB file). The file stays small, so only the bytes written show it: on Linux, the write calls
     // this process makes while the transaction is open, where WAL mode writes nothing to the database itself.
     it("respells Sessions with index copies without writing a statement journal per row", () => {
-      const { databasePath } = oldFile();
-      const db = new DatabaseSync(databasePath);
-      try {
-        undoMigrationsAfter(db, 46);
-        expect(db.prepare("PRAGMA journal_mode = WAL").get()).toEqual({ journal_mode: "wal" });
-        // Room for every changed page, so none spills to the WAL before the commit.
-        db.exec("PRAGMA cache_size = -262144");
-        // Each Session about 700 KB and stored with an offset, so the upgrade respells every one and its copies.
-        db.exec(`UPDATE sessions SET summary = summary || ' ' || hex(zeroblob(350000)),
-          completed_at = substr(completed_at, 1, 19) || '+00:00' WHERE completed_at IS NOT NULL`);
-        const respelled = (
-          db.prepare("SELECT count(*) AS n FROM sessions WHERE completed_at LIKE '%+00:00'").get() as {
-            n: number;
-          }
-        ).n;
-        expect(respelled).toBeGreaterThanOrEqual(3);
-        const sessionBytes = (
-          db.prepare("SELECT sum(pgsize) AS bytes FROM dbstat WHERE name = 'sessions'").get() as {
-            bytes: number;
-          }
-        ).bytes;
-        const writtenBytes = () => Number(/^wchar: (\d+)$/m.exec(readFileSync("/proc/self/io", "utf8"))![1]);
-        db.exec("BEGIN IMMEDIATE");
+      const writtenBytes = () => Number(/^wchar: (\d+)$/m.exec(readFileSync("/proc/self/io", "utf8"))![1]);
+      const respellSessions = (summaryBytes: number): { sessions: number; written: number } => {
+        const { databasePath } = oldFile();
+        const db = new DatabaseSync(databasePath);
         try {
-          const before = writtenBytes();
-          applySchemaMigrations(db, { timeHashes: null });
-          const written = writtenBytes() - before;
-          expect(db.prepare("SELECT count(*) AS n FROM sessions WHERE completed_at LIKE '%+00:00'").get()).toEqual({
-            n: 0,
-          });
-          // One journal per row writes at least every respelled Session's pages, the size of the table.
-          expect(written).toBeLessThan(sessionBytes / 4);
+          undoMigrationsAfter(db, 46);
+          expect(db.prepare("PRAGMA journal_mode = WAL").get()).toEqual({ journal_mode: "wal" });
+          // Room for every changed page, so none spills to the WAL before the commit.
+          db.exec("PRAGMA cache_size = -262144");
+          // Each Session stored with an offset, so the upgrade respells every one and its copies.
+          db.prepare(
+            `UPDATE sessions SET summary = summary || ' ' || hex(zeroblob(?)),
+               completed_at = substr(completed_at, 1, 19) || '+00:00' WHERE completed_at IS NOT NULL`,
+          ).run(summaryBytes / 2);
+          const offsets = db.prepare("SELECT count(*) AS n FROM sessions WHERE completed_at LIKE '%+00:00'");
+          expect((offsets.get() as { n: number }).n).toBeGreaterThanOrEqual(3);
+          const { sessions } = db
+            .prepare("SELECT sum(pgsize) AS sessions FROM dbstat WHERE name = 'sessions'")
+            .get() as { sessions: number };
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            const before = writtenBytes();
+            applySchemaMigrations(db, { timeHashes: null });
+            const written = writtenBytes() - before;
+            expect(offsets.get()).toEqual({ n: 0 });
+            return { sessions, written };
+          } finally {
+            db.exec("ROLLBACK");
+          }
         } finally {
-          db.exec("ROLLBACK");
+          db.close();
         }
-      } finally {
-        db.close();
-      }
+      };
+      const small = respellSessions(700_000);
+      const large = respellSessions(2_800_000);
+      // One journal per row writes at least every respelled Session's pages, the size of the table, so it grows with the
+      // Sessions. What the changes of the schema journal is a few pages each, the same for any Sessions.
+      expect(large.written - small.written).toBeLessThan((large.sessions - small.sessions) / 4);
     });
   },
 );
