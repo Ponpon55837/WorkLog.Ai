@@ -235,20 +235,29 @@ function changesOf(db: DatabaseSync, group: readonly Subject[]): Map<Subject, Ma
   return found;
 }
 
-/** The later Sessions that changed a path the Knowledge names; undefined when there was too much text to compare. */
-function directSessions(
+/** Those of `paths` that the Knowledge names; undefined when there was too much text to compare. */
+function directPathsOf(
   { patterns, context }: Subject,
   text: KnowledgeTextRow,
-  changes: readonly SessionChange[],
-): Set<string> | undefined {
+  paths: readonly string[],
+): ReadonlySet<string> | undefined {
   const budget = createAppliesToBudget();
   const plain = patterns.filter((pattern) => !isAppliesToGlob(pattern));
   const mentions = mentionSetOf(text, plain, [context], budget);
-  const paths = [...new Set(changes.flatMap((change) => change.paths))];
   const flags = mentions && directFlags(mentions, paths, true, budget);
-  if (!flags) return undefined;
-  const direct = new Set(paths.filter((_, index) => flags[index]));
-  return new Set(changes.filter((change) => change.paths.some((path) => direct.has(path))).map(({ id }) => id));
+  return flags && new Set(paths.filter((_, index) => flags[index]));
+}
+
+/** The later Sessions that changed a path the Knowledge names; undefined when there was too much text to compare. */
+function directSessions(
+  subject: Subject,
+  text: KnowledgeTextRow,
+  changes: readonly SessionChange[],
+): Set<string> | undefined {
+  const direct = directPathsOf(subject, text, [...new Set(changes.flatMap((change) => change.paths))]);
+  return (
+    direct && new Set(changes.filter((change) => change.paths.some((path) => direct.has(path))).map(({ id }) => id))
+  );
 }
 
 /** Per stale record of `ids`, its later Sessions, the newest first. */
