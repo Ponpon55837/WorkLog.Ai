@@ -459,5 +459,21 @@ export function contextPathsTarget(db) {
     .filter((segments) => segments.length >= 4)
     .map((segments) => segments.slice(1, 3).join("/"))
     .find((directory) => !held.includes(`/${directory}/`));
-  return other ? { ...hot, directory: other } : undefined;
+  return other ? { ...hot, directory: other, matching: sessionsMatching(db, hot, [hot.path, other]) } : undefined;
+}
+
+/**
+ * How many live Sessions of the project changed a file one of the paths names: the same path, a longer or shorter one
+ * with the same end, or a file under it as a folder (docs/mcp-tools.md, `work_recall`: `paths`).
+ */
+function sessionsMatching(db, { projectId }, paths) {
+  return db
+    .prepare(
+      `SELECT COUNT(DISTINCT s.id) AS n
+       FROM sessions s, json_each(s.changed_files_json) f, json_each(?) wanted
+       WHERE s.project_id = ? AND s.voided_at IS NULL
+         AND ('/' || f.value LIKE '%/' || wanted.value OR '/' || wanted.value LIKE '%/' || f.value
+              OR instr('/' || f.value, '/' || wanted.value || '/') > 0)`,
+    )
+    .get(JSON.stringify(paths), projectId).n;
 }
