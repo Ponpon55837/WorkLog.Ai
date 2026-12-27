@@ -403,7 +403,7 @@ describe("agent read audit", () => {
     expect(totals()).toEqual([5, 3, 0, 3, 2, 0, 0, 0, 0]);
 
     const { db } = store as unknown as { db: DatabaseSync };
-    const counts = capture(db, /^SELECT COUNT\(\*\) AS count FROM agent_read_audit a/, totals);
+    const counts = capture(db, /^SELECT COUNT\(\*\) AS count\s+FROM agent_read_audit a/, totals);
     expect(counts).toHaveLength(9);
     for (const call of counts) {
       const named = call.sql.includes("a.agent_client");

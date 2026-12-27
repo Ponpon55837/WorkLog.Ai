@@ -418,15 +418,16 @@ export class AgentReadAuditService {
     const projects = projectId
       ? `${TRACKED_PROJECT_IDS_SQL} AND p.id = ?`
       : `${TRACKED_PROJECT_IDS_SQL} UNION ALL SELECT NULL`;
-    const agents = names.length > 0 ? names.map(() => "SELECT ? AS name").join(" UNION ALL ") : "SELECT NULL AS name";
-    const index = names.length > 0 ? "idx_agent_read_audit_client_project" : "idx_agent_read_audit_project";
+    const scope = names.map(() => `SELECT id, ? AS name FROM (${projects})`).join(" UNION ALL ") || projects;
+    const bound = projectId ? [projectId] : [];
     const row = this.db
       .prepare(
-        `SELECT COUNT(*) AS count FROM ${throughIndex(index, "a")}
-         JOIN (SELECT project.id, agent.name FROM (${projects}) project CROSS JOIN (${agents}) agent LIMIT -1) scope
+        `SELECT COUNT(*) AS count
+         FROM ${throughIndex(names.length > 0 ? "idx_agent_read_audit_client_project" : "idx_agent_read_audit_project", "a")}
+         JOIN (${scope} LIMIT -1) scope
            ON a.project_id IS +scope.id ${names.length > 0 ? "AND a.agent_client = +scope.name" : ""}`,
       )
-      .get(...(projectId ? [projectId] : []), ...names) as { count: number };
+      .get(...(names.length > 0 ? names.flatMap((name) => [name, ...bound]) : bound)) as { count: number };
     return row.count;
   }
 
