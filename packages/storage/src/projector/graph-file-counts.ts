@@ -50,7 +50,7 @@ export function maintainGraphFiles(
   for (const { projectId, path, entries } of changes.values()) {
     if (entries === 0) continue;
     const left = (add.get(projectId, path, entries) as { entries: number }).entries;
-    if (left < 0) throw new KeptCountError("graph_files");
+    if (left < 0) throw new KeptCountError("graph_files", "session_paths");
     if (left === 0) drop.run(projectId, path);
   }
 }

@@ -26,7 +26,8 @@ import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-sour
 import { byIdList, idListJson } from "../query/single-candidate.js";
 import { parseJson } from "../stored-json.js";
 import { ReadableSessions, type ReadableSession, type SessionFiles } from "./readable-sessions.js";
-import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
+import type { Derived, EntityRef, OwnerBatch, PrepareOnce, ProjectionDefinition, ProjectionRow } from "./projector.js";
+import { KeptCountError } from "./row-difference.js";
 
 /** A page needs an update from this many Sessions that wait for it. */
 export const NEW_WORK_THRESHOLD = 3;
@@ -263,38 +264,45 @@ function expand(db: DatabaseSync, { type, id }: EntityRef, after: string | null,
   return { owners: ids.map((page) => ({ type: "knowledge_page", id: page.id })), next };
 }
 
-const count = (db: DatabaseSync, projectId: string, pages: number, waiting: number): void => {
+const lostBy = (table: string) => new KeptCountError(table, "knowledge_page_state");
+
+/** Every page that waits is one of the pages, so 0 <= waiting <= pages; a count outside is a `KeptCountError`. */
+function count(prepare: PrepareOnce, projectId: string, pages: number, waiting: number): void {
   if (pages === 0 && waiting === 0) return;
-  db.prepare(
+  const now = prepare(
     `INSERT INTO knowledge_page_counts (project_id, pages, waiting) VALUES (?, ?, ?)
-     ON CONFLICT (project_id) DO UPDATE SET pages = pages + excluded.pages, waiting = waiting + excluded.waiting`,
-  ).run(projectId, pages, waiting);
-  db.prepare("DELETE FROM knowledge_page_counts WHERE project_id = ? AND pages = 0").run(projectId);
-};
+     ON CONFLICT (project_id) DO UPDATE SET pages = pages + excluded.pages, waiting = waiting + excluded.waiting
+     RETURNING pages, waiting`,
+  ).get(projectId, pages, waiting) as { pages: number; waiting: number };
+  if (now.waiting < 0 || now.waiting > now.pages) throw lostBy("knowledge_page_counts");
+  if (now.pages === 0) prepare("DELETE FROM knowledge_page_counts WHERE project_id = ?").run(projectId);
+}
+
+/** Why a page of a project with `readable` Sessions waits, if it does. */
+function waitingReason(page: StateRow, readable: number): number | undefined {
+  if (page.requested_at !== null) return WAITING_REASONS.requested;
+  if (page.stale === 1) return WAITING_REASONS.sourceCheck;
+  return page.seen !== null && page.seen <= readable - NEW_WORK_THRESHOLD ? WAITING_REASONS.newWork : undefined;
+}
 
 /** One page's row of `knowledge_page_waiting` replaced by the one its state gives. */
-function followPages(db: DatabaseSync, removed: readonly StateRow[], added: readonly StateRow[]): void {
-  const readableOf = db.prepare("SELECT readable FROM knowledge_page_projects WHERE project_id = ?");
+function followPages(prepare: PrepareOnce, removed: readonly StateRow[], added: readonly StateRow[]): void {
+  const readableOf = prepare("SELECT readable FROM knowledge_page_projects WHERE project_id = ?");
+  const reasonOf = (page: StateRow) =>
+    waitingReason(page, (readableOf.get(page.project_id) as { readable: number } | undefined)?.readable ?? 0);
   for (const page of removed) {
-    const waited = db.prepare("DELETE FROM knowledge_page_waiting WHERE page_id = ?").run(page.page_id).changes;
-    count(db, page.project_id, -1, -Number(waited));
+    const waited = prepare("DELETE FROM knowledge_page_waiting WHERE page_id = ?").run(page.page_id).changes === 1;
+    if (waited !== (reasonOf(page) !== undefined)) throw lostBy("knowledge_page_waiting");
+    count(prepare, page.project_id, -1, waited ? -1 : 0);
   }
   for (const page of added) {
-    const readable = (readableOf.get(page.project_id) as { readable: number } | undefined)?.readable ?? 0;
-    const reason =
-      page.requested_at !== null
-        ? WAITING_REASONS.requested
-        : page.stale === 1
-          ? WAITING_REASONS.sourceCheck
-          : page.seen !== null && page.seen <= readable - NEW_WORK_THRESHOLD
-            ? WAITING_REASONS.newWork
-            : undefined;
+    const reason = reasonOf(page);
     if (reason !== undefined) {
-      db.prepare(
+      prepare(
         "INSERT INTO knowledge_page_waiting (page_id, project_id, reason, at, walk_seq) VALUES (?, ?, ?, ?, ?)",
       ).run(page.page_id, page.project_id, reason, page.requested_at ?? page.saved_at, page.walk_seq);
     }
-    count(db, page.project_id, 1, reason === undefined ? 0 : 1);
+    count(prepare, page.project_id, 1, reason === undefined ? 0 : 1);
   }
 }
 
@@ -303,7 +311,7 @@ function followPages(db: DatabaseSync, removed: readonly StateRow[], added: read
  * stop, unless they wait for another reason. Cost: the pages in the range between the two bounds.
  */
 function followReadable(
-  db: DatabaseSync,
+  prepare: PrepareOnce,
   removed: readonly { project_id: string; readable: number }[],
   added: readonly { project_id: string; readable: number }[],
 ): void {
@@ -314,16 +322,16 @@ function followReadable(
       WHERE p.project_id = ? AND p.seen > ? AND p.seen <= ? AND p.stale = 0 AND p.requested_at IS NULL`;
     const { changes } =
       is >= was
-        ? db
-            .prepare(
-              `INSERT INTO knowledge_page_waiting (page_id, project_id, reason, at, walk_seq)
-               SELECT p.page_id, p.project_id, ${WAITING_REASONS.newWork}, p.saved_at, p.walk_seq ${between}`,
-            )
-            .run(project_id, was, is)
-        : db
-            .prepare(`DELETE FROM knowledge_page_waiting WHERE page_id IN (SELECT p.page_id ${between})`)
-            .run(project_id, is, was);
-    count(db, project_id, 0, is >= was ? Number(changes) : -Number(changes));
+        ? prepare(
+            `INSERT INTO knowledge_page_waiting (page_id, project_id, reason, at, walk_seq)
+             SELECT p.page_id, p.project_id, ${WAITING_REASONS.newWork}, p.saved_at, p.walk_seq ${between}`,
+          ).run(project_id, was, is)
+        : prepare(`DELETE FROM knowledge_page_waiting WHERE page_id IN (SELECT p.page_id ${between})`).run(
+            project_id,
+            is,
+            was,
+          );
+    count(prepare, project_id, 0, is >= was ? Number(changes) : -Number(changes));
   }
 }
 
@@ -346,9 +354,9 @@ export const KNOWLEDGE_PAGE_STATE: ProjectionDefinition = {
   },
   enumerate,
   expand,
-  onDifference(db, table, removed, added) {
+  onDifference(_db, table, removed, added, prepare) {
     const rows = <Row>(list: readonly ProjectionRow[]) => list as unknown as readonly Row[];
-    if (table === "knowledge_page_state") followPages(db, rows(removed), rows(added));
-    else if (table === "knowledge_page_projects") followReadable(db, rows(removed), rows(added));
+    if (table === "knowledge_page_state") followPages(prepare, rows(removed), rows(added));
+    else if (table === "knowledge_page_projects") followReadable(prepare, rows(removed), rows(added));
   },
 };
