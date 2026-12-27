@@ -1,11 +1,12 @@
 /*
  * `graph_files` counts the lists of the Sessions in `session_paths` by the name as stored, which is what the graph calls
  * a file. With N(r) the names a `changed` row r stands for, at rest:
- *   graph_files = SELECT project_id, name, COUNT(*) FROM session_paths r, N(r) WHERE role = 'changed' GROUP BY 1, 2
+ *   graph_files = SELECT project, name, COUNT(*) FROM session_paths r, N(r) WHERE changed GROUP BY 1, 2
  * so its rows are the graph's file nodes and their entries its changed-file edges, for Sessions without a skip.
  */
-import type { PrepareOnce, ProjectionRow } from "./projector.js";
+import type { PrepareOnce } from "./projector.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
+import type { PathRow } from "./session-paths.js";
 
 /** `stored_as` of a row: the names one list spells `exact` with, or null when that is `exact` once. */
 export function storedAs(exact: string, names: readonly string[]): string | null {
@@ -13,9 +14,9 @@ export function storedAs(exact: string, names: readonly string[]): string | null
 }
 
 /** N(r): the inverse of `storedAs`; the other end of a rename is listed by no name. */
-function listedNames(row: ProjectionRow): readonly string[] {
-  if (row.role !== "changed") return [];
-  return row.stored_as === null ? [row.path_exact as string] : (JSON.parse(row.stored_as as string) as string[]);
+function listedNames(row: PathRow): readonly string[] {
+  if (!row.changed) return [];
+  return row.stored_as === null ? [row.path_exact] : (JSON.parse(row.stored_as) as string[]);
 }
 
 /**
@@ -27,30 +28,26 @@ export function graphFileKey(name: string): string {
 }
 
 /** graph_files += Σ N(added) − Σ N(removed), per (project, name); a name left with no entry has no row. */
-export function maintainGraphFiles(
-  prepare: PrepareOnce,
-  removed: readonly ProjectionRow[],
-  added: readonly ProjectionRow[],
-): void {
-  const changes = new Map<string, { projectId: string; path: string; entries: number }>();
+export function maintainGraphFiles(prepare: PrepareOnce, removed: readonly PathRow[], added: readonly PathRow[]): void {
+  const changes = new Map<string, { project: number; path: string; entries: number }>();
   for (const [row, sign] of signedRows(removed, added)) {
-    const projectId = row.project_id as string;
+    const { project } = row;
     for (const path of listedNames(row).map(graphFileKey)) {
-      const at = JSON.stringify([projectId, path]);
+      const at = `${project}/${path}`;
       const change = changes.get(at);
       if (change) change.entries += sign;
-      else changes.set(at, { projectId, path, entries: sign });
+      else changes.set(at, { project, path, entries: sign });
     }
   }
   const add = prepare(
-    `INSERT INTO graph_files (project_id, path, entries) VALUES (?, ?, ?)
-     ON CONFLICT (project_id, path) DO UPDATE SET entries = entries + excluded.entries RETURNING entries`,
+    `INSERT INTO graph_files (project, path, entries) VALUES (?, ?, ?)
+     ON CONFLICT (project, path) DO UPDATE SET entries = entries + excluded.entries RETURNING entries`,
   );
-  const drop = prepare("DELETE FROM graph_files WHERE project_id = ? AND path = ?");
-  for (const { projectId, path, entries } of changes.values()) {
+  const drop = prepare("DELETE FROM graph_files WHERE project = ? AND path = ?");
+  for (const { project, path, entries } of changes.values()) {
     if (entries === 0) continue;
-    const left = (add.get(projectId, path, entries) as { entries: number }).entries;
+    const left = (add.get(project, path, entries) as { entries: number }).entries;
     if (left < 0) throw new KeptCountError("graph_files");
-    if (left === 0) drop.run(projectId, path);
+    if (left === 0) drop.run(project, path);
   }
 }

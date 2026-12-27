@@ -634,7 +634,9 @@ describe("graph path search", () => {
       settle(f.db, SESSION_PATHS);
       resetProjection(f.db, SESSION_PATHS);
       slice(f.db, SESSION_PATHS, "walk", 1);
-      const built = f.db.prepare("SELECT DISTINCT session_id AS id FROM session_paths").all() as Array<{ id: string }>;
+      const built = f.db
+        .prepare("SELECT id FROM sessions WHERE walk_seq IN (SELECT session_walk_seq FROM session_paths)")
+        .all() as Array<{ id: string }>;
       expect(built).toHaveLength(1);
       const [{ path }] = f.db.prepare("SELECT path FROM graph_files").all() as [{ path: string }];
       // Its own file is one relation away, and the rows that say so are there.

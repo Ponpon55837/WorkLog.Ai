@@ -37,8 +37,8 @@ function world(projectCount: number) {
 /** Rows of `path_stats` as they are, so that keys the product folds into one (case, NFC and NFD) can stand side by side. */
 function putStats({ db }: Opened, rows: ReadonlyArray<readonly [string, string, number, number, number]>): void {
   const insert = db.prepare(
-    `INSERT INTO path_stats (project_id, path_key, session_count, failed_count, not_run_count, last_changed_at)
-     VALUES (?, ?, ?, ?, 0, ?)`,
+    `INSERT INTO path_stats (project, path_key, session_count, failed_count, not_run_count, last_changed_at)
+     VALUES ((SELECT walk_seq FROM projects WHERE id = ?), ?, ?, ?, 0, ?)`,
   );
   runImmediateTransaction(db, () => {
     for (const [project, key, sessions, failed, at] of rows) insert.run(project, key, sessions, failed, at);
@@ -49,8 +49,8 @@ function putStats({ db }: Opened, rows: ReadonlyArray<readonly [string, string, 
 const sortedBySqlite = ({ db }: Opened) =>
   all<{ projectId: string; path: string }>(
     db,
-    `SELECT project_id AS projectId, path_key AS path FROM path_stats
-     ORDER BY session_count DESC, failed_count DESC, last_changed_at DESC, path_key, project_id`,
+    `SELECT p.id AS projectId, path_key AS path FROM path_stats JOIN projects p ON p.walk_seq = project
+     ORDER BY session_count DESC, failed_count DESC, last_changed_at DESC, path_key, p.id`,
   );
 
 /** UTF-16 order would put the emoji, a surrogate pair, before U+FF5E and U+FFFD. */
@@ -101,7 +101,7 @@ describe("the all-time hotspots' merge", () => {
     expect(plan.unbounded).toEqual(["SCAN m"]);
     const byKey = plan.ranges.filter(({ table }) => table === "s");
     expect(byKey).toHaveLength(2);
-    for (const range of byKey) expect(range.columns).toEqual(["project_id", "path_key"]);
+    for (const range of byKey) expect(range.columns).toEqual(["project", "path_key"]);
     expect(plan.ranges.filter(({ table }) => table === "n").map(({ index }) => index)).toEqual(
       Array.from({ length: 3 }, () => "idx_path_stats_rank"),
     );

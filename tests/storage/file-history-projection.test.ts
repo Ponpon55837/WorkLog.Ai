@@ -412,8 +412,8 @@ describe("file history over the path tables: cost", () => {
 
   const stepsOf = (totals: ReturnType<typeof withReadProbe>["totals"], part: (sql: string) => boolean) =>
     [...totals.bySql].filter(([sql]) => part(sql)).reduce((sum, [, each]) => sum + (each.vmSteps ?? 0), 0);
-  const isTotals = (sql: string) => sql.includes("GROUP BY sp.verification_status");
-  const isDetail = (sql: string) => /^SELECT session_id, completed_at.*LIMIT \?$/.test(sql) && !sql.includes("IN (");
+  const isTotals = (sql: string) => sql.includes("GROUP BY sp.status");
+  const isDetail = (sql: string) => sql.includes("UNION ALL") && !sql.includes("IN (");
 
   it.skipIf(!vmStepsAvailable())(
     "cost: a page's rows are the same steps at 1,000 and 20,000 Sessions, and only the first read counts",

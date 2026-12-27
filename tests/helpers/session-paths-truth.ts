@@ -151,10 +151,10 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
       path_exact: each.path,
       path_key: each.key,
       key_hash: hashOf(session.project_id, each.key, bits),
-      exact_hash: hashOf(session.project_id, each.path, bits),
       key_head: heads.get(each.key) === each ? 1 : 0,
-      role: each.changed ? "changed" : "rename",
-      file_count: strings.length,
+      changed: each.changed ? 1 : 0,
+      counted: each.changed && heads.get(each.key) === each && strings.length <= 20 ? 1 : 0,
+      broad: strings.length > 20 ? 1 : 0,
       completed_at: new Date(session.completed_at).getTime(),
       session_walk_seq: session.walk_seq,
       verification_status: status,
@@ -188,7 +188,7 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
     for (const reason of own.skips) skips.push({ entity_id: session.id, reason, project_id: session.project_id });
     // Every name a Session with rows lists, as stored; half a surrogate pair is spelled out, as SQLite text cannot hold it.
     const names = own.rows.flatMap((row) =>
-      row.role === "rename"
+      row.changed === 0
         ? []
         : row.stored_as === null
           ? [row.path_exact]
@@ -203,7 +203,7 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
       files.set(at, { project_id: session.project_id, path, entries });
     }
     // A Session counts for a key when it lists some spelling of it as changed and lists at most 20 names.
-    const listed = own.rows.filter((row) => row.role === "changed" && (row.file_count as number) <= 20);
+    const listed = own.rows.filter((row) => row.counted === 1);
     for (const key of new Set(listed.map((row) => row.path_key as string))) {
       const at = JSON.stringify([session.project_id, key]);
       const { verification_status: status, completed_at: time } = listed[0]!;
@@ -232,12 +232,38 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
   };
 }
 
-/** The same four sets as the projection stores them. */
+/** The id behind a short number, and the number itself where no such row is left. */
+const idOf = (table: "sessions" | "projects", number: string): string =>
+  `COALESCE((SELECT id FROM ${table} WHERE walk_seq = ${number}), ${number})`;
+
+/** The same four sets as the projection stores them, with every short number read back. */
 export function pathTables(db: DatabaseSync) {
   return {
-    rows: sorted(all(db, "SELECT * FROM session_paths"), "session_id", "path_exact"),
-    stats: sorted(all(db, "SELECT * FROM path_stats"), "project_id", "path_key"),
-    files: sorted(all(db, "SELECT * FROM graph_files"), "project_id", "path"),
+    rows: sorted(
+      all(
+        db,
+        `SELECT ${idOf("sessions", "p.session_walk_seq")} AS session_id, ${idOf("projects", "p.project")} AS project_id,
+           path_exact, path_key, key_hash, key_head, changed, counted, broad, completed_at, session_walk_seq,
+           json_extract('["failed","in_progress","not_run","not_supplied","passed"]', '$[' || status || ']')
+             AS verification_status, confirmed, stored_as FROM session_paths p`,
+      ),
+      "session_id",
+      "path_exact",
+    ),
+    stats: sorted(
+      all(
+        db,
+        `SELECT ${idOf("projects", "p.project")} AS project_id, path_key, session_count, failed_count, not_run_count,
+           last_changed_at FROM path_stats p`,
+      ),
+      "project_id",
+      "path_key",
+    ),
+    files: sorted(
+      all(db, `SELECT ${idOf("projects", "p.project")} AS project_id, path, entries FROM graph_files p`),
+      "project_id",
+      "path",
+    ),
     skips: sorted(
       all(db, "SELECT entity_id, reason, project_id FROM projection_skips WHERE name = 'session_paths'"),
       "entity_id",
@@ -251,11 +277,11 @@ export const groupedStats = (db: DatabaseSync) =>
   sorted(
     all(
       db,
-      `SELECT project_id, path_key, COUNT(*) AS session_count,
-         SUM(verification_status = 'failed') AS failed_count, SUM(verification_status = 'not_run') AS not_run_count,
+      `SELECT ${idOf("projects", "p.project")} AS project_id, path_key, COUNT(*) AS session_count,
+         SUM(status = 0) AS failed_count, SUM(status = 2) AS not_run_count,
          MAX(completed_at) AS last_changed_at
-       FROM session_paths WHERE key_head = 1 AND role = 'changed' AND file_count <= 20
-       GROUP BY project_id, path_key`,
+       FROM session_paths p WHERE counted = 1
+       GROUP BY project, path_key`,
     ),
     "project_id",
     "path_key",

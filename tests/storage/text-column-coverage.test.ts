@@ -120,10 +120,9 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
   "a projection's rows, read from the record's own row and forgotten whole when it is redacted or restored": [
     "knowledge_applies.project_id",
     "knowledge_applies.status",
-    "session_paths.path_key",
-    "session_paths.project_id",
+    "session_paths.folded_key",
+    "session_paths.path_exact",
     "session_paths.stored_as",
-    "session_paths.verification_status",
   ],
   "a projection's bookkeeping: ids and cursors the server writes": [
     "projection_skips.project_id",

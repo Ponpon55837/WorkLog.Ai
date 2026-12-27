@@ -10,14 +10,12 @@ import {
   HotspotGroup,
   HotspotHint,
   HotspotSession,
-  ReportVerificationStatus,
   type CalendarRange,
 } from "@work-intelligence/core";
 import { rangeClauses } from "./query/calendar-range.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
   clampLimit,
-  keyBoundsSql,
   keysetScope,
   readKeysetCursor,
   resumeCursor,
@@ -25,11 +23,18 @@ import {
   type KeysetRefusal,
   type KeysetSpec,
 } from "./query/keyset.js";
-import { byIdList, idListJson, perTrackedProject, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
+import {
+  byIdList,
+  idListJson,
+  perTrackedProject,
+  PROJECT_NUMBER_SQL,
+  TRACKED_PROJECT_IDS_SQL,
+} from "./query/single-candidate.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
+import { FAILED, NEWEST_FIRST_SQL, NOT_RUN, STATUS_NAMES, pathRowBounds, pathsOfSession } from "./session-path-rows.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { normalizePath } from "./search-text.js";
 
@@ -87,20 +92,20 @@ interface RankedPath {
 }
 
 interface PreviewRow {
-  session_id: string;
+  session_walk_seq: number;
   /** A file's; a folder is spelled from its newest listed Session. */
   path_exact?: string;
-  verification_status: ReportVerificationStatus;
+  status: number;
 }
 
 /** A counted row of one file: a preview row with its place in the newest-first order. */
 interface MemberRow extends PreviewRow {
   completed_at: number;
-  session_walk_seq: number;
 }
 
 interface Fact {
   id: string;
+  walk_seq: number;
   project_id: string;
   title: string;
   completed_at: string;
@@ -109,25 +114,24 @@ interface Fact {
 const RECENT_SESSIONS = 5;
 
 /**
- * The counted Sessions of one file, newest completion first, `walk_seq` within one instant: the order and the key of
- * `idx_session_paths_narrow`, so a page is one seek from the cursor.
+ * The counted Sessions of one file, newest completion first, `walk_seq` within one instant (`session-path-rows.ts`):
+ * the order of `idx_session_paths_key` read backwards, so a page is one seek from the cursor.
  */
 const HOTSPOT_SESSIONS: KeysetSpec<MemberRow> = {
   ...KEYSET_CURSOR_SHAPES.hotspotSessions,
   class: "display",
   columns: [
-    { sql: "s.completed_at", direction: "desc", kind: "integer", read: (row) => row.completed_at },
-    { sql: "s.session_walk_seq", direction: "desc", kind: "integer", read: (row) => row.session_walk_seq },
+    { sql: "sp.completed_at", direction: "desc", kind: "integer", read: (row) => row.completed_at },
+    { sql: "sp.session_walk_seq", direction: "desc", kind: "integer", read: (row) => row.session_walk_seq },
   ],
   defaultLimit: 20,
   maxLimit: 100,
 };
-/** The rows `path_stats` counts, exactly the predicate of `idx_session_paths_narrow`. */
-const COUNTED = "key_head = 1 AND role = 'changed' AND file_count <= 20";
 /** The counts of the rows of `touched` per (project, path), the first `?` of them in `RANK_SQL`'s order. */
 const RANK_SQL = "session_count DESC, failed_count DESC, last_changed_at DESC, path_key ASC, project_id ASC";
 const TOP_SQL = `SELECT project_id, path_key, COUNT(*) AS session_count,
-    SUM(verification_status = 'failed') AS failed_count, SUM(verification_status = 'not_run') AS not_run_count,
+    COUNT(*) FILTER (WHERE status = ${FAILED}) AS failed_count,
+    COUNT(*) FILTER (WHERE status = ${NOT_RUN}) AS not_run_count,
     MAX(completed_at) AS last_changed_at
   FROM touched GROUP BY project_id, path_key`;
 const HINT_MIN_SESSIONS = 3;
@@ -137,13 +141,6 @@ const HINT_EXPLICIT_PATHS = 3;
 // rtrim(key, <key without "/">) strips the file name; the second rtrim drops the trailing slash.
 const DIRECTORY_KEY = `CASE WHEN instr(sp.path_key, '/') > 0
   THEN rtrim(rtrim(sp.path_key, replace(sp.path_key, '/', '')), '/') ELSE '.' END`;
-
-/** `COUNTED` over the columns of `alias`. */
-function counted(alias: string): string {
-  return COUNTED.split(" AND ")
-    .map((term) => `${alias}.${term}`)
-    .join(" AND ");
-}
 
 /** The folder a stored spelling is in, "." for a file at the top. */
 function directoryOf(path: string): string {
@@ -176,18 +173,18 @@ function instants(range: CalendarRange | undefined): { from?: number; before?: n
 function stillListed<Row extends PreviewRow>(
   rows: readonly Row[],
   projectId: string,
-  facts: ReadonlyMap<string, Fact>,
+  facts: ReadonlyMap<number, Fact>,
 ): Row[] {
-  return rows.filter((row) => facts.get(row.session_id)?.project_id === projectId);
+  return rows.filter((row) => facts.get(row.session_walk_seq)?.project_id === projectId);
 }
 
-function sessionOf(row: PreviewRow, facts: ReadonlyMap<string, Fact>): HotspotSession {
-  const fact = facts.get(row.session_id)!;
+function sessionOf(row: PreviewRow, facts: ReadonlyMap<number, Fact>): HotspotSession {
+  const fact = facts.get(row.session_walk_seq)!;
   return {
     id: fact.id,
     title: fact.title,
     completedAt: fact.completed_at,
-    verificationStatus: row.verification_status,
+    verificationStatus: STATUS_NAMES[row.status]!,
   };
 }
 
@@ -259,7 +256,7 @@ export class HotspotRepository {
     const rows =
       exact === undefined
         ? []
-        : this.newestRows<MemberRow>(", s.completed_at, s.session_walk_seq", range, after)(projectId, key, limit + 1);
+        : this.newestRows<MemberRow>(", sp.completed_at", range, after)(projectId, key, limit + 1);
     const page = rows.slice(0, limit);
     const paged: Completeness =
       rows.length <= limit
@@ -269,7 +266,7 @@ export class HotspotRepository {
             reason: "page_limit",
             nextCursor: resumeCursor(HOTSPOT_SESSIONS, page.at(-1)!, after, query, scope),
           };
-    const facts = this.facts(page.map((row) => row.session_id));
+    const facts = this.facts(page.map((row) => row.session_walk_seq));
     return {
       items: stillListed(page, projectId, facts).map((row) => sessionOf(row, facts)),
       completeness: combineCompleteness(paged, state.completeness.state === "pending" ? [state.completeness] : []),
@@ -284,24 +281,25 @@ export class HotspotRepository {
   private allTimeFiles({ projectId, limit }: HotspotOptions): RankedPath[] {
     const tracked = `${TRACKED_PROJECT_IDS_SQL}${projectId === undefined ? "" : " AND p.id = ?"}`;
     const ranked = throughIndex("idx_path_stats_rank", "n");
-    const columns = "s.project_id, s.path_key, s.session_count, s.failed_count, s.not_run_count, s.last_changed_at";
+    const columns = "s.path_key, s.session_count, s.failed_count, s.not_run_count, s.last_changed_at, s.project";
     const rows = this.db
       .prepare(
-        `WITH RECURSIVE merged (project_id, path_key, session_count, failed_count, not_run_count, last_changed_at) AS (
-           SELECT ${columns} FROM (${tracked}) ids CROSS JOIN ${byRowid("path_stats", "s")}
-             ON s.project_id = ids.id AND s.path_key = (
-               SELECT n.path_key FROM ${ranked} WHERE n.project_id = ids.id
+        `WITH RECURSIVE merged (project_id, path_key, session_count, failed_count, not_run_count, last_changed_at, project) AS (
+           SELECT p.id, ${columns} FROM (${tracked}) ids
+             CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = ids.id
+             CROSS JOIN ${byRowid("path_stats", "s")} ON s.project = p.walk_seq AND s.path_key = (
+               SELECT n.path_key FROM ${ranked} WHERE n.project = p.walk_seq
                ORDER BY n.session_count DESC, n.failed_count DESC, n.last_changed_at DESC, n.path_key LIMIT 1)
            UNION ALL
-           SELECT ${columns} FROM merged m CROSS JOIN ${byRowid("path_stats", "s")}
-             ON s.project_id = m.project_id AND s.path_key = COALESCE(
+           SELECT m.project_id, ${columns} FROM merged m CROSS JOIN ${byRowid("path_stats", "s")}
+             ON s.project = m.project AND s.path_key = COALESCE(
                (SELECT n.path_key FROM ${ranked}
-                WHERE n.project_id = m.project_id AND n.session_count = m.session_count
+                WHERE n.project = m.project AND n.session_count = m.session_count
                   AND n.failed_count = m.failed_count AND n.last_changed_at = m.last_changed_at
                   AND n.path_key > m.path_key
                 ORDER BY n.path_key LIMIT 1),
                (SELECT n.path_key FROM ${ranked}
-                WHERE n.project_id = m.project_id AND (n.session_count, n.failed_count, n.last_changed_at)
+                WHERE n.project = m.project AND (n.session_count, n.failed_count, n.last_changed_at)
                   < (m.session_count, m.failed_count, m.last_changed_at)
                 ORDER BY n.session_count DESC, n.failed_count DESC, n.last_changed_at DESC, n.path_key LIMIT 1))
            ORDER BY 3 DESC, 4 DESC, 6 DESC, 2, 1
@@ -312,7 +310,7 @@ export class HotspotRepository {
     return rows.map(rankedPath);
   }
 
-  /** The Sessions of the range drive, each through its own rows by their primary key. */
+  /** The Sessions of the range drive, each through its own rows by their ids. */
   private rangeFiles(options: HotspotOptions): RankedPath[] {
     const source = this.sessionRows(options, "sp.path_key");
     const rows = this.db
@@ -329,20 +327,20 @@ export class HotspotRepository {
         `WITH touched AS (${source.sql.replace("SELECT", "SELECT DISTINCT")}),
          top AS (${TOP_SQL} ORDER BY ${RANK_SQL} LIMIT ?),
          recent AS (
-           SELECT t.project_id, t.path_key, t.session_id, t.verification_status,
+           SELECT t.project_id, t.path_key, t.session_walk_seq, t.status,
                   ROW_NUMBER() OVER (PARTITION BY t.project_id, t.path_key
                     ORDER BY t.completed_at DESC, t.session_walk_seq DESC) AS position
            FROM touched t WHERE (t.project_id, t.path_key) IN (SELECT project_id, path_key FROM top)
          ),
          latest AS (SELECT * FROM recent WHERE position <= ?)
          SELECT top.project_id, top.path_key, top.session_count, top.failed_count, top.not_run_count,
-                top.last_changed_at, latest.session_id, latest.verification_status
+                top.last_changed_at, latest.session_walk_seq, latest.status
          FROM latest CROSS JOIN top ON +top.path_key = latest.path_key AND +top.project_id = latest.project_id
          ORDER BY top.session_count DESC, top.failed_count DESC, top.last_changed_at DESC, top.path_key ASC,
                   top.project_id ASC, latest.position ASC`,
       )
       .all(...source.parameters, options.limit, RECENT_SESSIONS) as unknown as Array<
-      CountRow & { session_id: string; verification_status: ReportVerificationStatus }
+      CountRow & { session_walk_seq: number; status: number }
     >;
     const ranked: RankedPath[] = [];
     let current: RankedPath | undefined;
@@ -351,7 +349,7 @@ export class HotspotRepository {
         current = rankedPath(row);
         ranked.push(current);
       }
-      current.preview.push({ session_id: row.session_id, verification_status: row.verification_status });
+      current.preview.push({ session_walk_seq: row.session_walk_seq, status: row.status });
     }
     return ranked;
   }
@@ -365,12 +363,12 @@ export class HotspotRepository {
     const period = rangeClauses("s.completed_at", options.range);
     const given = options.projectId !== undefined;
     return {
-      sql: `SELECT s.project_id, ${key} AS path_key, sp.session_id, sp.completed_at, sp.session_walk_seq,
-              sp.verification_status
+      sql: `SELECT s.project_id, ${key} AS path_key, sp.completed_at, sp.session_walk_seq,
+              sp.status
             FROM ${perTrackedProject("idx_sessions_project_voided_completed", "s", given)}
-            CROSS JOIN ${throughIndex("sqlite_autoindex_session_paths_1", "sp")} ON sp.session_id = s.id
+            CROSS JOIN ${byRowid("session_paths", "sp")} ON ${pathsOfSession("s.walk_seq")}
             WHERE s.voided_at IS NULL ${period.clauses.map((clause) => `AND ${clause}`).join(" ")}
-              AND ${counted("sp")}`,
+              AND sp.counted = 1`,
       parameters: [...(given ? [options.projectId!] : []), ...period.parameters],
     };
   }
@@ -382,34 +380,34 @@ export class HotspotRepository {
   }
 
   /**
-   * The counted rows of one file inside the range and after `after`, newest first: one seek of the index that holds
-   * only counted rows, and as many rows as asked for. `position` names the columns a caller reads beyond a preview's.
+   * The counted rows of one file inside the range and after `after`, newest first: one seek of the index,
+   * and as many rows as asked for. `position` names the columns a caller reads beyond a preview's.
    */
   private newestRows<Row extends PreviewRow>(
-    position: "" | ", s.completed_at, s.session_walk_seq",
+    position: "" | ", sp.completed_at",
     range: CalendarRange | undefined,
     after: readonly CursorValue[] | undefined,
   ): (projectId: string, key: string, limit: number) => Row[] {
-    const bounds = keyBoundsSql(HOTSPOT_SESSIONS.columns, instants(range), after);
+    const bounds = pathRowBounds(instants(range), after as [number, number] | undefined);
     const statement = this.db.prepare(
-      `SELECT s.session_id, s.path_exact, s.verification_status${position}
-       FROM ${throughIndex("idx_session_paths_narrow", "s")}
-       WHERE s.key_hash = ? AND ${counted("s")} AND s.project_id = ? AND s.path_key = ? ${bounds.sql}
-       ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT ?`,
+      `SELECT sp.session_walk_seq, sp.path_exact, sp.status${position}
+       FROM ${throughIndex("idx_session_paths_key", "sp")}
+       WHERE sp.key_hash = ? AND sp.counted = 1 AND sp.project = ${PROJECT_NUMBER_SQL} AND sp.path_key = ? ${bounds.sql}
+       ${NEWEST_FIRST_SQL} LIMIT ?`,
     );
     return (projectId, key, limit) =>
       statement.all(this.hash(projectId, key), projectId, key, ...bounds.parameters, limit) as unknown as Row[];
   }
 
   /** The row of each of the Sessions that is live, in one statement. */
-  private facts(sessionIds: readonly string[]): Map<string, Fact> {
+  private facts(walkSeqs: readonly number[]): Map<number, Fact> {
     const rows = this.db
       .prepare(
-        `SELECT s.id, s.project_id, s.title, s.completed_at
-         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value WHERE s.voided_at IS NULL`,
+        `SELECT s.id, s.walk_seq, s.project_id, s.title, s.completed_at
+         FROM ${byIdList("ux_sessions_walk_seq", "s")} ON s.walk_seq = ids.value WHERE s.voided_at IS NULL`,
       )
-      .all(idListJson(sessionIds)) as unknown as Fact[];
-    return new Map(rows.map((fact) => [fact.id, fact]));
+      .all(idListJson(walkSeqs)) as unknown as Fact[];
+    return new Map(rows.map((fact) => [fact.walk_seq, fact]));
   }
 
   private projectNames(ids: readonly string[]): Map<string, string> {
@@ -424,16 +422,16 @@ export class HotspotRepository {
    * listed Session spelled it, or as its key when none is listed (the index behind).
    */
   private listed(ranked: readonly RankedPath[], groupBy: HotspotGroup): Hotspot[] {
-    const facts = this.facts(ranked.flatMap((path) => path.preview.map((row) => row.session_id)));
+    const facts = this.facts(ranked.flatMap((path) => path.preview.map((row) => row.session_walk_seq)));
     const names = this.projectNames(ranked.map((path) => path.projectId));
     // Of the folder's spellings in that Session, the first in byte order.
     const folderSpelling = this.db.prepare(
-      `SELECT sp.path_exact FROM ${throughIndex("sqlite_autoindex_session_paths_1", "sp")}
-       WHERE sp.session_id = ? AND ${counted("sp")} AND ${DIRECTORY_KEY} = ? ORDER BY sp.path_exact LIMIT 1`,
+      `SELECT sp.path_exact FROM ${byRowid("session_paths", "sp")}
+       WHERE ${pathsOfSession("?1")} AND sp.counted = 1 AND ${DIRECTORY_KEY} = ? ORDER BY sp.path_exact LIMIT 1`,
     );
     const spelled = (path: RankedPath, newest: PreviewRow): string | undefined => {
       if (groupBy === "file") return newest.path_exact;
-      const row = folderSpelling.get(newest.session_id, path.key) as { path_exact: string } | undefined;
+      const row = folderSpelling.get(newest.session_walk_seq, path.key) as { path_exact: string } | undefined;
       return row && directoryOf(row.path_exact);
     };
     return ranked.map((path) => {
@@ -478,14 +476,14 @@ export class HotspotRepository {
       }
     }
     const recent = this.db.prepare(
-      `SELECT COUNT(*) AS session_count, TOTAL(s.verification_status = 'failed') AS failed_count,
-         TOTAL(s.verification_status = 'not_run') AS not_run_count
-       FROM ${throughIndex("idx_session_paths_narrow", "s")}
-       WHERE s.key_hash = ? AND ${counted("s")} AND s.project_id = ? AND s.path_key = ? AND s.completed_at >= ?`,
+      `SELECT COUNT(*) AS session_count, TOTAL(s.status = ${FAILED}) AS failed_count,
+         TOTAL(s.status = ${NOT_RUN}) AS not_run_count
+       FROM ${throughIndex("idx_session_paths_key", "s")}
+       WHERE s.key_hash = ? AND s.counted = 1 AND s.project = ${PROJECT_NUMBER_SQL} AND s.path_key = ? AND s.completed_at >= ?`,
     );
     const total = this.db.prepare(
       `SELECT COUNT(*) AS total_count FROM ${throughIndex("idx_session_paths_key", "s")}
-       WHERE s.key_hash = ? AND s.key_head = 1 AND s.role = 'changed' AND s.project_id = ? AND s.path_key = ?`,
+       WHERE s.key_hash = ? AND s.key_head = 1 AND s.changed = 1 AND s.project = ${PROJECT_NUMBER_SQL} AND s.path_key = ?`,
     );
     const since = now - HINT_DAYS * 86_400_000;
     const items = [...requested]

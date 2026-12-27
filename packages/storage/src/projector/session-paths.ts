@@ -4,13 +4,18 @@
  * voided or deleted Session has none and nothing depends on the project's name or root. `knowledge_applies`
  * (`knowledge-applies.ts`) is kept here too, so both sides of "which paths" share one checkpoint.
  *
+ * A row's id is walk_seq(Session) * 2^11 + its place in the Session, so it names the Session, and by (completed_at, id)
+ * the rows of a path are in display order. The project is its `walk_seq`. `session_path_sets` holds, per Session, what
+ * finds its rows and tells that they changed. A text is stored once: the key only where it is not the spelling.
+ *
  * A row counts in `path_stats` when it is the key's first spelling of its Session (`key_head`), names a changed file
- * rather than only the other end of a rename, and its Session lists at most `STATS_FILE_LIMIT` names. At rest:
- *   path_stats = SELECT project_id, path_key, COUNT(*), SUM(failed), SUM(not_run), MAX(completed_at)
- *                FROM session_paths WHERE counted GROUP BY project_id, path_key
+ * rather than only the other end of a rename, and its Session is not broad. At rest:
+ *   path_stats = SELECT project, path_key, COUNT(*), SUM(failed), SUM(not_run), MAX(completed_at)
+ *                FROM session_paths WHERE counted GROUP BY project, path_key
  * `graph-file-counts.ts` keeps `graph_files`, the same Sessions' lists by the name as stored.
- * Readers key by `key_hash` and `exact_hash` and must check the text: a hash only narrows.
+ * Readers seek by `key_hash` and must check the project and the text: a hash only narrows.
  */
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   MAX_CHANGED_PATH_LENGTH,
@@ -20,7 +25,9 @@ import {
   VERIFICATION_STATUSES,
   type VerificationStatus,
 } from "@work-intelligence/core";
-import { throughIndex } from "../database-schema.js";
+import { byRowid, throughIndex } from "../database-schema.js";
+import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
+import { FAILED, NOT_RUN, PATHS_PER_SESSION, STATUS_NAMES, pathsOfSession } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { maintainGraphFiles, storedAs } from "./graph-file-counts.js";
 import { deriveKnowledgeApplies } from "./knowledge-applies.js";
@@ -38,10 +45,10 @@ import { KeptCountError, signedRows } from "./row-difference.js";
 
 export { pathHash, type PathHash };
 
-/** K: a Session with more distinct paths has no rows and an `oversized` skip. */
+/** K: a Session with more distinct paths has no rows and an `oversized` skip. It is below `PATHS_PER_SESSION`. */
 const SESSION_PATH_LIMIT = 2_000;
-/** A Session listing more names than this is left out of `path_stats`. */
-const STATS_FILE_LIMIT = 20;
+/** A Session listing more names than this is a broad change: left out of `path_stats` and of co-change. */
+export const BROAD_FILE_COUNT = 20;
 /** The longest JSON text of one path and its comma, every character escaped. */
 const PATH_JSON_BYTES = 6 * MAX_CHANGED_PATH_LENGTH + 3;
 // The longest stored JSON that K such paths can make. Longer text is not read.
@@ -49,8 +56,42 @@ const FILES_BYTES = SESSION_PATH_LIMIT * PATH_JSON_BYTES + 2;
 const CHANGES_BYTES = SESSION_PATH_LIMIT * (2 * PATH_JSON_BYTES + 64) + 2;
 const VERIFICATION_BYTES = 1024 * 1024;
 
+const STORED_COLUMNS = [
+  "id",
+  "project",
+  "path_exact",
+  "folded_key",
+  "key_hash",
+  "completed_at",
+  "key_head",
+  "changed",
+  "broad",
+  "confirmed",
+  "status",
+  "stored_as",
+] as const;
+const PATHS_HASH_BYTES = 8;
+
+/** A row of `session_paths` as it is written, with what its virtual columns read as. */
+export interface PathRow extends Record<(typeof STORED_COLUMNS)[number], string | number | null> {
+  readonly id: number;
+  readonly project: number;
+  readonly key_hash: number;
+  readonly completed_at: number;
+  readonly path_exact: string;
+  readonly path_key: string;
+  readonly status: number;
+  readonly changed: number;
+  readonly counted: number;
+  readonly stored_as: string | null;
+}
+
+/** The rows a derived `session_path_sets` row stands for: `writePaths` gets the row, which holds their hash only. */
+const pathsOfSet = new WeakMap<ProjectionRow, readonly PathRow[]>();
+
 interface SessionRow {
   readonly project_id: string;
+  readonly project: number;
   readonly completed_at: string;
   readonly walk_seq: number;
   readonly voided_at: string | null;
@@ -59,10 +100,6 @@ interface SessionRow {
   readonly files: unknown;
   readonly changes: unknown;
   readonly verification: unknown;
-}
-
-function counted(row: ProjectionRow): boolean {
-  return row.key_head === 1 && row.role === "changed" && (row.file_count as number) <= STATS_FILE_LIMIT;
 }
 
 function readList(text: unknown, skips: Set<SkipReason>): unknown[] {
@@ -137,7 +174,7 @@ function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
     .sort((a, b) => rank(a) - rank(b) || compareSqlText(a, b))
     .map((exact) => {
       const names = changed.get(exact);
-      return { exact, key: pathKey(exact), role: names ? "changed" : "rename", names: names ?? [exact] };
+      return { exact, key: pathKey(exact), changed: names !== undefined, names: names ?? [exact] };
     });
   return { paths, fileCount };
 }
@@ -145,18 +182,18 @@ function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
 function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
   const row = db
     .prepare(
-      `SELECT project_id, completed_at, walk_seq, voided_at, changed_files_confirmed,
+      `SELECT project_id, ${PROJECT_COLUMN_SQL("s", "walk_seq")} AS project, completed_at, walk_seq, voided_at, changed_files_confirmed,
          octet_length(changed_files_json) > $files OR octet_length(changed_file_changes_json) > $changes
            OR COALESCE(octet_length(verification_json), 0) > $verification AS oversized,
          CASE WHEN octet_length(changed_files_json) <= $files THEN changed_files_json END AS files,
          CASE WHEN octet_length(changed_file_changes_json) <= $changes THEN changed_file_changes_json END AS changes,
          CASE WHEN octet_length(verification_json) <= $verification THEN verification_json END AS verification
-       FROM sessions WHERE id = $id`,
+       FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = $id`,
     )
     .get({ $id: id, $files: FILES_BYTES, $changes: CHANGES_BYTES, $verification: VERIFICATION_BYTES }) as
     SessionRow | undefined;
   const nothing = (...reasons: SkipReason[]): Derived => ({
-    rows: { session_paths: [] },
+    rows: { session_path_sets: [] },
     skips: reasons.map((reason) => ({ reason, projectId: row!.project_id })),
   });
   if (!row || row.voided_at !== null) return nothing();
@@ -168,38 +205,53 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
   if (!listed) return nothing("oversized");
   const { paths, fileCount } = listed;
 
-  const status = verificationStatus(row.verification, skips);
-  const completedAt = Date.parse(row.completed_at);
+  const shared = {
+    project: row.project,
+    completed_at: Date.parse(row.completed_at),
+    broad: fileCount > BROAD_FILE_COUNT ? 1 : 0,
+    confirmed: row.changed_files_confirmed,
+    status: STATUS_NAMES.indexOf(verificationStatus(row.verification, skips)),
+  };
   const keys = new Set<string>();
-  const rows = paths.map(({ exact, key, role, names }) => {
-    const head = keys.has(key) ? 0 : 1;
+  const rows = paths.map(({ exact, key, changed, names }, position): PathRow => {
+    const head = !keys.has(key);
     keys.add(key);
     return {
-      session_id: id,
-      project_id: row.project_id,
+      ...shared,
+      id: row.walk_seq * PATHS_PER_SESSION + position,
       path_exact: exact,
-      path_key: key,
+      folded_key: key === exact ? null : key,
       key_hash: hash(row.project_id, key),
-      exact_hash: hash(row.project_id, exact),
-      key_head: head,
-      role,
-      file_count: fileCount,
-      completed_at: completedAt,
-      session_walk_seq: row.walk_seq,
-      verification_status: status,
-      confirmed: row.changed_files_confirmed,
       stored_as: storedAs(exact, names),
+      key_head: head ? 1 : 0,
+      path_key: key,
+      changed: changed ? 1 : 0,
+      counted: head && changed && !shared.broad ? 1 : 0,
     };
   });
   return {
-    rows: { session_paths: rows },
+    rows: { session_path_sets: rows.length === 0 ? [] : [setRow(id, row.walk_seq, rows)] },
     skips: [...skips].map((reason) => ({ reason, projectId: row.project_id })),
   };
 }
 
+const storedText = (row: PathRow): string => JSON.stringify(STORED_COLUMNS.map((column) => row[column]));
+
+function setRow(sessionId: string, walkSeq: number, rows: readonly PathRow[]): ProjectionRow {
+  const hash = createHash("sha256");
+  for (const row of rows) hash.update(storedText(row), "utf8");
+  const set = {
+    session_id: sessionId,
+    walk_seq: walkSeq,
+    paths_hash: hash.digest().subarray(0, PATHS_HASH_BYTES),
+  };
+  pathsOfSet.set(set, rows);
+  return set;
+}
+
 /** What one difference does to one (project, key): the counts it adds, and the newest time on each side. */
 interface KeyChange {
-  readonly projectId: string;
+  readonly project: number;
   readonly key: string;
   readonly keyHash: number;
   sessions: number;
@@ -209,19 +261,18 @@ interface KeyChange {
   removed: number;
 }
 
-function changesByKey(removed: readonly ProjectionRow[], added: readonly ProjectionRow[]): Iterable<KeyChange> {
+function changesByKey(removed: readonly PathRow[], added: readonly PathRow[]): Iterable<KeyChange> {
   const keys = new Map<string, KeyChange>();
   for (const [row, sign] of signedRows(removed, added)) {
-    if (!counted(row)) continue;
-    const projectId = row.project_id as string;
-    const key = row.path_key as string;
-    const at = JSON.stringify([projectId, key]);
+    if (!row.counted) continue;
+    const { project, path_key: key } = row;
+    const at = `${project}/${key}`;
     let change = keys.get(at);
     if (!change) {
       change = {
-        projectId,
+        project,
         key,
-        keyHash: row.key_hash as number,
+        keyHash: row.key_hash,
         sessions: 0,
         failed: 0,
         notRun: 0,
@@ -231,22 +282,21 @@ function changesByKey(removed: readonly ProjectionRow[], added: readonly Project
       keys.set(at, change);
     }
     change.sessions += sign;
-    if (row.verification_status === "failed") change.failed += sign;
-    if (row.verification_status === "not_run") change.notRun += sign;
+    if (row.status === FAILED) change.failed += sign;
+    if (row.status === NOT_RUN) change.notRun += sign;
     const side = sign === 1 ? "added" : "removed";
-    change[side] = Math.max(change[side], row.completed_at as number);
+    change[side] = Math.max(change[side], row.completed_at);
   }
   return keys.values();
 }
 
 /** The newest time the counted rows of the key now hold: one index seek. */
-function newestChange(prepare: PrepareOnce, { keyHash, projectId, key }: KeyChange): number {
+function newestChange(prepare: PrepareOnce, { keyHash, project, key }: KeyChange): number {
   const row = prepare(
-    `SELECT s.completed_at AS at FROM ${throughIndex("idx_session_paths_narrow", "s")}
-       WHERE s.key_hash = ? AND s.key_head = 1 AND s.role = 'changed' AND s.file_count <= ${STATS_FILE_LIMIT}
-         AND s.project_id = ? AND s.path_key = ?
-       ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT 1`,
-  ).get(keyHash, projectId, key) as { at: number } | undefined;
+    `SELECT s.completed_at AS at FROM ${throughIndex("idx_session_paths_key", "s")}
+       WHERE s.key_hash = ? AND s.counted = 1 AND s.project = ? AND s.path_key = ?
+       ORDER BY s.completed_at DESC LIMIT 1`,
+  ).get(keyHash, project, key) as { at: number } | undefined;
   if (!row) throw new KeptCountError("path_stats");
   return row.at;
 }
@@ -256,18 +306,14 @@ function newestChange(prepare: PrepareOnce, { keyHash, projectId, key }: KeyChan
  * is max(stored, added), read again (`newestChange`) only when a row holding it left and none as new arrived. A count
  * that would go below zero, or a counted path with no row, is a `KeptCountError`.
  */
-function maintainPathStats(
-  prepare: PrepareOnce,
-  removed: readonly ProjectionRow[],
-  added: readonly ProjectionRow[],
-): void {
+function maintainPathStats(prepare: PrepareOnce, removed: readonly PathRow[], added: readonly PathRow[]): void {
   const stored = prepare(
     `SELECT session_count, failed_count, not_run_count, last_changed_at FROM path_stats
-     WHERE project_id = ? AND path_key = ?`,
+     WHERE project = ? AND path_key = ?`,
   );
   for (const change of changesByKey(removed, added)) {
-    const { projectId, key } = change;
-    const held = stored.get(projectId, key) as
+    const { project, key } = change;
+    const held = stored.get(project, key) as
       { session_count: number; failed_count: number; not_run_count: number; last_changed_at: number } | undefined;
     const sessions = (held?.session_count ?? 0) + change.sessions;
     const failed = (held?.failed_count ?? 0) + change.failed;
@@ -276,7 +322,7 @@ function maintainPathStats(
       throw new KeptCountError("path_stats");
     }
     if (sessions === 0) {
-      if (held) prepare("DELETE FROM path_stats WHERE project_id = ? AND path_key = ?").run(projectId, key);
+      if (held) prepare("DELETE FROM path_stats WHERE project = ? AND path_key = ?").run(project, key);
       continue;
     }
     let last = Math.max(held?.last_changed_at ?? -Infinity, change.added);
@@ -286,11 +332,11 @@ function maintainPathStats(
     const unchanged = held && change.sessions === 0 && change.failed === 0 && change.notRun === 0;
     if (unchanged && last === held.last_changed_at) continue;
     prepare(
-      `INSERT INTO path_stats (project_id, path_key, session_count, failed_count, not_run_count, last_changed_at)
-       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, path_key) DO UPDATE SET
+      `INSERT INTO path_stats (project, path_key, session_count, failed_count, not_run_count, last_changed_at)
+       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project, path_key) DO UPDATE SET
          session_count = excluded.session_count, failed_count = excluded.failed_count,
          not_run_count = excluded.not_run_count, last_changed_at = excluded.last_changed_at`,
-    ).run(projectId, key, sessions, failed, notRun, last);
+    ).run(project, key, sessions, failed, notRun, last);
   }
 }
 
@@ -318,6 +364,31 @@ function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBat
   }
 }
 
+/** Replaces the rows of one Session that differ, then the counts of their paths. */
+function writePaths(prepare: PrepareOnce, oldSet: ProjectionRow | undefined, newSet: ProjectionRow | undefined): void {
+  const held = oldSet
+    ? (prepare(
+        `SELECT ${STORED_COLUMNS.join(", ")}, path_key, counted
+         FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("?1")}`,
+      ).all(oldSet.walk_seq!) as unknown as PathRow[])
+    : [];
+  const wanted = newSet ? pathsOfSet.get(newSet)! : [];
+  const lacks = (rows: readonly PathRow[]) => {
+    const texts = new Set(rows.map(storedText));
+    return (row: PathRow) => !texts.has(storedText(row));
+  };
+  const removed = held.filter(lacks(wanted));
+  const added = wanted.filter(lacks(held));
+  const remove = prepare("DELETE FROM session_paths WHERE id = ?");
+  for (const row of removed) remove.run(row.id);
+  const insert = prepare(
+    `INSERT INTO session_paths (${STORED_COLUMNS.join(", ")}) VALUES (${STORED_COLUMNS.map(() => "?").join(", ")})`,
+  );
+  for (const row of added) insert.run(...STORED_COLUMNS.map((column) => row[column]));
+  maintainPathStats(prepare, removed, added);
+  maintainGraphFiles(prepare, removed, added);
+}
+
 /**
  * The definition, with the hash a parameter so that a test can force collisions.
  *
@@ -328,17 +399,15 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
     name: "session_paths",
     version: 3,
     entityTypes: ["session", "knowledge"],
-    tables: ["session_paths", "knowledge_applies"],
-    ownedTables: { session: ["session_paths"], knowledge: ["knowledge_applies"] },
-    aggregates: ["path_stats", "graph_files"],
+    tables: ["session_path_sets", "knowledge_applies"],
+    ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies"] },
+    aggregates: ["session_paths", "path_stats", "graph_files"],
     sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
     derive: (db, owner) =>
       owner.type === "knowledge" ? deriveKnowledgeApplies(db, owner.id) : derive(db, hash, owner),
     enumerate: owners,
-    onDifference(_db, table, removed, added, prepare) {
-      if (table !== "session_paths") return;
-      maintainPathStats(prepare, removed, added);
-      maintainGraphFiles(prepare, removed, added);
+    onDifference(_db, table, [removed], [added], prepare) {
+      if (table === "session_path_sets") writePaths(prepare, removed, added);
     },
   };
 }

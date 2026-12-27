@@ -95,8 +95,7 @@
       "ITEM_LIMIT": "ranked-top-n"
     },
     "packages/storage/src/projector/session-paths.ts": {
-      "SESSION_PATH_LIMIT": "input-cap",
-      "STATS_FILE_LIMIT": "ranked-top-n"
+      "SESSION_PATH_LIMIT": "input-cap"
     },
     "packages/storage/src/outstanding-item-relevance.ts": {
       "RELATED_PENDING_UNIT_LIMIT": "work-budget"

@@ -219,6 +219,7 @@ describe("permanent deletion", () => {
           "sessions",
           "knowledge",
           "knowledge_pages",
+          "session_path_sets",
           "session_paths",
           "path_stats",
           "graph_files",
