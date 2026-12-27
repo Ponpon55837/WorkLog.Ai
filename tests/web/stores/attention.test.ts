@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, watch } from "vue";
+import { startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
 import { attentionRoute } from "../../../apps/web/src/utils/attention.js";
@@ -231,6 +232,54 @@ describe("attention view state", () => {
     await store.loadMore();
     expect(store.items.map(({ id }) => id)).toEqual(["found"]);
   });
+  it("reads the list once per save, on the change the server announces", async () => {
+    class Stream {
+      public static readonly OPEN = 1;
+      public static instance: Stream;
+      public readonly readyState = Stream.OPEN;
+      private readonly listeners = new Map<string, () => void>();
+      public constructor() {
+        Stream.instance = this;
+      }
+      public addEventListener(type: string, listener: () => void): void {
+        this.listeners.set(type, listener);
+      }
+      public close(): void {}
+      public change(): void {
+        this.listeners.get("changed")?.();
+      }
+    }
+    vi.stubGlobal("EventSource", Stream);
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener() {}, removeEventListener() {} });
+    const server = listServer(["a", "b", "c", "d", "e"]);
+    const stop = startAppRefreshEvents();
+    try {
+      const store = await shownInFull();
+      const listed = harness.count("/api/attention");
+      const list = harness.fetchMock.getMockImplementation()!;
+      harness.fetchMock.mockImplementation(async (input, init) => {
+        if (init?.method !== "PATCH") return list(input, init);
+        server.ids = ["a", "b", "d", "e"];
+        setTimeout(() => Stream.instance.change(), 20);
+        return jsonResponse({ outcome: "attention_preference", preference: { revision: 1, state: "hidden" } });
+      });
+
+      await store.setPreference({
+        projectId: "p",
+        kind: "decision",
+        sourceId: "c",
+        sourceRevision: "a".repeat(64),
+        expectedRevision: 0,
+        action: "hide",
+      });
+
+      expect(store.items.map(({ id }) => id)).toEqual(["a", "b", "d", "e"]);
+      expect(harness.count("/api/attention") - listed).toBe(2);
+    } finally {
+      stop();
+    }
+  });
+
   describe("an update of the list being read", () => {
     const ids = (store: ReturnType<typeof useAttentionStore>) => store.items.map(({ id }) => id);
 

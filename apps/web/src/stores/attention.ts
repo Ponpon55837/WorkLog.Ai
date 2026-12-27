@@ -6,10 +6,12 @@ import type {
   AttentionItem,
   AttentionKind,
   AttentionPage,
+  AttentionPreference,
   AttentionQuery,
   AttentionResult,
   UpdateAttentionPreference,
 } from "@work-intelligence/core";
+import { expectAnnouncedChange } from "../composables/useAppRefresh";
 import { useApi } from "../composables/useApi";
 import { useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
@@ -108,29 +110,37 @@ export const useAttentionStore = defineStore("attention", () => {
   /** What the server examined was all put away, so there is more to read before anything can be said of the list. */
   const readingOn = computed(() => later.checkedNothing.value && !later.error.value);
 
+  function placePreference(preference: AttentionPreference, input: UpdateAttentionPreference): void {
+    placeAnswer<AttentionResult>(cache, { key: queryKeys.attention.list }, (shown) =>
+      shown.outcome === "attention"
+        ? {
+            ...shown,
+            items: shown.items.map((item) =>
+              item.projectId === input.projectId &&
+              item.kind === input.kind &&
+              item.sourceId === input.sourceId &&
+              item.sourceRevision === input.sourceRevision
+                ? { ...item, preference: newest(item.preference, preference, ({ revision }) => revision) }
+                : item,
+            ),
+          }
+        : shown,
+    );
+  }
+
   const preferenceMutation = useMutation({
+    onMutate: () => ({ announcedRead: expectAnnouncedChange() }),
     mutation: async (input: UpdateAttentionPreference) => {
       const result = await useApi().client.updateAttentionPreference(input);
       if (result.outcome === "skipped") throw new Error(t("attention.scopeSkipped"));
       return result;
     },
-    onSuccess: async ({ preference }, input) => {
-      placeAnswer<AttentionResult>(cache, { key: queryKeys.attention.list }, (shown) =>
-        shown.outcome === "attention"
-          ? {
-              ...shown,
-              items: shown.items.map((item) =>
-                item.projectId === input.projectId &&
-                item.kind === input.kind &&
-                item.sourceId === input.sourceId &&
-                item.sourceRevision === input.sourceRevision
-                  ? { ...item, preference: newest(item.preference, preference, ({ revision }) => revision) }
-                  : item,
-              ),
-            }
-          : shown,
-      );
-      await Promise.allSettled([cache.invalidateQueries({ key: queryKeys.attention.list })]);
+    onSuccess: async ({ preference }, input, { announcedRead }) => {
+      // The revision is put on the row at once, unless later pages are shown: a changed first page is read on from.
+      if (later.pages.value.length === 0) placePreference(preference, input);
+      if (!(await announcedRead?.())) {
+        await Promise.allSettled([cache.invalidateQueries({ key: queryKeys.attention.list })]);
+      }
       // The next choice is made against the list read back.
       await nextTick();
       await later.settled();

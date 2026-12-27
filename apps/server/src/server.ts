@@ -355,6 +355,12 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     }
   }
 
+  /** A write is announced as soon as it is answered, so the page that made it does not wait for the next poll. */
+  function announceOnceAnswered(request: IncomingMessage, response: ServerResponse): void {
+    if (request.method === "GET" || eventClients.size === 0) return;
+    response.once("finish", pollDatabaseChanges);
+  }
+
   const services: RouteServices = {
     pickFolder,
     startEventStream,
@@ -409,6 +415,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
       }
 
       applyCorsHeaders(request, response);
+      announceOnceAnswered(request, response);
 
       const origin = request.headers.origin;
       if (origin && !allowedOrigins.has(origin) && !isSameOrigin(request, origin)) {
