@@ -156,20 +156,21 @@ export function sessionsBeforeImport(db: DatabaseSync, ids: Iterable<string>): R
 }
 
 /**
- * Hides in the title notes of earlier imports what the Session's title shows no more: a title the file brings may hide a
- * block such a note still shows, and a note the file brings may show one hidden here. `ids` are the Sessions the import
- * updates or adds an event to. O(events of those Sessions).
+ * Hides in the title history of these Sessions what their title shows no more, whichever write left the entry e: every
+ * stretch the private tags of e's texts may cover then occurs in the title. `ids` are the Sessions the import updates or
+ * adds an event to: a title or an entry of the file can each hide what the other still shows. A write on this computer
+ * never calls this, since a block it only worded anew would go too; it hides the blocks its user selected
+ * (`hideSessionCopies`). O(events of those Sessions).
  */
-export function hideInImportNotes(db: DatabaseSync, ids: Iterable<string>): void {
-  const notes = db
+export function hideInTitleHistory(db: DatabaseSync, ids: Iterable<string>): void {
+  const entries = db
     .prepare(
       `SELECT e.id, e.details_json AS details, s.title FROM ${SESSION_EVENTS_FROM}
-       WHERE ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.field') = 'title'
-         AND json_extract(e.details_json, '$.source') = 'import'`,
+       WHERE ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.field') = 'title'`,
     )
     .all(idListJson(ids)) as Array<{ id: string; details: string; title: string }>;
   const update = db.prepare("UPDATE work_events SET details_json = ? WHERE id = ?");
-  for (const { id, details, title } of notes) {
+  for (const { id, details, title } of entries) {
     const hidden = redactJsonText(details, storedShape("work_events", "details_json"), unseenBeside(title)).value;
     if (hidden !== details) update.run(hidden, id);
   }

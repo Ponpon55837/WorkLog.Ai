@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { ExchangedRecord, type Computer } from "../helpers/exchanged-record.js";
-import { IMPORT_PATHS } from "../helpers/import-paths.js";
+import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 
 const SECRET = "quokkaVaultPhrase";
 const BLOCK = `<private>${SECRET}</private>`;
@@ -29,6 +29,13 @@ function shownIn(made: ExchangedRecord, on: Computer): string[] {
     ...(JSON.stringify(on.store.search(SECRET)).includes(SECRET) ? ["search"] : []),
   ];
 }
+
+/** What the title history of a computer tells, the entry of the write or of the import alike. */
+const titleHistory = (made: ExchangedRecord, on: Computer) =>
+  made
+    .detail(on)
+    .events.filter(({ details }) => details?.field === "title")
+    .map(({ details }) => [details!.previous, details!.next]);
 
 const titleNote = (made: ExchangedRecord, on: Computer) => made.importNotes(on).find(({ field }) => field === "title");
 
@@ -86,6 +93,9 @@ describe("a block hidden on the other computer", () => {
     ["a block without its tags", `Old ${BLOCK}`, `New ${SECRET}`, `Old ${HIDDEN}`],
     ["a block never closed", `Old <private>${SECRET} end`, "New", `Old ${HIDDEN}`],
     ["a block never opened", `Old ${SECRET}</private> end`, "New", `${HIDDEN} end`],
+    ["two tags never opened", `Old a</private> ${SECRET}</private> end`, "New", `${HIDDEN} end`],
+    ["a block in other letters", `Old ${BLOCK}`, `New ${BLOCK.toLowerCase()}`, `Old ${HIDDEN}`],
+    ["a block the title shows in a larger one", `Old ${BLOCK}`, `New <private>a ${BLOCK} b</private>`, `Old ${BLOCK}`],
     ["a block in one never closed", `Old <private>a ${BLOCK}`, `New <private>a ${HIDDEN}`, `Old ${HIDDEN}`],
     [
       "a block in another",
@@ -131,5 +141,93 @@ describe("a block hidden on the other computer", () => {
     made.take(two, one, path);
     expect(titleNote(made, two)).toMatchObject({ previous: `Deploy ${HIDDEN} here`, next: `Ship ${HIDDEN} there` });
     expect(shownIn(made, two)).toEqual([]);
+  });
+});
+
+describe("a block in the corrections of a title made on this computer", () => {
+  const SHOWN = "<private>numbat</private>";
+
+  /** One computer titled the start record twice and the other took it. */
+  function correctedTwice() {
+    const { made, one, two } = world();
+    made.retitle(one, `Deploy ${BLOCK} ${SHOWN} here`);
+    made.retitle(one, `Deploy ${BLOCK} ${SHOWN} again`);
+    made.take(two, one);
+    return { made, one, two };
+  }
+
+  const hidden = (word: string) => `Deploy ${HIDDEN} ${SHOWN} ${word}`;
+
+  it.each(IMPORT_PATHS)("is nowhere after the import, nor once the record is completed in place (%s)", (path) => {
+    const { made, one, two } = correctedTwice();
+    made.finish(two, { title: `Ship ${BLOCK} later`, inProgress: true, hide: true });
+    made.retitle(two, `Ship ${SHOWN} later`);
+    made.take(one, two, path);
+    expect(shownIn(made, one)).toEqual([]);
+    expect(titleHistory(made, one)).toEqual(
+      expect.arrayContaining([
+        ["Start", hidden("here")],
+        [hidden("here"), hidden("again")],
+      ]),
+    );
+    made.finish(one, { title: "Done" });
+    expect(shownIn(made, one)).toEqual([]);
+    expect(titleHistory(made, one)).toContainEqual([hidden("here"), hidden("again")]);
+  });
+
+  it.each(IMPORT_PATHS)("is hidden in every entry by a file that brings a title and no event (%s)", (path) => {
+    const { made, one, two } = correctedTwice();
+    made.retitle(two, "Later");
+    const file = two.store.exportProjectData({ type: "all" });
+    file.tables.work_events = [];
+    importThrough(path, one.store, file, { strategy: "newer-wins" });
+    expect(made.session(one).title).toBe("Later");
+    expect(shownIn(made, one)).toEqual([]);
+    expect(titleHistory(made, one)).toEqual([
+      ["Start", `Deploy ${HIDDEN} ${HIDDEN} here`],
+      [`Deploy ${HIDDEN} ${HIDDEN} here`, `Deploy ${HIDDEN} ${HIDDEN} again`],
+    ]);
+  });
+
+  it.each(IMPORT_PATHS)("leaves two entries, not a third for the title the import replaced (%s)", (path) => {
+    const { made, one, two } = world();
+    made.retitle(one, `Deploy ${BLOCK} here`);
+    made.retitle(two, "Later");
+    made.take(one, two, path);
+    expect(titleHistory(made, one)).toEqual([
+      ["Start", `Deploy ${HIDDEN} here`],
+      ["Start", "Later"],
+    ]);
+  });
+
+  it("stays as it was worded while the title is only worded anew here and nothing is imported", () => {
+    const { made, one } = correctedTwice();
+    made.retitle(one, "Later");
+    made.finish(one, { title: "Done" });
+    expect(titleHistory(made, one)).toEqual(
+      expect.arrayContaining([
+        ["Start", `Deploy ${BLOCK} ${SHOWN} here`],
+        [`Deploy ${BLOCK} ${SHOWN} here`, `Deploy ${BLOCK} ${SHOWN} again`],
+        [`Deploy ${BLOCK} ${SHOWN} again`, "Later"],
+      ]),
+    );
+  });
+
+  it("stays in an event an Agent of this computer sent, byte for byte", () => {
+    const { made, one, two } = correctedTwice();
+    const said = `{ "field": "title",  "previous": "Said ${BLOCK}" }`;
+    one.db
+      .prepare(
+        `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at, origin)
+         VALUES ('said', ?, 'note', 'Synthetic.', ?, ?, NULL)`,
+      )
+      .run(made.sessionId, said, made.time());
+    made.retitle(two, "Later");
+    made.take(one, two);
+    expect(one.db.prepare("SELECT details_json, origin FROM work_events WHERE id = 'said'").get()).toEqual({
+      details_json: said,
+      origin: null,
+    });
+    expect(JSON.stringify(titleHistory(made, one).filter(([, next]) => next !== undefined))).not.toContain(SECRET);
   });
 });
