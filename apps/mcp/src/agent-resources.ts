@@ -143,7 +143,7 @@ function requiredInputKeys(schema: z.ZodType): string[] {
 }
 
 /** The one statement of the completeness rule an Agent reads; per-window actions are in the completeness resource. */
-const COMPLETENESS_RULE = `Completeness: a non-skipped result, or a list in it, with no completeness field is complete. nextCursor, in any state: read again with it as cursor (that list's next page alone) until there is none; a page may be short or empty. unresumable: records left unread, so an empty or negative answer is not proof. pending: read again later (newer_version: after an App update; skipped: never). session_paths pending, also in alsoPending: Knowledge without possiblyStale may be outdated. Per window: ${COMPLETENESS_RESOURCE_URI}.`;
+const COMPLETENESS_RULE = `Completeness: a non-skipped result, or list in it, without completeness is complete. nextCursor, in any state: read again with it as cursor (that list's next page alone) until there is none; a page may be short or empty. unresumable: records left unread, so finding none is not proof. pending: read again later (newer_version: after an App update; skipped: never). session_paths pending, or in alsoPending: Knowledge without possiblyStale may be outdated. Per window: ${COMPLETENESS_RESOURCE_URI}.`;
 
 /** The one statement of the read aliases; no contract advertises one. */
 const ALIAS_RULE = "Reads: projectRoot or projectId, and q or query.";
