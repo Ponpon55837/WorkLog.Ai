@@ -12,7 +12,7 @@ import { t } from "../../i18n";
 defineProps<{
   refreshing?: boolean;
   appHealth?: ApiHealth | null;
-  counts?: Partial<Record<string, { value: number; tone?: "default" | "attention" }>>;
+  counts?: Partial<Record<string, { value: number; tone?: "default" | "attention"; hint?: string }>>;
 }>();
 const emit = defineEmits<{ refresh: []; search: [] }>();
 

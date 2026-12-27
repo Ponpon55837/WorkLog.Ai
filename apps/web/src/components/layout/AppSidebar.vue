@@ -9,7 +9,7 @@ import { t } from "../../i18n";
 withDefaults(
   defineProps<{
     open?: boolean;
-    counts?: Partial<Record<string, { value: number; tone?: "default" | "attention" }>>;
+    counts?: Partial<Record<string, { value: number; tone?: "default" | "attention"; hint?: string }>>;
     appHealth?: ApiHealth | null;
   }>(),
   {
@@ -33,7 +33,7 @@ const route = useRoute();
           :key="item.name"
           :to="navTarget(item)"
           :data-testid="`nav-${item.name}`"
-          :title="item.label"
+          :title="counts[item.name]?.hint ?? item.label"
           :class="['app-sidebar__item', { 'is-active': isNavItemActive(item, route) }]"
           :aria-current="isNavItemActive(item, route) ? 'page' : undefined"
           @click="emit('close')"
