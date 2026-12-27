@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
 import { DeletionCatchUp } from "../../apps/server/src/deletion-catch-up.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
-import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
+import { DATABASE_BUSY_MESSAGE, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
 import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
 import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.js";
 import { LongWriteWorld } from "../helpers/long-write.js";
@@ -89,6 +89,37 @@ describe("the API and long writes", () => {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }, 20_000);
+
+  it("answers reads while writes wait B for a lock nobody announced, each on its own", async () => {
+    const world = new LongWriteWorld();
+    worlds.push(world);
+    const store = world.open();
+    const { id } = world.project(store, "apiary");
+    const server = createServer(createApiHandler(store));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    await world.worker({ type: "hold", announced: false });
+    const started = performance.now();
+    const writes = Array.from({ length: 4 }, () =>
+      fetch(`http://127.0.0.1:${port}/api/projects/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "renamed" }),
+      }),
+    );
+    await new Promise((wake) => setTimeout(wake, 500));
+    const read = performance.now();
+    expect((await fetch(`http://127.0.0.1:${port}/api/health`)).status).toBe(200);
+    expect(performance.now() - read).toBeLessThan(ANSWERS_WITHIN_MS);
+    for (const answer of await Promise.all(writes)) {
+      expect(answer.status).toBe(503);
+      expect(await answer.text()).toContain(DATABASE_BUSY_MESSAGE);
+    }
+    // Four waits of 5 s one after another, as the writes' own waits were, would be 20 s.
+    expect(performance.now() - started).toBeLessThan(8_000);
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }, 30_000);
 
   it("pays, once it listens, the rewrite an interrupted deletion owes, and exits cleanly", async () => {
     const world = owing();

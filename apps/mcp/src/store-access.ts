@@ -58,8 +58,8 @@ export function isTransientStartupFailure(failure: McpStartupFailure): boolean {
 
 /**
  * One open attempt at the start, which waits for nothing: a client gives up a server that is slow to start. Then a call
- * opens it, waiting out an announced long write as a save does, or once more for the 5 s of any other lock. For one retry
- * interval after a call failed the others answer with its failure, so those that queued behind it do not each wait too.
+ * opens it, waiting for a lock as a save does, on a timer (`outwaitLongWrite`). For one retry interval after a call
+ * failed the others answer with its failure, so a lock that stays is not waited for again by each.
  */
 export class McpStoreAccess {
   private store: WorkIntelligenceStore | undefined;
@@ -89,11 +89,11 @@ export class McpStoreAccess {
     return this.failure;
   }
 
-  /** The store, opened by `deadline` (`performance.now()`), and one wait of a connection after it, at the latest. */
+  /** The store, opened by `deadline` (`performance.now()`) at the latest. */
   public async resolve(deadline = performance.now() + SAVE_WAIT_MS): Promise<StoreResolution> {
     if (this.mayOpen()) {
       try {
-        await outwaitLongWrite(this.databasePath, deadline, (waitMs) => this.openOnce(waitMs));
+        await outwaitLongWrite(this.databasePath, deadline, () => this.openOnce());
       } catch (error) {
         this.fail(error);
         this.lastFailureAt = this.now();
@@ -113,14 +113,10 @@ export class McpStoreAccess {
     );
   }
 
-  /** Another call may have opened it while this one waited. One that waits here holds up the others, so it answers them. */
-  private openOnce(lockTimeoutMs: number): void {
-    try {
-      this.store ??= this.open({ lockTimeoutMs });
-      this.failure = undefined;
-    } finally {
-      if (lockTimeoutMs > 0) this.lastFailureAt = this.now();
-    }
+  /** Another call may have opened it while this one waited. */
+  private openOnce(): void {
+    this.store ??= this.open({ lockTimeoutMs: 0 });
+    this.failure = undefined;
   }
 
   private fail(error: unknown): void {
