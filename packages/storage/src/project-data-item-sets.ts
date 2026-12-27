@@ -11,6 +11,7 @@ import {
   missingItemId,
   projectedRows,
   rankListed,
+  readAsStored,
   type MemberRow,
   type PlacedRow,
   type Placement,
@@ -142,7 +143,10 @@ function fileSide(file: readonly ProjectDataRow[], list: string[] | undefined, f
 /** The rows of one Session from both sides, one per ID: the winning side's copy where it has one. */
 function mergedRows(local: readonly LocalItem[], fromFile: readonly SideItem[], fileWins: boolean): SideItem[] {
   const merged = new Map<string, SideItem>();
-  const fromHere = local.map((row): SideItem => ({ ...row, winner: !fileWins, recorded: true }));
+  // A file that wins gives its own list, in the words of today's rules, so the local rows are read the same way. Where
+  // the local list stays, they are matched with it, stored text with stored text.
+  const read = fileWins ? readAsStored(local, (row) => row.retiredAt === null) : local;
+  const fromHere = read.map((row): SideItem => ({ ...row, winner: !fileWins, recorded: true }));
   for (const row of fileWins ? [...fromFile, ...fromHere] : [...fromHere, ...fromFile]) {
     if (!merged.has(row.id)) merged.set(row.id, row);
   }

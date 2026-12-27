@@ -193,6 +193,61 @@ describe.each(IMPORT_PATHS)("item rows on import (%s)", (path) => {
     expect(itemsOf(a, sessionId).find((item) => item.id === left.id)).toMatchObject({ retiredAt: expect.any(String) });
   });
 
+  it.each(["completed", "pending"] as const)(
+    "keeps a %s item stored before a masking rule, where a newer file lists it and has no row for it",
+    (status) => {
+      const token = `ghp_${"A1b2".repeat(9)}`;
+      const { all, sessionId } = machines(["Water the figs", `Rotate ${token}`]);
+      const [a, b] = all as [Machine, Machine];
+      const item = itemsOf(a, sessionId)[1]!;
+      // The words as a release from before the rule stored them on this computer only.
+      a.db.prepare("UPDATE outstanding_items SET text = ? WHERE id = ?").run(`Rotate ${token}`, item.id);
+      a.db
+        .prepare("UPDATE sessions SET work_summary_json = replace(work_summary_json, ?, ?) WHERE id = ?")
+        .run(item.text, `Rotate ${token}`, sessionId);
+      if (status !== "pending") a.store.updateOutstandingItemStatus(item.id, status);
+      rewrite(b, sessionId, [`Rotate ${token}`, "Water the figs"]);
+      const bundle = fileOf(b);
+      bundle.tables.outstanding_items = bundle.tables.outstanding_items.filter((row) => row.id !== item.id);
+      bundle.tables.outstanding_item_events = bundle.tables.outstanding_item_events.filter(
+        (event) => event.item_id !== item.id,
+      );
+      const request = requestOf(bundle, a);
+
+      const preview = a.store.previewProjectDataImport(request);
+      expect(preview.replacedLocal).toEqual({});
+      const result = importThrough(path, a.store, bundle, request);
+
+      const rows = itemsOf(a, sessionId);
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toEqual({ id: item.id, position: 0, text: item.text, status, retiredAt: null });
+      expect(listViolations(a.db)).toEqual([]);
+      expect(result.changed).toBe(preview.writesData);
+      expect(importThrough(path, a.store, bundle, request).changed).toBe(false);
+    },
+  );
+
+  it("leaves an item stored before a masking rule on the local list that stored it", () => {
+    const token = `ghp_${"A1b2".repeat(9)}`;
+    const { all, sessionId } = machines([`Rotate ${token}`, "Water the figs"]);
+    const [a, b] = all as [Machine, Machine];
+    const bundle = fileOf(b);
+    const masked = itemsOf(a, sessionId)[0]!.text;
+    // Both the list and the row, as a release from before the rule stored them on this computer only.
+    a.db.prepare("UPDATE outstanding_items SET text = ? WHERE text = ?").run(`Rotate ${token}`, masked);
+    a.db
+      .prepare("UPDATE sessions SET work_summary_json = replace(work_summary_json, ?, ?) WHERE id = ?")
+      .run(masked, `Rotate ${token}`, sessionId);
+    const before = itemsOf(a, sessionId);
+    const request = requestOf(bundle, a, "merge");
+
+    expect(a.store.previewProjectDataImport(request).replacedLocal).toEqual({});
+    importThrough(path, a.store, bundle, request);
+
+    expect(before[0]!.text).toContain(token);
+    expect(itemsOf(a, sessionId)).toEqual(before);
+  });
+
   it("writes a backup when only the places of local rows are wrong", () => {
     const { all, sessionId } = machines(["Prune the pears"]);
     const [a] = all as [Machine];
