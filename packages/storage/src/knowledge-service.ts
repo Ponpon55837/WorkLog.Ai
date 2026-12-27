@@ -43,12 +43,13 @@ import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf 
 import {
   broadChangesSince,
   catchUpStaleness,
+  countLaterSessions,
   laterChanges,
   newestChanges,
   readStaleness,
   shownChanges,
   type LaterChange,
-  type ShownChanges,
+  type LaterCount,
 } from "./knowledge-staleness.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
 import {
@@ -282,10 +283,10 @@ function withdrawConvention(
   return true;
 }
 
-function countsOf({ changes, direct }: ShownChanges): LaterCounts {
+function countsOf({ sessions, direct }: LaterCount): LaterCounts {
   return {
-    sessionCount: changes.length,
-    ...(direct === undefined ? {} : { directSessions: direct, areaSessions: changes.length - direct }),
+    sessionCount: sessions,
+    ...(direct === undefined ? {} : { directSessions: direct, areaSessions: sessions - direct }),
   };
 }
 
@@ -553,7 +554,7 @@ export class KnowledgeService {
       const state = pending ? { completeness: pending } : {};
       if (!told) return state;
       const newest = newestChanges(this.db, [id], this.readScope).get(id);
-      const later = shownChanges(this.db, [id], 0).get(id);
+      const later = countLaterSessions(this.db, id);
       const broad = broadChangesSince(this.db, id);
       return {
         ...state,
@@ -615,9 +616,9 @@ export class KnowledgeService {
       if (shown === undefined)
         return new Map([...laterChanges(this.db, ids)].map(([id, changes]) => [id, { changes }]));
       return new Map(
-        [...shownChanges(this.db, ids, shown)].map(([id, later]) => [
+        [...shownChanges(this.db, ids, shown)].map(([id, { changes, direct, newest }]) => [
           id,
-          { changes: later.changes, shown: { sessions: later.newest, counts: countsOf(later) } },
+          { changes, shown: { sessions: newest, counts: countsOf({ sessions: changes.length, direct }) } },
         ]),
       );
     });
