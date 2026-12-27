@@ -16,8 +16,8 @@ const ANSWERS_ITSELF = ["/api/health", "/api/system/status", "/api/backups"];
 /** An open stream, whose first answer comes before any read. */
 const STREAM = "/api/events";
 /**
- * Takes its request to work on, a write that a GET does and nothing can put off: under a lock it is refused after the
- * wait of its connection.
+ * Takes a pending request to work on, a write that a GET does and nothing can put off: under a lock it is refused after
+ * the wait of its connection.
  */
 const CLAIM = "/api/reports/synthesis-requests/:requestId/context";
 /** What a route needs to get past its input check, where the ids in the path are not enough. */
@@ -68,8 +68,8 @@ async function fixture() {
   });
   const { port } = server.address() as { port: number };
   const queries = QUERIES(root);
-  const get = async (pattern: string) => {
-    const path = pattern.replace(/:sessionId/gu, made.session.id).replace(/:\w+/gu, "none");
+  const get = async (pattern: string, id = "none") => {
+    const path = pattern.replace(/:sessionId/gu, made.session.id).replace(/:\w+/gu, id);
     const query = new URLSearchParams(queries[pattern]).toString();
     const answer = await fetch(`http://127.0.0.1:${port}${path}?${query}`);
     return { status: answer.status, body: await answer.text() };
@@ -109,10 +109,12 @@ describe("a REST read while another process writes for long", () => {
   it("waits for no lock on any route, the index rows and stalled requests it writes in passing included", async () => {
     const { databasePath, store, root, get } = await fixture();
     leaveUpkeep(store, root);
+    const pending = store.requestReportSynthesis({ projectRoot: root, period: "week" });
+    if (pending.outcome !== "report_synthesis_request") throw new Error(pending.outcome);
     const waits = watchWriteLocks(store.databaseHandle);
     const holder = holdLongWrite(databasePath);
     try {
-      for (const pattern of patterns.filter((each) => each !== CLAIM)) {
+      for (const pattern of patterns) {
         const started = performance.now();
         const { status } = await get(pattern);
         expect(status, pattern).not.toBe(503);
@@ -121,7 +123,7 @@ describe("a REST read while another process writes for long", () => {
       expect(waits.length).toBeGreaterThan(0);
       expect(new Set(waits)).toEqual(new Set([0]));
       const started = performance.now();
-      expect((await get(CLAIM)).status).toBe(503);
+      expect((await get(CLAIM, pending.request.id)).status).toBe(503);
       expect(performance.now() - started).toBeLessThan(DEFAULT_BUSY_TIMEOUT_MS + ANSWERS_WITHIN_MS);
     } finally {
       holder.release();
