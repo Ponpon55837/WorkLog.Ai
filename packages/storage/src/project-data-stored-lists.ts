@@ -1,6 +1,4 @@
 import {
-  MAX_STORED_APPLIES_TO_ENTRIES,
-  MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   readStoredJsonTimes,
   readStoredTime,
   TIME_COLUMNS,
@@ -12,17 +10,16 @@ import {
   type TimeJsonField,
 } from "@work-intelligence/core";
 import {
-  importedKnowledgePageSectionsSchema,
   isCommitPrefix,
   isFullOid,
   isValidBranchName,
   MAX_PROJECT_DATA_VALUE_LENGTH,
   projectDataValueTooLongMessage,
-  reportPresentationStateSchema,
 } from "@work-intelligence/schema";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { redactRow } from "./project-data-export.js";
+import { jsonShapeIssue } from "./project-data-json-shapes.js";
 
 interface StoredListIssue {
   path: (string | number)[];
@@ -148,37 +145,6 @@ function parsedList(value: ProjectDataRow[string] | undefined): unknown[] | unde
   }
 }
 
-interface CheckedColumn {
-  readonly column: string;
-  readonly schema: { safeParse(value: unknown): { success: boolean } };
-  readonly expected: string;
-}
-
-const PAGE_SECTIONS: CheckedColumn = {
-  column: "sections_json",
-  schema: importedKnowledgePageSectionsSchema,
-  expected: "不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 是文字清單。",
-};
-/** The JSON columns whose shape an import checks: a reader of the row fails on any other. */
-const CHECKED_JSON: Partial<Record<ProjectDataTable, CheckedColumn>> = {
-  report_presentations: {
-    column: "state_json",
-    schema: reportPresentationStateSchema,
-    expected: "遮蔽憑證之後不是有效的報告排版設定。",
-  },
-  knowledge_pages: PAGE_SECTIONS,
-  knowledge_page_versions: PAGE_SECTIONS,
-};
-
-function hasShape(value: ProjectDataRow[string] | undefined, { schema }: CheckedColumn): boolean {
-  if (typeof value !== "string") return false;
-  try {
-    return schema.safeParse(JSON.parse(value)).success;
-  } catch {
-    return false;
-  }
-}
-
 /** The row with its stored list in its one spelling; the same row when nothing changes. */
 function compactStoredLists(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
   const column = STORED_LISTS[table];
@@ -270,11 +236,10 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
 }
 
 /**
- * Why an import refuses the row it would store (`importedForm`'s row), or undefined. Four checks, all on the stored
- * value and none on the file's: a stored value is at most 2,000,000 characters and a report presentation's state is
- * valid (redaction lengthens a value, so the file's own check does not bound what is stored); a page's sections have
- * the shape its readers need; appliesTo is at most 100
- * strings of at most 4,096 characters. A row that fails would fail the same check when its export is imported, so this
+ * Why an import refuses the row it would store (`importedForm`'s row), or undefined. Two checks, both on the stored
+ * value and not on the file's, because redaction lengthens a value: it is at most 2,000,000 characters, and each JSON
+ * column has the shape its readers need (`jsonShapeIssue`; appliesTo is at most 100 strings of at most 4,096
+ * characters). A row that fails would fail the same check when its export is imported, so this
  * refuses nothing that could be exported and imported again. Within the appliesTo bound a compact list is below
  * MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list an import
  * stores. Together: every row an import stores exports and imports again as the same row.
@@ -297,24 +262,10 @@ export function storedRowIssue(
         path: ["tables", table, index, column],
         message: projectDataValueTooLongMessage(["tables", table, index, column]),
       };
-  const checked = CHECKED_JSON[table];
-  if (checked && !hasShape(row[checked.column], checked))
-    return {
-      path: ["tables", table, index, checked.column],
-      message: `tables.${table}[${index}].${checked.column} ${checked.expected}`,
-    };
-  if (table !== "knowledge" && table !== "knowledge_candidates") return undefined;
-  const value = row.applies_to_json;
-  if (value === undefined || value === null) return undefined;
-  const list = parsedList(value);
-  if (
-    list !== undefined &&
-    list.length <= MAX_STORED_APPLIES_TO_ENTRIES &&
-    list.every((entry) => typeof entry === "string" && entry.length <= MAX_STORED_APPLIES_TO_ENTRY_LENGTH)
-  )
-    return undefined;
+  const shape = jsonShapeIssue(table, row);
+  if (shape === undefined) return undefined;
   return {
-    path: ["tables", table, index, "applies_to_json"],
-    message: `tables.${table}[${index}].applies_to_json 必須是最多 ${MAX_STORED_APPLIES_TO_ENTRIES} 筆、每筆最多 ${MAX_STORED_APPLIES_TO_ENTRY_LENGTH.toLocaleString("en-US")} 字元的文字清單（遮蔽憑證之後計算）。`,
+    path: ["tables", table, index, shape.column],
+    message: `tables.${table}[${index}].${shape.column} ${shape.expected}`,
   };
 }
