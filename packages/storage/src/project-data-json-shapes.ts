@@ -1,0 +1,186 @@
+import {
+  MAX_STORED_APPLIES_TO_ENTRIES,
+  MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
+  type PROJECT_DATA_EXPORT_COLUMNS,
+  type ProjectDataRow,
+  type ProjectDataTable,
+} from "@work-intelligence/core";
+import {
+  importedAgentReviewPagesSchema,
+  importedAgentReviewResultsSchema,
+  importedAppliesToSchema,
+  importedChangedFileChangesSchema,
+  importedChangedFilesProvenanceSchema,
+  importedChangedFilesSchema,
+  importedConventionWithdrawalSchema,
+  importedEventDetailsSchema,
+  importedKnowledgePageSectionsSchema,
+  importedKnowledgeReviewSchema,
+  importedKnowledgeSnapshotSchema,
+  importedReportBlocksSchema,
+  importedTextListSchema,
+  importedVerificationSchema,
+  importedWorkSummarySchema,
+  reportPresentationStateSchema,
+} from "@work-intelligence/schema";
+
+interface ColumnShape {
+  readonly schema: { safeParse(value: unknown): { success: boolean } };
+  readonly expected: string;
+}
+
+/** A column whose shape `createProjectDataRowChecker` checks on the file's row; masking never changes its value. */
+type CheckedWithRow = "row checker";
+
+type JsonColumn<Table extends ProjectDataTable> = Extract<
+  (typeof PROJECT_DATA_EXPORT_COLUMNS)[Table][number],
+  `${string}_json`
+>;
+
+/** Every exported JSON column has an entry, so a column added without one does not compile. */
+type ImportedJsonShapes = {
+  readonly [Table in ProjectDataTable as [JsonColumn<Table>] extends [never] ? never : Table]: {
+    readonly [Column in JsonColumn<Table>]: ColumnShape | CheckedWithRow;
+  };
+};
+
+export interface ColumnShapeIssue {
+  column: string;
+  expected: string;
+}
+
+const TEXT_LIST: ColumnShape = { schema: importedTextListSchema, expected: "必須是文字清單。" };
+const APPLIES_TO: ColumnShape = {
+  schema: importedAppliesToSchema,
+  expected: `必須是最多 ${MAX_STORED_APPLIES_TO_ENTRIES} 筆、每筆最多 ${MAX_STORED_APPLIES_TO_ENTRY_LENGTH.toLocaleString("en-US")} 字元的文字清單（遮蔽憑證之後計算）。`,
+};
+const WORK_SUMMARY: ColumnShape = {
+  schema: importedWorkSummarySchema,
+  expected: "不是有效的工作摘要：必須是物件，outcomes、scope、decisions、verification、nextSteps 若有就是文字清單。",
+};
+const VERIFICATION_EXPECTED =
+  "不是有效的驗證結果：必須是物件，有文字的 status，summary 若有就是文字，gaps 若有就是文字清單。";
+const VERIFICATION: ColumnShape = { schema: importedVerificationSchema, expected: VERIFICATION_EXPECTED };
+const OPTIONAL_VERIFICATION: ColumnShape = {
+  schema: importedVerificationSchema.nullable(),
+  expected: VERIFICATION_EXPECTED,
+};
+const SNAPSHOT_EXPECTED =
+  "不是有效的知識內容：必須是物件，有文字的 title 和 body，tags、references 是文字清單，appliesTo 若有也是。";
+const PAGE_SECTIONS: ColumnShape = {
+  schema: importedKnowledgePageSectionsSchema,
+  expected: "不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 是文字清單。",
+};
+const REPORT_BLOCKS: ColumnShape = {
+  schema: importedReportBlocksSchema,
+  expected: "不是有效的報告段落：必須是清單，每段有文字的 title 和 detail，sourceSessionIds 是文字清單。",
+};
+
+/** The shape an import needs of each JSON column it stores: a reader fails on any other, or takes it for empty. */
+const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
+  sessions: {
+    work_summary_json: WORK_SUMMARY,
+    changed_files_json: { schema: importedChangedFilesSchema, expected: "必須是清單。" },
+    changed_files_provenance_json: {
+      schema: importedChangedFilesProvenanceSchema,
+      expected: "不是有效的檔案來源：必須是清單，每筆有文字的 path，sources 是文字清單，references 若有也是。",
+    },
+    changed_file_changes_json: {
+      schema: importedChangedFileChangesSchema,
+      expected: "不是有效的檔案變更：必須是清單，每筆有文字的 path 和 status，previousPath 若有就是文字。",
+    },
+    verification_json: OPTIONAL_VERIFICATION,
+  },
+  work_events: { details_json: { schema: importedEventDetailsSchema, expected: "必須是物件。" } },
+  session_verification_updates: { previous_json: OPTIONAL_VERIFICATION, resulting_json: VERIFICATION },
+  session_work_summary_updates: {
+    work_summary_json: WORK_SUMMARY,
+    previous_work_summary_json: WORK_SUMMARY,
+    resulting_work_summary_json: WORK_SUMMARY,
+  },
+  knowledge: {
+    tags_json: TEXT_LIST,
+    references_json: TEXT_LIST,
+    applies_to_json: APPLIES_TO,
+    review_json: {
+      schema: importedKnowledgeReviewSchema,
+      expected: "不是有效的待確認紀錄：必須是物件，有文字的 reason 和 at，sessionId 若有就是文字。",
+    },
+    convention_withdrawal_json: {
+      schema: importedConventionWithdrawalSchema,
+      expected: "不是有效的慣例撤回紀錄：必須是物件，有文字的 at、by 和 reason。",
+    },
+  },
+  knowledge_pages: { sections_json: PAGE_SECTIONS },
+  knowledge_page_versions: { sections_json: PAGE_SECTIONS },
+  knowledge_audit: {
+    before_json: { schema: importedKnowledgeSnapshotSchema.nullable(), expected: SNAPSHOT_EXPECTED },
+    after_json: { schema: importedKnowledgeSnapshotSchema, expected: SNAPSHOT_EXPECTED },
+    changed_fields_json: TEXT_LIST,
+  },
+  knowledge_feedback: { seen_json: "row checker" },
+  knowledge_candidate_requests: { source_session_ids_json: TEXT_LIST },
+  knowledge_candidates: {
+    tags_json: TEXT_LIST,
+    references_json: TEXT_LIST,
+    applies_to_json: APPLIES_TO,
+    overlaps_json: "row checker",
+  },
+  report_synthesis_requests: { calendar_json: "row checker", source_session_ids_json: TEXT_LIST },
+  report_presentations: {
+    // The row checker accepts the file's value; masking may lengthen it past the schema's bounds.
+    state_json: { schema: reportPresentationStateSchema, expected: "遮蔽憑證之後不是有效的報告排版設定。" },
+  },
+  report_summaries: {
+    themes_json: REPORT_BLOCKS,
+    highlights_json: REPORT_BLOCKS,
+    verification_json: REPORT_BLOCKS,
+    comparison_json: REPORT_BLOCKS,
+    risks_json: REPORT_BLOCKS,
+    decisions_json: REPORT_BLOCKS,
+    next_steps_json: REPORT_BLOCKS,
+    source_session_ids_json: TEXT_LIST,
+  },
+  metadata_backfill_requests: { source_session_ids_json: TEXT_LIST },
+  agent_review_requests: {
+    completion_pages_json: {
+      schema: importedAgentReviewPagesSchema,
+      expected: "不是有效的知識頁清單：每筆有文字的 slug 和 title，reasons 是文字清單。",
+    },
+  },
+  agent_review_submissions: {
+    results_json: {
+      schema: importedAgentReviewResultsSchema,
+      expected: "不是有效的審查結果：必須是清單，每筆有文字的 itemKind、itemId 和 outcome。",
+    },
+  },
+};
+
+/** The same table by column, built once: the check runs for every row of a file. */
+const TABLE_SHAPES = new Map(
+  Object.entries(IMPORTED_JSON_SHAPES).map(
+    ([table, columns]: [string, Record<string, ColumnShape | CheckedWithRow>]) => [
+      table,
+      Object.entries(columns).flatMap(([column, shape]) => (shape === "row checker" ? [] : [{ column, ...shape }])),
+    ],
+  ),
+);
+
+function hasShape(value: string, { schema }: ColumnShape): boolean {
+  try {
+    return schema.safeParse(JSON.parse(value)).success;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The first JSON column of a row to store that is not in its shape. A value that is not text (NULL, or a column an older
+ * file does not have) is not a shape: the row checker says which columns may be without one.
+ */
+export function jsonShapeIssue(table: ProjectDataTable, row: ProjectDataRow): ColumnShapeIssue | undefined {
+  return TABLE_SHAPES.get(table)?.find((shape) => {
+    const value = row[shape.column];
+    return typeof value === "string" && !hasShape(value, shape);
+  });
+}

@@ -90,6 +90,7 @@ import { knowledgePageHeadingSchema, sessionReferenceSchema, storedRecordIdSchem
 export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
+export * from "./imported-json.js";
 import { cursorSchema } from "./cursor.js";
 import { COMMIT_PREFIX_MESSAGE, COMMIT_PREFIX_PATTERN, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
 export {
@@ -1386,17 +1387,6 @@ export const storedKnowledgePageSectionsSchema = z.array(
       sourcedThrough: z.iso.datetime({ offset: true }).nullable().optional(),
     })
     .strict(),
-);
-/**
- * What every reader of a stored page needs of its sections, for an import, which refuses nothing any version wrote: the
- * bounds above are not in it, because masking may lengthen a stored text.
- */
-export const importedKnowledgePageSectionsSchema = z.array(
-  z.looseObject({
-    heading: z.string(),
-    content: z.string(),
-    sourceSessionIds: z.array(z.string()).optional(),
-  }),
 );
 const storedTimeSchema = z.iso.datetime({ offset: true });
 /** `knowledge.review_json` as stored. */
@@ -2889,7 +2879,7 @@ export function createProjectDataRowChecker(
     if (tooDeep) {
       addIssue({
         path: ["tables", table, index, tooDeep[0]],
-        message: `${table}.${boundedText(tooDeep[0])} 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
+        message: `tables.${table}[${index}].${boundedText(tooDeep[0])} 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
       });
       return;
     }
@@ -2933,15 +2923,18 @@ export function createProjectDataRowChecker(
       if (!valid)
         addIssue({
           path: ["tables", table, index],
-          message: "Invalid report presentation state or revision.",
+          message: `tables.${table}[${index}].state_json 或 revision 不是有效的報告排版設定。`,
         });
     }
     if (table === "knowledge_feedback" && !validStoredSeen(row.seen_json))
-      addIssue({ path: [index, "seen_json"], message: "seen_json 必須是 Session ID 的 JSON 陣列。" });
+      addIssue({
+        path: ["tables", table, index, "seen_json"],
+        message: `tables.${table}[${index}].seen_json 必須是 Session ID 的 JSON 陣列。`,
+      });
     if (table === "knowledge_candidates" && !validStoredOverlaps(row.overlaps_json))
       addIssue({
         path: ["tables", table, index, "overlaps_json"],
-        message: "Invalid knowledge candidate overlap advisory.",
+        message: `tables.${table}[${index}].overlaps_json 不是有效的重複提示。`,
       });
     if (
       table === "report_synthesis_requests" &&
@@ -2968,7 +2961,7 @@ export function createProjectDataRowChecker(
       if (problem)
         addIssue({
           path: ["tables", table, index, "calendar_json"],
-          message: `report_synthesis_requests.calendar_json ${problem}.`,
+          message: `tables.${table}[${index}].calendar_json ${problem}.`,
         });
     }
     if (table === "report_summaries" && row.is_current !== undefined && row.is_current !== 0 && row.is_current !== 1)
@@ -3021,7 +3014,7 @@ export function createProjectDataRowChecker(
       } else if (required.has(column) ? typeof value !== "string" : value !== null && typeof value !== "string") {
         addIssue({
           path: ["tables", table, index, column],
-          message: `${table}.${column} 必須是文字或允許的空值。`,
+          message: `tables.${table}[${index}].${column} 必須是文字或允許的空值。`,
         });
       }
       const timeColumn = typeof value === "string" ? timeColumns.get(column) : undefined;
@@ -3037,7 +3030,7 @@ export function createProjectDataRowChecker(
         } catch {
           addIssue({
             path: ["tables", table, index, column],
-            message: `${table}.${column} 必須包含有效的 JSON。`,
+            message: `tables.${table}[${index}].${column} 必須包含有效的 JSON。`,
           });
         }
       }
