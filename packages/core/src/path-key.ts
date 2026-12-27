@@ -9,6 +9,9 @@ export const MAX_CHANGED_PATH_LENGTH = 1_000;
 /** Matches exactly the spellings that `pathExact` changes in more than a trailing `/`. */
 const RESPELLED = /[\\\p{Surrogate}]|\/\/|(?:^|\/)\.(?:\/|$)/u;
 
+/** What Unicode composition can change. */
+const BEYOND_ASCII = /[\u0080-\uffff]/;
+
 function respell(spelling: string): string {
   return spelling
     .replace(/\p{Surrogate}/gu, "\ufffd")
@@ -36,5 +39,5 @@ export function pathExact(spelling: string): string | undefined {
  * final `ς` and a `Σ` with a letter or an extension after it, full-width letters and ligatures stay apart.
  */
 export function pathKey(exact: string): string {
-  return exact.normalize("NFC").toLowerCase().normalize("NFC");
+  return BEYOND_ASCII.test(exact) ? exact.normalize("NFC").toLowerCase().normalize("NFC") : exact.toLowerCase();
 }

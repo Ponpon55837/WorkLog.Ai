@@ -265,7 +265,7 @@ function store(prepare: PrepareOnce, held: ReadonlyMap<number, Held>): void {
  * anchor is a segment of the path. Patterns and paths are both of that form, so no context is left to cut and equal
  * segments are equal text.
  */
-export function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<Subject> {
+function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<Subject> {
   const anchors = new Map<string, Set<Subject>>();
   for (const subject of subjects) {
     for (const anchor of new Set(subject.patterns.map(appliesToAnchor))) {
