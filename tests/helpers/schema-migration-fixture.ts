@@ -143,6 +143,25 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 86) {
+    // The choices had no stamp before; the triggers on other tables go by name, the table's own with it.
+    for (const name of ["given", "alone", "insert", "update"])
+      db.exec(`DROP TRIGGER trg_stamp_attention_preferences_${name}`);
+    const triggers = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_open_%'")
+      .all() as Array<{ name: string }>;
+    for (const { name } of triggers) db.exec(`DROP TRIGGER ${name}`);
+    db.exec(`DROP TABLE open_sessions;
+    DROP INDEX idx_session_decisions_open;
+    DROP INDEX idx_sessions_missing_details;
+    DROP INDEX idx_attention_preferences_put_away;
+    DROP INDEX ux_attention_preferences_walk_seq;
+    ALTER TABLE attention_preferences DROP COLUMN walk_seq;`);
+    for (const operation of ["insert", "update"])
+      db.exec(earlierDefinitionSql(db, version, "TRIGGER", `trg_data_revision_attention_preferences_${operation}`));
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 78) {
     db.exec(
       "DROP TABLE graph_file_totals; DROP INDEX idx_session_paths_spelling; ALTER TABLE session_paths DROP COLUMN stored_as;",

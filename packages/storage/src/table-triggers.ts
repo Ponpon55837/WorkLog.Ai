@@ -1,6 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { quoteIdentifier } from "./stored-times.js";
 
+/** The value of the data revision counter, as triggers read it. */
+export const CURRENT_REVISION_SQL = "(SELECT data_revision FROM change_revisions WHERE singleton = 1)";
+
 /**
  * Drops every trigger on `table` and returns their SQL in the order they were made, so that running it again gives the
  * same triggers, firing in the same order.

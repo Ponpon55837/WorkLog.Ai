@@ -224,6 +224,7 @@ describe("schema 31 to 33 upgrade", () => {
       "knowledge_page_sources",
       "knowledge_page_state",
       "knowledge_waiting",
+      "open_sessions",
       "path_stats",
       "projection_skips",
       "projection_state",
@@ -243,8 +244,8 @@ describe("schema 31 to 33 upgrade", () => {
       "session_text_terms",
       "session_texts",
     ]);
-    // An empty full-text index holds its version and its structure.
-    const holdsNothing = created.filter((name) => !/^session_text_fts_(config|data)$/.test(name));
+    // An empty full-text index holds its version and its structure; `open_sessions` is filled in from the facts.
+    const holdsNothing = created.filter((name) => !/^(session_text_fts_(config|data)|open_sessions)$/.test(name));
     expect(holdsNothing.map((name) => afterTables[name]!.rows)).toEqual(holdsNothing.map(() => 0));
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
     // The search tables are built again, and the related-work ones went with migration 79.

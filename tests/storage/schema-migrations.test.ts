@@ -273,6 +273,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (85, 'knowledge-page-state', 'fixture')",
   ).run();
+  // Migration 86 stamps `attention_preferences` and reads columns these stubs lack; open-sessions.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (86, 'attention-streams', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

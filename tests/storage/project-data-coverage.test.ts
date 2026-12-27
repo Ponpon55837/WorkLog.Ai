@@ -47,6 +47,7 @@ const KEPT_AFTER_RESTORE: Record<string, string> = {
   database_maintenance_runs: "per-database maintenance history",
   agent_read_audit: "content-free passive log of Agent reads (ids and counts only), pruned by age and count",
   agent_read_audit_records: "id-only index of the Sessions and Knowledge each audited read returned",
+  open_sessions: "which live Sessions have an open decision or item, kept by triggers in the write that changes it",
   change_revisions: "single-row internal database and notification revision bookkeeping, not project data",
 };
 

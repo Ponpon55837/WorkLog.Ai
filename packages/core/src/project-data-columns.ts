@@ -427,4 +427,5 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   outstanding_cleanup_requests: ["walk_seq"],
   report_synthesis_requests: ["read_revision", "walk_seq"],
   metadata_backfill_requests: ["walk_seq"],
+  attention_preferences: ["walk_seq"],
 };

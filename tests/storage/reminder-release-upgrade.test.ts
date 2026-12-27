@@ -48,7 +48,9 @@ function open({ path, backups }: { path: string; backups: string }): WorkIntelli
 
 const database = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
 
-const CHOICES = "SELECT * FROM attention_preferences ORDER BY id";
+// The columns of that release: migration 86 adds a stamp.
+const CHOICES = `SELECT id, project_id, kind, source_id, source_revision, state, snoozed_until, revision, updated_at
+  FROM attention_preferences ORDER BY id`;
 
 function choicesBefore({ path }: { path: string }) {
   const db = new DatabaseSync(path);
