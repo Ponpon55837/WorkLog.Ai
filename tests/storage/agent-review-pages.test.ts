@@ -128,7 +128,9 @@ describe("Agent review completion pages", () => {
     fixture.queue("operations");
     buildProjections(fixture.store);
     const request = fixture.open();
-    fixture.finalize("later");
+    // Finalizing catches the state up, so a write that does not is what leaves it behind.
+    const later = fixture.finalize("later");
+    fixture.store.setSessionVoid({ sessionId: later.sessionId, voided: true, reason: "Fictional mistake." });
     expect(isProjectionCurrent(fixture.db, KNOWLEDGE_PAGE_STATE)).toBe(false);
 
     fixture.tick();

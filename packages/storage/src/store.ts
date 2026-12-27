@@ -3378,8 +3378,8 @@ export class WorkIntelligenceStore {
       // Reminders after the commit, outside the write lock; a failed lookup only omits its reminder. The answer does
       // not tell "none" from "could not be looked up": the write stands either way, and a reminder is a function of
       // the committed rows, so the same request sent again with its idempotencyKey (a duplicate, which writes no fact;
-      // derived data is caught up at most once) looks them up again. A duplicate writes no links, so the pending items of the linked Sessions
-      // come back under relatedOutstandingItems instead of continuedOutstandingItems.
+      // derived data is caught up at most once) looks them up again. A duplicate writes no links, so the pending items
+      // of the linked Sessions come back under relatedOutstandingItems instead of continuedOutstandingItems.
       runAfterImmediateTransaction(this.db, () => {
         try {
           if (somePageWaits(this.knowledgePageList, session.projectId))
