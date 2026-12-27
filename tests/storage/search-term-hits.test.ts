@@ -56,7 +56,7 @@ function termReads(store: WorkIntelligenceStore, input: Parameters<WorkIntellige
   const { value, totals } = withReadProbe(store.databaseHandle, () => store.recall(input));
   const reads = [...totals.bySql]
     .filter(([sql]) => /\bsearch_fts/u.test(sql) && !sql.includes("bm25"))
-    .map(([sql, { executions, rows }]) => [sql.slice(0, sql.indexOf("(") + 1) || sql, executions, rows]);
+    .map(([sql, { executions, rows, aggregatedRows }]) => [sql.split(" FROM ")[0], executions, rows, aggregatedRows]);
   return { hits: value.outcome === "recall" ? value.hits.length : -1, reads };
 }
 
@@ -81,19 +81,24 @@ describe("the hits of a query's terms", () => {
     expect(termReads(store, { q: "alpha", limit: 5 })).toEqual({ hits: 5, reads: [] });
   });
 
-  it("reads each term once and the number of chunks from the record", () => {
-    const { store } = corpus();
-    const chunks = ["SELECT block FROM search_fts_data WHERE id = 1", 1, 1];
-    const once = (hits: number, sql: string, terms: number) => ({
+  it("reads each term once, its hits in sight of the probe, and the number of chunks from the record", () => {
+    const { store, db } = corpus();
+    const chunks = ["SELECT block", 1, 1, 0];
+    const once = (hits: number, sql: string, terms: string[]) => ({
       hits,
-      reads: [chunks, [sql, terms, terms]].reverse(),
+      reads: [
+        [sql, terms.length, terms.length, truth(db, terms).sets.reduce((sum, { size }) => sum + size, 0)],
+        chunks,
+      ],
     });
-    const list = "SELECT json_group_array(";
-    const count = "SELECT COUNT(";
-    expect(termReads(store, { q: "alpha bravo charlie", limit: 5 })).toEqual(once(5, list, 3));
-    expect(termReads(store, { q: "bravo zzyzx", limit: 5 })).toEqual(once(5, list, 2));
+    const count = "SELECT COUNT(*) AS count";
+    const list = `${count}, json_group_array(id) AS ids`;
+    expect(termReads(store, { q: "alpha bravo charlie", limit: 5 })).toEqual(
+      once(5, list, ["alpha", "bravo", "charlie"]),
+    );
+    expect(termReads(store, { q: "bravo zzyzx", limit: 5 })).toEqual(once(5, list, ["bravo", "zzyzx"]));
     expect(termReads(store, { q: "alpha bravo", limit: 5, from: "2001-01-01", to: "2001-01-02" })).toEqual(
-      once(0, count, 2),
+      once(0, count, ["alpha", "bravo"]),
     );
   });
 });
