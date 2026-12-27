@@ -71,12 +71,15 @@ function world() {
       verdicts: [{ itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm", reason: "It still holds." }],
     });
   buildProjections(store);
-  const saveElsewhere = () =>
-    finalize(
+  /** A save, and a void after it: the answer to a save catches the pages up itself. */
+  const saveElsewhere = () => {
+    const saved = finalize(
       other,
       "sheds",
       Array.from({ length: 100 }, (_, index) => `src/sheds/${index}.ts`),
     );
+    other.setSessionVoid({ sessionId: saved, voided: true, reason: "Recorded by mistake." });
+  };
   return { store, root, projectId, knowledgeId, sessionId, review, submit, saveElsewhere };
 }
 
