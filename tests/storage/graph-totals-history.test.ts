@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { totalsOfFacts } from "../helpers/graph-totals-truth.js";
 import { all } from "../helpers/projector-toy.js";
 import { runReadHistories, type Opened } from "../helpers/session-paths-world.js";
+import { whileWriteLocked } from "../helpers/write-lock.js";
 
 const HISTORIES = Number(process.env.HISTORIES ?? 30);
 const FIRST_SEED = Number(process.env.FIRST_SEED ?? 20_000);
@@ -33,13 +34,16 @@ function check({ store, db }: Opened, next: (n: number) => number): void {
     const { totalNodes, totalEdges, totalNodesByKind } = graph;
     return { totalNodes, totalEdges, totalNodesByKind };
   };
-  const [session] = all<{ id: string }>(db, "SELECT id FROM sessions ORDER BY id LIMIT 1");
+  const [session] = all<{ id: string; changed_files_json: string }>(
+    db,
+    "SELECT id, changed_files_json FROM sessions ORDER BY id LIMIT 1",
+  );
   if (session && next(6) === 0) {
-    // Inside a transaction no read catches the projection up, so these are the totals while it is behind.
-    db.exec("BEGIN");
-    db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run('["behind.ts"]', session.id);
-    assert.deepEqual(totals(), totalsOfFacts(db));
-    db.exec("ROLLBACK");
+    // The totals while the projection is behind.
+    const list = db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?");
+    list.run('["behind.ts"]', session.id);
+    assert.deepEqual(whileWriteLocked(db, totals), totalsOfFacts(db));
+    list.run(session.changed_files_json, session.id);
     seen.behind += 1;
   }
   assert.deepEqual(totals(), totalsOfFacts(db));

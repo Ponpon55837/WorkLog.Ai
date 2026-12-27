@@ -8,6 +8,8 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { endChildren } from "../helpers/end-children.js";
 import { pagesWorld, type PagesWorld } from "../helpers/knowledge-page-standings.js";
 import { pagesHeld, pagesTruth } from "../helpers/knowledge-page-truth.js";
@@ -48,7 +50,7 @@ async function start(mode: "write" | "import", ...args: string[]): Promise<Other
   return { turn: () => void child.stdin!.write("go\n"), ended };
 }
 
-const count = (sql: string) => (world.db.prepare(sql).get() as { n: number }).n;
+const count = (sql: string, db = world.db) => (db.prepare(sql).get() as { n: number }).n;
 
 function saveAgain(key: string): string {
   const page = { projectRoot: world.root, slug: "architecture" };
@@ -110,14 +112,19 @@ describe("the state of the Knowledge pages with two processes", () => {
     const before = count("SELECT COUNT(*) AS n FROM sessions");
     const other = await start("import", bundle);
     const seen = { complete: new Set<number>(), pending: 0 };
+    // It catches nothing up, so its answer can be asked inside the transaction the truth is read in.
+    const reader = new WorkIntelligenceStore(join(world.directory, "w.sqlite"), {
+      mode: "read-only",
+      expectedSchemaVersion: LATEST_SCHEMA_VERSION,
+    });
     const read = () => {
-      // Outside a transaction it may catch up; inside one it reads the same moment as the truth.
       world.store.listKnowledgePagesByCursor({});
-      world.db.exec("BEGIN");
+      const db = reader.databaseHandle;
+      db.exec("BEGIN");
       try {
-        const list = world.store.listKnowledgePagesByCursor({});
+        const list = reader.listKnowledgePagesByCursor({});
         if (list.outcome !== "knowledge_page_list") throw new Error(list.outcome);
-        const truth = pagesTruth(world.db);
+        const truth = pagesTruth(db);
         if (list.totals === undefined) {
           expect(list.completeness).toMatchObject({ state: "pending" });
           expect(list.items.every((item) => item.newSessionCount === undefined)).toBe(true);
@@ -130,9 +137,9 @@ describe("the state of the Knowledge pages with two processes", () => {
           const page = of.get(item.id)!;
           expect([item.newSessionCount, item.lateSessionCount]).toEqual([page.after + page.late, page.late]);
         }
-        seen.complete.add(count("SELECT COUNT(*) AS n FROM sessions"));
+        seen.complete.add(count("SELECT COUNT(*) AS n FROM sessions", db));
       } finally {
-        world.db.exec("ROLLBACK");
+        db.exec("ROLLBACK");
       }
     };
     // One read before the import, for certain, and the others while it runs.
@@ -144,6 +151,7 @@ describe("the state of the Knowledge pages with two processes", () => {
     }
     settle(world.db, KNOWLEDGE_PAGE_STATE, 7);
     read();
+    reader.close();
     expect(seen.complete.size).toBeGreaterThan(1);
     expect(pagesHeld(world.db)).toEqual(pagesTruth(world.db));
   }, 90_000);
