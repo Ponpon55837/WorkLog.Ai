@@ -2525,10 +2525,14 @@ export type FinalizeRejectionCode =
   | "started_after_completed"
   | GitRejectionCode;
 
+/** The input a rejected finalize names. */
+export type FinalizeRejectionField =
+  "supersededOutstandingItemIds" | "contradictedKnowledgeIds" | "startedAt" | "git.commitSha";
+
 export interface FinalizeRejectedResult {
   outcome: "rejected";
   code: FinalizeRejectionCode;
-  field: string;
+  field: FinalizeRejectionField;
   ids?: string[];
   reason: string;
   fix: string;
@@ -4332,35 +4336,42 @@ export interface OutstandingCleanupProposalQuery {
   pageSize?: number;
 }
 
-export interface OutstandingCleanupRejectedResult {
+/** Why a request for a cleanup is refused. */
+export type OutstandingCleanupCreateRejectedReason =
+  "idempotency_conflict" | "active_request_exists" | "too_many_items";
+
+/** Why submitted proposals are refused. */
+export type OutstandingCleanupSubmitRejectedReason =
+  | "invalid_items"
+  | "invalid_proposals"
+  | "invalid_evidence"
+  | "stale_proposal"
+  | "already_examined"
+  | "idempotency_conflict"
+  | "request_closed";
+
+export interface OutstandingCleanupRejectedResult<
+  Reason extends string = OutstandingCleanupCreateRejectedReason | OutstandingCleanupSubmitRejectedReason,
+> {
   outcome: "rejected";
-  reason:
-    | "invalid_items"
-    | "invalid_proposals"
-    | "invalid_evidence"
-    | "stale_proposal"
-    | "already_examined"
-    | "idempotency_conflict"
-    | "request_closed"
-    | "active_request_exists"
-    | "too_many_items";
+  reason: Reason;
   itemIds?: string[];
   evidenceIssues?: OutstandingCleanupEvidenceIssue[];
   requestId?: string;
   hint?: string;
 }
 
-export type OutstandingCleanupFailure =
-  OutstandingCleanupRejectedResult | ProjectIdSkippedResult | { outcome: "not_found"; requestId: string };
+type OutstandingCleanupUnrefused = ProjectIdSkippedResult | { outcome: "not_found"; requestId: string };
+export type OutstandingCleanupFailure = OutstandingCleanupRejectedResult | OutstandingCleanupUnrefused;
 export type CreateOutstandingCleanupRequestResult =
   | { outcome: "outstanding_cleanup_request_created"; request: OutstandingCleanupRequest; duplicate: boolean }
   | { outcome: "not_needed"; projectId: string }
-  | OutstandingCleanupRejectedResult
+  | OutstandingCleanupRejectedResult<OutstandingCleanupCreateRejectedReason>
   | ProjectIdSkippedResult;
 export type RequestOutstandingCleanupResult =
   | Extract<CreateOutstandingCleanupRequestResult, { outcome: "outstanding_cleanup_request_created" | "not_needed" }>
   | { outcome: "outstanding_cleanup_request_active"; request: OutstandingCleanupRequest }
-  | OutstandingCleanupRejectedResult
+  | OutstandingCleanupRejectedResult<OutstandingCleanupCreateRejectedReason>
   | KnowledgeCandidateSkippedResult;
 export type OutstandingCleanupRequestListResult =
   | { outcome: "outstanding_cleanup_requests"; requests: OutstandingCleanupRequest[]; pageInfo: PageInfo }
@@ -4405,7 +4416,8 @@ export type SubmitOutstandingCleanupProposalsResult =
       proposalIds: string[];
       duplicate: boolean;
     }
-  | OutstandingCleanupFailure;
+  | OutstandingCleanupRejectedResult<OutstandingCleanupSubmitRejectedReason>
+  | OutstandingCleanupUnrefused;
 export type OutstandingCleanupProposalListResult =
   | {
       outcome: "outstanding_cleanup_proposals";
@@ -4608,16 +4620,24 @@ export type AgentReviewRejectedReason =
   /** An overturn named a decision that no longer stands; `requestId` names the request of the one that does. */
   | "decision_changed"
   /** An overturn named a Knowledge revision that is no longer current: the record changed after it was read. */
-  | "knowledge_changed"
-  /** What later work says of the Knowledge could not be read yet: nothing was written, and the same call can be sent again. */
-  | "staleness_pending";
+  | "knowledge_changed";
+
+/** Why a request for an Agent review is refused. */
+export type AgentReviewCreateRejectedReason = Extract<AgentReviewRejectedReason, "idempotency_conflict">;
+
+/**
+ * Why verdicts are refused. `index_behind`: what later work says of the Knowledge could not be read, so nothing was
+ * written; the same verdicts under the same key are taken once it can be (`completeness` says why it could not).
+ */
+export type AgentReviewSubmitRejectedReason =
+  Extract<AgentReviewRejectedReason, "idempotency_conflict" | "request_not_open"> | "index_behind";
 
 export type AgentReviewSkippedResult = KnowledgeCandidateSkippedResult | ProjectIdSkippedResult;
 
+type AgentReviewUnrefused = AgentReviewSkippedResult | { outcome: "not_found"; requestId?: string; itemId?: string };
+
 export type AgentReviewFailure =
-  | AgentReviewSkippedResult
-  | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string }
-  | { outcome: "not_found"; requestId?: string; itemId?: string };
+  AgentReviewUnrefused | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string };
 
 /**
  * Which active Knowledge later work put in doubt could not be told in full, so a snapshot may lack some of it
@@ -4640,7 +4660,8 @@ export type CreateAgentReviewRequestResult =
   | { outcome: "agent_review_not_needed"; projectId: string; reason: string }
   /** Nothing could be placed in a snapshot, but some Knowledge was not checked: not the same as nothing to review. */
   | { outcome: "agent_review_unchecked"; projectId: string; unchecked: AgentReviewUnchecked }
-  | AgentReviewFailure;
+  | { outcome: "rejected"; reason: AgentReviewCreateRejectedReason; requestId?: string }
+  | AgentReviewUnrefused;
 
 export type RequestAgentReviewResult = CreateAgentReviewRequestResult;
 
@@ -4710,7 +4731,14 @@ export type SubmitAgentReviewVerdictsResult =
       /** `completeness` is present only while the state of the pages is behind the records: the list may miss a page. */
       completion?: { knowledgePages: AgentReviewKnowledgePage[]; completeness?: Completeness };
     }
-  | AgentReviewFailure;
+  | {
+      outcome: "rejected";
+      reason: AgentReviewSubmitRejectedReason;
+      requestId?: string;
+      /** With `index_behind` only. */
+      completeness?: PendingCompleteness;
+    }
+  | AgentReviewUnrefused;
 
 export type CancelAgentReviewRequestResult =
   { outcome: "agent_review_request_cancelled"; request: AgentReviewRequest; duplicate: boolean } | AgentReviewFailure;

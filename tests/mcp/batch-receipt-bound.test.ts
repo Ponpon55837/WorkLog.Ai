@@ -844,6 +844,14 @@ describe(VERDICTS, () => {
     expect(
       made(VERDICTS, toAgentReviewVerdictsReceipt(input, { outcome: "rejected", reason: IMPORTED } as any, AROUND)),
     ).toEqual({ outcome: "rejected", reason: "other", server: SERVER });
+    const completeness = { state: "pending" as const, projection: "session_paths", reason: "behind" as const };
+    const behind = { outcome: "rejected", reason: "index_behind", requestId: WIDE_ID, completeness } as const;
+    expect(made(VERDICTS, toAgentReviewVerdictsReceipt(input, behind, AROUND))).toEqual({
+      outcome: "rejected",
+      reason: "index_behind",
+      completeness: { state: "pending", reason: "behind" },
+      server: SERVER,
+    });
     const { world, ids, submit } = await requested(2);
     expect(
       await call(world, VERDICTS, { requestId: WIDE_ID, idempotencyKey: "k", verdicts: decisions(ids) }),

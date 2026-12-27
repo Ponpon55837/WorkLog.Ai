@@ -6,6 +6,9 @@ import {
   KNOWLEDGE_PAGE_WARNING_CODES,
   type KnowledgePageLimits,
   type KnowledgePageRecord,
+  type KnowledgePageLimit,
+  type KnowledgePageSectionChanges,
+  type KnowledgePageStatus,
 } from "@work-intelligence/core";
 import type { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
@@ -35,6 +38,7 @@ import {
   within,
   type Leaf,
   type Shape,
+  everyCode,
 } from "./receipt-shape.js";
 
 // The receipts of the Knowledge page writes. The request holds the sections, headings and source ids, so a receipt names
@@ -67,12 +71,14 @@ const SENT_SOURCES = groupsOf(
   SOURCE_POSITION,
   KNOWLEDGE_PAGE_MAX_SECTIONS * MAX_SENT_SOURCES,
 );
+const SECTION_CHANGE_KINDS = everyCode<keyof KnowledgePageSectionChanges>({
+  replaced: true,
+  added: true,
+  removed: true,
+  unchanged: true,
+});
 /** `replaced`, `added` and `unchanged` are positions in `upsertSections`, `removed` in `removeHeadings`. */
-const SECTION_CHANGES = groupsOf(
-  ["replaced", "added", "removed", "unchanged"],
-  SECTION_POSITION,
-  2 * KNOWLEDGE_PAGE_MAX_SECTIONS,
-);
+const SECTION_CHANGES = groupsOf(SECTION_CHANGE_KINDS, SECTION_POSITION, 2 * KNOWLEDGE_PAGE_MAX_SECTIONS);
 /** The list of the request, to positions in it. */
 const SENT_HEADINGS = groupsOf(
   ["sections", "upsertSections", "removeHeadings"],
@@ -88,7 +94,7 @@ const SLUG: Leaf = { width: 42 };
 const PAGE = {
   slug: SLUG,
   version: COUNT,
-  status: oneOf("empty", "fresh", "has_new_data"),
+  status: oneOf(...everyCode<KnowledgePageStatus>({ empty: true, fresh: true, has_new_data: true })),
   newSessionCount: COUNT,
   needsReview: TRUE,
   updateRequestedAt: INSTANT,
@@ -101,7 +107,10 @@ const SIZE = {
   maxContentChars: COUNT,
 } as const satisfies Shape;
 /** `near`: the limits the page is close to; `headings`: how many of its largest sections could move. */
-const SPLIT = { near: subsetOf("sections", "content"), headings: COUNT } as const satisfies Shape;
+const SPLIT = {
+  near: subsetOf(...everyCode<KnowledgePageLimit>({ sections: true, content: true })),
+  headings: COUNT,
+} as const satisfies Shape;
 
 const WARNINGS = subsetOf(...KNOWLEDGE_PAGE_WARNING_CODES);
 
@@ -220,7 +229,7 @@ const headingPositions = (sent: ReturnType<typeof sentHeadings>) =>
 
 function sectionChangesOf(input: SaveRequest, changes: NonNullable<SavedResult["sectionChanges"]>) {
   const changeOf = new Map(
-    (["replaced", "added", "removed", "unchanged"] as const).flatMap((change) =>
+    SECTION_CHANGE_KINDS.flatMap((change) =>
       (changes[change] ?? []).map((heading) => [headingKey(heading), change] as const),
     ),
   );

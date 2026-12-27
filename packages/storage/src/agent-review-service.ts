@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  AGENT_REVIEW_KNOWLEDGE_OUTCOMES,
   AGENT_ANSWER_CHARACTERS,
   SERVER_STATUS_RESERVE,
   KEYSET_CURSOR_SHAPES,
@@ -218,9 +219,15 @@ type OverturnDetail = Pick<
 
 type CurrentRows = Omit<PendingRows, "items">;
 
+/** The refusal of verdicts that nothing was written for. */
+type IndexBehind = { reason: "index_behind"; completeness: PendingCompleteness };
+
 type Decided =
   | { outcome: AgentReviewItemOutcome; knowledgeId?: string; redactions?: RedactionSummary; conventionWithdrawn?: true }
-  | { outcome: "knowledge_rejected"; knowledgeOutcome: string; knowledgeReason?: string };
+  | { outcome: "knowledge_rejected"; knowledgeOutcome: KnowledgeFailureOutcome; knowledgeReason?: string };
+
+/** The listed outcomes are every one a refused write can have, or `knowledgeRejected` does not compile. */
+type KnowledgeFailureOutcome = (typeof AGENT_REVIEW_KNOWLEDGE_OUTCOMES)[number];
 
 type KnowledgeWriteFailure =
   | Exclude<RecordKnowledgeResult, { outcome: "knowledge_recorded" }>
@@ -421,8 +428,9 @@ function knowledgeFingerprint(row: KnowledgeRow, later: LaterSessions | undefine
   ]);
 }
 
-function withheld({ scans }: Pick<CurrentRows, "scans">): boolean {
-  return scans.some((scan) => !flagsTold(scan));
+/** Why the rows cannot tell what later work says of them; undefined when they can. */
+function withheld({ scans }: Pick<CurrentRows, "scans">): PendingCompleteness | undefined {
+  return scans.find((scan) => !flagsTold(scan));
 }
 
 function currentOf(item: ItemRow, rows: CurrentRows): { pending: boolean; fingerprint: string } | undefined {
@@ -704,7 +712,7 @@ export class AgentReviewService {
       const rows = pending();
       markActive(this.db, AGENT_REVIEW_REQUESTS, current.id);
       const applied = this.apply(current, rootPath, input, normalized, hash, rows);
-      return applied ? { applied } : { outcome: "rejected", reason: "staleness_pending", requestId: current.id };
+      return "applied" in applied ? applied : { outcome: "rejected", requestId: current.id, ...applied };
     });
     if (!("applied" in outcome)) return outcome;
     const request = this.request(row.id)!;
@@ -1386,10 +1394,11 @@ export class AgentReviewService {
     normalized: readonly NormalizedVerdict[],
     hash: string,
     pending: PendingRows,
-  ): Applied | undefined {
+  ): { applied: Applied } | IndexBehind {
     const submissionId = randomUUID();
     const at = nowIso();
-    if (withheld(pending)) return undefined;
+    const behind = withheld(pending);
+    if (behind) return { reason: "index_behind", completeness: behind };
     const redactions: RedactionSummary[] = [];
     const resultByKey = new Map<string, AgentReviewVerdictResult>();
     for (const verdict of normalized) {
@@ -1453,7 +1462,7 @@ export class AgentReviewService {
       .run(submissionId, request.id, request.project_id, input.idempotencyKey, hash, JSON.stringify(results.value), at);
     if (input.complete === true) this.close(request, "completed", at);
     else this.settle(request.id, at);
-    return { results: results.value, redactions: combineRedactionSummaries(...redactions) };
+    return { applied: { results: results.value, redactions: combineRedactionSummaries(...redactions) } };
   }
 
   private close(request: RequestRow, status: "completed" | "cancelled", at: string): void {
