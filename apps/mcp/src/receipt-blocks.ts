@@ -1,5 +1,6 @@
 import {
   CURSOR_DATABASE_HASH_LENGTH,
+  PROJECT_STATUSES,
   REFUSAL_CAUSES,
   SENSITIVE_DATA_KINDS,
   VERIFICATION_STATUSES,
@@ -18,6 +19,7 @@ import {
   INSTANT,
   Receipt,
   UNKNOWN_CODE,
+  everyCode,
   boundOf,
   count,
   instant,
@@ -70,7 +72,7 @@ export function putServer(
 /** A Session's `writeRevision`: the database hash, a dot and a safe integer (`sessionRevision`), in quotes. */
 export const REVISION: Leaf = { width: CURSOR_DATABASE_HASH_LENGTH + 1 + String(Number.MAX_SAFE_INTEGER).length + 2 };
 
-const EXECUTION_STATUSES = ["completed"] as const satisfies readonly ExecutionStatus[];
+export const EXECUTION_STATUSES = everyCode<ExecutionStatus>({ completed: true });
 
 /** Which Session was written and what it is now; everything else of it is read with work_get_session. */
 export const SESSION = {
@@ -190,7 +192,7 @@ export function putPrivateTags(
 /** Nothing was read or written: the project is not recorded, or for `cause`. */
 export const SKIPPED = {
   outcome: oneOf("skipped"),
-  projectStatus: oneOf("tracked", "paused", "ignored", "unregistered"),
+  projectStatus: oneOf(...PROJECT_STATUSES),
   matchingProjects: COUNT,
   cause: oneOf(...REFUSAL_CAUSES),
   server: SERVER,

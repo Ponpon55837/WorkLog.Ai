@@ -22,6 +22,7 @@ import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { stalenessPending, withholdStaleness } from "../helpers/staleness-pending.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 
 const REPOSITORY = resolve(import.meta.dirname, "../..");
 const stores: WorkIntelligenceStore[] = [];
@@ -689,21 +690,55 @@ describe("Evidence that arrives while a Knowledge item is under review", () => {
     ]);
   });
 
-  it("takes no verdict while it cannot tell what later work changed, and the same one once it can", () => {
-    const reviewed = reviewedSinceJune(0);
-    const request = reviewed.open();
-    const restore = withholdStaleness(reviewed.db);
-    const send = () =>
-      reviewed.store.submitAgentReviewVerdicts({
+  it.each<[reason: "newer_version" | "rebuilding" | "behind", hold: (reviewed: Reviewed) => () => void]>([
+    ["newer_version", ({ db }) => withholdStaleness(db)],
+    // Rows of an older projection, as after an upgrade: the app's sweep rebuilds them, a call does not.
+    [
+      "rebuilding",
+      ({ db, store }) => {
+        db.prepare("UPDATE projection_state SET version = version - 1 WHERE name = ?").run(SESSION_PATHS.name);
+        return () => buildProjections(store);
+      },
+    ],
+    // A later write that no read has caught up, and a call with no time for it; sending again catches up itself.
+    [
+      "behind",
+      ({ finalize, store }) => {
+        const elsewhere = finalize("elsewhere", ["docs/notes.md"]);
+        store.setSessionVoid({ sessionId: elsewhere, voided: true, reason: "A duplicate." });
+        let now = 0;
+        const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 60_000));
+        return () => void clock.mockRestore();
+      },
+    ],
+  ])(
+    "takes no verdict while its rows are %s, and the same one under the same key once they can be read",
+    (reason, hold) => {
+      const reviewed = reviewedSinceJune(0);
+      const request = reviewed.open();
+      const release = hold(reviewed);
+      const send = () =>
+        reviewed.store.submitAgentReviewVerdicts({
+          requestId: request.id,
+          idempotencyKey: "submit-1",
+          verdicts: [verdict(reviewed.id, "confirm")],
+        });
+      const stored = () =>
+        reviewed.db.prepare("SELECT COUNT(*) AS count FROM agent_review_submissions").get() as { count: number };
+      expect(send()).toEqual({
+        outcome: "rejected",
+        reason: "index_behind",
         requestId: request.id,
-        idempotencyKey: "submit-1",
-        verdicts: [verdict(reviewed.id, "confirm")],
+        completeness: stalenessPending(reason),
       });
-    expect(send()).toMatchObject({ outcome: "rejected", reason: "staleness_pending" });
-    expect(reviewed.itemRow(reviewed.id)).toMatchObject({ outcome: null, verdict: null });
-    restore();
-    expect(send()).toMatchObject({ results: [{ itemId: reviewed.id, outcome: "applied" }] });
-  });
+      expect(reviewed.itemRow(reviewed.id)).toMatchObject({ outcome: null, verdict: null });
+      expect(stored().count).toBe(0);
+      release();
+      expect(send()).toMatchObject({ duplicate: false, results: [{ itemId: reviewed.id, outcome: "applied" }] });
+      expect(send()).toMatchObject({ duplicate: true, results: [{ itemId: reviewed.id, outcome: "applied" }] });
+      expect(stored().count).toBe(1);
+    },
+  );
 
   it("applies a verdict when an earlier Session was only retitled or given a file the Knowledge does not cover", () => {
     const reviewed = reviewedSinceJune(1);

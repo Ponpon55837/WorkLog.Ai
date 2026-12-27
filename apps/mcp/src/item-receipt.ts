@@ -29,6 +29,7 @@ import {
   within,
   type Leaf,
   type Shape,
+  everyCode,
 } from "./receipt-shape.js";
 
 // The receipts of the operations that write one item of a Session or a project: evidence, a diagram, a Knowledge item.
@@ -201,7 +202,9 @@ const UPDATE_KNOWLEDGE_SHAPES = {
   knowledge_updated: { outcome: oneOf("knowledge_updated"), ...WRITTEN_KNOWLEDGE },
   rejected: {
     outcome: oneOf("rejected"),
-    reason: oneOf("superseded_by_active"),
+    reason: oneOf(
+      ...everyCode<Extract<UpdateKnowledgeResult, { outcome: "rejected" }>["reason"]>({ superseded_by_active: true }),
+    ),
     successorId: ID,
     successorIdOmitted: TOO_WIDE,
     server: SERVER,

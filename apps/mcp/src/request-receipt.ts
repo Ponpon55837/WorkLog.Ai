@@ -17,6 +17,8 @@ import {
   type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
   type ReportSynthesisRequest,
+  type AgentReviewCreateRejectedReason,
+  type OutstandingCleanupCreateRejectedReason,
 } from "@work-intelligence/core";
 import {
   AGENT_REVIEW_UNCHECKED_GUIDANCE,
@@ -55,6 +57,7 @@ import {
   within,
   type Leaf,
   type Shape,
+  everyCode,
 } from "./receipt-shape.js";
 
 type Result<Method extends keyof WorkIntelligenceStore> = WorkIntelligenceStore[Method] extends (
@@ -377,8 +380,11 @@ export function toReportSaveReceipt(result: ReportSaveResult, around: ReceiptSur
   return receipt.value;
 }
 
-/** The refusals `requestForRoot` can answer with; the others of the type belong to submitting and withdrawing. */
-const CLEANUP_REFUSALS = ["idempotency_conflict", "too_many_items", "active_request_exists"] as const;
+const CLEANUP_REFUSALS = everyCode<OutstandingCleanupCreateRejectedReason>({
+  idempotency_conflict: true,
+  too_many_items: true,
+  active_request_exists: true,
+});
 
 const CLEANUP_SHAPES = {
   outstanding_cleanup_request_created: {
@@ -454,7 +460,11 @@ const REVIEW_SHAPES = {
   },
   agent_review_not_needed: codeOnly("agent_review_not_needed"),
   agent_review_unchecked: { outcome: oneOf("agent_review_unchecked"), unchecked: UNCHECKED, server: SERVER },
-  rejected: { outcome: oneOf("rejected"), reason: oneOf("idempotency_conflict"), server: SERVER },
+  rejected: {
+    outcome: oneOf("rejected"),
+    reason: oneOf(...everyCode<AgentReviewCreateRejectedReason>({ idempotency_conflict: true })),
+    server: SERVER,
+  },
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<ReviewResult["outcome"], Shape>;

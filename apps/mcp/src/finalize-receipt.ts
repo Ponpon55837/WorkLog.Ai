@@ -1,14 +1,17 @@
 import {
   VERIFICATION_STATUSES,
-  type ExecutionStatus,
   type FinalizeRejectionCode,
   type FinalizeSessionInput,
   type OutstandingItemRejectionCode,
   type PrivateSelectionRejectedResult,
   type TransientNextStepCategory,
+  KEY_CONFLICT_CAUSES,
+  type FinalizeRejectionField,
+  type OutstandingItemRejectionReason,
 } from "@work-intelligence/core";
 import { isCommitSha, type WorkIntelligenceStore } from "@work-intelligence/storage";
 import {
+  EXECUTION_STATUSES,
   REVISION,
   SERVER,
   SKIPPED,
@@ -33,6 +36,7 @@ import {
   within,
   type Leaf,
   type Shape,
+  everyCode,
 } from "./receipt-shape.js";
 
 type FinalizeResult = ReturnType<WorkIntelligenceStore["finalizeSession"]>;
@@ -53,8 +57,6 @@ export const FINALIZE_RECEIPT_BUDGET = 2000;
 // `SHAPES` is the receipt's grammar (`receipt-shape.ts`). Lists are the only parts whose size depends on the data; they
 // are filled last from what the limit leaves (`fill`), so the whole is within the limit by construction once
 // bound(fixed part) is.
-
-const EXECUTION_STATUSES = ["completed"] as const satisfies readonly ExecutionStatus[];
 
 /** A project's id: this product makes it with `randomUUID`, 36 characters. */
 const PROJECT_ID: Leaf = { width: 38 };
@@ -136,18 +138,18 @@ const REJECTION_ACTIONS = {
 } as const satisfies Record<FinalizeRejectionCode, string>;
 const REJECTION_CODES = Object.keys(REJECTION_ACTIONS) as FinalizeRejectionCode[];
 /** Why a private selection was refused (the private-content guide says what each asks for): the write stored nothing. */
-export const PRIVATE_SELECTION_REASONS = [
-  "stale_version",
-  "not_a_block",
-  "field_not_written",
-  "version_required",
-] as const satisfies readonly PrivateSelectionRejectedResult["reason"][];
-const REJECTION_FIELDS = [
-  "supersededOutstandingItemIds",
-  "contradictedKnowledgeIds",
-  "startedAt",
-  "git.commitSha",
-] as const;
+export const PRIVATE_SELECTION_REASONS = everyCode<PrivateSelectionRejectedResult["reason"]>({
+  stale_version: true,
+  not_a_block: true,
+  field_not_written: true,
+  version_required: true,
+});
+const REJECTION_FIELDS = everyCode<FinalizeRejectionField>({
+  supersededOutstandingItemIds: true,
+  contradictedKnowledgeIds: true,
+  startedAt: true,
+  "git.commitSha": true,
+});
 
 /**
  * Why the store left an outstanding item you named unchanged (the item stays as it was). both_lists and no_next_steps
@@ -170,10 +172,13 @@ const UNRESOLVED_CODE_LIST = Object.keys(UNRESOLVED_ACTIONS) as Array<keyof type
 /** The keys every list may hold beside its items. */
 const LIST = { omitted: COUNT, partial: TRUE } as const satisfies Shape;
 
+/** The kind of a stored `SessionCheckout`, or that none is stored. */
+const CHECKOUT_KINDS = everyCode<"main" | "linked" | "unknown">({ main: true, linked: true, unknown: true });
+
 const FINALIZED = {
   outcome: oneOf("finalized"),
   duplicate: BOOL,
-  position: oneOf("main", "linked", "none"),
+  position: oneOf(...everyCode<NonNullable<FinalizedResult["position"]>>({ main: true, linked: true, none: true })),
   gitOmitted: oneOf(...GIT_OMITTED_CODES),
   session: {
     id: ID,
@@ -186,11 +191,17 @@ const FINALIZED = {
     updatedAt: INSTANT,
     writeRevision: REVISION,
     startedAt: INSTANT,
-    startedAtSource: oneOf("events", "server_observed"),
+    // A reported start is what the Agent sent, so it is not answered.
+    startedAtSource: oneOf(
+      ...everyCode<Exclude<NonNullable<FinalizedResult["startedAtSource"]>, "reported">>({
+        events: true,
+        server_observed: true,
+      }),
+    ),
     verificationStatus: oneOf(...VERIFICATION_STATUSES),
     changedFilesCount: COUNT,
     changedFilesDiffer: TRUE,
-    checkout: oneOf("main", "linked", "unknown"),
+    checkout: oneOf(...CHECKOUT_KINDS),
     elsewhere: TRUE,
     commitSha: OID,
     voidedAt: INSTANT,
@@ -220,7 +231,7 @@ const SHAPES = {
   },
   idempotency_conflict: {
     outcome: oneOf("idempotency_conflict"),
-    cause: oneOf("content_differs", "unconfirmed", "key_held_elsewhere"),
+    cause: oneOf(...KEY_CONFLICT_CAUSES, "key_held_elsewhere"),
     sessionId: ID,
     sessionIdOmitted: oneOf("too_wide"),
     suggestedTool: oneOf("work_update_session_summary"),
@@ -235,23 +246,23 @@ const SHAPES = {
   },
 } as const satisfies Record<FinalizeResult["outcome"], Shape>;
 
-export const NEXT_STEP_CATEGORIES = [
-  "uncommitted",
-  "not_pushed",
-  "pending_merge",
-  "ci_running",
-  "phase_not_started",
-  "scope_exclusion",
-  "unverified_platform",
-  "deferred_to_user",
-] as const satisfies readonly TransientNextStepCategory[];
+export const NEXT_STEP_CATEGORIES = everyCode<TransientNextStepCategory>({
+  uncommitted: true,
+  not_pushed: true,
+  pending_merge: true,
+  ci_running: true,
+  phase_not_started: true,
+  scope_exclusion: true,
+  unverified_platform: true,
+  deferred_to_user: true,
+});
 
 /** The widest item of each list (JSON text). */
 const ITEMS = {
   unresolved: {
     id: ID,
     index: COUNT,
-    list: oneOf("resolved", "superseded"),
+    list: oneOf(...everyCode<OutstandingItemRejectionReason["list"]>({ resolved: true, superseded: true })),
     code: oneOf(...UNRESOLVED_CODE_LIST),
     requestId: ID,
   },

@@ -37,6 +37,14 @@ export function boundOf(node: Leaf | Shape): number {
 /** What a stored or imported code this version does not know reads as. */
 export const UNKNOWN_CODE = "other";
 
+/**
+ * Every code of a union, written as the keys of an object: a code left out and a code the union lacks both fail to
+ * compile, which `satisfies readonly Union[]` does only for the second.
+ */
+export const everyCode = <Union extends string = never>(
+  codes: [Union] extends [never] ? never : Record<Union, true>,
+): Union[] => Object.keys(codes) as Union[];
+
 /** One of a closed set of literals, or the one code for any other value. */
 export const oneOf = (...values: readonly string[]): Leaf => ({
   width: Math.max(UNKNOWN_CODE.length, ...values.map((value) => value.length)) + 2,
