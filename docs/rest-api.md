@@ -420,13 +420,13 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 提醒聚合
 
-`GET /api/attention` 接受 `projectId`、`kind`、`view`（`visible` 或 `suppressed`，預設 `visible`）、`limit`（1–50，預設 20）與 `cursor`（上一頁的 `completeness.nextCursor`）；未知參數及無效值回 400 `invalid_input`，不能用的游標（被改過、或來自不同的查詢）回 200 `{ outcome: "invalid_cursor", reason }`。1.8.0 起 `page` 與 `pageSize` 不再接受。kind 為 synthesis、backfill、decision、knowledge、knowledge_page、outstanding 或 metadata。省略專案時只列 tracked 專案；指定不可見專案回 200 `skipped`。全域請求中有任一來源 Session 不存在、作廢或所屬專案不可見，該請求不列出。
+`GET /api/attention` 接受 `projectId`、`kind`、`view`（`visible` 或 `suppressed`，預設 `visible`）、`limit`（1–50，預設 20）與 `cursor`（上一頁的 `completeness.nextCursor`）；未知參數及無效值回 400 `invalid_input`，不能用的游標回 200 `{ outcome: "invalid_cursor", reason }`：`malformed`、`other_query`、`other_version`、`other_database`，或 `data_changed`（第一頁之後有資料寫入，請從第一頁重讀；`view=suppressed` 不會回這個原因）。1.8.0 起 `page` 與 `pageSize` 不再接受。kind 為 synthesis、backfill、decision、knowledge、knowledge_page、outstanding 或 metadata。省略專案時只列 tracked 專案；指定不可見專案回 200 `skipped`。全域請求中有任一來源 Session 不存在、作廢或所屬專案不可見，該請求不列出。
 
-回應 `outcome: attention` 包含 `items`、`completeness` 與 `groups`，第一頁另有 `total` 與 `suppressedCount`。item 是有界來源指標：穩定 tuple ID、kind／sourceId／projectId、最多 500 字標題、reason、可用數量、updatedAt、sourceRevision 與固定種類 target；決策另有 `sessionId`，指向做出它的工作；沒有任意 URL、workspace root、來源全文或內部例外。查看或聚合都不結案，原領域依既有契約處理審閱／確認／取消。
+回應 `outcome: attention` 包含 `items`、`completeness` 與 `groups`，第一頁另有 `total` 與 `suppressedCount`。`items` 的一列是一則提醒，或一組提醒。decision、knowledge 與 knowledge_page 的提醒，同一種類、原因與專案有兩則以上時合成一組：`{ id, kind, reason, projectId, count, updatedAt, preview }`，`id` 是 `kind:reason:projectId`，`count` 是這一組還在等、沒有收起的實際數量，`updatedAt` 是其中最新一則的時間，`preview` 依清單順序列出前 3 則提醒。只有一則時直接回那則提醒；同時指定 `projectId` 與 `kind`，或 `view=suppressed` 時一律逐則列出。提醒是有界來源指標：穩定 tuple ID、kind／sourceId／projectId、最多 500 字標題、reason、可用數量、updatedAt、sourceRevision 與固定種類 target；決策另有 `sessionId`，指向做出它的工作；沒有任意 URL、workspace root、來源全文或內部例外。查看或聚合都不結案，原領域依既有契約處理審閱／確認／取消。
 
-順序固定為（優先序、時間由新到舊、種類、寫入順序由新到舊、決策在 Session 裡的位置），逐頁讀到 `completeness.state` 為 `complete` 就是全部，沒有筆數上限。讀的途中別人寫入時，沒有變動的項目仍然各出現一次。一次請求最多檢查 5,000 則提醒，所以連續很多則都已收起時，一頁可能是空的但仍有 `nextCursor`，帶著它繼續讀即可。
+順序固定為（優先序、時間由新到舊、種類、寫入順序由新到舊、決策在 Session 裡的位置），一組排在它最新一則沒有收起的提醒的位置。`limit` 算的是列數，逐頁讀到 `completeness.state` 為 `complete` 就是全部，沒有上限，每列只出現一次，各列提醒數的總和等於 `total`。游標帶著第一頁的資料版本，途中有寫入（包括收起提醒）時下一頁回 `data_changed`。逐則列出時，一次請求最多檢查 5,000 則提醒，所以連續很多則都已收起時，一頁可能是空的但仍有 `nextCursor`，帶著它繼續讀即可。
 
-`total` 是清單裡的提醒數，不含已收起的；`suppressedCount` 是已收起的數量。兩者都是實際數字，延後是否到期在讀取當時判斷，之後各頁沿用第一頁的時刻。`groups` 逐類回 `state`，第一頁另有該類的 `total`：`complete` 是全部都在；`pending` 是這一類的索引還在整理，可能有提醒沒列出，稍後再讀；`failed` 是這一類讀取失敗，整類不列出也不計入總數，不回錯誤正文，其他類照常。第一頁讀不到的類別記在游標裡，之後各頁照樣整類不列，`groups` 標 `failed`；某一類到後續頁才讀取失敗時，只有從那一頁起標出，所以畫面要把讀過各頁的 `failed` 合起來看。未結項與 metadata 缺口每個專案各一則，count 是該專案的項目數或 Session 數，所以總數是提醒數，不是全部問題數。
+`total` 是清單裡的提醒數，一組以它的每一則計，不含已收起的；`suppressedCount` 是已收起的數量。兩者都是實際數字，延後是否到期在讀取當時判斷，之後各頁沿用第一頁的時刻。`groups` 逐類回 `state`，第一頁另有該類的 `total`：`complete` 是全部都在；`pending` 是這一類的索引還在整理，可能有提醒沒列出，稍後再讀；`failed` 是這一類讀取失敗，整類不列出也不計入總數，不回錯誤正文，其他類照常。第一頁讀不到的類別記在游標裡，之後各頁照樣整類不列，`groups` 標 `failed`；某一類到後續頁才讀取失敗時，只有從那一頁起標出，所以畫面要把讀過各頁的 `failed` 合起來看。未結項與 metadata 缺口每個專案各一則，count 是該專案的項目數或 Session 數，所以總數是提醒數，不是全部問題數。
 
 總覽 URL 使用 attentionProject、attentionKind 與 attentionView。Knowledge 的來源深連結為 `/knowledge/list?project=<id>&knowledge=<id>`，知識頁使用 knowledgePage，補填頁 `/projects/backfill?project=<id>&backfillRequest=<id>`；整理請求不再出現在提醒中（cleanupRequest 只用於整理側面板）。
 
