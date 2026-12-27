@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentReviewContext,
@@ -15,11 +17,13 @@ import type {
 import { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "../../packages/storage/src/agent-review-unchecked.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { spawnBounded } from "../helpers/bounded-process.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { stalenessPending, withholdStaleness } from "../helpers/staleness-pending.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
 
+const REPOSITORY = resolve(import.meta.dirname, "../..");
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
@@ -30,8 +34,8 @@ afterEach(() => {
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-function setup() {
-  const store = new WorkIntelligenceStore(":memory:");
+function setup(database = ":memory:") {
+  const store = new WorkIntelligenceStore(database);
   buildProjections(store);
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
@@ -650,6 +654,40 @@ describe("Evidence that arrives while a Knowledge item is under review", () => {
       ]);
     },
   );
+
+  it("judges a verdict on what another process of the system wrote after the reading, and only then takes the lock", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-processes-"));
+    tempDirs.push(directory);
+    const database = join(directory, "w.sqlite");
+    const fixture = setup(database);
+    vi.setSystemTime(Date.UTC(2029, 11, 1));
+    const cited = fixture.record("cited", ["src/cited.ts"]);
+    const sheds = fixture.record("sheds", ["src/sheds/**"]);
+    fixture.finalize("cited", ["src/cited.ts"]);
+    fixture.finalize("sheds", ["src/sheds/one.ts"]);
+    const request = fixture.open();
+
+    const loader = pathToFileURL(createRequire(join(REPOSITORY, "apps/server/package.json")).resolve("tsx/esm")).href;
+    const worker = join(REPOSITORY, "tests/helpers/knowledge-page-worker.ts");
+    const exec = fixture.db.exec.bind(fixture.db);
+    const ran: string[] = [];
+    const spy = vi.spyOn(fixture.db, "exec").mockImplementation((sql) => {
+      ran.push(sql);
+      // The transaction that writes the verdicts is the first to follow a read of its own: those before it catch up.
+      if (sql.startsWith("BEGIN IMMEDIATE") && ran.includes("BEGIN")) {
+        spy.mockRestore();
+        const args = ["--import", loader, worker, "write", database, fixture.root, "2"];
+        const other = spawnBounded(process.execPath, args, { input: "go\n" });
+        expect(other).toMatchObject({ status: 0, stdout: "ready\ndone\n" });
+      }
+      exec(sql);
+    });
+    const result = fixture.submit(request.id, [verdict(cited, "confirm"), verdict(sheds, "confirm")]);
+    expect(result.results).toEqual([
+      expect.objectContaining({ itemId: cited, outcome: "skipped_stale" }),
+      expect.objectContaining({ itemId: sheds, outcome: "applied" }),
+    ]);
+  });
 
   it("takes no verdict while it cannot tell what later work changed, and the same one once it can", () => {
     const reviewed = reviewedSinceJune(0);
