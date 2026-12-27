@@ -1,5 +1,6 @@
 // What the readers of the Knowledge pages' state say of it: the numbers of the records when it is theirs, and "not yet"
 // with no number while it is behind, never built, passed over a page, or cannot be caught up (#659).
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -11,11 +12,16 @@ let world: PagesWorld;
 beforeEach(() => void (world = pagesWorld(openStore())));
 afterEach(() => closeStore(world));
 
-function pendingOf(store: WorkIntelligenceStore, root?: string) {
+function contextOf(store: WorkIntelligenceStore, root?: string) {
   const context = store.getContext(root);
   if (context.outcome !== "context") throw new Error(context.outcome);
-  const { knowledgePages, knowledgePagesTotal, knowledgePagesCompleteness } = context.pendingRequests;
-  return { knowledgePages, knowledgePagesTotal, knowledgePagesCompleteness };
+  return context;
+}
+
+function pendingOf(store: WorkIntelligenceStore, root?: string) {
+  const context = contextOf(store, root);
+  const { knowledgePages, knowledgePagesOmitted, knowledgePagesCompleteness } = context.pendingRequests;
+  return { knowledgePages, knowledgePagesOmitted, knowledgePagesCompleteness };
 }
 
 describe("the pages that need an update in the startup context", () => {
@@ -25,9 +31,14 @@ describe("the pages that need an update in the startup context", () => {
     { slug: "architecture", status: "has_new_data", newSessionCount: 3, updateRequested: false },
   ].map((page) => ({ title: expect.any(String) as string, ...page }));
 
-  it("names the first ten by reason and time with the total of all, in a project and across them", () => {
+  it("names the first ten by reason and time with how many more there are, in a project and across them", () => {
     for (const root of [world.root, undefined]) {
-      expect(pendingOf(world.store, root)).toEqual({ knowledgePages: listed, knowledgePagesTotal: 3 });
+      expect(pendingOf(world.store, root)).toStrictEqual({
+        knowledgePages: listed,
+        knowledgePagesOmitted: undefined,
+        knowledgePagesCompleteness: undefined,
+      });
+      expect(Object.keys(contextOf(world.store, root).pendingRequests)).not.toContain("knowledgePagesOmitted");
     }
     for (let i = 0; i < 12; i += 1) {
       world.store.requestKnowledgePageUpdate({
@@ -37,12 +48,59 @@ describe("the pages that need an update in the startup context", () => {
         question: "What does it say?",
       });
     }
-    const { knowledgePages, knowledgePagesTotal } = pendingOf(world.store, world.root);
+    const { knowledgePages, knowledgePagesOmitted } = pendingOf(world.store, world.root);
     expect(knowledgePages.map(({ slug }) => slug)).toEqual([
       "pitfalls",
       ...Array.from({ length: 9 }, (_, i) => `asked-${i}`),
     ]);
-    expect(knowledgePagesTotal).toBe(15);
+    expect(knowledgePagesOmitted).toBe(5);
+  });
+
+  it.each([
+    [0, 0],
+    [1, 0],
+    [10, 0],
+    [11, 1],
+    [23, 13],
+  ])("with %i pages waiting counts %i more than it lists, in a whole and in a trimmed context", (waiting, omitted) => {
+    const own = openStore();
+    const root = join(own.directory, "heron");
+    try {
+      const project = own.store.addProject("Heron", root);
+      own.store.updateProject(project.id, { status: "tracked" });
+      buildProjections(own.store);
+      for (let i = 0; i < waiting; i += 1) {
+        own.store.requestKnowledgePageUpdate({
+          projectRoot: root,
+          slug: `asked-${i}`,
+          title: `Page ${i}`,
+          question: "What does it say?",
+        });
+      }
+      const check = () => {
+        const { pendingRequests } = contextOf(own.store, root);
+        expect(pendingRequests.knowledgePages).toHaveLength(waiting - omitted);
+        expect(pendingRequests.knowledgePagesOmitted).toBe(omitted || undefined);
+      };
+      check();
+      expect(contextOf(own.store, root).omitted).toBeUndefined();
+      const long = "Fictional detail. ".repeat(60);
+      for (let i = 0; i < 12; i += 1) {
+        own.store.finalizeSession({
+          projectRoot: root,
+          idempotencyKey: `heavy-${i}`,
+          title: `Heavy ${i}`,
+          summary: long,
+          workSummary: { outcomes: [long], scope: [], decisions: [long], verification: [], nextSteps: [long] },
+          changedFiles: [],
+          verification: { status: "passed" },
+        });
+      }
+      expect(contextOf(own.store, root).omitted).toBeDefined();
+      check();
+    } finally {
+      closeStore(own);
+    }
   });
 
   it("leaves out the pages of a project that is not tracked", () => {

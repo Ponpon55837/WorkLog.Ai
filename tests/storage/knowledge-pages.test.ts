@@ -372,7 +372,6 @@ describe("Knowledge pages", () => {
           { slug: "in-progress", updateRequested: true, newSessionCount: 0 },
           { slug: "architecture", needsReview: true, newSessionCount: 0 },
         ],
-        knowledgePagesTotal: 2,
       },
     });
     const fourth = finalizeWithResult("maintenance-new-4");
@@ -387,7 +386,6 @@ describe("Knowledge pages", () => {
           { slug: "architecture", needsReview: true, newSessionCount: 1 },
           { slug: "pitfalls", newSessionCount: 3 },
         ],
-        knowledgePagesTotal: 3,
       },
     });
   });
