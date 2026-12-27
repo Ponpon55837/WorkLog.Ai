@@ -349,6 +349,8 @@ export class AttentionWorld {
   public now = 1_000;
   private serial = 0;
   private readonly random: () => number;
+  /** What a Session says of its verification; nobody can read `{}`, and what is prepared of paths then says it lacks some. */
+  private readonly verification: string;
 
   public constructor(
     private readonly db: DatabaseSync,
@@ -356,6 +358,7 @@ export class AttentionWorld {
     seed: number,
   ) {
     this.random = mulberry(seed);
+    this.verification = this.chance(0.3) ? "{}" : '{"status":"passed"}';
     for (const table of Object.values(REQUEST_TABLES)) deleting(db, `DELETE FROM ${table}`);
     deleting(db, "DELETE FROM projects");
   }
@@ -424,7 +427,7 @@ export class AttentionWorld {
       created_at: instant(0),
       changed_files_json: JSON.stringify(files),
       changed_files_confirmed: missing ? 0 : 1,
-      verification_json: missing && this.chance(0.5) ? null : "{}",
+      verification_json: missing && this.chance(0.5) ? null : this.verification,
     });
     const drawn = options.decisions === undefined;
     for (let i = 0; i < (options.decisions ?? Math.floor(this.random() * 4)); i += 1)

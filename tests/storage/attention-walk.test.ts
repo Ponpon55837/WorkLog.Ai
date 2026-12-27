@@ -3,6 +3,7 @@ import {
   ATTENTION_KINDS,
   isAttentionItemGroup,
   type AttentionEntry,
+  type AttentionKind,
   type AttentionPage,
   type AttentionQuery,
 } from "../../packages/core/src/index.js";
@@ -128,13 +129,14 @@ function expectList(world: AttentionWorld, label: string) {
     visible,
     away,
     grouped: listed.items.filter(isAttentionItemGroup).length,
+    preparing: groups.some(({ state }) => state === "pending"),
     kinds: rows.map(({ kind }) => kind),
   };
 }
 
 describe("the waiting list read page by page", () => {
   it(`lists what the facts say, over ${HISTORIES} random histories`, { timeout: 115_000 }, () => {
-    const seen = { visible: 0, away: 0, grouped: 0, checks: 0 };
+    const seen = { visible: 0, away: 0, grouped: 0, preparing: 0, checks: 0 };
     const kinds = new Map<string, number>();
     for (let seed = SEED; seed < SEED + HISTORIES; seed += 1) {
       const world = new AttentionWorld(db, truth, seed);
@@ -149,6 +151,7 @@ describe("the waiting list read page by page", () => {
         seen.visible += found.visible.length;
         seen.away += found.away.length;
         seen.grouped += found.grouped;
+        seen.preparing += Number(found.preparing);
         seen.checks += 1;
         for (const kind of found.kinds) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
       }
@@ -156,6 +159,9 @@ describe("the waiting list read page by page", () => {
     console.log(`${HISTORIES} histories from ${SEED}: ${JSON.stringify({ ...seen, ...Object.fromEntries(kinds) })}`);
     expect(seen.away).toBeGreaterThan(0);
     expect(seen.grouped).toBeGreaterThan(0);
+    // What is stored of the paths and what stands in for it while it lacks some.
+    expect(seen.preparing).toBeGreaterThan(0);
+    expect(seen.preparing).toBeLessThan(seen.checks);
     expect(new Set(kinds.keys())).toEqual(new Set(ATTENTION_KINDS));
   });
 
@@ -242,6 +248,40 @@ describe("the waiting list read page by page", () => {
       ]);
     },
   );
+
+  it("goes on with each of several walks of one moment as if it were the only one", () => {
+    const world = new AttentionWorld(db, truth, 17);
+    const [a, b] = [world.project(), world.project()];
+    for (const project of [a, b, a, b, a, b]) world.session(project, { decisions: 1, items: 1, missing: false });
+    // Older than the decisions, so they would be listed after the first page.
+    for (const project of [a, b]) world.request("synthesis", project, "pending", instant(0));
+    const rows = truth.rows();
+    for (const [index, project] of [a, b].entries())
+      for (const kind of ["decision", "synthesis"]) {
+        const row = rows.find((candidate) => candidate.kind === kind && candidate.projectId === project)!;
+        world.choose(row, "hidden", instant(900 + index), 0, seenRevisionOf(row.facts));
+      }
+    settleAttention(db);
+    const walk = walkAt(world);
+    const walks: Array<[AttentionQuery, AttentionKind[]]> = [
+      [{}, []],
+      [{ projectId: a }, []],
+      [{ projectId: b }, []],
+      [{ kind: "decision" }, []],
+      [{}, ["synthesis"]],
+    ];
+    const next = walks.map(([query, leftOut]) => {
+      const page = walk.page({ ...query, limit: 1 }, leftOut);
+      if ("outcome" in page) throw new Error(page.reason);
+      return { ...query, limit: 20, cursor: nextAttentionCursor(page)! };
+    });
+    // Each after every other one, so that none finds what was kept of its own.
+    for (const query of [...next, ...[...next].reverse()])
+      for (const other of next) {
+        pageOf(walk, other);
+        expect(pageOf(walk, query)).toEqual(pageOf(walkAt(world), query));
+      }
+  });
 
   it("goes on past everything that is put away, page by page, and lists what is behind it", () => {
     const world = new AttentionWorld(db, truth, 11);
