@@ -178,7 +178,7 @@ describe("Knowledge trust", () => {
       appliedKnowledgeIds: [applied.id, "missing-knowledge"],
       contradictedKnowledgeIds: [contradicted.id],
     });
-    expect(result.knowledgeWarnings).toEqual(["missing-knowledge: Knowledge was not found in this project."]);
+    expect(result.referenceWarnings).toEqual([{ id: "missing-knowledge", list: "applied", code: "not_found" }]);
     expect(knowledgeById(applied.id)).toMatchObject({
       lastConfirmedSessionId: result.session.id,
       lastConfirmedAt: result.session.completedAt,

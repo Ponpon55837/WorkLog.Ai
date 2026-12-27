@@ -30,8 +30,7 @@ const FIRST_WRITE = [
   "gitOmitted",
   "changedFileChangesSource",
   "baselineChangedFiles",
-  "linkWarnings",
-  "knowledgeWarnings",
+  "referenceWarnings",
   "knowledgeFeedback",
   "timestampWarnings",
   "privateTagWarnings",
@@ -197,27 +196,33 @@ describe("a finalize sent again after what it could not find has arrived", () =>
     const { here, owner, late, arrive } = world();
     const input = request(owner, { parentSessionId: late.session, relatedSessionIds: [GONE] });
     const first = send(here.store, input);
-    expect(first.linkWarnings).toEqual([
-      `${late.session}: The related Session does not exist.`,
-      `${GONE}: The related Session does not exist.`,
-    ]);
+    const gone = { id: GONE, list: "link", code: "related_not_found" } as const;
+    expect(first.referenceWarnings).toEqual([{ ...gone, id: late.session }, gone]);
     expectSaidAgain(here, input, first);
     arrive();
     const again = expectSaidAgain(here, input, first, {
-      linkWarnings: [`${late.session}: Nothing blocks it now; it is still not linked.`, first.linkWarnings![1]!],
+      referenceWarnings: [{ id: late.session, list: "link", code: "open_now" }, gone],
     });
     expect(here.store.getSessionDetail(again.session.id)?.links.items).toEqual([]);
   });
 
-  it("still says the rule was not recorded", () => {
+  it("says of the rule that has arrived that nothing holds it now, until this Session has reported it", () => {
     const { here, owner, late, arrive } = world();
     const known = rule(here, owner, "known");
     const input = request(owner, { appliedKnowledgeIds: [known, late.rule], contradictedKnowledgeIds: [GONE] });
     const first = send(here.store, input);
     expect(first.knowledgeFeedback).toEqual({ applied: 1, contradicted: 0 });
-    expect(first.knowledgeWarnings).toHaveLength(2);
-    arrive();
+    const gone = { id: GONE, list: "contradicted", code: "not_found" } as const;
+    expect(first.referenceWarnings).toEqual([{ id: late.rule, list: "applied", code: "not_found" }, gone]);
     expectSaidAgain(here, input, first);
+    arrive();
+    // Another Session's report does not stand for this one's.
+    send(here.store, request(owner, { idempotencyKey: "reporter", appliedKnowledgeIds: [late.rule] }));
+    const again = expectSaidAgain(here, input, first, {
+      referenceWarnings: [{ id: late.rule, list: "applied", code: "open_now" }, gone],
+    });
+    here.store.updateSessionMetadata({ sessionId: again.session.id, appliedKnowledgeIds: [late.rule] });
+    expectSaidAgain(here, input, first, { referenceWarnings: [gone] });
   });
 });
 
@@ -353,7 +358,7 @@ describe("a finalize sent again once what was left out has been done", () => {
       relation: "related",
       linked: true,
     });
-    expectSaidAgain(here, input, first, { linkWarnings: [first.linkWarnings![1]!] });
+    expectSaidAgain(here, input, first, { referenceWarnings: [first.referenceWarnings![1]!] });
   });
 
   it("tells a superseded item as closed, or as lacking nextSteps, once the record has none", () => {
@@ -375,6 +380,111 @@ describe("a finalize sent again once what was left out has been done", () => {
   });
 });
 
+describe("a finalize sent again once its record was voided", () => {
+  /** A request that leaves one entry in each of its five lists. */
+  const leavingFive = (owner: Owner, change: Change = {}) =>
+    request(owner, {
+      resolvedOutstandingItemIds: [GONE],
+      supersededOutstandingItemIds: ["fictional-other"],
+      relatedSessionIds: [GONE],
+      appliedKnowledgeIds: [GONE],
+      contradictedKnowledgeIds: ["fictional-other"],
+      workSummary: work(["Paint the fence"]),
+      ...change,
+    });
+  const NOTHING_LEFT = { outstandingItemWarnings: undefined, referenceWarnings: undefined };
+
+  it("lists no released item: the call open_now names refuses a voided record", () => {
+    const { here, owner, item } = world();
+    const cleanup = here.store.createOutstandingCleanupRequest({ projectId: owner.id, idempotencyKey: "clean" });
+    if (cleanup.outcome !== "outstanding_cleanup_request_created") throw new Error(cleanup.outcome);
+    const input = request(owner, { completedAt: at(3), resolvedOutstandingItemIds: [item] });
+    const { session } = send(here.store, input);
+    here.store.cancelOutstandingCleanupRequest(cleanup.request.id);
+    here.store.setSessionVoid({ sessionId: session.id, voided: true, reason: "Fictional reason" });
+    expect(send(here.store, input)).not.toHaveProperty("outstandingItemWarnings");
+    expect(
+      here.store.resolveOutstandingItems({ sessionId: session.id, resolvedOutstandingItemIds: [item] }),
+    ).not.toMatchObject({ resolvedOutstandingItemIds: [item] });
+  });
+
+  it("lists nothing of any list, and all of it again once the void is taken back", () => {
+    const { here, owner } = world();
+    const input = leavingFive(owner);
+    const first = send(here.store, input);
+    expect(first.outstandingItemWarnings?.reasons).toHaveLength(2);
+    expect(first.referenceWarnings?.map(({ list }) => list)).toEqual(["link", "applied", "contradicted"]);
+    const { id: sessionId } = first.session;
+    here.store.setSessionVoid({ sessionId, voided: true, reason: "Fictional reason" });
+    expectSaidAgain(here, input, first, NOTHING_LEFT);
+    here.store.setSessionVoid({ sessionId, voided: false });
+    expectSaidAgain(here, input, first);
+  });
+
+  it("says the same of a voided start record in the call that completes it and in its repeat", () => {
+    const { here, owner } = world();
+    const { session } = send(here.store, request(owner, { verification: { status: "in_progress" } }));
+    here.store.setSessionVoid({ sessionId: session.id, voided: true, reason: "Fictional reason" });
+    const input = leavingFive(owner);
+    const first = send(here.store, input);
+    expect(first).toMatchObject({ duplicate: false, session: { voided: { reason: "Fictional reason" } } });
+    expect(first).not.toHaveProperty("outstandingItemWarnings");
+    expect(first).not.toHaveProperty("referenceWarnings");
+    expectSaidAgain(here, input, first);
+  });
+});
+
+describe("a link or a Knowledge id the call left out", () => {
+  it("is told once with its code, however often the request names it", () => {
+    const { here, owner } = world();
+    const input = request(owner, {
+      parentSessionId: GONE,
+      relatedSessionIds: [GONE, "fictional-other", GONE],
+      appliedKnowledgeIds: [GONE, GONE],
+    });
+    const first = send(here.store, input);
+    expect(first.referenceWarnings).toEqual([
+      { id: GONE, list: "link", code: "related_not_found" },
+      { id: "fictional-other", list: "link", code: "related_not_found" },
+      { id: GONE, list: "applied", code: "not_found" },
+    ]);
+    expectSaidAgain(here, input, first);
+  });
+
+  it("is told of a Session of an untracked project, and of the Session itself", () => {
+    const { here, owner } = world();
+    const other = here.project("other");
+    const theirs = here.finalize(other, "theirs", { completedAt: at(1), files: ["src/a.ts"] });
+    here.store.updateProject(other.id, { status: "paused" });
+    const { session } = send(here.store, request(owner, { verification: { status: "in_progress" } }));
+    const input = request(owner, { relatedSessionIds: [theirs, session.id] });
+    const first = send(here.store, input);
+    expect(first.referenceWarnings).toEqual([
+      { id: theirs, list: "link", code: "related_not_tracked" },
+      { id: session.id, list: "link", code: "same_session" },
+    ]);
+    expectSaidAgain(here, input, first);
+    here.store.updateProject(other.id, { status: "tracked" });
+    expectSaidAgain(here, input, first, {
+      referenceWarnings: [{ id: theirs, list: "link", code: "open_now" }, first.referenceWarnings![1]!],
+    });
+  });
+
+  it("is told of Knowledge of another project as not found, and not after it was reported, though the report was taken back", () => {
+    const { here, owner, late, arrive } = world();
+    const theirs = rule(here, here.project("other"), "theirs");
+    const input = request(owner, { appliedKnowledgeIds: [late.rule], contradictedKnowledgeIds: [theirs] });
+    const first = send(here.store, input);
+    const other = { id: theirs, list: "contradicted", code: "not_found" } as const;
+    expect(first.referenceWarnings).toEqual([{ id: late.rule, list: "applied", code: "not_found" }, other]);
+    arrive();
+    const { id: sessionId } = first.session;
+    here.store.updateSessionMetadata({ sessionId, appliedKnowledgeIds: [late.rule] });
+    here.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE session_id = ?").run(at(4), sessionId);
+    expectSaidAgain(here, input, first, { referenceWarnings: [other] });
+  });
+});
+
 describe("what is said of an item left out, for every first reason and every standing", () => {
   const ID = "00000000-0000-4000-8000-0000000000bb";
   const CODES = ["not_found", "other_project", "not_pending", "source_voided", "held_by_cleanup"] as const;
@@ -391,8 +501,8 @@ describe("what is said of an item left out, for every first reason and every sta
     const now: LeftOutNow = {
       items: standing ? [{ id: ID, list, code: standing }] : [],
       hasNextSteps,
-      linked: new Set(),
-      blockedLinks: new Map(),
+      links: { done: new Set(), blocked: new Map() },
+      knowledge: { done: new Set(), blocked: new Map() },
     };
     const input = request({ id: "", root: "/fictional" }, { [`${list}OutstandingItemIds`]: [ID] });
     const entry = { first: { [list]: [[0, first]] } } as never;

@@ -63,7 +63,7 @@ describe("codes beside the sentences of a write's answer", () => {
       code: "related_not_tracked",
       reason: "The related Session belongs to a project that is not tracked.",
     });
-    // Finalize writes the same sentences, as before.
+    // Finalize answers the same code.
     const saved = store.finalizeSession({
       projectRoot: store.getSessionDetail(id)!.project.rootPath,
       idempotencyKey: "linked",
@@ -72,7 +72,9 @@ describe("codes beside the sentences of a write's answer", () => {
       changedFiles: [],
       relatedSessionIds: ["missing"],
     } as FinalizeSessionInput);
-    expect(saved).toMatchObject({ linkWarnings: ["missing: The related Session does not exist."] });
+    expect(saved).toMatchObject({
+      referenceWarnings: [{ id: "missing", list: "link", code: "related_not_found" }],
+    });
   });
 
   it("a key used before: by another request, or by one an earlier version kept too little of", () => {
@@ -139,12 +141,6 @@ describe("codes beside the sentences of a write's answer", () => {
       contradictedKnowledgeIds: ["both", "c: d"],
     });
     expect(result).toMatchObject({
-      knowledgeWarnings: [
-        "both: listed as both applied and contradicted; kept as contradicted.",
-        "a: Knowledge was not found in this project.",
-        "both: Knowledge was not found in this project.",
-        "c: d: Knowledge was not found in this project.",
-      ],
       knowledgeWarningItems: [
         { id: "both", code: "in_both_lists" },
         { id: "a", code: "applied_not_found" },

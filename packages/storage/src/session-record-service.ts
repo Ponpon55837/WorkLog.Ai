@@ -950,9 +950,7 @@ export class SessionRecordService {
           }
         : {}),
       ...(changedFileChangesFollowUp ? { changedFileChangesFollowUp } : {}),
-      ...(knowledgeFeedback.warnings.length > 0
-        ? { knowledgeWarnings: knowledgeFeedback.warnings, knowledgeWarningItems: knowledgeFeedback.warningItems }
-        : {}),
+      ...(knowledgeFeedback.warningItems.length > 0 ? { knowledgeWarningItems: knowledgeFeedback.warningItems } : {}),
       ...(knowledgeFeedback.counts ? { knowledgeFeedback: knowledgeFeedback.counts } : {}),
       ...(completionOmitted ? { gitOmitted: completionOmitted } : {}),
     };

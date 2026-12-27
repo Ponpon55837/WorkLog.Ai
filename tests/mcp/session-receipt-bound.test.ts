@@ -184,7 +184,6 @@ describe("work_update_session_metadata", () => {
       timestampWarningCodes: ["completed_before_started", "started_after_completed", "long_segment"],
       changedFileChangesFollowUp: { missingPaths: [IMPORTED], missingCount: 9_999_999, message: IMPORTED },
       knowledgeFeedback: { applied: 9_999_999, contradicted: 9_999_999 },
-      knowledgeWarnings: times(69, () => IMPORTED),
       knowledgeWarningItems: [
         ...applied.map((id) => ({ id, code: "applied_not_found" })),
         ...contradicted.map((id) => ({ id, code: "contradicted_not_found" })),

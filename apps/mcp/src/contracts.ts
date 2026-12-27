@@ -63,7 +63,7 @@ export const workRecordContract = (language: DisplayLanguage): string =>
  * (verified completion, pointers are not evidence, baselines, times, Knowledge reports) are stated there and not here.
  */
 export const finalizeClosingContract =
-  "Closing contract: supersededOutstandingItemIds needs this Session's nextSteps to replace the older work explicitly. Ambiguous or unsupported items stay pending. Read the diagrams guide before attaching a diagram, and the knowledge guide when you maintained Knowledge pages.";
+  "Closing contract: ambiguous or unsupported items stay pending. Read the knowledge guide when you maintained Knowledge pages.";
 
 /** Closing items after the save: read with the operation that does it, when a receipt calls for it. */
 export const outstandingClosingContract =

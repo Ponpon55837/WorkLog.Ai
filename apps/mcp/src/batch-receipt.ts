@@ -683,7 +683,6 @@ export const NOTICE_KEYS = {
   // The sentences of timestampWarningCodes.
   timestampWarnings: "restated",
   // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds.
-  knowledgeWarnings: "unreachable",
   knowledgeWarningItems: "unreachable",
   knowledgeFeedback: "unreachable",
 } as const satisfies Record<keyof MetadataBackfillNotice, "written" | "restated" | "unreachable">;

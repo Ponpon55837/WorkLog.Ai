@@ -3799,7 +3799,7 @@ export class WorkIntelligenceStore {
 
   /** Reads how what the first call left out stands now; nothing left out, nothing read. */
   private leftOutNow(input: FinalizeSessionInput, entry: FinalizeLogEntry, record: WorkSessionRecord): LeftOutNow {
-    const { resolved, superseded, links } = leftOut(input, entry.first);
+    const { resolved, superseded, links, applied, contradicted } = leftOut(input, entry.first, record);
     const items = this.outstandingItems.explainRejections(record.projectId, {
       unresolvedIds: resolved.ids,
       unsupersededIds: superseded.ids,
@@ -3809,8 +3809,8 @@ export class WorkIntelligenceStore {
       later: { actorSessionId: record.id, actorCompletedAt: record.completedAt },
     });
     const linked = new Set(links.length > 0 ? this.namedAndLinked(record.id, input) : []);
-    const blockedLinks = new Map(
-      links.flatMap(({ id }) => {
+    const blocked = new Map(
+      links.flatMap(([id]) => {
         if (linked.has(id)) return [];
         const code =
           this.linkProblem(record.id, id)?.code ??
@@ -3818,7 +3818,12 @@ export class WorkIntelligenceStore {
         return code ? [[id, code] as const] : [];
       }),
     );
-    return { items, hasNextSteps: (record.workSummary?.nextSteps.length ?? 0) > 0, linked, blockedLinks };
+    return {
+      items,
+      hasNextSteps: (record.workSummary?.nextSteps.length ?? 0) > 0,
+      links: { done: linked, blocked },
+      knowledge: this.knowledgeService.namedKnowledge(record.projectId, record.id, [...applied, ...contradicted]),
+    };
   }
 
   /**

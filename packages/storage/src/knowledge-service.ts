@@ -78,28 +78,15 @@ import { projectAsAsked, refusal } from "./policy-helper.js";
 import { writeFor } from "./observation-stamp.js";
 
 export interface KnowledgeFeedbackResult {
-  warnings: string[];
-  /** The id and the code of each warning, in the order of `warnings`. */
+  /** Each id not recorded as sent, with the code that says which list holds it. */
   warningItems: Array<{ id: string; code: KnowledgeFeedbackWarningCode }>;
   counts?: KnowledgeFeedbackCounts;
 }
 
-const ALREADY_CORRECTED =
-  "this Session already corrected this report once, so it cannot be changed back; nothing was written.";
-const REPLACED = "the Session's earlier opposite report was withdrawn; this one counts.";
-
-const FEEDBACK_REFUSALS: Readonly<Record<KnowledgeFeedbackWarningCode, string>> = {
-  applied_not_found: "Knowledge was not found in this project.",
-  contradicted_not_found: "Knowledge was not found in this project.",
-  in_both_lists: "listed as both applied and contradicted; kept as contradicted.",
-  applied_already_corrected: ALREADY_CORRECTED,
-  contradicted_already_corrected: ALREADY_CORRECTED,
-  applied_replaced_contradiction: REPLACED,
-  contradicted_replaced_application: REPLACED,
-};
-
-export function feedbackWarningText(id: string, code: KnowledgeFeedbackWarningCode): string {
-  return `${id}: ${FEEDBACK_REFUSALS[code]}`;
+/** How Knowledge ids a Session named stand: reported by it since (withdrawn or not), or not in its project. */
+export interface NamedKnowledge {
+  readonly done: ReadonlySet<string>;
+  readonly blocked: ReadonlyMap<string, "not_found">;
 }
 
 export interface WithdrawnConfirmation {
@@ -400,10 +387,8 @@ export class KnowledgeService {
     completedAt: string,
     input: Pick<FinalizeSessionInput, "appliedKnowledgeIds" | "contradictedKnowledgeIds">,
   ): KnowledgeFeedbackResult {
-    const warnings: string[] = [];
     const warningItems: KnowledgeFeedbackResult["warningItems"] = [];
     const warn = (id: string, code: KnowledgeFeedbackWarningCode) => {
-      warnings.push(feedbackWarningText(id, code));
       warningItems.push({ id, code });
     };
     const contradicted = new Set(input.contradictedKnowledgeIds ?? []);
@@ -419,7 +404,7 @@ export class KnowledgeService {
         .map((id) => ({ id, applied: true })),
       ...[...contradicted].map((id) => ({ id, applied: false })),
     ];
-    if (feedback.length === 0) return { warnings, warningItems };
+    if (feedback.length === 0) return { warningItems };
 
     const rows = this.db
       .prepare(
@@ -476,7 +461,26 @@ export class KnowledgeService {
         occurredAt: completedAt,
       });
     }
-    return { warnings, warningItems, counts };
+    return { warningItems, counts };
+  }
+
+  /** One statement for the whole list, none for an empty one. */
+  public namedKnowledge(projectId: string, sessionId: string, ids: readonly string[]): NamedKnowledge {
+    if (ids.length === 0) return { done: new Set(), blocked: new Map() };
+    const rows = this.db
+      .prepare(
+        `SELECT k.id, EXISTS (SELECT 1 FROM knowledge_feedback f
+                              WHERE f.knowledge_id = k.id AND f.session_id = @sessionId) AS reported
+         FROM json_each(@ids) ids
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         WHERE k.project_id = @projectId`,
+      )
+      .all({ projectId, sessionId, ids: idListJson(ids) }) as Array<{ id: string; reported: number }>;
+    const found = new Set(rows.map(({ id }) => id));
+    return {
+      done: new Set(rows.filter(({ reported }) => reported === 1).map(({ id }) => id)),
+      blocked: new Map(ids.filter((id) => !found.has(id)).map((id) => [id, "not_found"])),
+    };
   }
 
   public appliedKnowledgeIdsBySessions(sessionIds: readonly string[]): Map<string, string[]> {
