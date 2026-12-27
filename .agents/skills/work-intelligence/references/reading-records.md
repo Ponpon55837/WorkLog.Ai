@@ -14,7 +14,7 @@ When re-reading a Session whose body is still in your current context, pass the 
 
 ## File history
 
-A focused context sets `relevant.fileHistoryReadWith` when a path has more Sessions than it shows. `work_get_file_history` takes file paths, not folders or patterns (`outcome: "not_a_file"` names them; it says nothing about their history). It returns whole-history totals (Sessions, dates, verification counts, Sessions with decisions, pending items), newest digests, older failed or `not_run` Sessions under `attention`, and active Knowledge whose `appliesTo` covers the path, within 4,000 characters for one path. Page older Sessions with `recent.completeness.nextCursor` as `cursor` (one path; the reply is that page alone); read the Session with `work_get_session` (`view: "handoff"`; `readArguments` carries it) before relying on it.
+A focused context sets `relevant.fileHistoryReadWith` when a path has more Sessions than it shows. `work_get_file_history` returns whole-history totals (Sessions, dates, verification counts, Sessions with decisions, pending items), newest digests, older failed or `not_run` Sessions under `attention`, and active Knowledge whose `appliesTo` covers the path, within 4,000 characters for one path. Page older Sessions with `recent.completeness.nextCursor` as `cursor` (one path; the reply is that page alone); read the Session with `work_get_session` (`view: "handoff"`; `readArguments` carries it) before relying on it.
 
 ## Context omissions and supplements
 
