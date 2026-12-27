@@ -252,6 +252,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (79, 'session-text', 'fixture')",
   ).run();
+  // Migration 87 indexes tables and columns these stubs lack; foreign-key-indexes.test.ts covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (87, 'foreign-key-child-indexes', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

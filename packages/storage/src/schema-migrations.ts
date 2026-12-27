@@ -2958,6 +2958,37 @@ const MIGRATIONS: SchemaMigration[] = [
       ) WITHOUT ROWID;
       CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project);`,
   },
+  {
+    version: 87,
+    name: "foreign-key-child-indexes",
+    // Deleting a row looks for its children by each foreign key: without an index the whole child table is read per
+    // deleted row. `tests/storage/foreign-key-indexes.test.ts` derives which keys need one and names the ones left out.
+    sql: `CREATE INDEX idx_agent_review_items_knowledge ON agent_review_request_items(knowledge_id)
+        WHERE knowledge_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_candidates_request ON knowledge_candidates(request_id);
+      CREATE INDEX idx_knowledge_candidates_session ON knowledge_candidates(session_id) WHERE session_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_candidates_knowledge ON knowledge_candidates(knowledge_id)
+        WHERE knowledge_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_candidates_review ON knowledge_candidates(review_request_id)
+        WHERE review_request_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_pages_checked_through ON knowledge_pages(checked_through_session_id)
+        WHERE checked_through_session_id IS NOT NULL;
+      CREATE INDEX idx_knowledge_page_versions_project ON knowledge_page_versions(project_id);
+      CREATE INDEX idx_outstanding_cleanup_items_session ON outstanding_cleanup_request_items(source_session_id);
+      CREATE INDEX idx_outstanding_cleanup_items_item ON outstanding_cleanup_request_items(item_id);
+      CREATE INDEX idx_outstanding_cleanup_items_examined ON outstanding_cleanup_request_items(examined_submission_id)
+        WHERE examined_submission_id IS NOT NULL;
+      CREATE INDEX idx_outstanding_cleanup_proposals_submission ON outstanding_cleanup_proposals(submission_id);
+      CREATE INDEX idx_outstanding_item_events_cleanup_request ON outstanding_item_events(cleanup_request_id)
+        WHERE cleanup_request_id IS NOT NULL;
+      CREATE INDEX idx_outstanding_item_events_cleanup_proposal ON outstanding_item_events(cleanup_proposal_id)
+        WHERE cleanup_proposal_id IS NOT NULL;
+      CREATE INDEX idx_raw_snapshots_project ON raw_snapshots(project_id);
+      CREATE INDEX idx_session_decisions_knowledge ON session_decisions(knowledge_id) WHERE knowledge_id IS NOT NULL;
+      CREATE INDEX idx_session_decisions_review ON session_decisions(review_request_id)
+        WHERE review_request_id IS NOT NULL;
+      CREATE INDEX idx_session_diagrams_project ON session_diagrams(project_id);`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
