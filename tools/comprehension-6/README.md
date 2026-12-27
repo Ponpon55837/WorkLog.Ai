@@ -30,3 +30,16 @@ node tools/comprehension-p3/summary.mjs tools/comprehension-6/results.jsonl
 | k1、k2、k3 | 結案由受測者自己寫；k2 有三條知識 | 無 |
 
 l2、n2 是重送，其餘是第一次送出。題目與判分在 `tasks.mjs`、`grade.mjs`。
+
+## 第 2 輪：代號換名
+
+```sh
+node tools/comprehension-rw/seed.mjs <新版樹> <worlds2> tools/comprehension-6/worlds2.mjs
+node --test tools/comprehension-6/grade2.test.mjs
+node tools/comprehension-6/run2.mjs <新版樹> <worlds2> <raw> tools/comprehension-6/results-2.jsonl
+node tools/comprehension-6/pick.mjs tools/comprehension-6/results-2.jsonl
+node tools/comprehension-6/run2.mjs <新版樹> <worlds2> <raw> tools/comprehension-6/results-2.jsonl <選出的代號>
+node tools/comprehension-6/run2.mjs <新版樹> <worlds2> <raw> tools/comprehension-6/results-2.jsonl unread
+```
+
+結果在 `results-2.md`。
