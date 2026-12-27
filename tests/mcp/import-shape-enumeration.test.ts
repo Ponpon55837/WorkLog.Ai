@@ -44,8 +44,8 @@ function calendars(): string[] {
 
 /** The columns `createProjectDataRowChecker` checks: their shapes are there, and none has a value outside its schema. */
 const ROW_CHECKED: Record<string, () => string[]> = {
-  "knowledge_feedback.seen_json": () => boundaryValues(importedTextListSchema).taken,
-  "knowledge_candidates.overlaps_json": () => boundaryValues(storedKnowledgeCandidateOverlapsSchema).taken,
+  "knowledge_feedback.seen_json": () => boundaryValues(importedTextListSchema),
+  "knowledge_candidates.overlaps_json": () => boundaryValues(storedKnowledgeCandidateOverlapsSchema),
   "report_synthesis_requests.calendar_json": calendars,
 };
 
@@ -67,7 +67,7 @@ function columnsWithValues(): Column[] {
       if (shape === "row checker" && !make) throw new Error(`${place} is checked with its row: say its values here.`);
       const values = make
         ? make()
-        : boundaryValues(typeof shape === "string" ? z.unknown() : (shape.schema as z.ZodType)).taken;
+        : boundaryValues(typeof shape === "string" ? z.unknown() : (shape.schema as z.ZodType));
       return { table: table as ProjectDataTable, column, place, values };
     }),
   );

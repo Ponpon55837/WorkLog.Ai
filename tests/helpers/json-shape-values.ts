@@ -3,7 +3,7 @@ import { z } from "zod";
 // The boundary values of a stored JSON column, enumerated from its shape: every optional key absent, null and with each
 // value; every list empty and with one entry; every text empty, a JSON path and a NUL; a union by each member; and null.
 // A shape is read through `z.toJSONSchema`. What that form cannot say (a `refine`) is left to the shape itself: a value
-// it does not take is dropped, and `uncovered` names a key that lost all of its values that way.
+// it does not take is dropped, and a key that lost all of its values that way is an error.
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -87,8 +87,8 @@ function facts(value: Json, path = ""): string[] {
   return [...keys, ...children];
 }
 
-/** The values of the column's boundary that `schema` takes, as JSON text, and the keys none of them has. */
-export function boundaryValues(schema: z.ZodType): { taken: string[]; uncovered: string[] } {
+/** The values of the column's boundary that `schema` takes, as JSON text. Throws for a key that none of them has. */
+export function boundaryValues(schema: z.ZodType): string[] {
   const node = z.toJSONSchema(schema, { io: "input", unrepresentable: "any", reused: "inline" }) as Node;
   const shown = new Set<string>();
   const taken: string[] = [];
@@ -99,8 +99,7 @@ export function boundaryValues(schema: z.ZodType): { taken: string[]; uncovered:
     taken.push(JSON.stringify(value));
   }
   const covered = [...shown];
-  return {
-    taken,
-    uncovered: keyPaths(node).filter((path) => !covered.some((fact) => fact.startsWith(path))),
-  };
+  const uncovered = keyPaths(node).filter((path) => !covered.some((fact) => fact.startsWith(path)));
+  if (uncovered.length > 0) throw new Error(`No value the schema takes has ${uncovered.join(", ")}.`);
+  return taken;
 }
