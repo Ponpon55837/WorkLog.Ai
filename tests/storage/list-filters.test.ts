@@ -4,6 +4,7 @@ import type { KnowledgeRepository } from "../../packages/storage/src/knowledge-r
 import { buildProjections } from "../helpers/build-projections.js";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { stalenessPending, withholdStaleness } from "../helpers/staleness-pending.js";
+import { everyReminder } from "../helpers/attention-pages.js";
 
 const HISTORIES = 200;
 const FILTERS = ["passed", "partial", "failed", "in_progress", "not_run", "not_supplied"] as const;
@@ -221,13 +222,7 @@ function knowledgeCursor(f: Fixture, filter: object) {
 
 /** The Knowledge of the attention list, which is what "possibly stale" means on screen. */
 function inAttention(f: Fixture, projectId: string | undefined): Set<string> {
-  const ids = new Set<string>();
-  for (let page = 1; ; page += 1) {
-    const result = f.store.getAttention({ kind: "knowledge", projectId, page, pageSize: 50 });
-    if (result.outcome !== "attention") throw new Error("Expected the attention list.");
-    for (const item of result.items) ids.add(item.sourceId);
-    if (!result.pageInfo.hasNext) return ids;
-  }
+  return new Set(everyReminder(f.store, { kind: "knowledge", projectId }).map((item) => item.sourceId));
 }
 
 describe("the Knowledge list filtered by what needs attention", () => {

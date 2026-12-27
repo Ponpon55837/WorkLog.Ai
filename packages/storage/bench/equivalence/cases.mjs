@@ -950,11 +950,14 @@ const laterPhaseCases = [
     (store, _input, context) => {
       const ids = [];
       let total = -1;
-      for (let page = 1; page <= capOf(context, 10); page += 1) {
-        const result = rows(store.getAttention({ page, pageSize: 100 }));
-        total = result.total ?? -1;
+      // The base goes by page number, the branch by cursor; each ignores what the other reads.
+      let cursor;
+      for (let page = 1; page <= capOf(context, 20); page += 1) {
+        const result = rows(store.getAttention({ page, pageSize: 50, limit: 50, cursor }));
+        if (page === 1) total = result.total ?? -1;
         for (const item of result.items) ids.push(item.id);
-        if (!result.pageInfo.hasNext) break;
+        cursor = result.completeness?.nextCursor;
+        if (!cursor && !result.pageInfo?.hasNext) break;
       }
       return { ids, facts: { total } };
     },

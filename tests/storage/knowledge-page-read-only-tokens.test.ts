@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 /*
  * A review token comes from a read and from nothing else: a write hands none out, so a further write or mark is made
@@ -42,6 +43,7 @@ function page(sections: (s: string, x: string) => KnowledgePageSection[]) {
   const projectRoot = join(directory, "apiary");
   mkdirSync(projectRoot);
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   stores.push(store);
   store.updateProject(store.addProject("Apiary", projectRoot).id, { status: "tracked" });
   let keys = 0;
@@ -383,7 +385,7 @@ describe("a version conflict hands out no token", () => {
     const A = section("A", [s], "a2");
     const projectId = store.listProjects()[0]!.id;
     const items = (view?: "suppressed") => {
-      const result = store.getAttention({ projectId, kind: "knowledge_page", ...(view ? { view } : {}), pageSize: 50 });
+      const result = store.getAttention({ projectId, kind: "knowledge_page", ...(view ? { view } : {}), limit: 50 });
       if (result.outcome !== "attention") throw new Error(result.outcome);
       return result.items;
     };

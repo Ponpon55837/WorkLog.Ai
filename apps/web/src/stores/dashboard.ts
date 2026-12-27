@@ -40,7 +40,10 @@ export const useDashboardStore = defineStore("dashboard", () => {
   const weekReportFailed = computed(() => Boolean(overviewQuery.error.value));
   const inbox = computed(() => (attentionStore.overview?.outcome === "attention" ? attentionStore.overview.items : []));
   const attentionCount = computed(() =>
-    attentionStore.overview?.outcome === "attention" ? attentionStore.overview.minimumTotal : undefined,
+    attentionStore.overview?.outcome === "attention" ? attentionStore.overview.total : undefined,
+  );
+  const attentionPutAway = computed(() =>
+    attentionStore.overview?.outcome === "attention" ? (attentionStore.overview.suppressedCount ?? 0) : 0,
   );
   const attentionFailed = computed(() => Boolean(attentionStore.overviewError));
   const attentionComplete = computed(
@@ -98,6 +101,7 @@ export const useDashboardStore = defineStore("dashboard", () => {
     weekVerification,
     inbox,
     attentionCount,
+    attentionPutAway,
     attentionComplete,
     attentionFailed,
     attentionLoaded,

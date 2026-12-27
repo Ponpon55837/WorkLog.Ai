@@ -5,11 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AttentionItem, UpdateAttentionPreference } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { AttentionService, AttentionPreferenceError } from "../../packages/storage/src/attention-service.js";
+import { AttentionPreferenceError } from "../../packages/storage/src/attention-service.js";
 import { KnowledgeDoubtReader } from "../../packages/storage/src/knowledge-doubt.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { attentionPage, everyReminder, nextAttentionCursor } from "../helpers/attention-pages.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
@@ -145,7 +146,7 @@ describe("attention aggregate", () => {
       idempotencyKey: "report",
     });
     store.createMetadataBackfillRequest({ projectId: project.id });
-    const result = store.getAttention({ projectId: project.id, pageSize: 50 });
+    const result = store.getAttention({ projectId: project.id, limit: 50 });
     expect(result.outcome).toBe("attention");
     if (result.outcome !== "attention") return;
     expect(result.groups.every((group) => group.state === "complete")).toBe(true);
@@ -161,7 +162,7 @@ describe("attention aggregate", () => {
       pendingCount: 2,
     });
     expect(store.listOutstandingItems({ projectId: project.id })).toMatchObject({ pageInfo: { total: 2 } });
-    expect(store.getAttention({ projectId: project.id, pageSize: 50 })).toEqual(result);
+    expect(store.getAttention({ projectId: project.id, limit: 50 })).toEqual(result);
     expect(result.items.every((item) => !JSON.stringify(item).includes(projectRoot))).toBe(true);
   });
 
@@ -215,16 +216,20 @@ describe("attention aggregate", () => {
     expect(store.getAttention({ kind: "synthesis" })).toMatchObject({ items: [], total: 0 });
   });
 
-  it("returns exact matching counts separately from the bounded decision window", () => {
+  it("lists every decision, 50 at a time, and says how many there are on the first page", () => {
     const { store, finalize } = setup();
     for (let i = 0; i < 11; i++) finalize(`many-${i}`, { decisions: 20 });
-    const result = store.getAttention({ kind: "decision", page: 99, pageSize: 50 });
-    expect(result.outcome).toBe("attention");
-    if (result.outcome !== "attention") return;
-    expect(result).toMatchObject({ total: 220, minimumTotal: 220, pageInfo: { total: 200, page: 4, pageSize: 50 } });
-    expect(result.groups[0]).toMatchObject({ state: "partial", total: 220, examined: 200, available: 220 });
-    expect(result.items).toHaveLength(50);
-    expect(new Set(result.items.map((item) => item.id)).size).toBe(50);
+    const first = attentionPage(store, { kind: "decision", limit: 50 });
+    expect(first).toMatchObject({
+      total: 220,
+      suppressedCount: 0,
+      groups: [{ kind: "decision", state: "complete", total: 220 }],
+    });
+    expect(first.items).toHaveLength(50);
+    const next = attentionPage(store, { kind: "decision", limit: 50, cursor: nextAttentionCursor(first) });
+    expect(next).not.toHaveProperty("total");
+    expect(next.groups).toEqual([{ kind: "decision", state: "complete" }]);
+    expect(new Set(everyReminder(store, { kind: "decision" }).map((item) => item.id)).size).toBe(220);
   });
 
   it("examines every Knowledge record instead of a bounded window", () => {
@@ -251,8 +256,7 @@ describe("attention aggregate", () => {
     expect(store.getAttention({ kind: "knowledge" })).toMatchObject({
       items: [],
       total: 0,
-      minimumTotal: 0,
-      groups: [{ state: "complete", total: 0, examined: 201, available: 201 }],
+      groups: [{ state: "complete", total: 0 }],
     });
   });
 
@@ -266,7 +270,7 @@ describe("attention aggregate", () => {
       Array.from({ length: 10 }, (_, i) => `rule-${i}`).sort(),
     );
     expect(result.items.every((item) => item.reason === "stale")).toBe(true);
-    expect(result.groups).toEqual([{ kind: "knowledge", state: "complete", total: 10, examined: 260, available: 260 }]);
+    expect(result.groups).toEqual([{ kind: "knowledge", state: "complete", total: 10 }]);
   });
 
   it("lists Knowledge waiting for review no matter how far down the record list it sits", () => {
@@ -279,7 +283,7 @@ describe("attention aggregate", () => {
       ["rule-1", "review"],
       ["rule-2", "review"],
     ]);
-    expect(result.groups[0]).toMatchObject({ state: "complete", total: 3, examined: 260, available: 260 });
+    expect(result.groups[0]).toMatchObject({ state: "complete", total: 3 });
   });
 
   it("covers every tracked project when none is selected", () => {
@@ -296,10 +300,10 @@ describe("attention aggregate", () => {
         [other.id, "apiary-0"],
       ].sort(),
     );
-    expect(result.groups[0]).toMatchObject({ state: "complete", total: 2, examined: 260, available: 260 });
+    expect(result.groups[0]).toMatchObject({ state: "complete", total: 2 });
   });
 
-  it("reports partial coverage with an unknown total while staleness cannot be told", () => {
+  it("says that some Knowledge may be missing while staleness cannot be told", () => {
     const { store, project, finalize } = setup();
     seedKnowledge(store, project.id, "rule", 40, { appliesTo: true });
     finalize("touch", { files: ["src/rule-0.ts"] });
@@ -307,12 +311,11 @@ describe("attention aggregate", () => {
     const result = store.getAttention({ projectId: project.id, kind: "knowledge" });
     if (result.outcome !== "attention") throw new Error("Expected aggregate");
     expect(result.items).toEqual([]);
-    expect(result.total).toBeNull();
-    expect(result.groups[0]).toEqual({ kind: "knowledge", state: "partial", total: null, examined: 0, available: 40 });
+    expect(result.groups[0]).toEqual({ kind: "knowledge", state: "pending", total: 0 });
     restore();
     expect(store.getAttention({ projectId: project.id, kind: "knowledge" })).toMatchObject({
       total: 1,
-      groups: [{ state: "complete", total: 1, examined: 40, available: 40 }],
+      groups: [{ state: "complete", total: 1 }],
     });
   });
 
@@ -331,75 +334,38 @@ describe("attention aggregate", () => {
     expect(store.updateAttentionPreference(choice)).toMatchObject({ outcome: "attention_preference" });
   });
 
-  it("masks a failed source and continues to report the known coverage", () => {
-    const db = new DatabaseSync(":memory:");
-    try {
-      const service = new AttentionService(db, {
-        checkProjectById: () => ({ allowed: false, projectStatus: "paused", canonicalRoot: "/fictional" }),
-        refreshRequests: () => {},
-        pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),
-        knowledgeFacts: () => new Map(),
-        knowledgeStates: () => new Map(),
-        knowledgeInDoubt: () => {
-          throw new Error("private SQL body secret");
-        },
-        knowledgeInDoubtOf: () => ({}),
-      });
-      const result = service.list({ kind: "knowledge" });
-      expect(result).toMatchObject({
-        outcome: "attention",
-        total: null,
-        groups: [{ kind: "knowledge", state: "failed" }],
-      });
-      expect(JSON.stringify(result)).not.toContain("secret");
-    } finally {
-      db.close();
-    }
+  it("masks a failed source and lists the others", () => {
+    const { store, project, finalize } = setup();
+    finalize("source", { decisions: 1 });
+    vi.spyOn(KnowledgeDoubtReader.prototype, "doubted").mockImplementation(() => {
+      throw new Error("private SQL body secret");
+    });
+    withholdStaleness(store.databaseHandle);
+    const result = attentionPage(store, { projectId: project.id });
+    expect(result.items.map((item) => item.kind)).toEqual(["decision"]);
+    expect(result.total).toBe(1);
+    expect(result.groups).toContainEqual({ kind: "knowledge", state: "failed" });
+    expect(JSON.stringify(result)).not.toContain("secret");
   });
 });
 
 describe("a kind whose comparison read fails", () => {
   // The list reads what a stored choice is compared by, then what the page's revisions are made of: either can fail.
   it.each([
-    ["the facts of a hidden reminder", "knowledgeFacts", true],
-    ["the revisions of the page", "knowledgeStates", false],
+    ["the facts of a hidden reminder", "reminderFacts", true],
+    ["the revisions of the page", "reminderStates", false],
   ] as const)("leaves the list and is reported as failed when it cannot read %s", (_, broken, hidden) => {
     const { store, project } = setup();
-    const item = {
-      id: "fictional-knowledge",
-      projectId: project.id,
-      title: "Fictional knowledge",
-      appliesTo: [],
-      updatedAt: "2026-09-07T12:00:00.000Z",
-    };
-    const db = store["db"];
-    if (hidden)
-      db.prepare(
-        `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
-         VALUES ('p', ?, 'knowledge', ?, '2:fictional', 'hidden', 1, ?)`,
-      ).run(project.id, item.id, item.updatedAt);
-    const read = () => new Map();
-    const service = new AttentionService(db, {
-      checkProjectById: () => ({ allowed: true, projectStatus: "tracked", canonicalRoot: "/fictional" }),
-      refreshRequests: () => {},
-      pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),
-      knowledgeInDoubt: () => ({ items: [item], available: 1 }),
-      knowledgeInDoubtOf: () => ({}),
-      knowledgeFacts: read,
-      knowledgeStates: read,
-      [broken]: () => {
-        throw new Error("private SQL body secret");
-      },
+    seedKnowledge(store, project.id, "rule", 1, { reviewed: 1 });
+    if (hidden) store.updateAttentionPreference(intent(firstItem(store, project.id, "knowledge"), "hide"));
+    vi.spyOn(KnowledgeDoubtReader.prototype, broken).mockImplementation(() => {
+      throw new Error("private SQL body secret");
     });
 
-    const result = service.list({ kind: "knowledge" });
+    const result = attentionPage(store, { projectId: project.id, kind: "knowledge" });
 
-    expect(result).toMatchObject({
-      outcome: "attention",
-      items: [],
-      total: null,
-      groups: [{ kind: "knowledge", state: "failed", total: null }],
-    });
+    expect(result).toMatchObject({ items: [], total: 0, groups: [{ kind: "knowledge", state: "failed" }] });
+    expect(result.groups[0]).not.toHaveProperty("total");
     expect(JSON.stringify(result)).not.toContain("secret");
   });
 });
@@ -425,10 +391,8 @@ describe("attention display preferences", () => {
     });
     expect(store.getAttention({ projectId: project.id, kind: "decision" })).toMatchObject({
       items: [],
-      total: 1,
-      minimumTotal: 1,
+      total: 0,
       suppressedCount: 1,
-      pageInfo: { total: 0 },
     });
     expect(store.listSessionDecisions()).toMatchObject({ pendingCount: 1 });
     expect(() => store.updateAttentionPreference(intent(item, "snooze"))).toThrow(AttentionPreferenceError);

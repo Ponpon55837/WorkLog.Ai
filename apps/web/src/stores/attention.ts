@@ -1,19 +1,23 @@
 import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type {
   AgentReviewRequest,
+  AttentionItem,
   AttentionKind,
+  AttentionQuery,
   AttentionResult,
   UpdateAttentionPreference,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
-import type { ListPageSize } from "../utils/labels";
 import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
+
+const BATCH = 50;
 
 export const useAttentionStore = defineStore("attention", () => {
   const cache = useQueryCache();
@@ -21,46 +25,23 @@ export const useAttentionStore = defineStore("attention", () => {
   const projectId = ref("");
   const kind = ref<AttentionKind | "">("");
   const view = ref<"visible" | "suppressed">("visible");
-  const page = ref(1);
-  const pageSize = ref<ListPageSize>(10);
-  const narrowed = computed(
-    () =>
-      projectId.value !== "" ||
-      kind.value !== "" ||
-      view.value !== "visible" ||
-      page.value !== 1 ||
-      Number(pageSize.value) !== 10,
-  );
+  const narrowed = computed(() => projectId.value !== "" || kind.value !== "" || view.value !== "visible");
+  const filters = computed<AttentionQuery>(() => ({
+    projectId: projectId.value || undefined,
+    kind: kind.value || undefined,
+    view: view.value === "suppressed" ? view.value : undefined,
+  }));
   /** The sidebar and the overview page count from this; it is also this list's answer while nothing narrows the list. */
   const overviewWanted = ref(false);
   const overviewQuery = useQuery<AttentionResult>({
     key: queryKeys.attention.overview,
     enabled: () => overviewWanted.value || (active.value && !narrowed.value),
-    query: ({ signal }) => useApi().client.getAttention({ page: 1, pageSize: 10 }, signal),
+    query: ({ signal }) => useApi().client.getAttention({ limit: BATCH }, signal),
   });
   const listQuery = useQuery<AttentionResult>({
-    key: () => [
-      ...queryKeys.attention.list,
-      {
-        projectId: projectId.value,
-        kind: kind.value,
-        page: page.value,
-        pageSize: pageSize.value,
-        ...(view.value === "suppressed" ? { view: view.value } : {}),
-      },
-    ],
+    key: () => [...queryKeys.attention.list, filters.value],
     enabled: () => active.value && narrowed.value,
-    query: ({ signal }) =>
-      useApi().client.getAttention(
-        {
-          projectId: projectId.value || undefined,
-          kind: kind.value || undefined,
-          view: view.value === "suppressed" ? view.value : undefined,
-          page: page.value,
-          pageSize: Number(pageSize.value),
-        },
-        signal,
-      ),
+    query: ({ signal }) => useApi().client.getAttention({ ...filters.value, limit: BATCH }, signal),
   });
   const shown = computed(() => {
     const query = narrowed.value ? listQuery : overviewQuery;
@@ -80,6 +61,16 @@ export const useAttentionStore = defineStore("attention", () => {
     },
   });
   const result = computed(() => (shown.value.data?.outcome === "attention" ? shown.value.data : null));
+  const later = useCursorPages<AttentionItem>({
+    key: () => [...queryKeys.attention.list, filters.value],
+    firstPage: () => result.value ?? undefined,
+    loadPage: async (cursor, signal) => {
+      const page = await useApi().client.getAttention({ ...filters.value, cursor, limit: BATCH }, signal);
+      if (page.outcome === "attention") return page;
+      return { message: t(page.outcome === "skipped" ? "attention.scopeSkipped" : "attention.loadFailed") };
+    },
+    failureMessage: () => t("attention.loadFailed"),
+  });
   /** When the newest open Agent review request that carries decisions was made, per project. */
   const openDecisionRequestAt = computed(() => {
     const requestedAt = new Map<string, string>();
@@ -91,7 +82,7 @@ export const useAttentionStore = defineStore("attention", () => {
     }
     return requestedAt;
   });
-  const items = computed(() => result.value?.items ?? []);
+  const items = computed(() => [...(result.value?.items ?? []), ...later.more.value]);
   const groups = computed(() => result.value?.groups ?? []);
   const loaded = computed(() => shown.value.data !== undefined);
   const loading = computed(() => shown.value.isLoading);
@@ -100,6 +91,9 @@ export const useAttentionStore = defineStore("attention", () => {
   const hasIncomplete = computed(
     () => Boolean(error.value) || groups.value.some((group) => group.state !== "complete"),
   );
+
+  /** What the server examined was all put away, so there is more to read before anything can be said of the list. */
+  const readingOn = computed(() => later.checkedNothing.value && !later.error.value);
 
   const preferenceMutation = useMutation({
     mutation: async (input: UpdateAttentionPreference) => {
@@ -145,14 +139,20 @@ export const useAttentionStore = defineStore("attention", () => {
   async function reload(): Promise<void> {
     await Promise.allSettled([overviewQuery.refetch(true), ...(narrowed.value ? [listQuery.refetch(true)] : [])]);
   }
+
+  watch(
+    () => active.value && readingOn.value && !later.loading.value,
+    (idle) => {
+      if (idle) void later.loadMore();
+    },
+  );
+
   return {
     projectId,
     kind,
     view,
     saving,
     setPreference,
-    page,
-    pageSize,
     result,
     items,
     groups,
@@ -161,6 +161,11 @@ export const useAttentionStore = defineStore("attention", () => {
     error,
     skipped,
     hasIncomplete,
+    hasMore: later.hasMore,
+    loadingMore: later.loading,
+    moreError: later.error,
+    readingOn,
+    loadMore: later.loadMore,
     openDecisionRequestAt,
     overview: overviewQuery.data,
     overviewError: overviewQuery.error,

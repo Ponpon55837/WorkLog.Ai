@@ -1024,11 +1024,9 @@ export class WorkIntelligenceStore {
         if (kind === "synthesis") this.reportSynthesis.recoverStaleReportSynthesisRequests();
         else this.metadataBackfillService.recoverStaleRequests();
       },
-      knowledgeInDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
-      knowledgeInDoubtOf: (projectId, id) => this.knowledgeDoubt.inDoubtOf(projectId, id),
-      knowledgeFacts: (items) => this.knowledgeDoubt.reminderFacts(items),
-      knowledgeStates: (items) => this.knowledgeDoubt.reminderStates(items),
-      pages: (projectId) => this.knowledgePages.attentionPages(projectId),
+      readOnly: this.readOnly,
+      doubt: this.knowledgeDoubt,
+      pages: () => this.knowledgePages.remindersById(),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),

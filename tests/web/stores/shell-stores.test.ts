@@ -34,8 +34,8 @@ function shellResponder({ url }: StoreRequest): unknown {
       ],
       groups: [{ kind: "decision", state: "complete", total: 7 }],
       total: 7,
-      minimumTotal: 7,
-      pageInfo: { total: 2 },
+      suppressedCount: 0,
+      completeness: { state: "complete" },
     };
   if (url.pathname === "/api/system/status") {
     return systemStatusError

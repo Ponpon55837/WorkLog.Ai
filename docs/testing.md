@@ -995,9 +995,9 @@ node docs/experiments/knowledge-reuse-attribution.mjs --self-check
 
 ## 五項整合 A1 提醒聚合
 
-`tests/storage/attention.test.ts` 使用隔離合成 SQLite 驗證混合來源、原狀態不變、全域請求來源再閘門、paused／unknown／void 排除、最新請求優先、220 個決策與 200 列窗口分開、未知可信度範圍及來源失敗不洩漏正文。REST 測試涵蓋成功、400 參數上限／未知欄位、policy skip、Origin 與固定 500 遮蔽。前端 store 驗證完整 query keys、全域快取共用、報告 server date 及獨立錯誤。
+`tests/storage/attention.test.ts` 使用隔離合成 SQLite 驗證混合來源、原狀態不變、全域請求來源再閘門、paused／unknown／void 排除、最新請求優先、220 個決策逐頁列完、索引未追平時標示可能有缺，以及來源失敗不洩漏正文。`tests/storage/attention-walk.test.ts` 以隨機歷史比對「從事實直接算出的清單」：逐頁接起來的順序、總數與已收起的數量都要相同；另有同一毫秒 4,000 筆、最前面 5,000 筆全部收起、200 個專案、兩頁之間延後到期與專案暫停。REST 測試涵蓋成功、400 參數上限／未知欄位、policy skip、Origin 與固定 500 遮蔽。前端 store 驗證完整 query keys、全域快取共用、報告 server date 及獨立錯誤。
 
-`tests/e2e/attention.spec.ts` 在兩語系及 1440／960／375px 檢查框內鍵盤捲動、URL／reload、axe、無水平溢出，同名 Knowledge 的精確來源歷史與 Esc，以及部分／失敗來源不呈現健康空清單。這些案例標記 cross-browser，三個 Playwright 引擎都執行；不等於 macOS Safari 實機驗收。正式數量及 p90 測量結果待本階段完成後記錄。
+`tests/e2e/attention.spec.ts` 在兩語系及 1440／960／375px 檢查框內鍵盤捲動、URL／reload、axe、無水平溢出，同名 Knowledge 的精確來源歷史與 Esc，載入更多、整頁都已收起時自動往下讀，以及整理中／失敗來源不呈現健康空清單。這些案例標記 cross-browser，三個 Playwright 引擎都執行；不等於 macOS Safari 實機驗收。正式數量及 p90 測量結果待本階段完成後記錄。
 
 ## 五項整合 B1 相關工作提示
 

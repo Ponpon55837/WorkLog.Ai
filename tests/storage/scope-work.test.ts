@@ -427,7 +427,10 @@ function gapReads(): Record<string, Read> {
     },
     "getAttention (counts)": {
       "first page": (store) => store.getAttention({}),
-      "deep page": (store) => store.getAttention({ kind: "outstanding", page: 2, pageSize: 1 }),
+      "deep page": (store) => {
+        const first = store.getAttention({ kind: "outstanding", limit: 1 });
+        return store.getAttention({ kind: "outstanding", limit: 1, cursor: nextCursor(first) });
+      },
       "no hit": (store) => store.getAttention({ projectId: sparse.id, kind: "decision" }),
       "prefix excluded": (store) => store.getAttention({ projectId: alpha.id, kind: "metadata" }),
     },

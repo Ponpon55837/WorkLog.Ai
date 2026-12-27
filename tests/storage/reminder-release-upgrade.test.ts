@@ -65,7 +65,7 @@ function listedByProject(store: WorkIntelligenceStore, view?: "suppressed") {
       .listProjects()
       .filter((project) => project.status === "tracked")
       .map((project) => {
-        const result = store.getAttention({ projectId: project.id, view, pageSize: 50 });
+        const result = store.getAttention({ projectId: project.id, view, limit: 50 });
         if (result.outcome !== "attention") throw new Error(result.outcome);
         return [project.name, result.items] as const;
       }),

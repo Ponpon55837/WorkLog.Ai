@@ -19,12 +19,6 @@
       "reason": "snapshot and decision rows of one review request; the open items whose fingerprints migration 57 carries (Knowledge rows name their columns since #659 U1)"
     }
   },
-  "packages/storage/src/attention-service.ts": {
-    "selectStar": {
-      "count": 3,
-      "reason": "attention source rows inside a bounded window; replaced in Phase 3"
-    }
-  },
   "packages/storage/src/diagram-service.ts": {
     "selectStar": {
       "count": 3,

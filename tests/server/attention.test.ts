@@ -52,18 +52,22 @@ describe("attention REST boundary", () => {
   it("validates scopes, bounds and unknown input before reading", async () => {
     const { baseUrl, store, project } = await setup();
     const read = vi.spyOn(store, "getAttention");
-    for (const query of ["kind=script", "page=0", "pageSize=51", "page=100001", "extra=secret"]) {
+    for (const query of ["kind=script", "limit=0", "limit=51", "cursor=", "page=2", "extra=secret"]) {
       const response = await fetch(`${baseUrl}/api/attention?${query}`);
       expect(response.status).toBe(400);
     }
     expect(read).not.toHaveBeenCalled();
-    const response = await fetch(`${baseUrl}/api/attention?projectId=${project.id}&kind=decision&page=1&pageSize=10`);
+    const response = await fetch(`${baseUrl}/api/attention?projectId=${project.id}&kind=decision&limit=10`);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       outcome: "attention",
       total: 1,
       items: [{ kind: "decision", projectId: project.id }],
+      completeness: { state: "complete" },
     });
+    const refused = await fetch(`${baseUrl}/api/attention?cursor=fictional`);
+    expect(refused.status).toBe(200);
+    expect(await refused.json()).toMatchObject({ outcome: "invalid_cursor" });
     store.updateProject(project.id, { status: "paused" });
     const skipped = await fetch(`${baseUrl}/api/attention?projectId=${project.id}`);
     expect(await skipped.json()).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
@@ -111,7 +115,7 @@ describe("attention REST boundary", () => {
     expect((await patch(input)).status).toBe(200);
     expect((await patch(input)).status).toBe(409);
     const visible = await (await fetch(`${baseUrl}/api/attention?projectId=${project.id}&kind=decision`)).json();
-    expect(visible).toMatchObject({ total: 1, minimumTotal: 1, suppressedCount: 1, items: [] });
+    expect(visible).toMatchObject({ total: 0, suppressedCount: 1, items: [] });
     const hidden = await (
       await fetch(`${baseUrl}/api/attention?projectId=${project.id}&kind=decision&view=suppressed`)
     ).json();

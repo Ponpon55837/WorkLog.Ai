@@ -11,10 +11,12 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   ATTENTION_KINDS,
   KEYSET_CURSOR_SHAPES,
+  type AttentionGroup,
   type AttentionItem,
   type AttentionKind,
+  type AttentionPage,
   type AttentionPreference,
-  type Completeness,
+  type AttentionQuery,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { isSeen, SEEN_PREFIX, sourceRevisionOf, tellingRecords, type ReminderFacts } from "./attention-facts.js";
@@ -30,33 +32,6 @@ import { runReadTransaction } from "./sqlite-transaction.js";
 
 /** The rows one request may examine: a page can end there, even empty, and goes on after the last row examined. */
 export const ATTENTION_EXAMINE_LIMIT = 5_000;
-
-export interface AttentionWalkQuery {
-  projectId?: string;
-  kind?: AttentionKind;
-  view?: "visible" | "suppressed";
-  cursor?: string;
-  limit?: number;
-}
-
-export interface AttentionGroup {
-  kind: AttentionKind;
-  /** `pending`: what is stored may lack some; `failed`: could not be read, and none of it is listed. */
-  state: "complete" | "pending" | "failed";
-  /** How many the list has of the kind, on a first page; none of a kind that failed. */
-  total?: number;
-}
-
-export interface AttentionPage {
-  items: AttentionItem[];
-  completeness: Completeness;
-  groups: AttentionGroup[];
-  /** On a first page: how many the list has, which is what waits, is not put away and is stored. `groups` says of which
-   * kinds some may be missing. */
-  total?: number;
-  /** How many are put away, as `total`. */
-  suppressedCount?: number;
-}
 
 export interface AttentionWalkDependencies {
   doubt: KnowledgeDoubtReader;
@@ -155,7 +130,7 @@ class AttentionReading {
   public constructor(
     private readonly db: DatabaseSync,
     { doubt, pages }: AttentionWalkDependencies,
-    private readonly query: AttentionWalkQuery,
+    private readonly query: AttentionQuery,
     private readonly failed: ReadonlySet<AttentionKind>,
     private readonly limits: AttentionLimits,
   ) {
@@ -349,7 +324,7 @@ export class AttentionWalk {
   ) {}
 
   /** `unread`: kinds the caller already knows cannot be read. A kind that fails is left out and the page taken again. */
-  public page(query: AttentionWalkQuery, unread: Iterable<AttentionKind> = []): AttentionPage | KeysetRefusal {
+  public page(query: AttentionQuery, unread: Iterable<AttentionKind> = []): AttentionPage | KeysetRefusal {
     const failed = new Set(unread);
     return runReadTransaction(this.db, () => {
       for (;;) {

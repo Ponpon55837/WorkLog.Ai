@@ -11,6 +11,7 @@ import {
   type NamedReadIndex,
 } from "../../packages/storage/src/database-schema.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { attentionPage } from "../helpers/attention-pages.js";
 import { buildProjections, rebuildSearch } from "../helpers/build-projections.js";
 import { capture, expectBoundedPlan, planFacts } from "../helpers/query-plan.js";
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
@@ -285,6 +286,17 @@ describe("Sessions list query plans", () => {
       });
       if (finalized.outcome !== "finalized") throw new Error("Expected a finalized Session.");
       store.close();
+      // Puts the project's unfinished items away, then lists what is put away.
+      const putAwayOutstanding = (opened: WorkIntelligenceStore, projectId: string) => {
+        const [item] = attentionPage(opened, { projectId, kind: "outstanding" }).items;
+        if (item)
+          opened.updateAttentionPreference({
+            ...{ projectId, kind: item.kind, sourceId: item.sourceId, sourceRevision: item.sourceRevision },
+            expectedRevision: item.preference!.revision,
+            action: "hide",
+          });
+        expect(attentionPage(opened, { projectId, kind: "outstanding", view: "suppressed" }).items).toHaveLength(1);
+      };
       const unreportedKnowledgeSave = (opened: WorkIntelligenceStore, key: string) =>
         opened.finalizeSession(
           {
@@ -366,6 +378,12 @@ describe("Sessions list query plans", () => {
         idx_outstanding_items_session: (opened) => opened.pendingOutstandingItemsForSessions([cited]),
         // A finalize reads the transitions its Session made (the items it superseded).
         idx_outstanding_item_events_actor: (opened) => unreportedKnowledgeSave(opened, "actor"),
+        // The list of what waits: its streams, what a choice about one is compared by, and the choices.
+        idx_outstanding_item_events_item: (opened) => putAwayOutstanding(opened, project.id),
+        idx_attention_preferences_put_away: (opened) => putAwayOutstanding(opened, project.id),
+        idx_open_sessions_order: (opened) => opened.getAttention({ projectId: project.id, kind: "outstanding" }),
+        idx_session_decisions_open: (opened) => opened.getAttention({ projectId: project.id, kind: "decision" }),
+        idx_sessions_missing_details: (opened) => opened.getAttention({ projectId: project.id, kind: "metadata" }),
         idx_outstanding_items_project_status: (opened) => opened.listOutstandingItems({ projectId: project.id }),
         idx_outstanding_items_project_status_walk: (opened) => opened.listOutstandingItemIds({ projectId: project.id }),
         idx_outstanding_cleanup_requests_date: (opened) => opened.listOutstandingCleanupRequests({}),
@@ -376,7 +394,7 @@ describe("Sessions list query plans", () => {
         idx_outstanding_cleanup_proposals_review: (opened) => opened.listOutstandingCleanupRequests({}),
         idx_outstanding_cleanup_evidence_session: (opened) => opened.deleteSession(deletable),
         idx_knowledge_project_status_updated_walk: (opened) =>
-          opened.getAttention({ projectId: project.id, kind: "knowledge" }),
+          opened.searchKnowledge({ projectRoot, status: "active" }),
         idx_projects_status_updated: (opened) => opened.getGraph({}),
         // A cursor that resumes at a Session finds that Session by its walk position.
         ux_sessions_walk_seq: (opened) => {
@@ -496,8 +514,17 @@ describe("Sessions list query plans", () => {
         idx_agent_read_audit_records_record: (opened) => opened.listKnowledgeCandidates({}),
         idx_knowledge_candidate_requests_processing: (opened) => opened.listKnowledgeCandidates({}),
         idx_knowledge_candidate_requests_project: (opened) => opened.requestKnowledgeCandidates(projectRoot),
-        idx_knowledge_pages_project_slug: (opened) => opened.getAttention({ kind: "knowledge_page" }),
-        idx_knowledge_pages_update_requested: (opened) => opened.getAttention({ kind: "knowledge_page" }),
+        idx_knowledge_pages_project_slug: (opened) => opened.getContext(projectRoot),
+        // The requested pages stand in for the list of the waiting ones while the state of the pages cannot be read.
+        idx_knowledge_pages_update_requested: (opened) => {
+          const moveVersion = (by: number) =>
+            opened.databaseHandle
+              .prepare("UPDATE projection_state SET version = version + ? WHERE name = 'knowledge_page_state'")
+              .run(by);
+          moveVersion(1);
+          opened.getContext(projectRoot);
+          moveVersion(-1);
+        },
         // Each project's pending count leaves out the decisions a person overturned.
         idx_agent_review_items_overturned: (opened) => opened.listAgentReviewPending(),
         idx_agent_review_requests_date: (opened) => opened.listAgentReviewRequests({}),

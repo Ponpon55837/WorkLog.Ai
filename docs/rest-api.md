@@ -115,7 +115,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | -------- | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | GET      | `/api/health`                                    | API/SQLite health；含 `sqlite: { version, walResetFixed[, fixedIn] }`                  |
 | GET      | `/api/system/status`                             | 唯讀系統摘要：資料庫與備份資訊、SSE 連線數、Codex／Claude Code Agent 註冊及 skill／hook 狀態 |
-| GET      | `/api/attention`                                 | 聚合既有提醒，回傳各類完整／部分／失敗覆蓋範圍及原領域入口（詳見下節）                 |
+| GET      | `/api/attention`                                 | 需要處理清單：依固定順序逐頁列出，第一頁附總數與已收起的數量（詳見下節）        |
 | GET      | `/api/dashboard`                                 | Dashboard counters + recent sessions（只計算 tracked 專案）                            |
 | GET/POST | `/api/projects`                                  | 列出/加入 registry project                                                             |
 | PATCH    | `/api/projects/:id`                              | 更新名稱、tracking status 或 `repositoryUrl`（只接受不含帳號／token 的 https 網址；`null` 或空字串移除） |
@@ -421,13 +421,15 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 提醒聚合
 
-`GET /api/attention` 接受 `projectId`、`kind`、`page`（1–100000）、`pageSize`（1–50，預設 20）；未知參數及無效值回 400 `invalid_input`。kind 為 synthesis、backfill、decision、knowledge、knowledge_page、outstanding 或 metadata。省略專案時只聚合 tracked 專案；指定不可見專案回 200 `skipped`。全域請求中有任一來源 Session 不存在、作廢或所屬專案不可見，該請求不列出。
+`GET /api/attention` 接受 `projectId`、`kind`、`view`（`visible` 或 `suppressed`，預設 `visible`）、`limit`（1–50，預設 20）與 `cursor`（上一頁的 `completeness.nextCursor`）；未知參數及無效值回 400 `invalid_input`，不能用的游標（被改過、或來自不同的查詢）回 200 `{ outcome: "invalid_cursor", reason }`。1.8.0 起 `page` 與 `pageSize` 不再接受。kind 為 synthesis、backfill、decision、knowledge、knowledge_page、outstanding 或 metadata。省略專案時只列 tracked 專案；指定不可見專案回 200 `skipped`。全域請求中有任一來源 Session 不存在、作廢或所屬專案不可見，該請求不列出。
 
-回應 `outcome: attention` 包含 `items`、`groups`、`minimumTotal`、`total` 及 `pageInfo`。item 是有界來源指標：穩定 tuple ID、kind／sourceId／projectId、最多 500 字標題、reason、可用數量、updatedAt、sourceRevision 與固定種類 target；決策另有 `sessionId`，指向做出它的工作；沒有任意 URL、workspace root、來源全文或內部例外。查看或聚合都不結案，原領域依既有契約處理審閱／確認／取消。
+回應 `outcome: attention` 包含 `items`、`completeness` 與 `groups`，第一頁另有 `total` 與 `suppressedCount`。item 是有界來源指標：穩定 tuple ID、kind／sourceId／projectId、最多 500 字標題、reason、可用數量、updatedAt、sourceRevision 與固定種類 target；決策另有 `sessionId`，指向做出它的工作；沒有任意 URL、workspace root、來源全文或內部例外。查看或聚合都不結案，原領域依既有契約處理審閱／確認／取消。
 
-除 Knowledge 外，每類最多 200 筆來源窗口；`groups` 分別回 state（complete／partial／failed）、examined、available 與精確 matching total（未知時 null）。pending 未結項與 metadata 缺口按專案各提供一個入口，count 為該專案項目／Sessions 數；聚合 total 計提醒與專案入口數，並非全專案問題數。知識頁由原服務計算可信度，窗口外未知時只保留 minimumTotal 下限。Knowledge 不用窗口：每次讀取所選範圍（單一專案，或省略專案時所有 tracked 專案）內全部 active Knowledge，帶 `appliesTo` 或待審查的才判斷過時，列出的集合與 Agent 審查相同。`available` 是範圍內 active Knowledge 總數，`examined` 是已查完的筆數，沒有 `appliesTo` 也沒有待審查的算已查完。過時判斷用完單次讀取的預算而沒查到的記錄不會列出，這時 `state` 為 `partial`、`total` 為 null、`examined` 小於 `available`，不會回 `complete`。完整的結果依資料版本快取，不完整的不快取。對單筆 Knowledge 加入稍後或不顯示時，只判斷那一筆，不重算整個專案。某類失敗不回錯誤正文，其他類仍可查閱；所有類精確數量已知時 total 才為數字。pageInfo 是可查閱窗口的分頁，不等於全來源匹配數量。
+順序固定為（優先序、時間由新到舊、種類、寫入順序由新到舊、決策在 Session 裡的位置），逐頁讀到 `completeness.state` 為 `complete` 就是全部，沒有筆數上限。讀的途中別人寫入時，沒有變動的項目仍然各出現一次。一次請求最多檢查 5,000 則提醒，所以連續很多則都已收起時，一頁可能是空的但仍有 `nextCursor`，帶著它繼續讀即可。
 
-總覽 URL 使用 attentionProject、attentionKind、attentionPage、attentionSize。Knowledge 的來源深連結為 `/knowledge/list?project=<id>&knowledge=<id>`，知識頁使用 knowledgePage，補填頁 `/projects/backfill?project=<id>&backfillRequest=<id>`；整理請求不再出現在提醒中（cleanupRequest 只用於整理側面板）。尚未加入稍後、不顯示或一般解除提醒的寫入 API。
+`total` 是清單裡的提醒數，不含已收起的；`suppressedCount` 是已收起的數量。兩者都是實際數字，延後是否到期在讀取當時判斷，之後各頁沿用第一頁的時刻。`groups` 逐類回 `state`，第一頁另有該類的 `total`：`complete` 是全部都在；`pending` 是這一類的索引還在整理，可能有提醒沒列出，稍後再讀；`failed` 是這一類讀取失敗，整類不列出也不計入總數，不回錯誤正文，其他類照常。未結項與 metadata 缺口每個專案各一則，count 是該專案的項目數或 Session 數，所以總數是提醒數，不是全部問題數。
+
+總覽 URL 使用 attentionProject、attentionKind 與 attentionView。Knowledge 的來源深連結為 `/knowledge/list?project=<id>&knowledge=<id>`，知識頁使用 knowledgePage，補填頁 `/projects/backfill?project=<id>&backfillRequest=<id>`；整理請求不再出現在提醒中（cleanupRequest 只用於整理側面板）。
 
 ### 規則分岔
 
@@ -467,7 +469,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ### 提醒顯示偏好
 
-`GET /api/attention` 可帶 `view=visible|suppressed`（預設 visible）。`total`、`minimumTotal` 與來源 groups 始終代表尚未處理的來源；`pageInfo.total` 只代表本次有界掃描中符合顯示條件的列，`suppressedCount` 是已檢查視窗內的隱藏／稍後筆數，不能視為全域完整計數。
+`GET /api/attention?view=suppressed` 逐頁列出已收起（延後中或不顯示）而且仍然收著的提醒，最近收起的在前。
 
 `PATCH /api/attention/preferences` 接受 `projectId`、`kind`、`sourceId`、`sourceRevision`、`expectedRevision` 與 `action=snooze|hide|restore`。七天期限由伺服器時計算。交易內重核 tracked 專案、來源及偏好修訂；過期來源或修訂回 409，無來源回 404，停用專案安靜 skipped。跨專案的全域請求不提供偏好操作。這是 Web 顯示意圖，不會結案、取消或修改來源資料，也沒有對應 MCP 寫入工具。
 

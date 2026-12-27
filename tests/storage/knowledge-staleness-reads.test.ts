@@ -17,6 +17,7 @@ import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { all } from "../helpers/projector-toy.js";
 import { closeStore, openStore, type Opened } from "../helpers/session-paths-world.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
+import { everyReminder } from "../helpers/attention-pages.js";
 
 const HISTORIES = Number(process.env.READS_HISTORIES ?? 12);
 const FIRST = Number(process.env.READS_FIRST ?? 0);
@@ -49,9 +50,11 @@ function checkReads({ store, db }: Opened, seen: { stale: number; contradicted: 
     if (stale) expect(opened!.sessionCount! > 1).toBe(row.previous_session_id !== null);
   }
   const waiting = truths.filter(({ row }) => row.reason !== null).map(({ row }) => ({ ...row, id: row.knowledge_id }));
-  const reminders = store.getAttention({ kind: "knowledge", pageSize: 100 });
-  if (reminders.outcome !== "attention") throw new Error("Expected the reminders.");
-  expect(reminders.items.map(({ sourceId }) => sourceId).sort()).toEqual(ids(waiting));
+  expect(
+    everyReminder(store, { kind: "knowledge" })
+      .map(({ sourceId }) => sourceId)
+      .sort(),
+  ).toEqual(ids(waiting));
   const filtered = store.searchKnowledge({ possiblyStale: true, pageSize: 200 });
   if (filtered.outcome !== "knowledge") throw new Error("Expected Knowledge.");
   expect(ids(filtered.items)).toEqual(ids(waiting));
@@ -188,10 +191,9 @@ const READERS: Record<string, (store: WorkIntelligenceStore, w: World) => Told> 
     const answer = store.getAttention({ kind: "knowledge", projectId: w.projectId });
     if (answer.outcome !== "attention") throw new Error(answer.outcome);
     const group = answer.groups.find(({ kind }) => kind === "knowledge")!;
-    // The group has only its own three states; what it lacks shows as a total it does not give.
     return {
       flagged: answer.items.some(({ sourceId }) => sourceId === w.stale),
-      partial: group.state === "partial" && group.total === null,
+      partial: group.state === "pending",
     };
   },
   context: (store, w) => {

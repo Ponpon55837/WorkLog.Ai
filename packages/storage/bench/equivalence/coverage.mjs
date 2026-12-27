@@ -31,7 +31,7 @@ export const READ_PATHS_COVERAGE = {
   "getReportPresentation (version and source gate)": { case: "report.presentationHistory" },
   "getRelatedWork (file overlap)": { case: "relatedWork" },
   "getAttention (mixed sources)": {
-    gap: 'the values the baseline passes (;page=1,pageSize=20) are not literals in the case "attention", the fixture decides them',
+    gap: 'the values the baseline passes (;limit=20) are not literals in the case "attention", the fixture decides them',
   },
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": {
     gap: "getAttention scoped to a project and one kind (knowledge)",
