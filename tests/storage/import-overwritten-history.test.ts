@@ -353,6 +353,16 @@ describe("a value an import replaced", () => {
     expect(replaced(here, started).title).toBe("Title from here");
   });
 
+  it.each(IMPORT_PATHS)("is no completion time while the work goes on (%s)", (path) => {
+    const { here, there, started } = pair();
+    at(20);
+    work(there, "there");
+    expect(here.store.getSessionById(started)).toMatchObject({ completedAt: time(0) });
+    take(here, there, { path });
+    expect(here.store.getSessionById(started)).toMatchObject({ completedAt: time(-4) });
+    expect(replaced(here, started)).toEqual({ title: START_RECORD });
+  });
+
   it("is no history when nothing replaced it: a value that stayed, or an empty one", () => {
     const { here, there, session, started } = pair();
     at(20);
@@ -360,9 +370,8 @@ describe("a value an import replaced", () => {
     work(there, "there");
     take(here, there);
     expect(replaced(here, session)).toEqual({});
-    const { completedAt, ...others } = replaced(here, started);
-    expect(others).toEqual({ title: START_RECORD });
-    expect(completedAt).toBeTruthy();
+    // Neither the commit, empty before, nor the time the start record was written.
+    expect(replaced(here, started)).toEqual({ title: START_RECORD });
   });
 
   it.each(IMPORT_PATHS)("is looked up by the name SQL reads in a note that holds it twice (%s)", (path) => {
