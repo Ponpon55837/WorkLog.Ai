@@ -203,3 +203,25 @@ describe("the entries of a file", () => {
     compare(f.db, [16, 1_001, ALL]);
   });
 });
+
+describe("a path between a file of many Sessions and one of few", () => {
+  it.runIf(vmStepsAvailable()).each([
+    { name: "src/hot.ts", ends: "file" },
+    // Its key is another text, so its Sessions are counted row by row.
+    { name: "README.md", ends: "file" },
+    { name: "README.md", ends: "project" },
+  ])("takes as many steps for 1,200 Sessions of $name as for 200, to a $ends", ({ name, ends }) => {
+    const [few, many] = [200, 1_200].map((count) => {
+      const f = fixture();
+      const [owner, other] = [f.project("sizes"), f.project("other")];
+      addSessions(f, owner, "hot", [...times(count, { files: [name] }), { files: [name, "src/rare.ts"], day: 5 }]);
+      const to = ends === "file" ? `file:${owner.id}:src/rare.ts` : `project:${other.id}`;
+      const { value, totals } = withReadProbe(f.db, () =>
+        f.store.getGraphPath({ from: `file:${owner.id}:${name}`, to }),
+      );
+      expect(value).toMatchObject({ found: ends === "file", completeness: { state: "complete" } });
+      return totals.vmSteps!;
+    });
+    expect(many! - few!).toBeLessThan(10);
+  });
+});
