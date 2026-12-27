@@ -3081,8 +3081,8 @@ const MIGRATIONS: SchemaMigration[] = [
     name: "knowledge-waiting",
     // Why a Knowledge waits for a person, and the newest change of a file it applies to (#659). Derived
     // (`DERIVED_TABLES`): the path projection builds it from the facts. `reason` and `at` are generated, so they cannot
-    // differ from the columns they follow from; the reasons are exclusive and the least number is the first: 0 is kept
-    // for diverged records.
+    // differ from the columns they follow from; the reasons are exclusive and the least number is the first. A rule
+    // replaced twice over (`forked`, which wins over both) is read from the replacements and never stored here.
     sql: (db) => `CREATE TABLE knowledge_waiting (
         knowledge_id TEXT PRIMARY KEY,
         project_id TEXT NOT NULL,
