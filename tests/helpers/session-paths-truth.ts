@@ -16,11 +16,9 @@ function exactOf(raw: string): string | undefined {
   const parts = text.split(/[/\\]+/);
   const absolute = parts.length > 1 && parts[0] === "";
   if (absolute) parts.shift();
-  if (parts.at(-1) === "") parts.pop();
-  // A leading "." is a prefix only when a separator follows it: "./a" and "./", but not ".".
-  const separated = /[/\\]$/.test(text);
-  while (!absolute && parts[0] === "." && (parts.length > 1 || separated)) parts.shift();
-  const path = (absolute ? "/" : "") + parts.join("/");
+  const named = parts.filter((part) => part !== ".");
+  if (named.at(-1) === "") named.pop();
+  const path = (absolute ? "/" : "") + named.join("/");
   return path === "" || path === "/" || path.includes("\u0000") ? undefined : path;
 }
 
