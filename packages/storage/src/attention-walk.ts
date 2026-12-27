@@ -50,7 +50,6 @@ import { currentDataRevision } from "./session-receipt.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 const DEFAULT_ROWS = 50;
-const PAGE_LIMIT = 50;
 
 /** The rows one page may examine: it can end there, even empty, and goes on after the last row examined. */
 const ATTENTION_EXAMINE_LIMIT = 5_000;
@@ -106,7 +105,7 @@ const WAITING: KeysetSpec<Place> = {
     { sql: "as_of", direction: "asc", kind: "timestamp", read: ({ cursor }) => cursor.at(-1)! },
   ],
   defaultLimit: 20,
-  maxLimit: PAGE_LIMIT,
+  maxLimit: 50,
 };
 
 const PUT_AWAY: KeysetSpec<Place> = {
@@ -119,20 +118,20 @@ const PUT_AWAY: KeysetSpec<Place> = {
     { sql: "as_of", direction: "asc", kind: "timestamp", read: ({ cursor }) => cursor.at(-1)! },
   ],
   defaultLimit: 20,
-  maxLimit: PAGE_LIMIT,
+  maxLimit: 50,
 };
 
 /** How much of a list one request is for, and how many rows it may examine for that. */
 interface Extent {
   readonly limit?: number;
-  readonly maxLimit: number;
+  /** Where it is not that of a page. */
+  readonly maxLimit?: number;
   readonly examine: number;
 }
 
 /** The first rows of the list, however many are put away before them, unless a page is asked for. */
 function extentOf({ rows, limit, cursor }: AttentionQuery, examine: number): Extent {
-  if (rows === undefined && (limit !== undefined || cursor !== undefined))
-    return { limit, maxLimit: PAGE_LIMIT, examine };
+  if (rows === undefined && (limit !== undefined || cursor !== undefined)) return { limit, examine };
   return { limit: rows ?? DEFAULT_ROWS, maxLimit: ATTENTION_ROW_LIMIT, examine: Infinity };
 }
 
@@ -237,7 +236,7 @@ class AttentionReading {
   public page(): AttentionPage | AttentionCursorRefusal {
     const { view = "visible", projectId, kind, cursor } = this.query;
     const spec = view === "visible" ? WAITING : PUT_AWAY;
-    const { limit, maxLimit } = this.extent;
+    const { limit, maxLimit = spec.maxLimit } = this.extent;
     const filter = keysetFilterOf({ view, projectId, kind });
     if (view === "visible" && cursor !== undefined) {
       const place = readKeysetCursor(WAITING, cursor, { filter }, keysetScope(this.db));
