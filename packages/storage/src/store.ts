@@ -3800,7 +3800,8 @@ export class WorkIntelligenceStore {
 
   /**
    * Completes the entry the Session's row was written with, once the outcomes of its lists are known, and gives it back
-   * as a repeat will read it. A save with nothing more to say writes nothing here.
+   * as a repeat will read it. With more to say it writes that one cell again, which also takes a change sequence
+   * number; otherwise it writes nothing.
    */
   private keepFirstWrite(sessionId: string, written: FinalizeLogEntry, entry: FinalizeLogEntry): FinalizeLogEntry {
     const cell = finalizeCellOf(entry);
