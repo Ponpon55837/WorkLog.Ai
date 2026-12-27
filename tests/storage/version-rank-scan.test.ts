@@ -170,6 +170,7 @@ const LEDGER: Record<string, Classification[]> = {
   "session-record-service.ts sessions redaction_count": times(2, LOCAL),
   "store.ts sessions receipt_revision": [LOCAL],
   "store.ts sessions redaction_count": [LOCAL],
+  "store.ts sessions request_fingerprint": [LOCAL],
   "store.ts sessions title": [advances("finalize in place")],
   "stored-time-hashes.ts agent_review_request_items fingerprint": [MASKING],
   "stored-times.ts ${quoteIdentifier(copy.table)} $": [MASKING],

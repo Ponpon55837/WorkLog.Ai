@@ -532,7 +532,8 @@ describe("baseline paths re-edited during the work", () => {
     const resend = await finalize(completion);
 
     expect(resend.duplicate).toBe(true);
-    expect(resend.baselineChangedFiles).toBeUndefined();
+    expect(resend.baselineChangedFiles).toEqual({ excluded: 0, reattributed: 1 });
+    expect(resend.baselineChangedFiles).toEqual(first.baselineChangedFiles);
     expect(resend.session).toEqual(first.session);
   });
 });
