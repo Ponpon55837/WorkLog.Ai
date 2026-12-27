@@ -96,17 +96,21 @@ describe("privateTagWarnings", () => {
     expect(result.session.summary).not.toContain("hidden-plan");
   });
 
-  it("stays absent for closed blocks, stray closing tags, and replays", () => {
+  it("stays absent for closed blocks and stray closing tags", () => {
     const fixture = createFixture("Private tag absent fixture");
     const clean = finalize(fixture, "private-closed", ["Step </private> stray close"], {
       summary: "Closed <private>secret plan</private> block.",
     });
     expect(clean).not.toHaveProperty("privateTagWarnings");
+  });
+
+  it("is said again when the same request is sent again", () => {
+    const fixture = createFixture("Private tag replay fixture");
     const first = finalize(fixture, "private-replay", [], { summary: "Replay <private> open." });
-    expect(first.privateTagWarnings).toBeDefined();
+    expect(first.privateTagWarnings).toMatchObject({ fields: ["summary"], unclosed: 1 });
     const replay = finalize(fixture, "private-replay", [], { summary: "Replay <private> open." });
     expect(replay.duplicate).toBe(true);
-    expect(replay).not.toHaveProperty("privateTagWarnings");
+    expect(replay.privateTagWarnings).toEqual(first.privateTagWarnings);
   });
 
   it("caps the listed fields while still counting all of them", () => {

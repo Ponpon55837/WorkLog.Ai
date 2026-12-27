@@ -283,6 +283,8 @@ import {
   type ExportOptions,
 } from "./backup.js";
 import { segmentLengthWarnings, startedAfterCompletedWarning, suppliedCompletedAtWarnings } from "./work-timestamps.js";
+import { finalizeCellOf, readFinalizeCell, type FinalizeLogEntry, type RefusedLink } from "./finalize-log-entry.js";
+import { firstWriteAnswer, listFacts, requestedLinks } from "./finalize-first-write.js";
 import {
   HandoffImportService,
   MAX_HANDOFF_FILE_BYTES,
@@ -371,7 +373,7 @@ import {
   type RecordFolder,
 } from "./session-record-service.js";
 import { SessionDecisionService } from "./session-decision-service.js";
-import { nextStepsRewrite, OutstandingItemService } from "./outstanding-item-service.js";
+import { OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
 import { readSessionVoidImpact, type VoidImpactBudget } from "./void-impact.js";
@@ -1396,7 +1398,7 @@ export class WorkIntelligenceStore {
     const items = discovery.candidates.map((candidate) => {
       const existing =
         candidate.decision === "eligible" || candidate.reason === "invalid_date"
-          ? this.sessions.getByIdempotencyKeyWithFingerprint(
+          ? this.sessions.getByIdempotencyKeyWithCall(
               handoffImportIdempotencyKey(project.id, candidate.sourcePath),
               project.id,
             )
@@ -2810,7 +2812,7 @@ export class WorkIntelligenceStore {
       const gate = atWrite(this.db, { ...decision, project });
       if ("moved" in gate) return refusal(gate.moved, { projectRoot: root });
       const { holds } = gate;
-      const stored = this.sessions.getByIdempotencyKeyWithFingerprint(input.idempotencyKey, project.id);
+      const stored = this.sessions.getByIdempotencyKeyWithCall(input.idempotencyKey, project.id);
       const existing = stored?.record;
       if (!existing && this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) {
         // The column is unique across projects: say the key is taken, and nothing about whose it is.
@@ -2821,16 +2823,14 @@ export class WorkIntelligenceStore {
         };
       }
       // What the call is to the record, told again from the row this transaction holds and before anything is masked
-      // for storing. A replay is answered with the masking under which the record holds it.
+      // for storing.
       const asNew = this.maskSessionText(input, text, "new");
       const asUpdate = existing ? this.maskSessionText(input, text, { selected: selection.blocks }) : undefined;
       const verdict = this.callVerdict(
         fingerprint,
         stored && { fingerprint: stored.fingerprint, verification: stored.record.verification },
       );
-      const storedAs = verdict === "replay" ? this.sameSummaryText(input, text, existing!.summary) : undefined;
       const rewritten = verdict === "rewrite" ? existing : undefined;
-      useSessionText(rewritten ? asUpdate! : (storedAs ?? asNew));
       const startRecordStart =
         rewritten && rewritten.startedAt === undefined && !given && !input.startedAt
           ? {
@@ -2861,26 +2861,23 @@ export class WorkIntelligenceStore {
               : { suggestedTool: "work_update_session_summary" as const }),
           };
         }
-        const notNeeded = this.outstandingItems.notNeededByActorSession(existing.id);
         return {
           outcome: "finalized",
           duplicate: true,
           session: existing,
           ...placement(existing.checkout),
           ...(decision.member ? { attributed: true as const } : {}),
-          redactions,
+          ...firstWriteAnswer(input, stored?.entry),
           verificationFollowUp: getVerificationFollowUp(existing),
           ...(this.hasConfirmedChangedFilesForSession(existing.id)
             ? {}
             : { changedFilesFollowUp: getChangedFilesFollowUp(existing) }),
           ...changedFileChangesFollowUpEntry(existing),
           workSummaryFollowUp: getWorkSummaryFollowUp(existing),
-          resolvedOutstandingItemIds: this.outstandingItems.resolvedByActorSession(existing.id),
-          supersededOutstandingItemIds: notNeeded.supersededIds,
-          ...(notNeeded.rewrittenIds.length > 0 ? { nextStepsRewrite: nextStepsRewrite(notNeeded.rewrittenIds) } : {}),
         };
       }
 
+      useSessionText(rewritten ? asUpdate! : asNew);
       const contradiction = findFinalizeRequestContradiction(input, (normalizedWorkSummary?.nextSteps.length ?? 0) > 0);
       if (contradiction) return contradiction;
       // A selection is made against a revision of the start record it completes. A new record has none to match.
@@ -3039,6 +3036,24 @@ export class WorkIntelligenceStore {
       // Normalizing reorders and merges references, so the document to be stored is masked as well.
       const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
+      const written: FinalizeLogEntry = {
+        fingerprint,
+        redactions: writtenRedactions,
+        warnings: privateTagWarnings,
+        first: {
+          startedAtSource: effectiveStart?.source satisfies StartedAtSource | undefined,
+          gitOmitted: facts.omitted,
+          observedChanges: observedApplication?.applied.length,
+          baseline:
+            baselineChangedFileIdentities.size > 0
+              ? {
+                  excluded: baselineChangedFileIdentities.size - reattributedIdentities.size,
+                  reattributed: reattributedIdentities.size,
+                }
+              : undefined,
+          times: timestampWarnings,
+        },
+      };
       const sessionColumns = {
         title: sanitizedTitle.value,
         summary: sanitizedSummary.value,
@@ -3057,7 +3072,7 @@ export class WorkIntelligenceStore {
         agentClient: keptClient ?? null,
         agentModel: keptModel ?? null,
         externalSessionId: input.externalSessionId ?? rewritten?.externalSessionId ?? null,
-        requestFingerprint: fingerprint,
+        requestFingerprint: finalizeCellOf(written),
       };
       if (rewritten) {
         sessionId = rewritten.id;
@@ -3163,7 +3178,7 @@ export class WorkIntelligenceStore {
       const sanitizedNextSteps = normalizedWorkSummary
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
-      const outstanding = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
+      const items = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
       this.outstandingItems.syncForSessionInTransaction(
         sessionId,
         project.id,
@@ -3244,17 +3259,12 @@ export class WorkIntelligenceStore {
         .run(createdAt, createdAt, project.id);
 
       const linkedSessionIds = new Set<string>();
-      const linkWarnings = [
-        ...(input.parentSessionId ? [{ id: input.parentSessionId, relation: "continues" as const }] : []),
-        ...(input.relatedSessionIds ?? []).map((id) => ({ id, relation: "related" as const })),
-      ].flatMap(({ id, relation }) => {
+      const links = requestedLinks(input).flatMap(({ id, relation }, position): RefusedLink[] => {
         const problem = this.linkProblem(sessionId, id);
-        if (problem) {
-          return [`${id}: ${problem.reason}`];
-        }
+        if (problem) return [[position, problem.code]];
         // A finalize that reports the same Session again does not undo a person's unlink.
         if (this.sessionRecords.linkRemovedByPerson(sessionId, id)) {
-          return [`${id}: The link was removed by a person and was not restored.`];
+          return [[position, "removed_by_person"]];
         }
         this.writeSessionLink(sessionId, id, relation, "agent", createdAt);
         linkedSessionIds.add(id);
@@ -3278,6 +3288,22 @@ export class WorkIntelligenceStore {
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
         : [];
       hideSessionCopies(this.db, sessionId, hidden);
+      const entry = this.keepFirstWrite(sessionId, written, {
+        ...written,
+        redactions: diagramRedactions
+          ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
+          : writtenRedactions,
+        first: {
+          ...written.first,
+          ...listFacts(input, {
+            links,
+            items,
+            notNeeded,
+            knowledge: knowledgeFeedback.warningItems,
+            pages: knowledgePagesAcknowledged,
+          }),
+        },
+      });
       const session = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
       if (!session) {
         throw new Error("Session was inserted but could not be loaded.");
@@ -3289,46 +3315,19 @@ export class WorkIntelligenceStore {
         session,
         ...placement(session.checkout),
         ...(decision.member ? { attributed: true as const } : {}),
-        ...(facts.omitted ? { gitOmitted: facts.omitted } : {}),
-        ...(effectiveStart ? { startedAtSource: effectiveStart.source satisfies StartedAtSource } : {}),
-        redactions: diagramRedactions
-          ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
-          : writtenRedactions,
+        ...firstWriteAnswer(input, entry),
         verificationFollowUp: getVerificationFollowUp(session),
         changedFilesFollowUp: input.changedFiles === undefined ? getChangedFilesFollowUp(session) : undefined,
         ...changedFileChangesFollowUpEntry(session),
-        ...(observedApplication
-          ? { changedFileChangesSource: { serverObservedGit: observedApplication.applied.length } }
-          : {}),
-        ...(baselineChangedFileIdentities.size > 0
-          ? {
-              baselineChangedFiles: {
-                excluded: baselineChangedFileIdentities.size - reattributedIdentities.size,
-                reattributed: reattributedIdentities.size,
-              },
-            }
-          : {}),
         workSummaryFollowUp: getWorkSummaryFollowUp(session),
-        ...(linkWarnings.length > 0 ? { linkWarnings } : {}),
-        ...(knowledgeFeedback.warnings.length > 0 ? { knowledgeWarnings: knowledgeFeedback.warnings } : {}),
-        ...(knowledgeFeedback.counts ? { knowledgeFeedback: knowledgeFeedback.counts } : {}),
-        ...(timestampWarnings.length > 0 ? { timestampWarnings } : {}),
-        ...(privateTagWarnings ? { privateTagWarnings } : {}),
-        ...(knowledgePagesAcknowledged.length > 0 ? { knowledgePagesAcknowledged } : {}),
-        resolvedOutstandingItemIds: outstanding.resolvedIds,
-        supersededOutstandingItemIds: notNeeded.supersededIds,
-        ...(outstanding.warnings ? { outstandingItemWarnings: outstanding.warnings } : {}),
-        ...(notNeeded.rewrittenIds.length > 0 ? { nextStepsRewrite: nextStepsRewrite(notNeeded.rewrittenIds) } : {}),
       };
     });
     if (result.outcome === "finalized") {
       const { session } = result;
-      if (!result.duplicate) {
-        const nextStepsWarnings = findTransientNextSteps(session.workSummary?.nextSteps ?? []);
-        if (nextStepsWarnings) result.nextStepsWarnings = nextStepsWarnings;
-        const verificationGapsHint = findVerificationGapsHint(session);
-        if (verificationGapsHint) result.verificationGapsHint = verificationGapsHint;
-      }
+      const nextStepsWarnings = findTransientNextSteps(session.workSummary?.nextSteps ?? []);
+      if (nextStepsWarnings) result.nextStepsWarnings = nextStepsWarnings;
+      const verificationGapsHint = findVerificationGapsHint(session);
+      if (verificationGapsHint) result.verificationGapsHint = verificationGapsHint;
       // Read-only reminders after the commit, outside the write lock; a failed lookup only omits its reminder. The
       // answer does not tell "none" from "could not be looked up": the write stands either way, and a reminder is a
       // function of the committed rows, so the same request sent again with its idempotencyKey (a duplicate, which
@@ -3742,6 +3741,22 @@ export class WorkIntelligenceStore {
       ...(verification?.tags ?? []).map((tag) => ({ ...tag, path: `verification.${tag.path}` })),
     ];
     return { title, summary, workSummary, verification, tags };
+  }
+
+  /**
+   * Completes the entry the Session's row was written with, once the outcomes of its lists are known, and gives it back
+   * as a repeat will read it. A save with nothing more to say writes nothing here.
+   */
+  private keepFirstWrite(
+    sessionId: string,
+    written: FinalizeLogEntry,
+    entry: FinalizeLogEntry,
+  ): FinalizeLogEntry | undefined {
+    const cell = finalizeCellOf(entry);
+    if (cell !== finalizeCellOf(written)) {
+      this.db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(cell, sessionId);
+    }
+    return readFinalizeCell(cell).entry;
   }
 
   /** What the request of a handoff file is to the record already imported from it. */

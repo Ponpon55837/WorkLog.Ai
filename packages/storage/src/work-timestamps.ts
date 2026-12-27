@@ -5,34 +5,40 @@ const CORRECT_IN_PLACE = " Fix a wrong time with work_update_session_metadata; n
 export const BACKFILL_WARNING_HOURS = 24;
 export const LONG_SEGMENT_WARNING_DAYS = 7;
 
-function hours(ms: number): string {
-  return (ms / HOUR_MS).toFixed(1);
+/** A warning about a time as what it says: its code and the two instants (ms) its sentence is made from. */
+export type TimeWarning = readonly [code: keyof typeof SENTENCES, earlier: number, later: number];
+
+const iso = (instant: number): string => new Date(instant).toISOString();
+
+const SENTENCES = {
+  completed_long_ago: (completedAt: number, now: number) =>
+    `completedAt ${iso(completedAt)} is ${((now - completedAt) / HOUR_MS).toFixed(1)} h before the server time; keep it only if this backfills earlier work from evidence. Omit completedAt for work that just finished.${CORRECT_IN_PLACE}`,
+  long_segment: (startedAt: number, completedAt: number) =>
+    `startedAt ${iso(startedAt)} is ${((completedAt - startedAt) / DAY_MS).toFixed(1)} days before completedAt; use the first message of this segment, not of the whole conversation.${CORRECT_IN_PLACE}`,
+  started_after_completed: (completedAt: number, startedAt: number) =>
+    `startedAt ${iso(startedAt)} is after completedAt ${iso(completedAt)} and was not applied.${CORRECT_IN_PLACE}`,
+} as const;
+
+export function timeWarningText([code, earlier, later]: TimeWarning): string {
+  return SENTENCES[code](earlier, later);
 }
 
-export function suppliedCompletedAtWarnings(completedAt: string | undefined, now = Date.now()): string[] {
+export function suppliedCompletedAtWarnings(completedAt: string | undefined, now = Date.now()): TimeWarning[] {
   if (!completedAt) {
     return [];
   }
-  const behind = now - Date.parse(completedAt);
-  return behind > BACKFILL_WARNING_HOURS * HOUR_MS
-    ? [
-        `completedAt ${completedAt} is ${hours(behind)} h before the server time; keep it only if this backfills earlier work from evidence. Omit completedAt for work that just finished.${CORRECT_IN_PLACE}`,
-      ]
-    : [];
+  const completed = Date.parse(completedAt);
+  return now - completed > BACKFILL_WARNING_HOURS * HOUR_MS ? [["completed_long_ago", completed, now]] : [];
 }
 
-export function segmentLengthWarnings(startedAt: string | undefined, completedAt: string): string[] {
+export function segmentLengthWarnings(startedAt: string | undefined, completedAt: string): TimeWarning[] {
   if (!startedAt) {
     return [];
   }
-  const span = Date.parse(completedAt) - Date.parse(startedAt);
-  return span > LONG_SEGMENT_WARNING_DAYS * DAY_MS
-    ? [
-        `startedAt ${startedAt} is ${(span / DAY_MS).toFixed(1)} days before completedAt; use the first message of this segment, not of the whole conversation.${CORRECT_IN_PLACE}`,
-      ]
-    : [];
+  const [started, completed] = [Date.parse(startedAt), Date.parse(completedAt)];
+  return completed - started > LONG_SEGMENT_WARNING_DAYS * DAY_MS ? [["long_segment", started, completed]] : [];
 }
 
-export function startedAfterCompletedWarning(startedAt: string, completedAt: string): string {
-  return `startedAt ${startedAt} is after completedAt ${completedAt} and was not applied.${CORRECT_IN_PLACE}`;
+export function startedAfterCompletedWarning(startedAt: string, completedAt: string): TimeWarning {
+  return ["started_after_completed", Date.parse(completedAt), Date.parse(startedAt)];
 }

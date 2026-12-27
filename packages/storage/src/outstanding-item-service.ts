@@ -113,6 +113,15 @@ type OutstandingWarnings = NonNullable<
   Extract<ResolveOutstandingItemsResult, { outcome: "outstanding_items_resolved" }>["outstandingItemWarnings"]
 >;
 
+/** The items a finalize named and left as they were, in each list's order, and why. */
+export type FinalizeItemRefusals = Pick<OutstandingWarnings, "unresolvedIds" | "unsupersededIds" | "reasons">;
+
+/** The items a Session closed as not needed: other Sessions' (superseded) and its own (dropped from nextSteps). */
+export interface NotNeededItems {
+  supersededIds: string[];
+  rewrittenIds: string[];
+}
+
 const HELD_BY_CLEANUP_HINT =
   "held_by_cleanup 的項目由 reasons[].requestId 指向的整理請求保護：請在該請求內用 work_submit_outstanding_cleanup_proposals 提交 completed 判定（證據 Session 可以是請求開立後完成的），不要先把所有項目標為已檢查；或請使用者取消該請求。";
 const FINALIZE_WARNING_MESSAGE = "部分指定項目無效、已處理、跨專案或正在整理待審，因此未標記完成或不再需要，維持原狀。";
@@ -175,6 +184,10 @@ const LIST_ARGUMENT_NAMES = {
 
 function heldHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
   return reasons.some((reason) => reason.code === "held_by_cleanup") ? { hint: HELD_BY_CLEANUP_HINT } : {};
+}
+
+export function finalizeItemWarnings(refusals: FinalizeItemRefusals): OutstandingWarnings {
+  return { ...refusals, message: FINALIZE_WARNING_MESSAGE, ...heldHint(refusals.reasons) };
 }
 
 /** Ids shown shortened elsewhere never match; resolving prefixes would change which item a write touches. */
@@ -1026,7 +1039,7 @@ export class OutstandingItemService {
     projectId: string,
     actorSessionId: string,
     updatedAt: string,
-  ): { resolvedIds: string[]; supersededIds: string[]; warnings?: OutstandingWarnings } {
+  ): FinalizeItemRefusals {
     const resolution = this.resolvePendingInTransaction(
       request.resolvedOutstandingItemIds ?? [],
       projectId,
@@ -1039,31 +1052,10 @@ export class OutstandingItemService {
       actorSessionId,
       updatedAt,
     );
-    const { unresolvedIds } = resolution;
-    const unsupersededIds = supersession.unresolvedIds;
-    const rejected = unresolvedIds.length > 0 || unsupersededIds.length > 0;
-    const reasons = rejected
-      ? this.explainRejections(projectId, {
-          unresolvedIds,
-          unsupersededIds,
-          ambiguous: new Set(),
-          hasNextSteps: true,
-        })
-      : [];
+    const refused = { unresolvedIds: resolution.unresolvedIds, unsupersededIds: supersession.unresolvedIds };
     return {
-      resolvedIds: resolution.resolvedIds,
-      supersededIds: supersession.resolvedIds,
-      ...(rejected
-        ? {
-            warnings: {
-              unresolvedIds,
-              unsupersededIds,
-              message: FINALIZE_WARNING_MESSAGE,
-              reasons,
-              ...heldHint(reasons),
-            },
-          }
-        : {}),
+      ...refused,
+      reasons: this.explainRejections(projectId, { ...refused, ambiguous: new Set(), hasNextSteps: true }),
     };
   }
 
@@ -1242,10 +1234,10 @@ export class OutstandingItemService {
   }
 
   /**
-   * Replays a finalize: items the Session itself dropped from nextSteps are a rewrite, not a supersession. The Session's
+   * Items the Session itself dropped from nextSteps are a rewrite, not a supersession. The Session's
    * transitions drive the join, so the read is the Session's own items, never a walk of the item list.
    */
-  public notNeededByActorSession(sessionId: string): { supersededIds: string[]; rewrittenIds: string[] } {
+  public notNeededByActorSession(sessionId: string): NotNeededItems {
     const rows = this.db
       .prepare(
         `SELECT i.id, i.source_session_id FROM (
@@ -1260,10 +1252,6 @@ export class OutstandingItemService {
       supersededIds: rows.filter((row) => row.source_session_id !== sessionId).map((row) => row.id),
       rewrittenIds: rows.filter((row) => row.source_session_id === sessionId).map((row) => row.id),
     };
-  }
-
-  public resolvedByActorSession(actorSessionId: string): string[] {
-    return this.transitionedByActorSession(actorSessionId, "completed");
   }
 
   /**

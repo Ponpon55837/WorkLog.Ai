@@ -95,6 +95,16 @@ export interface KnowledgeFeedbackResult {
   counts?: KnowledgeFeedbackCounts;
 }
 
+const FEEDBACK_REFUSALS: Readonly<Record<KnowledgeFeedbackWarningCode, string>> = {
+  applied_not_found: "Knowledge was not found in this project.",
+  contradicted_not_found: "Knowledge was not found in this project.",
+  in_both_lists: "listed as both applied and contradicted; kept as contradicted.",
+};
+
+export function feedbackWarningText(id: string, code: KnowledgeFeedbackWarningCode): string {
+  return `${id}: ${FEEDBACK_REFUSALS[code]}`;
+}
+
 export interface WithdrawnConfirmation {
   knowledge: KnowledgeRecord;
   withdrawn: boolean;
@@ -818,8 +828,8 @@ export class KnowledgeService {
   ): KnowledgeFeedbackResult {
     const warnings: string[] = [];
     const warningItems: KnowledgeFeedbackResult["warningItems"] = [];
-    const warn = (id: string, code: KnowledgeFeedbackWarningCode, sentence: string) => {
-      warnings.push(`${id}: ${sentence}`);
+    const warn = (id: string, code: KnowledgeFeedbackWarningCode) => {
+      warnings.push(feedbackWarningText(id, code));
       warningItems.push({ id, code });
     };
     const contradicted = new Set(input.contradictedKnowledgeIds ?? []);
@@ -827,7 +837,7 @@ export class KnowledgeService {
       ...[...new Set(input.appliedKnowledgeIds ?? [])]
         .filter((id) => {
           if (contradicted.has(id)) {
-            warn(id, "in_both_lists", "listed as both applied and contradicted; kept as contradicted.");
+            warn(id, "in_both_lists");
             return false;
           }
           return true;
@@ -861,7 +871,7 @@ export class KnowledgeService {
     for (const { id, applied } of feedback) {
       const row = rowsById.get(id);
       if (!row) {
-        warn(id, applied ? "applied_not_found" : "contradicted_not_found", "Knowledge was not found in this project.");
+        warn(id, applied ? "applied_not_found" : "contradicted_not_found");
         continue;
       }
       counts[applied ? "applied" : "contradicted"] += 1;

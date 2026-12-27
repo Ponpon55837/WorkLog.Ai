@@ -177,7 +177,8 @@ describe("exclusions of the receipt's own keys (R-excl)", () => {
               gitOmitted?: string;
               duplicate: boolean;
             };
-            if (duplicate) expect(text).not.toHaveProperty("gitOmitted");
+            expect(text.duplicate).toBe(duplicate);
+            expect(text.gitOmitted).toBe(gitOmitted);
             if (text.session.checkout === "unknown") expect(text.session).not.toHaveProperty("commitSha");
             if (text.gitOmitted) expect(text.session).not.toHaveProperty("commitSha");
             if (elsewhere) expect(text.session.checkout).not.toBe("unknown");

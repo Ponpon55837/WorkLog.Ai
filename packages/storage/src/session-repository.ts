@@ -43,6 +43,7 @@ import { refusal } from "./policy-helper.js";
 import type { SessionTextMatches } from "./session-text-matches.js";
 import { withWords } from "./session-text-predicate.js";
 import { sessionTextMatches } from "./session-text-search.js";
+import { readFinalizeCell, type StoredCall } from "./finalize-log-entry.js";
 import { sessionRevision } from "./session-text-writes.js";
 import {
   byIdList,
@@ -798,13 +799,13 @@ export class SessionRepository {
   }
 
   /**
-   * The record under a key with the print of the request it was last written from, which is not part of the record and
-   * so reaches no reader of Sessions. One read.
+   * The record under a key with the call it was last written from (`StoredCall`), which is not part of the record and so
+   * reaches no reader of Sessions. One read.
    */
-  public getByIdempotencyKeyWithFingerprint(
+  public getByIdempotencyKeyWithCall(
     idempotencyKey: string,
     projectId: string,
-  ): { record: WorkSessionRecord; fingerprint: string | null } | undefined {
+  ): (StoredCall & { record: WorkSessionRecord }) | undefined {
     const row = this.db
       .prepare(
         `SELECT ${sessionColumns("s", ["change_seq", "request_fingerprint"])}, ${PROJECT_NAME_SQL("s")} AS project_name
@@ -813,8 +814,8 @@ export class SessionRepository {
       )
       .get(idempotencyKey, projectId) as (SessionRow & { request_fingerprint: string | null }) | undefined;
     if (!row) return undefined;
-    const { request_fingerprint: fingerprint, ...session } = row;
-    return { record: this.withRevision(session), fingerprint };
+    const { request_fingerprint: cell, ...session } = row;
+    return { record: this.withRevision(session), ...readFinalizeCell(cell) };
   }
 
   /**
@@ -834,7 +835,8 @@ export class SessionRepository {
       { request_fingerprint: string | null; verification_json: string | null } | undefined;
     if (!row) return undefined;
     const verification = parseJson<{ status?: unknown } | undefined>(row.verification_json, undefined);
-    return { fingerprint: row.request_fingerprint, ...(verification ? { verification } : {}) };
+    const { fingerprint } = readFinalizeCell(row.request_fingerprint);
+    return { fingerprint, ...(verification ? { verification } : {}) };
   }
 
   /** True when another project's Session holds the key; only the fact is read, never the record. */

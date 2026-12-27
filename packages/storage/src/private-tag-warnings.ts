@@ -1,6 +1,8 @@
 import type { PrivateTagWarnings } from "@work-intelligence/core";
 
 const MAX_LISTED_FIELDS = 10;
+/** The keys of an event's details are the Agent's own words, so a warning names the details and never a key. */
+const FREE_KEYS = /^events\[\d+\]\.details$/;
 const PRIVATE_OPENING_TAG = /<private>/gi;
 const UNCLOSED_MESSAGE =
   "An opening <private> tag has no closing tag from the same write, so nothing was masked. Remove it, then write both tags in one write.";
@@ -26,6 +28,9 @@ function collect(value: unknown, path: string, found: UnpairedPrivateTags[]): vo
     if (unclosed > 0) found.push({ path, unclosed, stray: 0 });
   } else if (Array.isArray(value)) {
     value.forEach((item, index) => collect(item, `${path}[${index}]`, found));
+  } else if (value && typeof value === "object" && FREE_KEYS.test(path)) {
+    const unclosed = unclosedPrivateTags(value as Record<string, unknown>).reduce((sum, tag) => sum + tag.unclosed, 0);
+    if (unclosed > 0) found.push({ path, unclosed, stray: 0 });
   } else if (value && typeof value === "object") {
     for (const [key, item] of Object.entries(value)) collect(item, path ? `${path}.${key}` : key, found);
   }

@@ -402,7 +402,7 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   // Where this machine saw the commit and branch (`main`, `linked:<name>`): a file from another machine cannot say it, and the
   // import clears it when the file replaces the commit or the branch (`UPDATE` in `importProjectData`). Older files that
   // carry the column are read and the value is dropped (`PROJECT_DATA_LEGACY_COLUMNS`).
-  // `request_fingerprint` is what a repeat of a call to this database is compared with.
+  // `request_fingerprint` is what a repeat of a call to this database is compared with, and what that call left out.
   sessions: ["change_seq", "checkout", "content_seq", "receipt_revision", "request_fingerprint", "walk_seq"],
   knowledge: ["change_seq", "walk_seq"],
   evidence: ["walk_seq"],
