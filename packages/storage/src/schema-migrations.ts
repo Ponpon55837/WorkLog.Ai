@@ -29,7 +29,8 @@ import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowled
 import { clearDerived } from "./projector/derived-tables.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
-import { withoutTableTriggers } from "./table-triggers.js";
+import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
+import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
@@ -144,8 +145,6 @@ function projectDataRevisionTriggersSql(tables: readonly string[]): string {
     )
     .join("\n");
 }
-
-const CURRENT_REVISION_SQL = "(SELECT data_revision FROM change_revisions WHERE singleton = 1)";
 
 /**
  * Which entities a write of each project-data table changes, as migration 76 made its triggers (`record_changes`). The
@@ -3190,6 +3189,15 @@ const MIGRATIONS: SchemaMigration[] = [
         session_links: MIGRATION_85_CHANGES.session_links,
         knowledge_page_versions: MIGRATION_85_CHANGES.knowledge_page_versions,
       })}`,
+  },
+  {
+    version: 86,
+    name: "attention-streams",
+    // What lets the waiting list be read in key order a page at a time. A choice of a person is stamped, so the list of
+    // what was put away has an order of its own.
+    sql: (db) => `
+      ${stampedTableSql(db, { table: "attention_preferences", stamps: ["walk_seq"], previous: [], order: "updated_at, rowid" })}
+      ${OPEN_SESSIONS_SQL}`,
   },
 ];
 

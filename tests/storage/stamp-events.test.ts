@@ -28,6 +28,7 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   outstanding_cleanup_requests: ["walk_seq"],
   report_synthesis_requests: ["walk_seq"],
   metadata_backfill_requests: ["walk_seq"],
+  attention_preferences: ["walk_seq"],
 };
 /** The queue rows of the changed entity an update of a row leaves, by table. */
 const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {
@@ -84,6 +85,10 @@ function upgradedSample(): DatabaseSync {
     `INSERT INTO metadata_backfill_requests (id, idempotency_key, scope_type, project_id, status, requested_at)
      VALUES ('backfill-1', 'backfill-key-1', 'project', ?, 'completed', ?)`,
   ).run(projectId, TIME);
+  db.prepare(
+    `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
+     VALUES ('choice-1', ?, 'outstanding', ?, 'seen', 'hidden', 1, ?)`,
+  ).run(projectId, projectId, TIME);
   // Rows are deleted and written again below; what is under test is the triggers, not the references.
   db.exec("PRAGMA foreign_keys = OFF");
   return db;
@@ -320,7 +325,7 @@ describe("the stamp lists", () => {
     const actual = Object.fromEntries(
       tables
         // A derived table copies the stamp of its source.
-        .filter(({ name }) => !(DERIVED_TABLES as readonly string[]).includes(name))
+        .filter(({ name }) => !(DERIVED_TABLES as readonly string[]).includes(name) && name !== "open_sessions")
         .map(({ name }) => [
           name,
           columnsOf(db, name)
