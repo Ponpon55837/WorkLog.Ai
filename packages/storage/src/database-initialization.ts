@@ -47,6 +47,7 @@ import {
   type UpgradeDisk,
   upgradeVolumes,
 } from "./upgrade-space.js";
+import { waitForUpgrade } from "./upgrade-wait.js";
 
 /** Whatever stopped the open before the upgrade's write lock: nothing was written and no backup was made. */
 const BEFORE_LOCK: UpgradeStop = { database: "unchanged", backup: "none" };
@@ -523,7 +524,8 @@ function forUpgrade(error: DatabaseInitializationError, pending: boolean): Datab
 }
 
 /**
- * How an upgrade runs: how long it waits for the write lock, and the owner's readings of stored texts. The stored hashes
+ * How an upgrade runs: how long it waits (for another process's upgrade first, then for the write lock; given here, the
+ * same time bounds both), and the owner's readings of stored texts. The stored hashes
  * over time text are always carried (`STORED_TIME_HASHES`): no entry chooses to leave them out (B32 round 4, MF-B).
  */
 export interface DatabaseInitializationOptions extends Omit<SchemaMigrationContext, "timeHashes"> {
@@ -832,6 +834,39 @@ export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unkn
   assertSchemaVersionSupported(db);
 }
 
+/**
+ * What another process is upgrading is waited for as an upgrade (`waitForUpgrade`). Where the state cannot be read, the
+ * open itself tells why.
+ */
+function holdUpgrade(
+  db: DatabaseSync,
+  databasePath: string,
+  lockTimeoutMs: number | undefined,
+): DatabaseSync | undefined {
+  let pending: boolean;
+  try {
+    pending = databasePath !== ":memory:" && getNextPendingSchemaMigrationVersion(db) !== undefined;
+  } catch {
+    return undefined;
+  }
+  return pending ? waitForUpgrade(databasePath, usesExclusiveLocking(db), lockTimeoutMs) : undefined;
+}
+
+/** Opens or upgrades the database (`openOrUpgrade`), one process at a time where an upgrade is pending. */
+export function initializeWorkIntelligenceDatabase(
+  db: DatabaseSync,
+  databasePath: string,
+  backupOptions: BackupRetentionOptions = {},
+  options: DatabaseInitializationOptions = {},
+): void {
+  const upgrade = holdUpgrade(db, databasePath, options.lockTimeoutMs);
+  try {
+    openOrUpgrade(db, databasePath, backupOptions, options);
+  } finally {
+    upgrade?.close();
+  }
+}
+
 /*
  * A current database is only read: opening it needs no write lock, so another process's write cannot block it.
  * Otherwise one write transaction re-reads the state, writes the pre-migration backup and migrates, so a process that
@@ -840,11 +875,11 @@ export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unkn
  * comes after the upgrade commits. A new database runs this on a private staging file (`createDatabaseFile`), so its
  * first migration and switch are never seen at the database's name.
  */
-export function initializeWorkIntelligenceDatabase(
+function openOrUpgrade(
   db: DatabaseSync,
   databasePath: string,
-  backupOptions: BackupRetentionOptions = {},
-  options: DatabaseInitializationOptions = {},
+  backupOptions: BackupRetentionOptions,
+  options: DatabaseInitializationOptions,
 ): void {
   const {
     lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS,
