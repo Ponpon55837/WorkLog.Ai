@@ -74,7 +74,7 @@ function fixture() {
 
 /** Which of the full-text indexes have a block that holds the first two characters of `word`: one cuts words in pairs. */
 function indexesWith(db: DatabaseSync, word: string): string[] {
-  return INDEXED.map(({ aggregates }) => aggregates[0]!).filter((table) =>
+  return BOTH.filter((table) =>
     db.prepare(`SELECT 1 FROM ${table}_data WHERE instr(block, CAST(? AS BLOB)) > 0`).get(word.slice(0, 2)),
   );
 }

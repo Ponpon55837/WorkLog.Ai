@@ -415,13 +415,17 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"], match: "exact" });
         },
-        idx_search_chunks_doc: (opened) => {
+        idx_search_raw_chunks_hash: (opened) => {
+          opened.finalizeSession({
+            projectRoot,
+            idempotencyKey: `named-indexes-raw-${Math.random()}`,
+            title: "Raw section Session",
+            summary: "A Session with a handoff.",
+            completedAt: "2026-01-02T00:00:00.000Z",
+            handoffContent: "# Archive\nAn archived siphon.",
+          });
           buildProjections(opened);
-          return opened.recall({ q: "listed" });
-        },
-        idx_search_chunks_raw_content_hash: (opened) => {
-          buildProjections(opened);
-          return opened.recall({ q: "listed" });
+          return opened.recall({ q: "siphon" });
         },
         // A request list seeks its index once per (project, status); a report request's group is looked up by its scope.
         idx_report_synthesis_requests_list: (opened) => opened.listReportSynthesisRequests({ projectId: project.id }),

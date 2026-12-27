@@ -15,6 +15,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { ftsState, ftsTruth, searchTruth } from "../helpers/search-truth.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
 
 /*
  * The search projection (#659): at rest its two tables, its skips and the full-text table equal what a plain reading of
@@ -81,12 +82,7 @@ const rows = (db: DatabaseSync, sql: string) =>
 
 function check(db: DatabaseSync): void {
   const wanted = searchTruth(db);
-  expect(
-    rows(
-      db,
-      "SELECT id, doc_type, doc_id, project_id, field, heading, content, weight, doc_date, content_hash FROM search_chunks ORDER BY id",
-    ),
-  ).toEqual(wanted.chunks);
+  expect(indexedChunks(db)).toEqual(wanted.chunks);
   const paths = rows(db, "SELECT doc_type, doc_id, project_id, doc_date, path, basename, weight FROM search_paths");
   const key = (row: Record<string, unknown>) => JSON.stringify([row.doc_type, row.doc_id, row.path]);
   expect(paths.sort((a, b) => (key(a) < key(b) ? -1 : 1))).toEqual(wanted.paths);
@@ -240,7 +236,7 @@ describe("the search projection", () => {
     indexSearch(db);
     check(db);
     expect(rows(db, "SELECT reason FROM projection_skips WHERE name = 'search'")).toEqual([{ reason: "oversized" }]);
-    expect(rows(db, "SELECT count(*) AS n FROM search_chunks")).toEqual([{ n: 8_192 }]);
+    expect(indexedChunks(db)).toHaveLength(8_192);
     const found = store.recall({ q: "Overflowing", limit: 5 });
     expect(found.outcome === "recall" && found.hits.map((hit) => hit.title)).toContain("Overflowing");
     expect(found.outcome === "recall" && found.completeness).toMatchObject({ state: "pending", reason: "skipped" });
@@ -301,7 +297,7 @@ describe("the search projection", () => {
     db.prepare("UPDATE sessions SET walk_seq = ? WHERE id = ?").run(2 ** 41, id);
     indexSearch(db);
     expect(rows(db, "SELECT reason FROM projection_skips WHERE name = 'search'")).toEqual([{ reason: "oversized" }]);
-    expect(rows(db, "SELECT 1 FROM search_chunks")).toEqual([]);
+    expect(rows(db, "SELECT 1 FROM search_documents")).toEqual([]);
   });
 
   it("reads, then writes, after the full-text table was emptied with rows in it", () => {
@@ -327,7 +323,7 @@ describe("the search projection", () => {
     indexSearch(db);
     const left = () =>
       JSON.stringify([
-        rows(db, "SELECT content FROM search_chunks"),
+        indexedChunks(db).map((chunk) => chunk.content),
         rows(db, "SELECT path FROM search_paths"),
         ftsState(db, "search_fts").tokens,
       ]);
@@ -346,7 +342,7 @@ describe("the search projection", () => {
     redactDatabase({ databasePath: path, apply: true, backup: { directory: join(directory, "backups") } });
     const after = new DatabaseSync(path);
     connections.push(after);
-    expect(rows(after, "SELECT 1 FROM search_chunks UNION ALL SELECT 1 FROM search_paths")).toEqual([]);
+    expect(rows(after, "SELECT 1 FROM search_documents UNION ALL SELECT 1 FROM search_paths")).toEqual([]);
     expect(ftsState(after, "search_fts").tokens).toEqual([]);
     expect(rows(after, "SELECT 1 FROM projection_state WHERE name = 'search'")).toEqual([]);
   });
@@ -366,7 +362,7 @@ describe("the search projection", () => {
     const reads: string[] = [];
     const prepare = db.prepare.bind(db);
     db.prepare = (statement: string) => {
-      if (/\b(FROM|JOIN)\s+search_(chunks|paths|fts)\b/u.test(statement)) reads.push(statement);
+      if (/\b(FROM|JOIN)\s+search_(documents|raw_chunks|paths|fts)\b/u.test(statement)) reads.push(statement);
       return prepare(statement);
     };
     const newer = sql.includes("version + 1");
@@ -466,12 +462,13 @@ describe("the search projection", () => {
     expect([SEARCH.version, fingerprint.slice(0, 16)]).toEqual([2, "a8d865325498d9f5"]);
   });
 
-  it("has its three tables written by the projection alone", () => {
+  it("has its tables written by the projection alone", () => {
     const sources = (directory: string): string[] =>
       readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
         entry.isDirectory() ? sources(join(directory, entry.name)) : [join(directory, entry.name)],
       );
-    const written = /\b(INSERT(\s+OR\s+\w+)?\s+INTO|UPDATE(\s+OR\s+\w+)?|DELETE\s+FROM)\s+search_(chunks|paths|fts)\b/u;
+    const written =
+      /\b(INSERT(\s+OR\s+\w+)?\s+INTO|UPDATE(\s+OR\s+\w+)?|DELETE\s+FROM)\s+search_(documents|raw_chunks|paths|fts)\b/u;
     const writers = ["apps", "packages"]
       .flatMap((root) => readdirSync(join(REPOSITORY, root)).map((name) => join(REPOSITORY, root, name, "src")))
       .filter((directory) => existsSync(directory))

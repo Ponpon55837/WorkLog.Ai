@@ -9,6 +9,7 @@ import {
   evaluateRecallQuestions,
   parseRecallEvaluationQuestions,
 } from "../../apps/mcp/src/recall-evaluation.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const temporaryRoots: string[] = [];
@@ -68,7 +69,7 @@ function readDatabaseState(databasePath: string): Record<string, unknown> {
     return {
       sessions: database.prepare("SELECT id, title, summary FROM sessions ORDER BY id").all(),
       knowledge: database.prepare("SELECT id, title, body FROM knowledge ORDER BY id").all(),
-      searchChunks: database.prepare("SELECT doc_type, doc_id, field, content FROM search_chunks ORDER BY id").all(),
+      searchChunks: indexedChunks(database),
       searchIndex: database.prepare("SELECT * FROM projection_state ORDER BY name").all(),
       queued: database.prepare("SELECT * FROM record_changes ORDER BY entity_type, entity_id").all(),
       searchPaths: database.prepare("SELECT doc_type, doc_id, path FROM search_paths ORDER BY doc_id, path").all(),

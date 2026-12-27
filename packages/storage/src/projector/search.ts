@@ -1,49 +1,83 @@
 /*
- * The search projection (#659): `search_chunks` and `search_paths` hold the rows of every Session and Knowledge record,
- * a function of that record's own facts and of its project's name and root (`searchDocument`), and `search_fts` indexes
- * exactly the chunks: its rows are {(c.id, tokens(c.content)) | c in search_chunks}.
+ * The search projection (#659). `search_documents` holds a row for every Session and Knowledge record that has a chunk
+ * or a path, and `search_paths` its paths: a function of that record's own facts and of its project's name and root
+ * (`searchDocument`). `search_fts` indexes the words of its chunks and `search_raw_chunks` the normalized text's hash
+ * of its raw ones, both kept from the entries of `search_documents.chunks` (`search-entries.ts`). No text of a chunk is
+ * stored: an excerpt is cut again from the facts (`search-excerpts.ts`).
  *
- * A chunk's id is walk_seq(document) * 2^12 + its position, so the primary key alone decides its owner and the full-text
- * table needs no numbering of its own. A document with more than 2^12 chunks keeps the first 2^12 and takes an
- * `oversized` skip. Changing how words are cut, which columns are read or their weights means another `version`.
+ * A chunk's id is walk_seq(document) * 2^12 + its position, so the id alone decides its owner and the full-text table
+ * needs no numbering of its own. A chunk without a word has none. A document with more than 2^12 chunks keeps the first
+ * 2^12 and takes an `oversized` skip. Changing how words are cut, which columns are read or their weights means another
+ * `version`.
  */
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
-import { prepareSearchFactReads, searchDocument, type DocType, type SearchDocument } from "../search-documents.js";
+import {
+  prepareSearchFactReads,
+  searchDocument,
+  type DocType,
+  type SearchChunk,
+  type SearchDocument,
+} from "../search-documents.js";
+import { chunkEntry, CHUNKS_PER_DOCUMENT, chunkKind, ORDINAL_BITS, splitEntries } from "../search-entries.js";
 import { tokenize } from "../search-text.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 
-const ORDINAL_BITS = 12;
-const CHUNKS_PER_DOCUMENT = 2 ** ORDINAL_BITS;
 /** Above this a chunk id would not be an exact number. */
 const WALK_SEQ_LIMIT = 2 ** (53 - ORDINAL_BITS);
+const RAW_HASH_BYTES = 16;
 
-const NO_ROWS = { search_chunks: [], search_paths: [] };
+const NO_ROWS = { search_documents: [], search_paths: [] };
 
-function chunkRows(owner: EntityRef, document: SearchDocument, walkSeq: number): ProjectionRow[] {
-  return document.chunks.slice(0, CHUNKS_PER_DOCUMENT).map((chunk, position) => ({
-    id: walkSeq * CHUNKS_PER_DOCUMENT + position,
+interface IndexedChunk extends SearchChunk {
+  tokens: string;
+}
+
+/** The chunks a derived `search_documents` row has entries of: `indexChunks` gets the row, which holds no text. */
+const chunksOf = new WeakMap<ProjectionRow, readonly IndexedChunk[]>();
+
+function indexedChunks(document: SearchDocument): IndexedChunk[] {
+  return document.chunks.flatMap((chunk) => {
+    const tokens = tokenize(chunk.content).join(" ");
+    return tokens === "" ? [] : [{ ...chunk, tokens }];
+  });
+}
+
+/** The same for two raw sections that differ in letter case, width or white space only. */
+function rawContentHash(content: string): Buffer {
+  const normalized = content.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
+  return createHash("sha256").update(normalized).digest().subarray(0, RAW_HASH_BYTES);
+}
+
+function documentRow(
+  owner: EntityRef,
+  document: SearchDocument,
+  walkSeq: number,
+  chunks: readonly IndexedChunk[],
+): ProjectionRow {
+  const row = {
+    walk_seq: walkSeq,
     doc_type: owner.type,
     doc_id: owner.id,
     project_id: document.projectId,
-    field: chunk.field,
-    heading: chunk.heading,
-    content: chunk.content,
-    weight: chunk.weight,
     doc_date: document.date,
-    content_hash: chunk.contentHash,
-  }));
+    file_weight: document.fileWeight,
+    chunks: Buffer.concat(chunks.map(chunkEntry)),
+  };
+  chunksOf.set(row, chunks);
+  return row;
 }
 
 function pathRows(owner: EntityRef, document: SearchDocument): ProjectionRow[] {
-  return document.paths.map(({ path, basename, weight }) => ({
+  return document.paths.map(({ path, basename }) => ({
     doc_type: owner.type,
     doc_id: owner.id,
     path,
     project_id: document.projectId,
     basename,
-    weight,
+    weight: document.fileWeight,
     doc_date: document.date,
   }));
 }
@@ -55,11 +89,14 @@ function derive(db: DatabaseSync, owner: EntityRef): Derived {
   const { walkSeq, projectId } = document;
   // A committed row always has one (its stamp trigger runs in the same statement): anything else is a fault.
   if (walkSeq === null) throw new Error(`The ${owner.type} has no walk_seq.`);
+  const chunks = indexedChunks(document);
   const oversized = { reason: "oversized" as const, projectId };
   if (walkSeq >= WALK_SEQ_LIMIT) return { rows: NO_ROWS, skips: [oversized] };
+  if (chunks.length === 0 && document.paths.length === 0) return { rows: NO_ROWS };
+  const row = documentRow(owner, document, walkSeq, chunks.slice(0, CHUNKS_PER_DOCUMENT));
   return {
-    rows: { search_chunks: chunkRows(owner, document, walkSeq), search_paths: pathRows(owner, document) },
-    ...(document.chunks.length > CHUNKS_PER_DOCUMENT ? { skips: [oversized] } : {}),
+    rows: { search_documents: [row], search_paths: pathRows(owner, document) },
+    ...(chunks.length > CHUNKS_PER_DOCUMENT ? { skips: [oversized] } : {}),
   };
 }
 
@@ -95,31 +132,50 @@ function owners(db: DatabaseSync, after: string | null, limit: number, projectId
   }
 }
 
-/**
- * The full-text rows follow the chunks: by id ascending, each id that left is deleted and each that arrived inserted.
- * The tombstone pages of a delete leave a last insert rowid above 2^53, which `run()` of the framework rejects.
- */
+interface ChunkChange {
+  id: number;
+  /** The entry it had, and the chunk it has now. */
+  old?: Buffer;
+  next?: IndexedChunk;
+}
+
+/** The chunks whose entry differs between a document's stored row and its derived one, in the order of their ids. */
+function chunkChanges(removed: ProjectionRow | undefined, added: ProjectionRow | undefined): ChunkChange[] {
+  if (removed && added && removed.walk_seq !== added.walk_seq) {
+    return [...chunkChanges(removed, undefined), ...chunkChanges(undefined, added)];
+  }
+  const first = ((removed ?? added)!.walk_seq as number) * CHUNKS_PER_DOCUMENT;
+  const old = removed ? splitEntries(removed.chunks as Uint8Array) : [];
+  const next = added ? splitEntries(added.chunks as Uint8Array) : [];
+  const chunks = added ? chunksOf.get(added)! : [];
+  return Array.from({ length: Math.max(old.length, next.length) }, (_, position) => position)
+    .filter((position) => !old[position] || !next[position]?.equals(old[position]))
+    .map((position) => ({ id: first + position, old: old[position], next: chunks[position] }));
+}
+
+/** Writes what `search_fts` and `search_raw_chunks` hold of a document's changed chunks. */
 function indexChunks(
   db: DatabaseSync,
   table: string,
-  removed: readonly ProjectionRow[],
-  added: readonly ProjectionRow[],
+  [removed]: readonly ProjectionRow[],
+  [added]: readonly ProjectionRow[],
 ): void {
-  if (table !== "search_chunks") return;
-  const contents = new Map<number, string | undefined>();
-  const gone = new Set<number>();
-  for (const { id } of removed) {
-    gone.add(id as number);
-    contents.set(id as number, undefined);
-  }
-  for (const { id, content } of added) contents.set(id as number, content as string);
+  if (table !== "search_documents") return;
+  const type = (removed ?? added)!.doc_type as DocType;
+  const removeRaw = db.prepare("DELETE FROM search_raw_chunks WHERE id = ?");
+  const insertRaw = db.prepare("INSERT INTO search_raw_chunks (id, content_hash) VALUES (?, ?)");
   const remove = db.prepare("DELETE FROM search_fts WHERE rowid = ?");
   const insert = db.prepare("INSERT INTO search_fts (rowid, tokens) VALUES (?, ?)");
   withFtsWrites(db, () => {
-    for (const id of [...contents.keys()].sort((left, right) => left - right)) {
-      if (gone.has(id)) runFtsWrite(remove, id);
-      const content = contents.get(id);
-      if (content !== undefined) runFtsWrite(insert, id, tokenize(content).join(" "));
+    for (const { id, old, next } of chunkChanges(removed, added)) {
+      if (old) {
+        runFtsWrite(remove, id);
+        if (chunkKind(type, old[0]!).field === "raw") runFtsWrite(removeRaw, id);
+      }
+      if (next) {
+        runFtsWrite(insert, id, next.tokens);
+        if (next.field === "raw") runFtsWrite(insertRaw, id, rawContentHash(next.content));
+      }
     }
   });
 }
@@ -128,8 +184,8 @@ export const SEARCH: ProjectionDefinition = {
   name: "search",
   version: 2,
   entityTypes: ["session", "knowledge", "project_path_inputs"],
-  tables: ["search_chunks", "search_paths"],
-  aggregates: ["search_fts"],
+  tables: ["search_documents", "search_paths"],
+  aggregates: ["search_raw_chunks", "search_fts"],
   sourceKeys: { session: [{ type: "doc_type", id: "doc_id" }], knowledge: [{ type: "doc_type", id: "doc_id" }] },
   derive,
   enumerate: (db, after, limit) => owners(db, after, limit),

@@ -1,0 +1,43 @@
+/*
+ * A Search document's chunks as `search_documents.chunks` holds them: per chunk, in order, one byte that names its
+ * column and 128 bits of a hash of its text as written, case included, which decides where a word is split. The text
+ * itself stays with the facts. An entry that differs is a chunk to index again, and an entry still equal to that of a
+ * chunk cut now is what lets that chunk be shown for a hit of the index.
+ */
+import { createHash } from "node:crypto";
+import { SEARCH_INDEXED_COLUMNS, type ChunkField, type DocType, type SearchChunk } from "./search-documents.js";
+
+const HASH_BYTES = 16;
+export const ENTRY_BYTES = 1 + HASH_BYTES;
+/** A chunk's full-text rowid is walk_seq(document) * 2^12 + its position. */
+export const ORDINAL_BITS = 12;
+export const CHUNKS_PER_DOCUMENT = 2 ** ORDINAL_BITS;
+
+/** On the column byte: the work summary's `verification` lines, which the ranking counts together with the gaps. */
+const VERIFICATION = 0x80;
+
+export interface ChunkKind {
+  field: ChunkField;
+  weight: number;
+  verification: boolean;
+}
+
+export function chunkEntry({ column, field, heading, content }: SearchChunk): Buffer {
+  const named = column | (field === "workSummary" && heading === "verification" ? VERIFICATION : 0);
+  const hash = createHash("sha256").update(content, "utf8").digest();
+  return Buffer.concat([Buffer.of(named), hash.subarray(0, HASH_BYTES)]);
+}
+
+/** The entries of a stored value, in order. */
+export function splitEntries(chunks: Uint8Array): Buffer[] {
+  const bytes = Buffer.from(chunks);
+  return Array.from({ length: bytes.length / ENTRY_BYTES }, (_, at) =>
+    bytes.subarray(at * ENTRY_BYTES, (at + 1) * ENTRY_BYTES),
+  );
+}
+
+/** What the first byte of an entry says of a document of this type. */
+export function chunkKind(type: DocType, byte: number): ChunkKind {
+  const { field, weight } = SEARCH_INDEXED_COLUMNS[type][byte & ~VERIFICATION]!;
+  return { field, weight, verification: field === "verificationGaps" || (byte & VERIFICATION) !== 0 };
+}

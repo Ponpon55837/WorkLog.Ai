@@ -64,7 +64,7 @@ describe("database maintenance", () => {
     store.close();
 
     const damagedIndex = new DatabaseSync(databasePath);
-    damagedIndex.exec("DELETE FROM search_fts; DELETE FROM search_chunks; DELETE FROM search_paths;");
+    damagedIndex.exec("DELETE FROM search_fts; DELETE FROM search_documents; DELETE FROM search_paths;");
     damagedIndex.close();
 
     const result = maintainDatabase({ databasePath });

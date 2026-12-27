@@ -3,6 +3,7 @@ import { expect } from "vitest";
 import { ftsState, ftsTruth, searchTruth } from "./search-truth.js";
 import { checkPaths } from "./session-paths-world.js";
 import { assertTextIndexMatchesFacts } from "./session-text-truth.js";
+import { indexedChunks } from "./indexed-chunks.js";
 
 const rows = (db: DatabaseSync, sql: string) =>
   db
@@ -14,12 +15,7 @@ const rows = (db: DatabaseSync, sql: string) =>
 export function expectProjectionsMatchFacts(db: DatabaseSync): void {
   checkPaths(db);
   const wanted = searchTruth(db);
-  expect(
-    rows(
-      db,
-      "SELECT id, doc_type, doc_id, project_id, field, heading, content, weight, doc_date, content_hash FROM search_chunks ORDER BY id",
-    ),
-  ).toEqual(wanted.chunks);
+  expect(indexedChunks(db)).toEqual(wanted.chunks);
   const paths = rows(db, "SELECT doc_type, doc_id, project_id, doc_date, path, basename, weight FROM search_paths");
   const key = (row: Record<string, unknown>) => JSON.stringify([row.doc_type, row.doc_id, row.path]);
   expect(paths.sort((a, b) => (key(a) < key(b) ? -1 : 1))).toEqual(wanted.paths);

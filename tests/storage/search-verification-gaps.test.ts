@@ -4,14 +4,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import {
-  isProjectionCurrent,
-  runProjectionSlice,
-  type ProjectionDefinition,
-} from "../../packages/storage/src/projector/projector.js";
+import { isProjectionCurrent, runProjectionSlice } from "../../packages/storage/src/projector/projector.js";
 import { SEARCH } from "../../packages/storage/src/projector/search.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { ftsState, ftsTruth, searchTruth } from "../helpers/search-truth.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
 
 /* What only the verification gaps say is found (#527), from the facts, through every write of them. */
 
@@ -53,22 +50,14 @@ function finalize(store: WorkIntelligenceStore, root: string, gaps?: string[]) {
 
 type Database = WorkIntelligenceStore["databaseHandle"];
 
-const chunks = (db: Database) =>
-  db
-    .prepare(
-      "SELECT id, doc_type, doc_id, project_id, field, heading, content, weight, doc_date, content_hash FROM search_chunks ORDER BY id",
-    )
-    .all()
-    .map((row) => ({ ...row }));
 const gapChunks = (db: Database) =>
-  db
-    .prepare("SELECT content FROM search_chunks WHERE field = 'verificationGaps' ORDER BY id")
-    .all()
-    .map((row) => row.content);
+  indexedChunks(db)
+    .filter((chunk) => chunk.field === "verificationGaps")
+    .map((chunk) => chunk.content);
 
 function check(db: Database): void {
   const wanted = searchTruth(db);
-  expect(chunks(db)).toEqual(wanted.chunks);
+  expect(indexedChunks(db)).toEqual(wanted.chunks);
   expect(ftsState(db, "search_fts")).toEqual(ftsTruth(wanted.chunks));
 }
 
@@ -106,7 +95,7 @@ describe("verification gaps in the search index", () => {
     store.deleteSession(id);
     indexSearch(db);
     db.exec("INSERT INTO search_fts (search_fts) VALUES ('optimize')");
-    const left = JSON.stringify([chunks(db), ftsState(db, "search_fts").tokens]);
+    const left = JSON.stringify([indexedChunks(db), ftsState(db, "search_fts").tokens]);
     expect(left.toLowerCase()).not.toContain("wayland");
   });
 
@@ -171,30 +160,20 @@ describe("verification gaps in the search index", () => {
     finalize(store, root, [`leftover ${secret} unchecked`]);
     indexSearch(db);
     expect(gapChunks(db)).toEqual(["leftover [REDACTED:github_token] unchecked"]);
-    expect(JSON.stringify([chunks(db), ftsState(db, "search_fts").tokens]).toLowerCase()).not.toContain("qqqqqqqq");
+    expect(JSON.stringify([indexedChunks(db), ftsState(db, "search_fts").tokens]).toLowerCase()).not.toContain(
+      "qqqqqqqq",
+    );
   });
 
   it("builds a version 1 index again, also after the build was interrupted, to what a build from nothing gives", () => {
     const { store, db, root, open } = fixture();
     const ids = [finalize(store, root, ["gadwall one"]), finalize(store, root, ["gadwall two"]), finalize(store, root)];
-    // The index version 1 built: the same rows without the gaps.
-    const previous: ProjectionDefinition = {
-      ...SEARCH,
-      version: 1,
-      derive: (handle, owner) => {
-        const derived = SEARCH.derive(handle, owner);
-        return {
-          ...derived,
-          rows: {
-            ...derived.rows,
-            search_chunks: derived.rows.search_chunks!.filter((row) => row.field !== "verificationGaps"),
-          },
-        };
-      },
-    };
-    while (!isProjectionCurrent(db, previous)) {
-      for (const work of ["changes", "walk"] as const) runProjectionSlice(db, previous, work, { maxEntities: 500 });
-    }
+    // The index version 1 built: that of the same Sessions without gaps, with nothing queued after it.
+    db.exec("CREATE TEMP TABLE kept AS SELECT id, verification_json FROM sessions");
+    db.exec("UPDATE sessions SET verification_json = NULL");
+    indexSearch(db);
+    db.exec(`UPDATE sessions SET verification_json = (SELECT verification_json FROM temp.kept WHERE kept.id = sessions.id);
+      DELETE FROM record_changes; UPDATE projection_state SET version = 1 WHERE name = 'search'`);
     expect(gapChunks(db)).toEqual([]);
     store.close();
     stores.splice(stores.indexOf(store), 1);
@@ -209,9 +188,9 @@ describe("verification gaps in the search index", () => {
     expect(isProjectionCurrent(next.databaseHandle, SEARCH)).toBe(false);
     indexSearch(next.databaseHandle);
     check(next.databaseHandle);
-    const resumed = chunks(next.databaseHandle);
+    const resumed = indexedChunks(next.databaseHandle);
     rebuildSearch(next.databaseHandle);
-    expect(chunks(next.databaseHandle)).toEqual(resumed);
+    expect(indexedChunks(next.databaseHandle)).toEqual(resumed);
     const recall = next.recall({ q: "gadwall" });
     expect(recall.outcome === "recall" && recall.hits.map((row) => row.id).sort()).toEqual(ids.slice(0, 2).sort());
   });
@@ -245,7 +224,7 @@ describe("verification gaps in the search index", () => {
     const after = open();
     expect(found(after, secret)).toEqual(none);
     expect(found(after, "gadwall")).toEqual(hit(id));
-    expect(JSON.stringify(chunks(after.databaseHandle)).toLowerCase()).not.toContain("zzzzzzzz");
+    expect(JSON.stringify(indexedChunks(after.databaseHandle)).toLowerCase()).not.toContain("zzzzzzzz");
   });
 
   it("does not find the gaps of a project that is not tracked", () => {

@@ -325,9 +325,11 @@ describe("the stamp lists", () => {
         ])
         .filter(([, stamps]) => stamps!.length > 0),
     );
-    // A projection's copy of the Session's, not a stamp a trigger gives.
-    expect(actual.session_texts).toEqual(["walk_seq"]);
-    delete actual.session_texts;
+    // The key of a projection's row, not a stamp a trigger gives.
+    for (const table of ["search_documents", "session_texts"]) {
+      expect(actual[table]).toEqual(["walk_seq"]);
+      delete actual[table];
+    }
     expect(actual).toEqual(
       Object.fromEntries(Object.entries(STAMPED).map(([table, stamps]) => [table, [...stamps].sort()])),
     );

@@ -489,13 +489,9 @@ export const NAMED_READ_INDEXES = {
     table: "search_paths",
     sql: "CREATE INDEX idx_search_paths_path ON search_paths(project_id, path, doc_type)",
   },
-  idx_search_chunks_doc: {
-    table: "search_chunks",
-    sql: "CREATE INDEX idx_search_chunks_doc ON search_chunks(doc_type, doc_id)",
-  },
-  idx_search_chunks_raw_content_hash: {
-    table: "search_chunks",
-    sql: "CREATE INDEX idx_search_chunks_raw_content_hash ON search_chunks(project_id, content_hash, doc_date, doc_id) WHERE field = 'raw' AND content_hash IS NOT NULL",
+  idx_search_raw_chunks_hash: {
+    table: "search_raw_chunks",
+    sql: "CREATE INDEX idx_search_raw_chunks_hash ON search_raw_chunks(content_hash)",
   },
   idx_knowledge_feedback_session_occurred: {
     table: "knowledge_feedback",
@@ -569,6 +565,7 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_session_links_2: { table: "session_links", origin: "u" },
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
   sqlite_autoindex_sessions_1: { table: "sessions", origin: "pk" },
+  sqlite_autoindex_search_documents_1: { table: "search_documents", origin: "u" },
   sqlite_autoindex_session_paths_1: { table: "session_paths", origin: "pk" },
   sqlite_autoindex_agent_review_requests_1: { table: "agent_review_requests", origin: "pk" },
   sqlite_autoindex_agent_review_request_items_2: { table: "agent_review_request_items", origin: "u" },
@@ -595,7 +592,10 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
  * index whose leading column a condition names, so such a condition is written `+alias.column`. Neither key has an
  * index `throughIndex` could name.
  */
-export function byRowid(table: "search_chunks" | "search_paths" | "path_stats" | "graph_files", alias: string): string {
+export function byRowid(
+  table: "search_documents" | "search_raw_chunks" | "search_paths" | "path_stats" | "graph_files",
+  alias: string,
+): string {
   return `${table} ${alias} NOT INDEXED`;
 }
 

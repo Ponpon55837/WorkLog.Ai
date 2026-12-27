@@ -279,6 +279,7 @@ const outstandingTargets = new Map();
 const RAW_CANDIDATE_SCAN_LIMIT = 200;
 const RAW_CANDIDATE_LIMIT = 3;
 const DUPLICATE_RAW_WEIGHT_FACTOR = 0.1;
+const RAW_WEIGHT = 0.3;
 
 function finalize(key, fields, completedAt) {
   const result = store.finalizeSession({
@@ -463,23 +464,22 @@ function rawSupplementRanks() {
 function rawCandidateIds(terms, excludedSessionIds) {
   if (terms.length === 0) return [];
   const excludedClause =
-    excludedSessionIds.length > 0 ? `AND c.doc_id NOT IN (${excludedSessionIds.map(() => "?").join(", ")})` : "";
+    excludedSessionIds.length > 0 ? `AND d.doc_id NOT IN (${excludedSessionIds.map(() => "?").join(", ")})` : "";
   const rows = dating
     .prepare(
       `WITH raw_matches AS (
-         SELECT c.id, c.doc_id, c.doc_date,
-                -bm25(search_fts) * c.weight * CASE WHEN c.content_hash IS NULL OR c.id = (
-                  SELECT primary_chunk.id FROM search_chunks primary_chunk
-                  WHERE primary_chunk.project_id = c.project_id AND primary_chunk.content_hash = c.content_hash
-                    AND primary_chunk.field = 'raw'
-                  ORDER BY primary_chunk.doc_date ASC, primary_chunk.doc_id ASC, primary_chunk.id ASC LIMIT 1
+         SELECT c.id, d.doc_id, d.doc_date,
+                -bm25(search_fts) * ${RAW_WEIGHT} * CASE WHEN c.id = (
+                  SELECT first.id FROM search_raw_chunks first JOIN search_documents o ON o.walk_seq = first.id >> 12
+                  WHERE first.content_hash = c.content_hash AND o.project_id = d.project_id
+                  ORDER BY o.doc_date ASC, o.doc_id ASC, first.id ASC LIMIT 1
                 ) THEN 1 ELSE ${DUPLICATE_RAW_WEIGHT_FACTOR} END AS score
          FROM search_fts
-         CROSS JOIN search_chunks c ON c.id = search_fts.rowid
-         JOIN projects p ON p.id = c.project_id
-         WHERE search_fts MATCH ? AND p.status = 'tracked' AND c.project_id = ?
-           AND c.doc_type = 'session' AND c.field = 'raw' ${excludedClause}
-         ORDER BY score DESC, c.doc_date DESC, c.doc_id ASC
+         CROSS JOIN search_raw_chunks c ON c.id = search_fts.rowid
+         CROSS JOIN search_documents d ON d.walk_seq = c.id >> 12
+         JOIN projects p ON p.id = d.project_id
+         WHERE search_fts MATCH ? AND p.status = 'tracked' AND d.project_id = ? ${excludedClause}
+         ORDER BY score DESC, d.doc_date DESC, d.doc_id ASC
          LIMIT ${RAW_CANDIDATE_SCAN_LIMIT}
        ), ranked_sessions AS (
          SELECT doc_id, doc_date, score,

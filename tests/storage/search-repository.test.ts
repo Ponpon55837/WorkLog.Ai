@@ -15,6 +15,7 @@ import {
   tokenize,
 } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -206,11 +207,9 @@ describe("recall", () => {
 
     const database = new DatabaseSync(databasePath);
     try {
-      const hashes = database
-        .prepare(
-          "SELECT doc_id, content_hash FROM search_chunks WHERE field = 'raw' AND heading = 'Archive' AND doc_id IN (?, ?)",
-        )
-        .all(first, second) as Array<{ doc_id: string; content_hash: string | null }>;
+      const hashes = indexedChunks(database).filter(
+        (chunk) => chunk.heading === "Archive" && [first, second].includes(chunk.doc_id),
+      );
       expect(hashes).toHaveLength(2);
       expect(hashes[0]?.content_hash).toBeTruthy();
       expect(hashes[0]?.content_hash).toBe(hashes[1]?.content_hash);

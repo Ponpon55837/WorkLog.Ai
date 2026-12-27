@@ -9,6 +9,7 @@ import { ftsTermExpression } from "../../packages/storage/src/search-text.js";
 import { type SessionConditions, withWords } from "../../packages/storage/src/session-text-predicate.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { inRange } from "../helpers/calendar-range.js";
+import { chunkTable } from "../helpers/indexed-chunks.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -146,6 +147,7 @@ function originalScoreTerms(
   accumulator: (type: string, id: string, projectId: string, date: string) => Accumulated,
   options: unknown,
 ): { idf: number[]; totalIdf: number } {
+  chunkTable(this.db);
   const totalChunks = (this.db.prepare("SELECT COUNT(*) AS count FROM search_chunks").get() as { count: number }).count;
   const matchStatement = this.db.prepare("SELECT rowid AS id FROM search_fts WHERE search_fts MATCH ?");
   const termSets = terms.map(

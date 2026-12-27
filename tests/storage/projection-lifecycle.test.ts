@@ -222,7 +222,7 @@ describe("permanent deletion", () => {
           "session_paths",
           "path_stats",
           "graph_files",
-          "search_chunks",
+          "search_documents",
         ].map((table) => w.db.prepare(`SELECT * FROM ${table}`).all());
       const held = facts();
       expect(() => (code ? w.store.deleteSession(w.session) : remove(w))).toThrow(

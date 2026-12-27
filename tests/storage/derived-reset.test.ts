@@ -17,6 +17,7 @@ import { DATABASE_COMMANDS } from "../helpers/lifecycle-entries.js";
 import { addToyTables, catchUp, TITLES, toyRebuilt, toyTables } from "../helpers/projector-product-toy.js";
 import { searchTruth } from "../helpers/search-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
+import { indexedChunks } from "../helpers/indexed-chunks.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -168,9 +169,7 @@ describe("lifecycle entries and what is derived", () => {
       // db:maintain also rebuilds the search projection, whose rows are then those of the facts.
       const states = all(db, "SELECT * FROM projection_state WHERE name <> 'search'");
       if (all(db, "SELECT * FROM projection_state WHERE name = 'search'").length > 0) {
-        expect(all(db, "SELECT content FROM search_chunks ORDER BY id")).toEqual(
-          searchTruth(db).chunks.map(({ content }) => ({ content })),
-        );
+        expect(indexedChunks(db)).toEqual(searchTruth(db).chunks);
       }
       if (states.length > 0) expect(toyTables(db)).toEqual(toyRebuilt(db));
       expect(states).toHaveLength(forgets ? 0 : 1);
