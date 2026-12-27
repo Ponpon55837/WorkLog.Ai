@@ -2,6 +2,7 @@
 // write into it. A read counts itself without waiting for another writer.
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { capture } from "../helpers/query-plan.js";
 import { fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 const SESSIONS = 6;
@@ -314,6 +315,23 @@ describe("a write into a request", () => {
     minutes(29);
     REVIEW.list(opened);
     expect(row(opened, REVIEW, id).status).toBe("processing");
+  });
+
+  it("leaves the items an Agent review read before the write as they were read", () => {
+    const opened = open();
+    const id = REVIEW.create(opened);
+    const page = opened.f.store.getAgentReviewContext({ requestId: id });
+    if (page.outcome !== "agent_review_context") throw new Error(page.outcome);
+    minutes(1);
+    const itemReads = capture(opened.f.db, /agent_review_request_items WHERE request_id = \? AND item_id IN/, () => {
+      opened.f.store.submitAgentReviewVerdicts({
+        requestId: id,
+        idempotencyKey: "one",
+        verdicts: [{ itemKind: "decision", itemId: page.items[0]!.id, verdict: "confirm", reason: "Seen." }],
+      });
+    });
+
+    expect(itemReads).toHaveLength(1);
   });
 
   it("still reaches a failed backfill request, which answers what is left of it", () => {
