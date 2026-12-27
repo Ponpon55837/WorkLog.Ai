@@ -729,6 +729,18 @@ function putRequestAfter(
   receipt.put("request.completedAt", storedInstant(request.completedAt));
 }
 
+/** The answer to a batch whose request takes no updates now: what the request is, and none of the updates. */
+function requestNotReadyReceipt(
+  result: Extract<BackfillApplyResult, { outcome: "metadata_backfill_request_not_ready" }>,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  const receipt = new Receipt(BACKFILL_SHAPES.metadata_backfill_request_not_ready);
+  receipt.put("outcome", result.outcome);
+  putRequestAfter(receipt, result.request);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
 /**
  * Each position of `updates` is counted in `updated` or is under one code of `failures` or `skipped`. The first place of
  * a Session takes what the store answered of it and every later one is a duplicate, as the store takes them. What an
@@ -741,13 +753,7 @@ export function toBackfillApplyReceipt(
   around: ReceiptSurroundings,
 ): Record<string, unknown> {
   if (result.outcome === "skipped") return skippedReceipt(result, around);
-  if (result.outcome === "metadata_backfill_request_not_ready") {
-    const refused = new Receipt(BACKFILL_SHAPES.metadata_backfill_request_not_ready);
-    refused.put("outcome", result.outcome);
-    putRequestAfter(refused, result.request);
-    putServer(refused, around.server);
-    return refused.value;
-  }
+  if (result.outcome === "metadata_backfill_request_not_ready") return requestNotReadyReceipt(result, around);
   const shape = BACKFILL_SHAPES.backfill_applied;
   const receipt = new Receipt(shape);
   const sessionIds = input.updates.map((update) => update.sessionId);
