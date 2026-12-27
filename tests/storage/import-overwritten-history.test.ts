@@ -365,6 +365,43 @@ describe("a value an import replaced", () => {
     expect(completedAt).toBeTruthy();
   });
 
+  it.each(IMPORT_PATHS)("is looked up by the name SQL reads in a note that holds it twice (%s)", (path) => {
+    const { here, there, started } = finishedTwice();
+    const db = new DatabaseSync(here.path);
+    const add = db.prepare(
+      `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at, origin)
+       VALUES (?, ?, 'note', 'Synthetic.', ?, ?, 'unverified')`,
+    );
+    add.run("twice", started, '{"field":"title","previous":"Title from here","field":"other"}', time(10));
+    add.run("other", started, '{"field":"other","previous":"x","field":"title"}', time(10));
+    add.run("odd", started, '{"field":"git","previous":3,"claimed":[],"observed":"x"}', time(10));
+    db.close();
+    take(here, there, { path });
+    const { title: _title, ...others } = FROM_HERE;
+    expect(replaced(here, started)).toEqual(others);
+    at(40);
+    there.store.updateSessionTitle({ sessionId: started, title: "Later" });
+    expect(take(here, there, { path }).changed).toBe(true);
+  });
+
+  it("is not noted beside a note that holds it from before a masking rule", () => {
+    const { here, there, session, knowledge } = pair();
+    const token = `ghp_${"A1b2".repeat(9)}`;
+    at(10);
+    correct(here, "here", { session, knowledge });
+    const db = new DatabaseSync(here.path);
+    db.prepare("UPDATE sessions SET title = ? WHERE id = ?").run(`Deploy ${token}`, session);
+    db.prepare("UPDATE work_events SET details_json = replace(details_json, 'Title from here', ?)").run(
+      `Deploy ${token}`,
+    );
+    db.close();
+    at(20);
+    correct(there, "there", { session, knowledge });
+    at(30);
+    take(here, there);
+    expect(replaced(here, session)).toEqual({});
+  });
+
   it("is masked by the rules of the day it is kept", () => {
     const { here, there, started } = finishedTwice();
     const token = `ghp_${"A1b2".repeat(9)}`;
