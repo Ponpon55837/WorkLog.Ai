@@ -353,7 +353,6 @@ describe("a path that names no file", () => {
     "src/auth/*.ts",
     "src/**",
     "src/auth/login.t?",
-    "src/auth/logi[n].ts",
     "src",
     "src/auth",
     "SRC\\Auth",
@@ -369,6 +368,13 @@ describe("a path that names no file", () => {
   it.each(["src/auth/new.ts", "src/aut", "docs/a"])("still answers 0 for the unrecorded file %s", (path) => {
     expect(sessionsOf(history().ask(path))).toEqual([0]);
   });
+
+  it.each(["app/[slug]/page.tsx", "src/[slug].vue", "src/auth/logi[n].ts"])(
+    "answers 0 for the unrecorded file %s with brackets, and still answers the other path",
+    (path) => {
+      expect(sessionsOf(history().ask(path, "Makefile"))).toEqual([0, 1]);
+    },
+  );
 
   it("tells nothing of any path when one of several names no file, and names each that does not", () => {
     expect(history().ask("Makefile", "src/*.ts", "src")).toStrictEqual({
