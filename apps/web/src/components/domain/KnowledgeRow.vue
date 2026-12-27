@@ -14,6 +14,7 @@ import {
 import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "@work-intelligence/core";
 import { formatDate, formatRelative } from "../../utils/format";
 import { broadAppliesToNote, trustCells } from "../../utils/knowledge-trust";
+import { ownEntry } from "../../utils/own-entry";
 import {
   knowledgeConventionVisual,
   knowledgeKindVisual,
@@ -64,8 +65,8 @@ const conventionWithdrawalNote = computed(() => {
   const withdrawal = props.item.conventionWithdrawal;
   if (!withdrawal || props.item.conventionConfirmedAt || withdrawal.reason === "unmarked") return "";
   return t("knowledge.conventionWithdrawn", {
-    reason: t(conventionReasonKeys[withdrawal.reason]),
-    by: t(conventionActorKeys[withdrawal.by]),
+    reason: t(ownEntry<MessageKey>(conventionReasonKeys, withdrawal.reason, "common.unknown")),
+    by: t(ownEntry<MessageKey>(conventionActorKeys, withdrawal.by, "common.unknown")),
     when: formatRelative(withdrawal.at),
   });
 });

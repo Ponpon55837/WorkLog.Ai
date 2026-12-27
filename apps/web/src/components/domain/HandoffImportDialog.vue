@@ -4,7 +4,7 @@ import { storeToRefs } from "pinia";
 import { FileText } from "lucide-vue-next";
 import type { HandoffImportPreviewItem } from "@work-intelligence/core";
 import { useHandoffImportStore } from "../../stores/handoff-import";
-import { verificationStatus } from "../../utils/status";
+import { verificationVisual } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -114,7 +114,7 @@ function filesText(item: HandoffImportPreviewItem): string {
               <span class="handoff__title">
                 <strong>{{ item.title }}</strong>
                 <UiLabel :tone="decisionTone(item)">{{ handoffDecisionLabel(item) }}</UiLabel>
-                <StatusLabel v-if="item.verificationStatus" :status="verificationStatus[item.verificationStatus]" />
+                <StatusLabel v-if="item.verificationStatus" :status="verificationVisual(item.verificationStatus)" />
               </span>
               <code>{{ item.sourcePath }}</code>
               <span v-if="item.summaryPreview" class="handoff__summary">{{ item.summaryPreview }}</span>

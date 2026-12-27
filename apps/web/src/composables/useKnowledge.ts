@@ -14,6 +14,7 @@ import { useSessionDecisionsStore } from "../stores/session-decisions";
 import { useKnowledgeEditorStore } from "../stores/knowledge-editor";
 import { errorMessage } from "../utils/format";
 import { appliesToBreadthNotice } from "../utils/knowledge-trust";
+import { ownEntry } from "../utils/own-entry";
 import { useApi } from "./useApi";
 import { useToast } from "./useToast";
 import { t } from "../i18n";
@@ -290,7 +291,7 @@ function knowledgeAuditFields(entry: KnowledgeAuditRecord): string {
     supersedesId: t("knowledge.supersededKnowledge"),
     convention: t("knowledge.convention"),
   };
-  const fields = entry.changedFields.map((field) => labels[field] ?? field);
+  const fields = entry.changedFields.map((field) => ownEntry(labels, field, field));
   return fields.length ? fields.join(t("common.listSeparator")) : t("knowledge.statusSnapshot");
 }
 

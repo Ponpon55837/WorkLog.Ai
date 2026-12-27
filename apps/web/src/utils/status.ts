@@ -50,6 +50,7 @@ import type {
 } from "@work-intelligence/core";
 import type { IconComponent, Tone } from "../components/ui/types";
 import { t, translatedRecord, type MessageKey } from "../i18n";
+import { ownEntry } from "./own-entry";
 
 export type StatusVisual = { tone: Tone; icon?: IconComponent; label: string };
 
@@ -298,6 +299,11 @@ export const verificationStatus: Record<ReportVerificationStatus, StatusVisual> 
   not_supplied: visual("attention", CircleDashed, "common.notReported"),
 };
 
+/** The visual of a verification status an answer holds; one that is not known reads as not reported. */
+export function verificationVisual(status: string): StatusVisual {
+  return ownEntry(verificationStatus, status, verificationStatus.not_supplied);
+}
+
 const partiallyVerifiedStatus: StatusVisual = visual("attention", CircleAlert, "common.partiallyVerified");
 
 export const trackingStatus: Record<ProjectStatus, StatusVisual> = {
@@ -442,7 +448,8 @@ export function sessionVerificationVisual(session: {
 export function verificationOf(session: {
   verification?: { status: ReportVerificationStatus };
 }): ReportVerificationStatus {
-  return session.verification?.status ?? "not_supplied";
+  const status = session.verification?.status ?? "not_supplied";
+  return Object.hasOwn(verificationStatus, status) ? status : "not_supplied";
 }
 
 export function metadataGapsOf(item: {
