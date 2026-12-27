@@ -18,7 +18,6 @@ const GONE = "00000000-0000-4000-8000-0000000000aa";
 
 /** The fields that say what the call that wrote did; the rest of an answer is as of now. */
 const FIRST_WRITE = [
-  "startedAtSource",
   "redactions",
   "gitOmitted",
   "changedFileChangesSource",
@@ -187,6 +186,7 @@ describe("a finalize sent again after its record was changed", () => {
     const input = request(owner, { startedAt: "2999-01-01T00:00:00.000Z" });
     const first = send(here.store, input);
     expect(first.timestampWarnings).toEqual([expect.stringContaining("was not applied")]);
+    expect(first.startedAtSource).toBeUndefined();
     here.store.updateSessionMetadata({ sessionId: first.session.id, startedAt: at(19) } as never);
     const again = expectSaidAgain(here, input, first);
     expect(again.session.startedAt).toBe(at(19));
@@ -260,6 +260,24 @@ describe("a finalize sent again once what was left out has been done", () => {
     expect(again).not.toHaveProperty("gitOmitted");
     expect(again.session.commitSha).toBe(commitSha);
     expect(fingerprintConnection(here.db)).toEqual(before);
+  });
+});
+
+describe("where the start came from", () => {
+  it("is said by the call that writes and neither kept nor said again", () => {
+    const { here, owner } = world();
+    const input = request(owner, { startedAt: at(1) });
+    const first = send(here.store, input);
+    expect(first.startedAtSource).toBe("reported");
+    expect(cellOf(here.db)).not.toContain("reported");
+    expect(send(here.store, input)).not.toHaveProperty("startedAtSource");
+    const events = request(owner, {
+      idempotencyKey: "from-events",
+      events: [{ type: "note", summary: "Fictional note", occurredAt: at(1) }],
+    });
+    expect(send(here.store, events).startedAtSource).toBe("events");
+    expect(cellOf(here.db, "from-events")).not.toContain("startedAtSource");
+    expect(send(here.store, events)).not.toHaveProperty("startedAtSource");
   });
 });
 

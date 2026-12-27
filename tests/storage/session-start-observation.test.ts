@@ -135,7 +135,7 @@ describe("server-observed segment start", () => {
     expect(observedFirst.session.startedAt).toBe(eventAt);
   });
 
-  it("repeats the source of the first call and adds no event when a retry returns the existing Session", () => {
+  it("reports no new source and adds no event when a retry returns the existing Session", () => {
     const { store, finalize } = setup();
     const at = hoursAgo(2);
     const first = finalize(
@@ -150,7 +150,7 @@ describe("server-observed segment start", () => {
     );
 
     expect(retry.duplicate).toBe(true);
-    expect(retry.startedAtSource).toBe(first.startedAtSource);
+    expect(retry.startedAtSource).toBeUndefined();
     expect(retry.session.startedAt).toBe(at);
     expect(store.getSessionDetail(first.session.id)?.events.length).toBe(eventCount);
   });

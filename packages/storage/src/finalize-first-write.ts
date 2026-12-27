@@ -108,7 +108,7 @@ const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(i
 
 /**
  * Where each field of a finalize answer comes from. `"now"`: the record, the project or the folder named, as this call
- * finds them. A function: what the call that wrote did, from its request and the entry it kept,
+ * finds them. `"writing_call"`: only the call that writes says it, and nothing of it is kept. A function: what the call that wrote did, from its request and the entry it kept,
  *
  *   first(k).f = ANSWER[f](q, e_k, r),   again(k, t).f = ANSWER[f](q', e_k, r_t),   print(q') = print(q)
  *
@@ -116,7 +116,7 @@ const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(i
  *
  * A field added to the answer does not compile until it has its row.
  */
-const ANSWER: { readonly [K in keyof Fields]: "now" | Answer<K> } = {
+const ANSWER: { readonly [K in keyof Fields]: "now" | "writing_call" | Answer<K> } = {
   outcome: "now",
   duplicate: "now",
   firstWriteUnknown: "now",
@@ -136,6 +136,8 @@ const ANSWER: { readonly [K in keyof Fields]: "now" | Answer<K> } = {
   continuedOutstandingItems: "now",
   knowledgeToReview: "now",
   knowledgeToReviewTruncated: "now",
+  // The start can be corrected since, so a source said later would be of another time.
+  startedAtSource: "writing_call",
   // Told by the request and what is kept of its refusals.
   resolvedOutstandingItemIds: (request, { first }) => {
     const refused = new Set(refusedReasons(request, "resolved", first?.resolved).ids);
@@ -148,10 +150,6 @@ const ANSWER: { readonly [K in keyof Fields]: "now" | Answer<K> } = {
       applied: applied - (first?.knowledge?.applied?.length ?? 0),
       contradicted: contradicted - (first?.knowledge?.contradicted?.length ?? 0),
     };
-  },
-  startedAtSource: ({ startedAt }, { first }) => {
-    const refused = first?.times?.some(([code]) => code === "started_after_completed");
-    return first?.startedAtSource ?? (startedAt && !refused ? "reported" : undefined);
   },
   // Kept.
   redactions: (_request, { redactions }) => redactions ?? { total: 0, byKind: {} },
@@ -196,7 +194,7 @@ export function firstWriteAnswer(
   if (!entry) return { firstWriteUnknown: true };
   return Object.fromEntries(
     Object.entries(ANSWER).flatMap(([field, answer]) => {
-      const value = answer === "now" ? undefined : answer(request, entry, record);
+      const value = typeof answer === "function" ? answer(request, entry, record) : undefined;
       return value === undefined ? [] : [[field, value]];
     }),
   );
