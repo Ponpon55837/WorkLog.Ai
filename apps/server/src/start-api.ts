@@ -224,7 +224,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
       databasePath === ":memory:"
         ? undefined
         : new BackupWorkerClient(databasePath, storeOptions.backup, LATEST_SCHEMA_VERSION, {
-            onDeletionEnded: () => deletionCatchUp.start(),
+            deletions: deletionCatchUp,
           });
     apiHandler = createApiHandler(store, {
       ...(webDirectory ? { webDirectory } : {}),
