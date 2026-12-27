@@ -952,7 +952,6 @@ export class ReportSynthesisService {
     const { requestId } = options;
     const scope = this.requestScope(requestId);
     if ("outcome" in scope) return scope;
-    this.recoverStaleReportSynthesisRequests();
     return readContext(
       this.db,
       SYNTHESIS_REQUESTS,

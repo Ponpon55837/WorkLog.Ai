@@ -24,7 +24,6 @@ import type {
   MetadataBackfillSkipped,
   PolicyDecision,
   ProjectIdSkippedResult,
-  SkippedResult,
   ProjectRecord,
   UpdateSessionMetadataInput,
   UpdatedSessionMetadataResult,
@@ -688,7 +687,6 @@ export class MetadataBackfillService {
     const { requestId } = options;
     const scope = this.requestScope(requestId);
     if ("outcome" in scope) return scope;
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
     return readContext(
       this.db,
       BACKFILL_REQUESTS,

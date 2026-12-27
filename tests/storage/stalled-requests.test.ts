@@ -212,6 +212,22 @@ it("publishes no summary for a report request out of time, after another program
   expect(status()).toBe("failed");
 });
 
+it.each([
+  [
+    "report_synthesis_requests",
+    (store: WorkIntelligenceStore) => store.getReportSynthesisContext({ requestId: "request" }),
+  ],
+  [
+    "metadata_backfill_requests",
+    (store: WorkIntelligenceStore) => store.getMetadataBackfillContext({ requestId: "request" }),
+  ],
+] as const)("is not brought back by a read of its context (%s)", (table, read) => {
+  const opened = open();
+  const status = processing(opened, table, minutesAgo(31));
+  expect(read(opened.store)).toMatchObject({ outcome: expect.stringMatching(/not_ready$/u) });
+  expect(status()).toBe("failed");
+});
+
 it("leaves the metadata request of a paused project as it is", () => {
   const opened = open();
   const status = processing(opened, "metadata_backfill_requests", minutesAgo(31));

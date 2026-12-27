@@ -27,8 +27,8 @@ export interface RequestQueue {
  *
  * A stalled request is marked failed, so it can be tried again. Every read of a queue asks for this first, so with none
  * stalled it takes no lock, and it never waits for one: the next read finds what another writer kept this one from
- * marking. A write that decides by a request's status asks inside its own transaction: there the lock is held, so
- * nothing is passed over.
+ * marking. A write that decides by a request's status, and the read of a context, ask inside the transaction that
+ * writes: there the lock is held, so nothing is passed over.
  */
 export function failStalledRequests(
   db: DatabaseSync,
@@ -56,8 +56,9 @@ export function markActive(db: DatabaseSync, { table }: RequestQueue, requestId:
 }
 
 /**
- * `markActive` for a read, which answers the same when another writer holds the lock: the mark is then left to the
- * next read. A project the scope no longer allows is not marked.
+ * `markActive` for a read, unless the request has stalled: then it is failed, and no mark brings it back. A read answers
+ * the same when another writer holds the lock, and leaves both to the next one. A project the scope no longer allows is
+ * not marked.
  */
 export function markRead<Identity extends object>(
   db: DatabaseSync,
@@ -66,7 +67,12 @@ export function markRead<Identity extends object>(
   requestId: string,
 ): void {
   runReadUpkeep(() =>
-    withoutBusyWait(db, () => writeFor(db, scope, UNDER_LOCK, () => markActive(db, queue, requestId))),
+    withoutBusyWait(db, () =>
+      writeFor(db, scope, UNDER_LOCK, () => {
+        failStalledRequests(db, queue);
+        markActive(db, queue, requestId);
+      }),
+    ),
   );
 }
 
@@ -85,6 +91,7 @@ export function readContext<Answer, Identity extends object>(
   const row = db.prepare(`SELECT status FROM ${queue.table} WHERE id = ?`).get(requestId);
   if (row?.status === "processing") markRead(db, queue, scope, requestId);
   const claimed = (): Answer => {
+    failStalledRequests(db, queue);
     claim();
     return read()!;
   };
