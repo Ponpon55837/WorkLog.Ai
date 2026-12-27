@@ -53,7 +53,7 @@ import {
  * has outlived the phase that was to remove it and fails (scale.bench.mjs, read-budgets.test.ts); raise this in the
  * commit that closes a phase.
  */
-export const CURRENT_PHASE = 1;
+export const CURRENT_PHASE = 3;
 
 /**
  * The last phase of the redesign (#659 names phases 0 to 5). A phase is in CURRENT_PHASE..LAST_PHASE: an entry
