@@ -6403,6 +6403,16 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 12 -> 15, rows 64 -> 67, bytes 3,404 -> 6,486, vmSteps 60,971 -> 9,593. Moved by keeping every derived fact once: executions 15 -> 18, rows 67 -> 69, bytes 6,486 -> 7,398, vmSteps 9,593 -> 12,268 (the search reads each step from the end with fewer rows and looks up names by number)."
+    },
+    {
+      "to": {
+        "executions": 24,
+        "rows": 75,
+        "bytes": 7462,
+        "vmSteps": 10998
+      },
+      "issue": "#659",
+      "reason": "A file's Sessions are counted from path_stats again instead of row by row: vmSteps 12,268 -> 10,998. Six reads more, one row each: the kept count and the rows it leaves out (twice: +4), the project's number once more (+1) and its Sessions counted to 16 before the budget (+1). The first round to 16 changes nothing in this case; it is what makes a common file with a capital in its name cheap against a lighter end. The answer is the same."
     }
   ],
   "getTimeline (month)": [
