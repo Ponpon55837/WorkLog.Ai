@@ -18,6 +18,7 @@ import {
   readProjectDataImportFile,
 } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 
 interface Decision {
   id: string;
@@ -421,6 +422,72 @@ describe("decision sets on import", () => {
     run(machines.a, "DELETE FROM attention_preferences");
     expectConverged(machines, "a");
   });
+
+  const TOKEN = `ghp_${"A1b2".repeat(9)}`;
+
+  it.each(
+    IMPORT_PATHS.flatMap((path) =>
+      [
+        ["ordinary words", "Use the queue"],
+        ["words stored before a masking rule", `Use ${TOKEN}`],
+      ].map(([name, text]) => [name!, path, text!] as const),
+    ),
+  )("re-points the attention preference of a decision a newer Session replaces: %s (%s)", (_name, path, text) => {
+    const machines = newerMachines(
+      [d("l0", text, "pending"), d("l1", "Other", "pending")],
+      [d("i1", "Other", "pending"), d("i0", text, "pending")],
+    );
+    for (const id of ["l0", "l1"]) {
+      insert(
+        machines.a,
+        "attention_preferences",
+        row("attention_preferences", {
+          id: `preference-${id}`,
+          project_id: machines.projectId,
+          kind: "decision",
+          source_id: id,
+          source_revision: "r1",
+          state: "hidden",
+          revision: 1,
+          updated_at: OLD,
+        }),
+      );
+    }
+
+    importThrough(path, machines.a, fileOf(machines, "b", "newer-wins").bundle, { strategy: "newer-wins" });
+
+    expect(read(machines.a, "SELECT id, source_id, state FROM attention_preferences ORDER BY id")).toEqual([
+      { id: "preference-l0", source_id: "i0", state: "hidden" },
+      { id: "preference-l1", source_id: "i1", state: "hidden" },
+    ]);
+    expect(JSON.stringify(layout(machines.a, machines.sessionId))).not.toContain(TOKEN);
+  });
+
+  it.each(IMPORT_PATHS)("keeps the place of a reviewed decision stored before a masking rule (%s)", (path) => {
+    const machines = newerMachines([d("l0", `Use ${TOKEN}`)], [d("i0", `Use ${TOKEN}`, "pending")]);
+
+    importThrough(path, machines.a, fileOf(machines, "b", "newer-wins").bundle, { strategy: "newer-wins" });
+
+    expect(layout(machines.a, machines.sessionId)).toEqual([
+      { id: "l0", position: 0, text: expect.stringMatching(/^Use \[REDACTED:/) },
+    ]);
+    expect(retiredIds(machines.a, machines.sessionId)).toEqual([]);
+  });
+
+  it.each(IMPORT_PATHS)(
+    "takes a later time of the same content, its decisions from before a masking rule (%s)",
+    (path) => {
+      const machines = createMachines();
+      const before = [d("x0", `Use ${TOKEN}`, "pending")];
+      setDecisions(machines.a, machines, before, texts(before), OLD);
+      setDecisions(machines.b, machines, before, texts(before), NEWER);
+
+      const result = importThrough(path, machines.a, fileOf(machines, "b", "merge").bundle, { strategy: "merge" });
+
+      expect(total(result.conflicts)).toBe(0);
+      expect(read(machines.a, "SELECT content_updated_at FROM sessions")).toEqual([{ content_updated_at: NEWER }]);
+    },
+  );
 
   it("keeps the Knowledge item and the review request a replaced decision cites", () => {
     const machines = createMachines();

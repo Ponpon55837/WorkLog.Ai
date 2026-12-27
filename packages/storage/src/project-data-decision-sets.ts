@@ -278,8 +278,8 @@ export function planDecisionSets(
       lists.get(sessionId)?.decisions ?? { before: fileList, after: fileList },
     ).map((entry) => fileRow(entry, fileWins));
     const local = localBySession.get(sessionId) ?? [];
-    // Against the file the local rows are read under today's rules, as its rows are; against their own summary they
-    // already agree.
+    // What is compared with the file reads the local rows under today's rules (`readLocal`), as the file's rows are read;
+    // what is compared with the stored rows takes them as they are stored (`local`).
     const readLocal = readAsStored(local, (entry) => entry.retiredAt === null);
     const localById = new Map(readLocal.map((decision) => [decision.id, decision]));
     for (const { id } of file) {
@@ -299,7 +299,7 @@ export function planDecisionSets(
     for (const { id } of rows) if (!place.has(id)) plan.keepIds.add(id);
 
     const kept = local.filter((decision) => place.has(decision.id));
-    const deleted = local.filter((decision) => !place.has(decision.id));
+    const deleted = readLocal.filter((decision) => !place.has(decision.id));
     plan.local.push(kept);
     for (const { id } of local) plan.released.add(id);
     plan.removeIds.push(...deleted.map((decision) => decision.id));

@@ -91,7 +91,7 @@ import {
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
 import { archiveKnowledge, withdrawConventionsInDoubt, supersededKnowledge } from "./knowledge-service.js";
 import { MIGRATION_77_SESSION_CLASSES } from "./schema-migrations.js";
-import { decisionContent, storedDecisionContent } from "./session-content-time.js";
+import { sameDecisions } from "./session-content-time.js";
 import {
   SESSION_UNCOMPARED_COLUMNS,
   VERSION_TIME_FIELDS,
@@ -3228,7 +3228,7 @@ function makePlan(
                 else fileDecisions.set(key, [entry]);
               }
             }
-            return decisionContent((fileDecisions.get(id) ?? []).map(hydrateRow)) === storedDecisionContent(db, id);
+            return sameDecisions(db, id, (fileDecisions.get(id) ?? []).map(hydrateRow));
           },
         );
         continue;

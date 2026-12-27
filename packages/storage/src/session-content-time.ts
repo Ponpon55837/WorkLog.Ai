@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { PROJECT_DATA_EXPORT_COLUMNS, type ProjectDataRow } from "@work-intelligence/core";
+import { readAsStored } from "./outstanding-item-membership.js";
 import { SESSION_UNCOMPARED_COLUMNS, versionRank } from "./version-rank.js";
 
 /** What another computer compares of a Session: every exported column less the version time and what no import compares. */
@@ -23,7 +24,7 @@ export class SessionContentTimeError extends Error {
 }
 
 /** What decision rows add to a Session's content: which row, where, its words, its source and whether it left the list. */
-export function decisionContent(rows: readonly ProjectDataRow[]): string {
+function decisionContent(rows: readonly ProjectDataRow[]): string {
   return JSON.stringify(
     rows
       .map((row) => [String(row.id), row.position, row.text, row.origin, (row.retired_at ?? null) !== null])
@@ -31,12 +32,21 @@ export function decisionContent(rows: readonly ProjectDataRow[]): string {
   );
 }
 
-export function storedDecisionContent(db: DatabaseSync, sessionId: string): string {
-  return decisionContent(
-    db
-      .prepare("SELECT id, position, text, origin, retired_at FROM session_decisions WHERE session_id = ?")
-      .all(sessionId) as ProjectDataRow[],
+const storedDecisions = (db: DatabaseSync, sessionId: string) =>
+  db
+    .prepare("SELECT id, position, text, origin, retired_at FROM session_decisions WHERE session_id = ?")
+    .all(sessionId) as ProjectDataRow[];
+
+/** Decision rows as today's masking rules read them, so rows stored before a rule compare with rows a file brings. */
+const readToday = (rows: readonly ProjectDataRow[]) =>
+  readAsStored(
+    rows.map((row) => ({ ...row, id: String(row.id), position: Number(row.position), text: String(row.text) })),
+    (row: ProjectDataRow) => (row.retired_at ?? null) === null,
   );
+
+/** Whether the decision rows of a Session stored here say what the file's rows of it do. */
+export function sameDecisions(db: DatabaseSync, sessionId: string, fileRows: readonly ProjectDataRow[]): boolean {
+  return decisionContent(readToday(storedDecisions(db, sessionId))) === decisionContent(readToday(fileRows));
 }
 
 function readContent(db: DatabaseSync, sessionId: string) {
@@ -44,7 +54,10 @@ function readContent(db: DatabaseSync, sessionId: string) {
     .prepare(`SELECT ${CONTENT_COLUMNS.join(", ")}, content_updated_at, updated_at FROM sessions WHERE id = ?`)
     .get(sessionId) as ProjectDataRow | undefined;
   if (!row) return undefined;
-  const said = JSON.stringify([...CONTENT_COLUMNS.map((column) => row[column]), storedDecisionContent(db, sessionId)]);
+  const said = JSON.stringify([
+    ...CONTENT_COLUMNS.map((column) => row[column]),
+    decisionContent(storedDecisions(db, sessionId)),
+  ]);
   return { said, rank: versionRank("sessions", row)! };
 }
 
