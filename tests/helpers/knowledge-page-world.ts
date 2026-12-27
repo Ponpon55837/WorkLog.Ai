@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { pageCounts } from "../../packages/storage/src/knowledge-page-counts.js";
+import { KnowledgePageList } from "../../packages/storage/src/knowledge-page-list.js";
 import { somePageWaits } from "../../packages/storage/src/knowledge-page-reminder.js";
 import {
   applyDeletions,
@@ -58,7 +59,6 @@ export class PageHistory {
     let ticket = this.next(steps.reduce((sum, [weight]) => sum + weight, 0));
     const [, kind, act] = steps.find(([weight]) => (ticket -= weight) < 0)!;
     if (act() !== false) this.counts[kind] = (this.counts[kind] ?? 0) + 1;
-    this.checkReminder();
     this.checkReaders();
     // Which slices ran must not matter, nor what was written between them.
     for (let slices = this.next(4); slices > 0; slices -= 1) {
@@ -75,12 +75,12 @@ export class PageHistory {
     this.check();
   }
 
-  /** The reminder is from the facts, so it holds at every step whatever the projection has done. */
-  private checkReminder(): void {
-    const { pages } = pagesTruth(this.db);
-    for (const { id } of all<{ id: string }>(this.db, "SELECT id FROM projects")) {
-      const waits = pages.some((page) => page.project === id && (page.requestedAt !== null || page.after >= 3));
-      assert.equal(somePageWaits(this.db, id), waits, "the reminder");
+  /** Whether a tracked project is reminded, as the facts give it: with a state that is current, for any reason. */
+  private checkReminder({ waiting }: ReturnType<typeof pagesTruth>): void {
+    const list = new KnowledgePageList(this.db, true);
+    for (const { id } of all<{ id: string }>(this.db, "SELECT id FROM projects WHERE status = 'tracked'")) {
+      const waits = waiting.some((page) => page.project_id === id);
+      assert.equal(somePageWaits(list, id), waits, "the reminder");
       this.tally(waits ? "reminded" : "not reminded");
     }
   }
@@ -127,6 +127,7 @@ export class PageHistory {
     this.tally("checks");
     const truth = pagesTruth(this.db);
     assert.deepStrictEqual(pagesHeld(this.db), truth);
+    this.checkReminder(truth);
     for (const { reason } of truth.waiting) this.tally(`reason ${reason}`);
     for (const page of truth.pages) {
       if (page.late > 0) this.tally("late");
