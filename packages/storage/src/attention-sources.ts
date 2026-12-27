@@ -29,6 +29,8 @@ export interface AttentionScope {
   readonly projectId?: string;
   readonly kind?: AttentionKind;
   readonly failed?: ReadonlySet<AttentionKind>;
+  /** The undecided forks in scope, from a caller that holds those of this snapshot. */
+  readonly forks?: readonly UndecidedFork[];
 }
 
 /** The source of one kind could not be read; the others can. */
@@ -102,7 +104,9 @@ export class AttentionSources {
 
   /** The undecided forks in scope, by the item that was replaced. */
   public forks(): ReadonlyMap<string, UndecidedFork> {
-    return (this.forksFound ??= new Map(openForks(this.db, this.scope.projectId).map((fork) => [fork.id, fork])));
+    return (this.forksFound ??= new Map(
+      (this.scope.forks ?? openForks(this.db, this.scope.projectId)).map((fork) => [fork.id, fork]),
+    ));
   }
 
   /** Whether what is stored of the kind may lack some of what waits. */

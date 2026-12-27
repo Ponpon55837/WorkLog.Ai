@@ -21,13 +21,16 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import { isSeen, SEEN_PREFIX, sourceRevisionOf, tellingRecords, type ReminderFacts } from "./attention-facts.js";
 import { attentionItemId, AttentionItems } from "./attention-items.js";
-import { AttentionSources, KindReadError } from "./attention-sources.js";
+import { AttentionSources, KindReadError, type AttentionScope } from "./attention-sources.js";
 import { orderedRowsSql, PUT_AWAY_ROWS, startOf, type AttentionRow, type WalkKey } from "./attention-streams.js";
+import { DataRevisionCache } from "./data-revision-cache.js";
 import type { KnowledgeDoubtReader } from "./knowledge-doubt.js";
+import { openForks, type UndecidedFork } from "./knowledge-forks.js";
 import type { PageReminders } from "./knowledge-page-reminders.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { keysetFilterOf, runKeysetRows, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
 import { byIdList } from "./query/single-candidate.js";
+import { currentDataRevision } from "./session-receipt.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 /** The rows one request may examine: a page can end there, even empty, and goes on after the last row examined. */
@@ -131,10 +134,10 @@ class AttentionReading {
     private readonly db: DatabaseSync,
     { doubt, pages }: AttentionWalkDependencies,
     private readonly query: AttentionQuery,
-    private readonly failed: ReadonlySet<AttentionKind>,
+    private readonly known: Required<Pick<AttentionScope, "failed">> & Pick<AttentionScope, "forks">,
     private readonly limits: AttentionLimits,
   ) {
-    this.sources = new AttentionSources(db, (projectId) => doubt.doubted(projectId), { ...query, failed });
+    this.sources = new AttentionSources(db, (projectId) => doubt.doubted(projectId), { ...query, ...known });
     this.items = new AttentionItems(db, { doubt, forks: () => this.sources.forks(), pages: pages() });
   }
 
@@ -301,7 +304,7 @@ class AttentionReading {
   ): Pick<AttentionPage, "groups" | "total" | "suppressedCount"> {
     const asked = this.query.kind ? [this.query.kind] : ATTENTION_KINDS;
     const groups = asked.map((kind): AttentionGroup => {
-      if (this.failed.has(kind)) return { kind, state: "failed" };
+      if (this.known.failed.has(kind)) return { kind, state: "failed" };
       return { kind, state: this.sources.pending(kind) ? "pending" : "complete" };
     });
     if (!away) return { groups };
@@ -317,24 +320,46 @@ class AttentionReading {
 }
 
 export class AttentionWalk {
+  private readonly forks: DataRevisionCache<UndecidedFork[]>;
+
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: AttentionWalkDependencies,
     private readonly limits: AttentionLimits = { examine: ATTENTION_EXAMINE_LIMIT, now: nowIso },
-  ) {}
+  ) {
+    this.forks = new DataRevisionCache(db);
+  }
 
   /** `unread`: kinds the caller already knows cannot be read. A kind that fails is left out and the page taken again. */
   public page(query: AttentionQuery, unread: Iterable<AttentionKind> = []): AttentionPage | KeysetRefusal {
     const failed = new Set(unread);
+    const kept = this.keptForks(query);
     return runReadTransaction(this.db, () => {
+      const forks = kept?.revision === currentDataRevision(this.db) ? kept.forks : undefined;
       for (;;) {
         try {
-          return new AttentionReading(this.db, this.dependencies, query, failed, this.limits).page();
+          return new AttentionReading(this.db, this.dependencies, query, { failed, forks }, this.limits).page();
         } catch (error) {
           if (!(error instanceof KindReadError) || failed.has(error.kind)) throw error;
           failed.add(error.kind);
         }
       }
     });
+  }
+
+  /**
+   * The undecided forks and the revision they are of: finding them walks every replacement, and pages follow each other
+   * at one revision. The cache answers outside a transaction only, so the snapshot of a page takes them when it is of
+   * that revision and reads its own when something was written since.
+   */
+  private keptForks({ kind, projectId }: AttentionQuery): { revision: number; forks: UndecidedFork[] } | undefined {
+    if (kind !== undefined && kind !== "knowledge") return undefined;
+    const revision = currentDataRevision(this.db);
+    try {
+      return { revision, forks: this.forks.get(projectId ?? "*", () => openForks(this.db, projectId)) };
+    } catch {
+      // Read again in the snapshot, where a kind that cannot be read is named.
+      return undefined;
+    }
   }
 }

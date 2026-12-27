@@ -254,6 +254,48 @@ describe("the waiting list read page by page", () => {
     }
   });
 
+  it("counts a rule once, for its fork before its doubt, and each doubted rule of a branch besides", () => {
+    const world = new AttentionWorld(db, truth, 16);
+    const project = world.project();
+    world.session(project, { decisions: 0, items: 0, missing: false });
+    const session = truth.all("SELECT id FROM sessions")[0]!.id;
+    const replaced = world.knowledge(project);
+    const first = world.knowledge(project, replaced);
+    const second = world.knowledge(project, replaced);
+    const walk = walkAt(world);
+    const waiting = () => {
+      settleAttention(db);
+      const page = pageOf(walk, { kind: "knowledge" });
+      const byId = (a: string[], b: string[]) => (a[0]! < b[0]! ? -1 : 1);
+      expect(page.items.map(({ id }) => id)).toEqual(truth.rows().map(({ id }) => id));
+      return { total: page.total, items: page.items.map(({ sourceId, reason }) => [sourceId, reason]).sort(byId) };
+    };
+    // One to decide: the rule that was replaced twice.
+    db.exec("UPDATE knowledge SET applies_to_json = '[]'");
+    expect(waiting()).toEqual({ total: 1, items: [[replaced, "forked"]] });
+    // Its own doubt adds nothing: both would be one reminder with one choice.
+    world.contradict(replaced, project, session);
+    expect(waiting()).toEqual({ total: 1, items: [[replaced, "forked"]] });
+    // A rule of a branch is another rule.
+    world.contradict(first, project, session);
+    expect(waiting()).toEqual({
+      total: 2,
+      items: [
+        [replaced, "forked"],
+        [first, "review"],
+      ].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)),
+    });
+    // The fork is settled when one branch is left, and the doubt that stood behind it shows.
+    db.prepare("UPDATE knowledge SET status = 'archived' WHERE id = ?").run(second);
+    expect(waiting()).toEqual({
+      total: 2,
+      items: [
+        [replaced, "review"],
+        [first, "review"],
+      ].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)),
+    });
+  });
+
   it("has one stream per kind and reason, and refuses the cursor of another list", () => {
     expect(new Set(ATTENTION_STREAMS.map(({ kind, reason }) => `${kind} ${reason}`)).size).toBe(
       ATTENTION_STREAMS.length,

@@ -3093,10 +3093,11 @@ const MIGRATIONS: SchemaMigration[] = [
     name: "knowledge-waiting",
     // Why a Knowledge waits for a person, and the newest change of a file it applies to (#659). Derived
     // (`DERIVED_TABLES`): the path projection builds it from the facts. `reason` and `at` are generated, so they cannot
-    // differ from the columns they follow from; the reasons are exclusive and the least number is the first: 0 is kept
-    // for diverged records. The row's key is the Knowledge's `walk_seq`, a project and a Session are theirs; the id of the
-    // Knowledge is kept because the facts no longer give it once it is deleted. `context` is a hash of the project's name
-    // and root, only to tell that the row was derived under another; NULL: it is to be found again (`contextNow`).
+    // differ from the columns they follow from; the reasons are exclusive and the least number is the first. A rule
+    // replaced twice over (`forked`, which wins over both) is read from the replacements and never stored here. The row's
+    // key is the Knowledge's `walk_seq`, a project and a Session are theirs; the id of the Knowledge is kept because the
+    // facts no longer give it once it is deleted. `context` is a hash of the project's name and root, only to tell that
+    // the row was derived under another; NULL: it is to be found again (`contextNow`).
     sql: (db) => `CREATE TABLE knowledge_waiting (
         walk_seq INTEGER PRIMARY KEY,
         knowledge_id TEXT NOT NULL UNIQUE,
