@@ -121,6 +121,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 ### Fixed
 
 - An Agent that reads a report synthesis or metadata backfill request page by page for more than 30 minutes is no longer marked as stalled: the timeout now counts from its last read or write, not from the first read, and a failed one no longer hands out context that could not be saved (#659). / Agent 分頁讀報告提煉或 metadata 回補超過 30 分鐘不再被標成失敗：逾時改從最後一次讀取或回寫起算，已失敗的請求不再交出做完也存不進去的內容。
+- When nothing waits for an Agent review, the answer also says that items you overturned are not sent again and are yours to decide in Needs attention (#659). / 沒有項目可送審時，回覆會說明你推翻過的項目不再送審，要到「需要處理」自己決定（#659）。
 - A report counts a hotspot from the period's finished Sessions, as its totals do; Sessions still in progress no longer raise it. The Hotspots page still counts every Session (#659). / 報告的熱點只計這段期間已完成的 Session，和同一份報告的總數一致；進行中的不再算進去。熱點頁仍計全部（#659）。
 - The list of Knowledge that later work put in doubt no longer names a record without saying why when another connection confirms it while the list is read (#659). / 列出可能過時的 Knowledge 時，別的連線剛好在這時確認其中一筆，也不會再列出卻沒有標記（#659）。
 - `verification.gaps` is accepted with any verification status, and the Web editor no longer drops the gaps of a Session that is in progress or not run. / 任何驗證狀態都可以帶 `verification.gaps`，網頁編輯器不再清掉進行中或未執行 Session 的未驗證範圍。

@@ -745,6 +745,22 @@ describe("Overturning Agent verdicts on Knowledge", () => {
     expect(fixture.itemRow(id)).toMatchObject({ overturned_at: expect.any(String) });
   });
 
+  it("sends the person who overturned the only one in doubt to the list that still holds it", () => {
+    const fixture = setup();
+    const id = fixture.record("hives", ["src/hives/**"]);
+    fixture.finalize("later", ["src/hives/one.ts"]);
+    fixture.submit(fixture.open().id, [verdict(id, "confirm")]);
+    fixture.overturn(id);
+
+    expect(fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "again" })).toMatchObject({
+      outcome: "agent_review_not_needed",
+      reason: expect.stringContaining("你推翻過的項目不再送審，請到「需要處理」自己決定。"),
+    });
+    const waiting = fixture.store.getAttention({ kind: "knowledge" });
+    if (waiting.outcome !== "attention") throw new Error("Expected the reminders");
+    expect(waiting.items.map(({ sourceId }) => sourceId)).toEqual([id]);
+  });
+
   it("withdraws a confirmation of never-confirmed, contradicted Knowledge back to the review", () => {
     const fixture = setup();
     const id = fixture.record("hives", ["src/hives/**"]);

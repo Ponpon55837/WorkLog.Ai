@@ -916,7 +916,9 @@ export class AgentReviewService {
         return {
           outcome: "agent_review_not_needed",
           projectId,
-          reason: "這個專案目前沒有待 Agent 審查的決策、Knowledge 候選或需要複查的 Knowledge。",
+          reason:
+            "這個專案目前沒有待 Agent 審查的決策、Knowledge 候選或需要複查的 Knowledge。" +
+            "你推翻過的項目不再送審，請到「需要處理」自己決定。",
         };
       }
       const id = randomUUID();
