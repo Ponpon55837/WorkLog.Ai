@@ -151,8 +151,9 @@ interface ScoredChunkRow {
  * its content-hash index (docs/architecture.md, "資料庫沒有規劃器統計"). The tracked check is a join on the chunk's project
  * after the chunk, with a given project too: as `GIVEN_PROJECT_TRACKED_SQL` SQLite tests it in the first loop, once per
  * full-text hit of any project (15,564 hits: 141,602 VM steps against 79,645). Cost: one rowid seek per hit, a project
- * seek per hit in scope, a Knowledge seek per Knowledge hit and a content-hash seek per raw hit. Parameters: the match
- * expression, then the scope's.
+ * seek per hit in scope, a Knowledge seek per Knowledge hit and a content-hash seek per raw hit. The hits come in the
+ * order of their chunks, which is the match's own, so of equal scores a document's first chunk is the one kept.
+ * Parameters: the match expression, then the scope's.
  */
 function scoredChunksSql(scope: { clause: string }): string {
   return `SELECT c.id, c.doc_type, c.doc_id, c.project_id, c.field, c.heading, c.weight, c.doc_date, c.content_hash,
@@ -167,7 +168,8 @@ function scoredChunksSql(scope: { clause: string }): string {
     CROSS JOIN ${byRowid("search_chunks", "c")} ON c.id = search_fts.rowid
     CROSS JOIN ${TRACKED_PROJECT_OF("c.project_id")}
     LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON c.doc_type = 'knowledge' AND k.id = c.doc_id
-    WHERE search_fts MATCH ? AND ${scope.clause}`;
+    WHERE search_fts MATCH ? AND ${scope.clause}
+    ORDER BY search_fts.rowid`;
 }
 
 interface PathRow {
@@ -1414,7 +1416,7 @@ export class SearchRepository {
           .prepare(
             `SELECT content FROM search_chunks
              WHERE doc_type = ? AND doc_id = ? AND field IN ('summary', 'body', 'title')
-             ORDER BY CASE field WHEN 'title' THEN 1 ELSE 0 END LIMIT 1`,
+             ORDER BY CASE field WHEN 'title' THEN 1 ELSE 0 END, id LIMIT 1`,
           )
           .get(doc.type, doc.id) as { content: string } | undefined);
 

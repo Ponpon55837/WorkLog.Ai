@@ -178,4 +178,36 @@ describe("the order of equally ranked search answers", () => {
     const weighted = index.knowledgeForWeightedPaths(new Map([["src/a.ts", 1]]), projectId, 10);
     expect(weighted.map((item) => item.id)).toEqual([first, second]);
   });
+
+  it.each([
+    ["in the order they were made", false],
+    ["in reverse", true],
+  ])("shows the first of a record's equally scored sections, imported %s", (_, reversed) => {
+    const { store } = trackedStore();
+    const sections = ["Pears", "Plums", "Figs"].map((heading) => `## ${heading}\nThe quince ripened.`);
+    const writes = [1, 2, 3].map((day) => () => {
+      const result = store.finalizeSession({
+        projectRoot: base,
+        idempotencyKey: `day-${day}`,
+        title: `Day ${day}`,
+        summary: "Routine work.",
+        completedAt: `2026-02-0${day}T00:00:00.000Z`,
+        handoffContent: (day === 2 ? [...sections].reverse() : sections).join("\n"),
+      });
+      if (result.outcome !== "finalized") throw new Error(result.outcome);
+    });
+    for (const write of reversed ? writes.reverse() : writes) write();
+
+    for (const rewrite of rewritings(store)) {
+      rewrite();
+      const result = store.recall({ q: "quince", limit: 5 });
+      if (result.outcome !== "recall") throw new Error(result.outcome);
+      const shown = result.hits.map(({ title, section, excerpt }) => ({ title, section, excerpt }));
+      expect(shown.sort((a, b) => compareSqlText(a.title, b.title))).toEqual([
+        { title: "Day 1", section: "Pears", excerpt: "## Pears The quince ripened." },
+        { title: "Day 2", section: "Figs", excerpt: "## Figs The quince ripened." },
+        { title: "Day 3", section: "Pears", excerpt: "## Pears The quince ripened." },
+      ]);
+    }
+  });
 });
