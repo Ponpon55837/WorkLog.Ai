@@ -13,7 +13,7 @@ import type { InDoubtKnowledge, KnowledgeDoubtReader } from "./knowledge-doubt.j
 import type { UndecidedFork } from "./knowledge-forks.js";
 import type { PageReminders } from "./knowledge-page-reminders.js";
 import { MISSING_DETAILS_SQL } from "./query/attention-index-sql.js";
-import { byIdList, idListJson } from "./query/single-candidate.js";
+import { byIdList, idListJson, idProjectListJson } from "./query/single-candidate.js";
 
 const TITLE_LENGTH = 500;
 const FORK_NAMED_LIMIT = 3;
@@ -43,7 +43,7 @@ function mapRows<T>(rows: readonly AttentionRow[], of: (row: AttentionRow) => T 
   return found;
 }
 
-/** A request is compared by its status, a decision by nothing but its being there. */
+/** A request is compared by its status, a decision by nothing of its own. */
 class PointedRecords implements KindReader {
   public constructor(
     private readonly db: DatabaseSync,
@@ -87,8 +87,55 @@ class PointedRecords implements KindReader {
 }
 
 /**
+ * A kind that waits again when a person overturns an Agent's verdict: how often that has happened is part of what the
+ * reminder is about, so one put away comes back after each.
+ */
+class Overturnable implements KindReader {
+  public constructor(
+    private readonly db: DatabaseSync,
+    private readonly kind: "decision" | "knowledge",
+    private readonly reader: KindReader,
+  ) {}
+
+  public shown(rows: readonly AttentionRow[]): BySource<Shown> {
+    return this.reader.shown(rows);
+  }
+
+  public facts(rows: readonly AttentionRow[]): BySource<ReminderFacts> {
+    return this.counting(rows, this.reader.facts(rows), (facts, count) => ({
+      ...facts,
+      related: [...facts.related, `overturned:${count}`],
+    }));
+  }
+
+  public states(rows: readonly AttentionRow[]): BySource<unknown> {
+    return this.counting(rows, this.reader.states(rows), (state, count) => [state, count]);
+  }
+
+  /** `answers` as they were for what was never overturned. */
+  private counting<T>(rows: readonly AttentionRow[], answers: BySource<T>, add: (answer: T, count: number) => T) {
+    const found = this.db
+      .prepare(
+        `SELECT i.item_id AS id, COUNT(*) AS count
+         FROM ${byIdList("idx_agent_review_items_overturned", "i")}
+           ON i.project_id = json_extract(ids.value, '$[1]') AND i.item_kind = ?
+             AND i.item_id = json_extract(ids.value, '$[0]')
+         WHERE i.overturned_at IS NOT NULL
+         GROUP BY i.item_id`,
+      )
+      .all(idProjectListJson(rows.map((row) => [row.sourceId, row.projectId!])), this.kind) as Array<{
+      id: string;
+      count: number;
+    }>;
+    const counted = new Map(answers);
+    for (const { id, count } of found) if (counted.has(id)) counted.set(id, add(counted.get(id)!, count));
+    return counted;
+  }
+}
+
+/**
  * The records each project's reminder is about: how many with their newest write, and which. An item that was reopened is
- * a new record: its id and the time it last went back to pending.
+ * a new record: its id and how many times it has gone back to pending.
  */
 const COUNTED = {
   outstanding: {
@@ -97,7 +144,7 @@ const COUNTED = {
       CROSS JOIN ${throughIndex("idx_outstanding_items_project_status", "i")}
         ON i.project_id = o.project_id AND i.status = 'pending' AND i.source_session_id = o.session_id
       GROUP BY ids.value`,
-    records: `SELECT i.id || '@' || COALESCE((SELECT MAX(e.created_at)
+    records: `SELECT i.id || '@' || COALESCE((SELECT NULLIF(COUNT(*), 0)
         FROM ${throughIndex("idx_outstanding_item_events_item", "e")}
         WHERE e.item_id = i.id AND e.to_status = 'pending' AND e.from_status IS NOT NULL), '') AS record
       FROM ${throughIndex("idx_open_sessions_order", "o")}
@@ -248,8 +295,8 @@ export class AttentionItems {
     this.readers = {
       synthesis: new PointedRecords(db, "synthesis"),
       backfill: new PointedRecords(db, "backfill"),
-      decision: new PointedRecords(db, "decision"),
-      knowledge: new KnowledgeReminders(readers.doubt, readers.forks),
+      decision: new Overturnable(db, "decision", new PointedRecords(db, "decision")),
+      knowledge: new Overturnable(db, "knowledge", new KnowledgeReminders(readers.doubt, readers.forks)),
       knowledge_page: new PageRecords(readers.pages),
       outstanding: new CountedRecords(db, COUNTED.outstanding),
       metadata: new CountedRecords(db, COUNTED.metadata),
