@@ -167,6 +167,39 @@ describe("the waiting list read page by page", () => {
     expect(ids(walkAll(walk, {}).items)).toContain(oldest.id);
   });
 
+  it.each(["visible", "suppressed"] as const)(
+    "leaves out of every later page of the %s list what its first page could not read, and names it",
+    (view) => {
+      const world = new AttentionWorld(db, truth, 13);
+      const project = world.project();
+      manyDecisions(project, 3, 1);
+      // Older than the decisions, so it would be listed after the first page.
+      world.request("synthesis", project, "pending", instant(0));
+      settleAttention(db);
+      if (view === "suppressed")
+        for (const [index, row] of [...truth.rows()].reverse().entries())
+          world.choose(row, "hidden", instant(900 + index), 0, seenRevisionOf(row.facts));
+      const walk = walkAt(world);
+
+      const first = walk.page({ view, limit: 1 }, ["synthesis"]);
+      if ("outcome" in first) throw new Error(first.reason);
+      let cursor = nextAttentionCursor(first);
+      const later: AttentionPage[] = [];
+      while (cursor !== undefined) {
+        later.push(pageOf(walk, { view, limit: 1, cursor }));
+        cursor = nextAttentionCursor(later.at(-1)!);
+      }
+
+      expect(later.length).toBeGreaterThan(0);
+      for (const page of later) expect(page.groups).toContainEqual({ kind: "synthesis", state: "failed" });
+      expect([first, ...later].flatMap(({ items }) => items.map(({ kind }) => kind))).toEqual([
+        "decision",
+        "decision",
+        "decision",
+      ]);
+    },
+  );
+
   it("goes on past everything that is put away, page by page, and lists what is behind it", () => {
     const world = new AttentionWorld(db, truth, 11);
     manyDecisions(world.project(), 5_003, 1);
