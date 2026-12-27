@@ -329,6 +329,23 @@ describe("what is kept of the first write", () => {
     });
   });
 
+  it("names no key that is not a field of the write", () => {
+    const { here, owner } = world();
+    const word = "quincelantern";
+    const event = { type: "note", summary: "Fictional note", [`${word}-event`]: "<private> open" };
+    const input = request(owner, {
+      events: [{ ...event, details: { summary: "<private> open" } }],
+      verification: { status: "passed", [word]: { summary: "<private> open", more: ["<private> open"] } },
+    } as never);
+    const first = send(here.store, input);
+    expect(first.privateTagWarnings).toMatchObject({
+      fields: ["verification", "events[0].details", "events[0]"],
+      unclosed: 4,
+    });
+    expect(cellOf(here.db)).not.toContain(word);
+    expectSaidAgain(here, input, first);
+  });
+
   it("answers as before when what it named was deleted for good", () => {
     const { here, owner, late, arrive } = world();
     arrive();
