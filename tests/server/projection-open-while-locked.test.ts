@@ -5,8 +5,8 @@ import { PROJECTIONS, rebuildProjections, WorkIntelligenceStore } from "../../pa
 import { isProjectionCurrent } from "../../packages/storage/src/projector/projector.js";
 import { BarrierSandbox, freePort, StdioJsonRpcClient } from "../helpers/old-writer-barrier.js";
 
-/** Longer than the 5 s a connection waits for a lock, so nothing can pass by waiting it out. */
-const HOLD_MS = 6_000;
+/** How long a connection waits for a lock: whatever waits for the one held here takes at least this. */
+const LOCK_WAIT_MS = 5_000;
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -75,7 +75,13 @@ async function startMcp(sandbox: BarrierSandbox): Promise<Search> {
   };
 }
 
-describe("a process opened while another holds the write lock for longer than the lock wait", () => {
+async function timed<T>(run: () => Promise<T>): Promise<{ value: T; ms: number }> {
+  const from = performance.now();
+  const value = await run();
+  return { value, ms: performance.now() - from };
+}
+
+describe("a process opened while another holds the write lock until it has answered", () => {
   it.each([
     ["the API", startApi],
     ["the MCP server", startMcp],
@@ -89,14 +95,13 @@ describe("a process opened while another holds the write lock for longer than th
       const holder = new DatabaseSync(sandbox.databasePath);
       cleanups.push(() => holder.close());
       holder.exec("BEGIN IMMEDIATE");
-      const held = performance.now();
-      const search = await start(sandbox);
-      const behind = await search();
-      // Neither its start nor its first answer waited the lock out.
-      expect(performance.now() - held).toBeLessThan(HOLD_MS);
-      expect(behind.ids).toContain(kept);
-      expect(behind.completeness).toMatchObject({ state: "pending", projection: "search", reason: "behind" });
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, HOLD_MS - (performance.now() - held))));
+      const locked = await timed(() => start(sandbox));
+      const search = locked.value;
+      for (const { value: behind, ms } of [await timed(search), await timed(search)]) {
+        expect(ms).toBeLessThan(LOCK_WAIT_MS);
+        expect(behind.ids).toContain(kept);
+        expect(behind.completeness).toMatchObject({ state: "pending", projection: "search", reason: "behind" });
+      }
       expect(current()).toBe(false);
       // Rolled back: the release commits nothing, so no change tells the process to look again.
       holder.exec("ROLLBACK");
@@ -105,6 +110,9 @@ describe("a process opened while another holds the write lock for longer than th
       const caughtUp = await search();
       expect([...caughtUp.ids].sort()).toEqual([kept, retitled].sort());
       expect(caughtUp.completeness ?? { state: "complete" }).toEqual({ state: "complete" });
+      // The start did not wait for the lock either: against one with no lock held, however slow the machine is.
+      const free = await timed(() => start(sandbox));
+      expect(locked.ms - free.ms).toBeLessThan(LOCK_WAIT_MS);
     },
     60_000,
   );
