@@ -4021,7 +4021,7 @@ export interface ContextResult {
       needsReview?: boolean;
     }>;
     /** How many more pages need an update than are listed; absent when none, and while it is not known. */
-    knowledgePagesOmitted?: number;
+    morePagesWaiting?: number;
     /** Present while the state of the pages is behind the records: the list may miss a page. */
     knowledgePagesCompleteness?: Completeness;
   };

@@ -347,7 +347,7 @@ const VERDICT_SHAPES = {
         SLUG,
         BATCH_LIMITS.completionPages * (AGENT_REVIEW_PAGE_REASONS.length + 1),
       ),
-      knowledgePagesOmitted: COUNT,
+      morePagesWaiting: COUNT,
       completeness: { state: oneOf("pending"), reason: oneOf(...PENDING_REASONS) },
     },
     redactions: REDACTIONS,
@@ -463,7 +463,7 @@ export function toAgentReviewVerdictsReceipt(
     );
     receipt.put("completion.knowledgePages", groupBy(leaf, byReason) ?? {});
     if (pages.length > listed.length) {
-      receipt.put("completion.knowledgePagesOmitted", count(pages.length - listed.length));
+      receipt.put("completion.morePagesWaiting", count(pages.length - listed.length));
     }
     const { completeness } = result.completion;
     if (completeness?.state === "pending") {

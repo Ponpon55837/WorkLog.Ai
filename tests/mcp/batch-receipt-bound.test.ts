@@ -160,7 +160,7 @@ describe("static bounds", () => {
     // docs/mcp-tools.md and CHANGELOG.md name these.
     expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_577);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
-    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_062);
+    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_057);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_822);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
       backfill_applied: 4_066,
@@ -728,7 +728,7 @@ describe(VERDICTS, () => {
       knowledgeIdsOmitted: 1,
       completion: {
         knowledgePages: { other: ["page", "twice"], queued_for_update: ["twice"] },
-        knowledgePagesOmitted: 1,
+        morePagesWaiting: 1,
       },
     });
     expect(receipt.knowledgeIds).not.toHaveProperty("0");
@@ -832,7 +832,7 @@ describe(VERDICTS, () => {
       decisions([...ids, ...times(30, (index) => wideName(index))], wide(2_000)),
       true,
     );
-    expect(again).toMatchObject({ duplicate: true, completion: { knowledgePages: {}, knowledgePagesOmitted: 1 } });
+    expect(again).toMatchObject({ duplicate: true, completion: { knowledgePages: {}, morePagesWaiting: 1 } });
   });
 
   it("each refusal has its own shape", async () => {
