@@ -3,6 +3,7 @@
 輪次：p2-pre-ui 第 1 輪｜產品改動：無
 不變式範圍：單點（只跑檢查並查因，不改任何檔）
 共用狀態：無
+畫面基準：不適用（只查功能會不會壞，不評風格；新版介面在另一條線，之後疊上）
 先前 WI：S/wi-q/q-p2pre-ctx.out、S/wi-q/q-p2pre-rec.out、S/wi-q/q-p2pre-kn.out
 前例研究：S/redesign/research-dispatch-3.md
 Agent 看得到的回應：不變（只跑檢查）
