@@ -112,21 +112,31 @@ function replacedSessions(db: DatabaseSync, before: ReadonlyMap<string, ProjectD
   return replaced;
 }
 
+/** The details of a note as today's rules store them. */
+const maskedDetails = (details: Details): Details =>
+  redactStoredValue(details, storedShape("work_events", "details_json")).value;
+
 const heldKey = (sessionId: unknown, field: string, value: unknown) => JSON.stringify([sessionId, field, value]);
 
-/** The values the notes of these Sessions hold; what an Agent said of itself is no history of the record. */
+/**
+ * The values the notes of these Sessions hold, masked as the value they are compared with; what an Agent said of itself is
+ * no history of the record. SQL alone reads the text of a note: a name it holds twice has one value there and another in
+ * `JSON.parse`.
+ */
 function heldInNotes(db: DatabaseSync, sessionIds: Iterable<string>): Set<string> {
   const held = new Set<string>();
   const notes = db
     .prepare(
-      `SELECT e.session_id, e.details_json FROM ${byIdList("idx_events_session_occurred", "e")} ON e.session_id = ids.value
+      `SELECT e.session_id AS sessionId, json_extract(e.details_json, '$.field', '$.previous', '$.next', '$.claimed', '$.observed') AS told
+       FROM ${byIdList("idx_events_session_occurred", "e")} ON e.session_id = ids.value
        WHERE ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.field') IN (SELECT value FROM json_each(?))`,
     )
-    .iterate(idListJson(sessionIds), NOTED_FIELDS) as Iterable<{ session_id: string; details_json: string }>;
-  for (const note of notes) {
-    const details = JSON.parse(note.details_json) as Details;
-    const { field, held: valuesOf } = VALUE_OF_FIELD.get(String(details.field))!;
-    for (const value of valuesOf(details)) held.add(heldKey(note.session_id, field, value));
+    .iterate(idListJson(sessionIds), NOTED_FIELDS) as Iterable<{ sessionId: string; told: string }>;
+  for (const { sessionId, told } of notes) {
+    const [name, previous, next, claimed, observed] = JSON.parse(told) as [string, ...unknown[]];
+    const { field, held: valuesOf } = VALUE_OF_FIELD.get(name)!;
+    const details = maskedDetails({ field, previous, next, claimed, observed });
+    for (const value of valuesOf(details)) held.add(heldKey(sessionId, field, value));
   }
   return held;
 }
@@ -177,10 +187,7 @@ export function noteReplacedValues(db: DatabaseSync, before: ReadonlyMap<string,
     const sessionId = String(pair.was.id);
     for (const value of NOTED_VALUES) {
       if (!differs(pair, value.columns)) continue;
-      const details = redactStoredValue(
-        { field: value.field, ...value.details(pair), source: "import" } as Details,
-        storedShape("work_events", "details_json"),
-      ).value;
+      const details = maskedDetails({ field: value.field, ...value.details(pair), source: "import" });
       if (held.has(heldKey(sessionId, value.field, value.held(details)[0]))) continue;
       insertEvent(db, sessionId, serverFact({ type: "note", summary: value.summary, details, occurredAt: at }), at);
     }
