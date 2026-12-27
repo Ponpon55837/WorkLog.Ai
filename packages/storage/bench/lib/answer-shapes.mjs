@@ -1,6 +1,6 @@
 import {
   fileHistoryFacts,
-  fileSessionsFacts,
+  graphPathFacts,
   graphTotalsFacts,
   hotspotFacts,
   rawCopyFacts,
@@ -81,7 +81,7 @@ const graphPath = (store, file) => ({
       from: `project:${file.projectId}`,
       to: `file:${file.projectId}:${file.path}`,
     }),
-  facts: () => fileSessionsFacts(store.databaseHandle, file),
+  facts: () => graphPathFacts(store.databaseHandle, file),
   answered: () => ({}),
 });
 

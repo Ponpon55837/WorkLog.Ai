@@ -15,6 +15,10 @@
 /** A Session that lists more files than this counts for no hotspot and is no related work. */
 const BROAD_CHANGE_FILES = 20;
 const LISTED_FILE_PREVIEW = 5;
+/** The path search reads at most 1,000 relations, so no end is counted past this. */
+const PATH_SEARCH_END = 1_001;
+/** How far the path search first counts two ends whose sizes it has to count. */
+const PATH_SEARCH_FIRST_COUNT = 16;
 const WEEK_SECONDS = 604_800;
 
 /**
@@ -86,6 +90,44 @@ export function fileSessionsFacts(db, { projectId, path }) {
     otherSpellings: rows.length - lists.length,
     mergedSessions: Math.min(lists.lastIndexOf(0), lists.lastIndexOf(1)) + 1,
   };
+}
+
+/**
+ * What the path from a project to one of its files counts: the Sessions of the file, and those of the project as far as
+ * they say which end is the lighter. With W the Sessions of the file and P those of the project,
+ *   weighedSessions = min(W + 1, P, 1,001)        when the number W is kept, or below 16
+ *   weighedSessions = 16 + min(W + 1, P, 1,001)   in two counts otherwise
+ * The number is kept of a file nearly every Session spells in small letters and few Sessions of many files changed. For a
+ * file of at most 1,000 Sessions: the search ends at its budget past them.
+ * @param {DatabaseSync} db
+ * @param {{ projectId: string, path: string }} file
+ * @returns {AnswerFacts}
+ */
+export function graphPathFacts(db, file) {
+  const facts = fileSessionsFacts(db, file);
+  if (facts.sessions === 0) return { ...facts, weighings: 0, weighedSessions: 0 };
+  const { live, narrow, broad } = /** @type {AnswerFacts} */ (
+    /** @type {unknown} */ (
+      db
+        .prepare(
+          `SELECT COUNT(*) AS live, COUNT(*) FILTER (WHERE lists AND NOT many) AS narrow,
+                  COUNT(*) FILTER (WHERE lists AND many) AS broad
+             FROM (SELECT json_array_length(s.changed_files_json) > ${BROAD_CHANGE_FILES} AS many,
+                          EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file
+                                   WHERE lower(file.value) = lower(?2)) AS lists
+                     FROM sessions s WHERE s.project_id = ?1 AND s.voided_at IS NULL)`,
+        )
+        .get(file.projectId, file.path)
+    )
+  );
+  const isKept =
+    file.path === file.path.toLowerCase() &&
+    facts.otherSpellings <= Math.floor(Math.min(narrow, PATH_SEARCH_END) / 32) &&
+    broad < PATH_SEARCH_FIRST_COUNT;
+  const enough = Math.min(facts.sessions + 1, live, PATH_SEARCH_END);
+  return isKept || facts.sessions < PATH_SEARCH_FIRST_COUNT
+    ? { ...facts, weighings: 1, weighedSessions: enough }
+    : { ...facts, weighings: 2, weighedSessions: PATH_SEARCH_FIRST_COUNT + enough };
 }
 
 /**

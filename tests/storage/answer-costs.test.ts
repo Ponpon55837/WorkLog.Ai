@@ -305,7 +305,9 @@ describe("scale-answer-costs.json", () => {
       Object.entries(costs).flatMap(([name, { gates }]) => Object.keys(gates).map((gate) => [name, gate])),
     ).toEqual([
       ["graph (first page)", "growth"],
+      ["graph (path search)", "growth"],
       ["graph (path search)", "rows"],
+      ["graph (path search)", "aggregated"],
       ["fileHistory (hot file)", "growth"],
       ["fileHistory (hot file)", "rows"],
       ["hotspots (date range)", "growth"],
@@ -319,6 +321,31 @@ describe("scale-answer-costs.json", () => {
       ["recall", "growth"],
       ["recall", "rows"],
     ]);
+  });
+
+  it.each([
+    { name: "one step more a Session", steps: 1, sessions: 0, runs: 0 },
+    { name: "one Session more", steps: 0, sessions: 1, runs: 0 },
+    { name: "a count more", steps: 0, sessions: 0, runs: 1 },
+  ])("fails a path search that weighs a project by $name", ({ steps, sessions, runs }) => {
+    const { statements, ...rest } = costs["graph (path search)"]!;
+    const project = statements.filter(({ statement }) => statement === "Sessions of the project");
+    const outcome = (wrong: { steps: number; sessions: number; runs: number }) => {
+      const [weighedSessions, weighings] = [176, 1];
+      const counted = weighedSessions + wrong.sessions;
+      const executions = weighings + wrong.runs;
+      const work = {
+        statement: "Sessions of the project",
+        executions,
+        vmSteps: (8 + wrong.steps) * counted + 18 * executions,
+        rows: executions,
+        aggregatedRows: counted,
+      };
+      const measurement = { shape: "case", facts: { weighedSessions, weighings }, answered: {}, statements: [work] };
+      return judgeAnswer("path", "M", { ...rest, statements: project }, measurement, tolerance).outcome;
+    };
+    expect(outcome({ steps: 0, sessions: 0, runs: 0 })).toBe("pass");
+    expect(outcome({ steps, sessions, runs })).toBe("fail");
   });
 
   it("names cases of scale-cases.json, with an issue and a reason for each gate and a reason for each statement", () => {
