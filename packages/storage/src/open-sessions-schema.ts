@@ -63,13 +63,13 @@ function childTriggersSql(kind: OpenKind): string {
 }
 
 /** A live Session some detail of which was never supplied. */
-const MISSING_DETAILS_SQL = (row: string) =>
+export const MISSING_DETAILS_SQL = (row: string) =>
   `${row}voided_at IS NULL AND (${row}changed_files_confirmed = 0 OR ${row}verification_json IS NULL)`;
 /** An Agent's decision nobody has settled, still in its Session's summary. */
-const OPEN_DECISION_SQL = OPEN_CHILD.decision.open;
+export const OPEN_DECISION_SQL = OPEN_CHILD.decision.open;
 
-/** The indexes the waiting list is read through. */
-const ATTENTION_INDEXES = {
+/** The indexes the waiting list is read through, as `NAMED_READ_INDEXES` lists them. */
+export const ATTENTION_INDEXES = {
   idx_session_decisions_open: {
     table: "session_decisions",
     sql: `CREATE INDEX idx_session_decisions_open ON session_decisions(session_id, position) WHERE ${OPEN_DECISION_SQL("")}`,

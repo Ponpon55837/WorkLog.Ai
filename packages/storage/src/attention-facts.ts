@@ -46,3 +46,11 @@ export function isSeen(seen: string, facts: ReminderFacts): boolean {
   for (let at = RECORDS_START; at < seen.length; at += RECORD_LENGTH) records.add(seen.slice(at, at + RECORD_LENGTH));
   return facts.related.every((record) => records.has(recordDigest(record)));
 }
+
+/**
+ * How many records tell `seen` from what there is: it holds `n` of them, so among `n + 1` one is new (pigeonhole), and
+ * which others there are changes nothing.
+ */
+export function tellingRecords(seen: string): number {
+  return Math.max(0, (seen.length - RECORDS_START) / RECORD_LENGTH) + 1;
+}

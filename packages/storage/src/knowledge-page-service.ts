@@ -53,7 +53,12 @@ import {
 import { boundedEditDistance, nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { KnowledgeContextPages, readPagesInOrder } from "./knowledge-context-pages.js";
-import { KnowledgePageReminders, type PageRecordDetails, type PageReminders } from "./knowledge-page-reminders.js";
+import {
+  KnowledgePageReminders,
+  type PageRecordDetails,
+  type ListedPageReminders,
+  type PageReminders,
+} from "./knowledge-page-reminders.js";
 import {
   citedSessionIds,
   compareCursor,
@@ -1212,9 +1217,14 @@ export class KnowledgePageService {
     });
   }
 
-  public attentionPages(projectId?: string): PageReminders & { total: number } {
+  public attentionPages(projectId?: string): ListedPageReminders & { total: number } {
     this.dependencies.catchUp();
     return this.reminders.attentionPages(projectId);
+  }
+
+  /** For a caller whose transaction has the snapshot. */
+  public remindersById(): PageReminders {
+    return this.reminders.byId();
   }
 
   public listPages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {

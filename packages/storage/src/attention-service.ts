@@ -18,7 +18,7 @@ import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { isSeen, type ReminderFacts, SEEN_PREFIX, seenRevisionOf, sourceRevisionOf } from "./attention-facts.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { openForkOf, openForks, type UndecidedFork } from "./knowledge-forks.js";
-import type { PageReminders } from "./knowledge-page-reminders.js";
+import type { ListedPageReminders } from "./knowledge-page-reminders.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
 import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-doubt.js";
@@ -44,7 +44,7 @@ export interface AttentionDependencies {
   knowledgeInDoubtOf(projectId: string, id: string): { item?: InDoubtKnowledge; pending?: PendingCompleteness };
   knowledgeFacts(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, ReminderFacts>;
   knowledgeStates(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, unknown>;
-  pages(projectId?: string): PageReminders & { total: number };
+  pages(projectId?: string): ListedPageReminders & { total: number };
 }
 
 type PointerRow = {

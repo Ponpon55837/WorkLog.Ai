@@ -34,6 +34,8 @@ export interface UndecidedFork {
   /** In id order. */
   ruleIds: string[];
   newestRuleAt: string;
+  /** Of the item that was replaced. */
+  walkSeq: number;
 }
 
 /** The field of an audit snapshot that holds a "keep them all" decision: the branches and rules it was about. */
@@ -128,7 +130,7 @@ const REPLACED_TWICE_SQL = (scoped: boolean) => `SELECT p.id
   CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "p")} ON p.id = replaced.id
   WHERE ${TRACKED_PROJECT_SQL("p")}${scoped ? " AND p.project_id = ?" : ""}`;
 
-const REPLACED_SQL = `SELECT p.id, p.title, ${PROJECT_NAME_SQL("p")} AS project_name
+const REPLACED_SQL = `SELECT p.id, p.title, p.walk_seq, ${PROJECT_NAME_SQL("p")} AS project_name
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "p")} ON p.id = ids.value`;
 const RECORDED_AT_SQL = `SELECT k.id, k.created_at
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`;
@@ -618,7 +620,7 @@ function describeForks(db: DatabaseSync, forks: readonly KnowledgeFork[]): Undec
   if (forks.length === 0) return [];
   const read = <Row extends { id: string }>(sql: string, ids: readonly string[]) =>
     new Map((db.prepare(sql).all(idListJson(ids)) as unknown as Row[]).map((row) => [row.id, row]));
-  const replaced = read<{ id: string; title: string; project_name: string }>(
+  const replaced = read<{ id: string; title: string; walk_seq: number; project_name: string }>(
     REPLACED_SQL,
     forks.map(({ id }) => id),
   );
@@ -631,6 +633,7 @@ function describeForks(db: DatabaseSync, forks: readonly KnowledgeFork[]): Undec
     projectId: fork.projectId,
     projectName: replaced.get(fork.id)!.project_name,
     title: replaced.get(fork.id)!.title,
+    walkSeq: replaced.get(fork.id)!.walk_seq,
     ruleIds,
     newestRuleAt: ruleIds.reduce((newest, id) => {
       const at = recorded.get(id)!.created_at;

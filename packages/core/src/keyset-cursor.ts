@@ -45,6 +45,13 @@ export const KEYSET_CURSOR_SHAPES = {
   timeline: { name: "timeline.stream", version: 3, kinds: ["timestamp", "integer", "integer", "integer"] },
   fileHistory: { name: "fileHistory.sessions", version: 2, kinds: ["timestamp", "integer"] },
   hotspotSessions: { name: "hotspot.sessions", version: 1, kinds: ["integer", "integer"] },
+  /** The key of `attention-streams.ts`, then the instant the walk's snoozes are compared with. */
+  attention: {
+    name: "attention.waiting",
+    version: 1,
+    kinds: ["integer", "timestamp", "integer", "integer", "integer", "timestamp"],
+  },
+  attentionPutAway: { name: "attention.putAway", version: 1, kinds: ["timestamp", "integer", "timestamp"] },
   graph: {
     name: "graph.walk",
     version: 4,

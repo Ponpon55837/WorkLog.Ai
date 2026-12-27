@@ -7,11 +7,17 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgeRecord, KnowledgeReview, PendingCompleteness } from "@work-intelligence/core";
 import type { ReminderFacts } from "./attention-facts.js";
 import { throughIndex } from "./database-schema.js";
-import { IN_DOUBT_SQL, KNOWLEDGE_ANSWERS_SQL, STANDING_CONTRADICTIONS_SQL } from "./knowledge-feedback.js";
+import {
+  DOUBTED_AT_SQL,
+  IN_DOUBT_SQL,
+  KNOWLEDGE_ANSWERS_SQL,
+  STANDING_CONTRADICTIONS_SQL,
+} from "./knowledge-feedback.js";
 import {
   hasKnowledgeWithAppliesTo,
   laterChanges,
   readStaleness,
+  readStalenessAsKept,
   STALE_SQL,
   type StalenessState,
 } from "./knowledge-staleness.js";
@@ -39,6 +45,9 @@ export interface InDoubtResult {
   available: number;
   pending?: PendingCompleteness;
 }
+
+/** A Knowledge a contradiction stands against, at the time of the latest one. */
+export type DoubtedKnowledge = { id: string; projectId: string; at: string; seq: number };
 
 interface InDoubtRow {
   id: string;
@@ -88,7 +97,7 @@ export class KnowledgeDoubtReader {
   /** Of one tracked project, or of every one; the oldest Knowledge first. */
   public inDoubt(projectId?: string): InDoubtResult {
     return this.read(projectId, (state) => {
-      const ids = [...this.contradicted(projectId), ...(state.told ? this.stale(projectId) : [])];
+      const ids = [...this.doubted(projectId).map(({ id }) => id), ...(state.told ? this.stale(projectId) : [])];
       const { available } = this.db
         .prepare(
           `SELECT COUNT(*) AS available
@@ -113,22 +122,26 @@ export class KnowledgeDoubtReader {
     });
   }
 
+  /** The active Knowledge among `ids`, for a caller whose transaction has the snapshot, after its own try to catch up. */
+  public itemsOf(ids: readonly string[]): InDoubtKnowledge[] {
+    return ids.length === 0 ? [] : readStalenessAsKept(this.db, "tracked", (state) => this.rows(ids, state));
+  }
+
   private read<T>(projectId: string | undefined, read: (state: StalenessState) => T): T {
     return readStaleness(this.db, projectId === undefined ? "tracked" : [projectId], this.readOnly, read);
   }
 
   /** Every Knowledge with a report against it, each checked once: the reports against are few. */
-  private contradicted(projectId: string | undefined): string[] {
-    const rows = this.db
+  public doubted(projectId?: string): DoubtedKnowledge[] {
+    return this.db
       .prepare(
-        `SELECT k.id FROM (SELECT DISTINCT f.knowledge_id AS id
+        `SELECT k.id, k.project_id AS projectId, ${DOUBTED_AT_SQL("k")} AS at, k.walk_seq AS seq FROM (SELECT DISTINCT f.knowledge_id AS id
            FROM ${throughIndex("idx_knowledge_feedback_against", "f")}
            WHERE f.kind = 'contradicted' AND f.reversed_at IS NULL) AS reported
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = reported.id
          WHERE k.status = 'active' ${projectId === undefined ? "" : "AND k.project_id = ?"} AND ${IN_DOUBT_SQL("k")}`,
       )
-      .all(...(projectId === undefined ? [] : [projectId])) as Array<{ id: string }>;
-    return rows.map(({ id }) => id);
+      .all(...(projectId === undefined ? [] : [projectId])) as DoubtedKnowledge[];
   }
 
   private stale(projectId: string | undefined): string[] {
