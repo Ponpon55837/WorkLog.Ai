@@ -5,7 +5,8 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
 import type { RecallField } from "@work-intelligence/core";
-import { normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
+import type { PrepareOnce } from "./projector/projector.js";
+import { hasWord, normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
 
 export type DocType = "session" | "knowledge";
 export type ChunkField = Exclude<RecallField, "path">;
@@ -18,7 +19,7 @@ export interface SearchChunk {
   content: string;
 }
 
-/** One document's chunks and paths, in the order they are written, and what all of them share. */
+/** One document's chunks with a word and its paths, in the order they are written, and what all of them share. */
 export interface SearchDocument {
   projectId: string;
   /** The `walk_seq` of its project's row, which the index names the project by. */
@@ -267,16 +268,22 @@ function wellFormed(text: string): string {
   return text.replace(/\p{Surrogate}/gu, "\ufffd");
 }
 
-/** The document's chunks in the order of `SEARCH_INDEXED_COLUMNS`, from each column's stored values. */
-function documentChunks(type: DocType, valuesOf: (entry: IndexedColumn) => Array<string | null>): SearchChunk[] {
-  return SEARCH_INDEXED_COLUMNS[type].flatMap((entry, column) =>
-    entry.pieces(valuesOf(entry)).map(({ heading = "", content }) => ({
+/** One column's chunks, from its stored values. A chunk without a word is none: nothing could find it. */
+function columnChunks(type: DocType, column: number, values: Array<string | null>): SearchChunk[] {
+  const { field, pieces } = SEARCH_INDEXED_COLUMNS[type][column]!;
+  return pieces(values)
+    .map(({ heading = "", content }) => ({
       column,
-      field: entry.field,
+      field,
       heading: wellFormed(heading),
       content: wellFormed(content),
-    })),
-  );
+    }))
+    .filter(({ content }) => hasWord(content));
+}
+
+/** The document's chunks in the order of `SEARCH_INDEXED_COLUMNS`, from each column's stored values. */
+function documentChunks(type: DocType, valuesOf: (entry: IndexedColumn) => Array<string | null>): SearchChunk[] {
+  return SEARCH_INDEXED_COLUMNS[type].flatMap((entry, column) => columnChunks(type, column, valuesOf(entry)));
 }
 
 /** The key is the text as stored, so it is made well-formed before repeats are merged. */
@@ -366,4 +373,24 @@ function knowledgeDocument(reads: SearchFactReads, knowledgeId: string): SearchD
 /** `undefined` for a document that should not be found: gone, or a voided Session. */
 export function searchDocument(reads: SearchFactReads, type: DocType, id: string): SearchDocument | undefined {
   return type === "session" ? sessionDocument(reads, id) : knowledgeDocument(reads, id);
+}
+
+function columnSql({ table, column }: IndexedColumn): string {
+  if (table === "work_events") return orderedRowsSql(EVENT_ORDER, column);
+  if (table === "raw_snapshots") return orderedRowsSql(SNAPSHOT_ORDER, column);
+  return `SELECT ${column} FROM ${table} WHERE id = ?`;
+}
+
+/**
+ * The chunks `searchDocument` has of one column, reading that column alone. For a record a read of the index has found:
+ * whether it should be found is not asked again.
+ */
+export function readColumnChunks(prepare: PrepareOnce, type: DocType, id: string, column: number): SearchChunk[] {
+  const entry = SEARCH_INDEXED_COLUMNS[type][column]!;
+  const rows = prepare(columnSql(entry)).all(id) as Array<Record<string, string | null>>;
+  return columnChunks(
+    type,
+    column,
+    rows.map((row) => row[entry.column] ?? null),
+  );
 }

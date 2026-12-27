@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CHUNKS_PER_DOCUMENT, splitEntries } from "../../packages/storage/src/search-entries.js";
+import { SearchExcerpts } from "../../packages/storage/src/search-excerpts.js";
 import { SearchRepository } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
@@ -59,18 +61,20 @@ describe("the excerpt of a hit the index has not caught up with", () => {
     ]);
   });
 
-  it("is the section that matched, not the one now at its place", () => {
-    const id = finalize({ handoffContent: "## Pears\nThe quince ripened.\n## Plums\nThe damson fell." });
+  it("is the section that matched while it stands at its place, and never the one now there", () => {
+    const pears = "## Pears\nThe quince ripened.";
+    const plums = "## Plums\nThe damson fell.";
+    const id = finalize({ handoffContent: `${pears}\n${plums}` });
     const write = store.databaseHandle.prepare("UPDATE raw_snapshots SET content = ? WHERE session_id = ?");
-    write.run("## Added\nA new section.\n## Pears\nThe quince ripened.\n## Plums\nThe damson fell.", id);
+    write.run(`${pears}\n## Apples\nA new section.`, id);
     expect(behind("quince")).toEqual([
       { excerpt: "## Pears The quince ripened.", section: "Pears", matchedIn: ["raw"] },
     ]);
-    write.run("## Plums\nThe damson fell.", id);
-    expect(behind("quince")).toEqual([{ excerpt: "", section: undefined, matchedIn: ["raw"] }]);
-    // The same words under another heading are another section.
-    write.run("## Apples\nThe damson fell.", id);
-    expect(behind("damson")).toEqual([{ excerpt: "", section: undefined, matchedIn: ["raw"] }]);
+    // Moved, gone, or the same words under another heading.
+    for (const now of [`## Added\nA new section.\n${pears}`, plums, "## Apples\nThe quince ripened."]) {
+      write.run(now, id);
+      expect(behind("quince"), now).toEqual([{ excerpt: "", section: undefined, matchedIn: ["raw"] }]);
+    }
   });
 
   it("is the title of a record found by its path that has no summary", () => {
@@ -125,31 +129,90 @@ describe("an index caught up after a text changed and changed back", () => {
   });
 });
 
+describe("the chunk a hit shows", () => {
+  /** Sections without a word stand between the others: `* * *` is a rule, and one letter is no word. */
+  const WORDLESS = ["* * *", "---", "x"];
+
+  it("is the one that matched, with sections without a word before, between and after the others", () => {
+    const names = ["Quince", "Damson", "Medlar"];
+    const sections = names.map((name) => `## ${name}\nThe ${name.toLowerCase()} ripened.`);
+    finalize({
+      handoffContent: [WORDLESS[0], ...sections.map((text, at) => `${text}\n# -\n${WORDLESS[at]}`)].join("\n"),
+    });
+    for (const name of names) {
+      const found = store.recall({ q: name, limit: 5 });
+      expect(found).toMatchObject({
+        hits: [{ excerpt: `## ${name} The ${name.toLowerCase()} ripened.`, section: name, matchedIn: ["raw"] }],
+      });
+    }
+  });
+
+  it("has the words of its own list when two lists of a work summary say the same", () => {
+    const id = finalize({
+      workSummary: {
+        outcomes: ["Pruned the medlar."],
+        scope: [],
+        decisions: ["Pruned the medlar."],
+        verification: [],
+        nextSteps: [],
+      },
+    });
+    const db = store.databaseHandle;
+    const { chunks, walk_seq } = db.prepare("SELECT chunks, walk_seq FROM search_documents").get() as {
+      chunks: Uint8Array;
+      walk_seq: number;
+    };
+    const shown = new SearchExcerpts(db).document("session", id);
+    const headings = splitEntries(chunks).flatMap((_, at) => {
+      const chunk = shown.chunk(walk_seq * CHUNKS_PER_DOCUMENT + at);
+      return chunk?.field === "workSummary" ? [chunk.heading] : [];
+    });
+    expect(headings).toEqual(["outcomes", "decisions"]);
+  });
+});
+
 describe("the work of an excerpt", () => {
-  it("reads the facts of a document once, however many of its chunks are shown, and of no document not returned", () => {
-    finalize({ handoffContent: "## Siphon\nThe siphon ripened. ".concat("filler ".repeat(200)) });
-    const others = Array.from({ length: 6 }, (_, index) => `other-${index}`);
-    for (const key of others) {
+  /** The tables whose text the excerpts of a search read, one entry per statement run. */
+  function textReads(q: string, limit: number) {
+    const db = store.databaseHandle;
+    const read: Array<{ sql: string; id: unknown }> = [];
+    const spied = new Proxy(db, {
+      get(target, name) {
+        const value: unknown = Reflect.get(target, name, target);
+        if (name !== "prepare") return typeof value === "function" ? value.bind(target) : value;
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          const column = /^SELECT (\w+) FROM (sessions|work_events|raw_snapshots|knowledge) WHERE/u.exec(sql);
+          if (!column) return statement;
+          const all = statement.all.bind(statement);
+          return Object.assign(statement, {
+            all: (id: string) => {
+              read.push({ sql: `${column[2]}.${column[1]}`, id });
+              return all(id);
+            },
+          });
+        };
+      },
+    });
+    const { hits } = new SearchRepository(spied, { readOnly: true }).recall({ q, limit });
+    return { hits, read };
+  }
+
+  it("reads the column that matched and no other, once however many of its chunks are shown", () => {
+    finalize({
+      title: "Medlar",
+      handoffContent: "## Siphon\nThe siphon ripened. ".concat("filler ".repeat(200)),
+    });
+    for (const key of ["other-0", "other-1", "other-2"]) {
       store.finalizeSession({ projectRoot: root, idempotencyKey: key, title: key, summary: "A siphon." });
     }
     indexSearch(store.databaseHandle);
-    const db = store.databaseHandle;
-    const read: unknown[] = [];
-    const prepare = db.prepare.bind(db);
-    db.prepare = (sql: string) => {
-      const statement = prepare(sql);
-      if (!/\bFROM raw_snapshots\b/u.test(sql)) return statement;
-      const all = statement.all.bind(statement);
-      return Object.assign(statement, {
-        all: (id: string) => {
-          read.push(id);
-          return all(id);
-        },
-      });
-    };
-    const found = store.recall({ q: "siphon", limit: 2 });
-    if (found.outcome !== "recall") throw new Error(found.outcome);
-    expect(found.hits).toHaveLength(2);
-    expect(read).toEqual(found.hits.map((hit) => hit.id));
+    // Behind a title match stands the summary.
+    expect(textReads("medlar", 5).read).toEqual([{ sql: "sessions.summary", id: expect.any(String) }]);
+    expect(textReads("ripened", 5).read).toEqual([{ sql: "raw_snapshots.content", id: expect.any(String) }]);
+    // No document that is not returned.
+    const { hits, read } = textReads("siphon", 2);
+    expect(hits).toHaveLength(2);
+    expect(new Set(read.map(({ id }) => id))).toEqual(new Set(hits.map(({ id }) => id)));
   });
 });

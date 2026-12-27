@@ -6,7 +6,7 @@
  * chunk is stored: an excerpt is cut again from the facts (`search-excerpts.ts`).
  *
  * A chunk's id is walk_seq(document) * 2^12 + its position, so the id alone decides its owner and the full-text table
- * needs no numbering of its own. A chunk without a word has none. A document with more than 2^12 chunks keeps the first
+ * needs no numbering of its own. A document with more than 2^12 chunks keeps the first
  * 2^12 and takes an `oversized` skip. Changing how words are cut, which columns are read or their weights means another
  * `version`.
  */
@@ -44,13 +44,6 @@ interface IndexedText {
 /** What a derived `search_documents` row has entries of: `indexDocument` gets the row, which holds no text. */
 const textOf = new WeakMap<ProjectionRow, IndexedText>();
 
-function indexedChunks(document: SearchDocument): IndexedChunk[] {
-  return document.chunks.flatMap((chunk) => {
-    const tokens = tokenize(chunk.content).join(" ");
-    return tokens === "" ? [] : [{ ...chunk, tokens }];
-  });
-}
-
 /** The same for two raw sections that differ in letter case, width or white space only. */
 function rawContentHash(content: string): Buffer {
   const normalized = content.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
@@ -84,7 +77,7 @@ function derive(db: DatabaseSync, owner: EntityRef): Derived {
   const { walkSeq, projectId, project } = document;
   // A committed row always has one (its stamp trigger runs in the same statement): anything else is a fault.
   if (walkSeq === null || project === null) throw new Error(`The ${owner.type} or its project has no walk_seq.`);
-  const chunks = indexedChunks(document);
+  const chunks = document.chunks.map((chunk) => ({ ...chunk, tokens: tokenize(chunk.content).join(" ") }));
   const oversized = { reason: "oversized" as const, projectId };
   if (walkSeq >= WALK_SEQ_LIMIT) return { rows: NO_ROWS, skips: [oversized] };
   if (chunks.length === 0 && document.paths.length === 0) return { rows: NO_ROWS };

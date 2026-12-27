@@ -17,6 +17,8 @@ export const CHUNKS_PER_DOCUMENT = 2 ** ORDINAL_BITS;
 const VERIFICATION = 0x80;
 
 export interface ChunkKind {
+  /** Its column's place in `SEARCH_INDEXED_COLUMNS`. */
+  column: number;
   field: ChunkField;
   weight: number;
   verification: boolean;
@@ -38,6 +40,7 @@ export function splitEntries(chunks: Uint8Array): Buffer[] {
 
 /** What the first byte of an entry says of a document of this type. */
 export function chunkKind(type: DocType, byte: number): ChunkKind {
-  const { field, weight } = SEARCH_INDEXED_COLUMNS[type][byte & ~VERIFICATION]!;
-  return { field, weight, verification: field === "verificationGaps" || (byte & VERIFICATION) !== 0 };
+  const column = byte & ~VERIFICATION;
+  const { field, weight } = SEARCH_INDEXED_COLUMNS[type][column]!;
+  return { column, field, weight, verification: field === "verificationGaps" || (byte & VERIFICATION) !== 0 };
 }

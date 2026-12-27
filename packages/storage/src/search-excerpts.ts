@@ -1,18 +1,14 @@
 /*
  * What a hit of the index shows of its document, read in the transaction that found it. The index holds no text: the
- * document is cut again from the facts, at most once and only when a text is asked for, and a chunk is shown when its
- * entry equals the stored one. While the index is behind, a chunk that no longer reads as it did when it was indexed
- * therefore shows nothing: neither the old text, nor another chunk's.
+ * k-th entry of a column is the k-th chunk of that column (`search-documents.ts` cuts both), so a chunk is shown by
+ * cutting its own column again, once, and nothing else of the document is read. It is shown when its entry equals the
+ * stored one: while the index is behind, a chunk that has changed or moved shows nothing, neither the old text nor
+ * another chunk's.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
-import {
-  prepareSearchFactReads,
-  searchDocument,
-  type DocType,
-  type SearchChunk,
-  type SearchFactReads,
-} from "./search-documents.js";
+import { preparedOnce, type PrepareOnce } from "./projector/projector.js";
+import { readColumnChunks, type DocType, type SearchChunk } from "./search-documents.js";
 import { chunkEntry, CHUNKS_PER_DOCUMENT, chunkKind, splitEntries } from "./search-entries.js";
 
 export interface ShownDocument {
@@ -23,23 +19,29 @@ export interface ShownDocument {
 }
 
 export class SearchExcerpts {
-  private reads?: SearchFactReads;
+  private readonly prepare: PrepareOnce;
 
-  public constructor(private readonly db: DatabaseSync) {}
+  public constructor(db: DatabaseSync) {
+    this.prepare = preparedOnce(db);
+  }
 
   public document(type: DocType, id: string): ShownDocument {
     let stored: Buffer[] | undefined;
-    let current: SearchChunk[] | undefined;
+    const cut = new Map<number, SearchChunk[]>();
     const entries = () => (stored ??= this.storedEntries(type, id));
+    const chunksOf = (column: number) => {
+      let chunks = cut.get(column);
+      if (!chunks) cut.set(column, (chunks = readColumnChunks(this.prepare, type, id, column)));
+      return chunks;
+    };
+    const columnAt = (entry: Buffer) => chunkKind(type, entry[0]!).column;
     const shown = (position: number) => {
       const entry = entries()[position];
       if (!entry) return undefined;
-      current ??= this.currentChunks(type, id);
-      const { field } = chunkKind(type, entry[0]!);
-      const same = (chunk: SearchChunk | undefined) => chunk?.field === field && chunkEntry(chunk).equals(entry);
-      // It is where it was unless the record changed, and to look elsewhere hashes the text of the whole field.
-      const placed = current[position];
-      return same(placed) ? placed : current.find(same);
+      const column = columnAt(entry);
+      const first = entries().findIndex((other) => columnAt(other) === column);
+      const chunk = chunksOf(column)[position - first];
+      return chunk && chunkEntry(chunk).equals(entry) ? chunk : undefined;
     };
     return {
       chunk: (chunkId) => shown(chunkId % CHUNKS_PER_DOCUMENT),
@@ -53,17 +55,10 @@ export class SearchExcerpts {
   }
 
   private storedEntries(type: DocType, id: string): Buffer[] {
-    const row = this.db
-      .prepare(
-        `SELECT d.chunks FROM ${throughIndex("sqlite_autoindex_search_documents_1", "d")}
-         WHERE d.doc_type = ? AND d.doc_id = ?`,
-      )
-      .get(type, id) as { chunks: Uint8Array } | undefined;
+    const row = this.prepare(
+      `SELECT d.chunks FROM ${throughIndex("sqlite_autoindex_search_documents_1", "d")}
+       WHERE d.doc_type = ? AND d.doc_id = ?`,
+    ).get(type, id) as { chunks: Uint8Array } | undefined;
     return row ? splitEntries(row.chunks) : [];
-  }
-
-  private currentChunks(type: DocType, id: string): SearchChunk[] {
-    this.reads ??= prepareSearchFactReads(this.db);
-    return searchDocument(this.reads, type, id)?.chunks ?? [];
   }
 }
