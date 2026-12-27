@@ -165,6 +165,7 @@ describe("static bounds", () => {
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
       backfill_applied: 4_066,
       metadata_backfill_request_not_ready: 361,
+      skipped: 253,
     });
     expect(BATCH_RECEIPT_BOUNDS[HANDOFF_IMPORT]).toEqual({ imported: 17_966, skipped: 253 });
   });
@@ -1200,6 +1201,20 @@ describe(BACKFILL, () => {
       remainingReadWith: "work_get_metadata_backfill_context",
     });
     expect(positionsOf(answer.json.privateTagWarnings as Any as Record<string, number[]>)).toHaveLength(100);
+  });
+
+  it("skips the whole call of a request whose project was paused", async () => {
+    const world = await opened();
+    const ids = seedMany(world, 1, () => ({ changedFiles: [], verification: { status: "not_run" } }));
+    const asked = world.store.requestMetadataBackfill({ projectId: world.projectId });
+    if (asked.outcome !== "metadata_backfill_request") throw new Error(asked.outcome);
+    world.store.updateProject(world.projectId, { status: "paused" });
+    const answer = await world.call(BACKFILL, {
+      requestId: asked.request.id,
+      updates: [{ sessionId: ids[0]!, changedFiles: ["src/a.ts"] }],
+    });
+    within(BACKFILL, answer);
+    expect(answer.json).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
   });
 
   it("names a skip by the store's cause, else by the project's status", async () => {
