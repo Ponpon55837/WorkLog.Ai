@@ -57,12 +57,23 @@ const EXPORT_TOO_LARGE_TEXT: Record<
   },
 };
 
+/** One value of a refused export as its message names it, each part already worded. */
+interface SaidOversizeItem {
+  /** The title of the Session it belongs to; without one its record's ID stands for it. */
+  readonly title: string | undefined;
+  readonly id: string;
+  readonly where: string;
+  readonly size: string;
+  readonly unit: string;
+  readonly max: string;
+}
+
 const OVERSIZE_TEXT: Record<
   DisplayLanguage,
   {
     lead: (total: number) => string;
     units: Record<ProjectDataExcess["limit"], string>;
-    item: (title: string | undefined, id: string, where: string, size: string, unit: string, max: string) => string;
+    item: (item: SaidOversizeItem) => string;
     list: (items: string[]) => string;
     more: (count: number) => string;
     fix: string;
@@ -72,7 +83,7 @@ const OVERSIZE_TEXT: Record<
   "zh-TW": {
     lead: (total) => `沒有匯出：有 ${total.toLocaleString("en-US")} 處超過匯入能接受的大小，匯出的檔案會無法匯入。`,
     units: { length: "字元", depth: "層", bytes: "位元組" },
-    item: (title, id, where, size, unit, max) =>
+    item: ({ title, id, where, size, unit, max }) =>
       `${title === undefined ? id : `「${title}」`} ${where}：${size} ${unit}（上限 ${max}）`,
     list: (items) => `${items.join("；")}。`,
     more: (count) => `另外還有 ${count.toLocaleString("en-US")} 處。`,
@@ -83,7 +94,7 @@ const OVERSIZE_TEXT: Record<
     lead: (total) =>
       `Nothing was exported: ${total.toLocaleString("en-US")} ${total === 1 ? "value is" : "values are"} over what an import accepts, so the file could not be imported. `,
     units: { length: "characters", depth: "levels", bytes: "bytes" },
-    item: (title, id, where, size, unit, max) =>
+    item: ({ title, id, where, size, unit, max }) =>
       `${title === undefined ? id : `“${title}”`} ${where}: ${size} ${unit} (limit ${max})`,
     list: (items) => `${items.join("; ")}.`,
     more: (count) => ` And ${count.toLocaleString("en-US")} more.`,
@@ -105,14 +116,14 @@ const EDITABLE_TABLES: ReadonlySet<string> = new Set([
 function oversizeMessage({ total, items }: ProjectDataOversize, language: DisplayLanguage): string {
   const text = OVERSIZE_TEXT[language];
   const lines = items.map(({ table, index, column, id, sessionTitle, size, max, limit }) =>
-    text.item(
-      sessionTitle,
+    text.item({
+      title: sessionTitle,
       id,
-      column === undefined ? `${table}[${index}]` : `${table}[${index}].${column}`,
-      size.toLocaleString("en-US"),
-      text.units[limit],
-      max.toLocaleString("en-US"),
-    ),
+      where: column === undefined ? `${table}[${index}]` : `${table}[${index}].${column}`,
+      size: size.toLocaleString("en-US"),
+      unit: text.units[limit],
+      max: max.toLocaleString("en-US"),
+    }),
   );
   const more = total > items.length ? text.more(total - items.length) : "";
   const editable = total > items.length || items.some(({ table }) => EDITABLE_TABLES.has(table));
