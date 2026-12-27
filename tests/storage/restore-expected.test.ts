@@ -7,7 +7,7 @@ import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
 import { compareBackup } from "../../packages/storage/src/backup-compare.js";
 import { restoreDatabase, RestoreDatabaseError } from "../../packages/storage/src/backup.js";
 import type { RestoreExpectation } from "../../packages/storage/src/restore-keys.js";
-import { stagingDirectoryOwner } from "../../packages/shared/src/database-path.js";
+import { isStagingDirectoryName } from "../../packages/shared/src/database-path.js";
 import { CompareWorld, dropRevisionTable, issueWorld, olderBackup, raw } from "../helpers/compare-world.js";
 import { initializeStaging } from "../helpers/restore-world.js";
 
@@ -108,7 +108,7 @@ function expectRefusal(
   let found: { beside: string[]; content: string | null } | undefined;
   const look = (): void => {
     found = {
-      beside: besideOf(world).filter((name) => stagingDirectoryOwner(name) === undefined),
+      beside: besideOf(world).filter((name) => !isStagingDirectoryName(name)),
       content: contentOf(world.path),
     };
   };

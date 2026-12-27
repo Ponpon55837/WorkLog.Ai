@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, posix, resolve, win32 } from "node:path";
 import { parseBackupName } from "./backup-name.js";
+import { isProcessFrom, OWN_PROCESS_START, UNKNOWN_START } from "./process-start.js";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "./sqlite-side-files.js";
 
 export interface ResolveDatabasePathOptions {
@@ -59,10 +60,11 @@ export const LEAVING_MARK = ".leaving";
  */
 export const NAME_LOCK_MARK = ".name-lock";
 /**
- * A private staging directory beside a published file (`.wi-<pid>-<uuid>.tmp`, mode 0700): the process that made it
- * builds a file there under a name nobody else knows, and only that process, or a later one once it is gone, removes it.
+ * A private staging directory beside a published file (`.wi-<pid>-<start>-<uuid>.tmp`, mode 0700): the process that made
+ * it builds a file there under a name nobody else knows, and only that process, or a later one once it is gone, removes
+ * it. `<start>` (`OWN_PROCESS_START`) tells that process from a later one given the same id; earlier versions left it out.
  */
-const STAGING_DIRECTORY = /^\.wi-(\d+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
+const STAGING_DIRECTORY = /^\.wi-(\d+)(?:-(\d+))?-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 
 declare const databaseNameBrand: unique symbol;
 
@@ -111,12 +113,37 @@ export function databaseName(path: string): DatabaseName {
   }
 }
 
-/** The process id a staging directory's name records, or `undefined` when the name is not a staging directory's. */
-export function stagingDirectoryOwner(name: string): number | undefined {
-  const match = STAGING_DIRECTORY.exec(name);
-  const owner = match ? Number(match[1]) : NaN;
-  return Number.isSafeInteger(owner) && owner >= 1 ? owner : undefined;
+/** A staging directory's name for this process (`STAGING_DIRECTORY`); `id` is 32 hexadecimal digits nobody else drew. */
+export function stagingDirectoryNameFor(id: string): string {
+  const uuid = [id.slice(0, 8), id.slice(8, 12), id.slice(12, 16), id.slice(16, 20), id.slice(20)].join("-");
+  return `.wi-${process.pid}-${OWN_PROCESS_START}-${uuid}.tmp`;
 }
+
+/** The process that made a staging directory, from its name; `undefined` when the name is not a staging directory's. */
+function stagingDirectoryOwner(name: string): { processId: number; start: number } | undefined {
+  const match = STAGING_DIRECTORY.exec(name);
+  const processId = Number(match?.[1]);
+  return Number.isSafeInteger(processId) && processId >= 1
+    ? { processId, start: Number(match?.[2] ?? UNKNOWN_START) }
+    : undefined;
+}
+
+export function isStagingDirectoryName(name: string): boolean {
+  return stagingDirectoryOwner(name) !== undefined;
+}
+
+/** Whether this process made the staging directory with this name. */
+export function isOwnStagingDirectory(name: string): boolean {
+  const owner = stagingDirectoryOwner(name);
+  return owner?.processId === process.pid && owner.start === OWN_PROCESS_START;
+}
+
+/** Whether the process that made the staging directory with this name still runs; false for any other name. */
+export function stagingDirectoryInUse(name: string, isProcessAlive: (processId: number) => boolean): boolean {
+  const owner = stagingDirectoryOwner(name);
+  return owner !== undefined && isProcessAlive(owner.processId) && isProcessFrom(owner.processId, owner.start);
+}
+
 /**
  * Appended to the database path: the one staging name restores of earlier versions shared. A restore now builds its
  * copy in a directory of its own, so nothing writes this name; one left by an earlier version is still recognized
