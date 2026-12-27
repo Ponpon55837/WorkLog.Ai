@@ -5,11 +5,11 @@
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { openDatabaseConnection } from "../database-connection.js";
+import { rewriteFile } from "../file-rewrite.js";
 import { getAppliedSchemaVersions, LATEST_SCHEMA_VERSION } from "../schema-migrations.js";
 import { SchemaWriteGate } from "../schema-write-gate.js";
 import {
   pause,
-  rewriteFile,
   runImmediateTransaction,
   runReadTransaction,
   setImmediateTransactionGate,
