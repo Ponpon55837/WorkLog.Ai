@@ -32,6 +32,8 @@ export interface Finish {
   completedAt?: string;
   commitSha?: string;
   branch?: string;
+  /** Whether the work goes on: the record stays a start record. */
+  inProgress?: boolean;
   /** Whether the write hides the blocks of the title; it leaves them as text otherwise. */
   hide?: boolean;
 }
@@ -91,14 +93,14 @@ export class ExchangedRecord {
     return on.store.getSessionDetail(this.sessionId)!;
   }
 
-  finish(on: Computer, { title, hide = false, startedAt, completedAt, commitSha, branch }: Finish): void {
+  finish(on: Computer, { title, hide = false, inProgress = false, commitSha, branch, ...times }: Finish): void {
     this.tick();
     this.finalize(on, {
       title,
-      startedAt: startedAt ?? this.time(20),
-      completedAt: completedAt ?? this.time(1),
+      startedAt: times.startedAt ?? this.time(20),
+      ...(inProgress ? {} : { completedAt: times.completedAt ?? this.time(1) }),
       ...(commitSha ? { git: { commitSha, ...(branch ? { branch } : {}) } } : {}),
-      verification: { status: "passed", summary: `Checked on ${on.name}.` },
+      verification: { status: inProgress ? "in_progress" : "passed", summary: `Checked on ${on.name}.` },
       privateSelection: {
         baseVersion: this.session(on).writeRevision!,
         blocks: hide ? blocksOf(title) : [],

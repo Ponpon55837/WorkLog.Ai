@@ -8,7 +8,11 @@ import type { DatabaseSync } from "node:sqlite";
  *   origin     = 'server'      the server's own fact: trusted, and kept when a start record is completed in place
  *              = NULL          an event an Agent sent: said, replaced by the next request's events
  *              = 'unverified'  every other row (older version, imported, a writer outside `insertEvent`): a record, never a fact
- *   kept(e)    ⟺ field(e) ∈ K ∧ origin(e) ∈ {'server', 'unverified'}       K = the fields the completion keeps
+ *   history(e) ⟺ origin(e) ∈ {'server', 'unverified'} ∧ details(e) has the key `previous`
+ *   kept(e)    ⟺ history(e) ∨ (field(e) ∈ K ∧ origin(e) ∈ {'server', 'unverified'})       K = the fields the completion keeps
+ *
+ * An event that tells a replaced value is the only place that value is left, whichever write replaced it and whatever its
+ * field: so what it holds makes it history, and not a list of fields that every new note would have to join.
  *
  * A work event is a `type`, a summary and free `details`. An Agent sends events with its finalize, and the server writes
  * its own (where the work began, the fingerprint of the baseline, the HEAD a start record lent, an audit of a
@@ -30,7 +34,7 @@ export const LOCAL_FACT_KEYS: ReadonlyMap<unknown, string> = new Map([
   ["baselineFingerprint", "worktree"],
 ]);
 
-/** The note a correction of voided evidence leaves; a start record completed in place keeps it. */
+/** The note a correction of voided evidence leaves. */
 export const EVIDENCE_SUMMARY_FIELD = "evidence.summary";
 
 export type ServerEvent = {
@@ -58,6 +62,10 @@ export function serverFact(event: ServerEvent): ServerFact {
 function isServerFact(event: object): event is ServerFact {
   return made.has(event);
 }
+
+/** Whether the event `e` is history: it tells a value that was replaced, and no Agent of this database said it. */
+export const HISTORY_EVENT_SQL = `(e.origin IS NOT NULL AND CASE WHEN json_valid(e.details_json)
+  THEN json_type(e.details_json, '$.previous') IS NOT NULL ELSE 0 END)`;
 
 type Insertable = { type: string; summary: string; details?: Record<string, unknown>; occurredAt?: string };
 
@@ -111,17 +119,13 @@ export function deleteLocalFacts(db: DatabaseSync, sessionId: string): void {
 }
 
 /**
- * Removes every event of the Session except those of the fields kept that are not an Agent's (a start record completed in
- * place): the server's own, and the ones nobody can place (`unverified`: older, imported), which are records and stay.
- * An event an Agent sent carries NULL and is replaced like the rest.
+ * Removes the events a start record completed in place replaces: all but its history and the facts of the fields kept.
+ * An event an Agent sent carries no origin and is replaced whatever it says; one nobody can place (`unverified`: older,
+ * imported) is a record and stays like the server's own.
  */
-export function deleteEventsExceptServerFacts(
-  db: DatabaseSync,
-  sessionId: string,
-  keptFields: readonly string[],
-): void {
+export function deleteReplacedEvents(db: DatabaseSync, sessionId: string, keptFields: readonly string[]): void {
   db.prepare(
-    `DELETE FROM work_events WHERE session_id = ?
-     AND NOT (COALESCE(origin IN ('server', 'unverified'), 0) AND COALESCE(json_valid(details_json) AND json_extract(details_json, '$.field') IN (SELECT value FROM json_each(?)), 0))`,
+    `DELETE FROM work_events AS e WHERE e.session_id = ? AND NOT ${HISTORY_EVENT_SQL}
+     AND NOT (e.origin IS NOT NULL AND COALESCE(json_valid(e.details_json) AND json_extract(e.details_json, '$.field') IN (SELECT value FROM json_each(?)), 0))`,
   ).run(sessionId, JSON.stringify(keptFields));
 }
