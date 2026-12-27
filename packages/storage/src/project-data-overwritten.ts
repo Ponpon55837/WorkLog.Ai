@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow } from "@work-intelligence/core";
+import { privateStretchesOf, type ProjectDataRow } from "@work-intelligence/core";
 import { importedForm } from "./project-data-stored-lists.js";
-import { byIdList, idListJson } from "./query/single-candidate.js";
-import { redactStoredValue } from "./secret-redaction.js";
+import { byIdList, idListJson, SESSION_EVENTS_FROM } from "./query/single-candidate.js";
+import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "./secret-redaction.js";
 import { insertEvent, serverFact } from "./server-facts.js";
 import { storedShape } from "./stored-json-shapes.js";
 
@@ -80,13 +80,33 @@ const readSessions = (db: DatabaseSync, ids: Iterable<string>) =>
 const differs = ({ was, is }: Replaced, columns: readonly string[]) =>
   columns.some((column) => was[column] !== null && was[column] !== is[column]);
 
-/** The Sessions with a replaced value; text that only today's masking rules change was not replaced. */
+/**
+ * What a history may not show beside a Session titled `title`: with S the stretches the private tags of a text may cover
+ * (`privateStretchesOf`), { s ∈ S : s does not occur in `title` }. Whether such a stretch was hidden or worded anew cannot
+ * be told from the two texts, so it counts as hidden. What is left of a tag is in the title as it stands.
+ */
+const unseenBeside =
+  (title: string): CopiedBlocks =>
+  (items) =>
+    items.map((item) =>
+      privateStretchesOf(item)
+        .filter(({ start, end }) => !title.includes(item.slice(start, end)))
+        .map(({ start, end }) => [start, end] as const),
+    );
+
+/** The Session before the import as a note of it may tell it: masked as an import masks it, and hidden where `is` hides. */
+function tellable(was: ProjectDataRow, is: ProjectDataRow): ProjectDataRow {
+  const { row } = importedForm("sessions", was);
+  return { ...row, title: redactStoredText(String(row.title), undefined, unseenBeside(String(is.title))).value };
+}
+
+/** The Sessions with a replaced value; text that only masking or hiding changes was not replaced. */
 function replacedSessions(db: DatabaseSync, before: ReadonlyMap<string, ProjectDataRow>): Replaced[] {
   const replaced: Replaced[] = [];
   for (const is of readSessions(db, before.keys())) {
     const was = before.get(String(is.id))!;
     if (!differs({ was, is }, NOTED_COLUMNS)) continue;
-    const pair = { was: importedForm("sessions", was).row, is };
+    const pair = { was: tellable(was, is), is };
     if (differs(pair, NOTED_COLUMNS)) replaced.push(pair);
   }
   return replaced;
@@ -120,10 +140,30 @@ export function sessionsBeforeImport(db: DatabaseSync, ids: Iterable<string>): R
 }
 
 /**
+ * Hides in the title notes of earlier imports what the Session's title shows no more: a title the file brings may hide a
+ * block such a note still shows, and a note the file brings may show one hidden here. `ids` are the Sessions the import
+ * updates or adds an event to. O(events of those Sessions).
+ */
+export function hideInImportNotes(db: DatabaseSync, ids: Iterable<string>): void {
+  const notes = db
+    .prepare(
+      `SELECT e.id, e.details_json AS details, s.title FROM ${SESSION_EVENTS_FROM}
+       WHERE e.origin IS NOT NULL AND json_valid(e.details_json)
+         AND json_extract(e.details_json, '$.field') = 'title' AND json_extract(e.details_json, '$.source') = 'import'`,
+    )
+    .all(idListJson(ids)) as Array<{ id: string; details: string; title: string }>;
+  const update = db.prepare("UPDATE work_events SET details_json = ? WHERE id = ?");
+  for (const { id, details, title } of notes) {
+    const hidden = redactJsonText(details, storedShape("work_events", "details_json"), unseenBeside(title)).value;
+    if (hidden !== details) update.run(hidden, id);
+  }
+}
+
+/**
  * Keeps the values of a Session that an import replaced and that no note holds, in the transaction of the import and once
  * the file's own notes are in. With H the values the notes hold, and old and new the Session before and after:
  *
- *   H' = H ∪ { (field, old) : old ≠ NULL ∧ old ≠ new ∧ (field, old) ∉ H }
+ *   H' = H ∪ { (field, hide(old, new)) : old ≠ NULL ∧ hide(old, new) ≠ new ∧ (field, hide(old, new)) ∉ H }
  *
  * O(replaced Sessions + their notes). The other values with a history (verification, evidence, Knowledge, pages) are in it
  * from the write that made them, so an import has nothing to add there.
