@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { capture, expectBoundedPlan } from "../helpers/query-plan.js";
 import {
   AGENT_READ_AUDIT_MAX_IDS,
   AGENT_READ_AUDIT_MAX_ROWS,
@@ -380,6 +381,37 @@ describe("agent read audit", () => {
 
     store.updateProject(project.id, { status: "paused" });
     expect(store.listAgentReads({}).items).toHaveLength(0);
+  });
+
+  it("counts the reads of tracked projects and of none, one range of an index each", () => {
+    const { store, project } = createFixture();
+    const other = store.addProject("Audit Paused", mkdtempSync(join(tmpdir(), "wi-audit-paused-")));
+    tempDirs.push(other.rootPath);
+    const now = "2026-02-01T00:00:00.000Z";
+    const add = (agentClient: string, projectId?: string) =>
+      store.recordAgentRead({ tool: "work_recall", agentClient, projectId, result: { outcome: "recall" }, now });
+    for (const agent of ["agent-a", "agent-a", "agent-b"]) add(agent, project.id);
+    for (const agent of ["agent-a", "agent-b"]) add(agent);
+    add("agent-a", "no-such-project");
+    for (let index = 0; index < 20; index += 1) add("agent-a", other.id);
+    const totals = () =>
+      [{}, { projectId: project.id }, { projectId: other.id }].flatMap((scope) =>
+        [{}, { agentClient: "agent-a" }, { agentClient: "agent-c" }].map(
+          (agent) => store.listAgentReads({ ...scope, ...agent }).pageInfo.total,
+        ),
+      );
+    expect(totals()).toEqual([5, 3, 0, 3, 2, 0, 0, 0, 0]);
+
+    const { db } = store as unknown as { db: DatabaseSync };
+    const counts = capture(db, /^SELECT COUNT\(\*\) AS count FROM agent_read_audit a/, totals);
+    expect(counts).toHaveLength(9);
+    for (const call of counts) {
+      const named = call.sql.includes("a.agent_client");
+      expectBoundedPlan(db, call, {
+        index: named ? /^idx_agent_read_audit_client_project$/ : /^idx_agent_read_audit_project$/,
+        columns: named ? ["agent_client", "project_id"] : ["project_id"],
+      });
+    }
   });
 
   it("prunes by age and by row count", () => {
