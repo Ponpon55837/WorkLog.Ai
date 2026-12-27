@@ -362,12 +362,12 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
         : [],
     enumerate: owners,
     expand: knowledgeOfProject,
-    onDifference(db, table, removed, added, prepare) {
-      if (table === "knowledge_waiting") return afterWaitingRow(db, removed, added);
+    onDifference(_db, table, removed, added, prepare) {
+      if (table === "knowledge_waiting") return afterWaitingRow(prepare, removed, added);
       if (table !== "session_paths") return [];
       maintainPathStats(prepare, removed, added);
       maintainGraphFiles(prepare, removed, added);
-      return afterSessionPaths(db, removed, added);
+      return afterSessionPaths(prepare, removed, added);
     },
     finish: (db, knowledge) => findAgain(db, hash, [...knowledge]),
     afterDeletions: forgetDeletedSources,

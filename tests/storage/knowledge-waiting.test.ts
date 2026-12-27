@@ -106,6 +106,34 @@ describe("what a Knowledge waits for", () => {
     return w;
   }
 
+  it("prepares what it keeps the table with once in a slice, however many Sessions the slice takes in", () => {
+    const w = world();
+    w.rule(["src"]);
+    const listed = Array.from({ length: 30 }, (_, i) => w.session(i + 1, [`src/${i}.ts`]));
+    settle(w.db, SESSION_PATHS);
+    const preparedFor = (sessions: string[]): string[] => {
+      // Straight into the facts: a finalize takes its own change in.
+      const write = w.db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?");
+      sessions.forEach((id, i) => write.run(JSON.stringify([`src/${sessions.length}-${i}.ts`]), id));
+      const texts: string[] = [];
+      const prepare = w.db.prepare.bind(w.db);
+      w.db.prepare = (sql: string) => {
+        if (/(FROM|JOIN|UPDATE) knowledge_waiting/.test(sql)) texts.push(sql);
+        return prepare(sql);
+      };
+      try {
+        settle(w.db, SESSION_PATHS);
+      } finally {
+        w.db.prepare = prepare;
+      }
+      return texts;
+    };
+    const few = preparedFor(listed.slice(0, 2));
+    expect(few).not.toEqual([]);
+    expect(preparedFor(listed)).toEqual(few);
+    checkWaiting(w.db);
+  });
+
   it("keeps the newest when an older Session is added later", () => {
     const w = world();
     const rule = w.rule(["src"]);
