@@ -6,7 +6,6 @@ import {
   schemaMigrationSql,
   stampedTableSql,
 } from "../../packages/storage/src/schema-migrations.js";
-import { putBackLegacyRevisions } from "./legacy-attention-revisions.js";
 import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
@@ -116,7 +115,7 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     return;
   }
   if (version === 81) {
-    putBackLegacyRevisions(db);
+    db.exec("ALTER TABLE knowledge_pages DROP COLUMN source_marks_json");
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
@@ -352,7 +351,7 @@ export function applyMigrationsThrough(db: DatabaseSync, version: number): void 
   const later = migrationsAfter(version);
   const hold = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held back', '')");
   for (const pending of later) hold.run(pending);
-  applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+  applySchemaMigrations(db, { timeHashes: null });
   db.prepare(`DELETE FROM schema_migrations WHERE name = 'held back'`).run();
   db.exec("COMMIT");
 }

@@ -582,7 +582,7 @@ describe("migration 59", () => {
     const base = (f.db.prepare("SELECT data_revision FROM change_revisions").get() as { data_revision: number })
       .data_revision;
     f.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(f.db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");
     expect(f.db.prepare("SELECT id, walk_seq FROM evidence ORDER BY rowid").all()).toEqual([
       { id: "e-c", walk_seq: base + 1 },
@@ -690,7 +690,7 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
       walk_seq: expect.any(Number),
     }));
     f.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(f.db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(f.db, { timeHashes: null });
     f.db.exec("COMMIT");
     const ids = new Set(crossing);
     for (const table of ["sessions", "projects", "evidence"]) expect(rows(f.db, table), table).toEqual(before[table]);
@@ -709,7 +709,7 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
 
   it("lists the cleared items once under their own project in every scope", () => {
     const { f, beta, crossing } = legacyWorld();
-    applySchemaMigrations(f.db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(f.db, { timeHashes: null });
     for (const options of [{ projectId: beta.id }, {}])
       for (const pageSize of [3, 4, 180]) {
         const pages = pagesOf(f.store, { ...options, pageSize, maxEdges: 2 });
@@ -730,7 +730,7 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
 
   it("refuses a new citation of another project's Session from any write", () => {
     const { f, beta, live, crossing } = legacyWorld();
-    applySchemaMigrations(f.db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(f.db, { timeHashes: null });
     expect(() => f.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?").run(live, crossing[0]!)).toThrow(
       /knowledge cites a Session of another project/,
     );

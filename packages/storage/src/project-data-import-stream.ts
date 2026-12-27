@@ -21,7 +21,7 @@ import {
   type ProjectDataRowChecker,
 } from "@work-intelligence/schema";
 import { ProjectDataSpill } from "./project-data-spill.js";
-import { importedRow, respelledKey, type RespelledTimes, type SessionLists } from "./project-data-stored-lists.js";
+import { importedRow, type SessionLists } from "./project-data-stored-lists.js";
 import { combineRedactionSummaries } from "./secret-redaction.js";
 import {
   ProjectDataTransferError,
@@ -163,7 +163,6 @@ class TableState {
   public readonly redactedRows: Array<[ProjectDataRow, number]> = [];
   public readonly redactions = combineRedactionSummaries();
   public instantsRewritten = 0;
-  public readonly respelled: RespelledTimes = new Map();
   public readonly lists: SessionLists = new Map();
 
   public constructor(table: ProjectDataTable, times: ProjectDataTimeFindings) {
@@ -604,7 +603,6 @@ class ProjectDataImportStreamReader {
     }
     state.instantsRewritten += imported.instantsRewritten;
     if (imported.lists) state.lists.set(String(imported.row.id), imported.lists);
-    if (imported.respelled.length > 0) state.respelled.set(respelledKey(frame.table, row), imported.respelled);
     const rowCount = imported.redactions.total;
     if (rowCount > 0) {
       const totals = state.redactions;
@@ -689,16 +687,8 @@ class ProjectDataImportStreamReader {
     const states = [...this.tableStates.values()];
     const redactions = combineRedactionSummaries(...states.map((state) => state.redactions));
     const instantsRewritten = states.reduce((sum, state) => sum + state.instantsRewritten, 0);
-    const respelledTimes: RespelledTimes = new Map(states.flatMap((state) => [...state.respelled]));
     const lists: SessionLists = new Map(states.flatMap((state) => [...state.lists]));
-    return ValidatedProjectDataImport.fromStream(
-      input,
-      redactions,
-      instantsRewritten,
-      respelledTimes,
-      lists,
-      this.spill,
-    );
+    return ValidatedProjectDataImport.fromStream(input, redactions, instantsRewritten, lists, this.spill);
   }
 
   /** A Session's rows can come later in the file than the Session, so counts are added once every row is in. */
