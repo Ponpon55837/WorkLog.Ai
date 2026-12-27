@@ -67,7 +67,8 @@ type PageReminderItem = Pick<
 /** Which completion and which void or restore of a cited source a review record is about. */
 interface SourceOccurrence {
   completedAt: string;
-  voidedOrRestoredAt: string;
+  /** How many times it has been voided or restored. */
+  voidChanges: number;
 }
 
 /** Sorts after every id. */
@@ -100,15 +101,16 @@ function pageReminderFacts(
     ...(waiting?.undetermined ? { undetermined: waiting.undetermined } : {}),
     own: [page.title, page.question, page.sections.map(({ heading, content }) => [heading, content])],
     related: [
-      ...(page.updateRequestedAt ? [`requested:${page.updateRequestedAt}`] : []),
+      // A save is what answers a request, so the version it was made against tells one request from the next.
+      ...(page.updateRequestedAt ? [`requested:${page.version}@${page.updateRequestedAt}`] : []),
       ...page.sections.flatMap(({ sourceSessionIds }) => sourceSessionIds.map((id) => `source:${id}`)),
       ...(page.reviewSections ?? []).flatMap(({ heading, sources }) =>
         sources.flatMap(({ sourceSessionId, reasons }) =>
           // Which check it is: the section's `k` moves when it is checked again, and a source that finishes further work,
           // or is voided or restored again, needs a new one.
           reasons.map((reason) => {
-            const { completedAt, voidedOrRestoredAt } = occurrences.get(sourceSessionId) ?? {};
-            return `review:${JSON.stringify([heading, sourceSessionId, completedAt, reason, checkedTo.get(heading), voidedOrRestoredAt])}`;
+            const { completedAt, voidChanges } = occurrences.get(sourceSessionId) ?? {};
+            return `review:${JSON.stringify([heading, sourceSessionId, completedAt, reason, checkedTo.get(heading), voidChanges])}`;
           }),
         ),
       ),
@@ -249,13 +251,11 @@ export class KnowledgePageReminders {
     const rows = this.db
       .prepare(
         `SELECT s.id, s.completed_at,
-           (SELECT MAX(a.occurred_at) FROM void_audit a WHERE a.target_type = 'session' AND a.target_id = s.id) AS voided
+           (SELECT COUNT(*) FROM void_audit a WHERE a.target_type = 'session' AND a.target_id = s.id) AS voidChanges
          FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
       )
-      .all(idListJson([...new Set(sessionIds)])) as Array<{ id: string; completed_at: string; voided: string | null }>;
-    return new Map(
-      rows.map((row) => [row.id, { completedAt: row.completed_at, voidedOrRestoredAt: row.voided ?? "" }]),
-    );
+      .all(idListJson([...new Set(sessionIds)])) as Array<{ id: string; completed_at: string; voidChanges: number }>;
+    return new Map(rows.map((row) => [row.id, { completedAt: row.completed_at, voidChanges: row.voidChanges }]));
   }
 
   /**

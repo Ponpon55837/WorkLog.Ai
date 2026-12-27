@@ -81,6 +81,11 @@ export class AttentionTruth {
       ...this.counted([...sessions.keys()], live),
       ...[...this.knowledge(), ...this.waitingPages()].filter(({ projectId }) => tracked.has(projectId)),
     ];
+    const overturned = this.overturns();
+    for (const row of rows) {
+      const times = overturned.get(row.id);
+      if (times) row.facts = { ...row.facts, related: [...row.facts.related, `overturned:${times}`] };
+    }
     return rows.sort(
       (a, b) =>
         a.priority - b.priority ||
@@ -89,6 +94,16 @@ export class AttentionTruth {
         b.seq - a.seq ||
         a.position - b.position,
     );
+  }
+
+  /** How many Agent verdicts on each item a person has overturned, by the item's name in the list. */
+  private overturns(): Map<string, number> {
+    const times = new Map<string, number>();
+    for (const i of this.all("SELECT * FROM agent_review_request_items WHERE overturned_at IS NOT NULL")) {
+      const id = key(i.item_kind, i.project_id, i.item_id);
+      times.set(id, (times.get(id) ?? 0) + 1);
+    }
+    return times;
   }
 
   public choices(): Map<string, Row> {
@@ -143,10 +158,10 @@ export class AttentionTruth {
   }
 
   private counted(ids: readonly unknown[], live: (id: unknown) => Row | undefined): TrueRow[] {
-    const reopened = new Map<unknown, string>();
+    const reopened = new Map<unknown, number>();
     for (const e of this.all("SELECT * FROM outstanding_item_events"))
-      if (e.to_status === "pending" && e.from_status !== null && String(e.created_at) > (reopened.get(e.item_id) ?? ""))
-        reopened.set(e.item_id, String(e.created_at));
+      if (e.to_status === "pending" && e.from_status !== null)
+        reopened.set(e.item_id, (reopened.get(e.item_id) ?? 0) + 1);
     const open = this.all("SELECT * FROM outstanding_items WHERE status = 'pending'").flatMap((item) => {
       const session = live(item.source_session_id);
       return session ? [{ session, record: `${item.id}@${reopened.get(item.id) ?? ""}` }] : [];
@@ -565,11 +580,40 @@ export class AttentionWorld {
       }),
       () => this.set("projects", project, { status: this.pick(["tracked", "tracked", "paused"]) }),
       () => void (this.now += this.pick([1, 5, 40])),
+      on("session_decisions", (row) => this.overturn("decision", row)),
+      on("knowledge", (row) => this.overturn("knowledge", row)),
     ];
   }
 
+  /** An Agent's verdict a person overturned: the decision waits again, at whatever time the clock says. */
+  private overturn(kind: "decision" | "knowledge", item: Row): void {
+    const [request, id] = [this.id("q"), this.id("o")];
+    const at = instant(0);
+    this.insert("agent_review_requests", {
+      id: request,
+      project_id: item.project_id!,
+      idempotency_key: request,
+      status: "completed",
+      requested_at: at,
+      item_count: 1,
+    });
+    this.insert("agent_review_request_items", {
+      id,
+      request_id: request,
+      project_id: item.project_id!,
+      item_kind: kind,
+      item_id: item.id!,
+      position: 0,
+      fingerprint: "f",
+      outcome: "applied",
+      overturned_at: at,
+    });
+    if (kind === "decision") this.set("session_decisions", item.id, { review_status: "pending" });
+  }
+
   private settleItem(item: Row, status: string): void {
-    this.now += 1;
+    // The clock may stand still or go back between two writes.
+    this.now += this.pick([-3, 0, 1]);
     this.set("outstanding_items", item.id, { status });
     this.insert("outstanding_item_events", {
       id: this.id("e"),
