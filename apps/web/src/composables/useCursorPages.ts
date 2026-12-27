@@ -9,12 +9,11 @@ export interface CursorPage<Item> {
   completeness: Completeness;
 }
 
-/** A page, or the message to show when the server refused it (for example a cursor that no longer applies). */
-export type CursorPageAnswer<Item> = CursorPage<Item> | { message: string };
-
-export interface CursorPages<Item> {
-  /** Items of the pages after the first, in order. */
-  more: Ref<Item[]>;
+export interface CursorPages<Item, Page extends CursorPage<Item> = CursorPage<Item>> {
+  /** The pages after the first, in order. */
+  pages: Ref<Page[]>;
+  /** Their items. */
+  more: ComputedRef<Item[]>;
   hasMore: ComputedRef<boolean>;
   /** The last page read (the first page, before any "load more") listed no rows and has a cursor: the rows the server checked held nothing to list, and the same "load more" continues. */
   checkedNothing: ComputedRef<boolean>;
@@ -35,21 +34,21 @@ export function nextCursorOf(completeness: Completeness | undefined): string | u
  * continues from there. The cursor moves only when a response arrives, so a request aborted in flight leaves it where
  * it was and the next action sends it again.
  */
-export function useCursorPages<Item>(options: {
+export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<Item>>(options: {
   /** The first page's query key; the page query adds its cursor to it. */
   key: () => EntryKey;
-  firstPage: () => CursorPage<Item> | undefined;
-  loadPage: (cursor: string, signal: AbortSignal) => Promise<CursorPageAnswer<Item>>;
+  firstPage: () => Page | undefined;
+  loadPage: (cursor: string, signal: AbortSignal) => Promise<Page | { message: string }>;
   failureMessage: () => string;
-}): CursorPages<Item> {
-  const more = ref<Item[]>([]) as Ref<Item[]>;
+}): CursorPages<Item, Page> {
+  const pages = ref<Page[]>([]) as Ref<Page[]>;
   const cursor = ref<string | undefined>();
   const requested = ref<string | undefined>();
   const lastListed = ref(0);
   const loadingMore = ref(false);
   const pageError = ref("");
   let generation = 0;
-  const pageQuery = useQuery<CursorPageAnswer<Item>>({
+  const pageQuery = useQuery<Page | { message: string }>({
     key: () => [...options.key(), "page", requested.value ?? "none"],
     enabled: false,
     query: ({ signal }) => {
@@ -57,6 +56,7 @@ export function useCursorPages<Item>(options: {
       return options.loadPage(requested.value, signal);
     },
   });
+  const more = computed(() => pages.value.flatMap(({ items }) => items));
   const hasMore = computed(() => Boolean(cursor.value));
   const checkedNothing = computed(() => hasMore.value && lastListed.value === 0);
   const loading = computed(() => loadingMore.value);
@@ -81,7 +81,7 @@ export function useCursorPages<Item>(options: {
         pageError.value = page.message;
         return;
       }
-      more.value = [...more.value, ...page.items];
+      pages.value = [...pages.value, page];
       lastListed.value = page.items.length;
       const next = nextCursorOf(page.completeness);
       if (next !== undefined && next === requested.value) {
@@ -101,7 +101,7 @@ export function useCursorPages<Item>(options: {
     options.firstPage,
     (first) => {
       generation += 1;
-      more.value = [];
+      pages.value = [];
       requested.value = undefined;
       loadingMore.value = false;
       pageError.value = "";
@@ -111,5 +111,5 @@ export function useCursorPages<Item>(options: {
     { immediate: true },
   );
 
-  return { more, hasMore, checkedNothing, loading, error, loadMore };
+  return { pages, more, hasMore, checkedNothing, loading, error, loadMore };
 }
