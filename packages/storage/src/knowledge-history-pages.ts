@@ -9,6 +9,7 @@ import {
   type KnowledgeRecord,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
+import { COUNTED_TIME_SQL, parseReportTotals, REPORT_TOTALS_SQL, type ReportTotals } from "./knowledge-feedback.js";
 import { keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
 import { SESSION_TITLE_SQL } from "./query/single-candidate.js";
 import { parseJson, toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
@@ -27,6 +28,9 @@ interface FeedbackRow {
   reversed_at: string | null;
   walk_seq: number;
 }
+
+/** `counted_at`: the time a counted report counts at, NULL for one that does not count. */
+type CountedFeedbackRow = FeedbackRow & { counted_at: string | null };
 
 /**
  * Audit rows of one Knowledge, newest first: a display list by the exported time and `sequence` (the steps of one
@@ -65,8 +69,9 @@ export interface HistoryPageRequest {
   limit?: number;
 }
 
-export type HistoryPage<Item> =
-  { items: Item[]; completeness: Completeness } | { outcome: "invalid_cursor"; reason: string };
+type InvalidCursor = { outcome: "invalid_cursor"; reason: string };
+
+export type HistoryPage<Item> = { items: Item[]; completeness: Completeness } | InvalidCursor;
 
 /** One page of a Knowledge's audit rows, newest first, with the columns the reader asks for beside the key. */
 function auditRows<Row extends AuditKeyRow>(
@@ -162,43 +167,113 @@ export function readChangesPage(
   return { items: page.items.map(toKnowledgeChange), completeness: page.completeness };
 }
 
-export function readFeedbackPage(
+/** One page of a Knowledge's reports, newest first, with the columns the reader asks for beside the item's own. */
+function feedbackRows<Row extends FeedbackRow>(
   db: DatabaseSync,
   knowledgeId: string,
   request: HistoryPageRequest,
-  scope: KeysetScope = keysetScope(db),
-): HistoryPage<KnowledgeFeedbackRecord> {
-  const page = runKeyset(
+  scope: KeysetScope,
+  columns = "",
+) {
+  return runKeyset<Row>(
     db,
     KNOWLEDGE_FEEDBACK_BY_OCCURRED,
     { ...request, filter: { knowledgeId } },
     (plan) => ({
-      sql: `SELECT f.id, f.kind, f.session_id, ${SESSION_TITLE_SQL("f")} AS session_title, f.occurred_at, f.reversed_at,
-                   f.walk_seq
+      sql: `SELECT f.id, f.kind, f.session_id, ${SESSION_TITLE_SQL("f")} AS session_title, f.occurred_at,
+                   f.reversed_at, f.walk_seq${columns}
             FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
             WHERE f.knowledge_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [knowledgeId, ...plan.whereParameters],
     }),
     scope,
   );
-  if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+}
+
+function toKnowledgeFeedback(row: FeedbackRow): KnowledgeFeedbackRecord {
   return {
-    items: page.items.map((item): KnowledgeFeedbackRecord => ({
-      id: item.id,
-      kind: item.kind,
-      ...(item.session_id ? { sessionId: item.session_id } : {}),
-      ...(item.session_title ? { sessionTitle: item.session_title } : {}),
-      occurredAt: item.occurred_at,
-      ...(item.reversed_at ? { reversedAt: item.reversed_at } : {}),
-    })),
-    completeness: page.completeness,
+    id: row.id,
+    kind: row.kind,
+    ...(row.session_id ? { sessionId: row.session_id } : {}),
+    ...(row.session_title ? { sessionTitle: row.session_title } : {}),
+    occurredAt: row.occurred_at,
+    ...(row.reversed_at ? { reversedAt: row.reversed_at } : {}),
+  };
+}
+
+function readFeedbackPage(
+  db: DatabaseSync,
+  knowledgeId: string,
+  request: HistoryPageRequest,
+  scope: KeysetScope,
+): HistoryPage<KnowledgeFeedbackRecord> {
+  const page = feedbackRows(db, knowledgeId, request, scope);
+  if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+  return { items: page.items.map(toKnowledgeFeedback), completeness: page.completeness };
+}
+
+const NO_REPORTS: ReportTotals = { confirmed: 0, contradicted: 0, lastContradictedAt: null };
+
+function sumOfTotals(left: ReportTotals, right: ReportTotals): ReportTotals {
+  const latest = [left.lastContradictedAt ?? "", right.lastContradictedAt ?? ""].sort()[1]!;
+  return {
+    confirmed: left.confirmed + right.confirmed,
+    contradicted: left.contradicted + right.contradicted,
+    lastContradictedAt: latest || null,
+  };
+}
+
+function totalsOfRow({ kind, counted_at: at }: CountedFeedbackRow): ReportTotals {
+  if (at === null) return NO_REPORTS;
+  return kind === "contradicted"
+    ? { confirmed: 0, contradicted: 1, lastContradictedAt: at }
+    : { confirmed: 1, contradicted: 0, lastContradictedAt: null };
+}
+
+/**
+ * The totals of the reports after `last` in the list, as two ranges of the index: SQLite tests one comparison of both
+ * key columns again on every row.
+ */
+function totalsAfter(db: DatabaseSync, knowledgeId: string, last: FeedbackRow): ReportTotals {
+  const { older, tied } = db
+    .prepare(
+      `SELECT ${REPORT_TOTALS_SQL("@knowledgeId", "report.occurred_at < @at")} AS older,
+              ${REPORT_TOTALS_SQL("@knowledgeId", "report.occurred_at = @at AND report.walk_seq < @seq")} AS tied`,
+    )
+    .get({ knowledgeId, at: last.occurred_at, seq: last.walk_seq }) as { older: string; tied: string };
+  return sumOfTotals(parseReportTotals(older), parseReportTotals(tied));
+}
+
+/**
+ * The first page of a Knowledge's reports and the totals of all of them, from one walk of the list: the page's rows are
+ * counted as they are read, and the rows after them, if any, in SQL from where the page ended.
+ */
+export function readFeedbackWithTotals(
+  db: DatabaseSync,
+  knowledgeId: string,
+  request: Pick<HistoryPageRequest, "limit">,
+  scope: KeysetScope,
+): { page: { items: KnowledgeFeedbackRecord[]; completeness: Completeness }; totals: ReportTotals } | InvalidCursor {
+  const page = feedbackRows<CountedFeedbackRow>(
+    db,
+    knowledgeId,
+    request,
+    scope,
+    `, ${COUNTED_TIME_SQL("f")} AS counted_at`,
+  );
+  if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+  const { items, completeness } = page;
+  const after = completeness.state === "complete" ? NO_REPORTS : totalsAfter(db, knowledgeId, items.at(-1)!);
+  return {
+    page: { items: items.map(toKnowledgeFeedback), completeness },
+    totals: items.map(totalsOfRow).reduce(sumOfTotals, after),
   };
 }
 
 export type HistoryCursorPage =
   | { list: "history"; items: KnowledgeAuditRecord[]; completeness: Completeness }
   | { list: "feedback"; items: KnowledgeFeedbackRecord[]; completeness: Completeness }
-  | { outcome: "invalid_cursor"; reason: string };
+  | InvalidCursor;
 
 /** A cursor is bound to the list it came from; the audit list is tried first, then the feedback list. */
 export function readHistoryCursorPage(

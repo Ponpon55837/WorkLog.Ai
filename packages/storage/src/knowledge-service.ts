@@ -56,7 +56,12 @@ import {
   runImmediateTransaction as runImmediateSqlTransaction,
   runReadTransaction,
 } from "./sqlite-transaction.js";
-import { readAuditPage, readChangesPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
+import {
+  readAuditPage,
+  readChangesPage,
+  readFeedbackWithTotals,
+  readHistoryCursorPage,
+} from "./knowledge-history-pages.js";
 import { keysetScope } from "./query/keyset.js";
 import { cleanList, knowledgeColumns, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
@@ -67,9 +72,11 @@ import {
   IN_DOUBT_SQL,
   insertPersonsReport,
   markedInDoubtIds,
+  parseReportTotals,
   personsReportTime,
   recordSessionReport,
-  VALID_TIME_SQL,
+  REPORT_TOTALS_SQL,
+  type ReportTotals,
 } from "./knowledge-feedback.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
@@ -366,6 +373,20 @@ function writeConventionMark(db: DatabaseSync, record: KnowledgeRecord): void {
   );
 }
 
+/** A record's evidence from the totals of its reports; none while no report counts. */
+function evidenceOf(
+  { lastConfirmedAt }: Pick<KnowledgeRecord, "lastConfirmedAt">,
+  { confirmed, contradicted, lastContradictedAt }: ReportTotals,
+): KnowledgeEvidence | undefined {
+  if (confirmed + contradicted === 0) return undefined;
+  return {
+    confirmed,
+    contradicted,
+    ...(lastConfirmedAt ? { lastConfirmedAt } : {}),
+    ...(lastContradictedAt ? { lastContradictedAt } : {}),
+  };
+}
+
 export class KnowledgeService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -546,17 +567,23 @@ export class KnowledgeService {
     });
   }
 
-  /** With what the records themselves say: its evidence, and the other rules that replaced the same item. */
-  private withStanding(knowledge: KnowledgeRecord): KnowledgeRecord {
-    const evidence = this.evidenceFor([knowledge]).get(knowledge.id);
+  /**
+   * With what the records themselves say: its evidence, from `totals` when its reports are read already, and the other
+   * rules that replaced the same item.
+   */
+  private withStanding(knowledge: KnowledgeRecord, totals?: ReportTotals): KnowledgeRecord {
+    const evidence = totals ? evidenceOf(knowledge, totals) : this.evidenceFor([knowledge]).get(knowledge.id);
     const forkedWith = forkMarksOf(this.db, [knowledge]).get(knowledge.id);
     return { ...knowledge, ...(evidence ? { evidence } : {}), ...(forkedWith ? { forkedWith } : {}) };
   }
 
   /** A record opened by itself. */
-  private withKnowledgeTrust(knowledge: KnowledgeRecord): TrustedKnowledge {
+  private withKnowledgeTrust(knowledge: KnowledgeRecord, totals?: ReportTotals): TrustedKnowledge {
     const { completeness, ...signals } = this.stalenessOfOne(knowledge);
-    return { knowledge: { ...this.withStanding(knowledge), ...signals }, ...(completeness ? { completeness } : {}) };
+    return {
+      knowledge: { ...this.withStanding(knowledge, totals), ...signals },
+      ...(completeness ? { completeness } : {}),
+    };
   }
 
   /**
@@ -606,37 +633,22 @@ export class KnowledgeService {
     });
   }
 
-  /**
-   * Counted confirmations and contradictions of each listed Knowledge: one range of the feedback index per ID, with no
-   * grouping. The time of the latest confirmation is the record's own answer, read with it.
-   */
+  /** The evidence of each listed Knowledge that has any: one range of the feedback index per ID. */
   private evidenceFor(items: readonly KnowledgeRecord[]): Map<string, KnowledgeEvidence> {
     const evidence = new Map<string, KnowledgeEvidence>();
     if (items.length === 0) return evidence;
-    const confirmedAt = new Map(items.map((item) => [item.id, item.lastConfirmedAt]));
+    const records = new Map(items.map((item) => [item.id, item]));
     const rows = this.db
       .prepare(
-        `SELECT ids.value AS knowledge_id,
-           (SELECT json_array(COUNT(*) FILTER (WHERE report.kind <> 'contradicted'),
-                     COUNT(*) FILTER (WHERE report.kind = 'contradicted'),
-                     MAX(${VALID_TIME_SQL("report")}) FILTER (WHERE report.kind = 'contradicted'))
-            FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "report")}
-            WHERE report.knowledge_id = ids.value AND ${COUNTED_FEEDBACK_SQL("report")}) AS counts
+        `SELECT ids.value AS knowledge_id, ${REPORT_TOTALS_SQL("ids.value")} AS totals
          FROM json_each(?) AS ids
          WHERE EXISTS (SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "any_report")}
                        WHERE any_report.knowledge_id = ids.value)`,
       )
-      .all(idListJson([...confirmedAt.keys()])) as Array<{ knowledge_id: string; counts: string }>;
-    for (const { knowledge_id: id, counts } of rows) {
-      const [confirmed, contradicted, lastContradictedAt] = JSON.parse(counts) as [number, number, string | null];
-      if (confirmed + contradicted === 0) continue;
-      const lastConfirmedAt = confirmedAt.get(id);
-      evidence.set(id, {
-        confirmed,
-        contradicted,
-        ...(lastConfirmedAt ? { lastConfirmedAt } : {}),
-        ...(lastContradictedAt ? { lastContradictedAt } : {}),
-      });
+      .all(idListJson([...records.keys()])) as Array<{ knowledge_id: string; totals: string }>;
+    for (const { knowledge_id: id, totals } of rows) {
+      const counted = evidenceOf(records.get(id)!, parseReportTotals(totals));
+      if (counted) evidence.set(id, counted);
     }
     return evidence;
   }
@@ -1261,15 +1273,15 @@ export class KnowledgeService {
     }
     const history = readAuditPage(this.db, input.knowledgeId, decision.project.id, { limit: input.limit }, scope);
     if ("outcome" in history) return history;
-    const feedback = readFeedbackPage(this.db, input.knowledgeId, { limit: input.limit }, scope);
-    if ("outcome" in feedback) return feedback;
+    const reports = readFeedbackWithTotals(this.db, input.knowledgeId, { limit: input.limit }, scope);
+    if ("outcome" in reports) return reports;
 
     return {
       outcome: "knowledge_history",
       project: projectAsAsked(decision.project, decision),
-      ...this.withKnowledgeTrust(toKnowledge(row)),
+      ...this.withKnowledgeTrust(toKnowledge(row), reports.totals),
       history,
-      feedback,
+      feedback: reports.page,
     };
   }
 
