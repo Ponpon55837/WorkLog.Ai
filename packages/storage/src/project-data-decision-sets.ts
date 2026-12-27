@@ -35,7 +35,7 @@ export interface DecisionSetPlan {
   followKeepIds: Set<string>;
   followUpdateIds: Set<string>;
   removeIds: string[];
-  /** Local rows that leave their Session's list and stay for their review. */
+  /** Local rows that leave their Session's list and stay: reviewed, or more than a local list that stays has places for. */
   retiredIds: string[];
   /** Local rows deleted or whose place, listing or words change. */
   writes: number;
@@ -137,20 +137,27 @@ function mergedRows(local: readonly LocalDecision[], file: readonly SideRow[], f
 }
 
 /**
- * Where the merged rows of one Session stand on `target`, and which of them stay: a row listed there, or one with a
- * review that this database holds or whose Session was `decided`. Who stays is settled first, so a row that goes takes
- * no place behind the list. Undefined when a place of the list has no row. @internal test-only
+ * Where the merged rows of one Session stand on `target`, and which of them stay: a row listed there, one with a review
+ * that this database holds or whose Session was `decided`, or, where the local list stays, a local row that list has no
+ * place for: e(w) = max(0, local rows of the words w - places of w), the reviewed rows placed first. So a local row goes
+ * from its own list only when a row of the file takes its place. Who stays is settled first, so a row that goes takes no
+ * place behind the list. Undefined when a place of the list has no row. @internal test-only
  */
 export function placeDecisions(
   target: readonly string[],
   rows: readonly SideRow[],
-  { decided, leftAt }: { decided: boolean; leftAt: string },
+  { fileWins, decided, leftAt }: { fileWins: boolean; decided: boolean; leftAt: string },
 ): { place: Map<string, Placement>; stays: SideRow[] } | undefined {
   const options = { zip, retireAt: () => leftAt };
   const first = membership(target, rows, rank, options);
   if (first.create.length > 0) return undefined;
+  const ownRows = fileWins ? [] : rows.filter((row) => row.local);
+  const own = membership(target, ownRows, rank, options).place;
   const stays = rows.filter(
-    (row) => first.place.get(row.id)!.retiredAt === null || (row.verdict && (decided || row.local)),
+    (row) =>
+      first.place.get(row.id)!.retiredAt === null ||
+      (row.verdict && (decided || row.local)) ||
+      typeof own.get(row.id)?.retiredAt === "string",
   );
   return { place: membership(target, stays, rank, options).place, stays };
 }
@@ -292,7 +299,7 @@ export function planDecisionSets(
     const rows = mergedRows(fileWins ? readLocal : local, file, fileWins);
     // A time of the winning version, so both machines record the same one.
     const leftAt = new Date(versionRank("sessions", winner)!).toISOString();
-    const placed = placeDecisions(target, rows, { decided, leftAt });
+    const placed = placeDecisions(target, rows, { fileWins, decided, leftAt });
     if (!placed) continue;
     const { place, stays } = placed;
     for (const [id, placement] of place) plan.place.set(id, placement);

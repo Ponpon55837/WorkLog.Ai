@@ -78,6 +78,7 @@ function importInto(here: Machine, file: Machine): Machine {
     }
   }
   const placed = placeDecisions([...winner.list], [...merged.values()], {
+    fileWins,
     decided: true,
     leftAt: stamp(winner.version),
   });
