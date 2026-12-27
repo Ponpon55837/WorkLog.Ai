@@ -7,15 +7,9 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
+import { addAnswerControls } from "./lib/answer-controls.mjs";
 import { CASE_SHAPE, casesWithoutAnswers, judgeAnswers, readAnswerCosts } from "./lib/answer-costs.mjs";
-import {
-  GRAPH_PAGE_SIZE,
-  PAGE,
-  addAnswerControls,
-  answerCases,
-  measureAnswer,
-  measureControlShapes,
-} from "./lib/answer-shapes.mjs";
+import { GRAPH_PAGE_SIZE, PAGE, answerCases, measureAnswer, measureControlShapes } from "./lib/answer-shapes.mjs";
 import {
   CALL_SAMPLE,
   callSample,
