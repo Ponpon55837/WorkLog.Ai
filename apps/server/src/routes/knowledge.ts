@@ -25,7 +25,7 @@ import { numberParam, readJsonBody, readJsonObject, sendError, sendJson, textPar
 import { parseRequestInput, validatedRoute, type Route, type RouteContext } from "./router.js";
 
 // The required JSON confirmation keeps deletion out of reach of plain links and forms.
-async function deleteKnowledgePage({ store, request, response, params }: RouteContext): Promise<void> {
+async function deleteKnowledgePage({ services, request, response, params }: RouteContext): Promise<void> {
   const parsed = parseRequestInput(deleteKnowledgePageInputSchema, await readJsonBody(request));
   if (!parsed.success) {
     sendError(response, 400, "Invalid knowledge page deletion confirmation.", flattenInputError(parsed.error));
@@ -35,7 +35,9 @@ async function deleteKnowledgePage({ store, request, response, params }: RouteCo
     sendJson(
       response,
       200,
-      store.deleteKnowledgePage(params.pageId!, { versionCount: parsed.data.expectedVersionCount }),
+      await services.backgroundStore.deleteKnowledgePage(params.pageId!, {
+        versionCount: parsed.data.expectedVersionCount,
+      }),
     );
   } catch (error) {
     if (!(error instanceof KnowledgePageDeletionError)) {

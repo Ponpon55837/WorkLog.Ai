@@ -23,14 +23,14 @@ import { numberParam, readJsonBody, readJsonObject, sendError, sendJson, textPar
 import { parseRequestInput, sessionWriteRoute, validatedRoute, type Route, type RouteContext } from "./router.js";
 
 // The required JSON confirmation keeps deletion out of reach of plain links and forms.
-async function deleteSession({ store, request, response, params }: RouteContext): Promise<void> {
+async function deleteSession({ services, request, response, params }: RouteContext): Promise<void> {
   const parsed = parseRequestInput(deleteSessionInputSchema, await readJsonBody(request));
   if (!parsed.success) {
     sendError(response, 400, "Invalid session deletion confirmation.", flattenInputError(parsed.error));
     return;
   }
   try {
-    sendJson(response, 200, store.deleteSession(params.sessionId!));
+    sendJson(response, 200, await services.backgroundStore.deleteSession(params.sessionId!));
   } catch (error) {
     if (!(error instanceof SessionDeletionError)) {
       throw error;

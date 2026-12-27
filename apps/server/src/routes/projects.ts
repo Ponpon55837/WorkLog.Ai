@@ -10,7 +10,7 @@ import { ProjectDeletionError, ProjectGitSourceError, ProjectLocationError } fro
 import { inspectProjectFolder, readJsonBody, sendError, sendJson, withProjectFolderStatus } from "../http.js";
 import { parseRequestInput, validatedRoute, type Route, type RouteContext } from "./router.js";
 
-async function deleteProject({ store, request, response, params }: RouteContext): Promise<void> {
+async function deleteProject({ services, request, response, params }: RouteContext): Promise<void> {
   const parsed = parseRequestInput(deleteProjectInputSchema, await readJsonBody(request));
   if (!parsed.success) {
     sendError(
@@ -23,7 +23,11 @@ async function deleteProject({ store, request, response, params }: RouteContext)
     return;
   }
   try {
-    sendJson(response, 200, store.deleteProject(params.projectId!, parsed.data.confirmationName));
+    sendJson(
+      response,
+      200,
+      await services.backgroundStore.deleteProject(params.projectId!, parsed.data.confirmationName),
+    );
   } catch (error) {
     if (!(error instanceof ProjectDeletionError)) {
       throw error;

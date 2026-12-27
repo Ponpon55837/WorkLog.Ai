@@ -2,6 +2,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
   DatabaseBackupCreated,
   DatabaseBackupUnavailable,
+  DeleteKnowledgePageResult,
+  DeleteProjectResult,
+  DeleteSessionResult,
   FolderPickResult,
   ProjectDataExportScope,
   ProjectDataImportPreview,
@@ -54,8 +57,14 @@ export interface BackgroundStoreOperations {
   previewProjectDataImport(upload: ProjectDataImportUpload): Promise<ProjectDataImportPreviewWithFolderStatus>;
   importProjectData(upload: ProjectDataImportUpload): Promise<ProjectDataImportResult>;
   inspectStagedProjectDataImport(upload: ProjectDataImportUpload): Promise<StagedProjectDataImportInspection>;
+  deleteProject(projectId: string, confirmationName: string): Promise<DeleteProjectResult>;
+  deleteSession(sessionId: string): Promise<DeleteSessionResult>;
+  deleteKnowledgePage(pageId: string, expected?: { versionCount?: number }): Promise<DeleteKnowledgePageResult>;
   close(): Promise<void>;
 }
+
+/** Without the work that grows with the data: a route asks `backgroundStore` for it, off the thread that answers. */
+type RouteStore = Omit<WorkIntelligenceStore, keyof BackgroundStoreOperations | "finishOwedDeletion">;
 
 export type ShellLocale = NonNullable<DesktopFacts["language"]>["locale"];
 
@@ -83,7 +92,7 @@ export interface RouteServices {
 }
 
 export interface RouteContext {
-  store: WorkIntelligenceStore;
+  store: RouteStore;
   request: IncomingMessage;
   response: ServerResponse;
   url: URL;

@@ -111,6 +111,12 @@ async function executeOperation(stores: WorkerStores, operation: BackupWorkerOpe
       const { inspectStagedProjectDataImport } = await import("./http.js");
       return inspectStagedProjectDataImport(store, operation.upload);
     }
+    case "deleteProject":
+      return (await stores.writableStore()).deleteProject(operation.projectId, operation.confirmationName);
+    case "deleteSession":
+      return (await stores.writableStore()).deleteSession(operation.sessionId);
+    case "deleteKnowledgePage":
+      return (await stores.writableStore()).deleteKnowledgePage(operation.pageId, operation.expected);
     case "finishOwedDeletion":
       return (await stores.writableStore()).finishOwedDeletion();
   }
