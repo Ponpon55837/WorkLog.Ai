@@ -47,12 +47,7 @@ import { SEARCH } from "./projector/search.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { continuationsAmong } from "./query/link-candidates.js";
 import { byRowid, throughIndex } from "./database-schema.js";
-import {
-  byIdList,
-  idListJson,
-  leadingProjectNumbers,
-  PROJECT_NUMBER_SQL,
-} from "./query/single-candidate.js";
+import { byIdList, idListJson, leadingProjectNumbers, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 
 export { CHANGED_FILES_NORMAL } from "./search-documents.js";
 

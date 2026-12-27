@@ -216,6 +216,38 @@
       "session_text_fts_idx": 40960,
       "session_texts": 647168,
       "sqlite_autoindex_search_documents_1": 667648
+    },
+    "L": {
+      "graph_file_totals": 4096,
+      "idx_knowledge_applies_key": 2199552,
+      "idx_path_stats_rank": 19705856,
+      "idx_record_changes_reclaim": 4096,
+      "idx_record_changes_revision": 8265728,
+      "idx_search_raw_chunks_hash": 4096,
+      "idx_session_paths_key": 59953152,
+      "idx_session_paths_spelling": 4096,
+      "knowledge_applies": 2220032,
+      "path_stats": 15572992,
+      "projection_skips": 4096,
+      "projection_state": 4096,
+      "projection_walks": 4096,
+      "record_changes": 9818112,
+      "search_documents": 38621184,
+      "search_fts_config": 4096,
+      "search_fts_data": 38461440,
+      "search_fts_docsize": 13377536,
+      "search_fts_idx": 20480,
+      "search_path_refs": 44179456,
+      "search_paths": 14995456,
+      "search_raw_chunks": 4096,
+      "session_path_sets": 2932736,
+      "session_paths": 138706944,
+      "session_text_fts_config": 4096,
+      "session_text_fts_data": 187809792,
+      "session_text_fts_docsize": 1982464,
+      "session_text_fts_idx": 69632,
+      "session_texts": 3264512,
+      "sqlite_autoindex_search_documents_1": 3346432
     }
   }
 }
