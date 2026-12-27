@@ -209,20 +209,6 @@ export const GIVEN_PROJECT_TRACKED_SQL = `(SELECT given_project.status FROM ${th
   WHERE given_project.id = ?) = 'tracked'`;
 
 /**
- * The row's project, when it is tracked, as a join right after the loop that reads the row (alias `row_tracked`): one
- * seek of the (status, id) index per row, answered from its entry, keyed by `projectId`, the row's project id as an SQL
- * expression. Only after a loop that a CROSS JOIN keeps first (an FTS match or a JSON list). Where the row's own seek is keyed by an expression too (an attention preference by its JSON
- * key), the caller passes the column as an expression (`+a.project_id`): an equality between the two columns put them
- * in one class and the planner chose which side computed the key. A row read by its rowid passes the column itself,
- * which saves the copy the expression costs (one VM step per row). Cost: a seek per row, where the tracked list
- * (`TRACKED_PROJECT_SQL`) was a list probe per row and its build.
- */
-export function TRACKED_PROJECT_OF(projectId: string): string {
-  return `${throughIndex("idx_projects_status_id", "row_tracked")}
-    ON row_tracked.status = 'tracked' AND row_tracked.id = ${projectId}`;
-}
-
-/**
  * The row's project is tracked: the tracked projects are read once, as a list each row is checked against. Not a
  * join, whose place and index the planner chooses, and not a lookup per row. It is a
  * filter only where the statement's walk is fixed by its other conditions (a named index, a rowid list, a single
