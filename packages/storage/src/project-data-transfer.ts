@@ -70,6 +70,7 @@ import {
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
+import { keepOverwritten, readRowsBefore } from "./project-data-overwritten.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
@@ -3799,6 +3800,9 @@ export class ProjectDataTransferService {
       assertExpectedPlan(validated, plan);
       const changed = planWritesData(plan);
       const backupFileName = changed && this.databasePath !== ":memory:" ? backUp() : undefined;
+      const before = readRowsBefore(this.db, (table) =>
+        plan.rows[table].filter((entry) => entry.disposition === "update").map(({ row }) => String(row.id)),
+      );
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
       applyDecisionSets(this.db, plan.decisionSets);
       applyItemSets(this.db, plan.itemSets);
@@ -3833,6 +3837,7 @@ export class ProjectDataTransferService {
           }
         }
       }
+      keepOverwritten(this.db, before, nowIso());
       const written = (table: ProjectDataTable) =>
         plan.rows[table].filter((entry) => entry.disposition === "add" || entry.disposition === "update");
       // A record the file takes out of progress keeps no identity of a checkout (the file never carries one).

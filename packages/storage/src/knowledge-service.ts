@@ -127,7 +127,7 @@ interface AppliedKnowledgeRow {
 /** One Knowledge item by its key, with its project's name; the project is checked by the caller. */
 const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.project_id = ?`;
-const KNOWLEDGE_BY_IDS_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
+export const KNOWLEDGE_BY_IDS_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value ORDER BY ids.key`;
 const FORK_RULES_LIMIT = 20;
 /** The fields a person or an Agent writes into a Knowledge item, in the order its history lists them. */
@@ -285,7 +285,7 @@ function withdrawConvention(
 }
 
 /** What a write that turns `before` into `after` is called in the history, and the fields whose value it replaced. */
-function knowledgeChange(
+export function knowledgeChange(
   before: KnowledgeRecord,
   after: KnowledgeRecord,
 ): { action: KnowledgeAuditAction; changedFields: string[] } {
@@ -313,7 +313,7 @@ interface KnowledgeAuditInput {
   occurredAt: string;
 }
 
-function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): string {
+export function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): string {
   const audit: KnowledgeAuditRecord = {
     id: input.id ?? randomUUID(),
     knowledgeId: input.knowledge.id,
