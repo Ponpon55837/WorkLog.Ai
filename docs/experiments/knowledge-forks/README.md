@@ -15,7 +15,7 @@
 
 ## 錯版
 
-`node docs/experiments/knowledge-forks/mutants.mjs <另一個 worktree> 0/1`：把 36 種錯誤改進產品，再跑 `tests/storage/knowledge-forks.test.ts` 與 `knowledge-forks-random.test.ts`。36 種都變紅，其中 12 種和模型的錯版對應，5 種針對「比對用有效規則、歷程存分支」，10 種是另外選的，4 種來自紅隊，5 種是某個出口沒有標示。紅隊的另外兩種（更正沒有檢查摘要不同、作廢時間的精度）屬於證據更正，這裡沒有那段程式。
+`node docs/experiments/knowledge-forks/mutants.mjs <另一個 worktree> 0/1`：把 36 種錯誤改進產品，再跑 `tests/storage/knowledge-forks.test.ts`、`knowledge-forks-random.test.ts` 與 `knowledge-verdicts.test.ts`。36 種都變紅，其中 12 種和模型的錯版對應，5 種針對「比對用有效規則、歷程存分支」，10 種是另外選的，4 種來自紅隊，5 種是某個出口沒有標示。紅隊的另外兩種（更正沒有檢查摘要不同、作廢時間的精度）屬於證據更正，這裡沒有那段程式。
 
 `FORK_HISTORIES=0-160` 會把隨機歷史擴大成兩條匯入路徑各 160 段（三台電腦、每段 14 步，再互相匯入兩輪）；平常只跑各 4 段。
 
