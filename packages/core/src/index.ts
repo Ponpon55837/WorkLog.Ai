@@ -1304,7 +1304,10 @@ export interface KnowledgeQuery {
   pageSize?: number;
   view?: "full" | "compact";
   convention?: boolean;
-  /** Only the Knowledge the attention list holds: a pending review, or later Sessions that changed its appliesTo. */
+  /**
+   * Only the Knowledge in doubt: a pending review, or later Sessions that changed its appliesTo. The attention list
+   * holds a reminder for each of them, and others besides, such as two rules that replace the same item.
+   */
   possiblyStale?: boolean;
   /** Only active Knowledge with no live usage report or confirmation (no `evidence`). */
   unreported?: boolean;
