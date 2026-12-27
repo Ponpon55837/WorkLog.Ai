@@ -1,4 +1,5 @@
 import { isSafeRepositoryUrl } from "@work-intelligence/core";
+import { isCommitPrefix } from "@work-intelligence/schema/git-facts";
 import { t } from "../i18n";
 
 export const EDITOR_PROTOCOLS = ["none", "vscode", "cursor"] as const;
@@ -13,7 +14,6 @@ export const editorProtocolLabels: Record<EditorProtocol, string> = {
   cursor: "Cursor",
 };
 
-const COMMIT_SHA = /^[0-9a-f]{7,40}$/i;
 const WINDOWS_DRIVE = /^[a-z]:$/i;
 
 function slashes(value: string): string {
@@ -56,7 +56,7 @@ export function editorFileUrl(editor: EditorProtocol, rootPath: string, filePath
 }
 
 export function commitUrl(repositoryUrl: string | undefined, commitSha: string | undefined): string | undefined {
-  if (!repositoryUrl || !commitSha || !COMMIT_SHA.test(commitSha) || !isSafeRepositoryUrl(repositoryUrl)) {
+  if (!repositoryUrl || !commitSha || !isCommitPrefix(commitSha) || !isSafeRepositoryUrl(repositoryUrl)) {
     return undefined;
   }
   const url = new URL(repositoryUrl);

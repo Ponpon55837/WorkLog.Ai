@@ -120,6 +120,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Commit ids of SHA-256 repositories (64 characters, the default for new repositories from Git 3.0) are now recognised where only up to 40 were: a Knowledge reference written as `file@commit` is found by the file’s path, and the Session’s commit links to the repository website. / SHA-256 倉庫的提交編號（64 字元，Git 3.0 起新倉庫的預設）原本有兩處只認到 40 字元，現在都認得：寫成「檔案@提交編號」的 Knowledge 參考可以用檔案路徑找到，Session 的提交編號會連到倉庫網站。
 - Every reader now decides the same way whether two spellings name one file (#659). An accented name in another Unicode form (macOS and Linux tools write them differently), a doubled slash, a repeated `./`, or a project whose name or folder has an accent could match in the file history and not in the rules that apply, the warnings that a rule may be outdated, the search or related work. The search and path indexes are rebuilt once in the background after the update. / 判斷「兩個寫法是不是同一個檔案」現在只有一種算法（#659）：檔名含重音字而編碼形式不同（macOS 與 Linux 的工具寫法不同）、多一個斜線、重複的 `./`，或專案名稱、資料夾含重音字時，檔案歷史對得上，適用的規則、規則可能過時的提醒、搜尋與相關工作卻可能對不上。更新後搜尋與路徑索引會在背景重建一次。
 - When nothing waits for an Agent review, the answer also says that items you overturned are not sent again and are yours to decide in Needs attention (#659). / 沒有項目可送審時，回覆會說明你推翻過的項目不再送審，要到「需要處理」自己決定（#659）。
 - A report counts a hotspot from the period's finished Sessions, as its totals do; Sessions still in progress no longer raise it. The Hotspots page still counts every Session (#659). / 報告的熱點只計這段期間已完成的 Session，和同一份報告的總數一致；進行中的不再算進去。熱點頁仍計全部（#659）。

@@ -15,6 +15,10 @@
       "types": "./dist/architecture-diagram.d.ts",
       "import": "./dist/architecture-diagram.js"
     },
+    "./git-facts": {
+      "types": "./dist/git-facts.d.ts",
+      "import": "./dist/git-facts.js"
+    },
     "./port-handoff": {
       "types": "./dist/port-handoff.d.ts",
       "import": "./dist/port-handoff.js"

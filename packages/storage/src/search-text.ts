@@ -1,4 +1,5 @@
 import { lowercaseSpans, pathExact, pathKey } from "@work-intelligence/core";
+import { COMMIT_PREFIX_SOURCE, isCommitPrefix } from "@work-intelligence/schema";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 /** The scripts indexed as character pairs. The long vowel mark `ー` belongs to none, so it is listed by itself. */
@@ -217,7 +218,8 @@ export interface PathContext {
   rootPath: string;
 }
 
-const COMMIT_SHA = /^[0-9a-f]{7,40}$/i;
+// Whitespace, brackets, commas, and the "@" of `file@commit`.
+const REFERENCE_SEPARATOR = new RegExp(`\\s+|[(),]|@(?=${COMMIT_PREFIX_SOURCE}\\b)`);
 const URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
 const PREFIX_KEY_LIMIT = 64;
 const prefixKeys = new Map<string, string>();
@@ -302,12 +304,12 @@ export function normalizePath(raw: string, projects: readonly PathContext[] = []
 
 export function normalizeReference(reference: string, projects: PathContext[] = []): NormalizedReference[] {
   const results: NormalizedReference[] = [];
-  for (const part of reference.split(/\s+|[(),]|@(?=[0-9a-f]{7,40}\b)/i)) {
+  for (const part of reference.split(REFERENCE_SEPARATOR)) {
     const value = part.trim();
     if (!value) {
       continue;
     }
-    if (COMMIT_SHA.test(value)) {
+    if (isCommitPrefix(value)) {
       results.push({ kind: "commit", value: value.toLowerCase() });
     } else if (URL_PATTERN.test(value)) {
       results.push({ kind: "url", value });

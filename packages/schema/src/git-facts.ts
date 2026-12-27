@@ -10,10 +10,13 @@ const FULL_OID_PATTERN = /^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/;
 
 /**
  * A commit id as sent or filtered by: 7 to 64 hex digits, a full id or the prefix of one. The shortest is Git's usual
- * abbreviation; below it a prefix names too many objects to be a claim worth keeping. The write schemas and the read
- * filter hold this one expression.
+ * abbreviation; below it a prefix names too many objects to be a claim worth keeping. Unanchored, for a reader that
+ * looks for one inside a longer string.
  */
-export const COMMIT_PREFIX_PATTERN = /^[0-9a-fA-F]{7,64}$/;
+export const COMMIT_PREFIX_SOURCE = "[0-9a-fA-F]{7,64}";
+
+/** `COMMIT_PREFIX_SOURCE` as the whole string: what the write schemas and the read filter hold. */
+export const COMMIT_PREFIX_PATTERN = new RegExp(`^${COMMIT_PREFIX_SOURCE}$`);
 
 export const COMMIT_PREFIX_MESSAGE = "commitSha must be 7 to 64 hexadecimal characters.";
 
