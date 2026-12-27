@@ -915,7 +915,7 @@ describe("Work Intelligence MCP server", () => {
     const project = initial.addProject("Startup busy project", root);
     initial.updateProject(project.id, { status: "tracked" });
     initial.close();
-    // A pending migration needs the write lock, which another process holds while this MCP server starts.
+    // Another process has the file for itself while this MCP server starts, and the first call has an upgrade to do.
     const old = new DatabaseSync(databasePath);
     // Migrations 58, 59, 82, 83 and 86 index migration 55's `walk_seq` columns, and a trigger of 85 names a table of 76,
     // so they are undone first.
@@ -927,7 +927,7 @@ describe("Work Intelligence MCP server", () => {
     old.close();
 
     const holder = new DatabaseSync(databasePath);
-    holder.exec("BEGIN IMMEDIATE");
+    holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
     let access: McpStoreAccess;
     try {
       const backup = { directory: join(root, "backups") };
