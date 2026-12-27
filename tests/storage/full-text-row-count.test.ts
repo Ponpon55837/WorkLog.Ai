@@ -10,7 +10,13 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
-import { fullTextRowCount, mergeFtsStep, runFtsWrite, withFtsWrites } from "../../packages/storage/src/sqlite-fts.js";
+import {
+  fullTextRowCount,
+  keepsRowCount,
+  mergeFtsStep,
+  runFtsWrite,
+  withFtsWrites,
+} from "../../packages/storage/src/sqlite-fts.js";
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 
@@ -207,6 +213,22 @@ describe("the row count FTS5 keeps", () => {
     const rows = expectKept(db);
     plant(db, hex);
     expect(counted(db)).toEqual({ rows, read: [KEPT, COUNTED] });
+  });
+
+  it("is believed only under an SQLite that counts deletions", () => {
+    const versions = ["3.47.2", "3.53.3", "3.54.0", "3.54.1", "4.0.0", "", undefined, "unknown"];
+    expect(versions.map(keepsRowCount)).toEqual([false, false, true, true, true, false, false, false]);
+    expect(keepsRowCount(process.versions.sqlite)).toBe(true);
+
+    const { db } = filled(3);
+    const rows = expectKept(db);
+    const versionsHere = Object.getOwnPropertyDescriptor(process, "versions")!;
+    Object.defineProperty(process, "versions", { ...versionsHere, value: { ...process.versions, sqlite: "3.53.3" } });
+    try {
+      expect(counted(db)).toEqual({ rows, read: [COUNTED] });
+    } finally {
+      Object.defineProperty(process, "versions", versionsHere);
+    }
   });
 
   it("is counted when there is no record", () => {
