@@ -55,8 +55,8 @@ import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
-import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
-import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
+import { failStalledRequests, markRead, type RequestQueue } from "./stalled-requests.js";
+import { runImmediateTransaction as runImmediateSqlTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import { redactFields } from "./secret-redaction.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionRepository } from "./session-repository.js";
@@ -448,6 +448,16 @@ export class ReportSynthesisService {
          WHERE r.id = ?`,
       )
       .get(requestId) as ReportSynthesisRequestRow | undefined;
+  }
+
+  /** The status alone: a request's row holds every source id, which the context read then reads once. */
+  private statusOf(requestId: string): string | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT r.status FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")} WHERE r.id = ?`,
+      )
+      .get(requestId) as { status: string } | undefined;
+    return row?.status;
   }
 
   private readRequestByKey(idempotencyKey: string): ReportSynthesisRequestRow | undefined {
@@ -1012,10 +1022,14 @@ export class ReportSynthesisService {
   }
 
   public getReportSynthesisContext(options: ReportSynthesisContextQuery): ReportSynthesisContextQueryResult {
-    return runImmediateSqlTransaction(this.db, () => {
-      this.recoverStaleReportSynthesisRequests();
-      return this.readContext(options);
-    });
+    this.recoverStaleReportSynthesisRequests();
+    // Only the claim needs the write lock. A status never returns to pending, so a later read cannot need to claim.
+    if (this.statusOf(options.requestId) === "pending") {
+      return runImmediateSqlTransaction(this.db, () => this.readContext(options));
+    }
+    const result = runReadTransaction(this.db, () => this.readContext(options));
+    if (result.outcome === "report_context") markRead(this.db, SYNTHESIS_REQUESTS, options.requestId);
+    return result;
   }
 
   public saveReportSummary(input: SaveReportSummaryInput): SaveReportSummaryResult {
@@ -1108,6 +1122,8 @@ export class ReportSynthesisService {
     const summaryId = randomUUID();
     const createdAt = nowIso();
     const published = runImmediateSqlTransaction(this.db, () => {
+      // The check before this transaction is skipped while the database is locked; a request out of time publishes nothing.
+      this.recoverStaleReportSynthesisRequests();
       // A request publishes once: the state change is the decision, made from the request's own row in this transaction.
       const completed = this.db
         .prepare(
@@ -1352,6 +1368,13 @@ export class ReportSynthesisService {
         request,
         reason:
           "這次報告提煉在記錄日曆之前建立，無法得知它的日子；請重試（retry）建立新的提煉請求後再取得報告 Context。",
+      };
+    }
+    if (request.status === "failed") {
+      return {
+        outcome: "report_synthesis_request_not_ready",
+        request,
+        reason: request.failureReason ?? SYNTHESIS_REQUESTS.failureReason,
       };
     }
     return { request, calendar };
