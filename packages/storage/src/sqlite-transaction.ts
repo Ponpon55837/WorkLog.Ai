@@ -41,6 +41,11 @@ export function setImmediateTransactionGate(db: DatabaseSync, gate: () => void):
   writeGates.set(db, gate);
 }
 
+/** Asks the connection's write gate now, for a verdict that only spares work: the one that counts is under the lock. */
+export function assertWriteGate(db: DatabaseSync): void {
+  writeGates.get(db)?.();
+}
+
 /**
  * Runs `operation` once the immediate transaction open on this connection commits, or now when none is open. When the
  * write that registered it (the transaction, or a nested write in it) throws instead, `abandoned` runs (to let go of
@@ -113,7 +118,7 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
   afterCommitOperations.set(db, afterCommit);
   let result: T;
   try {
-    writeGates.get(db)?.();
+    assertWriteGate(db);
     result = operation();
     assertTransactionKept(db);
     db.exec("COMMIT");

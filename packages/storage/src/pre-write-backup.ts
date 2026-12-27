@@ -2,22 +2,33 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   backupBeforeWrite,
   backupFromSeparateReader,
+  discardStaged,
   sameChangeRevisions,
+  stageBackup,
   type BackupRetentionOptions,
   type PendingBackup,
   type PreWriteBackupKind,
+  type StagedSnapshot,
 } from "./backup.js";
 import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js";
 import { assertWriteLock } from "./database-open.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
-import { runAfterImmediateTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
+import { assertWriteGate, runAfterImmediateTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
 
 export interface PreWriteBackup {
   readonly kind: PreWriteBackupKind;
   readonly options: BackupRetentionOptions;
   /** What a failed backup is answered with; a database that cannot be used (busy, disk full) goes up as it is. */
   readonly failed: (error: unknown) => Error;
+  /** False when the write is not expected to change anything: no copy is made before it asks for one. */
+  readonly expected?: boolean;
 }
+
+/** `C`: copies made outside the lock before one is made under it. */
+const OUTSIDE_COPIES = 3;
+
+/** The staged copy no longer holds the state under the lock; the transaction, which has changed nothing, rolls back. */
+class StaleCopyError extends Error {}
 
 /** What a failed write's backup is compared with: the revisions and the journal mode right before it was taken. */
 interface BeforeWrite {
@@ -63,22 +74,78 @@ function discard(backup: PendingBackup): void {
   }
 }
 
+function stage(databasePath: string, backup: PreWriteBackup): StagedSnapshot {
+  try {
+    return backupFromSeparateReader(databasePath, (source) => stageBackup(source, databasePath, backup.options));
+  } catch (error) {
+    throw databaseUnavailableReason(error) ? error : backup.failed(error);
+  }
+}
+
 /**
- * One immediate transaction whose write is backed up first, under the same lock (#659 M-r1): a write the gate refuses
- * leaves no backup and removes none. `BEGIN IMMEDIATE` runs the write gate (`setImmediateTransactionGate`) under the
- * write lock; `backUp()`, called by `write` before its first change, shows that lock to be a write lock on `db` itself
- * (rule W, `assertWriteLock`: a probe that changes nothing, so the transaction may commit), then copies the file as it is from a separate read-only
- * connection (`backupFromSeparateReader`) and names it; the write follows in the same transaction. Nothing can upgrade
- * the file between the gate's verdict and COMMIT, so the order alone, not timing, keeps the rule. The backup then
- * follows the write as an upgrade's follows the upgrade: older snapshots of its group are pruned after COMMIT; a write
- * that did not commit removes it only when the file is shown unchanged and prunes nothing. The lock is held while the
- * backup is written, as during an upgrade.
+ * The copy to try the write with, made without a lock. The gate is asked before it, so that a write it refuses costs no
+ * copy, and after a failure, which another process's upgrade meanwhile can be the reason of.
+ */
+function stageOutsideLock(db: DatabaseSync, databasePath: string, backup: PreWriteBackup): StagedSnapshot {
+  assertWriteGate(db);
+  try {
+    return stage(databasePath, backup);
+  } catch (error) {
+    assertWriteGate(db);
+    throw error;
+  }
+}
+
+/**
+ * One immediate transaction whose write is backed up first (#659 M-r1): a write the gate refuses leaves no backup and
+ * removes none. The copy, O(size of the database), is made and verified before the lock is taken and has no name yet;
+ * under the lock it is only compared and named:
+ *
+ *   revisions(copy) = revisions(db under the write lock) => the copy holds the facts the write starts from
+ *   not equal => another process wrote meanwhile: roll back, copy again, at most C times (`OUTSIDE_COPIES`)
+ *   not equal C times => copied once more under the lock, where nothing can write
+ *
+ * so the lock is held for O(rows of the write), and for the O(size) of a copy only when others wrote during each of C
+ * copies: with writes arriving at rate r and a copy taking T, (1 - e^(-rT))^C. `write` runs once, whatever the retries.
+ * A write that touches no table with a revision trigger is not seen (`ChangeRevisions`): what a projection derived, and
+ * the record of an import that changed nothing.
  */
 export function runImmediateTransactionWithBackup<T>(
   db: DatabaseSync,
   databasePath: string,
   backup: PreWriteBackup,
   write: (backUp: () => string) => T,
+): T {
+  // Inside a write already open there is no outside: its lock is held and its changes are not in the file yet.
+  const outside = backup.expected === false || db.isTransaction ? 0 : OUTSIDE_COPIES;
+  for (let left = outside; left > 0; left -= 1) {
+    const staged = stageOutsideLock(db, databasePath, backup);
+    try {
+      return writeWithBackup(db, databasePath, backup, write, staged);
+    } catch (error) {
+      if (!(error instanceof StaleCopyError)) throw error;
+    } finally {
+      // Before the next copy, so that no two of them take room at once.
+      discardStaged(staged);
+    }
+  }
+  return writeWithBackup(db, databasePath, backup, write);
+}
+
+/**
+ * `BEGIN IMMEDIATE` runs the write gate (`setImmediateTransactionGate`) under the write lock; `backUp()`, called by
+ * `write` before its first change, shows that lock to be a write lock on `db` itself (rule W, `assertWriteLock`: a probe
+ * that changes nothing, so the transaction may commit), then names the copy; the write follows in the same transaction.
+ * Nothing can upgrade the file between the gate's verdict and COMMIT, so the order alone, not timing, keeps the rule.
+ * The backup then follows the write as an upgrade's follows the upgrade: older snapshots of its group are pruned after
+ * COMMIT; a write that did not commit removes it only when the file is shown unchanged and prunes nothing.
+ */
+function writeWithBackup<T>(
+  db: DatabaseSync,
+  databasePath: string,
+  backup: PreWriteBackup,
+  write: (backUp: () => string) => T,
+  staged?: StagedSnapshot,
 ): T {
   let pending: { readonly backup: PendingBackup; readonly before: BeforeWrite } | undefined;
   let reachedCommit = false;
@@ -89,11 +156,10 @@ export function runImmediateTransactionWithBackup<T>(
     // Refused here with SQLITE_READONLY, as its first change would be, before anything is named or ranked out.
     assertWriteLock(db);
     const before = { revisions: readChangeRevisions(db), writeAheadLog: usesWriteAheadLog(db) };
+    const copy = staged ?? stage(databasePath, backup);
     let written: PendingBackup;
     try {
-      written = backupFromSeparateReader(databasePath, (source) =>
-        backupBeforeWrite(source, databasePath, backup.kind, backup.options),
-      );
+      written = backupBeforeWrite(db, databasePath, backup.kind, { ...backup.options, staged: copy });
     } catch (error) {
       throw databaseUnavailableReason(error) ? error : backup.failed(error);
     }
@@ -108,6 +174,7 @@ export function runImmediateTransactionWithBackup<T>(
   };
   try {
     return runImmediateTransaction(db, () => {
+      if (staged && !sameChangeRevisions(readChangeRevisions(db), staged.revisions)) throw new StaleCopyError();
       const result = write(backUp);
       reachedCommit = true;
       return result;
