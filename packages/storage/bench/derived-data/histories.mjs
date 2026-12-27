@@ -116,13 +116,16 @@ class History {
 
   compare(/** @type {string} */ what, /** @type {string[]} */ [ours, theirs]) {
     if (ours === theirs) return;
-    const withoutExcerpts = (/** @type {string} */ text) => text.replaceAll(/"excerpt":"(?:[^"\\]|\\.)*"/g, "");
+    // An excerpt, and the mark on its hit that it was cut short.
+    const withoutExcerpts = (/** @type {string} */ text) =>
+      text.replaceAll(/"excerpt":"(?:[^"\\]|\\.)*"|,"truncated":true/g, "");
     if (this.locked && withoutExcerpts(ours) === withoutExcerpts(theirs)) return this.count("excerpt only, behind");
     let at = 0;
     while (ours[at] === theirs[at]) at += 1;
     const [ourText, theirText] = [ours, theirs].map((text) => text.slice(Math.max(0, at - 150), at + 250));
     this.differences.push({
       seed: this.seed,
+      locked: this.locked,
       step: this.steps.length,
       what,
       after: this.steps.slice(-3),
