@@ -6423,6 +6423,16 @@
       },
       "issue": "#659",
       "reason": "The project is counted to one past the file's Sessions, whose number is kept, and once: vmSteps 10,998 -> 3,243, executions 24 -> 20. The answer is the same."
+    },
+    {
+      "to": {
+        "executions": 19,
+        "rows": 70,
+        "bytes": 7414,
+        "vmSteps": 3224
+      },
+      "issue": "#659",
+      "reason": "The project's number is read once for each file of a search: one read of one row less. The answer is the same."
     }
   ],
   "getTimeline (month)": [
