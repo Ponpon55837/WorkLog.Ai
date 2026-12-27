@@ -894,6 +894,13 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 32,114 -> 9,524, vmSteps 15,990 -> 10,229, executions 5 -> 8, rows 347 -> 186. Moved by keeping every derived fact once: bytes 9,524 -> 4,988, vmSteps 10,229 -> 13,518 (a shared file leads back to the Session's own record (31 -> 48 steps); its stored path text is no longer read)."
+    },
+    {
+      "to": {
+        "result": "0a2b0eb759e880ac89bb34e6781a6688"
+      },
+      "issue": "#659",
+      "reason": "回應移除 coverage.postingLimit 與空的 reason 鍵，加回去就等於舊值，其餘逐位元相同"
     }
   ],
   "getAttention (mixed sources)": [
