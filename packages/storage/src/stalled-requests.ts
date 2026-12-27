@@ -26,9 +26,10 @@ export interface RequestQueue {
  *   stalled(r) ⟺ processing(r) ∧ now − started_at(r) > timeout
  *   started_at(r) = max(claim, every read of its context and every write into it by the Agent)
  *
- * A stalled request is marked failed, so it can be tried again. Every read of a queue asks for this first, so with none stalled it takes no lock, and it never waits for one:
- * the next read finds what another writer kept this one from marking. A write that decides by a request's status asks
- * inside its own transaction: there the lock is held, so nothing is passed over.
+ * A stalled request is marked failed, so it can be tried again. Every read of a queue asks for this first, so with none
+ * stalled it takes no lock, and it never waits for one: the next read finds what another writer kept this one from
+ * marking. A write that decides by a request's status asks inside its own transaction: there the lock is held, so
+ * nothing is passed over.
  */
 export function failStalledRequests(
   db: DatabaseSync,

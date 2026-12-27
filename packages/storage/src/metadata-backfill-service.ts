@@ -713,8 +713,7 @@ export class MetadataBackfillService {
    *
    * A read moves a pending request to processing, so it times out even with nothing to fill. A read from the start
    * completes it when no source keeps a gap (`SOURCE_GAP_SQL`); a cursor page completes nothing.
-   */
-  /**
+   *
    * `whatIsLeft`: the read of the items a batch left open. A failed request still takes its writes, so that read is not
    * refused for it.
    */
