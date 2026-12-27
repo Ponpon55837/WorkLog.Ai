@@ -1,15 +1,19 @@
-// Seeds one synthetic database per scenario with a tree's build: `seed.mjs <tree> <outDir>`. The first finalize goes
+// Seeds one synthetic database per scenario with a tree's build: `seed.mjs <tree> <outDir> [scenarios.mjs]`. The first finalize goes
 // through the built MCP server with the arguments the subject is later told to send again, so the repeat matches it.
 import console from "node:console";
 import process from "node:process";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { scenarioFolder } from "../comprehension-p3/grade.mjs";
 import { connect } from "./client.mjs";
-import { requestOf, SCENARIOS } from "./worlds.mjs";
+import { requestOf } from "./worlds.mjs";
 
-const [tree, out] = process.argv.slice(2).map((path) => resolve(path));
+const [tree, out, scenarios = join(import.meta.dirname, "worlds.mjs")] = process.argv
+  .slice(2)
+  .map((path) => resolve(path));
+const { SCENARIOS } = await import(pathToFileURL(scenarios));
 const { WorkIntelligenceStore } = await import(join(tree, "packages/storage/dist/index.js"));
 const GIT = ["-c", "user.name=seed", "-c", "user.email=seed@example.invalid"];
 
