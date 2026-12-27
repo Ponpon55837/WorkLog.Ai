@@ -84,6 +84,7 @@ describe("the first rows of the waiting list", () => {
     for (let seed = SEED; seed < SEED + HISTORIES; seed += 1) {
       const world = new AttentionWorld(db, truth, seed + 2_000_000);
       const projects = Array.from({ length: world.pick([1, 3, 9]) }, () => world.project());
+      if (world.chance(0.2)) oneRowEach(world, 55);
       for (let step = 0; step < 60; step += 1) world.step();
       settleAttention(db);
       const scopes: Scope[] = [
@@ -101,7 +102,7 @@ describe("the first rows of the waiting list", () => {
       }
     }
     console.log(`${HISTORIES} histories from ${SEED}: ${JSON.stringify(seen)}`);
-    expect(seen.longest).toBeGreaterThan(7);
+    expect(seen.longest).toBeGreaterThan(50);
   });
 
   it("are 50 for a request that names no number, and 20 for a cursor that names none", () => {
