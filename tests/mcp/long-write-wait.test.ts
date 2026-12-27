@@ -52,6 +52,19 @@ describe("an MCP process and another process's long write", () => {
     expect(inspectDatabase(databasePath).highestMigration).toBe(LATEST_SCHEMA_VERSION);
   }, 60_000);
 
+  it("leaves an old file as it is at the start, and upgrades it at the first call", async () => {
+    const { sandbox, databasePath } = world();
+    createOldSchemaDatabase(databasePath, sandbox.projectRoot);
+    const client = new StdioJsonRpcClient(sandbox.spawnEntry("apps/mcp/src/index.ts"));
+    await client.initialize();
+    expect(inspectDatabase(databasePath).highestMigration).toBeLessThan(LATEST_SCHEMA_VERSION);
+    await client.request("tools/call", {
+      name: "work_read",
+      arguments: { operation: "work_get_project_status", arguments: { projectRoot: sandbox.projectRoot } },
+    });
+    expect(inspectDatabase(databasePath).highestMigration).toBe(LATEST_SCHEMA_VERSION);
+  }, 60_000);
+
   it("gives a tool call 45 seconds for all it waits for, the open included, and the start none", async () => {
     const { databasePath } = world();
     const left: Array<[atStart: boolean, ms: number]> = [];
