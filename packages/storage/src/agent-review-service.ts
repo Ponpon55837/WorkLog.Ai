@@ -94,7 +94,7 @@ import {
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
 import { lastConfirmationOf } from "./knowledge-feedback.js";
-import { runImmediateTransaction, supplement } from "./sqlite-transaction.js";
+import { supplement } from "./sqlite-transaction.js";
 import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import type { InDoubtResult } from "./knowledge-doubt.js";
@@ -665,13 +665,13 @@ export class AgentReviewService {
     const asked = this.resolve(input);
     if ("outcome" in asked) return asked;
     const { requestId, scope } = asked;
-    const claim = (): void => {
+    const claim = (now: string): void => {
       this.db
         .prepare(
           `UPDATE agent_review_requests SET status = 'processing', started_at = ?, failure_reason = NULL
            WHERE id = ? AND status IN ${OPEN_STATUSES}`,
         )
-        .run(nowIso(), requestId);
+        .run(now, requestId);
     };
     const read = (): AgentReviewContextResult | undefined => {
       const request = this.request(requestId);

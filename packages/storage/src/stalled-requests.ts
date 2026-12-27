@@ -46,8 +46,7 @@ export function failStalledRequests(
 }
 
 /** The Agent wrote into the request or read its context: only a processing row moves, so no status changes. */
-export function markActive(db: DatabaseSync, { table }: RequestQueue, requestId: string): void {
-  const now = nowIso();
+export function markActive(db: DatabaseSync, { table }: RequestQueue, requestId: string, now = nowIso()): void {
   runImmediateTransaction(db, () =>
     db
       .prepare(`UPDATE ${table} SET started_at = ? WHERE id = ? AND status = 'processing' AND started_at < ?`)
@@ -56,44 +55,31 @@ export function markActive(db: DatabaseSync, { table }: RequestQueue, requestId:
 }
 
 /**
- * `markActive` for a read, unless the request has stalled: then it is failed, and no mark brings it back. A read answers
- * the same when another writer holds the lock, and leaves both to the next one. A project the scope no longer allows is
- * not marked.
- */
-export function markRead<Identity extends object>(
-  db: DatabaseSync,
-  queue: RequestQueue,
-  scope: WriteScope<Identity>,
-  requestId: string,
-): void {
-  runReadUpkeep(() =>
-    withoutBusyWait(db, () =>
-      writeFor(db, scope, UNDER_LOCK, () => {
-        failStalledRequests(db, queue);
-        markActive(db, queue, requestId);
-      }),
-    ),
-  );
-}
-
-/**
- * The context of a request, all of one snapshot. `read` answers undefined for a request that must first be claimed: only
- * then is the lock waited for, and the claim and the answer are one transaction. After `claim`, `read` always answers.
+ * The context of a request, all of one snapshot. The Agent takes the request first: a stalled one fails, `claim` starts
+ * one it may start, and a processing one is marked active. `read` answers undefined for a request that must be taken
+ * before it can be read: only then is the lock waited for, and the taking and the answer are one transaction. A
+ * processing request answers the same while another writer holds the lock, and its mark is left to the next read.
  */
 export function readContext<Answer, Identity extends object>(
   db: DatabaseSync,
   queue: RequestQueue,
   scope: WriteScope<Identity>,
   requestId: string,
-  claim: () => void,
+  claim: (now: string) => void,
   read: () => Answer | undefined,
 ): Answer | Refusal<Identity> {
-  const row = db.prepare(`SELECT status FROM ${queue.table} WHERE id = ?`).get(requestId);
-  if (row?.status === "processing") markRead(db, queue, scope, requestId);
-  const claimed = (): Answer => {
+  const take = (): void => {
+    const now = nowIso();
     failStalledRequests(db, queue);
-    claim();
+    claim(now);
+    markActive(db, queue, requestId, now);
+  };
+  const taken = (): Answer => {
+    take();
     return read()!;
   };
-  return readFor(db, scope, read) ?? writeFor(db, scope, UNDER_LOCK, claimed);
+  const row = db.prepare(`SELECT status FROM ${queue.table} WHERE id = ?`).get(requestId);
+  if (row?.status === "processing")
+    runReadUpkeep(() => withoutBusyWait(db, () => writeFor(db, scope, UNDER_LOCK, take)));
+  return readFor(db, scope, read) ?? writeFor(db, scope, UNDER_LOCK, taken);
 }

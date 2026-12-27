@@ -957,7 +957,7 @@ export class ReportSynthesisService {
       SYNTHESIS_REQUESTS,
       scope,
       requestId,
-      () => this.claim(requestId),
+      (now) => this.claim(requestId, now),
       () => this.contextOf(options),
     );
   }
@@ -1256,7 +1256,7 @@ export class ReportSynthesisService {
     return { request, calendar };
   }
 
-  private claim(requestId: string): void {
+  private claim(requestId: string, now: string): void {
     this.db
       .prepare(
         // `read_revision` is the counter before this write, so a source changed later has a greater `content_seq`.
@@ -1264,7 +1264,7 @@ export class ReportSynthesisService {
            read_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
          WHERE id = ? AND status = 'pending'`,
       )
-      .run(nowIso(), requestId);
+      .run(now, requestId);
   }
 
   /** The first page frames its sources with the period's block and the coverage; a cursor page reads neither. */

@@ -661,7 +661,7 @@ export class KnowledgeCandidateService {
       CANDIDATE_REQUESTS,
       scope,
       requestId,
-      () => this.claim(requestId),
+      (now) => this.claim(requestId, now),
       () => this.claimed(requestId),
     );
     if (!("sources" in claimed)) return refuse(claimed);
@@ -1090,13 +1090,13 @@ export class KnowledgeCandidateService {
     return requestId ? { requestId, scope: forFolder(decision) } : noOpenRequest(undefined);
   }
 
-  private claim(requestId: string): void {
+  private claim(requestId: string, now: string): void {
     this.db
       .prepare(
         `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL
          WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
       )
-      .run(nowIso(), requestId);
+      .run(now, requestId);
   }
 
   /** Undefined while the request is open and not claimed. */

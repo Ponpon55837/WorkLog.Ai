@@ -217,20 +217,20 @@ describe("metadata backfill request completion", () => {
 });
 
 describe("metadata backfill request cancelled while it is being read", () => {
-  /** A read whose answer budget, first asked for between its row and its write, has another process cancel the request. */
+  /** A read that another process cancels the request of after its look at the row and ahead of its first write. */
   function readWhileCancelling(f: Fixture, requestId: string) {
     const other = new WorkIntelligenceStore(f.db.location()!);
     onTestFinished(() => other.close());
     let cancelled = false;
-    const frame = () => {
-      if (!cancelled) other.cancelMetadataBackfillRequest(requestId);
-      cancelled = true;
-      return 0;
+    const exec = f.db.exec.bind(f.db);
+    f.db.exec = (sql) => {
+      if (sql === "BEGIN IMMEDIATE" && !cancelled) {
+        cancelled = true;
+        other.cancelMetadataBackfillRequest(requestId);
+      }
+      exec(sql);
     };
-    f.store.getMetadataBackfillContext({
-      requestId,
-      budget: { capacity: Number.MAX_SAFE_INTEGER, frame, weigh: () => 1 },
-    });
+    f.store.getMetadataBackfillContext({ requestId });
     expect(cancelled).toBe(true);
   }
 

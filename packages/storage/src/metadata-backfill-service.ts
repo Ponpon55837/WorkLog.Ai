@@ -692,8 +692,8 @@ export class MetadataBackfillService {
       BACKFILL_REQUESTS,
       scope,
       requestId,
-      () => {
-        this.startRequest(requestId);
+      (now) => {
+        this.startRequest(requestId, now);
         if (options.cursor === undefined) this.completeFilled(requestId);
       },
       () => this.contextOf(options),
@@ -766,8 +766,9 @@ export class MetadataBackfillService {
           reason: "這筆 metadata 回補請求已取消；不允許再寫入 Session。",
         };
       }
-      this.startRequest(request.id);
-      markActive(this.db, BACKFILL_REQUESTS, request.id);
+      const now = nowIso();
+      this.startRequest(request.id, now);
+      markActive(this.db, BACKFILL_REQUESTS, request.id, now);
       return this.applyObservedBackfill(input, observed, request);
     });
     if (applied.outcome === "not_found") {
@@ -777,12 +778,12 @@ export class MetadataBackfillService {
   }
 
   /** Moves a pending request to processing, in the caller's write transaction. */
-  private startRequest(requestId: string): void {
+  private startRequest(requestId: string, now: string): void {
     this.db
       .prepare(
         "UPDATE metadata_backfill_requests SET status = 'processing', started_at = ? WHERE id = ? AND status = 'pending'",
       )
-      .run(nowIso(), requestId);
+      .run(now, requestId);
   }
 
   /** The batch, one Session at a time, in the caller's write transaction; `request` is the one it was asked for. */
