@@ -207,8 +207,9 @@ export const NAMED_READ_INDEXES = {
   },
   idx_path_stats_rank: {
     table: "path_stats",
+    // Ascending and read backwards: paths arrive in time order, and a descending key would split each page in half.
     sql: `CREATE INDEX idx_path_stats_rank
-        ON path_stats(project, session_count DESC, failed_count DESC, last_changed_at DESC, path_key)`,
+        ON path_stats(project, session_count, failed_count, last_changed_at, path_key DESC)`,
   },
   idx_sessions_completed: {
     table: "sessions",
