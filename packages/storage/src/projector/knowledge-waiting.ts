@@ -26,7 +26,7 @@ import { normalizePath, type PathContext } from "../search-text.js";
 import { NEWEST_FIRST_SQL, ofPathRowId, pathsOfSession } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
 import type { PathHash } from "./path-hash.js";
-import type { ProjectionRow } from "./projector.js";
+import type { PrepareOnce, ProjectionRow } from "./projector.js";
 import type { PathRow } from "./session-paths.js";
 
 /** Of the newest changes of a path at most one is a Knowledge's own, as a Session has one counted row per path. */
@@ -201,9 +201,9 @@ export function subjectOf(project: PathContext, entries: readonly string[]): Sub
  * per context: SQLite bounds a range by the first column alone of `(project_name, root_path) > (?, ?)`, which would
  * read every row of the context again.
  */
-function contextsOf(db: DatabaseSync, project: number): PathContext[] {
+function contextsOf(prepare: PrepareOnce, project: number): PathContext[] {
   const after = (condition: string) =>
-    db.prepare(
+    prepare(
       `SELECT w.project_name AS name, w.root_path AS rootPath FROM ${throughIndex("idx_knowledge_waiting_context", "w")}
        WHERE w.project = ? AND ${condition} ORDER BY w.project_name, w.root_path LIMIT 1`,
     );
@@ -220,8 +220,8 @@ function contextsOf(db: DatabaseSync, project: number): PathContext[] {
 }
 
 /** The Knowledge of a project that match one of `paths` (path keys), through the pattern keys: O(candidates x paths). */
-function matching(db: DatabaseSync, project: number, paths: readonly string[]): Array<Subject & { held: Held }> {
-  const contexts = contextsOf(db, project);
+function matching(prepare: PrepareOnce, project: number, paths: readonly string[]): Array<Subject & { held: Held }> {
+  const contexts = contextsOf(prepare, project);
   if (contexts.length === 0) return [];
   const keys = new Set(
     contexts.flatMap((context) =>
@@ -231,16 +231,14 @@ function matching(db: DatabaseSync, project: number, paths: readonly string[]): 
       ),
     ),
   );
-  const rows = db
-    .prepare(
-      `SELECT ${HELD_ROW_SQL}
+  const rows = prepare(
+    `SELECT ${HELD_ROW_SQL}
        FROM (SELECT DISTINCT a.knowledge_id AS id
              FROM json_each(?) AS wanted CROSS JOIN ${throughIndex("idx_knowledge_applies_key", "a")}
                ON a.key_hash = wanted.value AND a.status IN (${KNOWLEDGE_STATUSES.map(() => "?").join(", ")})
                  AND a.project = ?) AS candidate
        CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = candidate.id`,
-    )
-    .all(JSON.stringify([...keys]), ...KNOWLEDGE_STATUSES, project) as unknown as HeldRow[];
+  ).all(JSON.stringify([...keys]), ...KNOWLEDGE_STATUSES, project) as unknown as HeldRow[];
   return rows.flatMap((row) => {
     const subject = toSubject(row);
     if (!paths.some((path) => subject.matches(comparable(path, subject.context)))) return [];
@@ -249,14 +247,14 @@ function matching(db: DatabaseSync, project: number, paths: readonly string[]): 
 }
 
 /** Writes what each Knowledge holds, those that hold it already left alone: one statement, whatever their number. */
-function store(db: DatabaseSync, held: ReadonlyMap<number, Held>): void {
+function store(prepare: PrepareOnce, held: ReadonlyMap<number, Held>): void {
   if (held.size === 0) return;
   const rows = [...held].map(([seq, { latest, previous }]) => [
     seq,
     ...[latest, previous].flatMap((change) => [change?.at ?? null, change?.seq ?? null]),
   ]);
   const valueOf = (index: number) => `json_extract(held.value, '$[${index + 1}]')`;
-  db.prepare(
+  prepare(
     `UPDATE knowledge_waiting AS w SET ${LATEST_COLUMNS.map((column, index) => `${column} = ${valueOf(index)}`).join(", ")}
      FROM json_each(?) AS held WHERE w.walk_seq = json_extract(held.value, '$[0]')
        AND (${LATEST_COLUMNS.map((column, index) => `w.${column} IS NOT ${valueOf(index)}`).join(" OR ")})`,
@@ -382,7 +380,7 @@ export function findAgain(db: DatabaseSync, hash: PathHash, seqs: Iterable<numbe
   const held = new Map<number, Held>(subjects.map(({ seq }) => [seq, {}]));
   for (const group of walkGroups(subjects.filter(({ patterns }) => patterns.length > 0)))
     for (const [{ seq }, found] of findLatest(db, hash, group)) held.set(seq, found);
-  store(db, held);
+  store((sql) => db.prepare(sql), held);
 }
 
 /**
@@ -390,14 +388,14 @@ export function findAgain(db: DatabaseSync, hash: PathHash, seqs: Iterable<numbe
  * ones, and an earlier baseline can bring back one that was not kept; a later one only drops those up to it.
  */
 export function afterWaitingRow(
-  db: DatabaseSync,
+  prepare: PrepareOnce,
   removed: readonly ProjectionRow[],
   added: readonly ProjectionRow[],
 ): number[] {
   const before = new Map(removed.map((row) => [row.walk_seq, row]));
   const rows = added as unknown as Array<ProjectionRow & PatternRow>;
   for (const slot of ["latest", "previous"]) {
-    const drop = db.prepare(
+    const drop = prepare(
       `UPDATE knowledge_waiting SET ${slot}_at = NULL, ${slot}_walk_seq = NULL
        WHERE walk_seq = ? AND ${slot}_at <= baseline_at`,
     );
@@ -416,43 +414,45 @@ export function afterWaitingRow(
  * takes this Session in at its place; of those that had it, the ones it no longer holds at the same place are returned.
  * All rows of a Session share its place in the order.
  */
-export function afterSessionPaths(db: DatabaseSync, removed: readonly PathRow[], added: readonly PathRow[]): number[] {
+export function afterSessionPaths(
+  prepare: PrepareOnce,
+  removed: readonly PathRow[],
+  added: readonly PathRow[],
+): number[] {
   const arrived = added.filter(({ counted }) => counted);
   const first = arrived[0];
   if (first) {
     const change = { at: first.completed_at, seq: ofPathRowId(first.id).walkSeq };
     const paths = arrived.map((row) => row.path_key);
     const placed = new Map<number, Held>();
-    for (const subject of matching(db, first.project, paths)) {
+    for (const subject of matching(prepare, first.project, paths)) {
       const { seq, ownSeq, held, baseline } = subject;
       const before = [held.latest, held.previous].find((each) => each?.seq === change.seq);
       // Gone back in time, another Session may be before it: `lostBy` finds the old place gone.
       if (ownSeq === change.seq || (before && isNewer(before, change))) continue;
       placed.set(seq, withChange(held, change, baseline));
     }
-    store(db, placed);
+    store(prepare, placed);
   }
   const left = removed.find(({ counted }) => counted);
-  return left ? lostBy(db, ofPathRowId(left.id).walkSeq) : [];
+  return left ? lostBy(prepare, ofPathRowId(left.id).walkSeq) : [];
 }
 
 /** The Knowledge that hold the Session, but whose patterns match none of its present rows at that place. */
-function lostBy(db: DatabaseSync, session: number): number[] {
+function lostBy(prepare: PrepareOnce, session: number): number[] {
   const holding = (column: string, index: Parameters<typeof throughIndex>[0]) =>
-    db
-      .prepare(`SELECT ${HELD_ROW_SQL} FROM ${throughIndex(index, "w")} WHERE w.${column} = ?`)
-      .all(session) as unknown as HeldRow[];
+    prepare(`SELECT ${HELD_ROW_SQL} FROM ${throughIndex(index, "w")} WHERE w.${column} = ?`).all(
+      session,
+    ) as unknown as HeldRow[];
   const holders = [
     ...holding("latest_walk_seq", "idx_knowledge_waiting_latest_session"),
     ...holding("previous_walk_seq", "idx_knowledge_waiting_previous_session"),
   ];
   if (holders.length === 0) return [];
-  const rows = db
-    .prepare(
-      `SELECT sp.project, sp.path_key, sp.completed_at AS at
+  const rows = prepare(
+    `SELECT sp.project, sp.path_key, sp.completed_at AS at
        FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("?1")} AND sp.counted = 1`,
-    )
-    .all(session) as Array<{ project: number; path_key: string; at: number }>;
+  ).all(session) as Array<{ project: number; path_key: string; at: number }>;
   return holders.flatMap((holder) => {
     const subject = toSubject(holder);
     const { latest, previous } = heldOf(holder);

@@ -439,11 +439,11 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
         : [],
     enumerate: owners,
     expand: knowledgeOfProject,
-    onDifference(db, table, removed, added, prepare) {
-      if (table === "knowledge_waiting") return afterWaitingRow(db, removed, added).map(String);
+    onDifference(_db, table, removed, added, prepare) {
+      if (table === "knowledge_waiting") return afterWaitingRow(prepare, removed, added).map(String);
       if (table !== "session_path_sets") return [];
       const paths = writePaths(prepare, removed[0], added[0]);
-      return afterSessionPaths(db, paths.removed, paths.added).map(String);
+      return afterSessionPaths(prepare, paths.removed, paths.added).map(String);
     },
     finish: (db, knowledge) => findAgain(db, hash, [...knowledge].map(Number)),
   };
