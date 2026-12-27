@@ -517,7 +517,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
         return;
       }
 
-      const known = knownFailure(error);
+      const known = knownFailure(store.explainFailure(error));
       if (known) {
         sendError(response, known.status, known.message, undefined, known.code);
         return;

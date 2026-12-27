@@ -1029,6 +1029,7 @@ export class WorkIntelligenceStore {
       readOnly: this.readOnly,
       doubt: this.knowledgeDoubt,
       pages: () => this.knowledgePages.remindersById(),
+      explainFailure: (error) => this.explainFailure(error),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
@@ -1117,6 +1118,11 @@ export class WorkIntelligenceStore {
   /** Whether an answer that waited for the projection can now be asked again. One statement. */
   public hasCaughtUp(projection: ProjectionDefinition): boolean {
     return hasCaughtUp(this.db, projection);
+  }
+
+  /** The error to answer a failed operation with: `DATABASE_SCHEMA_CHANGED` once a newer build upgraded the file. */
+  public explainFailure(error: unknown): unknown {
+    return this.schemaWriteGate.explain(error);
   }
 
   public withCompatibleSchema<T>(schemaVersion: number, operation: () => T): T {

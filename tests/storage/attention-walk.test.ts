@@ -47,7 +47,11 @@ const dataRevision = () => Number(truth.all("SELECT data_revision AS at FROM cha
 
 function walkAt(world: AttentionWorld, examine = 5_000): AttentionWalk {
   const doubt = new KnowledgeDoubtReader(db, false);
-  return new AttentionWalk(db, { doubt, pages }, { examine, now: () => instant(world.now) });
+  return new AttentionWalk(
+    db,
+    { doubt, pages, explainFailure: (error) => error },
+    { examine, now: () => instant(world.now) },
+  );
 }
 
 function pageOf(walk: AttentionWalk, query: AttentionQuery): AttentionPage {
@@ -366,6 +370,7 @@ describe("the waiting list read page by page", () => {
       const walk = new AttentionWalk(other.databaseHandle, {
         doubt,
         pages: () => other["knowledgePages"].remindersById(),
+        explainFailure: (error) => error,
       });
       const page = pageOf(walk, {});
       expect(page.items.map(({ kind }) => kind)).toEqual(["decision", "metadata", "outstanding"]);

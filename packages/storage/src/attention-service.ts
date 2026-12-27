@@ -13,7 +13,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { type ReminderFacts, seenRevisionOf, sourceRevisionOf } from "./attention-facts.js";
 import { attentionItemId, AttentionItems } from "./attention-items.js";
 import { AttentionSources } from "./attention-sources.js";
-import { AttentionWalk, type AttentionWalkDependencies } from "./attention-walk.js";
+import { AttentionWalk, throwIfUpgraded, type AttentionWalkDependencies } from "./attention-walk.js";
 import { refusal } from "./policy-helper.js";
 import { KNOWLEDGE_PAGE_STATE } from "./projector/knowledge-page-state.js";
 import { catchUpForRead } from "./projector/read-gate.js";
@@ -106,7 +106,8 @@ export class AttentionService {
       try {
         this.dependencies.refreshRequests(kind);
         return false;
-      } catch {
+      } catch (error) {
+        throwIfUpgraded(this.dependencies, error);
         return true;
       }
     });
