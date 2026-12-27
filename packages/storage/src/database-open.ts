@@ -243,13 +243,22 @@ const EXCLUDE = (lock: DatabaseSync): void => {
 };
 
 /**
+ * U, the announcement of an upgrade: RESERVED on the same file, which coexists with every S and excludes another U. Shown
+ * to be held (rule W), and the operating system takes it back when its holder dies.
+ */
+const ANNOUNCE = (lock: DatabaseSync): void => {
+  lock.exec("BEGIN IMMEDIATE");
+  assertWriteLock(lock);
+};
+
+/**
  * The name lock of `name` (T(p)) in one mode, on lock(p) = T(p) + ".name-lock", held by the returned connection until it
- * closes (`SHARE`, `EXCLUDE`).
- * S and X are taken by this one function against one deadline D = now + attemptMs on the monotonic clock, which covers
+ * closes (`SHARE`, `EXCLUDE`, `ANNOUNCE`).
+ * All are taken by this one function against one deadline D = now + attemptMs on the monotonic clock, which covers
  * opening the lock file, its journal setting and the wait for the lock, each run through `untilDeadline`; at D the last
  * busy error SQLite gave goes up as it is. Any failure that is not busy (permissions, a full disk, I/O) goes up at once.
  */
-function lockName(name: DatabaseName, attemptMs: number, begin: typeof SHARE | typeof EXCLUDE): DatabaseSync {
+function lockName(name: DatabaseName, attemptMs: number, begin: typeof SHARE): DatabaseSync {
   const deadline = performance.now() + waitMs(attemptMs);
   let busy: unknown;
   const whenBusy = (error: unknown): undefined => {
@@ -297,6 +306,25 @@ function shareDatabaseName(path: string, attemptMs: number): DatabaseSync | unde
   const lock = `${name}${NAME_LOCK_MARK}`;
   if (!lstatSync(lock, { throwIfNoEntry: false }) && onReadOnlyFileSystem(nodePath.dirname(lock))) return undefined;
   return lockName(name, attemptMs, SHARE);
+}
+
+/**
+ * U on the name of `path` until the returned connection closes. Every upgrade takes it before the write lock, so while
+ * it is held by another, that other is upgrading or next in line to: a wait here is a wait for an upgrade, which the
+ * write lock alone cannot tell from any other write. (X also has RESERVED while it is being taken, for at most its own
+ * 5 s.) SQLite's busy error once `attemptMs` has passed. It only informs: the write lock alone keeps two upgrades apart,
+ * so where U cannot be taken (a stable file, a lock file this user cannot write) the answer is `undefined` and the
+ * upgrade goes on without it. A build before 1.8.0 does not take it.
+ */
+export function announceUpgrade(path: string, attemptMs: number): DatabaseSync | undefined {
+  const name = databaseName(path);
+  if (isStableFile(name)) return undefined;
+  try {
+    return lockName(name, attemptMs, ANNOUNCE);
+  } catch (error) {
+    if (isDatabaseBusyError(error)) throw error;
+    return undefined;
+  }
 }
 
 function closingBoth(db: DatabaseSync, share: DatabaseSync): DatabaseSync {

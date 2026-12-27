@@ -718,7 +718,7 @@ export interface WorkIntelligenceStoreOptions {
   expectedSchemaVersion?: number;
   /** So a file swapped away after verification is reported instead of silently replaced by a new empty database. */
   requireExistingDatabase?: boolean;
-  /** How long a pending migration waits for another process's write lock before failing with `DATABASE_BUSY`. */
+  /** How long a pending migration waits for another process's upgrade or write lock before failing with `DATABASE_BUSY`. */
   migrationLockTimeoutMs?: number;
   /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
   upgradeFence?: () => UpgradeFenceVerdict;
