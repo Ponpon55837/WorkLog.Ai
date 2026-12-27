@@ -6433,6 +6433,16 @@
       },
       "issue": "#659",
       "reason": "The project's number is read once for each file of a search: one read of one row less. The answer is the same."
+    },
+    {
+      "to": {
+        "executions": 20,
+        "rows": 71,
+        "bytes": 7422,
+        "vmSteps": 3245
+      },
+      "issue": "#659",
+      "reason": "One read of at most 16 index rows tells that a file's size is kept, so a file of many renames away from it is not read whole. The answer is the same."
     }
   ],
   "getTimeline (month)": [
