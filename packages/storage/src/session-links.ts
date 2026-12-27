@@ -59,16 +59,6 @@ function detailItem(row: LinkCandidate): SessionLinkRecord | undefined {
   };
 }
 
-/** The live and removed links of a pair, in both directions. */
-export function pairLinks(db: DatabaseSync, sessionId: string, relatedSessionId: string): PairLink[] {
-  return db
-    .prepare(
-      `SELECT id, session_id, relation, removed_at FROM session_links
-       WHERE (session_id = ? AND related_session_id = ?) OR (session_id = ? AND related_session_id = ?)`,
-    )
-    .all(sessionId, relatedSessionId, relatedSessionId, sessionId) as PairLink[];
-}
-
 /** Whether the live links of the pair already are what `input` asks for. With no relation, any link of the pair is. */
 export function answersLinkRequest(live: readonly PairLink[], input: LinkSessionsInput): boolean {
   if (!input.linked) return live.length === 0;
