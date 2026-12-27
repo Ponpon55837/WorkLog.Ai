@@ -1,6 +1,7 @@
 import { type DatabaseSync, StatementSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  applyDeletions,
   isProjectionCurrent,
   resetProjection,
   runProjectionSlice,
@@ -8,6 +9,7 @@ import {
   projectionStanding,
 } from "../../packages/storage/src/projector/projector.js";
 import { PROJECTIONS } from "../../packages/storage/src/projector/projections.js";
+import { KeptCountError } from "../../packages/storage/src/projector/row-difference.js";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { observeReads } from "../helpers/observe-reads.js";
@@ -1370,5 +1372,38 @@ describe("projector: cases a mutant passed", () => {
     }
     reset(db, BAD);
     check();
+  });
+
+  it("a deletion that finds a count of one projection wrong finishes the next one with keys of its own only", () => {
+    // The first leaves a key to its own `finish` for the row of `a`, then finds its counts wrong for that of `b`.
+    const WRONG: ProjectionDefinition = {
+      ...F,
+      onDifference: (_db, table, removed) => {
+        if (removed.some(({ src }) => src === "b")) throw new KeptCountError("toy_cited", table);
+        return ["left by f"];
+      },
+      finish: () => {},
+    };
+    const finished: string[] = [];
+    const NEXT: ProjectionDefinition = {
+      ...S,
+      onDifference: (_db, _table, removed) => removed.map(({ item }) => String(item)),
+      finish: (_db, keys) => void finished.push(...keys),
+    };
+    const db = toy(F, S);
+    addGroup(db, "g", "label");
+    for (const id of ["a", "b"]) {
+      addItem(db, id, "g");
+      addRef(db, `ref-${id}`, id, "x");
+    }
+    settle(db, F);
+    settle(db, S);
+    runImmediateTransaction(db, () => {
+      for (const id of ["a", "b"]) run(db, "DELETE FROM toy_items WHERE id = ?", id);
+      applyDeletions(db, [WRONG, NEXT]);
+    });
+    expect(finished).toEqual(["a", "b"]);
+    expect(stored(db)).toEqual({ cites: [], cited: [], labels: [] });
+    expect(all(db, "SELECT name FROM projection_state")).toEqual([{ name: "s" }]);
   });
 });
