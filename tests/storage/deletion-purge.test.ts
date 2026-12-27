@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -179,6 +179,36 @@ describe("what a permanent deletion owes the full-text indexes", () => {
     // Still the single file, in rollback-journal mode, that a backup is known by.
     expect([...readFileSync(file).subarray(18, 20)]).toEqual([1, 1]);
     expect(owed(store.databaseHandle)).toBe(2);
+  });
+
+  it("goes into no backup of an upgrade, whose every attempt uses the same one", () => {
+    const { directory, store, db, first } = fixture();
+    owedAfterDeleting(store, first);
+    const { databasePath } = store;
+    db.exec("DROP TABLE knowledge_applies; DELETE FROM schema_migrations WHERE version = 80");
+    stores.splice(stores.indexOf(store), 1);
+    store.close();
+    const backups = join(directory, "backups");
+    const kept = () => readdirSync(backups).filter((name) => name.includes("-pre-migration-"));
+    // The first statement after the backup.
+    const exec = DatabaseSync.prototype.exec;
+    const failing = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql) {
+      if (sql.includes("CREATE TABLE IF NOT EXISTS sessions")) throw new Error("injected migration failure");
+      return exec.call(this, sql);
+    });
+    expect(() => open(directory)).toThrow(expect.objectContaining({ code: "DATABASE_MIGRATION_FAILED" }));
+    const made = kept();
+    expect(made).toHaveLength(1);
+    expect(inFile(join(backups, made[0]!), FIRST)).toBe(false);
+    // The database still owes what its backup was cleared of.
+    expect(inFile(databasePath, FIRST)).toBe(true);
+    expect(() => open(directory)).toThrow(expect.objectContaining({ code: "DATABASE_MIGRATION_FAILED" }));
+    expect(kept()).toEqual(made);
+    failing.mockRestore();
+
+    const upgraded = open(directory);
+    expect(kept()).toEqual(made);
+    expect(owed(upgraded.databaseHandle)).toBe(2);
   });
 
   it.each([
