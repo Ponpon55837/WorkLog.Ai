@@ -298,12 +298,12 @@ describe("sweep: the pure step", () => {
     expect(finished().slice(1)).toEqual([6, 11]);
   });
 
-  it("the product builds the search index first, then the shortest first", () => {
+  it("the product builds what readers miss the most for the time it takes first", () => {
     expect(PROJECTIONS.map(({ name }) => name)).toEqual([
-      "search",
       "knowledge_page_state",
-      "session_text",
+      "search",
       "session_paths",
+      "session_text",
     ]);
   });
 
