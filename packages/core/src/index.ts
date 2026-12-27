@@ -504,6 +504,13 @@ export interface OutstandingItemRejectionReason {
   requestId?: string;
 }
 
+/**
+ * Why a finalize's answer still lists an item it did not close. `open_now`: what refused it no longer does, and nothing
+ * else stands in the way.
+ */
+export type FinalizeItemReason =
+  OutstandingItemRejectionReason | { id: string; list: "resolved" | "superseded"; code: "open_now"; requestId?: never };
+
 export interface ResolveOutstandingItemsInput {
   sessionId: string;
   resolvedOutstandingItemIds?: string[];
@@ -2452,7 +2459,7 @@ export interface FinalizedSessionResult {
     unresolvedIds: string[];
     unsupersededIds?: string[];
     message: string;
-    reasons: OutstandingItemRejectionReason[];
+    reasons: FinalizeItemReason[];
     hint?: string;
   };
   /** Present only when removing nextSteps closed this Session's own pending items; they are not_needed, not completed. */

@@ -39,6 +39,21 @@ export function segmentLengthWarnings(startedAt: string | undefined, completedAt
   return completed - started > LONG_SEGMENT_WARNING_DAYS * DAY_MS ? [["long_segment", started, completed]] : [];
 }
 
+/**
+ * The warnings of the call that wrote which still hold of the record: a long segment as its two times stand now; the
+ * other two are about the completion (their first instant), so only while that is the record's.
+ */
+export function stillUnusual(
+  warnings: readonly TimeWarning[],
+  record: { startedAt?: string; completedAt: string },
+): TimeWarning[] {
+  const completed = Date.parse(record.completedAt);
+  return warnings.flatMap((warning) => {
+    if (warning[0] === "long_segment") return segmentLengthWarnings(record.startedAt, record.completedAt);
+    return warning[1] === completed ? [warning] : [];
+  });
+}
+
 export function startedAfterCompletedWarning(startedAt: string, completedAt: string): TimeWarning {
   return ["started_after_completed", Date.parse(completedAt), Date.parse(startedAt)];
 }
