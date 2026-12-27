@@ -26,6 +26,22 @@ afterEach(async () => harness.cleanup());
 const attentionCalls = () =>
   harness.calls.map(({ url }) => url).filter(({ pathname }) => pathname === "/api/attention");
 
+/** The App's change stream, stubbed: `change` is the server announcing a write. */
+function stubChangeStream() {
+  const listeners = new Map<string, () => void>();
+  class Stream {
+    public static readonly OPEN = 1;
+    public readonly readyState = Stream.OPEN;
+    public addEventListener(type: string, listener: () => void): void {
+      listeners.set(type, listener);
+    }
+    public close(): void {}
+  }
+  vi.stubGlobal("EventSource", Stream);
+  vi.stubGlobal("document", { visibilityState: "visible", addEventListener() {}, removeEventListener() {} });
+  return { change: () => listeners.get("changed")?.() };
+}
+
 /** A list of fictional ids served two to a page; a cursor is the id the page ended at, as a keyset is. */
 function listServer(ids: string[]) {
   const server = { ids, fails: false, hold: undefined as Promise<void> | undefined };
@@ -37,7 +53,13 @@ function listServer(ids: string[]) {
     const from = after ? server.ids.filter((id) => id <= after).length : 0;
     const items = server.ids.slice(from, from + 2);
     const next = from + 2 < server.ids.length ? items.at(-1) : undefined;
-    return { ...page(items.map((id) => ({ id })), next), total: server.ids.length };
+    return {
+      ...page(
+        items.map((id) => ({ id })),
+        next,
+      ),
+      total: server.ids.length,
+    };
   });
   return server;
 }
@@ -234,6 +256,7 @@ describe("attention view state", () => {
 
     // What is put away is another list, with another total: it is read on to.
     await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(3));
+    expect(store.listTotal).toBe(5);
   });
   it("does not read on by itself after a page that failed, and does when asked", async () => {
     let fails = true;
@@ -254,24 +277,7 @@ describe("attention view state", () => {
     expect(store.items.map(({ id }) => id)).toEqual(["found"]);
   });
   it("reads the list once per save, on the change the server announces", async () => {
-    class Stream {
-      public static readonly OPEN = 1;
-      public static instance: Stream;
-      public readonly readyState = Stream.OPEN;
-      private readonly listeners = new Map<string, () => void>();
-      public constructor() {
-        Stream.instance = this;
-      }
-      public addEventListener(type: string, listener: () => void): void {
-        this.listeners.set(type, listener);
-      }
-      public close(): void {}
-      public change(): void {
-        this.listeners.get("changed")?.();
-      }
-    }
-    vi.stubGlobal("EventSource", Stream);
-    vi.stubGlobal("document", { visibilityState: "visible", addEventListener() {}, removeEventListener() {} });
+    const stream = stubChangeStream();
     const server = listServer(["a", "b", "c", "d", "e"]);
     const stop = startAppRefreshEvents();
     try {
@@ -281,7 +287,7 @@ describe("attention view state", () => {
       harness.fetchMock.mockImplementation(async (input, init) => {
         if (init?.method !== "PATCH") return list(input, init);
         server.ids = ["a", "b", "d", "e"];
-        setTimeout(() => Stream.instance.change(), 20);
+        setTimeout(() => stream.change(), 20);
         return jsonResponse({ outcome: "attention_preference", preference: { revision: 1, state: "hidden" } });
       });
 
@@ -296,6 +302,43 @@ describe("attention view state", () => {
 
       expect(store.items.map(({ id }) => id)).toEqual(["a", "b", "d", "e"]);
       expect(harness.count("/api/attention") - listed).toBe(2);
+    } finally {
+      stop();
+    }
+  });
+
+  it("reads a view shown before the save again, however early the change is announced", async () => {
+    const stream = stubChangeStream();
+    harness.setResponder(({ url, method }) => {
+      if (method !== "PATCH") return url.pathname === "/api/attention" ? page([{ id: "a" }]) : {};
+      // Announced before the save's own answer is handled.
+      stream.change();
+      return { outcome: "attention_preference", preference: { revision: 1, state: "hidden" } };
+    });
+    const stop = startAppRefreshEvents();
+    try {
+      const store = useAttentionStore();
+      store.setActive(true);
+      store.projectId = "p";
+      await vi.waitFor(() => expect(store.result).not.toBeNull());
+      store.view = "suppressed";
+      await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(2));
+      await vi.waitFor(() => expect(store.loading).toBe(false));
+      store.view = "visible";
+      await nextTick();
+
+      await store.setPreference({
+        projectId: "p",
+        kind: "decision",
+        sourceId: "a",
+        sourceRevision: "a".repeat(64),
+        expectedRevision: 0,
+        action: "hide",
+      });
+      const read = harness.count("/api/attention");
+      store.view = "suppressed";
+
+      await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(read + 1));
     } finally {
       stop();
     }
