@@ -101,7 +101,8 @@ function readsByProjection(reads: readonly ProjectionRead[]): Iterable<Projectio
 /**
  * Applies queued changes to the readable projections that are behind for what is read of them, for at most one sweep
  * slice's budget in all (past it by at most one revision). It never waits for the write lock, never begins a build, and
- * gives up where the file cannot be written (full disk, read-only). Inside a transaction, or read-only, it does nothing.
+ * gives up where the file cannot be written (full disk, read-only); a read-only store has nothing to write. Inside a
+ * transaction it could change nothing the caller's snapshot shows, so a call there is a mistake of the caller and throws.
  * Once no change is queued it takes the walks of input groups, which are resumable; the walk over all owners, a build,
  * is left to the sweep.
  */
@@ -110,7 +111,8 @@ export function catchUpForRead(
   reads: readonly ProjectionRead[],
   { readOnly, now = () => performance.now() }: CatchUpOptions,
 ): void {
-  if (readOnly || db.isTransaction) return;
+  if (readOnly) return;
+  if (db.isTransaction) throw new Error("A projection is caught up before the transaction that reads it.");
   const deadline = now() + SWEEP_SLICE_MS;
   // A file this process cannot write now can still be read, and the answer then says it is behind.
   runReadUpkeep(() => {

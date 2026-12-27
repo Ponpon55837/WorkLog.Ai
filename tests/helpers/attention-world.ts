@@ -234,7 +234,7 @@ export class AttentionTruth {
     const forked = new Set(forks.map(({ sourceId }) => sourceId));
     const waiting = waitingTruth(this.db).filter((row) => row.reason !== null && !forked.has(row.knowledge_id));
     // What a reminder is about is the subject of other tests; here it only has to be what the choice was stored with.
-    const doubt = new KnowledgeDoubtReader(this.db, true);
+    const doubt = new KnowledgeDoubtReader(this.db);
     const facts = doubt.reminderFacts(doubt.itemsOf(waiting.map((row) => row.knowledge_id)));
     return [
       ...forks,

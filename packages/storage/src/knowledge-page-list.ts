@@ -122,7 +122,7 @@ export class KnowledgePageList {
     private readonly readOnly: boolean,
   ) {}
 
-  /** For a read inside a write transaction, which cannot catch up itself: called before it begins. */
+  /** One bounded try to catch up, before the transaction that reads the pages; the readers below only read. */
   public catchUp(): void {
     catchUpForRead(this.db, [{ projection: KNOWLEDGE_PAGE_STATE }], { readOnly: this.readOnly });
   }
@@ -136,6 +136,7 @@ export class KnowledgePageList {
     projectId: string | undefined,
     { cursor, limit }: { cursor?: string; limit?: number },
   ): Extract<KnowledgePageCursorListResult, { outcome: "knowledge_page_list" }> | KeysetRefusal {
+    this.catchUp();
     return this.reading(projectId ? [projectId] : "tracked", ({ readable, state }) => {
       if (!readable) return { outcome: "knowledge_page_list", items: [], completeness: state };
       const index = projectId ? "idx_knowledge_page_state_project_saved" : "idx_knowledge_page_state_saved";
@@ -201,6 +202,7 @@ export class KnowledgePageList {
   public pendingRequests(
     projectId: string | undefined,
   ): Pick<ContextResult["pendingRequests"], "knowledgePages" | "knowledgePagesOmitted" | "knowledgePagesCompleteness"> {
+    this.catchUp();
     const { items, total, state } = this.waiting(projectId, WAITING_PAGES_SHOWN);
     // Without a total (the state is behind) nothing says how many more there are.
     const omitted = (total ?? items.length) - items.length;
@@ -297,9 +299,8 @@ export class KnowledgePageList {
       .get(...(projectId ? [projectId] : [])) as { pages: number; waiting: number };
   }
 
-  /** One try to catch up, then one snapshot for the state, the rows and the totals. */
+  /** One snapshot for the state, the rows and the totals. */
   private reading<T>(projects: ProjectsAsked, read: (standing: Standing) => T): T {
-    this.catchUp();
     return runReadTransaction(this.db, () => {
       const { readable, completeness } = projectionReadState(this.db, [{ projection: KNOWLEDGE_PAGE_STATE }], projects);
       return read({ readable, state: completeness });

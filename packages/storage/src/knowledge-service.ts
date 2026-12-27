@@ -533,7 +533,7 @@ export class KnowledgeService {
     const compared = items.filter((item) => item.appliesTo.length > 0);
     if (compared.length === 0) return new Map();
     const projects = [...new Set(compared.map((item) => item.projectId))];
-    return readStaleness(this.db, projects, this.readOnly, ({ pending, told }) => {
+    return readStaleness(this.db, projects, ({ pending, told }) => {
       if (pending) scans.push(pending);
       return told
         ? newestChanges(
@@ -549,7 +549,7 @@ export class KnowledgeService {
   private stalenessOfOne(knowledge: KnowledgeRecord): Omit<TrustedKnowledge, "knowledge"> & StalenessSignals {
     if (knowledge.appliesTo.length === 0) return {};
     const { id, projectId } = knowledge;
-    return readStaleness(this.db, [projectId], this.readOnly, ({ pending, told }) => {
+    return readStaleness(this.db, [projectId], ({ pending, told }) => {
       const state = pending ? { completeness: pending } : {};
       if (!told) return state;
       const newest = newestChanges(this.db, [id], this.readScope).get(id);
@@ -586,6 +586,7 @@ export class KnowledgeService {
     runAfterImmediateTransaction(this.db, () => {
       const scans: PendingCompleteness[] = [];
       try {
+        catchUpStaleness(this.db, this.readOnly);
         const possiblyStale = this.staleOf([answer.knowledge], scans).get(answer.knowledge.id);
         if (possiblyStale) answer.knowledge.possiblyStale = possiblyStale;
       } catch {
@@ -609,7 +610,7 @@ export class KnowledgeService {
     if (compared.length === 0) return new Map();
     const projects = [...new Set(compared.map((item) => item.projectId))];
     const ids = compared.map((item) => item.id);
-    return readStaleness(this.db, projects, this.readOnly, ({ pending, told }): Map<string, LaterSessions> => {
+    return readStaleness(this.db, projects, ({ pending, told }): Map<string, LaterSessions> => {
       if (pending) scans.push(pending);
       if (!told) return new Map();
       if (shown === undefined)
@@ -1251,6 +1252,7 @@ export class KnowledgeService {
       return "outcome" in changes ? changes : { outcome: "knowledge_changes", knowledgeId: input.knowledgeId, changes };
     }
 
+    catchUpStaleness(this.db, this.readOnly);
     const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, decision.project.id) as
       KnowledgeRow | undefined;
     if (!row) {

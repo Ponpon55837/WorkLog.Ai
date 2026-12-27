@@ -12,7 +12,7 @@ import {
 } from "./applies-to-match.js";
 import { throughIndex } from "./database-schema.js";
 import { forkMarks } from "./knowledge-forks.js";
-import { catchUpStaleness, hasKnowledgeWithAppliesTo, readStalenessAsKept, STALE_SQL } from "./knowledge-staleness.js";
+import { catchUpStaleness, hasKnowledgeWithAppliesTo, readStaleness, STALE_SQL } from "./knowledge-staleness.js";
 import { PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
@@ -145,7 +145,7 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
   } catch {
     // `pending` tells how far behind it is.
   }
-  return readStalenessAsKept(db, [focus.projectId], ({ pending, told }) => {
+  return readStaleness(db, [focus.projectId], ({ pending, told }) => {
     const found = told ? newlyInDoubt(db, focus, files) : NOTHING;
     return { hints: found.hints, truncated: found.truncated || pending !== undefined };
   });
