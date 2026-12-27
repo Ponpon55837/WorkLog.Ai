@@ -113,6 +113,8 @@ const STOPS_WITH_A_STATUS: Partial<Record<DatabaseInitializationErrorCode, Exclu
     DATABASE_FILE_MISSING: "missing",
   };
 
+const LOCKED_CODES: ReadonlySet<unknown> = new Set(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY", "NAME_LOCK_NOT_WRITABLE"]);
+
 function failureOf(error: unknown): RestoreFailure {
   if (error instanceof DatabaseInitializationError) {
     const status = STOPS_WITH_A_STATUS[error.code];
@@ -144,15 +146,7 @@ function failureOf(error: unknown): RestoreFailure {
         return { status: "preview-changed" };
     }
   }
-  const { code } = (error ?? {}) as { code?: unknown };
-  if (
-    code === "EBUSY" ||
-    code === "EPERM" ||
-    code === "EACCES" ||
-    code === "ENOTEMPTY" ||
-    code === "NAME_LOCK_NOT_WRITABLE"
-  )
-    return { status: "locked" };
+  if (LOCKED_CODES.has((error as { code?: unknown } | null)?.code)) return { status: "locked" };
   if (databaseUnavailableReason(error) === "disk_full") return { status: "no-space" };
   return { status: "failed" };
 }
