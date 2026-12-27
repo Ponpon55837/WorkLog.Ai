@@ -29,7 +29,7 @@ type Fates = { [T in ProjectDataTable]?: Record<Exclude<Columns[T][number], "id"
 
 const FATES = {
   sessions: {
-    external_session_id: "fixed",
+    external_session_id: "none",
     idempotency_key: "fixed",
     title: "import",
     summary: "none",
@@ -51,8 +51,8 @@ const FATES = {
     started_at: "import",
     updated_at: "derived",
     content_updated_at: "derived",
-    agent_client: "fixed",
-    agent_model: "fixed",
+    agent_client: "none",
+    agent_model: "none",
   },
   evidence: {
     session_id: "fixed",
