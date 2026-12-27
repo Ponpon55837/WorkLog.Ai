@@ -1526,8 +1526,8 @@ export class WorkIntelligenceStore {
 
     const imported: WorkSessionRecord[] = [];
     const skipped: HandoffImportPreviewItem[] = [];
-    // One transaction for the batch: a call that throws stored nothing of it. Five hundred handoffs of nearly 4 MB each
-    // can hold the write lock longer than another writer waits for it.
+    // One transaction for the batch: a call that throws stored nothing of it. Five hundred of the longest kept (200,000
+    // characters each) held the write lock for 3 to 4.5 seconds where measured; another writer waits for it for 5.
     const refused = writeFor(this.db, forFolder(plan.decision), UNDER_LOCK, () => {
       for (const [selectedPath, handoff] of selected) {
         const item = itemByPath.get(selectedPath);
