@@ -538,13 +538,12 @@ export class ProjectDeletionService {
           )
           .run(projectId);
         this.db.prepare("DELETE FROM agent_read_audit WHERE project_id = ?").run(projectId);
-        this.db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
-
-        // Counted here, while the rows are still there: `applyDeletions` takes them out below.
+        // Counted while the project's row still says which number the index has it by.
         const searchCounts = this.searchIndex.projectRowCounts(projectId);
         counts.searchChunks = searchCounts.chunks;
         counts.searchFts = searchCounts.fts;
         counts.searchPaths = searchCounts.paths;
+        this.db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
 
         const deletedAt = nowIso();
         this.db

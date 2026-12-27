@@ -68,16 +68,16 @@ async function copyMismatches(db) {
   return TIME_COLUMN_COPIES.map((copy) => db.prepare(timeColumnCopyMismatchSql(copy)).get().n);
 }
 
-/** The two index tables (per document in id order, without ids) and the FTS vocabulary, hashed. */
+/** The index tables (per document in id order, without ids) and the FTS vocabulary, hashed. */
 function indexDigest(db) {
   const hash = createHash("sha256");
   const add = (sql) => {
     for (const row of db.prepare(sql).iterate()) hash.update(JSON.stringify(row));
   };
-  add(`SELECT doc_type, doc_id, project_id, doc_date, file_weight, hex(chunks) AS chunks
+  add(`SELECT doc_type, doc_id, project, doc_date, file_weight, hex(chunks) AS chunks, hex(paths) AS paths
        FROM search_documents ORDER BY doc_type, doc_id`);
-  add(`SELECT doc_type, doc_id, project_id, path, basename, weight, doc_date FROM search_paths
-       ORDER BY doc_type, doc_id, path`);
+  add(`SELECT ref.knowledge, ref.project, ref.walk_seq, sp.path
+       FROM search_path_refs ref JOIN search_paths sp USING (project, path_hash, n) ORDER BY 1, 2, 3, 4`);
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.bench_vocab USING fts5vocab(main, 'search_fts', 'row')");
   add("SELECT term, doc, cnt FROM temp.bench_vocab ORDER BY term");
   db.exec("DROP TABLE temp.bench_vocab");

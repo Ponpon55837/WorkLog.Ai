@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { indexSearch } from "../helpers/build-projections.js";
+import { insertSearchPaths, searchPathRows } from "../helpers/search-path-rows.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -91,7 +92,7 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     expect(result[2]?.matchedPath).toBe("src/weft/c.ts");
   });
 
-  it("matches references through the basename index and counts each file once", () => {
+  it("matches references by file name and counts each file once", () => {
     const { record, rank } = setup();
     const reference = record("Heddle note", [], ["src/heddle/frame.ts"]);
     record("Unrelated note", [], ["src/other/loom.ts"]);
@@ -115,14 +116,13 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     const newest = record("Newest heddle note", [], ["src/heddle/frame.ts"]);
     rank([["src/heddle/frame.ts", 1]]);
     const db = store.databaseHandle;
-    db.prepare("UPDATE search_paths SET doc_date = '2000-01-01T00:00:00.000Z' WHERE doc_id = ?").run(oldest.id);
+    db.prepare("UPDATE search_documents SET doc_date = '2000-01-01T00:00:00.000Z' WHERE doc_id = ?").run(oldest.id);
     // Copies of the newest note's reference, all newer than the oldest note's.
-    db.prepare(
-      `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 5000)
-       INSERT INTO search_paths (doc_type, doc_id, project_id, path, basename, weight, doc_date)
-       SELECT doc_type, doc_id, project_id, 'd' || n.x || '/' || path, basename, weight, '2010-01-01T00:00:00.000Z'
-       FROM search_paths CROSS JOIN n WHERE doc_id = ?`,
-    ).run(newest.id);
+    const [reference] = searchPathRows(db).filter((row) => row.doc_id === newest.id);
+    insertSearchPaths(
+      db,
+      Array.from({ length: 5_000 }, (_, copy) => ({ ...reference!, path: `d${copy + 1}/${reference!.path}` })),
+    );
 
     const ids = rank([["src/heddle/frame.ts", 1]]).map((item) => item.id);
     expect(new Set(ids)).toEqual(new Set([newest.id, oldest.id]));

@@ -327,7 +327,7 @@ describe("the stamp lists", () => {
         .filter(([, stamps]) => stamps!.length > 0),
     );
     // What a projection's row is found by, not a stamp a trigger gives.
-    for (const table of ["search_documents", "session_path_sets"]) {
+    for (const table of ["search_documents", "search_path_refs", "session_path_sets"]) {
       expect(actual[table]).toEqual(["walk_seq"]);
       delete actual[table];
     }

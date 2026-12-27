@@ -1,7 +1,6 @@
 /* The chunks a full-text match hits, with what the ranking reads of each. */
 import type { DatabaseSync } from "node:sqlite";
 import { byRowid, throughIndex } from "./database-schema.js";
-import { TRACKED_PROJECT_OF } from "./query/single-candidate.js";
 import type { DocType } from "./search-documents.js";
 import { chunkKind, ENTRY_BYTES, ORDINAL_BITS, type ChunkKind } from "./search-entries.js";
 
@@ -24,6 +23,7 @@ interface ScoredRow {
   id: number;
   doc_type: DocType;
   doc_id: string;
+  project: number;
   project_id: string;
   doc_date: string;
   file_weight: number;
@@ -44,19 +44,20 @@ interface ScoredRow {
  * the one kept. Parameters: the match expression, then the scope's.
  */
 function scoredChunksSql(scope: string): string {
-  return `SELECT search_fts.rowid AS id, d.doc_type, d.doc_id, d.project_id, d.doc_date, d.file_weight,
+  return `SELECT search_fts.rowid AS id, d.doc_type, d.doc_id, d.project, row_tracked.id AS project_id, d.doc_date, d.file_weight,
            hex(substr(d.chunks, (${CHUNK_OF_ROWID}) * ${ENTRY_BYTES} + 1, 1)) AS column,
            hex(raw.content_hash) AS content_hash, -bm25(search_fts) AS score
     FROM search_fts
     CROSS JOIN ${byRowid("search_documents", "d")} ON d.walk_seq = search_fts.rowid >> ${ORDINAL_BITS}
-    CROSS JOIN ${TRACKED_PROJECT_OF("d.project_id")}
+    CROSS JOIN ${throughIndex("ux_projects_walk_seq", "row_tracked")}
+      ON row_tracked.walk_seq = d.project AND row_tracked.status = 'tracked'
     LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON d.doc_type = 'knowledge' AND k.id = d.doc_id
     LEFT JOIN ${byRowid("search_raw_chunks", "raw")} ON d.doc_type = 'session' AND raw.id = search_fts.rowid
     WHERE search_fts MATCH ? AND ${scope}
     ORDER BY search_fts.rowid`;
 }
 
-const copyKey = (projectId: string, hash: string): string => `${hash}${projectId}`;
+const copyKey = (project: number, hash: string): string => `${hash}${project}`;
 
 /**
  * The ids of the raw chunks that are the first of their project with their text, by date, document and position, for
@@ -67,15 +68,15 @@ function firstCopies(db: DatabaseSync, hashes: ReadonlySet<string>): Map<string,
   if (hashes.size === 0) return first;
   const copies = db
     .prepare(
-      `SELECT raw.id, d.project_id, wanted.value AS hash
+      `SELECT raw.id, d.project, wanted.value AS hash
        FROM json_each(?) wanted
        CROSS JOIN ${throughIndex("idx_search_raw_chunks_hash", "raw")} ON raw.content_hash = unhex(wanted.value)
        CROSS JOIN ${byRowid("search_documents", "d")} ON d.walk_seq = raw.id >> ${ORDINAL_BITS}
        ORDER BY d.doc_date, d.doc_id, raw.id`,
     )
-    .iterate(JSON.stringify([...hashes])) as Iterable<{ id: number; project_id: string; hash: string }>;
-  for (const { id, project_id, hash } of copies) {
-    const key = copyKey(project_id, hash);
+    .iterate(JSON.stringify([...hashes])) as Iterable<{ id: number; project: number; hash: string }>;
+  for (const { id, project, hash } of copies) {
+    const key = copyKey(project, hash);
     if (!first.has(key)) first.set(key, id);
   }
   return first;
@@ -99,7 +100,7 @@ export function scoredChunks(
       date: row.doc_date,
       kind,
       score: Math.max(0, row.score) * weight,
-      repeated: kind.field === "raw" && first.get(copyKey(row.project_id, row.content_hash)) !== row.id,
+      repeated: kind.field === "raw" && first.get(copyKey(row.project, row.content_hash)) !== row.id,
     };
   });
 }

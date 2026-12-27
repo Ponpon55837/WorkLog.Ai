@@ -36,6 +36,7 @@ import { compareSqlText } from "./sql-text-order.js";
 import type { DocType } from "./search-documents.js";
 import { ENTRY_BYTES, ORDINAL_BITS } from "./search-entries.js";
 import { SearchExcerpts } from "./search-excerpts.js";
+import { basenameHashes, pathHash } from "./search-path-keys.js";
 import { scoredChunks } from "./search-scored-chunks.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
@@ -45,7 +46,13 @@ import { SEARCH } from "./projector/search.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { continuationsAmong } from "./query/link-candidates.js";
 import { byRowid, throughIndex } from "./database-schema.js";
-import { byIdList, idListJson, PROJECT_NAME_SQL, leadingProjects } from "./query/single-candidate.js";
+import {
+  byIdList,
+  idListJson,
+  PROJECT_NAME_SQL,
+  leadingProjectNumbers,
+  PROJECT_NUMBER_SQL,
+} from "./query/single-candidate.js";
 
 export { CHANGED_FILES_NORMAL } from "./search-documents.js";
 
@@ -352,6 +359,23 @@ function scanCompleteness(index: Completeness, appliesToScan: ScanCompleteness, 
   ]);
 }
 
+/** The stored paths of each leading project (`leadingProjectNumbers`) that equal one of the bound `wantedPathsJson`. */
+const WANTED_PATHS = `CROSS JOIN json_each(?) wanted
+  CROSS JOIN ${byRowid("search_paths", "sp")} ON sp.project = lead.walk_seq
+    AND sp.path_hash = json_extract(wanted.value, '$[0]') AND sp.path = json_extract(wanted.value, '$[1]')`;
+
+function wantedPathsJson(paths: Iterable<string>): string {
+  return JSON.stringify([...paths].map((path) => [pathHash(path), path]));
+}
+
+/** The documents of these types that have the stored path `sp`, each by its rowid (alias `d`): the last part of a join. */
+function documentsOfPath(types: readonly DocType[] | undefined): string {
+  const kinds = types?.length ? types.map((type) => (type === "knowledge" ? 1 : 0)) : [0, 1];
+  return `CROSS JOIN ${byRowid("search_path_refs", "ref")} ON ref.knowledge IN (${kinds.join(", ")})
+      AND ref.project = sp.project AND ref.path_hash = sp.path_hash AND ref.n = sp.n
+    CROSS JOIN ${byRowid("search_documents", "d")} ON d.walk_seq = ref.walk_seq`;
+}
+
 export class SearchRepository {
   private readonly readOnly: boolean;
 
@@ -392,12 +416,14 @@ export class SearchRepository {
     return this.db
       .prepare(
         `SELECT (SELECT COALESCE(SUM(octet_length(d.chunks)), 0) / ${ENTRY_BYTES} FROM search_documents d
-             WHERE d.project_id = $project) AS chunks,
+             WHERE d.project = given.number) AS chunks,
            (SELECT COUNT(*) FROM search_fts f JOIN search_documents d ON d.walk_seq = f.rowid >> ${ORDINAL_BITS}
-             WHERE d.project_id = $project) AS fts,
-           (SELECT COUNT(*) FROM ${throughIndex("idx_search_paths_path", "sp")} WHERE sp.project_id = $project) AS paths`,
+             WHERE d.project = given.number) AS fts,
+           (SELECT COUNT(*) FROM ${byRowid("search_path_refs", "ref")}
+             WHERE ref.knowledge IN (0, 1) AND ref.project = given.number) AS paths
+         FROM (SELECT ${PROJECT_NUMBER_SQL} AS number) given`,
       )
-      .get({ $project: projectId }) as { chunks: number; fts: number; paths: number };
+      .get(projectId) as { chunks: number; fts: number; paths: number };
   }
 
   /** `beside` is read whatever the state of the search index is. */
@@ -616,20 +642,21 @@ export class SearchRepository {
       const basename = pathBasename(entry[0]);
       filesByBasename.set(basename, [...(filesByBasename.get(basename) ?? []), entry]);
     }
-    // The project leads, then each basename's entries through the basename index, each Knowledge entry's row by its key
-    // (docs/architecture.md, "資料庫沒有規劃器統計").
-    const referenceScope = this.scopeClause("sp", { ...scope, projectId: undefined });
+    // A hash range holds the paths of other file names too: the file name of each row is looked up below.
+    const referenceScope = this.scopeClause("d", { ...scope, projectId: undefined });
+    const ranges = new Map([...filesByBasename.keys()].map(basenameHashes));
     const references = this.db
       .prepare(
-        `SELECT sp.doc_id, sp.path, sp.weight
-         FROM ${leadingProjects("tracked", true)} CROSS JOIN json_each(?) wanted
-         CROSS JOIN ${throughIndex("idx_search_paths_basename", "sp")}
-           ON sp.project_id = tracked.value AND sp.basename = wanted.value
-         LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON sp.doc_type = 'knowledge' AND k.id = sp.doc_id
+        `SELECT d.doc_id, sp.path, d.file_weight AS weight
+         FROM ${leadingProjectNumbers("tracked", true)} CROSS JOIN json_each(?) wanted
+         CROSS JOIN ${byRowid("search_paths", "sp")} ON sp.project = lead.walk_seq
+           AND sp.path_hash BETWEEN json_extract(wanted.value, '$[0]') AND json_extract(wanted.value, '$[1]')
+         ${documentsOfPath(scope.types)}
+         LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON d.doc_type = 'knowledge' AND k.id = d.doc_id
          WHERE ${referenceScope.clause}
-         ORDER BY sp.doc_id, sp.path`,
+         ORDER BY d.doc_id, sp.path`,
       )
-      .iterate(projectId, JSON.stringify([...filesByBasename.keys()]), ...referenceScope.parameters) as Iterable<{
+      .iterate(projectId, JSON.stringify([...ranges]), ...referenceScope.parameters) as Iterable<{
       doc_id: string;
       path: string;
       weight: number;
@@ -1107,18 +1134,18 @@ export class SearchRepository {
     const { candidates, overCap } = this.matchStoredPaths(queriedPaths, options);
     if (candidates.size === 0) return this.countRowsOfPaths(overCap, options);
     const best = queriedPaths.map(() => new Map<string, { row: PathRow; strength: number }>());
-    const scope = this.scopeClause("sp", { ...options, projectId: undefined });
+    const scope = this.scopeClause("d", { ...options, projectId: undefined });
     const given = options.projectId ? [options.projectId] : [];
     const rows = this.db
       .prepare(
-        `SELECT sp.doc_type, sp.doc_id, sp.project_id, sp.path, sp.weight, sp.doc_date
-         FROM ${leadingProjects("tracked", given.length > 0)} CROSS JOIN json_each(?) wanted
-         CROSS JOIN ${throughIndex("idx_search_paths_path", "sp")}
-           ON sp.project_id = tracked.value AND sp.path = wanted.value
-         LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON sp.doc_type = 'knowledge' AND k.id = sp.doc_id
+        `SELECT d.doc_type, d.doc_id, tracked.value AS project_id, sp.path, d.file_weight AS weight, d.doc_date
+         FROM ${leadingProjectNumbers("tracked", given.length > 0)}
+         ${WANTED_PATHS}
+         ${documentsOfPath(options.types)}
+         LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON d.doc_type = 'knowledge' AND k.id = d.doc_id
          WHERE ${scope.clause}`,
       )
-      .iterate(...given, JSON.stringify([...candidates.keys()]), ...scope.parameters) as Iterable<PathRow>;
+      .iterate(...given, wantedPathsJson(candidates.keys()), ...scope.parameters) as Iterable<PathRow>;
     for (const row of rows) {
       const key = docKey(row.doc_type, row.doc_id);
       for (const position of candidates.get(row.path) ?? []) {
@@ -1144,10 +1171,10 @@ export class SearchRepository {
 
   /**
    * The distinct stored paths that have the file name of a queried path or lie under it as a folder, each with the
-   * positions of those queried paths, and for each path over the cap the queried paths it was not compared with. Read
-   * through the path index from one path to the next, once for each project in scope (without a given project every
-   * project, because the count of paths over the cap takes in those that are not tracked), a path several hold judged
-   * once; a Knowledge-only search reads the Knowledge rows once instead.
+   * positions of those queried paths, and for each path over the cap the queried paths it was not compared with. Reads
+   * the paths of each project in scope (without a given project every project, because the count of paths over the cap
+   * takes in those that are not tracked), a path several hold judged once; a Knowledge-only search reads those that a
+   * Knowledge record has. The dates in scope are left to the reads of the matching paths' documents.
    */
   private matchStoredPaths(
     queriedPaths: string[],
@@ -1158,25 +1185,15 @@ export class SearchRepository {
       folder: asciiLowerCase(`${path}/`),
     }));
     const knowledgeOnly = options.types?.length === 1 && options.types[0] === "knowledge";
-    // The `+` keeps this read on the primary key's doc type, the Knowledge rows: `NOT INDEXED` does not keep a WITHOUT
-    // ROWID table off its indexes, and the project index would read every Session row of the project instead.
-    const keys = this.keyClauses("sp", { ...options, projectId: undefined });
-    if (options.projectId) {
-      keys.clauses.push("+sp.project_id = ?");
-      keys.parameters.push(options.projectId);
-    }
     const given = options.projectId ? [options.projectId] : [];
-    const paths = knowledgeOnly
-      ? `SELECT DISTINCT sp.path AS p FROM ${byRowid("search_paths", "sp")} WHERE ${keys.clauses.join(" AND ")}`
-      : `WITH RECURSIVE walk(project, p) AS (
-           SELECT tracked.value, (SELECT sp.path FROM ${throughIndex("idx_search_paths_path", "sp")}
-             WHERE sp.project_id = tracked.value ORDER BY sp.path LIMIT 1)
-           FROM ${leadingProjects("all", given.length > 0)}
-           UNION ALL
-           SELECT walk.project, (SELECT sp.path FROM ${throughIndex("idx_search_paths_path", "sp")}
-             WHERE sp.project_id = walk.project AND sp.path > walk.p ORDER BY sp.path LIMIT 1)
-           FROM walk WHERE walk.p IS NOT NULL)
-         SELECT ${given.length > 0 ? "" : "DISTINCT "}p FROM walk WHERE p IS NOT NULL`;
+    const source = knowledgeOnly
+      ? `(SELECT DISTINCT ref.project, ref.path_hash, ref.n FROM ${leadingProjectNumbers("all", given.length > 0)}
+           CROSS JOIN ${byRowid("search_path_refs", "ref")} ON ref.knowledge = 1 AND ref.project = lead.walk_seq) held
+         CROSS JOIN ${byRowid("search_paths", "sp")}
+           ON sp.project = held.project AND sp.path_hash = held.path_hash AND sp.n = held.n`
+      : `${leadingProjectNumbers("all", given.length > 0)}
+         CROSS JOIN ${byRowid("search_paths", "sp")} ON sp.project = lead.walk_seq`;
+    const paths = `SELECT ${given.length > 0 ? "" : "DISTINCT "}sp.path AS p FROM ${source}`;
     const candidates = new Map<string, number[]>();
     const overCap = new Map<string, number>();
     runListSearchScan(
@@ -1185,7 +1202,7 @@ export class SearchRepository {
       () => {
         const rows = this.db
           .prepare(`SELECT p, ${LIST_SEARCH_CHARGE_FUNCTION}(octet_length(p)) AS within FROM (${paths})`)
-          .iterate(...(knowledgeOnly ? keys.parameters : given)) as Iterable<{
+          .iterate(...given) as Iterable<{
           p: string;
           within: number;
         }>;
@@ -1210,21 +1227,21 @@ export class SearchRepository {
 
   private countRowsOfPaths(comparisons: Map<string, number>, options: RecallOptions): number {
     if (comparisons.size === 0) return 0;
-    const keys = this.keyClauses("sp", { ...options, projectId: undefined });
+    const keys = this.keyClauses("d", { ...options, projectId: undefined });
     // The counts callers have always had: a given project counts only while tracked when a doc-type list is given, and
     // without a given project every project counts.
     const given = options.projectId ? [options.projectId] : [];
-    const projects = leadingProjects(given.length > 0 && options.types?.length ? "tracked" : "all", given.length > 0);
+    const which = given.length > 0 && options.types?.length ? "tracked" : "all";
     const rows = this.db
       .prepare(
         `SELECT sp.path, COUNT(*) AS n
-         FROM ${projects} CROSS JOIN json_each(?) wanted
-         CROSS JOIN ${throughIndex("idx_search_paths_path", "sp")}
-           ON sp.project_id = tracked.value AND sp.path = wanted.value
+         FROM ${leadingProjectNumbers(which, given.length > 0)}
+         ${WANTED_PATHS}
+         ${documentsOfPath(options.types)}
          ${keys.clauses.length > 0 ? `WHERE ${keys.clauses.join(" AND ")}` : ""}
          GROUP BY sp.path`,
       )
-      .all(...given, JSON.stringify([...comparisons.keys()]), ...keys.parameters) as Array<{
+      .all(...given, wantedPathsJson(comparisons.keys()), ...keys.parameters) as Array<{
       path: string;
       n: number;
     }>;
@@ -1300,7 +1317,7 @@ export class SearchRepository {
     };
   }
 
-  /** The conditions on a search row's own key columns: doc type, project and date. */
+  /** The conditions on the key columns of a search row, or of the Knowledge row `k`: doc type, project and date. */
   private keyClauses(alias: string, options: RecallOptions): { clauses: string[]; parameters: string[] } {
     const clauses: string[] = [];
     const parameters: string[] = [];
@@ -1309,7 +1326,7 @@ export class SearchRepository {
       parameters.push(...options.types);
     }
     if (options.projectId) {
-      clauses.push(`${alias}.project_id = ?`);
+      clauses.push(alias === "k" ? "k.project_id = ?" : `${alias}.project = ${PROJECT_NUMBER_SQL}`);
       parameters.push(options.projectId);
     }
     const dated = rangeClauses(`${alias}.doc_date`, options.range);

@@ -35,7 +35,11 @@ export function indexedChunks(db: DatabaseSync) {
       }>
     ).map(({ id, hash }) => [id, hash]),
   );
-  const documents = db.prepare("SELECT * FROM search_documents ORDER BY walk_seq").all() as unknown as DocumentRow[];
+  const documents = db
+    .prepare(
+      "SELECT d.*, p.id AS project_id FROM search_documents d LEFT JOIN projects p ON p.walk_seq = d.project ORDER BY 1",
+    )
+    .all() as unknown as DocumentRow[];
   const rows = documents.flatMap((document) => {
     const current = searchDocument(reads, document.doc_type, document.doc_id)?.chunks ?? [];
     const shown = new Map(current.map((chunk) => [chunkEntry(chunk).toString("hex"), chunk]));
@@ -69,8 +73,9 @@ export function indexedChunks(db: DatabaseSync) {
 export function chunkTable(db: DatabaseSync): void {
   db.exec(`DROP TABLE IF EXISTS temp.search_chunks;
     CREATE TEMP TABLE search_chunks (id INTEGER PRIMARY KEY, doc_type, doc_id, project_id, field, heading, content,
-      weight REAL, doc_date, content_hash);
+      weight REAL, doc_date, content_hash, project);
     CREATE INDEX temp.search_chunks_hash ON search_chunks(project_id, content_hash);`);
-  const insert = db.prepare("INSERT INTO temp.search_chunks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const insert = db.prepare("INSERT INTO temp.search_chunks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)");
   for (const row of indexedChunks(db)) insert.run(...Object.values(row));
+  db.exec("UPDATE temp.search_chunks SET project = (SELECT p.walk_seq FROM projects p WHERE p.id = project_id)");
 }

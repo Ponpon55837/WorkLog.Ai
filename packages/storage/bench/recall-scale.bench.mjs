@@ -471,14 +471,14 @@ function rawCandidateIds(terms, excludedSessionIds) {
          SELECT c.id, d.doc_id, d.doc_date,
                 -bm25(search_fts) * ${RAW_WEIGHT} * CASE WHEN c.id = (
                   SELECT first.id FROM search_raw_chunks first JOIN search_documents o ON o.walk_seq = first.id >> 12
-                  WHERE first.content_hash = c.content_hash AND o.project_id = d.project_id
+                  WHERE first.content_hash = c.content_hash AND o.project = d.project
                   ORDER BY o.doc_date ASC, o.doc_id ASC, first.id ASC LIMIT 1
                 ) THEN 1 ELSE ${DUPLICATE_RAW_WEIGHT_FACTOR} END AS score
          FROM search_fts
          CROSS JOIN search_raw_chunks c ON c.id = search_fts.rowid
          CROSS JOIN search_documents d ON d.walk_seq = c.id >> 12
-         JOIN projects p ON p.id = d.project_id
-         WHERE search_fts MATCH ? AND p.status = 'tracked' AND d.project_id = ? ${excludedClause}
+         JOIN projects p ON p.walk_seq = d.project
+         WHERE search_fts MATCH ? AND p.status = 'tracked' AND p.id = ? ${excludedClause}
          ORDER BY score DESC, d.doc_date DESC, d.doc_id ASC
          LIMIT ${RAW_CANDIDATE_SCAN_LIMIT}
        ), ranked_sessions AS (

@@ -354,6 +354,10 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: "CREATE UNIQUE INDEX ux_sessions_walk_seq ON sessions(walk_seq)",
   },
+  ux_projects_walk_seq: {
+    table: "projects",
+    sql: "CREATE UNIQUE INDEX ux_projects_walk_seq ON projects(walk_seq)",
+  },
   ux_knowledge_walk_seq: {
     table: "knowledge",
     sql: "CREATE UNIQUE INDEX ux_knowledge_walk_seq ON knowledge(walk_seq)",
@@ -471,14 +475,6 @@ export const NAMED_READ_INDEXES = {
     table: "knowledge",
     sql: "CREATE INDEX idx_knowledge_project_superseding ON knowledge(project_id, created_at DESC, walk_seq DESC) WHERE supersedes_id IS NOT NULL",
   },
-  idx_search_paths_basename: {
-    table: "search_paths",
-    sql: "CREATE INDEX idx_search_paths_basename ON search_paths(project_id, basename, doc_type)",
-  },
-  idx_search_paths_path: {
-    table: "search_paths",
-    sql: "CREATE INDEX idx_search_paths_path ON search_paths(project_id, path, doc_type)",
-  },
   idx_search_raw_chunks_hash: {
     table: "search_raw_chunks",
     sql: "CREATE INDEX idx_search_raw_chunks_hash ON search_raw_chunks(content_hash)",
@@ -582,7 +578,14 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
  * index `throughIndex` could name.
  */
 export function byRowid(
-  table: "search_documents" | "search_raw_chunks" | "search_paths" | "session_paths" | "path_stats" | "graph_files",
+  table:
+    | "search_documents"
+    | "search_raw_chunks"
+    | "search_paths"
+    | "search_path_refs"
+    | "session_paths"
+    | "path_stats"
+    | "graph_files",
   alias: string,
 ): string {
   return `${table} ${alias} NOT INDEXED`;

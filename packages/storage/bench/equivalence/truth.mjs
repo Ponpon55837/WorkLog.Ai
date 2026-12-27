@@ -80,13 +80,14 @@ function hotspotTruth(groupBy) {
     }
     const rows = db
       .prepare(
-        `SELECT DISTINCT sp.project_id AS projectId, sp.path AS path, s.id AS sessionId, s.completed_at AS completedAt,
+        `SELECT p.id AS projectId, s.id AS sessionId, s.completed_at AS completedAt, s.changed_files_json AS files,
                 COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status
-         FROM search_paths sp JOIN sessions s ON s.id = sp.doc_id JOIN projects p ON p.id = sp.project_id
-         WHERE sp.doc_type = 'session' AND sp.weight >= 1 AND p.status = 'tracked' AND s.voided_at IS NULL
+         FROM sessions s JOIN projects p ON p.id = s.project_id
+         WHERE p.status = 'tracked' AND s.voided_at IS NULL
            ${filters.map((filter) => `AND ${filter}`).join(" ")}`,
       )
-      .all(...parameters);
+      .all(...parameters)
+      .flatMap(({ files, ...session }) => changedFiles(files).map((path) => ({ ...session, path })));
     const groups = new Map();
     const seen = new Set();
     for (const row of rows) {

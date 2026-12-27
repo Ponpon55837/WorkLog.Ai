@@ -122,7 +122,8 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
       search.indexOf("CREATE TABLE IF NOT EXISTS search_chunks"),
       search.indexOf("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT"),
     );
-    db.exec(`DROP TABLE search_documents; DROP TABLE search_raw_chunks; DROP TABLE search_paths; DROP TABLE search_fts;
+    db.exec(`DROP TABLE search_documents; DROP TABLE search_raw_chunks; DROP TABLE search_paths; DROP TABLE search_path_refs;
+    DROP TABLE search_fts;
     ${tables}
     ALTER TABLE search_chunks ADD COLUMN content_hash TEXT;
     CREATE INDEX idx_search_chunks_raw_content_hash ON search_chunks(project_id, content_hash, doc_date, doc_id)

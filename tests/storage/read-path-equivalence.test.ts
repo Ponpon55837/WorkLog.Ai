@@ -10,6 +10,7 @@ import { type SessionConditions, withWords } from "../../packages/storage/src/se
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { inRange } from "../helpers/calendar-range.js";
 import { chunkTable } from "../helpers/indexed-chunks.js";
+import { SEARCH_PATH_ROWS_SQL } from "../helpers/search-path-rows.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -359,9 +360,11 @@ describe("join-order rewrites", () => {
              AND s.completed_at >= ? AND s.completed_at < ? ORDER BY 1, 2, 3`,
         )
         .all("2026-03-05T00:00:00.000Z", "2026-03-30T00:00:00.000Z");
-    const periodRows = touched("sessions s CROSS JOIN search_paths sp ON sp.doc_type = 'session' AND sp.doc_id = s.id");
+    const periodRows = touched(
+      `sessions s CROSS JOIN (${SEARCH_PATH_ROWS_SQL}) sp ON sp.doc_type = 'session' AND sp.doc_id = s.id`,
+    );
     expect(periodRows.length).toBeGreaterThan(0);
-    expect(periodRows).toEqual(touched("search_paths sp JOIN sessions s ON s.id = sp.doc_id"));
+    expect(periodRows).toEqual(touched(`(${SEARCH_PATH_ROWS_SQL}) sp JOIN sessions s ON s.id = sp.doc_id`));
   });
 });
 

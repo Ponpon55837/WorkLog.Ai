@@ -132,10 +132,7 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
   "the search index, rebuilt from the masked columns": [
     "search_documents.doc_date",
     "search_documents.doc_id",
-    "search_documents.project_id",
-    "search_paths.project_id",
-    "search_paths.basename",
-    "search_paths.doc_date",
+    "search_paths.path",
   ],
 };
 

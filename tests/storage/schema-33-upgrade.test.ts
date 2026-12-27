@@ -226,6 +226,7 @@ describe("schema 31 to 33 upgrade", () => {
       "record_changes",
       "report_summary_replacements",
       "search_documents",
+      "search_path_refs",
       "search_raw_chunks",
       "session_path_sets",
       "session_paths",

@@ -5,13 +5,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
 import type { RecallField } from "@work-intelligence/core";
-import {
-  normalizePath,
-  normalizeReference,
-  pathBasename,
-  splitMarkdownSections,
-  type PathContext,
-} from "./search-text.js";
+import { normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
 
 export type DocType = "session" | "knowledge";
 export type ChunkField = Exclude<RecallField, "path">;
@@ -24,21 +18,24 @@ export interface SearchChunk {
   content: string;
 }
 
-interface SearchPathRow {
-  path: string;
-  basename: string;
-}
-
 /** One document's chunks and paths, in the order they are written, and what all of them share. */
 export interface SearchDocument {
   projectId: string;
+  /** The `walk_seq` of its project's row, which the index names the project by. */
+  project: number | null;
   /** Its row's `walk_seq`, which numbers its chunks. */
   walkSeq: number | null;
   date: string;
   /** What a match in its changed files, or on one of its paths, counts for: many files share one weight. */
   fileWeight: number;
   chunks: SearchChunk[];
-  paths: SearchPathRow[];
+  /** Each once. */
+  paths: string[];
+}
+
+interface SearchedProject {
+  number: number | null;
+  contexts: PathContext[];
 }
 
 export interface SearchFactReads {
@@ -47,7 +44,7 @@ export interface SearchFactReads {
   snapshots: StatementSync;
   knowledge: StatementSync;
   project: StatementSync;
-  contexts: Map<string, PathContext[]>;
+  projects: Map<string, SearchedProject>;
 }
 
 /** A chunk of one column's text. */
@@ -282,9 +279,9 @@ function documentChunks(type: DocType, valuesOf: (entry: IndexedColumn) => Array
   );
 }
 
-/** One row per path: the key is the text as stored, so it is made well-formed before repeats are merged. */
-function pathRows(paths: string[]): SearchPathRow[] {
-  return [...new Set(paths.map(wellFormed))].map((path) => ({ path, basename: pathBasename(path) }));
+/** The key is the text as stored, so it is made well-formed before repeats are merged. */
+function storedPaths(paths: string[]): string[] {
+  return [...new Set(paths.map(wellFormed))];
 }
 
 export function prepareSearchFactReads(db: DatabaseSync): SearchFactReads {
@@ -299,19 +296,20 @@ export function prepareSearchFactReads(db: DatabaseSync): SearchFactReads {
       `SELECT project_id, walk_seq, updated_at, ${columnsOf("knowledge", "knowledge").join(", ")}
        FROM knowledge WHERE id = ?`,
     ),
-    project: db.prepare("SELECT name, root_path FROM projects WHERE id = ?"),
-    contexts: new Map(),
+    project: db.prepare("SELECT walk_seq, name, root_path FROM projects WHERE id = ?"),
+    projects: new Map(),
   };
 }
 
-function projectContext(reads: SearchFactReads, projectId: string): PathContext[] {
-  let contexts = reads.contexts.get(projectId);
-  if (!contexts) {
-    const row = reads.project.get(projectId) as { name: string; root_path: string } | undefined;
-    contexts = row ? [{ name: row.name, rootPath: row.root_path }] : [];
-    reads.contexts.set(projectId, contexts);
+function searchedProject(reads: SearchFactReads, projectId: string): SearchedProject {
+  let project = reads.projects.get(projectId);
+  if (!project) {
+    const row = reads.project.get(projectId) as
+      { walk_seq: number | null; name: string; root_path: string } | undefined;
+    project = { number: row?.walk_seq ?? null, contexts: row ? [{ name: row.name, rootPath: row.root_path }] : [] };
+    reads.projects.set(projectId, project);
   }
-  return contexts;
+  return project;
 }
 
 function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocument | undefined {
@@ -330,14 +328,15 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
       : [row[column] ?? null],
   );
   const changedFiles = parseStringArray(row.changed_files_json);
-  const contexts = projectContext(reads, row.project_id);
+  const { number: project, contexts } = searchedProject(reads, row.project_id);
   return {
     projectId: row.project_id,
+    project,
     walkSeq: row.walk_seq,
     date: row.completed_at,
     fileWeight: changedFilesWeight(changedFiles),
     chunks,
-    paths: pathRows(changedFiles.map((path) => normalizePath(path, contexts)).filter(Boolean)),
+    paths: storedPaths(changedFiles.map((path) => normalizePath(path, contexts)).filter(Boolean)),
   };
 }
 
@@ -348,18 +347,19 @@ function knowledgeDocument(reads: SearchFactReads, knowledgeId: string): SearchD
     return undefined;
   }
   const chunks = documentChunks("knowledge", ({ column }) => [row[column] ?? null]);
-  const contexts = projectContext(reads, row.project_id);
+  const { number: project, contexts } = searchedProject(reads, row.project_id);
   const paths = parseStringArray(row.references_json)
     .flatMap((reference) => normalizeReference(reference, contexts))
     .filter((reference) => reference.kind === "path")
     .map((reference) => reference.value);
   return {
     projectId: row.project_id,
+    project,
     walkSeq: row.walk_seq,
     date: row.updated_at,
     fileWeight: 1,
     chunks,
-    paths: pathRows(paths),
+    paths: storedPaths(paths),
   };
 }
 
