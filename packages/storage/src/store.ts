@@ -454,7 +454,6 @@ import {
   resolveStartedAtWithSource,
   earliestObservedStart,
   type ObservedStart,
-  type StartedAtSource,
   toKnowledge,
   getVerificationFollowUp,
   getChangedFilesFollowUp,
@@ -3085,7 +3084,7 @@ export class WorkIntelligenceStore {
         redactions: writtenRedactions,
         warnings: privateTagWarnings,
         first: {
-          startedAtSource: effectiveStart?.source satisfies StartedAtSource | undefined,
+          startedAtSource: effectiveStart?.source === "reported" ? undefined : effectiveStart?.source,
           gitOmitted: facts.omitted,
           observedChanges: observedApplication?.applied.length,
           baseline:
