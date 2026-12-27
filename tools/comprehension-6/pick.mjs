@@ -3,7 +3,7 @@
 import console from "node:console";
 import process from "node:process";
 import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMainModule } from "../../scripts/main-module.mjs";
 
 /** In the order that settles a full tie: the code in use needs no change. */
 export const CODES = ["open_now", "redo_now", "not_saved"];
@@ -23,7 +23,7 @@ export function pick(rows) {
 /** The runs the rule looks at. */
 export const compared = (rows) => rows.filter((row) => row.explanation === "removed" && row.model === "haiku");
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta)) {
   const rows = compared(readFileSync(process.argv[2], "utf8").split("\n").filter(Boolean).map(JSON.parse));
   for (const code of CODES)
     for (const question of ["n2", "l2", "b3"]) {

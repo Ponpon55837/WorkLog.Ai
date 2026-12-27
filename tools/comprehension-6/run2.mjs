@@ -17,21 +17,20 @@ const mode = process.argv[6];
 const TASKS = { n2: RW.c, l2: RW.c, b3: RW.b2 };
 const QUESTIONS = Object.keys(TASKS);
 
-const cell = (code, explanation, question, model, times) =>
-  Array.from({ length: times }, (_, index) => ({
-    id: `${code}-${explanation}-${question}-${model}-${index + 1}`,
-    code,
-    explanation,
-    question,
-    model,
-    repeat: index + 1,
-  }));
+const cell = (group, times) =>
+  Array.from({ length: times }, (_, index) => {
+    const { code, explanation, question, model } = group;
+    return { id: `${code}-${explanation}-${question}-${model}-${index + 1}`, ...group, repeat: index + 1 };
+  });
 const comparison = () =>
-  CODES.flatMap((code) => QUESTIONS.flatMap((question) => cell(code, "removed", question, "haiku", 10)));
-const supplement = () => CODES.flatMap((code) => cell(code, "hidden", "n2", "haiku", 10));
+  CODES.flatMap((code) =>
+    QUESTIONS.flatMap((question) => cell({ code, explanation: "removed", question, model: "haiku" }, 10)),
+  );
+const supplement = () =>
+  CODES.flatMap((code) => cell({ code, explanation: "hidden", question: "n2", model: "haiku" }, 10));
 const confirmation = (code) => [
-  ...QUESTIONS.flatMap((question) => cell(code, "removed", question, "sonnet", 3)),
-  ...cell(code, "kept", "n2", "haiku", 10),
+  ...QUESTIONS.flatMap((question) => cell({ code, explanation: "removed", question, model: "sonnet" }, 3)),
+  ...cell({ code, explanation: "kept", question: "n2", model: "haiku" }, 10),
 ];
 const cellsOf = { undefined: comparison, unread: supplement };
 const cells = (cellsOf[mode] ?? confirmation)(mode);
