@@ -13,19 +13,28 @@ import { grade } from "./questions.mjs";
 const linesOf = (path) => (existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : []);
 const blocksOf = (entry) => (Array.isArray(entry.message?.content) ? entry.message.content : []);
 
+// The same tool goes by a bare name or by its server's.
+const isHandback = ({ name }) => name.endsWith("SubagentHandback");
+
 /** Everything a transcript says the run did: its folder's id, the commands and other tools it used, its last reply. */
 function readTranscript(path) {
   const entries = linesOf(path).map((line) => JSON.parse(line));
   const blocks = entries.filter((entry) => entry.type === "assistant").flatMap(blocksOf);
   const uses = blocks.filter((block) => block.type === "tool_use");
-  const last = entries.filter((entry) => entry.type === "assistant").at(-1);
+  // A subagent hands its reply back with a tool call; without one, its last text is the reply.
+  const handback = uses.filter((use) => isHandback(use)).at(-1)?.input.message;
+  const ended = entries.filter((entry) => entry.type === "assistant").at(-1)?.message.stop_reason === "end_turn";
+  // The prompt is the first user entry; the host may put notes of its own before it.
+  const prompt = JSON.stringify(entries.find((entry) => entry.type === "user"));
   return {
-    id: /runs\/([a-z0-9]{6})\/TASK\.md/.exec(JSON.stringify(entries[0]))?.[1],
-    done: Boolean(last?.message.stop_reason && last.message.stop_reason !== "tool_use"),
+    id: /runs\/([a-z0-9]{6})\/TASK\.md/.exec(prompt)?.[1],
+    done: handback !== undefined || ended,
     models: [...new Set(entries.filter((entry) => entry.type === "assistant").map((entry) => entry.message.model))],
     commands: uses.filter((use) => use.name === "Bash").map((use) => use.input.command),
-    tools: uses.filter((use) => use.name !== "Bash").map((use) => `${use.name} ${JSON.stringify(use.input)}`),
-    reply: blocks.filter((block) => block.type === "text").at(-1)?.text ?? "",
+    tools: uses
+      .filter((use) => use.name !== "Bash" && !isHandback(use))
+      .map((use) => `${use.name} ${JSON.stringify(use.input)}`),
+    reply: handback ?? blocks.filter((block) => block.type === "text").at(-1)?.text ?? "",
   };
 }
 
@@ -38,6 +47,39 @@ function strays({ id, commands, tools }) {
     ...commands.filter((command) => !own.test(command) || scripted.test(argumentsAside(command))),
     ...tools.filter((use) => !own.test(use)),
   ];
+}
+
+const sum = (numbers) => numbers.reduce((total, number) => total + number, 0);
+
+/** For each question and model, every wording's right answers, calls and characters read, over the runs given. */
+function table(runs) {
+  const groups = Map.groupBy(runs, ({ question, tier }) => `${question} ${tier}`);
+  const wordings = [...new Set(runs.map(({ wording }) => wording))].sort().reverse();
+  const cell = (group, wording) => {
+    const own = group.filter((run) => run.wording === wording);
+    const right = own.filter(({ verdict }) => verdict === "right").length;
+    const mean = (numbers) => Math.round(sum(numbers) / own.length);
+    return `${right}/${own.length}, ${mean(own.map(({ calls }) => calls.length))} calls, ${mean(own.map(({ characters }) => characters))} characters`;
+  };
+  return [
+    `| question, model | ${wordings.join(" | ")} |`,
+    `| --- |${" --- |".repeat(wordings.length)}`,
+    ...[...groups]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([name, group]) => `| ${name} | ${wordings.map((wording) => cell(group, wording)).join(" | ")} |`),
+  ].join("\n");
+}
+
+/** The runs of the rounds in which every wording was tried as often as any other. */
+function sharedRounds(runs) {
+  const wordings = new Set(runs.map(({ wording }) => wording)).size;
+  const rounds = Map.groupBy(runs, ({ round }) => round);
+  return [...rounds.values()]
+    .filter((group) => {
+      const sizes = [...Map.groupBy(group, ({ wording }) => wording).values()].map(({ length }) => length);
+      return sizes.length === wordings && new Set(sizes).size === 1;
+    })
+    .flat();
 }
 
 const [worldRoot, transcriptsRoot, resultPath] = process.argv.slice(2);
@@ -68,8 +110,10 @@ const results = runs
         verdict,
         why,
         strays: strays({ id: run.id, ...did }),
-        calls: made.map(({ run: _run, ids, ...call }) => ({ ...call, ...(ids ? { rows: ids.length } : {}) })),
-        characters: made.reduce((sum, call) => sum + call.characters, 0),
+        calls: made.map(({ operation, args, characters, ids, hasNext }) =>
+          ids ? { operation, args, characters, rows: ids.length, hasNext } : { operation, args, characters },
+        ),
+        characters: sum(made.map((call) => call.characters)),
         reply,
       },
     };
@@ -85,8 +129,12 @@ for (const { result } of results) {
   if (result.strays.length)
     console.log("STRAYED", result.id, result.tier, result.wording, JSON.stringify(result.strays));
 }
+const graded = results.map(({ result }) => result);
+console.log(
+  `\nEvery run\n\n${table(graded)}\n\nThe rounds every wording was tried in\n\n${table(sharedRounds(graded))}`,
+);
 if (resultPath) {
   // The world's folder names this machine; the runs' own paths say nothing without it.
-  const text = results.map(({ result }) => `${JSON.stringify(result)}\n`).join("");
+  const text = graded.map((result) => `${JSON.stringify(result)}\n`).join("");
   writeFileSync(resultPath, text.replaceAll(worldRoot, "<world>"));
 }

@@ -30,7 +30,8 @@ const totals = new Map();
 
 /** The records the whole list holds, counted by reading it to its end. */
 async function countAll(operation, args) {
-  const { limit: _limit, ...scope } = args;
+  const scope = { ...args };
+  delete scope.limit;
   const key = JSON.stringify([operation, scope]);
   if (!totals.has(key)) {
     let count = 0;

@@ -6,8 +6,8 @@ const numberIn = (text) => (/^[\d,]+\s*[筆條]?$/.test(text.trim()) ? Number(te
 
 /** What a list call asked for, whatever its page or size. */
 function scopeOf({ operation, args }) {
-  const { cursor: _cursor, limit: _limit, ...scope } = args;
-  return JSON.stringify([operation, Object.entries(scope).sort()]);
+  const scope = Object.entries(args).filter(([key]) => key !== "cursor" && key !== "limit");
+  return JSON.stringify([operation, scope.sort()]);
 }
 
 const listCalls = (calls) => calls.filter((call) => call.ids !== undefined);
