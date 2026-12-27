@@ -28,8 +28,34 @@ export function invalidateAgentReadQueries(): void {
   }
 }
 
+/** The change stream in use; there is one, opened for the whole App. */
+let source: EventSource | undefined;
+/** Writes waiting for the server to announce them, each handed the read the announcement started. */
+const awaitingChange = new Set<(read: Promise<void>) => void>();
+/** Longer than the server's own poll for changes, so a write it announces only by that poll is still waited for. */
+const ANNOUNCEMENT_TIMEOUT_MS = 3_000;
+
+/**
+ * Call before a write, and the returned function after it: the server announces the write and everything is read
+ * again for that, so reading for the write as well would read twice. Answers false when no stream is open or
+ * nothing was announced in time, and the caller then reads for itself.
+ */
+export function expectAnnouncedChange(): () => Promise<boolean> {
+  if (!source || source.readyState !== EventSource.OPEN) return async () => false;
+  let announced: (read: Promise<void>) => void = () => undefined;
+  const read = new Promise<void>((resolve) => (announced = resolve));
+  awaitingChange.add(announced);
+  return async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<boolean>((resolve) => (timer = setTimeout(resolve, ANNOUNCEMENT_TIMEOUT_MS, false)));
+    const inTime = await Promise.race([read.then(() => true), late]);
+    clearTimeout(timer);
+    awaitingChange.delete(announced);
+    return inTime;
+  };
+}
+
 export function startAppRefreshEvents(): () => void {
-  let source: EventSource | undefined;
   let stopped = false;
   /** The stream has failed since it was last open: events may have been missed, and the failure was already told. */
   let interrupted = false;
@@ -37,13 +63,13 @@ export function startAppRefreshEvents(): () => void {
   const { client } = useApi();
   const { isApiOffline } = useApiConnection();
 
-  function invalidate(): void {
-    void invalidateActiveQueries().catch(() => undefined);
+  function invalidate(): Promise<void> {
+    return invalidateActiveQueries().catch(() => undefined);
   }
 
   const stopWatchingConnection = watch(isApiOffline, (isOffline, wasOffline) => {
     if (wasOffline && !isOffline && document.visibilityState === "visible") {
-      invalidate();
+      void invalidate();
     }
   });
 
@@ -72,7 +98,9 @@ export function startAppRefreshEvents(): () => void {
     source = client.openChangeStream(
       () => {
         if (document.visibilityState === "visible") {
-          invalidate();
+          const read = invalidate();
+          for (const announced of awaitingChange) announced(read);
+          awaitingChange.clear();
         }
       },
       onOpen,
@@ -92,7 +120,7 @@ export function startAppRefreshEvents(): () => void {
     if (document.visibilityState === "visible") {
       connect();
       // The stream is closed while hidden, so catch up immediately when the tab returns.
-      invalidate();
+      void invalidate();
       return;
     }
     disconnect();

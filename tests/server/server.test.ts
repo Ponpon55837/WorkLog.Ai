@@ -497,6 +497,31 @@ describe("Work Intelligence REST API", () => {
     }
   });
 
+  it("announces a write made through the API as it is answered, without waiting for the next poll", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-own-write-events-test-"));
+    const projectRoot = join(root, "announced-project");
+    mkdirSync(projectRoot);
+    const store = new WorkIntelligenceStore(join(root, "work-intelligence.sqlite"));
+    const project = store.addProject("Synthetic announced project", projectRoot);
+    const { server, baseUrl } = await startApi(store, { eventPollIntervalMs: 60_000 });
+    resources.push({ server, store, root });
+
+    const response = await fetch(`${baseUrl}/api/events`);
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("The SSE response did not expose a readable stream.");
+    try {
+      await readSseUntil(reader, ": connected");
+      const written = await requestJson(baseUrl, `/api/projects/${project.id}`, {
+        method: "PATCH",
+        body: { status: "tracked" },
+      });
+      expect(written.status).toBe(200);
+      expect(await readSseUntil(reader, "event: changed")).toContain("event: changed\ndata:\n\n");
+    } finally {
+      await reader.cancel();
+    }
+  });
+
   it("sends changed after another connection imports project data", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-import-events-test-"));
     const databasePath = join(root, "work-intelligence.sqlite");
