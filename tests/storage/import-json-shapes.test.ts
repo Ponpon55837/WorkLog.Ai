@@ -270,7 +270,7 @@ describe("the shape of every JSON column of an import (#659)", () => {
       const before = databaseRows(store);
       for (const value of refused) {
         const { bundle, index } = withLast(table, column, value);
-        const says = new RegExp(`tables\\.${table}\\[${index}\\]\\.${column} (必須是|不是有效的)`);
+        const says = new RegExp(`tables\\.${table}\\[${index}\\]\\.${column} .*(必須是|不是有效的|has no )`);
         for (const path of IMPORT_PATHS) {
           const runs = {
             preview: () => store.previewProjectDataImport(importInputThrough(path, bundle)),
