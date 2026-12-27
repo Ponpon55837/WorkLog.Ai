@@ -164,7 +164,7 @@ export function refuseOversizedRow(
 }
 
 /** over(row) of the stored Session; the row is read only when its sizes say it may be over a limit. */
-export function sessionExcess(db: DatabaseSync, sessionId: string): ProjectDataExcess[] {
+function sessionExcess(db: DatabaseSync, sessionId: string): ProjectDataExcess[] {
   const may = db.prepare(MAY_EXCEED).get(sessionId) as { over: number } | undefined;
   return may?.over ? projectDataRowExcess("sessions", sessionRow(db, sessionId)!) : [];
 }
@@ -187,7 +187,7 @@ export function mayExceedLimits(values: Readonly<Record<string, unknown>>): bool
  *
  *   refuse(w) ⟺ ∃ x ∈ over(row'): size(x, row') > size(x, row)
  */
-export function refuseGrownSession(
+function refuseGrownSession(
   db: DatabaseSync,
   sessionId: string,
   before: readonly ProjectDataExcess[],
