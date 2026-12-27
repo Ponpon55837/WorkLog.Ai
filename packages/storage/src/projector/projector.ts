@@ -124,6 +124,18 @@ export interface ProjectionDefinition {
     added: readonly ProjectionRow[],
     prepare: PrepareOnce,
   ): void;
+  /**
+   * Takes out at once, by set, everything a deleted project (its `walk_seq`) has in the tables and aggregates: what the
+   * rule would take out owner by owner. Its Sessions and Knowledge are deleted in the same transaction (`deletedIds`)
+   * and no record ever changes its project, so a row of the project has no other owner. A projection without it is left
+   * to the rule.
+   */
+  forgetProject?(db: DatabaseSync, project: number): void;
+}
+
+/** The ids of the deleted records of a type that the queue still holds, as a subquery. */
+export function deletedIds(type: "session" | "knowledge"): string {
+  return `(SELECT entity_id FROM record_changes WHERE op <> 'upsert' AND op = 'delete' AND entity_type = '${type}')`;
 }
 
 interface QueueRow extends EntityRef {
@@ -572,18 +584,52 @@ function sliceTransaction(db: DatabaseSync, operation: () => number): SliceResul
   }
 }
 
-/** One projection's part of `applyDeletions`, for one stored at this build's version. */
-function takeDeletionsOut(db: DatabaseSync, slice: Slice, projection: ProjectionDefinition, checkpoint: number): void {
+/** Whether a projection holds a row or a skip of the entity of queue row `c`, as SQL; `?` is the projection's name. */
+function holdsRowsSql(projection: ProjectionDefinition): string {
+  const ofType = Object.entries(projection.sourceKeys).map(([type, columns]) => {
+    const owner = columns
+      .map((column) =>
+        typeof column === "string"
+          ? `${column} = c.entity_id`
+          : `(${column.type} = '${type}' AND ${column.id} = c.entity_id)`,
+      )
+      .join(" OR ");
+    const tables = projection.ownedTables?.[type] ?? projection.tables;
+    const held = tables.map((table) => `EXISTS (SELECT 1 FROM ${table} WHERE ${owner})`);
+    return `c.entity_type = '${type}' AND (${held.join(" OR ")})`;
+  });
+  return `(${ofType.join(" OR ")} OR EXISTS (SELECT 1 FROM projection_skips AS k
+    WHERE k.name = ? AND k.entity_type = c.entity_type AND k.entity_id = c.entity_id))`;
+}
+
+/**
+ * One projection's part of `applyDeletions`, for one stored at this build's version. A deleted fact derives no rows, so
+ * the rule changes nothing for an owner the projection holds nothing of: it runs for the others only.
+ */
+function takeDeletionsOut(
+  db: DatabaseSync,
+  slice: Slice,
+  projection: ProjectionDefinition,
+  checkpoint: number,
+  project: number | undefined,
+): void {
   // `op <> 'upsert'` lets the partial index of reclaimable rows serve the range.
-  const rows = db
-    .prepare(
-      `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
-         WHERE op <> 'upsert' AND op = 'delete' AND revision > ? ORDER BY revision`,
-    )
-    .all(checkpoint) as unknown as QueueRow[];
-  const apply = () => rows.forEach((row) => cover(slice, projection, row));
+  const deleted = `FROM record_changes AS c WHERE c.op <> 'upsert' AND c.op = 'delete' AND c.revision > ?`;
+  const apply = () => {
+    if (project !== undefined) projection.forgetProject?.(db, project);
+    const held = db
+      .prepare(
+        `SELECT c.entity_type AS type, c.entity_id AS id, c.revision, c.op ${deleted}
+           AND ${holdsRowsSql(projection)} ORDER BY c.revision`,
+      )
+      .all(checkpoint, projection.name) as unknown as QueueRow[];
+    held.forEach((row) => cover(slice, projection, row));
+  };
   // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
-  const table = rows.some((row) => projection.entityTypes.includes(row.type))
+  const types = db.prepare(`SELECT DISTINCT c.entity_type AS type ${deleted}`).all(checkpoint) as Array<{
+    type: string;
+  }>;
+  const table = types.some(({ type }) => projection.entityTypes.includes(type))
     ? fullTextTable(projection.aggregates)
     : undefined;
   if (!table) return apply();
@@ -599,8 +645,11 @@ function takeDeletionsOut(db: DatabaseSync, slice: Slice, projection: Projection
  * a full-text table that this records as owed; `finishDeletion` and the sweep merge them away. A projection with no
  * state row holds nothing; one stored at a lower version, or whose kept counts prove wrong, is reset; one stored higher
  * cannot be corrected by this build, so the deletion fails whole.
+ *
+ * `project`: the `walk_seq` of a project deleted with all it had; its rows leave by set (`forgetProject`). With n rows of
+ * it among N, that is O(n log N) in a fixed number of statements, not a number per owner and per path.
  */
-export function applyDeletions(db: DatabaseSync, projections: readonly ProjectionDefinition[]): void {
+export function applyDeletions(db: DatabaseSync, projections: readonly ProjectionDefinition[], project?: number): void {
   const slice = sliceOf(db);
   for (const projection of projections) {
     const state = stateOf(db, projection.name);
@@ -613,7 +662,7 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
       continue;
     }
     try {
-      takeDeletionsOut(db, slice, projection, state.last_revision);
+      takeDeletionsOut(db, slice, projection, state.last_revision, project);
     } catch (error) {
       if (!(error instanceof KeptCountError)) throw error;
       resetProjection(db, projection, { zeroed: true });

@@ -32,14 +32,15 @@ import { compareSqlText } from "../sql-text-order.js";
 import { maintainGraphFiles, storedAs } from "./graph-file-counts.js";
 import { deriveKnowledgeApplies } from "./knowledge-applies.js";
 import { pathHash, type PathHash } from "./path-hash.js";
-import type {
-  Derived,
-  EntityRef,
-  OwnerBatch,
-  PrepareOnce,
-  ProjectionDefinition,
-  ProjectionRow,
-  SkipReason,
+import {
+  deletedIds,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type PrepareOnce,
+  type ProjectionDefinition,
+  type ProjectionRow,
+  type SkipReason,
 } from "./projector.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 
@@ -390,6 +391,27 @@ function writePaths(prepare: PrepareOnce, oldSet: ProjectionRow | undefined, new
 }
 
 /**
+ * `session_path_sets` tells which rows are a Session's, so it goes after them, and only for a Session with none left.
+ * With the project's rows gone its counts are zero: a count at zero has no row.
+ */
+function forgetProject(db: DatabaseSync, project: number): void {
+  const ofDeleted = `st.session_id IN ${deletedIds("session")}`;
+  db.prepare(
+    `DELETE FROM session_paths WHERE id IN (
+       SELECT sp.id FROM session_path_sets AS st CROSS JOIN ${byRowid("session_paths", "sp")}
+         ON ${pathsOfSession("st.walk_seq")}
+       WHERE ${ofDeleted} AND sp.project = ?)`,
+  ).run(project);
+  db.prepare(
+    `DELETE FROM session_path_sets AS st WHERE ${ofDeleted}
+       AND NOT EXISTS (SELECT 1 FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("st.walk_seq")})`,
+  ).run();
+  db.prepare("DELETE FROM path_stats WHERE project = ?").run(project);
+  db.prepare("DELETE FROM graph_file_totals WHERE project = ?").run(project);
+  db.prepare(`DELETE FROM knowledge_applies WHERE knowledge_id IN ${deletedIds("knowledge")}`).run();
+}
+
+/**
  * The definition, with the hash a parameter so that a test can force collisions.
  *
  * @internal test-only: the product runs `SESSION_PATHS`.
@@ -409,6 +431,7 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
     onDifference(_db, table, [removed], [added], prepare) {
       if (table === "session_path_sets") writePaths(prepare, removed, added);
     },
+    forgetProject,
   };
 }
 

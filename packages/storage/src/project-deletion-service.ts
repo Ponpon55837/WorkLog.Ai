@@ -435,6 +435,10 @@ export class ProjectDeletionService {
           throw new ProjectDeletionError("project_name_mismatch");
         }
         const backupFileName = backUp();
+        // The number the projections have the project by; gone with its row.
+        const { walk_seq: projectNumber } = this.db
+          .prepare("SELECT walk_seq FROM projects WHERE id = ?")
+          .get(projectId) as { walk_seq: number };
 
         const sessionIds = ids(this.db, "SELECT id FROM sessions WHERE project_id = ?", projectId);
         const knowledgeIds = ids(this.db, "SELECT id FROM knowledge WHERE project_id = ?", projectId);
@@ -552,7 +556,7 @@ export class ProjectDeletionService {
              VALUES (?, ?, ?, ?)`,
           )
           .run(randomUUID(), deletedAt, projectId, JSON.stringify(counts));
-        applyDeletions(this.db, this.projections);
+        applyDeletions(this.db, this.projections, projectNumber);
 
         return {
           outcome: "project_deleted" as const,

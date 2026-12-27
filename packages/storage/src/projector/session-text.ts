@@ -20,7 +20,14 @@ import { throughIndex } from "../database-schema.js";
 import { listSearchRowCap, SESSION_SEARCH_ROW_BYTES } from "../list-search-scan.js";
 import { SESSION_TEXT_BYTES_SQL, SESSION_TEXT_VALUES_SQL } from "../session-text-predicate.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
-import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
+import {
+  deletedIds,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type ProjectionDefinition,
+  type ProjectionRow,
+} from "./projector.js";
 
 export const PLACE_SEQ_BITS = 28;
 const WEEK_MS = 7 * 24 * 60 * 60_000;
@@ -100,6 +107,16 @@ function indexTexts(
   });
 }
 
+function forgetProject(db: DatabaseSync): void {
+  const ofDeleted = `session_id IN ${deletedIds("session")}`;
+  withFtsWrites(db, () =>
+    runFtsWrite(
+      db.prepare(`DELETE FROM session_text_fts WHERE rowid IN (SELECT place FROM session_texts WHERE ${ofDeleted})`),
+    ),
+  );
+  db.prepare(`DELETE FROM session_texts WHERE ${ofDeleted}`).run();
+}
+
 export const SESSION_TEXT: ProjectionDefinition = {
   name: "session_text",
   version: 1,
@@ -110,4 +127,5 @@ export const SESSION_TEXT: ProjectionDefinition = {
   derive,
   enumerate,
   onDifference: indexTexts,
+  forgetProject,
 };
