@@ -155,6 +155,20 @@ export function placeDecisions(
   return { place: membership(target, stays, rank, options).place, stays };
 }
 
+/**
+ * Whether the local copy of a file's row stands where the file has it. Where the local Session stays and this holds for
+ * every row of the file, the rows of both sides are the local ones (F ⊆ L ⟹ F ∪ L = L): there is nothing to place, also
+ * where they and the summary do not agree, as after the import of a file in which they did not.
+ */
+function standsAlike(theirs: PlacedRow, ours: PlacedRow | undefined): boolean {
+  return (
+    ours !== undefined &&
+    theirs.position === ours.position &&
+    theirs.retiredAt === ours.retiredAt &&
+    theirs.text === ours.text
+  );
+}
+
 /** The k-th deleted row of some words, in place order, gives way to the k-th row of those words the file adds. */
 function repoint(
   plan: DecisionSetPlan,
@@ -264,10 +278,11 @@ export function planDecisionSets(
       lists.get(sessionId)?.decisions ?? { before: fileList, after: fileList },
     ).map((entry) => fileRow(entry, fileWins));
     const local = localBySession.get(sessionId) ?? [];
-    const localIds = new Set(local.map((decision) => decision.id));
+    const localById = new Map(local.map((decision) => [decision.id, decision]));
     for (const { id } of file) {
-      if (localIds.has(id)) (fileWins ? plan.followUpdateIds : plan.followKeepIds).add(id);
+      if (localById.has(id)) (fileWins ? plan.followUpdateIds : plan.followKeepIds).add(id);
     }
+    if (!fileWins && file.every((entry) => standsAlike(entry, localById.get(entry.id)))) continue;
     const winner = fileWins ? fromFile : here;
     const target = decisionsOf(winner);
     if (!target) continue;
