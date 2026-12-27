@@ -36,7 +36,7 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-/** Two projects that name the same paths, one with a Session no projection can read, both with Knowledge of its own. */
+/** Two projects that name the same paths, one with a Session no projection can read, both with Knowledge and a page of its own. */
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "wi-project-bulk-"));
   directories.push(directory);
@@ -73,6 +73,17 @@ function fixture() {
   };
   const [doomed, kept] = [make("Apiary"), make("Beehive")];
   const db = store.databaseHandle;
+  for (const { id, name, sessions } of [doomed, kept]) {
+    const sections = [{ heading: "Rules", content: "Synthetic.", sourceSessionIds: [sessions[0], doomed.sessions[2]] }];
+    run(
+      db,
+      `INSERT INTO knowledge_pages (id, project_id, slug, title, question, version, sections_json, created_at, updated_at)
+       VALUES (?, ?, 'rules', 'Rules', 'Which?', 1, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+      `page-${name}`,
+      id,
+      JSON.stringify(sections),
+    );
+  }
   run(db, "UPDATE sessions SET changed_files_json = '[' WHERE id IN (?, ?)", doomed.sessions[1]!, kept.sessions[1]!);
   return { directory, path, store, db, doomed, kept };
 }
@@ -152,7 +163,7 @@ describe("a project deleted by set", () => {
     expectProjectionsMatchFacts(bulk.db);
   });
 
-  it("runs the rule only for a Session that a projection skipped, whatever the project holds", () => {
+  it("runs the rule only for a skipped Session and another project's page that cites one, whatever the project holds", () => {
     const made = fixture();
     buildProjections(made.store);
     made.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
@@ -166,6 +177,6 @@ describe("a project deleted by set", () => {
       }) as ProjectionDefinition["derive"],
     }));
     deleteFrom(made, "counted", counted);
-    expect([...new Set(derivedOwners)]).toEqual([made.doomed.sessions[1]!]);
+    expect([...new Set(derivedOwners)].sort()).toEqual([made.doomed.sessions[1]!, "page-Beehive"].sort());
   });
 });
