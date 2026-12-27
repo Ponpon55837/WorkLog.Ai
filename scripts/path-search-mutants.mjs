@@ -37,6 +37,18 @@ const MUTANTS = [
     replace: ".get(projectId, -1)",
   },
   {
+    name: "the other end is counted only as far as the first",
+    file: SEARCH,
+    find: "Math.min(cap, size + 1)",
+    replace: "Math.min(cap, Math.max(1, size))",
+  },
+  {
+    name: "the side cheaper to count does not go first",
+    file: SEARCH,
+    find: "costOfWeighing(b) < costOfWeighing(a)",
+    replace: "false",
+  },
+  {
     name: "only the first 50 nodes of a level are expanded",
     file: SEARCH,
     find: "for (const current of side.frontier) {",

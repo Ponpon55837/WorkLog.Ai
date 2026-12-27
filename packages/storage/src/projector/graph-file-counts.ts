@@ -15,6 +15,13 @@ import type { PathRow } from "./session-paths.js";
 
 type NamedRow = Pick<PathRow, "path_exact" | "stored_as">;
 
+interface CountedFile {
+  readonly project: number;
+  readonly keyHash: number;
+  readonly tag: number;
+  readonly name: string;
+}
+
 /** `stored_as` of a row: the names one list spells `exact` with, or null when that is `exact` once. */
 export function storedAs(exact: string, names: readonly string[]): string | null {
   return names.length === 1 && names[0] === exact ? null : JSON.stringify(names);
@@ -23,6 +30,12 @@ export function storedAs(exact: string, names: readonly string[]): string | null
 /** N(r) of a changed row: the inverse of `storedAs`. */
 function listedNames(row: NamedRow): readonly string[] {
   return row.stored_as === null ? [row.path_exact] : (JSON.parse(row.stored_as) as string[]);
+}
+
+/** Whether `path_stats` keeps the count of this name: one that is its key as `pathExact` writes it. */
+export function isCountKept(name: string): boolean {
+  const exact = pathExact(name);
+  return exact === name && pathKey(exact) === exact;
 }
 
 /** Of the odd rows a count from `path_stats` has to take off, one for this many of the rows it saves. */
@@ -36,9 +49,9 @@ const ODD_SHARE = 32;
  * Exact, or undefined where the rows to take off are more than a 32nd of those a count row by row would read: that count
  * then follows, and the two together read at most that much more than it alone.
  */
-function countedAsKey(prepare: PrepareOnce, project: number, key: string, keyHash: number, enough: number) {
+function countedAsKey(prepare: PrepareOnce, { project, keyHash, name }: CountedFile, enough: number) {
   const kept = prepare("SELECT session_count AS n FROM path_stats WHERE project = ? AND path_key = ?");
-  const sessions = (kept.get(project, key) as { n: number } | undefined)?.n ?? 0;
+  const sessions = (kept.get(project, name) as { n: number } | undefined)?.n ?? 0;
   const most = Math.floor(Math.min(sessions, enough) / ODD_SHARE);
   // The LIMIT is on every row the range holds: one of another key with the same hash is read too.
   const odd = prepare(
@@ -46,7 +59,7 @@ function countedAsKey(prepare: PrepareOnce, project: number, key: string, keyHas
        SELECT sp.counted AND sp.project = ? AND sp.path_key = ? AS held
        FROM ${throughIndex("idx_session_paths_spelling", "sp")}
        WHERE sp.key_hash = ? AND (sp.folded_key IS NOT NULL OR sp.stored_as IS NOT NULL) LIMIT ?) AS o`,
-  ).get(project, key, keyHash, most + 1) as { n: number; held: number };
+  ).get(project, name, keyHash, most + 1) as { n: number; held: number };
   return odd.n > most ? undefined : sessions - odd.held;
 }
 
@@ -61,24 +74,16 @@ function countedAsKey(prepare: PrepareOnce, project: number, key: string, keyHas
  * spellings, newest first: after a rename in case only, the Sessions of the old spelling are the older ones, and
  * `enough` is met before them.
  */
-export function entriesOf(
-  prepare: PrepareOnce,
-  file: { project: number; keyHash: number; tag: number; name: string },
-  enough: number,
-  besides?: number,
-): number {
+export function entriesOf(prepare: PrepareOnce, file: CountedFile, enough: number, besides?: number): number {
   const exact = pathExact(file.name)!;
   const sought = [file.keyHash, file.tag, exact, file.project, besides ?? -1] as const;
   const listing = `sp.key_hash = ? AND ${rowsOfSpelling("?", "?")} AND sp.project = ?
     AND sp.session_walk_seq <> ? AND sp.changed = 1`;
   let entries = 0;
   if (exact === file.name) {
-    const isKey = pathKey(exact) === exact;
+    const isKey = isCountKept(file.name);
     // One row is found as fast as a count is read.
-    const counted =
-      isKey && enough > 1 && besides === undefined
-        ? countedAsKey(prepare, file.project, exact, file.keyHash, enough)
-        : undefined;
+    const counted = isKey && enough > 1 && besides === undefined ? countedAsKey(prepare, file, enough) : undefined;
     entries = counted ?? 0;
     if (entries >= enough) return entries;
     // The index of the spellings holds no time, so an order there would sort every match first.

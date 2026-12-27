@@ -15,6 +15,7 @@ import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
+import { isCountKept } from "./projector/graph-file-counts.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { parseJson } from "./session-record-codecs.js";
 import {
@@ -35,7 +36,7 @@ import { refusal } from "./policy-helper.js";
  * the two ends is found by one, so nodes are at most maxEdges + 2).
  */
 const PATH_SEARCH_BUDGET: PathSearchBudget = { maxEdges: 1_000 };
-/** How far both ends are first counted: more than nearly every file has Sessions. */
+/** How far two ends whose sizes are not kept are first counted: more than nearly every file has Sessions. */
 const FIRST_CAP = 16;
 
 type PathAnswer = Extract<GraphPathResult, { outcome: "graph_path" }>;
@@ -96,6 +97,22 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
     return separator <= 0 ? undefined : { kind, parts: [rest.slice(0, separator), rest.slice(separator + 1)] };
   }
   return ["project", "session", "knowledge", "evidence"].includes(kind) && rest ? { kind, parts: [rest] } : undefined;
+}
+
+/**
+ * What telling the size of a side takes, the least first:
+ *   0  a few seeks: nodes of few relations, and at most one file whose count is kept
+ *   1  a few seeks per file
+ *   2  a row read per Session: a project's, or those of a file whose name has a capital
+ */
+function costOfWeighing(nodeIds: readonly string[]): 0 | 1 | 2 {
+  let files = 0;
+  for (const id of nodeIds) {
+    const node = parseNodeId(id);
+    if (node?.kind === "project" || (node?.kind === "file" && !isCountKept(node.parts[1]!))) return 2;
+    if (node?.kind === "file") files += 1;
+  }
+  return files > 1 ? 1 : 0;
 }
 
 /**
@@ -309,18 +326,21 @@ export class GraphPathSearch {
   /**
    * Whether reading the nodes `a` costs fewer candidates than reading `b`. The lighter side is expanded next, which the
    * proof does not depend on: so an end that a few candidates read whole is not kept waiting by a file every Session
-   * changed. With W the full size, min(W(a), cap) < min(W(b), cap) is W(a) < W(b) as soon as either is below `cap`, so
-   * `cap` grows until one is. With F = FIRST_CAP, U = `uncovered` and w the lighter side's size, each side counts at most
+   * changed. With W the full size, W(a) < W(b) is W(a) < min(W(b), W(a) + 1): once one side is counted, the other needs no
+   * more than one entry past it. So the side cheaper to count goes first, and where a few seeks tell its size the other
+   * counts at most W + 1 entries. Otherwise both are counted up to `cap`, which grows until one is below it: with F =
+   * FIRST_CAP, U = `uncovered` and w the lighter side's size, each counts at most
    *   F             entries where w < F, whatever the heavier one's size
    *   F + U         where w < U: a step in between would cost two large files a further count
    *   F + 16/3 · w  past that, `cap` growing by 4
-   * An entry counted is a row read only for a name that is not its key (one with a capital): two such files that both have
-   * many Sessions still cost O(w). The count of a name that is its key is kept (`entriesOf`), a few seeks at any size.
    */
   private costsLess(a: readonly string[], b: readonly string[]): boolean {
-    for (let cap = FIRST_CAP; ; cap = Math.max(this.uncovered, cap * 4)) {
-      const [sizeOfA, sizeOfB] = [this.weight(a, cap), this.weight(b, cap)];
-      if (Math.min(sizeOfA, sizeOfB) < cap) return sizeOfA < sizeOfB;
+    const [first, other] = costOfWeighing(b) < costOfWeighing(a) ? [b, a] : [a, b];
+    const firstCap = costOfWeighing(first) === 0 ? this.uncovered : FIRST_CAP;
+    for (let cap = firstCap; ; cap = Math.max(this.uncovered, cap * 4)) {
+      const size = this.weight(first, cap);
+      const sizeOfOther = this.weight(other, Math.min(cap, size + 1));
+      if (Math.min(size, sizeOfOther) < cap) return first === a ? size < sizeOfOther : sizeOfOther < size;
     }
   }
 
