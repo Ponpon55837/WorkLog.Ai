@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Completeness, KnowledgeRecord } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { laterChanges } from "../../packages/storage/src/knowledge-staleness.js";
+import { laterChanges, newestChanges } from "../../packages/storage/src/knowledge-staleness.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
@@ -400,5 +400,59 @@ describe("the Knowledge a finalize puts in doubt", () => {
     restore();
     expect(w.rule(["src/c.ts"])).not.toBe(fresh);
     expect(w.session(["src/c.ts"]).review).toHaveLength(1);
+  });
+});
+
+describe("the statements that find what changed", () => {
+  const statementsOf = ({ db }: World, read: () => unknown) => withReadProbe(db, read).totals.executions;
+
+  it("are one more for each 500 paths that match, whatever the Sessions", () => {
+    const w = world();
+    const wide = w.rule(["src/wide/**"]);
+    // At most 20 files of a Session count.
+    const change = (from: number, to: number) => {
+      for (let at = from; at < to; at += 20)
+        w.session(Array.from({ length: Math.min(20, to - at) }, (_, i) => `src/wide/${at + i}.ts`));
+      buildProjections(w.store);
+      const found = laterChanges(w.db, [wide]).get(wide)!;
+      expect(new Set(found.flatMap(({ paths }) => paths)).size).toBe(to);
+      return statementsOf(w, () => laterChanges(w.db, [wide]));
+    };
+    const one = change(0, 1);
+    expect([change(1, 500), change(500, 501), change(501, 1_000), change(1_000, 1_001)]).toEqual([
+      one,
+      one + 1,
+      one + 1,
+      one + 2,
+    ]);
+  });
+
+  it("are the same for a list of rules, however many Sessions changed them last", () => {
+    const w = world();
+    const rules = Array.from({ length: 12 }, (_, i) => w.rule([`lib/${i}/**`]));
+    rules.forEach((_, i) => w.session([`lib/${i}/b.ts`, `lib/${i}/a.ts`, "other.ts"]));
+    buildProjections(w.store);
+    const newest = newestChanges(w.db, rules);
+    expect(rules.map((id) => newest.get(id)!.paths)).toEqual(rules.map((_, i) => [`lib/${i}/a.ts`, `lib/${i}/b.ts`]));
+    expect(new Set([...newest.values()].map(({ sessionId }) => sessionId)).size).toBe(12);
+    const few = statementsOf(w, () => newestChanges(w.db, rules.slice(0, 1)));
+    expect(statementsOf(w, () => newestChanges(w.db, rules))).toBe(few);
+  });
+
+  it("find a path by any text it can have", () => {
+    const w = world();
+    const names = [
+      'src/odd/"q".ts',
+      "src/odd/b\\\\s.ts",
+      "src/odd/\u{1f33f}.ts",
+      "src/odd/caf\u00e9 $[1].ts",
+      "src/odd/\tx.ts",
+    ];
+    const rule = w.rule(["src/odd/**"]);
+    w.session(names);
+    buildProjections(w.store);
+    const held = all<{ key: string }>(w.db, "SELECT path_key AS key FROM path_stats WHERE path_key LIKE 'src/odd/%'");
+    expect(held).toHaveLength(names.length);
+    expect(laterChanges(w.db, [rule]).get(rule)![0]!.paths).toEqual(held.map(({ key }) => key).sort());
   });
 });
