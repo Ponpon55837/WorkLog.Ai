@@ -1080,7 +1080,6 @@ export class KnowledgeCandidateService {
 
   /** Under the lock: takes the request for the Agent that asks and reads what its answer is made of, or why not. */
   private claim(requestId: string): ContextRefusal | ClaimedRequest {
-    this.recoverStale();
     const claimed = this.db
       .prepare(
         `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL

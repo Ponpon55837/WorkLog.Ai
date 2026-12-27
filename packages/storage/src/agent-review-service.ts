@@ -661,7 +661,6 @@ export class AgentReviewService {
     if ("outcome" in asked) return asked;
     this.dependencies.catchUpStaleness();
     return writeFor(this.db, asked.scope, UNDER_LOCK, (): AgentReviewContextResult => {
-      this.recoverStale();
       const claimed = this.db
         .prepare(
           `UPDATE agent_review_requests SET status = 'processing', started_at = ?, failure_reason = NULL
