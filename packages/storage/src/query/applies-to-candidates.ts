@@ -10,6 +10,7 @@ import {
   type AppliesToBudget,
 } from "../applies-to-match.js";
 import { throughIndex } from "../database-schema.js";
+import { rowsOf } from "../prepared-statements.js";
 import { projectionReadState, type ProjectionReadState } from "../projector/read-gate.js";
 import { APPLIES_TO_PATHS } from "../projector/session-paths.js";
 import type { PathContext } from "../search-text.js";
@@ -58,9 +59,9 @@ export class AppliesToCandidates {
   ): Generator<Row> {
     if (!this.state.readable) return;
     const given = this.projectId === undefined ? [] : [this.projectId];
-    const rows = this.db
-      .prepare(
-        `SELECT ${columns}, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json
+    const rows = rowsOf<Row>(
+      this.db,
+      `SELECT ${columns}, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json
          FROM (SELECT DISTINCT a.knowledge_id AS id
                FROM json_each(?) wanted CROSS JOIN ${throughIndex("idx_knowledge_applies_key", "a")}
                  ON a.key_hash = wanted.value AND a.status IN (${this.statuses.map(() => "?").join(", ")})
@@ -68,8 +69,8 @@ export class AppliesToCandidates {
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = candidate.id ${join}
          WHERE ${where}
          ORDER BY k.updated_at DESC, k.walk_seq DESC`,
-      )
-      .iterate(this.keys, ...this.statuses, ...given, ...parameters) as Iterable<Row>;
+      [this.keys, ...this.statuses, ...given, ...parameters],
+    );
     for (const row of rows) {
       this.examined += 1;
       const before = { ...this.budget };

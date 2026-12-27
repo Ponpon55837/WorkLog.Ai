@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgeForkMark, ProjectDataRow } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import type { ChainRow } from "./knowledge-service.js";
+import { prepared } from "./prepared-statements.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
@@ -363,7 +364,7 @@ class KnowledgeFamilies {
 
 function readFamilies(db: DatabaseSync, sql: string, ids: readonly string[]): KnowledgeFamilies {
   const list = idListJson(ids);
-  const rows = db.prepare(sql).all(...(sql === FAMILIES_OF_SQL ? [list, list] : [list])) as unknown as ChainRow[];
+  const rows = prepared(db, sql).all(...(sql === FAMILIES_OF_SQL ? [list, list] : [list])) as unknown as ChainRow[];
   return new KnowledgeFamilies(rows, (forked) => keptDecisions(db, forked));
 }
 
@@ -608,7 +609,7 @@ export function importForks(db: DatabaseSync, imported: ImportedKnowledge, judge
 function describeForks(db: DatabaseSync, forks: readonly KnowledgeFork[]): UndecidedFork[] {
   if (forks.length === 0) return [];
   const read = <Row extends { id: string }>(sql: string, ids: readonly string[]) =>
-    new Map((db.prepare(sql).all(idListJson(ids)) as unknown as Row[]).map((row) => [row.id, row]));
+    new Map((prepared(db, sql).all(idListJson(ids)) as unknown as Row[]).map((row) => [row.id, row]));
   const replaced = read<{ id: string; title: string; walk_seq: number; project_name: string }>(
     REPLACED_SQL,
     forks.map(({ id }) => id),

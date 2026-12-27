@@ -9,7 +9,7 @@
 import { pathExact, pathKey } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { ofPathRowId, rowsOfSpelling } from "../session-path-rows.js";
-import type { PrepareOnce } from "./projector.js";
+import type { PrepareOnce } from "../prepared-statements.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 import type { PathRow } from "./session-paths.js";
 

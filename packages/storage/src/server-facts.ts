@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { prepared } from "./prepared-statements.js";
 
 /*
  * What the server says of a Session, kept apart from what an Agent says (#706 A3 r3, M-3).
@@ -87,7 +88,7 @@ function eventRow(sessionId: string, event: Insertable, fallbackOccurredAt: stri
 }
 
 export function insertEvent(db: DatabaseSync, sessionId: string, event: Insertable, fallbackOccurredAt: string): void {
-  db.prepare(`INSERT INTO work_events (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+  prepared(db, `INSERT INTO work_events (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
     ...eventRow(sessionId, event, fallbackOccurredAt),
   );
 }

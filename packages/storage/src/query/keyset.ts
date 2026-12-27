@@ -1,6 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { COMPLETE, type Completeness } from "@work-intelligence/core";
 import { readConnectionDatabaseId } from "../data-revision-cache.js";
+import { rowsOf } from "../prepared-statements.js";
 import {
   assertKeyValue,
   decodeCursor,
@@ -598,7 +599,7 @@ export function runKeysetMerged<Row, Partition>(
   if ("outcome" in plan) return plan;
   const sources = partitions.map((partition) => {
     const { sql, parameters } = build(plan, partition);
-    return db.prepare(sql).iterate(...parameters, plan.fetchLimit) as Iterator<Row>;
+    return rowsOf<Row>(db, sql, [...parameters, plan.fetchLimit]);
   });
   const merged = mergedInKeyOrder(sources, compareKeys(spec));
   return finishKeyset(spec, plan, takePage(merged, plan.limit, request.budget), request, scope);

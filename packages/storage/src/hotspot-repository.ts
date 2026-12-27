@@ -12,6 +12,7 @@ import {
   HotspotSession,
   type CalendarRange,
 } from "@work-intelligence/core";
+import { prepared } from "./prepared-statements.js";
 import { rangeClauses } from "./query/calendar-range.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
@@ -497,13 +498,15 @@ export class HotspotRepository {
       const key = normalizePath(path, contexts);
       if (key && !requested.has(key)) requested.set(key, path);
     }
-    const recent = this.db.prepare(
+    const recent = prepared(
+      this.db,
       `SELECT COUNT(*) AS session_count, TOTAL(s.status = ${FAILED}) AS failed_count,
          TOTAL(s.status = ${NOT_RUN}) AS not_run_count
        FROM ${throughIndex("idx_session_paths_key", "s")}
        WHERE s.key_hash = ? AND s.counted = 1 AND s.project = ${PROJECT_NUMBER_SQL} AND s.path_key = ? AND s.completed_at >= ?`,
     );
-    const total = this.db.prepare(
+    const total = prepared(
+      this.db,
       `SELECT COUNT(*) AS total_count FROM ${throughIndex("idx_session_paths_key", "s")}
        WHERE s.key_hash = ? AND s.key_head = 1 AND s.changed = 1 AND s.project = ${PROJECT_NUMBER_SQL} AND s.path_key = ?`,
     );

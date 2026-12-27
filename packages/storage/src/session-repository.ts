@@ -27,6 +27,7 @@ import {
   widestOverBoundWarning,
 } from "./list-search-scan.js";
 import { throughIndex } from "./database-schema.js";
+import { prepared } from "./prepared-statements.js";
 import { parseJson } from "./session-record-codecs.js";
 import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
@@ -410,7 +411,7 @@ export class SessionRepository {
         limit,
       });
     const { sql, parameters } = this.display(options, tested);
-    return this.db.prepare(`SELECT ${sessionColumns("s")} ${sql} LIMIT ?`).all(...parameters, limit) as SessionRow[];
+    return prepared(this.db, `SELECT ${sessionColumns("s")} ${sql} LIMIT ?`).all(...parameters, limit) as SessionRow[];
   }
 
   /**
@@ -925,13 +926,12 @@ export class SessionRepository {
 
   /** A key names a Session of one project; the column is still unique across projects (see keyHeldByOtherProject). */
   public getByIdempotencyKey(idempotencyKey: string, projectId?: string): WorkSessionRecord | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
+    const row = prepared(
+      this.db,
+      `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ?${projectId === undefined ? "" : " AND s.project_id = ?"}`,
-      )
-      .get(...(projectId === undefined ? [idempotencyKey] : [idempotencyKey, projectId])) as SessionRow | undefined;
+    ).get(...(projectId === undefined ? [idempotencyKey] : [idempotencyKey, projectId])) as SessionRow | undefined;
     return row ? this.withRevision(row) : undefined;
   }
 
@@ -943,13 +943,12 @@ export class SessionRepository {
     idempotencyKey: string,
     projectId: string,
   ): (StoredCall & { record: WorkSessionRecord }) | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT ${sessionColumns("s", ["change_seq", "request_fingerprint"])}, ${PROJECT_NAME_SQL("s")} AS project_name
+    const row = prepared(
+      this.db,
+      `SELECT ${sessionColumns("s", ["change_seq", "request_fingerprint"])}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ? AND s.project_id = ?`,
-      )
-      .get(idempotencyKey, projectId) as (SessionRow & { request_fingerprint: string | null }) | undefined;
+    ).get(idempotencyKey, projectId) as (SessionRow & { request_fingerprint: string | null }) | undefined;
     if (!row) return undefined;
     const { request_fingerprint: cell, ...session } = row;
     return { record: this.withRevision(session), ...readFinalizeCell(cell) };
@@ -963,12 +962,11 @@ export class SessionRepository {
     idempotencyKey: string,
     projectId: string,
   ): { fingerprint: string | null; verification?: { status?: unknown } } | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT s.request_fingerprint, s.verification_json FROM ${SESSION_BY_KEY}
+    const row = prepared(
+      this.db,
+      `SELECT s.request_fingerprint, s.verification_json FROM ${SESSION_BY_KEY}
          WHERE s.idempotency_key = ? AND s.project_id = ?`,
-      )
-      .get(idempotencyKey, projectId) as
+    ).get(idempotencyKey, projectId) as
       { request_fingerprint: string | null; verification_json: string | null } | undefined;
     if (!row) return undefined;
     const verification = parseJson<{ status?: unknown } | undefined>(row.verification_json, undefined);
@@ -986,13 +984,12 @@ export class SessionRepository {
   }
 
   public getById(sessionId: string): WorkSessionRecord | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
+    const row = prepared(
+      this.db,
+      `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
          WHERE s.id = ?`,
-      )
-      .get(sessionId) as SessionRow | undefined;
+    ).get(sessionId) as SessionRow | undefined;
     return row ? this.withRevision(row) : undefined;
   }
 
@@ -1093,7 +1090,7 @@ export class SessionRepository {
     const names = new Map<string, string | null>();
     let inScope = true;
     if (options.projectId && options.trackedOnly) {
-      const project = this.db.prepare("SELECT name, status FROM projects WHERE id = ?").get(options.projectId) as
+      const project = prepared(this.db, "SELECT name, status FROM projects WHERE id = ?").get(options.projectId) as
         { name: string; status: string } | undefined;
       names.set(options.projectId, project?.name ?? null);
       inScope = project?.status === "tracked";

@@ -21,6 +21,7 @@ import {
   type BreadthWindow,
 } from "./knowledge-breadth.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
+import { prepared } from "./prepared-statements.js";
 import {
   matchedPaths,
   mayMatchSql,
@@ -166,12 +167,11 @@ export function readStalenessAsKept<T>(
 
 /** Whether later work can put any active Knowledge in doubt, of one tracked project or of every one. */
 export function hasKnowledgeWithAppliesTo(db: DatabaseSync, projectId?: string): boolean {
-  const any = db
-    .prepare(
-      `SELECT 1 FROM ${perTrackedProject("idx_knowledge_project_status_updated_walk", "k", projectId !== undefined)}
+  const any = prepared(
+    db,
+    `SELECT 1 FROM ${perTrackedProject("idx_knowledge_project_status_updated_walk", "k", projectId !== undefined)}
          AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")} LIMIT 1`,
-    )
-    .get(...(projectId === undefined ? [] : [projectId]));
+  ).get(...(projectId === undefined ? [] : [projectId]));
   return any !== undefined;
 }
 
@@ -191,13 +191,12 @@ function countedPaths(
   db: DatabaseSync,
   sessions: ReadonlySet<number>,
 ): Map<number, Array<{ exact: string; key: string }>> {
-  const rows = db
-    .prepare(
-      `SELECT ids.value AS session, sp.path_exact AS exact, sp.path_key AS key FROM json_each(?) AS ids
+  const rows = prepared(
+    db,
+    `SELECT ids.value AS session, sp.path_exact AS exact, sp.path_key AS key FROM json_each(?) AS ids
        CROSS JOIN ${byRowid("session_paths", "sp")} ON ${pathsOfSession("ids.value")}
        WHERE sp.counted = 1 ORDER BY sp.path_exact`,
-    )
-    .all(idListJson(sessions)) as Array<{ session: number; exact: string; key: string }>;
+  ).all(idListJson(sessions)) as Array<{ session: number; exact: string; key: string }>;
   const paths = new Map<number, Array<{ exact: string; key: string }>>([...sessions].map((session) => [session, []]));
   for (const { session, ...path } of rows) paths.get(session)!.push(path);
   return paths;
@@ -247,14 +246,13 @@ export function newestChanges(
   ids: readonly string[],
   scope?: ReadScope,
 ): Map<string, KnowledgeStaleness> {
-  const rows = db
-    .prepare(
-      `SELECT ${PATTERN_ROW_SQL}, w.latest_at, w.latest_walk_seq, s.id AS session_id, s.title FROM json_each(?) AS ids
+  const rows = prepared(
+    db,
+    `SELECT ${PATTERN_ROW_SQL}, w.latest_at, w.latest_walk_seq, s.id AS session_id, s.title FROM json_each(?) AS ids
        CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = ids.value ${PROJECT_OF_ROW}
        CROSS JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = w.latest_walk_seq
        WHERE ${STALE_SQL}`,
-    )
-    .all(idListJson(ids)) as unknown as Array<
+  ).all(idListJson(ids)) as unknown as Array<
     PatternRow & { latest_at: number; latest_walk_seq: number; session_id: string; title: string }
   >;
   const subjects = rows.map(toSubject);

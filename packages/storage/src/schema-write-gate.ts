@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { prepared } from "./prepared-statements.js";
 
 export const DATABASE_SCHEMA_CHANGED_CODE = "DATABASE_SCHEMA_CHANGED";
 
@@ -48,12 +49,11 @@ export class SchemaWriteGate {
   }
 
   private readStamp(): string {
-    const row = this.db
-      .prepare(
-        `SELECT (SELECT data_version FROM pragma_data_version) AS dataVersion,
+    const row = prepared(
+      this.db,
+      `SELECT (SELECT data_version FROM pragma_data_version) AS dataVersion,
                 (SELECT schema_version FROM pragma_schema_version) AS schemaVersion`,
-      )
-      .get() as { dataVersion: number; schemaVersion: number };
+    ).get() as { dataVersion: number; schemaVersion: number };
     return `${row.dataVersion}:${row.schemaVersion}`;
   }
 }

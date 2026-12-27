@@ -13,6 +13,7 @@ import type {
 } from "@work-intelligence/core";
 import { diagramContentInputSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactNewDiagramSource } from "./diagram-source-redaction.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -254,9 +255,10 @@ export class DiagramService {
       value: { title: title.value, source: source.value },
       redactions: combineRedactionSummaries(title.redactions, source.redactions),
     };
-    const existing = this.db
-      .prepare("SELECT * FROM session_diagrams WHERE session_id = ? AND idempotency_key = ?")
-      .get(sessionId, input.idempotencyKey) as DiagramRow | undefined;
+    const existing = prepared(
+      this.db,
+      "SELECT * FROM session_diagrams WHERE session_id = ? AND idempotency_key = ?",
+    ).get(sessionId, input.idempotencyKey) as DiagramRow | undefined;
     if (existing) {
       const same =
         existing.title === masked.value.title &&
@@ -278,23 +280,22 @@ export class DiagramService {
       voided_at: null,
       void_reason: null,
     };
-    this.db
-      .prepare(
-        `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, format_version, source, created_at, state_changed_at)
+    prepared(
+      this.db,
+      `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, format_version, source, created_at, state_changed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        row.id,
-        sessionId,
-        projectId,
-        row.idempotency_key,
-        row.title,
-        row.kind,
-        row.format_version,
-        row.source,
-        createdAt,
-        createdAt,
-      );
+    ).run(
+      row.id,
+      sessionId,
+      projectId,
+      row.idempotency_key,
+      row.title,
+      row.kind,
+      row.format_version,
+      row.source,
+      createdAt,
+      createdAt,
+    );
     return { diagram: toDiagram(row), duplicate: false, redactions: masked.redactions, conflict: false };
   }
 }

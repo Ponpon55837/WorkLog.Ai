@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { countedAsKey, entriesOf, hasFewUncounted, type CountedFile } from "../projector/graph-file-counts.js";
-import { preparedOnce, type PrepareOnce } from "../projector/projector.js";
+import { preparedOnce, type PrepareOnce } from "../prepared-statements.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
 import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";

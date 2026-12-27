@@ -13,6 +13,7 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { catchUpStaleness, hasKnowledgeWithAppliesTo, readStalenessAsKept, STALE_SQL } from "./knowledge-staleness.js";
+import { rowsOf } from "./prepared-statements.js";
 import { PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
@@ -107,9 +108,7 @@ function newlyInDoubt(db: DatabaseSync, focus: KnowledgeReviewFocus, files: Read
   const budget = createAppliesToBudget();
   const exact: KnowledgeReviewHint[] = [];
   const others: KnowledgeReviewHint[] = [];
-  const rows = db
-    .prepare(NEWLY_IN_DOUBT_SQL)
-    .iterate(focus.sessionId, focus.projectId, focus.sessionId) as Iterable<DoubtedRow>;
+  const rows = rowsOf<DoubtedRow>(db, NEWLY_IN_DOUBT_SQL, [focus.sessionId, focus.projectId, focus.sessionId]);
   for (const row of rows) {
     const before = { ...budget };
     const covered = coveredBy(row, focus.project, files, budget);

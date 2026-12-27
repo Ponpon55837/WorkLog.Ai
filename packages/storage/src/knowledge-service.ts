@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { combineCompleteness, KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { prepared } from "./prepared-statements.js";
 import { advancedAtSql, rankSuccessor } from "./version-rank.js";
 import type {
   AgentReviewLaterSession,
@@ -310,7 +311,8 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
     changedFields: [...new Set(input.changedFields)],
     occurredAt: input.occurredAt,
   };
-  db.prepare(
+  prepared(
+    db,
     `INSERT INTO knowledge_audit (
        id, knowledge_id, project_id, action, before_json, after_json,
        changed_fields_json, occurred_at, sequence
@@ -337,12 +339,11 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
 }
 
 function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow | undefined {
-  return db
-    .prepare(
-      `SELECT ${knowledgeColumns("k")}, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
+  return prepared(
+    db,
+    `SELECT ${knowledgeColumns("k")}, p.name AS project_name FROM knowledge k JOIN projects p ON p.id = k.project_id
        WHERE k.id = ?`,
-    )
-    .get(knowledgeId) as KnowledgeRow | undefined;
+  ).get(knowledgeId) as KnowledgeRow | undefined;
 }
 
 /**
@@ -407,15 +408,14 @@ export class KnowledgeService {
     ];
     if (feedback.length === 0) return { warningItems };
 
-    const rows = this.db
-      .prepare(
-        `SELECT ${knowledgeColumns("k")}, p.name AS project_name
+    const rows = prepared(
+      this.db,
+      `SELECT ${knowledgeColumns("k")}, p.name AS project_name
          FROM json_each(@ids) ids
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = +k.project_id
          WHERE k.project_id = @projectId`,
-      )
-      .all({ projectId, ids: idListJson(feedback.map(({ id }) => id)) }) as unknown as KnowledgeRow[];
+    ).all({ projectId, ids: idListJson(feedback.map(({ id }) => id)) }) as unknown as KnowledgeRow[];
     const rowsById = new Map(rows.map((row) => [row.id, row]));
     const counts: KnowledgeFeedbackCounts = { applied: 0, contradicted: 0 };
     for (const { id, applied } of feedback) {
@@ -488,9 +488,9 @@ export class KnowledgeService {
     const uniqueSessionIds = [...new Set(sessionIds)];
     if (uniqueSessionIds.length === 0) return new Map();
 
-    const rows = this.db
-      .prepare(
-        `SELECT DISTINCT f.session_id, f.knowledge_id
+    const rows = prepared(
+      this.db,
+      `SELECT DISTINCT f.session_id, f.knowledge_id
          FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
          CROSS JOIN ${throughIndex("idx_knowledge_feedback_session_occurred", "f")} ON f.session_id = +s.id
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = f.knowledge_id
@@ -498,8 +498,7 @@ export class KnowledgeService {
            AND f.kind = 'applied' AND ${COUNTED_FEEDBACK_SQL("f")} AND k.project_id = f.project_id AND k.status = 'active'
            AND NOT EXISTS (${ACTIVE_SUCCESSOR_SQL("k")})
          ORDER BY f.session_id, f.occurred_at DESC, f.knowledge_id ASC`,
-      )
-      .all(JSON.stringify(uniqueSessionIds)) as unknown as AppliedKnowledgeRow[];
+    ).all(JSON.stringify(uniqueSessionIds)) as unknown as AppliedKnowledgeRow[];
     const knowledgeBySession = new Map<string, string[]>();
     for (const row of rows) {
       const knowledgeIds = knowledgeBySession.get(row.session_id);
@@ -632,9 +631,9 @@ export class KnowledgeService {
     const evidence = new Map<string, KnowledgeEvidence>();
     if (items.length === 0) return evidence;
     const confirmedAt = new Map(items.map((item) => [item.id, item.lastConfirmedAt]));
-    const rows = this.db
-      .prepare(
-        `SELECT ids.value AS knowledge_id,
+    const rows = prepared(
+      this.db,
+      `SELECT ids.value AS knowledge_id,
            (SELECT json_array(COUNT(*) FILTER (WHERE report.kind <> 'contradicted'),
                      COUNT(*) FILTER (WHERE report.kind = 'contradicted'),
                      MAX(${VALID_TIME_SQL("report")}) FILTER (WHERE report.kind = 'contradicted'))
@@ -643,8 +642,7 @@ export class KnowledgeService {
          FROM json_each(?) AS ids
          WHERE EXISTS (SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "any_report")}
                        WHERE any_report.knowledge_id = ids.value)`,
-      )
-      .all(idListJson([...confirmedAt.keys()])) as Array<{ knowledge_id: string; counts: string }>;
+    ).all(idListJson([...confirmedAt.keys()])) as Array<{ knowledge_id: string; counts: string }>;
     for (const { knowledge_id: id, counts } of rows) {
       const [confirmed, contradicted, lastContradictedAt] = JSON.parse(counts) as [number, number, string | null];
       if (confirmed + contradicted === 0) continue;
@@ -1162,14 +1160,13 @@ export class KnowledgeService {
   }
 
   public listConventionPointers(projectId: string): Array<{ id: string; title: string; forked?: true }> {
-    const items = this.db
-      .prepare(
-        `SELECT k.id, k.title FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+    const items = prepared(
+      this.db,
+      `SELECT k.id, k.title FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
          WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
            AND k.convention_confirmed_at <> '' AND NOT ${IN_DOUBT_SQL("k")}
          ORDER BY k.convention_confirmed_at ASC, k.id ASC LIMIT ?`,
-      )
-      .all(projectId, KNOWLEDGE_CONVENTION_LIMIT) as Array<{ id: string; title: string }>;
+    ).all(projectId, KNOWLEDGE_CONVENTION_LIMIT) as Array<{ id: string; title: string }>;
     const forks = forkMarks(
       this.db,
       items.map(({ id }) => id),

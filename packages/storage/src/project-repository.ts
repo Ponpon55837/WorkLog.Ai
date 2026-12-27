@@ -9,6 +9,7 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { canonicalizeProjectRoot, matchRegisteredRoots } from "@work-intelligence/project-policy";
+import { prepared } from "./prepared-statements.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 
@@ -61,17 +62,17 @@ export class ProjectRepository {
   public constructor(private readonly db: DatabaseSync) {}
 
   public getByRootPath(rootPath: string): ProjectRecord | undefined {
-    const row = this.db
-      .prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE root_path = ?`)
-      .get(canonicalizeProjectRoot(rootPath)) as ProjectRow | undefined;
+    const row = prepared(this.db, `SELECT ${PROJECT_COLUMNS} FROM projects WHERE root_path = ?`).get(
+      canonicalizeProjectRoot(rootPath),
+    ) as ProjectRow | undefined;
     return row ? toProject(row) : undefined;
   }
 
   /** The project at a root with its grants. */
   public readByRootPath(rootPath: string): GrantedProject | undefined {
-    const row = this.db
-      .prepare(`SELECT ${PROJECT_COLUMNS}, ${GRANT_COLUMNS} FROM projects WHERE root_path = ?`)
-      .get(canonicalizeProjectRoot(rootPath)) as GrantedProjectRow | undefined;
+    const row = prepared(this.db, `SELECT ${PROJECT_COLUMNS}, ${GRANT_COLUMNS} FROM projects WHERE root_path = ?`).get(
+      canonicalizeProjectRoot(rootPath),
+    ) as GrantedProjectRow | undefined;
     return row ? toGrantedProject(row) : undefined;
   }
 
@@ -86,7 +87,7 @@ export class ProjectRepository {
   }
 
   public getById(projectId: string): ProjectRecord | undefined {
-    const row = this.db.prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE id = ?`).get(projectId) as
+    const row = prepared(this.db, `SELECT ${PROJECT_COLUMNS} FROM projects WHERE id = ?`).get(projectId) as
       ProjectRow | undefined;
     return row ? toProject(row) : undefined;
   }
@@ -108,13 +109,12 @@ export class ProjectRepository {
 
   /** The tracked projects, in the order of `list`: one index-ordered range of idx_projects_status_updated. */
   public listTracked(): ProjectRecord[] {
-    const rows = this.db
-      .prepare(
-        `SELECT ${PROJECT_COLUMNS}
+    const rows = prepared(
+      this.db,
+      `SELECT ${PROJECT_COLUMNS}
          FROM ${throughIndex("idx_projects_status_updated", "p")} WHERE p.status = 'tracked'
          ORDER BY p.updated_at DESC, p.name ASC`,
-      )
-      .all() as ProjectRow[];
+    ).all() as ProjectRow[];
     return rows.map(toProject);
   }
 

@@ -5,7 +5,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
 import type { RecallField } from "@work-intelligence/core";
-import type { PrepareOnce } from "./projector/projector.js";
+import type { PrepareOnce } from "./prepared-statements.js";
 import { hasWord, normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
 
 export type DocType = "session" | "knowledge";

@@ -46,6 +46,7 @@ import type {
   VoidTargetType,
   WorkSessionRecord,
 } from "@work-intelligence/core";
+import { prepared } from "./prepared-statements.js";
 import { LINK_REFUSALS, readSessionLinks } from "./session-links.js";
 import { deleteLocalFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
@@ -517,7 +518,7 @@ export class SessionRecordService {
     if (sessionId === relatedSessionId) {
       return linkRefusal("same_session");
     }
-    const related = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(relatedSessionId) as
+    const related = prepared(this.db, "SELECT project_id FROM sessions WHERE id = ?").get(relatedSessionId) as
       { project_id: string } | undefined;
     if (!related) {
       return linkRefusal("related_not_found");
@@ -539,17 +540,16 @@ export class SessionRecordService {
     source: VerificationUpdateSource,
     createdAt: string,
   ): void {
-    this.db
-      .prepare(
-        `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
+    prepared(
+      this.db,
+      `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(session_id, related_session_id) DO UPDATE SET
            relation = excluded.relation, source = excluded.source,
            changed_at = CASE WHEN session_links.relation = excluded.relation AND session_links.source = excluded.source
                              THEN session_links.changed_at ELSE excluded.created_at END
          WHERE ${LIVE_LINK_SQL("session_links")}`,
-      )
-      .run(randomUUID(), sessionId, relatedSessionId, relation, source, createdAt);
+    ).run(randomUUID(), sessionId, relatedSessionId, relation, source, createdAt);
   }
 
   /** The first page of the Session's links; `listSessionLinks` continues it. */
@@ -575,7 +575,7 @@ export class SessionRecordService {
 
   /** The last touch of a Session, by a write of its own or one beside it. When its content is from is `holdSessionContent`. */
   public touchSession(sessionId: string, at: string): void {
-    this.db.prepare("UPDATE sessions SET updated_at = ? WHERE id = ?").run(at, sessionId);
+    prepared(this.db, "UPDATE sessions SET updated_at = ? WHERE id = ?").run(at, sessionId);
   }
 
   private readSessionRow(sessionId: string): SessionRow | undefined {

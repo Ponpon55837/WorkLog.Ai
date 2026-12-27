@@ -23,10 +23,11 @@ import {
   type ReviewBasis,
 } from "../knowledge-page-progress.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-source-marks.js";
+import { prepared, type PrepareOnce } from "../prepared-statements.js";
 import { byIdList, idListJson, PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { parseStoredSections, type StoredKnowledgePageSection } from "../knowledge-page-row.js";
 import { ReadableSessions, type ReadableSession, type SessionFiles } from "./readable-sessions.js";
-import type { Derived, EntityRef, OwnerBatch, PrepareOnce, ProjectionDefinition, ProjectionRow } from "./projector.js";
+import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 import { KeptCountError } from "./row-difference.js";
 
 /** A page needs an update from this many Sessions that wait for it. */
@@ -80,7 +81,7 @@ export function countReadable(db: DatabaseSync, projectId: string, after?: PageP
     : after.id === undefined
       ? ["AND completed_at > ?", [after.completedAt]]
       : ["AND (completed_at, id) > (?, ?)", [after.completedAt, after.id]];
-  return (db.prepare(`${COUNT_READABLE} ${where}`).get(projectId, ...values) as { count: number }).count;
+  return (prepared(db, `${COUNT_READABLE} ${where}`).get(projectId, ...values) as { count: number }).count;
 }
 
 interface Passed {

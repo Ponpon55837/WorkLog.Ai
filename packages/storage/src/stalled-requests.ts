@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
 import { writeFor } from "./observation-stamp.js";
+import { prepared } from "./prepared-statements.js";
 import { runReadUpkeep } from "./read-upkeep.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 
@@ -39,7 +40,7 @@ export function failStalledRequests(
   const cutoff = new Date(now - PROCESSING_TIMEOUT_MS).toISOString();
   const stalled = `SELECT r.id FROM ${from}
     WHERE r.status = 'processing' AND r.started_at < ?${only ? ` AND ${only}` : ""}`;
-  if (!db.prepare(`${stalled} LIMIT 1`).get(cutoff)) return;
+  if (!prepared(db, `${stalled} LIMIT 1`).get(cutoff)) return;
   const fail = `UPDATE ${table} SET status = 'failed', failure_reason = ?, completed_at = NULL WHERE id IN (${stalled})`;
   runReadUpkeep(() =>
     withoutBusyWait(db, () => runImmediateTransaction(db, () => db.prepare(fail).run(failureReason, cutoff))),

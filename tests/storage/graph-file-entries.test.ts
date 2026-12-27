@@ -7,7 +7,7 @@ import { pathExact, pathKey } from "../../packages/core/src/index.js";
 import { withReadProbe, vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { FileEntries } from "../../packages/storage/src/query/graph-files.js";
 import { entriesOf } from "../../packages/storage/src/projector/graph-file-counts.js";
-import { preparedOnce } from "../../packages/storage/src/projector/projector.js";
+import { preparedOnce } from "../../packages/storage/src/prepared-statements.js";
 import { pathHash, SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { spellingTag } from "../../packages/storage/src/session-path-rows.js";
 import { all } from "../helpers/projector-toy.js";

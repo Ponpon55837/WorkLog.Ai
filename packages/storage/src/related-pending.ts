@@ -11,6 +11,7 @@ import {
 } from "./outstanding-item-relevance.js";
 import type { OutstandingItemFocus } from "./outstanding-item-service.js";
 import { createPathQueryCounter } from "./path-query-counter.js";
+import { prepared, rowsOf } from "./prepared-statements.js";
 import { windowHit } from "./query/scan-window.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { parseQueryWords, pathKeys, type PathContext } from "./search-text.js";
@@ -95,11 +96,10 @@ function firstDistinct<T>(values: Iterable<T>, count: number): T[] {
 }
 
 function pathContexts(db: DatabaseSync, projectId: string | undefined): PathContext[] {
-  return db
-    .prepare(
-      `SELECT name, root_path AS rootPath FROM projects WHERE status = 'tracked' ${projectId ? "AND id = ?" : ""}`,
-    )
-    .all(...(projectId ? [projectId] : [])) as unknown as PathContext[];
+  return prepared(
+    db,
+    `SELECT name, root_path AS rootPath FROM projects WHERE status = 'tracked' ${projectId ? "AND id = ?" : ""}`,
+  ).all(...(projectId ? [projectId] : [])) as unknown as PathContext[];
 }
 
 /** Undefined when the request names nothing to compare with. */
@@ -141,9 +141,9 @@ function readSources(
   const countTerms = createTermCounter(terms);
   const countPaths = createPathQueryCounter(paths);
   const recalled = new Map(sources.map((id, index) => [id, (SOURCE_WEIGHT_STEPS - index) / SOURCE_WEIGHT_STEPS]));
-  const rows = db
-    .prepare(
-      `SELECT s.id, s.completed_at,
+  const rows = rowsOf<SourceRow>(
+    db,
+    `SELECT s.id, s.completed_at,
               ${terms.length ? "s.title" : "''"} AS title,
               ${terms.length ? "substr(s.summary, 1, 2000)" : "''"} AS summary,
               ${
@@ -158,11 +158,8 @@ function readSources(
        CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")}
          ON s.id = source.source_session_id AND s.project_id = +source.project_id
        WHERE s.voided_at IS NULL`,
-    )
-    .iterate(
-      ...(input.projectId === undefined ? [] : [input.projectId]),
-      input.excludeSourceSessionId ?? "",
-    ) as IterableIterator<SourceRow>;
+    [...(input.projectId === undefined ? [] : [input.projectId]), input.excludeSourceSessionId ?? ""],
+  );
   const facts = new Map<string, SourceFacts>();
   for (const row of rows)
     facts.set(row.id, {
@@ -218,14 +215,14 @@ function itemScorer(question: RelatedPendingQuestion): (row: ItemRow, source: So
   };
 }
 
-function readItems(db: DatabaseSync, projectId: string | undefined): IterableIterator<ItemRow> {
-  return db
-    .prepare(
-      `SELECT i.id, i.source_session_id, i.position, i.text
+function readItems(db: DatabaseSync, projectId: string | undefined): Iterable<ItemRow> {
+  return rowsOf<ItemRow>(
+    db,
+    `SELECT i.id, i.source_session_id, i.position, i.text
        FROM ${perTrackedProject("idx_outstanding_items_project_status_walk", "i", projectId !== undefined)}
        WHERE i.status = 'pending'`,
-    )
-    .iterate(...(projectId === undefined ? [] : [projectId])) as IterableIterator<ItemRow>;
+    projectId === undefined ? [] : [projectId],
+  );
 }
 
 /**

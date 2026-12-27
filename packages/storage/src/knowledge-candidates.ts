@@ -67,6 +67,7 @@ import {
   resolveStoredOverlaps,
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
+import { prepared } from "./prepared-statements.js";
 import { failStalledRequests, takeRequest, type RequestQueue } from "./stalled-requests.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
@@ -860,9 +861,10 @@ export class KnowledgeCandidateService {
   public openRequests(projectId?: string, limit = 5): KnowledgeCandidateRequest[] {
     this.recoverStale();
     return (
-      this.db
-        .prepare(`${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC LIMIT ?`)
-        .all(...(projectId ? [projectId] : []), limit) as RequestRow[]
+      prepared(this.db, `${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC LIMIT ?`).all(
+        ...(projectId ? [projectId] : []),
+        limit,
+      ) as RequestRow[]
     ).map(toRequest);
   }
 

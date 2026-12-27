@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { prepared } from "./prepared-statements.js";
 
 const MAX_CACHED_KEYS = 64;
 
@@ -105,13 +106,12 @@ export class DataRevisionCache<T> {
   }
 
   private readRevisionKey(): string | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT database_id AS databaseId, data_revision AS dataRevision,
+    const row = prepared(
+      this.db,
+      `SELECT database_id AS databaseId, data_revision AS dataRevision,
                 (SELECT schema_version FROM pragma_schema_version) AS schemaVersion
          FROM change_revisions WHERE singleton = 1`,
-      )
-      .get() as { databaseId?: string; dataRevision?: number; schemaVersion?: number } | undefined;
+    ).get() as { databaseId?: string; dataRevision?: number; schemaVersion?: number } | undefined;
     return row?.databaseId ? JSON.stringify([row.databaseId, row.dataRevision, row.schemaVersion]) : undefined;
   }
 }

@@ -15,6 +15,7 @@ import type {
 import { truncateText } from "@work-intelligence/shared";
 import { AppliesToFileIndex } from "./applies-to-file-index.js";
 import { appliesToStrength, compileAppliesToStrengthEntry } from "./applies-to-match.js";
+import { prepared, rowsOf } from "./prepared-statements.js";
 import {
   CJK_CLASS,
   excerptAround,
@@ -654,9 +655,9 @@ export class SearchRepository {
     // A hash range holds the paths of other file names too: the file name of each row is looked up below.
     const referenceScope = this.scopeClause("d", { ...scope, projectId: undefined });
     const ranges = new Map([...filesByBasename.keys()].map(basenameHashes));
-    const references = this.db
-      .prepare(
-        `SELECT d.doc_id, sp.path, d.file_weight AS weight
+    const references = rowsOf<{ doc_id: string; path: string; weight: number }>(
+      this.db,
+      `SELECT d.doc_id, sp.path, d.file_weight AS weight
          FROM ${leadingProjectNumbers("tracked", true)} CROSS JOIN json_each(?) wanted
          CROSS JOIN ${byRowid("search_paths", "sp")} ON sp.project = lead.walk_seq
            AND sp.path_hash BETWEEN json_extract(wanted.value, '$[0]') AND json_extract(wanted.value, '$[1]')
@@ -664,12 +665,8 @@ export class SearchRepository {
          LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON d.doc_type = 'knowledge' AND k.id = d.doc_id
          WHERE ${referenceScope.clause}
          ORDER BY d.doc_id, sp.path`,
-      )
-      .iterate(projectId, JSON.stringify([...ranges]), ...referenceScope.parameters) as Iterable<{
-      doc_id: string;
-      path: string;
-      weight: number;
-    }>;
+      [projectId, JSON.stringify([...ranges]), ...referenceScope.parameters],
+    );
     scans?.push(covering.completeness());
     const bestPerFile = new Map<string, { id: string; contribution: number; file: string }>();
     for (const row of references) {
@@ -709,9 +706,10 @@ export class SearchRepository {
   private knowledgeTitles(ids: string[]): Map<string, string> {
     return new Map(
       (
-        this.db
-          .prepare(`SELECT k.id, k.title FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`)
-          .all(idListJson(ids)) as Array<{ id: string; title: string }>
+        prepared(
+          this.db,
+          `SELECT k.id, k.title FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
+        ).all(idListJson(ids)) as Array<{ id: string; title: string }>
       ).map((row) => [row.id, row.title]),
     );
   }
@@ -943,9 +941,10 @@ export class SearchRepository {
     if (type === "knowledge") return this.knowledgeTitles(ids);
     return new Map(
       (
-        this.db
-          .prepare(`SELECT s.id, s.title FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`)
-          .all(idListJson(ids)) as Array<{ id: string; title: string }>
+        prepared(
+          this.db,
+          `SELECT s.id, s.title FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
+        ).all(idListJson(ids)) as Array<{ id: string; title: string }>
       ).map((row) => [row.id, row.title]),
     );
   }
@@ -994,16 +993,15 @@ export class SearchRepository {
     if (knowledgeIds.length === 0) {
       return factors;
     }
-    const rows = this.db
-      .prepare(
-        `SELECT k.id AS knowledge_id, ${IN_DOUBT_SQL("k")} AS disputed,
+    const rows = prepared(
+      this.db,
+      `SELECT k.id AS knowledge_id, ${IN_DOUBT_SQL("k")} AS disputed,
                 (SELECT COUNT(*) FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
                  WHERE f.knowledge_id = k.id AND f.kind <> 'contradicted' AND ${COUNTED_FEEDBACK_SQL("f")}) AS confirmed
          FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          WHERE EXISTS (SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "any_report")}
                        WHERE any_report.knowledge_id = k.id)`,
-      )
-      .all(idListJson(knowledgeIds)) as Array<{ knowledge_id: string; disputed: number; confirmed: number }>;
+    ).all(idListJson(knowledgeIds)) as Array<{ knowledge_id: string; disputed: number; confirmed: number }>;
     for (const row of rows) {
       const bonus = 1 + CONFIRMATION_BONUS * Math.min(row.confirmed, CONFIRMATION_CAP);
       factors.set(row.knowledge_id, row.disputed ? CONTRADICTED_FACTOR : bonus);
@@ -1081,7 +1079,7 @@ export class SearchRepository {
     if (matchedTerms === 1) {
       return termCounts.map((count) => (count > 0 ? { has: () => true } : none));
     }
-    const matchStatement = this.db.prepare("SELECT rowid AS id FROM search_fts WHERE search_fts MATCH ?");
+    const matchStatement = prepared(this.db, "SELECT rowid AS id FROM search_fts WHERE search_fts MATCH ?");
     return terms.map((term, index) =>
       termCounts[index] === 0
         ? none
@@ -1129,16 +1127,16 @@ export class SearchRepository {
     const best = queriedPaths.map(() => new Map<string, { row: PathRow; strength: number }>());
     const scope = this.scopeClause("d", { ...options, projectId: undefined });
     const given = options.projectId ? [options.projectId] : [];
-    const rows = this.db
-      .prepare(
-        `SELECT d.doc_type, d.doc_id, tracked.value AS project_id, sp.path, d.file_weight AS weight, d.doc_date
+    const rows = rowsOf<PathRow>(
+      this.db,
+      `SELECT d.doc_type, d.doc_id, tracked.value AS project_id, sp.path, d.file_weight AS weight, d.doc_date
          FROM ${leadingProjectNumbers("tracked", given.length > 0)}
          ${WANTED_PATHS}
          ${documentsOfPath(options.types)}
          LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON d.doc_type = 'knowledge' AND k.id = d.doc_id
          WHERE ${scope.clause}`,
-      )
-      .iterate(...given, wantedPathsJson(candidates.keys()), ...scope.parameters) as Iterable<PathRow>;
+      [...given, wantedPathsJson(candidates.keys()), ...scope.parameters],
+    );
     for (const row of rows) {
       const key = docKey(row.doc_type, row.doc_id);
       for (const position of candidates.get(row.path) ?? []) {
@@ -1193,12 +1191,11 @@ export class SearchRepository {
       this.db,
       1,
       () => {
-        const rows = this.db
-          .prepare(`SELECT p, ${LIST_SEARCH_CHARGE_FUNCTION}(octet_length(p)) AS within FROM (${paths})`)
-          .iterate(...given) as Iterable<{
-          p: string;
-          within: number;
-        }>;
+        const rows = rowsOf<{ p: string; within: number }>(
+          this.db,
+          `SELECT p, ${LIST_SEARCH_CHARGE_FUNCTION}(octet_length(p)) AS within FROM (${paths})`,
+          given,
+        );
         for (const { p: path, within } of rows) {
           const basename = pathBasename(path);
           const lowered = within ? asciiLowerCase(path) : "";
@@ -1372,12 +1369,11 @@ export class SearchRepository {
   }
 
   private pathContexts(projectId?: string): PathContext[] {
-    const rows = this.db
-      .prepare(
-        `SELECT p.name, p.root_path FROM ${throughIndex("idx_projects_status_id", "p")}
+    const rows = prepared(
+      this.db,
+      `SELECT p.name, p.root_path FROM ${throughIndex("idx_projects_status_id", "p")}
          WHERE p.status = 'tracked' ${projectId ? "AND p.id = ?" : ""}`,
-      )
-      .all(...(projectId ? [projectId] : [])) as Array<{ name: string; root_path: string }>;
+    ).all(...(projectId ? [projectId] : [])) as Array<{ name: string; root_path: string }>;
     return rows.map((row) => ({ name: row.name, rootPath: row.root_path }));
   }
 }

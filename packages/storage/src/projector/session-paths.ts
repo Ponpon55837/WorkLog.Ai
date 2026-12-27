@@ -28,6 +28,7 @@ import {
 } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { reportedKnowledgeIds } from "../knowledge-feedback.js";
+import { prepared, type PrepareOnce } from "../prepared-statements.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { FAILED, NOT_RUN, pathRowId, STATUS_NAMES, pathsOfSession, spellingTag } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
@@ -40,7 +41,6 @@ import {
   type Derived,
   type EntityRef,
   type OwnerBatch,
-  type PrepareOnce,
   type ProjectionDefinition,
   type ProjectionRead,
   type ProjectionRow,
@@ -186,17 +186,16 @@ function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
 }
 
 function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
-  const row = db
-    .prepare(
-      `SELECT project_id, ${PROJECT_COLUMN_SQL("s", "walk_seq")} AS project, completed_at, walk_seq, voided_at, changed_files_confirmed,
+  const row = prepared(
+    db,
+    `SELECT project_id, ${PROJECT_COLUMN_SQL("s", "walk_seq")} AS project, completed_at, walk_seq, voided_at, changed_files_confirmed,
          octet_length(changed_files_json) > $files OR octet_length(changed_file_changes_json) > $changes
            OR COALESCE(octet_length(verification_json), 0) > $verification AS oversized,
          CASE WHEN octet_length(changed_files_json) <= $files THEN changed_files_json END AS files,
          CASE WHEN octet_length(changed_file_changes_json) <= $changes THEN changed_file_changes_json END AS changes,
          CASE WHEN octet_length(verification_json) <= $verification THEN verification_json END AS verification
        FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = $id`,
-    )
-    .get({ $id: id, $files: FILES_BYTES, $changes: CHANGES_BYTES, $verification: VERIFICATION_BYTES }) as
+  ).get({ $id: id, $files: FILES_BYTES, $changes: CHANGES_BYTES, $verification: VERIFICATION_BYTES }) as
     SessionRow | undefined;
   const nothing = (...reasons: SkipReason[]): Derived => ({
     rows: { session_path_sets: [] },
