@@ -301,7 +301,7 @@ function newestChange(prepare: PrepareOnce, { keyHash, project, key }: KeyChange
        WHERE s.key_hash = ? AND s.counted = 1 AND s.project = ? AND s.path_key = ?
        ORDER BY s.completed_at DESC LIMIT 1`,
   ).get(keyHash, project, key) as { at: number } | undefined;
-  if (!row) throw new KeptCountError("path_stats");
+  if (!row) throw new KeptCountError("path_stats", "session_paths");
   return row.at;
 }
 
@@ -323,7 +323,7 @@ function maintainPathStats(prepare: PrepareOnce, removed: readonly PathRow[], ad
     const failed = (held?.failed_count ?? 0) + change.failed;
     const notRun = (held?.not_run_count ?? 0) + change.notRun;
     if (Math.min(sessions, failed, notRun) < 0 || (!held && change.removed > -Infinity)) {
-      throw new KeptCountError("path_stats");
+      throw new KeptCountError("path_stats", "session_paths");
     }
     if (sessions === 0) {
       if (held) prepare("DELETE FROM path_stats WHERE project = ? AND path_key = ?").run(project, key);

@@ -98,7 +98,7 @@ function addToTotals(prepare: PrepareOnce, totals: ReadonlyMap<number, { files: 
   for (const [project, { files, edges }] of totals) {
     if (files === 0 && edges === 0) continue;
     const left = add.get(project, files, edges) as { files: number; edges: number };
-    if (left.files < 0 || left.edges < left.files) throw new KeptCountError("graph_file_totals");
+    if (left.files < 0 || left.edges < left.files) throw new KeptCountError("graph_file_totals", "session_paths");
     if (left.edges === 0) prepare("DELETE FROM graph_file_totals WHERE project = ?").run(project);
   }
 }

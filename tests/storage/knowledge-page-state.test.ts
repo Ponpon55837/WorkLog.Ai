@@ -275,4 +275,70 @@ describe("the state of a Knowledge page", () => {
     run(db, "DELETE FROM sessions WHERE id = 'c'");
     assert.equal(state().waiting.length, 0);
   });
+
+  it("prepares what keeps the totals once in a slice, however many pages the slice takes in", () => {
+    for (let i = 0; i < 30; i += 1) page(`k${i}`, at(3), "src");
+    state();
+    const preparedFor = (pages: number, requested: string | null): string[] => {
+      run(
+        db,
+        "UPDATE knowledge_pages SET update_requested_at = ? WHERE id IN (SELECT id FROM knowledge_pages ORDER BY id LIMIT ?)",
+        requested,
+        pages,
+      );
+      const texts: string[] = [];
+      const prepare = db.prepare.bind(db);
+      db.prepare = (sql: string) => {
+        if (/knowledge_page_(waiting|counts)|SELECT readable/.test(sql)) texts.push(sql);
+        return prepare(sql);
+      };
+      try {
+        slice(db, KNOWLEDGE_PAGE_STATE, "changes");
+      } finally {
+        db.prepare = prepare;
+      }
+      return texts.sort();
+    };
+    // One slice whose pages start to wait and one whose pages stop, for 2 pages and for 30.
+    const [few, back] = [preparedFor(2, at(4)), preparedFor(2, null)];
+    assert.ok(few.length > 0 && back.length > 0);
+    assert.deepStrictEqual([preparedFor(30, at(4)), preparedFor(30, null)], [few, back]);
+    state();
+  });
+
+  describe.each([
+    { name: "the project's totals gone", sql: "DELETE FROM knowledge_page_counts" },
+    { name: "too few pages", sql: "UPDATE knowledge_page_counts SET pages = 0" },
+    { name: "too few waiting pages", sql: "UPDATE knowledge_page_counts SET waiting = 0" },
+    { name: "a waiting page gone from the list", sql: "DELETE FROM knowledge_page_waiting" },
+  ])("$name, written from outside", ({ sql }) => {
+    /** Two pages wait for their request; the kept rows are damaged and one request ends. */
+    function damaged(): void {
+      page("k1", at(3), "src", { update_requested_at: at(4) });
+      page("k2", at(3), "src", { update_requested_at: at(4) });
+      assert.deepStrictEqual(state().waiting, ["k1:0", "k2:0"]);
+      run(db, sql);
+      run(db, "UPDATE knowledge_pages SET update_requested_at = NULL WHERE id = 'k1'");
+    }
+    const isReset = () => {
+      assert.deepStrictEqual(pagesHeld(db), { pages: [], readable: [], waiting: [], counts: [], sources: [] });
+      assert.deepStrictEqual(all(db, "SELECT 1 FROM projection_state WHERE name = 'knowledge_page_state'"), []);
+    };
+
+    it("clears the state, which the next slices build from the facts", () => {
+      damaged();
+      slice(db, KNOWLEDGE_PAGE_STATE, "changes");
+      isReset();
+      assert.deepStrictEqual(state().waiting, ["k2:0"]);
+    });
+
+    it("does not stop a permanent deletion", () => {
+      damaged();
+      run(db, "UPDATE sessions SET voided_at = ? WHERE id = 'src'", at(5));
+      opened.store.deleteSession("src");
+      assert.deepStrictEqual(all(db, "SELECT 1 FROM sessions"), []);
+      isReset();
+      state();
+    });
+  });
 });
