@@ -24,6 +24,7 @@ import { listSearchRowCap, SESSION_SEARCH_ROW_BYTES } from "../list-search-scan.
 import { SESSION_TEXT_BYTES_SQL, SESSION_TEXT_VALUES_SQL } from "../session-text-predicate.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import {
+  deletedIds,
   PROJECT_OF_RECORD,
   type Derived,
   type EntityRef,
@@ -118,6 +119,16 @@ function indexTexts(
   });
 }
 
+function forgetProject(db: DatabaseSync): void {
+  const ofDeleted = `session_id IN ${deletedIds("session")}`;
+  withFtsWrites(db, () =>
+    runFtsWrite(
+      db.prepare(`DELETE FROM session_text_fts WHERE rowid IN (SELECT place FROM session_texts WHERE ${ofDeleted})`),
+    ),
+  );
+  db.prepare(`DELETE FROM session_texts WHERE ${ofDeleted}`).run();
+}
+
 export const SESSION_TEXT: ProjectionDefinition = {
   name: "session_text",
   version: 1,
@@ -129,4 +140,5 @@ export const SESSION_TEXT: ProjectionDefinition = {
   projectOf: PROJECT_OF_RECORD,
   enumerate,
   onDifference: indexTexts,
+  forgetProject,
 };
