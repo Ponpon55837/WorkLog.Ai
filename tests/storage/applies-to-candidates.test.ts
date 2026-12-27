@@ -87,42 +87,55 @@ function finalized(f: Seeded, key: string): FinalizedSessionResult {
   return saved;
 }
 
-/** Every entry, with room for one answer only where others match too: the oldest is found by its strength. */
-function entries(f: Seeded, path = PATH): Record<string, { found: boolean; completeness: unknown }> {
-  const history = f.store.getFileHistory({ projectRoot: f.owner.root, paths: [path] });
-  const recall = f.store.recall({ projectRoot: f.owner.root, paths: [path], limit: 8 });
-  const everywhere = f.store.recall({ paths: [path], limit: 8 });
-  const context = f.store.getContext(f.owner.root, { paths: [path] });
-  const relaxed = f.store.searchKnowledgeForAgent({ projectRoot: f.owner.root, query: `${path} zqxjvkw` });
-  if (history.outcome !== "file_history" || recall.outcome !== "recall" || everywhere.outcome !== "recall")
-    throw new Error("Expected the reads to answer.");
-  if (context.outcome !== "context" || relaxed.outcome !== "knowledge") throw new Error("Expected answers.");
-  const has = (items: ReadonlyArray<{ id: string }> | undefined) => (items ?? []).some((item) => item.id === OLDEST);
-  return {
-    history: { found: has(history.knowledge), completeness: history.completeness },
-    recall: { found: has(recall.hits), completeness: recall.completeness },
-    everywhere: { found: has(everywhere.hits), completeness: everywhere.completeness },
-    context: { found: has(context.relevant?.knowledge), completeness: context.completeness },
-    relaxed: { found: has(relaxed.relaxedMatches), completeness: relaxed.completeness },
-  };
+interface EntryAnswer {
+  found: boolean;
+  completeness: unknown;
 }
 
-const ALL_FOUND = Object.fromEntries(
-  ["history", "recall", "everywhere", "context", "relaxed"].map((name) => [
-    name,
-    { found: true, completeness: COMPLETE },
-  ]),
-);
+const has = (items: ReadonlyArray<{ id: string }> | undefined) => (items ?? []).some((item) => item.id === OLDEST);
+
+function recalled(f: Seeded, path: string, projectRoot?: string): EntryAnswer {
+  const answer = f.store.recall({ ...(projectRoot ? { projectRoot } : {}), paths: [path], limit: 8 });
+  if (answer.outcome !== "recall") throw new Error("Expected recall to answer.");
+  return { found: has(answer.hits), completeness: answer.completeness };
+}
+
+/** Every entry, with room for one answer only where others match too: the oldest is found by its strength. */
+const READS = {
+  history: (f, path) => {
+    const answer = f.store.getFileHistory({ projectRoot: f.owner.root, paths: [path] });
+    if (answer.outcome !== "file_history") throw new Error("Expected file history.");
+    return { found: has(answer.knowledge), completeness: answer.completeness };
+  },
+  recall: (f, path) => recalled(f, path, f.owner.root),
+  everywhere: (f, path) => recalled(f, path),
+  context: (f, path) => {
+    const answer = f.store.getContext(f.owner.root, { paths: [path] });
+    if (answer.outcome !== "context") throw new Error("Expected context.");
+    return { found: has(answer.relevant?.knowledge), completeness: answer.completeness };
+  },
+  relaxed: (f, path) => {
+    const answer = f.store.searchKnowledgeForAgent({ projectRoot: f.owner.root, query: `${path} zqxjvkw` });
+    if (answer.outcome !== "knowledge") throw new Error("Expected Knowledge.");
+    return { found: has(answer.relaxedMatches), completeness: answer.completeness };
+  },
+} satisfies Record<string, (f: Seeded, path: string) => EntryAnswer>;
+
+const ENTRIES = Object.keys(READS) as Array<keyof typeof READS>;
+
+function entries(f: Seeded, path = PATH): Record<string, EntryAnswer> {
+  return Object.fromEntries(ENTRIES.map((entry) => [entry, READS[entry](f, path)]));
+}
+
+const FOUND = { found: true, completeness: COMPLETE };
+const ALL_FOUND = Object.fromEntries(ENTRIES.map((entry) => [entry, FOUND]));
 
 describe("every Knowledge that applies to a path is found, however many there are (#612)", () => {
-  it.each(["history", "recall", "everywhere", "context", "relaxed"])(
-    "%s finds the one match that is the 2,001st",
-    (entry) => {
-      const f = seeded();
-      filled(f, 2_001, (index) => [`docs/part-${index}/**`]);
-      expect(entries(f)[entry]).toEqual(ALL_FOUND[entry]);
-    },
-  );
+  it.each(ENTRIES)("%s finds the one match that is the 2,001st", (entry) => {
+    const f = seeded();
+    filled(f, 2_001, (index) => [`docs/part-${index}/**`]);
+    expect(entries(f)[entry]).toEqual(FOUND);
+  });
 
   it.each([1, 2, 1_999, 2_000, 2_001, 20_000])("the oldest of %i, among rules for other files", (count) => {
     const f = seeded();
@@ -136,10 +149,11 @@ describe("every Knowledge that applies to a path is found, however many there ar
     expect(entries(f)).toEqual(ALL_FOUND);
   });
 
-  it("the oldest behind 400 lists at the write limits, which spent a shared budget", () => {
+  // One entry a case: five reads that try 12,000 globs each come near the time limit under coverage.
+  it.each(ENTRIES)("%s finds the oldest behind 400 lists at the write limits, which spent a shared budget", (entry) => {
     const f = seeded();
-    filled(f, 400, (index) => Array.from({ length: 30 }, (_, entry) => `**/${index}-${entry}-${"a".repeat(960)}*.md`));
-    expect(entries(f)).toEqual(ALL_FOUND);
+    filled(f, 400, (index) => Array.from({ length: 30 }, (_, glob) => `**/${index}-${glob}-${"a".repeat(960)}*.md`));
+    expect(READS[entry](f, PATH)).toEqual(FOUND);
   });
 
   it("the oldest behind two lists at the import limits whose globs have no whole segment", () => {
