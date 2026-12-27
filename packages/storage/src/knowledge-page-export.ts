@@ -27,7 +27,7 @@ import {
 } from "./knowledge-page-progress.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "./knowledge-page-source-marks.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { parseJson } from "./stored-json.js";
+import { parseStoredSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
 
 interface ProgressColumns {
   project_id: string;
@@ -42,8 +42,6 @@ interface ProgressColumns {
 }
 
 type Key = Required<PagePoint>;
-
-type ExportedSection = { sourceSessionIds?: string[]; sourcedThrough?: string | null };
 
 const byKey = (left: Key, right: Key) =>
   compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
@@ -81,8 +79,8 @@ function firstPending(db: DatabaseSync, page: ProgressColumns, now: ReviewBasis,
  * The sections of a row with each baseline lowered to `C_file`, or undefined when none is lower. The cited Sessions of
  * the page are read in one statement: `O(sections x citations)` time, one primary-key lookup per cited Session.
  */
-function loweredSections(db: DatabaseSync, page: ProgressColumns, sections: readonly ExportedSection[]) {
-  const cited = sections.flatMap((section) => section.sourceSessionIds ?? []);
+function loweredSections(db: DatabaseSync, page: ProgressColumns, sections: readonly StoredKnowledgePageSection[]) {
+  const cited = sections.flatMap((section) => section.sourceSessionIds);
   if (cited.length === 0) return undefined;
   const sources = new Map(
     (
@@ -100,7 +98,7 @@ function loweredSections(db: DatabaseSync, page: ProgressColumns, sections: read
     const baseline = baselineOf(section, page.sourced_through);
     if (baseline === null) return section;
     let least = baseline;
-    for (const id of section.sourceSessionIds ?? []) {
+    for (const id of section.sourceSessionIds) {
       const source = sources.get(id);
       if (source && source.at < least && sourceNeedsCheck(marks[index], id, source.seq)) least = source.at;
     }
@@ -124,22 +122,17 @@ export function exportedPageRow(db: DatabaseSync, stored: ProjectDataRow): Proje
     )
     .get(String(stored.id)) as ProgressColumns | undefined;
   if (!page || page.version === 0) return stored;
-  const lowered = loweredSections(db, page, parseJson<ExportedSection[]>(String(stored.sections_json), []));
+  const lowered = loweredSections(db, page, parseStoredSections(String(stored.sections_json)));
   const row = lowered ? { ...stored, sections_json: JSON.stringify(lowered) } : stored;
   if (page.covered_through_completed_at === null) return row;
   const position: PagePoint = {
     completedAt: page.covered_through_completed_at,
     ...(page.covered_through_session_id !== null ? { id: page.covered_through_session_id } : {}),
   };
-  const sections = parseJson<Array<{ sourceSessionIds?: string[] }>>(page.sections_json, []);
   const pending = firstPending(
     db,
     page,
-    readPageBasis(
-      db,
-      page.project_id,
-      sections.map((section) => ({ sourceSessionIds: section.sourceSessionIds ?? [] })),
-    ).basis,
+    readPageBasis(db, page.project_id, parseStoredSections(page.sections_json)).basis,
     position,
   );
   if (!pending) return row;

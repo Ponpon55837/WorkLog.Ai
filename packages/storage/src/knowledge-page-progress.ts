@@ -85,11 +85,11 @@ export function pageBasis(
   filesOf: (id: string) => ReadonlySet<string> | undefined,
   linkedOf: (id: string) => Iterable<string>,
 ): PageBasis {
-  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds ?? []));
+  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds));
   const citedSet = new Set(cited);
   const lack =
     sections.length === 0 ||
-    sections.some((section) => !(section.sourceSessionIds ?? []).some((id) => (filesOf(id)?.size ?? 0) > 0));
+    sections.some((section) => !section.sourceSessionIds.some((id) => (filesOf(id)?.size ?? 0) > 0));
   const files: string[] = [];
   const linked: string[] = [];
   let unknown = false;
@@ -140,7 +140,7 @@ export function readPageBasis(
   projectId: string,
   sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[],
 ): PageBasis {
-  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds ?? []));
+  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds));
   const files = new Map(citedFileColumns(db, projectId, cited).map((row) => [row.id, citedSessionFiles(row)]));
   const linked = readLinkedSessions(db, cited);
   return pageBasis(

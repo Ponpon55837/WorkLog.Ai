@@ -53,14 +53,10 @@ function runEnd<T>(items: readonly T[], inRun: (item: T) => boolean): number {
   return low;
 }
 
-export type PageSections = ReadonlyArray<{ sourceSessionIds?: string[] }>;
+export type PageSections = ReadonlyArray<{ sourceSessionIds: string[] }>;
 
 export function worldBasis(world: PageWorld, sections: PageSections) {
-  return pageBasis(
-    sections.map((section) => ({ sourceSessionIds: section.sourceSessionIds ?? [] })),
-    (id) => world.sessions.get(id)?.citedFiles,
-    world.linkedOf,
-  );
+  return pageBasis(sections, (id) => world.sessions.get(id)?.citedFiles, world.linkedOf);
 }
 
 export type Vouched = (session: ProgressSession) => boolean;

@@ -3,7 +3,7 @@
  * what each page needs is decided while the import is planned, and written after the planned rows are.
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgePageSection, ProjectDataRow } from "@work-intelligence/core";
+import type { ProjectDataRow } from "@work-intelligence/core";
 import {
   CHANGED_REVISION_SQL,
   atOrBefore,
@@ -38,6 +38,7 @@ import { LIVE_LINK_SQL } from "./query/validity.js";
 import { baselineOf, parseMarks, type SectionMark } from "./knowledge-page-source-marks.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { compareSqlText } from "./sql-text-order.js";
+import { parseStoredSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
 import { parseJson } from "./stored-json.js";
 
 /** The first schema version whose files leave a page's position stopped before what is still pending. */
@@ -69,10 +70,8 @@ const isWritten = ({ disposition }: PlannedEntry) => disposition === "add" || di
 
 type SessionFacts = ProgressSession & { projectId: string };
 
-type LandedSection = KnowledgePageSection & { sourcedThrough?: string | null };
-
 /** A section is the one held here when its heading, text, sources and baseline are. */
-const sectionKey = (section: LandedSection, pageSourcedThrough: string | null) =>
+const sectionKey = (section: StoredKnowledgePageSection, pageSourcedThrough: string | null) =>
   JSON.stringify([section.heading, section.content, section.sourceSessionIds, baselineOf(section, pageSourcedThrough)]);
 
 /** A stored Session with the revision of its last change (`CHANGED_REVISION_SQL`), which only `settle` asks for. */
@@ -97,8 +96,6 @@ const pointOf = (completedAt: unknown, id: unknown): PagePoint | undefined => {
   const session = text(id);
   return at === null ? undefined : { completedAt: at, ...(session === null ? {} : { id: session }) };
 };
-
-const sectionsOf = (json: unknown): PageSections => parseJson<Array<{ sourceSessionIds?: string[] }>>(text(json), []);
 
 function isInProgress(verification: unknown): boolean {
   return parseJson<{ status?: unknown } | null>(text(verification), null)?.status === "in_progress";
@@ -201,7 +198,7 @@ export class PageImport {
     const position = pointOf(page.covered_through_completed_at, page.covered_through_session_id) ?? { completedAt: "" };
     let after = this.planned.get(page.project_id);
     if (!after) this.planned.set(page.project_id, (after = orderedWorld(this.plannedWorld(page.project_id))));
-    const sections = sectionsOf(page.sections_json);
+    const sections = parseStoredSections(page.sections_json);
     const { basis } = worldBasis(after, sections);
     const before = parseBasis(page.review_basis_json);
     if (
@@ -255,7 +252,7 @@ export class PageImport {
       if (!transfer.through) continue;
       let after = worlds.get(page.project_id);
       if (!after) worlds.set(page.project_id, (after = orderedWorld(storedWorld(this.db, page.project_id))));
-      const sections = sectionsOf(page.sections_json);
+      const sections = parseStoredSections(page.sections_json);
       const { basis, evidence } = worldBasis(after, sections);
       const vouched = this.vouched(page.project_id, transfer.through, sections, basis);
       const stored = pointOf(page.covered_through_completed_at, page.covered_through_session_id);
@@ -302,7 +299,7 @@ export class PageImport {
     if (!page) return new Map();
     const marks = parseMarks(page.source_marks_json);
     return new Map(
-      parseJson<LandedSection[]>(page.sections_json, []).flatMap((section, index) =>
+      parseStoredSections(page.sections_json).flatMap((section, index) =>
         marks[index] ? [[sectionKey(section, page.sourced_through), marks[index]] as const] : [],
       ),
     );
@@ -318,7 +315,7 @@ export class PageImport {
   private land(transfer: Extract<PageTransfer, { kind: "adopted" }>, page: StoredPage): void {
     this.rows ??= new Map(this.sessions.map(({ row }) => [String(row.id), row]));
     const k = currentDataRevision(this.db);
-    const sections = parseJson<LandedSection[]>(page.sections_json, []);
+    const sections = parseStoredSections(page.sections_json);
     const here = new Set(
       (
         this.db
