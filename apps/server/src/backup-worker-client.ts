@@ -143,24 +143,38 @@ export function createOutOfMemoryScanner(): OutOfMemoryScanner {
     },
   };
 }
-/** What closing the App would break off; the rewrite a deletion owes is taken up again, so it is none. */
-const ACTIVITY_OF_OPERATION: Readonly<Record<BackupWorkerOperation["type"], DesktopBackendActivity | undefined>> = {
-  createBackup: "backup",
-  backupIfDue: "backup",
-  exportTo: "export",
-  exportProjectData: "export",
-  previewProjectDataImport: "import",
-  importProjectData: "import",
-  inspectStagedProjectDataImport: "import",
-  finishOwedDeletion: undefined,
+/** One row per operation, so that a new one does not compile until both are decided. */
+const OPERATION_TRAITS: Readonly<
+  Record<
+    BackupWorkerOperation["type"],
+    {
+      /** What closing the App would break off; the rewrite a deletion owes is taken up again, so it is none. */
+      activity: DesktopBackendActivity | undefined;
+      /** Leaves a heap worth giving back soon (`HEAVY_IDLE_TIMEOUT_MS`). */
+      heavy: boolean;
+    }
+  >
+> = {
+  createBackup: { activity: "backup", heavy: false },
+  backupIfDue: { activity: "backup", heavy: false },
+  exportTo: { activity: "export", heavy: true },
+  exportProjectData: { activity: "export", heavy: true },
+  previewProjectDataImport: { activity: "import", heavy: true },
+  importProjectData: { activity: "import", heavy: true },
+  inspectStagedProjectDataImport: { activity: "import", heavy: true },
+  finishOwedDeletion: { activity: undefined, heavy: false },
 };
 
-const HEAVY_OPERATIONS: ReadonlySet<BackupWorkerOperation["type"]> = new Set([
-  "exportTo",
-  "exportProjectData",
-  "previewProjectDataImport",
-  "importProjectData",
-  "inspectStagedProjectDataImport",
+/** By name: the errors a route tells apart by class, made again from what the worker sent. */
+const RESTORED_ERRORS = new Map<string, (error: SerializedWorkerError) => Error>([
+  [
+    "RequestBodyError",
+    ({ statusCode, message }) => new RequestBodyError(statusCode as RequestBodyError["statusCode"], message),
+  ],
+  [
+    "ProjectDataTransferError",
+    ({ code, message, limit }) => new ProjectDataTransferError(code as ProjectDataTransferErrorCode, message, limit),
+  ],
 ]);
 
 function workerEntryPath(): string {
@@ -196,24 +210,8 @@ function startWorkerProcess(
 }
 
 function restoredError(error: SerializedWorkerError): Error {
-  if (
-    error.name === "RequestBodyError" &&
-    (error.statusCode === 400 || error.statusCode === 413 || error.statusCode === 415)
-  ) {
-    return new RequestBodyError(error.statusCode, error.message);
-  }
-  const transferCodes: ProjectDataTransferErrorCode[] = [
-    "invalid_input",
-    "invalid_bundle",
-    "unsupported_schema",
-    "project_not_found",
-    "project_backup_failed",
-    "import_plan_changed",
-    "export_too_large",
-  ];
-  if (transferCodes.includes(error.code as ProjectDataTransferErrorCode)) {
-    return new ProjectDataTransferError(error.code as ProjectDataTransferErrorCode, error.message, error.limit);
-  }
+  const restore = RESTORED_ERRORS.get(error.name);
+  if (restore) return restore(error);
   const cause = error.cause ? restoredError(error.cause) : undefined;
   return Object.assign(new Error(error.message, cause ? { cause } : undefined), {
     name: error.name,
@@ -284,7 +282,7 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
   public activity(): DesktopBackendActivity[] {
     const kinds = new Set<DesktopBackendActivity>();
     for (const [type, count] of this.inFlight) {
-      const kind = ACTIVITY_OF_OPERATION[type];
+      const kind = OPERATION_TRAITS[type].activity;
       if (count > 0 && kind) kinds.add(kind);
     }
     return [...kinds];
@@ -331,7 +329,7 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
   private async send<T>(operation: BackupWorkerOperation): Promise<T> {
     const lifetime = await this.startWorker();
     if (lifetime.failure !== undefined) throw lifetime.failure;
-    if (HEAVY_OPERATIONS.has(operation.type)) lifetime.heavy = true;
+    if (OPERATION_TRAITS[operation.type].heavy) lifetime.heavy = true;
     const id = this.nextId++;
     const timeoutMs = this.options.operationTimeoutMs ?? OPERATION_WATCHDOG_MS;
     return new Promise<T>((resolve, reject) => {

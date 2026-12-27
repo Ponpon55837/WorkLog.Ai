@@ -41,11 +41,11 @@ function errorResponse(id: number, error: unknown): BackupWorkerReply {
   return { id, ok: false, error: serializeError(error) };
 }
 
-// An import opens the writable store without migrating: the API process owns the schema and checked it first.
+// The writable store opens without migrating: the API process owns the schema and checked it first.
 class WorkerStores {
   private exporter: BackupExportStore | undefined;
   private previewer: WorkIntelligenceStore | undefined;
-  private importer: WorkIntelligenceStore | undefined;
+  private writer: WorkIntelligenceStore | undefined;
 
   public constructor(private readonly context: BackupWorkerData) {}
 
@@ -69,20 +69,20 @@ class WorkerStores {
     return this.previewer;
   }
 
-  public async importStore(): Promise<WorkIntelligenceStore> {
-    if (!this.importer) {
+  public async writableStore(): Promise<WorkIntelligenceStore> {
+    if (!this.writer) {
       const { WorkIntelligenceStore } = await import("@work-intelligence/storage");
-      this.importer ??= new WorkIntelligenceStore(this.context.databasePath, {
+      this.writer ??= new WorkIntelligenceStore(this.context.databasePath, {
         backup: this.context.backup,
         mode: "existing",
         expectedSchemaVersion: this.context.expectedSchemaVersion,
       });
     }
-    return this.importer;
+    return this.writer;
   }
 
   public close(): void {
-    for (const store of [this.exporter, this.previewer, this.importer]) store?.close();
+    for (const store of [this.exporter, this.previewer, this.writer]) store?.close();
   }
 }
 
@@ -102,7 +102,7 @@ async function executeOperation(stores: WorkerStores, operation: BackupWorkerOpe
       return previewProjectDataImportUpload(store, operation.upload);
     }
     case "importProjectData": {
-      const store = await stores.importStore();
+      const store = await stores.writableStore();
       const { importProjectDataUpload } = await import("./http.js");
       return importProjectDataUpload(store, operation.upload);
     }
@@ -112,7 +112,7 @@ async function executeOperation(stores: WorkerStores, operation: BackupWorkerOpe
       return inspectStagedProjectDataImport(store, operation.upload);
     }
     case "finishOwedDeletion":
-      return (await stores.importStore()).finishOwedDeletion();
+      return (await stores.writableStore()).finishOwedDeletion();
   }
 }
 
