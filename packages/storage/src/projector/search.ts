@@ -133,7 +133,7 @@ function indexChunks(
 
 export const SEARCH: ProjectionDefinition = {
   name: "search",
-  version: 2,
+  version: 3,
   entityTypes: ["session", "knowledge", "project_path_inputs"],
   tables: ["search_chunks", "search_paths"],
   aggregates: ["search_fts"],

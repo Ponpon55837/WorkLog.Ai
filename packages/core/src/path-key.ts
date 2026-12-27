@@ -24,6 +24,8 @@ export function pathExact(spelling: string): string | undefined {
 /**
  * The identity of a `pathExact` result regardless of case and Unicode composition. Two files that differ only in case
  * share it. It depends on the Unicode data of the running Node.js, so a change of that data changes stored keys.
+ * Lowercase is no case folding, and compatibility forms are other characters: `ß` and `SS`, `İ` and `i`, `ı` and `I`, a
+ * final `ς` and a `Σ` with a letter or an extension after it, full-width letters and ligatures stay apart.
  */
 export function pathKey(exact: string): string {
   return exact.normalize("NFC").toLowerCase().normalize("NFC");

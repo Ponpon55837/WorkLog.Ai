@@ -34,6 +34,8 @@ export interface RelatedPendingAnswer {
 interface RelatedPendingQuestion {
   terms: string[];
   paths: string[];
+  /** The key of a stored path, as `paths` are; a path many Sessions changed is worked out once. */
+  keyOf: (stored: string) => string;
   sources: string[];
   identifiers: Set<string>;
   nextStepSpans: Array<ReturnType<typeof issueSpansIn>>;
@@ -92,6 +94,15 @@ function firstDistinct<T>(values: Iterable<T>, count: number): T[] {
   return [...new Set(values)].slice(0, count);
 }
 
+function pathKeys(projects: readonly PathContext[]): (path: string) => string {
+  const known = new Map<string, string>();
+  return (path) => {
+    let key = known.get(path);
+    if (key === undefined) known.set(path, (key = normalizePath(path, projects)));
+    return key;
+  };
+}
+
 function pathContexts(db: DatabaseSync, projectId: string | undefined): PathContext[] {
   return db
     .prepare(
@@ -103,13 +114,14 @@ function pathContexts(db: DatabaseSync, projectId: string | undefined): PathCont
 /** Undefined when the request names nothing to compare with. */
 function relatedPendingQuestion(db: DatabaseSync, input: OutstandingItemFocus): RelatedPendingQuestion | undefined {
   const words = parseQueryWords((input.task ?? "").slice(0, TASK_CHARACTERS));
-  const projects = input.paths?.length ? pathContexts(db, input.projectId) : [];
+  const keyOf = pathKeys(input.paths?.length ? pathContexts(db, input.projectId) : []);
   const question: RelatedPendingQuestion = {
     terms: firstDistinct(
       words.flatMap((word) => word.terms),
       MAX_TERMS,
     ),
-    paths: firstDistinct((input.paths ?? []).map((path) => normalizePath(path, projects)).filter(Boolean), MAX_PATHS),
+    paths: firstDistinct((input.paths ?? []).map(keyOf).filter(Boolean), MAX_PATHS),
+    keyOf,
     sources: firstDistinct(input.sourceSessionIds ?? [], MAX_SOURCES),
     identifiers: identifiersIn(input.identifierText ?? ""),
     nextStepSpans: (input.nextSteps ?? []).map(issueSpansIn),
@@ -133,7 +145,7 @@ function storedPaths(json: string): string[] {
 function readSources(
   db: DatabaseSync,
   input: OutstandingItemFocus,
-  { terms, paths, sources }: RelatedPendingQuestion,
+  { terms, paths, keyOf, sources }: RelatedPendingQuestion,
 ): Map<string, SourceFacts> {
   const countTerms = createTermCounter(terms);
   const countPaths = createPathQueryCounter(paths);
@@ -166,7 +178,7 @@ function readSources(
       completedAt: row.completed_at,
       words: countTerms(row.title) * TITLE_WEIGHT + countTerms(row.summary) * SUMMARY_WEIGHT,
       recalled: recalled.get(row.id) ?? 0,
-      paths: row.files === null ? 0 : countPaths(storedPaths(row.files)) * PATH_WEIGHT,
+      paths: row.files === null ? 0 : countPaths(storedPaths(row.files).map(keyOf)) * PATH_WEIGHT,
       filesSkipped: row.files === null,
     });
   return facts;

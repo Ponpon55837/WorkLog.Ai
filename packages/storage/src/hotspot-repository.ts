@@ -494,11 +494,8 @@ export class HotspotRepository {
     const contexts = [{ name: project.name, rootPath: project.root_path }];
     const requested = new Map<string, string>();
     for (const path of paths) {
-      const exact = pathExact(normalizePath(path, contexts));
-      const key = exact === undefined ? undefined : pathKey(exact);
-      if (key !== undefined && !requested.has(key)) {
-        requested.set(key, path);
-      }
+      const key = normalizePath(path, contexts);
+      if (key && !requested.has(key)) requested.set(key, path);
     }
     const recent = this.db.prepare(
       `SELECT COUNT(*) AS session_count, TOTAL(s.verification_status = 'failed') AS failed_count,

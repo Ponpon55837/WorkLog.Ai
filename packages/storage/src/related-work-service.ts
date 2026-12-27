@@ -86,9 +86,7 @@ const LEADING_SPACE: readonly KeyRange[] = [
  * project's name or neither, then nothing or what it cuts from the end (a slash, white space, `#L5`, `:12`).
  */
 function spellingRanges(file: string, { name, rootPath }: PathContext): KeyRange[] {
-  // `pathExact` leaves a root written after `./` without its first slash.
-  const prefixes = [name, rootPath, `./${rootPath}`];
-  const spellings = [file, ...prefixes.map((prefix) => `${prefix}/${file}`)];
+  const spellings = [file, `${name}/${file}`, `${rootPath}/${file}`];
   const bases = new Set(spellings.map(pathExact).filter((exact) => exact !== undefined));
   const cutAfter = (base: string): KeyRange[] => [
     [base, `${base}$`],

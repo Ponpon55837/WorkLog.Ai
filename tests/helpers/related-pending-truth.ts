@@ -1,6 +1,7 @@
 // The answer of `relatedPending` by scoring every pending item, for a differential test. Nothing here comes from the
 // product but the shape of the input: tokens, path normalization, patterns, weights and order are written out again.
 import type { DatabaseSync } from "node:sqlite";
+import { fileKeyTruth } from "./file-key-truth.js";
 
 /** What a caller passes, already cut into terms and normalized paths by the test itself. */
 export interface TruthFocus {
@@ -41,11 +42,11 @@ const versions = (text: string) =>
 const overlap = (a: Array<[number, number]>, b: Array<[number, number]>) =>
   a.some(([x, y]) => b.some(([u, v]) => x <= v && u <= y));
 
-function files(json: string): string[] {
+function files(json: string, project: { name: string; root: string }): string[] {
   try {
     const list: unknown = JSON.parse(json);
     return Array.isArray(list)
-      ? list.filter((p): p is string => typeof p === "string").map((p) => fold(p.split("\\").join("/")))
+      ? list.filter((p): p is string => typeof p === "string").map((path) => fileKeyTruth(path, project))
       : [];
   } catch {
     return [];
@@ -57,12 +58,12 @@ export function relatedPendingTruth(db: DatabaseSync, focus: TruthFocus) {
     db
       .prepare(
         `SELECT i.id, i.text, i.position, s.id AS session, s.title, s.summary, s.completed_at AS completed,
-           s.changed_files_json AS files, p.id AS project
+           s.changed_files_json AS files, p.id AS project, p.name, p.root_path AS root
          FROM outstanding_items i NOT INDEXED JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id
          JOIN projects p ON p.id = i.project_id
          WHERE i.status = 'pending' AND s.voided_at IS NULL AND p.status = 'tracked'`,
       )
-      .all() as unknown as Array<Row & { project: string }>
+      .all() as unknown as Array<Row & { project: string; name: string; root: string }>
   )
     .filter((r) => focus.projectId === undefined || r.project === focus.projectId)
     .filter((r) => r.session !== focus.excludeSession && !focus.excludeItems?.includes(r.id));
@@ -76,7 +77,7 @@ export function relatedPendingTruth(db: DatabaseSync, focus: TruthFocus) {
       const text = fold(r.text);
       const title = fold(r.title);
       const summary = fold([...r.summary].slice(0, 2000).join(""));
-      const paths = files(r.files);
+      const paths = files(r.files, r);
       const count = (where: string) => focus.terms.filter((term) => where.includes(term)).length;
       const source = focus.sources.indexOf(r.session);
       const score =

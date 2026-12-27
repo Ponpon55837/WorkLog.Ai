@@ -56,12 +56,10 @@ describe("terms counted in one pass", () => {
 });
 
 describe("paths counted from both ends", () => {
-  const byComparison = (queries: string[], stored: string[]) => {
-    const paths = stored.map((path) => fold(path.split("\\").join("/")));
-    return queries.filter((q) =>
+  const byComparison = (queries: string[], paths: string[]) =>
+    queries.filter((q) =>
       paths.some((p) => p === q || p.startsWith(`${q}/`) || p.endsWith(`/${q}`) || q.endsWith(`/${p}`)),
     ).length;
-  };
 
   it.each([
     ["equal", ["src/a.ts"], ["src/a.ts"], 1],
@@ -70,11 +68,11 @@ describe("paths counted from both ends", () => {
     ["a tail of the query", ["pkg/src/a.ts"], ["src/a.ts"], 1],
     ["half a segment", ["src", "a.ts"], ["src-old/ba.ts"], 0],
     ["a segment in the middle", ["src"], ["pkg/src/a.ts"], 0],
-    ["two spellings of one path", ["src/a.ts"], ["SRC\\A.ts", "src/a.ts"], 1],
+    ["one path twice", ["src/a.ts"], ["src/a.ts", "src/a.ts"], 1],
     ["empty and doubled segments", ["src", "/a.ts", "a.ts"], ["src//a.ts", "", "/"], 3],
-    ["only ASCII capitals fold", ["é.ts"], ["É.ts"], 0],
+    ["no fold of its own", ["a.ts"], ["A.ts"], 0],
     ["no stored path", ["src"], [], 0],
-    ["a very long segment", ["b".repeat(1_500)], [`src/${"B".repeat(1_500)}`], 1],
+    ["a very long segment", ["b".repeat(1_500)], [`src/${"b".repeat(1_500)}`], 1],
   ])("%s", (_, queries, stored, wanted) => {
     expect(byComparison(queries, stored)).toBe(wanted);
     expect(createPathQueryCounter(queries)(stored)).toBe(wanted);
@@ -92,16 +90,13 @@ describe("paths counted from both ends", () => {
   it("agree with the four comparisons over random paths", () => {
     const pick = random(23);
     const segments = ["a", "b", "ab", "a.ts", "A", "測試", "", "é"];
-    const path = (separators: string[]) =>
-      Array.from({ length: 1 + pick(4) }, () => segments[pick(8)]!).join(separators[pick(separators.length)]);
+    const path = () => Array.from({ length: 1 + pick(4) }, () => segments[pick(8)]!).join("/");
     let hits = 0;
     for (let round = 0; round < ROUNDS; round += 1) {
       const queries = [
-        ...new Set(
-          Array.from({ length: pick(20) }, () => fold(path(["/"])).replace(/\/+$/, "")).filter((query) => query),
-        ),
+        ...new Set(Array.from({ length: pick(20) }, () => path().replace(/\/+$/, "")).filter((query) => query)),
       ];
-      const stored = Array.from({ length: pick(4) }, () => path(["/", "/", "\\"]));
+      const stored = Array.from({ length: pick(4) }, path);
       const wanted = byComparison(queries, stored);
       hits += wanted;
       expect(createPathQueryCounter(queries)(stored), JSON.stringify([queries, stored])).toBe(wanted);

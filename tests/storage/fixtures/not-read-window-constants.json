@@ -126,7 +126,7 @@
       "BLOCK_SOURCE_ID_LIMIT": "display-cap-with-count"
     },
     "packages/storage/src/search-text.ts": {
-      "LOWERED_ROOT_LIMIT": "text"
+      "PREFIX_KEY_LIMIT": "text"
     },
     "packages/storage/src/secret-redaction.ts": {
       "CALLER_NAME_LIMIT": "text"

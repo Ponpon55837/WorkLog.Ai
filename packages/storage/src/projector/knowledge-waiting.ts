@@ -15,7 +15,7 @@
  * wrong and are maintained as if they were right, since `findAgain` starts from nothing.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { KNOWLEDGE_STATUSES, pathExact, pathKey } from "@work-intelligence/core";
+import { KNOWLEDGE_STATUSES } from "@work-intelligence/core";
 import { appliesToAnchor, appliesToLookupKeys, segmentsOf } from "../applies-to-keys.js";
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
 import { throughIndex } from "../database-schema.js";
@@ -92,7 +92,7 @@ export interface Subject {
   readonly context: PathContext;
   readonly patterns: readonly string[];
   readonly baseline: number;
-  /** Takes a path in the form of `comparable`. */
+  /** Takes a path as `normalizePath` gives it for the context. */
   readonly matches: AppliesToMatcher;
 }
 
@@ -101,22 +101,6 @@ const COMPARED_COLUMNS = ["knowledge_id", "project_id", "own_session_id", "proje
 /** The columns `toSubject` reads, of the row as `w`. */
 export const PATTERN_ROW_SQL = [...COMPARED_COLUMNS, "baseline_at"].map((column) => `w.${column}`).join(", ");
 const HELD_ROW_SQL = `${PATTERN_ROW_SQL}, ${LATEST_COLUMNS.map((column) => `w.${column}`).join(", ")}`;
-
-/** Both sides of the comparison take this one form: the path key, then the search's rules for root, name and anchor. */
-export function comparable(text: string, context: PathContext): string {
-  return normalizePath(pathKey(text), [context]);
-}
-
-/** What a project's paths and patterns are cut by, in the form of `comparable`. */
-export function comparedContext({ name, rootPath }: PathContext): PathContext {
-  return { name: pathKey(name), rootPath: pathKey(rootPath) };
-}
-
-/** A path as a Session lists it, in the form its row of `session_paths` is compared in; empty when it is no path. */
-export function comparableFile(spelling: string, context: PathContext): string {
-  const exact = pathExact(spelling);
-  return exact === undefined ? "" : comparable(exact, context);
-}
 
 function isNewer(change: Change, than: Change | undefined): boolean {
   return !than || change.at > than.at || (change.at === than.at && change.seq > than.seq);
@@ -142,18 +126,17 @@ function withChange(held: Held, change: Change, baseline: number): Held {
   return { latest: latest!, ...(previous ? { previous } : {}) };
 }
 
-/** What the paths of a project are compared by: its name and root, and the entries of an `appliesTo` that are text. */
-function comparedBy(project: PathContext, entries: readonly unknown[]): { context: PathContext; patterns: string[] } {
-  const context = comparedContext(project);
+/** The entries of an `appliesTo` that are text, as the paths of the project are compared with them. */
+function patternsOf(context: PathContext, entries: readonly unknown[]): string[] {
   const patterns = new Set(
-    entries.flatMap((entry) => (typeof entry === "string" ? comparable(entry, context) || [] : [])),
+    entries.flatMap((entry) => (typeof entry === "string" ? normalizePath(entry, [context]) || [] : [])),
   );
-  return { context, patterns: [...patterns].sort(compareSqlText) };
+  return [...patterns].sort(compareSqlText);
 }
 
 /** The derived columns of one Knowledge; entries that are no text match nothing. */
 export function waitingRow(id: string, facts: WaitingFacts, entries: readonly unknown[]): ProjectionRow {
-  const { context, patterns } = comparedBy({ name: facts.project_name, rootPath: facts.root_path }, entries);
+  const patterns = patternsOf({ name: facts.project_name, rootPath: facts.root_path }, entries);
   const confirmedAt = lastConfirmationOf(facts).at;
   return {
     knowledge_id: id,
@@ -161,8 +144,8 @@ export function waitingRow(id: string, facts: WaitingFacts, entries: readonly un
     walk_seq: facts.walk_seq,
     active: facts.status === "active" ? 1 : 0,
     own_session_id: facts.session_id,
-    project_name: context.name,
-    root_path: context.rootPath,
+    project_name: facts.project_name,
+    root_path: facts.root_path,
     patterns_json: JSON.stringify(patterns),
     baseline_at: Math.max(Date.parse(facts.created_at), confirmedAt === null ? -Infinity : Date.parse(confirmedAt)),
     doubted_at: facts.doubted_at === null ? null : Date.parse(facts.doubted_at),
@@ -186,15 +169,14 @@ export function toSubject(row: PatternRow): Subject {
 }
 
 /** An `appliesTo` that is not stored yet, compared as a stored one is. */
-export function subjectOf(projectId: string, project: PathContext, entries: readonly string[]): Subject {
-  const { context, patterns } = comparedBy(project, entries);
+export function subjectOf(projectId: string, context: PathContext, entries: readonly string[]): Subject {
   return toSubject({
     knowledge_id: "",
     project_id: projectId,
     own_session_id: null,
     project_name: context.name,
     root_path: context.rootPath,
-    patterns_json: JSON.stringify(patterns),
+    patterns_json: JSON.stringify(patternsOf(context, entries)),
     baseline_at: 0,
   });
 }
@@ -229,7 +211,7 @@ function matching(prepare: PrepareOnce, projectId: string, paths: readonly strin
   const keys = new Set(
     contexts.flatMap((context) =>
       appliesToLookupKeys(
-        paths.map((path) => comparable(path, context)),
+        paths.map((path) => normalizePath(path, [context])),
         [context],
       ),
     ),
@@ -244,7 +226,7 @@ function matching(prepare: PrepareOnce, projectId: string, paths: readonly strin
   ).all(JSON.stringify([...keys]), ...KNOWLEDGE_STATUSES, projectId) as unknown as HeldRow[];
   return rows.flatMap((row) => {
     const subject = toSubject(row);
-    if (!paths.some((path) => subject.matches(comparable(path, subject.context)))) return [];
+    if (!paths.some((path) => subject.matches(normalizePath(path, [subject.context])))) return [];
     return [{ ...subject, held: heldOf(row) }];
   });
 }
@@ -265,7 +247,7 @@ function store(prepare: PrepareOnce, held: ReadonlyMap<string, Held>): void {
 }
 
 /**
- * The subjects a path (in the form of `comparable`) may match, by their patterns' anchors: `matches` holds only where
+ * The subjects a path (as `normalizePath` gives it) may match, by their patterns' anchors: `matches` holds only where
  * the pattern is a run of the path's segments, the path is the pattern's tail or a glob covers it, and in each the
  * anchor is a segment of the path. Patterns and paths are both of that form, so no context is left to cut and equal
  * segments are equal text.
@@ -313,7 +295,7 @@ export function* matchedPaths(
       open.delete(subject);
     }
     if (open.size === 0) return;
-    const path = comparable(key, context);
+    const path = normalizePath(key, [context]);
     candidatesOf ??= subjectIndex(subjects);
     const matched = [...candidatesOf(path)].filter((subject) => needs(subject, bound) && subject.matches(path));
     if (matched.length > 0) yield { key, path, matched };
@@ -463,7 +445,7 @@ function lostBy(prepare: PrepareOnce, sessionId: string): string[] {
         row.project_id === subject.projectId &&
         row.at === at &&
         row.seq === seq &&
-        subject.matches(comparable(row.path_key, subject.context)),
+        subject.matches(normalizePath(row.path_key, [subject.context])),
     );
     return holds ? [] : [subject.id];
   });

@@ -346,7 +346,7 @@ function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBat
 export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
-    version: 4,
+    version: 5,
     entityTypes: ["session", "knowledge", "project_path_inputs"],
     tables: ["session_paths", "knowledge_applies", "knowledge_waiting"],
     ownedTables: { session: ["session_paths"], knowledge: ["knowledge_applies", "knowledge_waiting"] },

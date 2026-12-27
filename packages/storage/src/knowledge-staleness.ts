@@ -17,7 +17,6 @@ import { appliesToBreadthOf, breadthWindowOf, isBroadAppliesTo, touchedInWindow 
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
 import { COUNTED_PATH_SQL, OVER_COUNTED_LIMIT_SQL } from "./projector/counted-paths.js";
 import {
-  comparable,
   matchedPaths,
   PATTERN_ROW_SQL,
   toSubject,
@@ -29,6 +28,7 @@ import type { ProjectsAsked } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
 import { idListJson, perTrackedProject } from "./query/single-candidate.js";
+import { normalizePath } from "./search-text.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
 
@@ -192,7 +192,7 @@ export function newestChanges(db: DatabaseSync, ids: readonly string[]): Map<str
       if (!pathsOf.has(row.session_id)) pathsOf.set(row.session_id, countedPaths(db, row.session_id));
       const paths = pathsOf
         .get(row.session_id)!
-        .filter(({ key }) => subject.matches(comparable(key, subject.context)))
+        .filter(({ key }) => subject.matches(normalizePath(key, [subject.context])))
         .map(({ exact }) => exact);
       return [
         subject.id,
@@ -326,7 +326,7 @@ export function broadChangesSince(db: DatabaseSync, id: string): number {
   }>;
   const touching = new Set<string>();
   for (const { id: sessionId, key } of rows) {
-    if (!touching.has(sessionId) && subject.matches(comparable(key, subject.context))) touching.add(sessionId);
+    if (!touching.has(sessionId) && subject.matches(normalizePath(key, [subject.context]))) touching.add(sessionId);
   }
   return touching.size;
 }

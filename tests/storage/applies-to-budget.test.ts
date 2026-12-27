@@ -14,6 +14,7 @@ import {
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
+import { fileKeyTruth } from "../helpers/file-key-truth.js";
 
 const MAX_PATTERN = 1_000;
 const MAX_STARS = 16;
@@ -134,22 +135,6 @@ function scan(record: HostileCase, budget: AppliesToBudget): { examined: number;
   } finally {
     setAppliesToWorkCounter(undefined);
   }
-}
-
-function legacyNormalizePath(raw: string, projects: Array<{ name: string; rootPath: string }>): string {
-  let value = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "");
-  value = value.replace(/#L\d+.*$/i, "").replace(/:\d+(?::\d+)?$/, "");
-  const lower = value.toLowerCase();
-  for (const project of projects) {
-    const root = project.rootPath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-    if (root && (lower === root || lower.startsWith(`${root}/`)))
-      return lower.slice(root.length + 1).replace(/\/+$/, "");
-  }
-  for (const project of projects) {
-    const name = project.name.toLowerCase();
-    if (name && lower.startsWith(`${name}/`)) return lower.slice(name.length + 1).replace(/\/+$/, "");
-  }
-  return lower.replace(/\/+$/, "");
 }
 
 function trackedStore(): { store: WorkIntelligenceStore; root: string; db: DatabaseSync } {
@@ -286,7 +271,7 @@ describe("appliesTo accounting invariant", () => {
 });
 
 describe("path normalization", () => {
-  it("gives the RegExp normalization's results in linear time", () => {
+  it("gives what cutting whole segments gives, in linear time", () => {
     const random = seeded(99);
     const alphabet = ["#", "L", "l", "1", "9", ":", "/", "\\", ".", "\n", "\u2028", "a", " ", "./", "#L1", "İ"];
     const contexts = [
@@ -310,7 +295,9 @@ describe("path normalization", () => {
       );
     }
     for (const raw of cases) {
-      expect([raw, normalizePath(raw, contexts)]).toEqual([raw, legacyNormalizePath(raw, contexts)]);
+      const key = contexts.map(({ name, rootPath }) => fileKeyTruth(raw, { name, root: rootPath }));
+      const [first, second] = contexts.map((context) => normalizePath(raw, [context]));
+      expect([raw, first, second]).toEqual([raw, ...key]);
     }
   });
 });

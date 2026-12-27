@@ -9,9 +9,9 @@ import {
   type AppliesToBudget,
 } from "./applies-to-match.js";
 import { throughIndex } from "./database-schema.js";
-import { comparableFile, subjectIndex, subjectOf, type Subject } from "./projector/knowledge-waiting.js";
+import { subjectIndex, subjectOf, type Subject } from "./projector/knowledge-waiting.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
-import type { PathContext } from "./search-text.js";
+import { normalizePath, type PathContext } from "./search-text.js";
 
 export interface AppliesToBreadthScan {
   breadth?: KnowledgeWriteBreadth;
@@ -96,7 +96,7 @@ export function touchedInWindow(
   const touched = new Map(subjects.map(({ id }) => [id, new Set<number>()]));
   for (const [file, sessions] of sessionsOf) {
     if (!chargeNormalizePath(budget, file, [context])) return undefined;
-    const path = comparableFile(file, context);
+    const path = normalizePath(file, [context]);
     for (const subject of candidatesOf(path)) {
       const matches = subject.matches(path, budget);
       if (budget.exhausted || !chargeAppliesTo(budget, sessions.length)) return undefined;
