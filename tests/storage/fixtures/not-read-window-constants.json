@@ -99,9 +99,6 @@
       "FILE_LIMIT": "input-cap",
       "ITEM_LIMIT": "ranked-top-n"
     },
-    "packages/storage/src/projector/counted-paths.ts": {
-      "COUNTED_FILE_LIMIT": "ranked-top-n"
-    },
     "packages/storage/src/projector/knowledge-waiting.ts": {
       "CHANGES_PER_PATH_LIMIT": "ranked-top-n"
     },
