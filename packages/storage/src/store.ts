@@ -3040,7 +3040,6 @@ export class WorkIntelligenceStore {
         redactions: writtenRedactions,
         warnings: privateTagWarnings,
         first: {
-          startedAtSource: effectiveStart?.source === "reported" ? undefined : effectiveStart?.source,
           gitOmitted: facts.omitted,
           observedChanges: observedApplication?.applied.length,
           baseline:
@@ -3314,6 +3313,7 @@ export class WorkIntelligenceStore {
         ...placement(session.checkout),
         ...(decision.member ? { attributed: true as const } : {}),
         ...firstWriteAnswer(input, entry, session),
+        startedAtSource: effectiveStart?.source,
         verificationFollowUp: getVerificationFollowUp(session),
         changedFilesFollowUp: input.changedFiles === undefined ? getChangedFilesFollowUp(session) : undefined,
         ...changedFileChangesFollowUpEntry(session),
