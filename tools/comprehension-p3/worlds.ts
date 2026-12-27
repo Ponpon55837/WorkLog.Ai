@@ -9,7 +9,7 @@ export interface World {
 }
 
 const nothing = { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] as string[] };
-const work = (nextSteps: string[] = []) => ({ ...nothing, outcomes: ["完成"], nextSteps });
+export const work = (nextSteps: string[] = []) => ({ ...nothing, outcomes: ["完成"], nextSteps });
 
 export const MODULES = ["購物車", "結帳", "會員", "通知", "報表", "倉儲"];
 export const ITEM_COUNT = 90;

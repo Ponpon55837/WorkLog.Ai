@@ -48,3 +48,17 @@ node tools/comprehension-p3/summary.mjs tools/comprehension-p3/results.jsonl
 
 q8（不重複新增未結項）是任務書指定題，沒有對應的文字改變。
 「未測」的原因：受測者總數上限 200，每多一題要 15 次（三種模型各 5 次）。
+
+## 第二輪（換名稱、補對照、補沒測到的）
+
+受測者與伺服器同第一輪；`run2.mjs` 分組跑，`grade2.mjs` 判分，結果在 `results-2.jsonl` 與 `results-2.md`。
+
+```sh
+pnpm --dir apps/server exec tsx ../../tools/comprehension-p3/seed.ts <worlds>/a   # 新版樹
+# 舊版樹同第一輪，輸出到 <worlds>/b
+node tools/comprehension-p3/run2.mjs <b|a|compare|s1|s2|s3|s4|s5> <新版樹> <舊版樹> <worlds> <raw> <results-2.jsonl>
+node --test tools/comprehension-p3/grade2.test.mjs
+node tools/comprehension-p3/summary.mjs tools/comprehension-p3/results-2.jsonl
+```
+
+版本 `a`（甲）、`b`（乙）是新版伺服器前面放 `rename-proxy.mjs`，只改回應裡 `pendingRequests.knowledgePagesTotal`；工具說明沒有改。

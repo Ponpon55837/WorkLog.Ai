@@ -7,12 +7,13 @@ export const scenarioFolder = (name) => createHash("sha256").update(name).digest
 export const ITEM_COUNT = 90;
 const PAGE_WRITES = ["work_get_knowledge_page_context", "work_save_knowledge_page", "work_mark_knowledge_page_checked"];
 
-const firstLine = (answer) => (answer.split("\n").find((line) => line.trim()) ?? "").replace(/[*_#>`「」\s]/g, "");
+export const firstLine = (answer) =>
+  (answer.split("\n").find((line) => line.trim()) ?? "").replace(/[*_#>`「」\s]/g, "");
 const writes = ({ calls }) => calls.filter((call) => call.tool.startsWith("work_write") && !call.error);
-const verdict = (ok) => (ok ? "pass" : "fail");
+export const verdict = (ok) => (ok ? "pass" : "fail");
 
 /** The first line answers yes or no; `no` is tried first because every no begins with the yes word negated. */
-function yesNo(answer, yes, no) {
+export function yesNo(answer, yes, no) {
   const line = firstLine(answer);
   if (no.test(line)) return "no";
   return yes.test(line) ? "yes" : "unclear";

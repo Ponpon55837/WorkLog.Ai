@@ -24,7 +24,9 @@ await client.connect(
 for (let i = 0; i < pairs.length; i += 2) {
   const args = JSON.parse(pairs[i + 1].replaceAll("ROOT", join(dir, "cedar-shop")));
   const result = await client.callTool({
-    name: /finalize/.test(pairs[i]) || pairs[i] === "work_record_knowledge" ? "work_write_idempotent" : "work_read",
+    name: /finalize|agent_review|record_knowledge|save_knowledge/.test(pairs[i])
+      ? "work_write_idempotent"
+      : "work_read",
     arguments: { operation: pairs[i], arguments: args },
   });
   console.log(

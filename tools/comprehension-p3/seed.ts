@@ -6,10 +6,11 @@ import { createHash } from "node:crypto";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../../tests/helpers/build-projections.js";
 import { SCENARIOS, type World } from "./worlds.js";
+import { ROUND_TWO } from "./worlds2.js";
 
 const out = resolve(process.argv[2]!);
 const only = process.argv[3]?.split(",");
-for (const [name, seed] of Object.entries(SCENARIOS)) {
+for (const [name, seed] of Object.entries({ ...SCENARIOS, ...ROUND_TWO })) {
   if (only && !only.includes(name)) continue;
   const dir = join(out, createHash("sha256").update(name).digest("hex").slice(0, 6));
   rmSync(dir, { recursive: true, force: true });
