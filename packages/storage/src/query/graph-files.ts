@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
-import { countedAsKey, entriesOf, type CountedFile } from "../projector/graph-file-counts.js";
+import { countedAsKey, entriesOf, hasFewUncounted, type CountedFile } from "../projector/graph-file-counts.js";
 import { preparedOnce, type PrepareOnce } from "../projector/projector.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
@@ -140,8 +140,8 @@ export class FileEntries {
     if (!file) return 0;
     const asKey = this.asKey(file, enough);
     if (asKey === null) return undefined;
-    const count = entriesOf(this.prepare, file, asKey + rows, { asKey });
-    return count < asKey + rows ? count : undefined;
+    if (!hasFewUncounted(this.prepare, file, rows)) return undefined;
+    return entriesOf(this.prepare, file, Number.MAX_SAFE_INTEGER, { asKey });
   }
 
   private file(projectId: string, path: string): KnownFile | null {

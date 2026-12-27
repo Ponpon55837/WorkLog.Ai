@@ -211,31 +211,37 @@ describe("a path between a file of many Sessions and one of few", () => {
     // More of another spelling than are taken off the kept count: 32 of its rows tell so, 10 for 200 Sessions.
     { name: "src/hot.ts", ends: "file", old: ["src/Hot.ts"], more: 22 * 30 },
     { name: "src/hot.ts", ends: "project", old: ["src/Hot.ts"], more: 22 * 30 },
+    // Renames away from the name, which are passed over: the kept count leaves them out, and so does the file's size.
+    { name: "src/hot.ts", ends: "file", old: ["src/new.ts"], renamed: ["src/hot.ts", "src/new.ts"] as const },
+    { name: "src/hot.ts", ends: "project", old: ["src/new.ts"], renamed: ["src/hot.ts", "src/new.ts"] as const },
     // Sessions of many files, which the kept count leaves out.
     { name: "src/hot.ts", ends: "file", old: ["src/hot.ts", ...BROAD] },
     { name: "src/hot.ts", ends: "project", old: ["src/hot.ts", ...BROAD] },
     // Its key is another text, so its Sessions are counted row by row.
     { name: "README.md", ends: "file" },
     { name: "README.md", ends: "project" },
-  ])("takes as many steps for 1,200 Sessions of $name as for 200, to a $ends", ({ name, ends, old, more = 0 }) => {
-    const steps = [200, 1_200].map((count) => {
-      const f = fixture();
-      const [owner, other] = [f.project("sizes"), f.project("other")];
-      const before = old === undefined ? [] : times(count / 2, { files: old });
-      const both = { files: [name, "src/rare.ts"], day: 5 };
-      addSessions(f, owner, "hot", [...before, ...times(count, { files: [name], day: 3 }), both]);
-      const to = ends === "file" ? `file:${owner.id}:src/rare.ts` : `project:${other.id}`;
-      const from = `file:${owner.id}:${name}`;
-      return [
-        { from, to },
-        { from: to, to: from },
-      ].map((query) => {
-        const { value, totals } = withReadProbe(f.db, () => f.store.getGraphPath(query));
-        expect(value).toMatchObject({ found: ends === "file", completeness: { state: "complete" } });
-        return totals.vmSteps!;
+  ])(
+    "takes as many steps for 1,200 Sessions of $name as for 200, to a $ends",
+    ({ name, ends, old, renamed, more = 0 }) => {
+      const steps = [200, 1_200].map((count) => {
+        const f = fixture();
+        const [owner, other] = [f.project("sizes"), f.project("other")];
+        const before = old === undefined ? [] : times(count / 2, { files: old, ...(renamed && { renamed }) });
+        const both = { files: [name, "src/rare.ts"], day: 5 };
+        addSessions(f, owner, "hot", [...before, ...times(count, { files: [name], day: 3 }), both]);
+        const to = ends === "file" ? `file:${owner.id}:src/rare.ts` : `project:${other.id}`;
+        const from = `file:${owner.id}:${name}`;
+        return [
+          { from, to },
+          { from: to, to: from },
+        ].map((query) => {
+          const { value, totals } = withReadProbe(f.db, () => f.store.getGraphPath(query));
+          expect(value).toMatchObject({ found: ends === "file", completeness: { state: "complete" } });
+          return totals.vmSteps!;
+        });
       });
-    });
-    for (const [few, many] of [0, 1].map((way) => steps.map((each) => each[way]!)))
-      expect(many! - few!).toBeLessThan(10 + more);
-  });
+      for (const [few, many] of [0, 1].map((way) => steps.map((each) => each[way]!)))
+        expect(many! - few!).toBeLessThan(10 + more);
+    },
+  );
 });

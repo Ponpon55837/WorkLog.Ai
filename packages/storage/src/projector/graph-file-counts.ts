@@ -76,6 +76,15 @@ export function countedAsKey(
   return odd.n > most ? null : sessions - odd.held;
 }
 
+/** Whether a file's key has fewer than `rows` rows that `path_stats` does not count, whatever they stand for. */
+export function hasFewUncounted(prepare: PrepareOnce, { keyHash }: CountedFile, rows: number): boolean {
+  const uncounted = prepare(
+    `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${throughIndex("idx_session_paths_key", "sp")}
+       WHERE sp.key_hash = ? AND sp.counted = 0 LIMIT ?)`,
+  );
+  return (uncounted.get(keyHash, rows) as { n: number }).n < rows;
+}
+
 /**
  * How often the lists of the project's live Sessions, other than Session `besides`, name the file so: exact below
  * `enough`, where it stops. With r the file's changed rows, those of its project and spelling,
