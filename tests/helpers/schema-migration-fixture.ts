@@ -138,6 +138,8 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
       );
     db.exec(stampedTableSql(db, { table: "knowledge_page_versions", stamps: ["walk_seq"], previous: ["walk_seq"] }));
     db.exec(earlierDefinitionSql(db, version, "TRIGGER", "trg_data_revision_knowledge_page_versions_delete"));
+    db.exec(`UPDATE projection_state SET version = 4 WHERE name = 'session_paths' AND version > 4;
+    UPDATE projection_state SET version = 2 WHERE name = 'search' AND version > 2;`);
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

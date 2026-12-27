@@ -501,7 +501,6 @@ export function storedAppliesTo(
   contexts: PathContext[],
   budget: AppliesToBudget,
   paths: { readonly count: number; readonly characters: number },
-  form: (raw: string, contexts: PathContext[]) => string = normalizePath,
 ): Array<{ raw: string; pattern: string }> {
   // appliesToColumnSql found the text above MAX_STORED_APPLIES_TO_JSON_BYTES and did not load it.
   if (stored === null) return [];
@@ -521,7 +520,7 @@ export function storedAppliesTo(
     const compared = paths.count * (PAIR_UNITS + raw.length) + paths.characters;
     grantAppliesTo(budget, APPLIES_TO_GRANT_FACTOR * (read + compared));
   }
-  return normalizedAppliesTo(list, contexts, budget, form);
+  return normalizedAppliesTo(list, contexts, budget);
 }
 
 /** @internal test-only */
@@ -529,14 +528,13 @@ export function normalizedAppliesTo(
   list: readonly unknown[],
   contexts: PathContext[],
   budget: AppliesToBudget,
-  form: (raw: string, contexts: PathContext[]) => string = normalizePath,
 ): Array<{ raw: string; pattern: string }> {
   const context = contexts.reduce((total, item) => total + item.name.length + item.rootPath.length, 0);
   const entries: Array<{ raw: string; pattern: string }> = [];
   for (const raw of list) {
     if (typeof raw !== "string") continue;
     if (!charge(budget, NORMALIZE_UNITS_PER_CHAR * (raw.length + context) + 1)) return entries;
-    const pattern = form(raw, contexts);
+    const pattern = normalizePath(raw, contexts);
     if (pattern) entries.push({ raw, pattern });
   }
   return entries;

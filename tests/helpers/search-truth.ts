@@ -2,6 +2,7 @@
 // its own word cutting, path spelling, sections and full-text filling, sharing nothing with the projection or the indexer.
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { fileKeyTruth } from "./file-key-truth.js";
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]/u;
 const LETTER = /[\p{L}\p{N}]/u;
@@ -63,22 +64,7 @@ function strings(text: unknown): string[] {
   }
 }
 
-/** A path as the index spells it: lower case, forward slashes, no `./`, line suffix, project root or project name. */
-function pathKey(raw: string, project: { name: string; root_path: string }): string {
-  let path = raw.trim().split("\\").join("/");
-  if (path.startsWith("./")) path = path.slice(2);
-  const lines = path.split(/(?<=[\n\r\u2028\u2029])/u);
-  const last = lines.pop() ?? "";
-  path = (lines.join("") + last.replace(/#l\d.*$/isu, "")).replace(/:\d+(:\d+)?$/u, "").toLowerCase();
-  const root = project.root_path.split("\\").join("/").replace(/\/+$/u, "").toLowerCase();
-  if (root && (path === root || path.startsWith(`${root}/`))) path = path.slice(root.length + 1);
-  else if (project.name && path.startsWith(`${project.name.toLowerCase()}/`))
-    path = path.slice(project.name.length + 1);
-  while (path.endsWith("/")) path = path.slice(0, -1);
-  return path;
-}
-
-function referencePaths(references: string[], project: { name: string; root_path: string }): string[] {
+function referencePaths(references: string[], project: { name: string; root: string }): string[] {
   return references
     .flatMap((text) => text.split(/\s+|[(),]|@(?=[0-9a-f]{7,40}\b)/iu))
     .map((part) => part.trim())
@@ -86,7 +72,7 @@ function referencePaths(references: string[], project: { name: string; root_path
       (part) =>
         part && !/^[0-9a-f]{7,40}$/iu.test(part) && !/^[a-z][a-z0-9+.-]*:\/\//iu.test(part) && /[/\\.]/u.test(part),
     )
-    .map((part) => pathKey(part, project))
+    .map((part) => fileKeyTruth(part, project))
     .filter(Boolean);
 }
 
@@ -128,7 +114,12 @@ const byKey = (left: Row, right: Row): number => {
 export function searchTruth(db: DatabaseSync): SearchTruth {
   const all = (sql: string, ...values: string[]) =>
     db.prepare(sql).all(...values) as unknown as Array<Record<string, string> & { walk_seq: number; r: number }>;
-  const projects = new Map(all("SELECT id, name, root_path FROM projects").map((row) => [row.id, row]));
+  const projects = new Map(
+    all("SELECT id, name, root_path AS root FROM projects").map((row) => [
+      row.id!,
+      { name: row.name!, root: row.root! },
+    ]),
+  );
   const truth: SearchTruth = { chunks: [], paths: [], skips: [] };
   const add = (
     type: string,
@@ -215,7 +206,7 @@ export function searchTruth(db: DatabaseSync): SearchTruth {
           .flatMap(({ content }) => sections(content!))
           .map((section) => ({ field: "raw", weight: 0.3, ...section })),
       ],
-      files.map((path) => pathKey(path, projects.get(row.project_id!) as never)).filter(Boolean),
+      files.map((path) => fileKeyTruth(path, projects.get(row.project_id!)!)).filter(Boolean),
       share,
     );
   }
@@ -231,7 +222,7 @@ export function searchTruth(db: DatabaseSync): SearchTruth {
         { field: "tags", content: strings(row.tags_json).join(" "), weight: 2 },
         { field: "references", content: references.join("\n"), weight: 1 },
       ],
-      referencePaths(references, projects.get(row.project_id!) as never),
+      referencePaths(references, projects.get(row.project_id!)!),
       1,
     );
   }

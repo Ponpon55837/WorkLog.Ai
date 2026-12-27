@@ -9,9 +9,9 @@ import {
   type AppliesToBudget,
 } from "./applies-to-match.js";
 import { throughIndex } from "./database-schema.js";
-import { comparableFile, subjectIndex, subjectOf, type Subject } from "./projector/knowledge-waiting.js";
+import { subjectIndex, subjectOf, type Subject } from "./projector/knowledge-waiting.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
-import type { PathContext } from "./search-text.js";
+import { normalizePath, type PathContext } from "./search-text.js";
 
 export interface AppliesToBreadthScan {
   breadth?: KnowledgeWriteBreadth;
@@ -91,7 +91,7 @@ function comparedOnce(context: PathContext): (file: string) => string {
   return (file) => {
     const held = compared.get(file);
     if (held !== undefined) return held;
-    const path = comparableFile(file, context);
+    const path = normalizePath(file, [context]);
     compared.set(file, path);
     return path;
   };

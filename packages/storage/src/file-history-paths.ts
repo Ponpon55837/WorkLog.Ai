@@ -4,7 +4,7 @@
 import { pathExact, pathKey, type FileRenameHint } from "@work-intelligence/core";
 import { renameEnds } from "./projector/session-paths.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { afterPrefix, type PathContext } from "./search-text.js";
+import { belowPrefix, prefixKey, type PathContext } from "./search-text.js";
 
 export type PathMatch = "key" | "exact";
 
@@ -17,23 +17,28 @@ export interface PathCandidate {
 /** A line suffix a tool appends to a path: `:12`, `:12:3`, or `#L7` and the rest of that name, never a folder. */
 const LINE_SUFFIX = /(?:#[Ll]\d[^/]*|:\d+(?::\d+)?)$/;
 
-/** The path below a project root or followed worktree, "" for a root itself; anything else stays as written. */
-function relativeToRoot(raw: string, contexts: readonly PathContext[]): string {
-  const value = raw.replace(/\\/g, "/");
-  for (const { rootPath } of contexts) {
-    const root = rootPath.replace(/\\/g, "/").replace(/\/+$/, "");
-    const rest = root ? afterPrefix(value, root) : undefined;
-    if (rest === "" || rest?.startsWith("/")) return rest.slice(1);
-  }
-  return value;
+/** The spelling below a prefix, by whole segments: a key has as many as its spelling but not as many characters. */
+function spelledBelow(exact: string, prefix: string): string | undefined {
+  const cut = prefixKey(prefix);
+  const below = belowPrefix(pathKey(exact), cut);
+  return below === undefined ? undefined : exact.split("/").slice(cut.split("/").length).join("/");
 }
 
-function withoutProjectName(path: string, contexts: readonly PathContext[]): string {
-  for (const { name } of contexts) {
-    const rest = name ? afterPrefix(path, `${name}/`) : undefined;
-    if (rest !== undefined) return rest;
+/** The path below a project root or followed worktree, "" for a root itself; anything else stays as written. */
+function relativeToRoot(exact: string, contexts: readonly PathContext[]): string {
+  for (const { rootPath } of contexts) {
+    const below = spelledBelow(exact, rootPath);
+    if (below !== undefined) return below;
   }
-  return path;
+  return exact;
+}
+
+function withoutProjectName(exact: string, contexts: readonly PathContext[]): string {
+  for (const { name } of contexts) {
+    const below = spelledBelow(exact, name);
+    if (below) return below;
+  }
+  return exact;
 }
 
 /**
@@ -42,8 +47,8 @@ function withoutProjectName(path: string, contexts: readonly PathContext[]): str
  */
 export function pathCandidates(raw: string, mode: PathMatch, contexts: readonly PathContext[]): PathCandidate[] {
   if (raw.trim() === "") return [];
-  const literal = relativeToRoot(raw, contexts);
-  const trimmed = relativeToRoot(raw.trim(), contexts);
+  const literal = relativeToRoot(pathExact(raw) ?? "", contexts);
+  const trimmed = relativeToRoot(pathExact(raw.trim()) ?? "", contexts);
   const noLine = trimmed.replace(LINE_SUFFIX, "");
   const forms =
     mode === "exact"

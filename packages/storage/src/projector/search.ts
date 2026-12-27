@@ -181,7 +181,7 @@ function indexDocument(
 
 export const SEARCH: ProjectionDefinition = {
   name: "search",
-  version: 2,
+  version: 3,
   entityTypes: ["session", "knowledge", "project_path_inputs"],
   tables: ["search_documents"],
   aggregates: ["search_raw_chunks", "search_fts", "search_paths", "search_path_refs"],

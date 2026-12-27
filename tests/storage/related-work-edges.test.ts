@@ -170,6 +170,6 @@ describe("an index that is not whole", () => {
     const passed = add(["a.ts"]);
     db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run('["x\\u0000y","a.ts"]', passed);
     build();
-    expect(related(focus)).toEqual({ partial: true, ids: [other, passed] });
+    expect(related(focus)).toEqual({ partial: true, ids: [passed, other] });
   });
 });

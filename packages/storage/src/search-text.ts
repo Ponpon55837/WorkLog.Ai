@@ -1,4 +1,4 @@
-import { lowercaseSpans } from "@work-intelligence/core";
+import { lowercaseSpans, pathExact, pathKey } from "@work-intelligence/core";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 /** The scripts indexed as character pairs. The long vowel mark `ー` belongs to none, so it is listed by itself. */
@@ -230,24 +230,26 @@ export interface PathContext {
 
 const COMMIT_SHA = /^[0-9a-f]{7,40}$/i;
 const URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
-const LOWERED_ROOT_LIMIT = 64;
-const loweredRoots = new Map<string, string>();
+const PREFIX_KEY_LIMIT = 64;
+const prefixKeys = new Map<string, string>();
 
-/** Not a RegExp: `/\/+$/` retries from every slash of a run (quadratic). */
-function trimTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
-  return end === value.length ? value : value.slice(0, end);
+/** The key of a project's root or name, which its paths are cut by; empty when it is no path (`/`), which cuts nothing. */
+export function prefixKey(prefix: string): string {
+  let key = prefixKeys.get(prefix);
+  if (key === undefined) {
+    if (prefixKeys.size >= PREFIX_KEY_LIMIT) prefixKeys.clear();
+    const exact = pathExact(prefix);
+    key = exact === undefined ? "" : pathKey(exact);
+    prefixKeys.set(prefix, key);
+  }
+  return key;
 }
 
-function loweredRoot(rootPath: string): string {
-  let root = loweredRoots.get(rootPath);
-  if (root === undefined) {
-    if (loweredRoots.size >= LOWERED_ROOT_LIMIT) loweredRoots.clear();
-    root = trimTrailingSlashes(rootPath.replace(/\\/g, "/")).toLowerCase();
-    loweredRoots.set(rootPath, root);
-  }
-  return root;
+/** What follows a prefix in a path, both as keys: empty for the prefix itself, undefined for a path not below it. */
+export function belowPrefix(key: string, prefix: string): string | undefined {
+  if (prefix === "" || !key.startsWith(prefix)) return undefined;
+  if (key.length === prefix.length) return "";
+  return key[prefix.length] === "/" ? key.slice(prefix.length + 1) : undefined;
 }
 
 function isLineTerminatorCode(code: number): boolean {
@@ -280,27 +282,33 @@ export function afterPrefix(value: string, prefix: string): string | undefined {
   return value.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase() ? value.slice(prefix.length) : undefined;
 }
 
-export function normalizePath(raw: string, projects: PathContext[] = []): string {
-  let value = raw.trim();
-  if (value.includes("\\")) value = value.replace(/\\/g, "/");
-  if (value.startsWith("./")) value = value.slice(2);
-  value = stripLineAnchor(value);
+function withoutLine(path: string): string {
+  const value = stripLineAnchor(path);
   const last = value.charCodeAt(value.length - 1);
-  if (last >= 48 && last <= 57) value = value.replace(/:\d+(?::\d+)?$/, "");
-  const lower = value.toLowerCase();
-  for (const project of projects) {
-    const root = loweredRoot(project.rootPath);
-    if (root && (lower === root || lower.startsWith(`${root}/`))) {
-      return trimTrailingSlashes(lower.slice(root.length + 1));
-    }
+  return last >= 48 && last <= 57 ? value.replace(/:\d+(?::\d+)?$/, "") : value;
+}
+
+/**
+ * The key of a path among the files of its project, empty for no path. Two spellings name one file exactly when their
+ * keys are equal, for every reader:
+ *   key(p) = cut(pathKey(withoutLine(pathExact(trim(p)))))
+ * where `cut` removes a leading project root or, without one, a leading `<project name>/`. `pathKey` maps each segment
+ * by itself, so cutting the key gives the key of the path below, and the key of a stored `path_key` is that of its path.
+ */
+export function normalizePath(raw: string, projects: readonly PathContext[] = []): string {
+  const exact = pathExact(raw.trim());
+  if (exact === undefined) return "";
+  const path = withoutLine(exact);
+  const key = pathKey(path.endsWith("/") ? path.slice(0, -1) : path);
+  for (const { rootPath } of projects) {
+    const below = belowPrefix(key, prefixKey(rootPath));
+    if (below !== undefined) return below;
   }
-  for (const project of projects) {
-    const name = project.name.toLowerCase();
-    if (name && lower.startsWith(`${name}/`)) {
-      return trimTrailingSlashes(lower.slice(name.length + 1));
-    }
+  for (const { name } of projects) {
+    const below = belowPrefix(key, prefixKey(name));
+    if (below) return below;
   }
-  return trimTrailingSlashes(lower);
+  return key;
 }
 
 export function normalizeReference(reference: string, projects: PathContext[] = []): NormalizedReference[] {

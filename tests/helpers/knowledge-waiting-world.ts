@@ -12,6 +12,7 @@ import {
 } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { fileKeyTruth } from "./file-key-truth.js";
 import { referenceGlobMatches } from "./glob-reference.js";
 import { all, run } from "./projector-toy.js";
 import { closeStore, openStore, settle, slice, type Opened } from "./session-paths-world.js";
@@ -46,25 +47,6 @@ interface ReportFact {
   occurred_at: string;
   reversed_at: string | null;
   seen_json: string | null;
-}
-
-const folded = (text: string): string => text.normalize("NFC").toLowerCase().normalize("NFC");
-
-/** The one form both sides are compared in, written apart from the product's: no root, no name, no line, no case. */
-function formOf(text: string, name: string, root: string): string {
-  const path = folded(text)
-    .trim()
-    .replaceAll("\\", "/")
-    .replace(/^\.\//, "")
-    .replace(/#l\d.*$/, "")
-    .replace(/:\d+(:\d+)?$/, "");
-  const base = folded(root).replaceAll("\\", "/").replace(/\/+$/, "");
-  const cut = `${path}/`.startsWith(`${base}/`)
-    ? path.slice(base.length + 1)
-    : path.startsWith(`${folded(name)}/`)
-      ? path.slice(folded(name).length + 1)
-      : path;
-  return cut.replace(/\/+$/, "");
 }
 
 /** Whole segments of the path anywhere in it, or the path is the pattern's own tail; a glob covers the whole path. */
@@ -137,7 +119,9 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
      FROM knowledge ORDER BY id`,
   ).map((k) => {
     const { name, root_path: root } = projects.get(k.project_id)!;
-    const patterns = (JSON.parse(k.patterns) as string[]).map((text) => formOf(text, name, root)).filter(Boolean);
+    const patterns = (JSON.parse(k.patterns) as string[])
+      .map((text) => fileKeyTruth(text, { name, root }))
+      .filter(Boolean);
     const answers = answersOf(
       reports.filter((report) => report.knowledge_id === k.id),
       byId,
@@ -148,7 +132,7 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
       .filter(({ completed_at: at }) => at > baseline)
       .filter(({ names }) => names.length <= 20)
       .filter(({ names }) =>
-        names.some((text) => patterns.some((pattern) => covers(pattern, formOf(text, name, root)))),
+        names.some((text) => patterns.some((pattern) => covers(pattern, fileKeyTruth(text, { name, root })))),
       )
       .sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at) || a.walk_seq - b.walk_seq);
     const latest = touching.at(-1);

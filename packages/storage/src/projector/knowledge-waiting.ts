@@ -19,13 +19,13 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { KNOWLEDGE_STATUSES, pathExact, pathKey } from "@work-intelligence/core";
+import { KNOWLEDGE_STATUSES } from "@work-intelligence/core";
 import { appliesToAnchor, appliesToLookupKeys, segmentsOf } from "../applies-to-keys.js";
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { DOUBTED_AT_SQL, LAST_CONFIRMATION_SQL, lastConfirmationOf } from "../knowledge-feedback.js";
 import { idListJson, SESSION_COLUMN_SQL } from "../query/single-candidate.js";
-import { normalizePath, type PathContext } from "../search-text.js";
+import { normalizePath, prefixKey, type PathContext } from "../search-text.js";
 import { NEWEST_FIRST_SQL, ofPathRowId, pathsOfSession } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
 import type { PathHash } from "./path-hash.js";
@@ -97,7 +97,7 @@ export interface Subject {
   readonly context: PathContext;
   readonly patterns: readonly string[];
   readonly baseline: number;
-  /** Takes a path in the form of `comparable`. */
+  /** Takes a path as `normalizePath` gives it for the context. */
   readonly matches: AppliesToMatcher;
 }
 
@@ -110,27 +110,14 @@ export const PATTERN_ROW_SQL = `w.walk_seq, w.knowledge_id, w.project, w.own_wal
 export const PROJECT_OF_ROW = `CROSS JOIN ${throughIndex("ux_projects_walk_seq", "p")} ON p.walk_seq = w.project`;
 const HELD_ROW_SQL = `${PATTERN_ROW_SQL}, ${LATEST_COLUMNS.map((column) => `w.${column}`).join(", ")}`;
 
-/** Both sides of the comparison take this one form: the path key, then the search's rules for root, name and anchor. */
-export function comparable(text: string, context: PathContext): string {
-  return normalizePath(pathKey(text), [context]);
-}
-
-/** What a project's paths and patterns are cut by, in the form of `comparable`. */
-export function comparedContext({ name, rootPath }: PathContext): PathContext {
-  return { name: pathKey(name), rootPath: pathKey(rootPath) };
-}
-
-/** What a row keeps of a `comparedContext`. @internal test-only */
+/** What a row keeps of the name and root its patterns were cut by. @internal test-only */
 export function contextHash({ name, rootPath }: PathContext): Uint8Array<ArrayBuffer> {
   return new Uint8Array(
-    createHash("sha256").update(`${name}\0${rootPath}`, "utf8").digest().subarray(0, CONTEXT_HASH_BYTES),
+    createHash("sha256")
+      .update(`${prefixKey(name)}\0${prefixKey(rootPath)}`, "utf8")
+      .digest()
+      .subarray(0, CONTEXT_HASH_BYTES),
   );
-}
-
-/** A path as a Session lists it, in the form its row of `session_paths` is compared in; empty when it is no path. */
-export function comparableFile(spelling: string, context: PathContext): string {
-  const exact = pathExact(spelling);
-  return exact === undefined ? "" : comparable(exact, context);
 }
 
 function heldOf(row: HeldRow): Held {
@@ -149,18 +136,17 @@ function withChange(held: Held, change: Change, baseline: number): Held {
   return { latest: latest!, ...(previous ? { previous } : {}) };
 }
 
-/** What the paths of a project are compared by: its name and root, and the entries of an `appliesTo` that are text. */
-function comparedBy(project: PathContext, entries: readonly unknown[]): { context: PathContext; patterns: string[] } {
-  const context = comparedContext(project);
+/** The entries of an `appliesTo` that are text, as the paths of the project are compared with them. */
+function patternsOf(context: PathContext, entries: readonly unknown[]): string[] {
   const patterns = new Set(
-    entries.flatMap((entry) => (typeof entry === "string" ? comparable(entry, context) || [] : [])),
+    entries.flatMap((entry) => (typeof entry === "string" ? normalizePath(entry, [context]) || [] : [])),
   );
-  return { context, patterns: [...patterns].sort(compareSqlText) };
+  return [...patterns].sort(compareSqlText);
 }
 
 /** The derived columns of one Knowledge; entries that are no text match nothing. */
 export function waitingRow(id: string, facts: WaitingFacts, entries: readonly unknown[]): ProjectionRow {
-  const { context, patterns } = comparedBy({ name: facts.project_name, rootPath: facts.root_path }, entries);
+  const context = { name: facts.project_name, rootPath: facts.root_path };
   const confirmedAt = lastConfirmationOf(facts).at;
   return {
     walk_seq: facts.walk_seq,
@@ -169,7 +155,7 @@ export function waitingRow(id: string, facts: WaitingFacts, entries: readonly un
     active: facts.status === "active" ? 1 : 0,
     own_walk_seq: facts.own_walk_seq,
     context: contextHash(context),
-    patterns_json: JSON.stringify(patterns),
+    patterns_json: JSON.stringify(patternsOf(context, entries)),
     baseline_at: Math.max(Date.parse(facts.created_at), confirmedAt === null ? -Infinity : Date.parse(confirmedAt)),
     doubted_at: facts.doubted_at === null ? null : Date.parse(facts.doubted_at),
   };
@@ -185,7 +171,7 @@ export function toSubject(row: PatternRow): Subject {
     project: row.project,
     projectId: row.project_id,
     ownSeq: row.own_walk_seq,
-    context: comparedContext({ name: row.project_name, rootPath: row.root_path }),
+    context: { name: row.project_name, rootPath: row.root_path },
     patterns,
     baseline: row.baseline_at,
     matches: (path, budget) =>
@@ -203,7 +189,7 @@ export function subjectOf(project: PathContext, entries: readonly string[]): Sub
     own_walk_seq: null,
     project_name: project.name,
     root_path: project.rootPath,
-    patterns_json: JSON.stringify(comparedBy(project, entries).patterns),
+    patterns_json: JSON.stringify(patternsOf(project, entries)),
     baseline_at: 0,
   });
 }
@@ -214,11 +200,10 @@ export function subjectOf(project: PathContext, entries: readonly string[]): Sub
  * they are found again. Two seeks while there are none.
  */
 function contextNow(prepare: PrepareOnce, project: number): PathContext | undefined {
-  const row = prepare(
+  const context = prepare(
     `SELECT p.name, p.root_path AS rootPath FROM ${throughIndex("ux_projects_walk_seq", "p")} WHERE p.walk_seq = ?`,
   ).get(project) as PathContext | undefined;
-  if (!row) return undefined;
-  const context = comparedContext(row);
+  if (!context) return undefined;
   for (const other of ["<", ">"]) {
     prepare(
       `UPDATE knowledge_waiting SET context = NULL WHERE walk_seq IN (
@@ -234,7 +219,7 @@ function matching(
   prepare: PrepareOnce,
   { project, paths, context }: { project: number; paths: readonly string[]; context: PathContext },
 ): Array<Subject & { held: Held }> {
-  const compared = paths.map((path) => comparable(path, context));
+  const compared = paths.map((path) => normalizePath(path, [context]));
   const rows = prepare(
     `SELECT ${HELD_ROW_SQL}
        FROM (SELECT DISTINCT a.knowledge_id AS id
@@ -271,7 +256,7 @@ function store(prepare: PrepareOnce, held: ReadonlyMap<number, Held>): void {
 }
 
 /**
- * The subjects a path (in the form of `comparable`) may match, by their patterns' anchors: `matches` holds only where
+ * The subjects a path (as `normalizePath` gives it) may match, by their patterns' anchors: `matches` holds only where
  * the pattern is a run of the path's segments, the path is the pattern's tail or a glob covers it, and in each the
  * anchor is a segment of the path. Patterns and paths are both of that form, so no context is left to cut and equal
  * segments are equal text.
@@ -319,7 +304,7 @@ export function* matchedPaths(
       open.delete(subject);
     }
     if (open.size === 0) return;
-    const path = comparable(key, context);
+    const path = normalizePath(key, [context]);
     candidatesOf ??= subjectIndex(subjects);
     const matched = [...candidatesOf(path)].filter((subject) => needs(subject, bound) && subject.matches(path));
     if (matched.length > 0) yield { key, path, matched };
@@ -460,7 +445,9 @@ function lostBy(prepare: PrepareOnce, session: number): number[] {
     const { at } = (latest?.seq === session ? latest : previous)!;
     const holds = rows.some(
       (row) =>
-        row.project === subject.project && row.at === at && subject.matches(comparable(row.path_key, subject.context)),
+        row.project === subject.project &&
+        row.at === at &&
+        subject.matches(normalizePath(row.path_key, [subject.context])),
     );
     return holds ? [] : [subject.seq];
   });

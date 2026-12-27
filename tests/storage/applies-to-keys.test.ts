@@ -49,11 +49,8 @@ describe("appliesTo keys", () => {
   const spellings = ["src/caf\u00e9/A.ts", "SRC/CAF\u00c9/a.ts", "src/cafe\u0301/a.ts", "Src/CAFE\u0301/A.TS"];
 
   it.each(spellings.flatMap((raw) => spellings.map((path) => [raw, path] as const)))(
-    "keys %j and %j alike; the matcher alone tells their composition apart",
-    (raw, path) => {
-      const composed = (text: string) => text === text.normalize("NFC");
-      expect(judge(raw, path, [PLAIN])).toEqual({ hit: composed(raw) === composed(path), candidate: true });
-    },
+    "reads %j and %j as one file",
+    (raw, path) => expect(judge(raw, path, [PLAIN])).toEqual({ hit: true, candidate: true }),
   );
 
   it("cuts a root and a name of either composition, and keys what is left", () => {

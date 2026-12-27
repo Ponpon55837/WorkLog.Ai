@@ -26,8 +26,7 @@ import {
   readConnectionDatabaseId,
 } from "../../packages/storage/src/data-revision-cache.js";
 import { connectionMark, trackConnections, withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
-import { comparedContext, contextHash } from "../../packages/storage/src/projector/knowledge-waiting.js";
-import type { PathContext } from "../../packages/storage/src/search-text.js";
+import { contextHash } from "../../packages/storage/src/projector/knowledge-waiting.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 
@@ -421,8 +420,7 @@ describe("result and (fixture) say the same thing on every run", () => {
     ).toBe('"<T1>","<T0>","<T1>","x 2026-12-01"');
   });
 
-  const contextHashOf = (project: PathContext) => contextHash(comparedContext(project));
-  const hashOf = (directory: string): string => fixtureHash(directory, [[directory, "<fixture>"]], contextHashOf);
+  const hashOf = (directory: string): string => fixtureHash(directory, [[directory, "<fixture>"]], contextHash);
 
   it("hashes a project's root alike in two directories where only the hash of the root is stored, a wrong one not", () => {
     const [first, second] = [seeded(), seeded()];
@@ -437,7 +435,7 @@ describe("result and (fixture) say the same thing on every run", () => {
     const moved = hashOf(dirname(second.path));
     const { changes } = copy
       .prepare("UPDATE knowledge_waiting SET context = ?")
-      .run(contextHashOf({ name: "cold", rootPath: second.root }));
+      .run(contextHash({ name: "cold", rootPath: second.root }));
     copy.close();
     expect(changes).toBe(30);
     expect(hashOf(dirname(second.path))).toBe(hashOf(dirname(first.path)));

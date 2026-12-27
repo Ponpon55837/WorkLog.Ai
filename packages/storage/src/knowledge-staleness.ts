@@ -22,7 +22,6 @@ import {
 } from "./knowledge-breadth.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
 import {
-  comparable,
   matchedPaths,
   PATTERN_ROW_SQL,
   PROJECT_OF_ROW,
@@ -37,6 +36,7 @@ import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
 import { byIdList, idListJson, perTrackedProject } from "./query/single-candidate.js";
 import { pathsOfSession } from "./session-path-rows.js";
 import type { ReadScope } from "./read-scope.js";
+import { normalizePath } from "./search-text.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
 
@@ -239,7 +239,7 @@ export function newestChanges(
       const subject = subjects[index]!;
       const paths = pathsOf
         .get(row.latest_walk_seq)!
-        .filter(({ key }) => subject.matches(comparable(key, subject.context)))
+        .filter(({ key }) => subject.matches(normalizePath(key, [subject.context])))
         .map(({ exact }) => exact);
       return [
         subject.id,
@@ -404,7 +404,7 @@ export function broadChangesSince(db: DatabaseSync, id: string): number {
   }>;
   const touching = new Set<number>();
   for (const { session, key } of rows) {
-    if (!touching.has(session) && subject.matches(comparable(key, subject.context))) touching.add(session);
+    if (!touching.has(session) && subject.matches(normalizePath(key, [subject.context]))) touching.add(session);
   }
   return touching.size;
 }
