@@ -50,7 +50,9 @@ let refused = false;
 
 createInterface({ input: process.stdin })
   .on("line", (line) => {
-    if (!behind && JSON.parse(line).params?.arguments?.operation === SUBMIT) {
+    const call = JSON.parse(line).params?.arguments;
+    // A call without verdicts is refused before the store, so it is not the submission to fall behind for.
+    if (!behind && call?.operation === SUBMIT && call.arguments?.verdicts) {
       behind = true;
       withStore(fallBehind);
     }

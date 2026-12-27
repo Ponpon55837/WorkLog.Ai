@@ -20,7 +20,9 @@ const REPEATS = {
   d: [10, 3, 3],
   p1: [10, 5, 5],
   p2: [10, 5, 5],
-  v1: [10, 5, 5],
+  // One more for haiku: its second run sent an empty submission first, which the proxy then took for the first one,
+  // so that run never met the refusal.
+  v1: [11, 5, 5],
 };
 const MODELS = ["haiku", "sonnet", "opus"];
 /** The questions asked of the other tree, and the world each is asked in. */
