@@ -332,6 +332,27 @@ describe("what a Knowledge waits for", () => {
     },
   );
 
+  it("finds what each lost by its own name of the project, while a rename is half taken in", () => {
+    // `*.ts` covers `src/a.ts` only once the project is called `src`, `src/*.ts` only until then.
+    for (let taken = 0; taken <= 8; taken += 1) {
+      const w = world();
+      const rules = Array.from({ length: 8 }, (_, at) => w.rule([at % 2 ? "*.ts" : "s*/a.ts"]));
+      w.session(3, ["src/a.ts"]);
+      w.session(4, ["a.ts"]);
+      const last = [w.session(5, ["src/a.ts"]), w.session(6, ["a.ts"])];
+      settle(w.db, SESSION_PATHS);
+      w.rename("src");
+      // The queue starts the walk that takes the name in, rule by rule.
+      slice(w.db, SESSION_PATHS, "changes", 1);
+      if (taken > 0) slice(w.db, SESSION_PATHS, "walk", taken);
+      for (const id of last) w.voided(id, true);
+      slice(w.db, SESSION_PATHS, "changes", 100);
+      settle(w.db, SESSION_PATHS, 1);
+      checkWaiting(w.db);
+      expect(rules.map((rule) => w.latest(rule) !== undefined)).toEqual(rules.map((_, at) => at % 2 === 1));
+    }
+  });
+
   it("looks for no change before the record's own time", () => {
     const w = world();
     const longAgo = -10 * 366 * 86_400;

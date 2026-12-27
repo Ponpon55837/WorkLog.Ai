@@ -210,8 +210,6 @@ const PATTERNS = [
   "cafe\u0301",
   "none/**",
   "x.md",
-  "p1/**",
-  "p2/src",
 ];
 const CLOCK = Date.UTC(2026, 0, 1);
 
@@ -282,8 +280,26 @@ export class WaitingHistory {
     return new Date((this.next(2) ? CLOCK : Date.UTC(2031, 0, 1)) + this.next(4) * 1000).toISOString();
   }
 
-  private files({ name, root }: { name: string; root: string }): string[] {
-    const spell = (file: string) => this.pick([file, file, file, `${root}/${file}`, `${name}/${file}`, `${file}:12`]);
+  /** The same path in the other composition, in capitals or with other separators. */
+  private respelled(path: string): string {
+    const spell: ReadonlyArray<(text: string) => string> = [
+      (text) => text.normalize("NFD"),
+      (text) => text.normalize("NFC"),
+      (text) => text.toUpperCase(),
+      (text) => text.replace("/", "//"),
+      (text) => `./${text}`,
+      (text) => text.replaceAll("/", "\\"),
+    ];
+    return this.pick(spell)(path);
+  }
+
+  /** `imported`: as an import may hold it, where a write takes a spelling apart and refuses a root it cannot find. */
+  private files({ name, root }: { name: string; root: string }, imported = false): string[] {
+    const spell = (file: string) => {
+      const under = this.pick(["", "", "", `${root}/`, `${name}/`, `${this.respelled(name)}/`]);
+      const path = under + this.pick([file, file, this.respelled(file)]) + this.pick(["", "", ":12"]);
+      return imported ? this.respelled(path) : path;
+    };
     const wide = this.next(8) === 0 ? 18 + this.next(5) : 0;
     return [
       ...new Set([
@@ -293,13 +309,16 @@ export class WaitingHistory {
     ];
   }
 
-  private patterns(): string[] {
-    return Array.from({ length: this.next(3) }, () => this.pick(PATTERNS));
+  private patterns({ name, root }: { name: string; root: string }): string[] {
+    return Array.from({ length: this.next(3) }, () => {
+      const pattern = this.pick(["", "", "", `${name}/`, `${root}/`]) + this.pick(PATTERNS);
+      return this.pick([pattern, this.respelled(pattern)]);
+    });
   }
 
   private addProject(): void {
-    const name = `p${(this.serial += 1)}`;
-    const root = join(this.opened.directory, name);
+    const name = `caf\u00e9 ${(this.serial += 1)}`;
+    const root = join(this.opened.directory, name.normalize(this.pick(["NFC", "NFD"])));
     mkdirSync(root);
     const { id } = this.store.addProject(name, root);
     this.store.updateProject(id, { status: "tracked" });
@@ -328,7 +347,7 @@ export class WaitingHistory {
       kind: "gotcha",
       title: `Rule ${this.serial}`,
       body: "Synthetic.",
-      appliesTo: this.patterns(),
+      appliesTo: this.patterns(project),
       ...(own ? { sessionId: own } : {}),
     });
     assert.equal(saved.outcome, "knowledge_recorded");
@@ -352,12 +371,15 @@ export class WaitingHistory {
     );
   }
 
-  private onRecord(fields: () => Record<string, unknown>, where = "status = 'active'"): unknown {
+  private onRecord(
+    fields: (project: { name: string; root: string }) => Record<string, unknown>,
+    where = "status = 'active'",
+  ): unknown {
     const id = this.some("knowledge", where);
     if (id === undefined) return false;
     const [row] = all<{ project_id: string }>(this.db, "SELECT project_id FROM knowledge WHERE id = ?", id);
-    const { root } = this.projects.find((project) => project.id === row!.project_id)!;
-    return this.store.updateKnowledge({ projectRoot: root, knowledgeId: id, ...fields() });
+    const project = this.projects.find(({ id }) => id === row!.project_id)!;
+    return this.store.updateKnowledge({ projectRoot: project.root, knowledgeId: id, ...fields(project) });
   }
 
   private writePatterns(id: string, appliesTo: string[]): unknown {
@@ -370,7 +392,8 @@ export class WaitingHistory {
     try {
       const root = join(other.directory, "elsewhere");
       mkdirSync(root);
-      const { id } = other.store.addProject("elsewhere", root);
+      const elsewhere = { name: "elsewhere", root };
+      const { id } = other.store.addProject(elsewhere.name, root);
       other.store.updateProject(id, { status: "tracked" });
       const save = () =>
         other.store.finalizeSession({
@@ -378,7 +401,7 @@ export class WaitingHistory {
           idempotencyKey: `o${(this.serial += 1)}`,
           title: "S",
           summary: "S.",
-          changedFiles: this.files({ name: "elsewhere", root }),
+          changedFiles: this.files(elsewhere),
           completedAt: this.instant(),
         }) as { session: { id: string } };
       const { session } = save();
@@ -388,7 +411,7 @@ export class WaitingHistory {
         kind: "gotcha",
         title: "R",
         body: "R.",
-        appliesTo: this.patterns(),
+        appliesTo: this.patterns(elsewhere),
         sessionId: session.id,
       }) as { knowledge: { id: string } };
       save();
@@ -400,7 +423,11 @@ export class WaitingHistory {
         });
       send();
       // The same rows again, changed: a merge.
-      other.store.updateKnowledge({ projectRoot: root, knowledgeId: made.knowledge.id, appliesTo: this.patterns() });
+      other.store.updateKnowledge({
+        projectRoot: root,
+        knowledgeId: made.knowledge.id,
+        appliesTo: this.patterns(elsewhere),
+      });
       other.store.updateSessionMetadata({ sessionId: session.id, completedAt: this.instant() });
       send();
     } finally {
@@ -430,13 +457,13 @@ export class WaitingHistory {
       [8, "void", () => this.onSession((id) => voided(id, true), live)],
       [6, "restore", () => this.onSession((id) => voided(id, false), "voided_at IS NOT NULL")],
       [3, "delete session", () => this.onSession((id) => this.store.deleteSession(id), "voided_at IS NOT NULL")],
-      [4, "patterns", () => this.onRecord(() => ({ appliesTo: this.patterns() }))],
+      [4, "patterns", () => this.onRecord((project) => ({ appliesTo: this.patterns(project) }))],
       [
         4,
         "patterns queued",
         () => {
           const id = this.some("knowledge", "status = 'active'");
-          return id === undefined ? false : this.writePatterns(id, this.patterns());
+          return id === undefined ? false : this.writePatterns(id, this.patterns(this.pick(this.projects)));
         },
       ],
       [3, "confirm", () => this.onRecord(() => ({ confirm: true }))],
@@ -474,7 +501,7 @@ export class WaitingHistory {
         "rename",
         () => {
           const p = this.pick(this.projects);
-          p.name = this.pick(["src", "lib", `n${this.serial}`, p.name]);
+          p.name = this.pick(["src", "lib", `N\u0303 ${this.serial}`, p.name.normalize("NFD"), p.name]);
           if (this.projects.some((q) => q !== p && q.name === p.name)) p.name = `n${(this.serial += 1)}`;
           this.store.updateProject(p.id, { name: p.name });
         },
@@ -484,7 +511,7 @@ export class WaitingHistory {
         "move",
         () => {
           const p = this.pick(this.projects);
-          const root = join(this.opened.directory, `m${(this.serial += 1)}`);
+          const root = join(this.opened.directory, `me\u0301 ${(this.serial += 1)}`);
           mkdirSync(root);
           this.store.updateProjectLocation(p.id, root, true);
           p.root = root;
@@ -499,6 +526,36 @@ export class WaitingHistory {
           const [p] = this.projects.splice(this.next(this.projects.length), 1);
           this.store.deleteProject(p!.id, p!.name);
           this.addProject();
+        },
+      ],
+      [
+        5,
+        "files queued",
+        () =>
+          this.onSession((id, p) =>
+            run(
+              this.db,
+              "UPDATE sessions SET changed_files_json = ? WHERE id = ?",
+              JSON.stringify(this.files(p, true)),
+              id,
+            ),
+          ),
+      ],
+      // Work amid a rename that is half taken in: some rows are compared by the old name, some by the new one.
+      [
+        4,
+        "work amid a rename",
+        () => {
+          const p = this.pick(this.projects);
+          p.name = this.pick(["src", "lib"]) + (this.projects.some(({ name }) => /^(src|lib)$/.test(name)) ? "2" : "");
+          if (this.projects.some((q) => q !== p && q.name === p.name)) p.name = `n${(this.serial += 1)}`;
+          this.store.updateProject(p.id, { name: p.name });
+          slice(this.db, this.projection, "changes", 1);
+          slice(this.db, this.projection, "walk", 1 + this.next(4));
+          const id = this.some("sessions", "project_id = ? AND voided_at IS NULL", p.id);
+          if (id) voided(id, true);
+          else this.finalize(p);
+          slice(this.db, this.projection, "changes", 1 + this.next(3));
         },
       ],
       // The rename there and back before the queue is read: the facts are as before, what was applied between is not.
@@ -533,9 +590,9 @@ export class WaitingHistory {
           if (changed) {
             this.db
               .prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?")
-              .run(JSON.stringify(this.files(p)), changed);
+              .run(JSON.stringify(this.files(p, true)), changed);
           }
-          put(this.patterns());
+          put(this.patterns(p));
           slice(this.db, this.projection, "changes", 1);
           put(JSON.parse(k!.list) as string[]);
         },
