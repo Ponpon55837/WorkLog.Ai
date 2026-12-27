@@ -190,6 +190,60 @@ export type ApiHandler = ((request: IncomingMessage, response: ServerResponse) =
   hasPendingImport: () => boolean;
 };
 
+/** What the request asks for, else what its browser reports, else the recorded or the system language. */
+function requestLanguage(request: IncomingMessage, url: URL): DisplayLanguage {
+  const asked = [url.searchParams.get("locale"), request.headers[DISPLAY_LANGUAGE_HEADER]];
+  return asked.find(isDisplayLanguage) ?? processLanguage();
+}
+
+/** Answers a request that failed: each error it knows has its own status, any other is an internal error. */
+function sendFailure(request: IncomingMessage, response: ServerResponse, error: unknown): void {
+  if (error instanceof RequestBodyError) {
+    sendError(response, error.statusCode, error.message);
+    return;
+  }
+
+  if (error instanceof StoredValueTooLargeError && !response.headersSent) {
+    const language = requestLanguage(request, parseRequestTarget(request.url || "/")!);
+    sendError(response, 413, error.describe(language), undefined, error.code);
+    return;
+  }
+
+  if (response.headersSent) {
+    // A streamed download failed midway (busy or otherwise); headers are gone, so cut the connection
+    // and let the client see an incomplete file instead of throwing while writing a second response.
+    console.error("[work-intelligence] API request failed after the response started", error);
+    response.destroy();
+    return;
+  }
+
+  if (isDatabaseSchemaChangedError(error)) {
+    sendError(response, 503, SERVER_RESTART_REQUIRED_MESSAGE, undefined, "server_restart_required");
+    return;
+  }
+
+  if (error instanceof BackupWorkerOutOfMemoryError) {
+    // 413, not 500: retrying the same document cannot succeed; the code keeps it apart from `payload_too_large`.
+    sendError(response, 413, BACKUP_WORKER_OUT_OF_MEMORY_MESSAGE, undefined, error.code);
+    return;
+  }
+
+  if (error instanceof BackupWorkerTimeoutError) {
+    sendError(response, 503, BACKUP_WORKER_TIMEOUT_MESSAGE, undefined, "service_unavailable");
+    return;
+  }
+
+  const unavailable = databaseUnavailableReason(error);
+  if (unavailable) {
+    const { status, code } = DATABASE_UNAVAILABLE_RESPONSES[unavailable];
+    sendError(response, status, databaseUnavailableMessage(unavailable), undefined, code);
+    return;
+  }
+
+  console.error("[work-intelligence] API request failed", error);
+  sendError(response, 500, "Internal server error.");
+}
+
 function createInlineBackgroundStore(store: WorkIntelligenceStore): BackgroundStoreOperations {
   return {
     async createBackup() {
@@ -419,12 +473,6 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     console.error("[work-intelligence] the display language could not be recorded");
   }
 
-  /** What the request asks for, else what its browser reports, else the recorded or the system language. */
-  function requestLanguage(request: IncomingMessage, url: URL): DisplayLanguage {
-    const asked = [url.searchParams.get("locale"), request.headers[DISPLAY_LANGUAGE_HEADER]];
-    return asked.find(isDisplayLanguage) ?? processLanguage();
-  }
-
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
       if (serveWebFiles) {
@@ -478,50 +526,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
 
       sendError(response, 404, "Route not found.");
     } catch (error) {
-      if (error instanceof RequestBodyError) {
-        sendError(response, error.statusCode, error.message);
-        return;
-      }
-
-      if (error instanceof StoredValueTooLargeError && !response.headersSent) {
-        const language = requestLanguage(request, parseRequestTarget(request.url || "/")!);
-        sendError(response, 413, error.describe(language), undefined, error.code);
-        return;
-      }
-
-      if (response.headersSent) {
-        // A streamed download failed midway (busy or otherwise); headers are gone, so cut the connection
-        // and let the client see an incomplete file instead of throwing while writing a second response.
-        console.error("[work-intelligence] API request failed after the response started", error);
-        response.destroy();
-        return;
-      }
-
-      if (isDatabaseSchemaChangedError(error)) {
-        sendError(response, 503, SERVER_RESTART_REQUIRED_MESSAGE, undefined, "server_restart_required");
-        return;
-      }
-
-      if (error instanceof BackupWorkerOutOfMemoryError) {
-        // 413, not 500: retrying the same document cannot succeed; the code keeps it apart from `payload_too_large`.
-        sendError(response, 413, BACKUP_WORKER_OUT_OF_MEMORY_MESSAGE, undefined, error.code);
-        return;
-      }
-
-      if (error instanceof BackupWorkerTimeoutError) {
-        sendError(response, 503, BACKUP_WORKER_TIMEOUT_MESSAGE, undefined, "service_unavailable");
-        return;
-      }
-
-      const unavailable = databaseUnavailableReason(error);
-      if (unavailable) {
-        const { status, code } = DATABASE_UNAVAILABLE_RESPONSES[unavailable];
-        sendError(response, status, databaseUnavailableMessage(unavailable), undefined, code);
-        return;
-      }
-
-      console.error("[work-intelligence] API request failed", error);
-      sendError(response, 500, "Internal server error.");
+      sendFailure(request, response, error);
     }
   }
 
