@@ -8,7 +8,7 @@ import { useSessionsStore } from "../../stores/sessions";
 import { useTimelineStore, type TimelineRange } from "../../stores/timeline";
 import { useTodayStore } from "../../stores/today";
 import { formatDate, formatDayGroup, formatTimeOfDay, localDate } from "../../utils/format";
-import { verificationStatus } from "../../utils/status";
+import { verificationVisual } from "../../utils/status";
 import {
   DAY_MS,
   DETAIL_MIN_DAY_WIDTH,
@@ -368,7 +368,7 @@ function barY(lane: Lane, bar: PackedSpan<SessionBar>): number {
 }
 
 function sessionLabel(session: TimelineSession): string {
-  const status = verificationStatus[session.verificationStatus].label;
+  const status = verificationVisual(session.verificationStatus).label;
   const end = formatDate(session.completedAt);
   if (!session.startedAt) return t("graph.verification", { title: session.title, end, status });
   return t("graph.toVerification", {
@@ -706,7 +706,7 @@ onBeforeUnmount(() => {
                   <UiButton variant="link" @click="openSession(entry.session.id)">
                     {{ entry.session.title }}
                   </UiButton>
-                  <StatusLabel :status="verificationStatus[entry.session.verificationStatus]" :show-icon="false" />
+                  <StatusLabel :status="verificationVisual(entry.session.verificationStatus)" :show-icon="false" />
                 </template>
                 <template v-else>{{ entry.event!.title }}</template>
               </td>
