@@ -62,3 +62,18 @@ node tools/comprehension-p3/summary.mjs tools/comprehension-p3/results-2.jsonl
 ```
 
 版本 `a`（甲）、`b`（乙）是新版伺服器前面放 `rename-proxy.mjs`，只改回應裡 `pendingRequests.knowledgePagesTotal`；工具說明沒有改。
+
+## 第三輪（改過的三處說法）
+
+受測產品是 `claude/p3-agent-words` 的 3a9c5e39；七題，三種模型各 5 次，判分在任何受測者執行前就提交。
+
+```sh
+# 在受測產品樹裡放一份本資料夾，pnpm build 後造資料
+pnpm --dir apps/server exec tsx ../../tools/comprehension-p3/seed3.ts <worlds>
+node tools/comprehension-p3/run3.mjs <pilot|rest> <產品樹> <worlds> <raw> <results-3.jsonl>
+node --test tools/comprehension-p3/grade3.test.mjs
+node tools/comprehension-p3/summary.mjs tools/comprehension-p3/results-3.jsonl
+```
+
+審查兩題（a1、a2）的伺服器前面放 `behind-proxy.mjs`：讀審查項目時索引是完整的，第一次送出判定前才落後；
+a2 在回出 `index_behind` 之後讓索引追上，原樣重送就會寫入。
