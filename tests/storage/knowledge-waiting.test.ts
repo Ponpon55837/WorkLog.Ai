@@ -443,6 +443,25 @@ describe("what a Knowledge waits for", () => {
     expect(between).not.toBe(other);
   });
 
+  it("finds a record again when changes were followed under another name, then the name is as it was", () => {
+    // However much of the queue was applied under the other name: the record may be derived again before the Session, or
+    // still be as it was derived under the first name.
+    for (let applied = 0; applied < 8; applied += 1) {
+      const w = world();
+      const rule = w.rule(["s*/a.ts"]);
+      const later = w.session(9, ["docs/a.md"]);
+      settle(w.db, SESSION_PATHS);
+      // Written directly: a save takes its own change in at once.
+      w.db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run('["app/src/a.ts"]', later);
+      w.store.updateProject(w.id, { name: "third" });
+      for (let i = 0; i < applied; i += 1) slice(w.db, SESSION_PATHS, "changes", 1);
+      w.store.updateProject(w.id, { name: "app" });
+      settle(w.db, SESSION_PATHS);
+      checkWaiting(w.db);
+      expect(w.latest(rule), `after ${applied} slices`).toBe(later);
+    }
+  });
+
   it("looks a path up by each root the project's rows were derived with while a move is taken in", () => {
     const w = world();
     // A pattern anchored at the root itself: only a lookup that knows the root finds it.
