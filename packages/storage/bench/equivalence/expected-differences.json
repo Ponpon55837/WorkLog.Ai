@@ -167,49 +167,45 @@
     "phase": 1
   },
   "knowledge.appliesTo (file history)": {
-    "allowed": ["marker_added"],
-    "issue": "#612",
-    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest. The old read set appliesToScanTruncated only when the match budget ran out, so the window cut was silent; the row stays both_missed until the scan is removed in phase 3.",
+    "allowed": ["old_dropped"],
+    "issue": "#659",
+    "why": "The old read scanned only the newest 2,000 Knowledge with appliesTo and left this record out; this build reads the rules that may apply through the projection knowledge_applies, whatever their age, and finds it (#659, phase 2).",
     "exact": {
       "W": {
-        "both_missed": 1,
-        "marker_added": 1
+        "old_dropped": 1
       },
       "S": {},
       "M": {}
     },
-    "phase": 1,
-    "removedIn": 3
+    "phase": 2
   },
   "knowledge.appliesTo (recall)": {
-    "allowed": ["marker_added"],
-    "issue": "#612",
-    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest.",
+    "allowed": ["old_dropped", "fact_corrected"],
+    "issue": "#659",
+    "why": "The old read scanned only the newest 2,000 Knowledge with appliesTo and left this record out; this build reads the rules that may apply through the projection knowledge_applies, whatever their age, and finds it (#659, phase 2). With it the answer has matched Knowledge, so what it says about the match changes too (fact_corrected).",
     "exact": {
       "W": {
-        "both_missed": 1,
-        "marker_added": 1
+        "old_dropped": 1,
+        "fact_corrected": 1
       },
       "S": {},
       "M": {}
     },
-    "phase": 1,
-    "removedIn": 3
+    "phase": 2
   },
   "knowledge.appliesTo (getContext)": {
-    "allowed": ["marker_added"],
-    "issue": "#612",
-    "why": "Only the newest 2,000 Knowledge with appliesTo are scanned; Phase 1 reports it as partial instead of reading the rest.",
+    "allowed": ["old_dropped", "fact_corrected"],
+    "issue": "#659",
+    "why": "The old read scanned only the newest 2,000 Knowledge with appliesTo and left this record out; this build reads the rules that may apply through the projection knowledge_applies, whatever their age, and finds it (#659, phase 2). With it the answer has matched Knowledge, so what it says about the match changes too (fact_corrected).",
     "exact": {
       "W": {
-        "both_missed": 1,
-        "marker_added": 1
+        "old_dropped": 1,
+        "fact_corrected": 1
       },
       "S": {},
       "M": {}
     },
-    "phase": 1,
-    "removedIn": 3
+    "phase": 2
   },
   "candidates.overlap": {
     "allowed": ["marker_added"],
@@ -342,6 +338,19 @@
         "old_dropped": 1,
         "fact_corrected": 4
       }
+    },
+    "phase": 3
+  },
+  "getContext (paths)": {
+    "allowed": ["budget_moved"],
+    "issue": "#659",
+    "why": "At S the 9,800-character budget keeps one listed record less than the base build's, because the omission notes of this build take the room; the answer counts it in omitted. The project's root is 128 characters in every run (run.mjs, fixtureRoot): with a shorter root the record still fitted, so the entry was not needed before.",
+    "exact": {
+      "W": {},
+      "S": {
+        "budget_moved": 1
+      },
+      "M": {}
     },
     "phase": 3
   }

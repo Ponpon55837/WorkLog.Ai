@@ -35,6 +35,8 @@ import { refusal } from "./policy-helper.js";
  * the two ends is found by one, so nodes are at most maxEdges + 2).
  */
 const PATH_SEARCH_BUDGET: PathSearchBudget = { maxEdges: 1_000 };
+/** How far both ends are first counted: more than nearly every file has Sessions. */
+const FIRST_CAP = 16;
 
 type PathAnswer = Extract<GraphPathResult, { outcome: "graph_path" }>;
 
@@ -308,10 +310,15 @@ export class GraphPathSearch {
    * Whether reading the nodes `a` costs fewer candidates than reading `b`. The lighter side is expanded next, which the
    * proof does not depend on: so an end that a few candidates read whole is not kept waiting by a file every Session
    * changed. With W the full size, min(W(a), cap) < min(W(b), cap) is W(a) < W(b) as soon as either is below `cap`, so
-   * `cap` grows by 4 until one is: exact, for at most 16/3 of the lighter side's size (or 4/3 of the first cap) in each.
+   * `cap` grows until one is. With F = FIRST_CAP, U = `uncovered` and w the lighter side's size, each side counts at most
+   *   F             entries where w < F, whatever the heavier one's size
+   *   F + U         where w < U: a step in between would cost two large files a further count
+   *   F + 16/3 · w  past that, `cap` growing by 4
+   * An entry counted is a row read only for a name that is not its key (one with a capital): two such files that both have
+   * many Sessions still cost O(w). The count of a name that is its key is kept (`entriesOf`), a few seeks at any size.
    */
   private costsLess(a: readonly string[], b: readonly string[]): boolean {
-    for (let cap = this.uncovered; ; cap *= 4) {
+    for (let cap = FIRST_CAP; ; cap = Math.max(this.uncovered, cap * 4)) {
       const [sizeOfA, sizeOfB] = [this.weight(a, cap), this.weight(b, cap)];
       if (Math.min(sizeOfA, sizeOfB) < cap) return sizeOfA < sizeOfB;
     }
@@ -338,11 +345,11 @@ export class GraphPathSearch {
 
   /**
    * A project's Sessions, a file's entries in their lists, and 1 for a node of another kind, whose relations are few.
-   * A file's are counted up to `enough`, a project's no further than the budget.
+   * Both are counted up to `enough`, a project's no further than the budget.
    */
   private readSize(nodeId: string, enough: number): number {
     const parsed = parseNodeId(nodeId);
-    if (parsed?.kind === "project") return this.projectWeight(parsed.parts[0]!);
+    if (parsed?.kind === "project") return this.projectWeight(parsed.parts[0]!, enough);
     return parsed?.kind === "file" ? this.fileEntries(parsed.parts[0]!, parsed.parts[1]!, enough) : 1;
   }
 
@@ -487,15 +494,15 @@ export class GraphPathSearch {
       : undefined;
   }
 
-  /** A project's live Sessions, counted no further than the budget. */
-  private projectWeight(projectId: string): number {
+  /** A project's live Sessions, counted no further than `enough` or the budget. */
+  private projectWeight(projectId: string, enough: number): number {
     return (
       this.db
         .prepare(
           `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${LIVE_SESSIONS_OF_PROJECT}
             WHERE s.project_id = ? AND s.voided_at IS NULL LIMIT ?)`,
         )
-        .get(projectId, this.uncovered) as { n: number }
+        .get(projectId, Math.min(enough, this.uncovered)) as { n: number }
     ).n;
   }
 

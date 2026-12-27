@@ -26,6 +26,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -42,6 +47,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -65,6 +75,11 @@
             },
             "issue": "#659",
             "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M: 32,328 / 32,320 steps); after ANALYZE the join had a Bloom filter that only statistics built (21,236). Measured on Node 26.14.0."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -74,6 +89,11 @@
             },
             "issue": "#659",
             "reason": "Contracts stream round 2 (#659): reads plan the same in every planner-statistics state. Lists no longer join projects; they read their projects by key once: one statement per page for the names of every project on it (SELECT p.id, p.name FROM json_each(?) ids CROSS JOIN projects p INDEXED BY sqlite_autoindex_projects_1), or one SELECT name, status FROM projects WHERE id = ? per one-project list (also its tracked check). That is +1 execution and +1 row per project per list call (sessions.list variants, dashboard.summary, report (year), getContext (task), relatedWork), the same at every tier, not growth; the list statements themselves read the same rows. outstanding.list: the count checks each item's live Session by a scalar lookup on idx_sessions_id_project instead of a join, so its plan and VM steps are the same with or without statistics (M 32,328 / 32,320 steps, L 153,928 in both); after ANALYZE the join had a Bloom filter that only statistics built (M 21,236, L 98,246). relatedWork: path hits check their Session by a scalar key lookup instead of a join, the same VM steps in both states (L 195,777; after ANALYZE the join read 173,866, without statistics more). Measured on Node 26.14.0."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -135,6 +155,11 @@
             },
             "issue": "#659",
             "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -180,6 +205,11 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -203,6 +233,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "aggregatedRows": 6106
+            },
+            "issue": "#659",
+            "reason": "Moved by keeping every derived fact once: aggregatedRows at M 24,251 -> 6,106, aggregatedRows at L 50,523 -> 30,522 (the graph's file total is one kept row (graph_file_totals), no longer a sum over every file)."
           }
         ],
         "L": [
@@ -212,6 +249,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "aggregatedRows": 30522
+            },
+            "issue": "#659",
+            "reason": "Moved by keeping every derived fact once: aggregatedRows at M 24,251 -> 6,106, aggregatedRows at L 50,523 -> 30,522 (the graph's file total is one kept row (graph_file_totals), no longer a sum over every file)."
           }
         ]
       }
@@ -238,6 +282,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ],
         "L": [
@@ -248,6 +297,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ]
       }
@@ -272,6 +326,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -281,6 +340,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -304,6 +368,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ],
         "L": [
@@ -313,6 +382,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ]
       }
@@ -361,6 +435,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -393,6 +472,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -430,6 +514,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -453,6 +542,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -545,6 +639,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ],
         "L": [
@@ -575,6 +674,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ]
       }
@@ -612,6 +716,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ],
         "L": [
@@ -635,6 +744,11 @@
             },
             "issue": "#659",
             "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ]
       }
@@ -676,6 +790,11 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ],
         "L": [
@@ -701,6 +820,11 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ]
       }
@@ -724,6 +848,11 @@
             },
             "issue": "#659",
             "reason": "First record of the ranked read"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ],
         "L": [
@@ -733,6 +862,11 @@
             },
             "issue": "#659",
             "reason": "First record of the ranked read"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The case passes this gate now, so the excuse is retired (phase 2, #659: the read goes through a projection of the paths)."
           }
         ]
       }
@@ -774,6 +908,11 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -799,6 +938,11 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -829,6 +973,11 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -845,6 +994,11 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1065,6 +1219,13 @@
             },
             "issue": "#659",
             "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+          },
+          {
+            "to": {
+              "executions": 233
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): executions at M 235 -> 233, executions at L 257 -> 255 (earlier phase 2 commits moved it and left the ledger behind)."
           }
         ],
         "L": [
@@ -1098,6 +1259,13 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts; a page's arrival range starts at the reviewed revision"
+          },
+          {
+            "to": {
+              "executions": 255
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): executions at M 235 -> 233, executions at L 257 -> 255 (earlier phase 2 commits moved it and left the ledger behind)."
           }
         ]
       }
@@ -1128,6 +1296,13 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "to": {
+              "rows": 12686
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 12,688 -> 12,686, rows at L 20,936 -> 20,934 (earlier phase 2 commits moved it and left the ledger behind)."
           }
         ],
         "L": [
@@ -1144,6 +1319,13 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "to": {
+              "rows": 20934
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 12,688 -> 12,686, rows at L 20,936 -> 20,934 (earlier phase 2 commits moved it and left the ledger behind)."
           }
         ]
       }
@@ -1648,6 +1830,14 @@
             },
             "issue": "#659",
             "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
+          },
+          {
+            "to": {
+              "executions": 216,
+              "vmSteps": 4133627
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 3,943,709 -> 3,966,878, vmSteps at L 89,027,570 -> 89,182,320 (earlier phase 2 commits moved it and left the ledger behind). Moved by keeping every derived fact once: executions at M 215 -> 216, executions at L 535 -> 536, vmSteps at M 3,966,878 -> 4,133,627, vmSteps at L 89,182,320 -> 89,508,577 (a ranked text takes 13 more steps to find its document from its number, and one more statement reads the first Session of a text many Sessions share)."
           }
         ],
         "L": [
@@ -1714,6 +1904,14 @@
             },
             "issue": "#659",
             "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
+          },
+          {
+            "to": {
+              "executions": 536,
+              "vmSteps": 89508577
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 3,943,709 -> 3,966,878, vmSteps at L 89,027,570 -> 89,182,320 (earlier phase 2 commits moved it and left the ledger behind). Moved by keeping every derived fact once: executions at M 215 -> 216, executions at L 535 -> 536, vmSteps at M 3,966,878 -> 4,133,627, vmSteps at L 89,182,320 -> 89,508,577 (a ranked text takes 13 more steps to find its document from its number, and one more statement reads the first Session of a text many Sessions share)."
           }
         ]
       }
@@ -1758,6 +1956,13 @@
             },
             "issue": "#659",
             "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
+          },
+          {
+            "to": {
+              "rows": 24187
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 24,267 -> 24,166, rows at L 111,380 -> 113,797 (the applicable rules are those of any age, not only the newest 2,000). Moved by keeping every derived fact once: rows at M 24,166 -> 24,187, rows at L 113,797 -> 113,818 (an excerpt is cut from the record itself, one row per record)."
           }
         ],
         "L": [
@@ -1795,6 +2000,13 @@
             },
             "issue": "#659",
             "reason": "a context names the best Session it leaves out of each list, read only when it fits, and one read shares one later-Session index (approved 12-26)"
+          },
+          {
+            "to": {
+              "rows": 113818
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 24,267 -> 24,166, rows at L 111,380 -> 113,797 (the applicable rules are those of any age, not only the newest 2,000). Moved by keeping every derived fact once: rows at M 24,166 -> 24,187, rows at L 113,797 -> 113,818 (an excerpt is cut from the record itself, one row per record)."
           }
         ]
       }
@@ -1860,6 +2072,11 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts (approved 12-25)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1877,6 +2094,11 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts; a page's arrival range starts at the reviewed revision"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -1907,6 +2129,11 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts (approved 12-25)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -1923,6 +2150,11 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts; a page's arrival range starts at the reviewed revision"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2002,6 +2234,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2033,6 +2270,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2070,6 +2312,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ],
         "L": [
@@ -2093,6 +2340,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The statements of this case are held by per-item step formulas now (scale-answer-costs.json, #659), which bind each count to the records it answers for; the excused growth is retired."
           }
         ]
       }
@@ -2147,6 +2399,13 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "to": {
+              "vmSteps": 8052171
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 7,944,631 -> 7,944,552, vmSteps at L 36,439,222 -> 36,438,971 (earlier phase 2 commits moved it and left the ledger behind). Moved by keeping every derived fact once: vmSteps at M 7,944,552 -> 8,052,171, vmSteps at L 36,438,971 -> 36,975,472 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session)."
           }
         ],
         "L": [
@@ -2185,6 +2444,13 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "to": {
+              "vmSteps": 36975472
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 7,944,631 -> 7,944,552, vmSteps at L 36,439,222 -> 36,438,971 (earlier phase 2 commits moved it and left the ledger behind). Moved by keeping every derived fact once: vmSteps at M 7,944,552 -> 8,052,171, vmSteps at L 36,438,971 -> 36,975,472 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session)."
           }
         ]
       }
@@ -2215,6 +2481,13 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "to": {
+              "rows": 67321
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 67,337 -> 67,321, rows at L 196,432 -> 196,387 (earlier phase 2 commits moved it and left the ledger behind)."
           }
         ],
         "L": [
@@ -2231,6 +2504,13 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "to": {
+              "rows": 196387
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 67,337 -> 67,321, rows at L 196,432 -> 196,387 (earlier phase 2 commits moved it and left the ledger behind)."
           }
         ]
       }
@@ -3600,6 +3880,13 @@
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
           },
           {
+            "to": {
+              "vmSteps": 29529
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 58,020 -> 29,329, vmSteps at L 115,489 -> 144,323 (the applicable rules are found through the path projection). Moved by keeping every derived fact once: vmSteps at M 29,329 -> 29,529, vmSteps at L 144,323 -> 144,523 (the applicable rules are found by project number: 12 steps per path part instead of 9)."
+          },
+          {
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
@@ -3613,6 +3900,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 144523
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 58,020 -> 29,329, vmSteps at L 115,489 -> 144,323 (the applicable rules are found through the path projection). Moved by keeping every derived fact once: vmSteps at M 29,329 -> 29,529, vmSteps at L 144,323 -> 144,523 (the applicable rules are found by project number: 12 steps per path part instead of 9)."
           },
           {
             "retired": true,
@@ -3643,6 +3937,13 @@
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
           },
           {
+            "to": {
+              "rows": 490
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 1,005 -> 490, rows at L 2,001 -> 2,451 (only the rules that may apply are read, and those of any age, not only the newest 2,000)."
+          },
+          {
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
@@ -3655,6 +3956,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 2451
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 1,005 -> 490, rows at L 2,001 -> 2,451 (only the rules that may apply are read, and those of any age, not only the newest 2,000)."
           },
           {
             "retired": true,
@@ -3703,6 +4011,13 @@
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
           },
           {
+            "to": {
+              "vmSteps": 1386817
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at L 1,300,555 -> 1,386,817 (the candidates include Knowledge older than the newest 2,000)."
+          },
+          {
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
@@ -3745,6 +4060,13 @@
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
           },
           {
+            "to": {
+              "rows": 19391
+            },
+            "issue": "#659",
+            "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at L 18,377 -> 19,391 (the candidates include Knowledge older than the newest 2,000)."
+          },
+          {
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
@@ -3763,6 +4085,13 @@
           },
           "issue": "#659",
           "reason": "After the commit, relatedOutstandingItems reads every pending item of the project and scores it in JS (P2-7, relatedOutstanding)"
+        },
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "Approved 2026-12-26: scoring the related pending items over every pending item is handled with the other reads after a commit in phase 3; phase 2 did not change it."
         }
       ],
       "at": {
@@ -3825,6 +4154,13 @@
           },
           "issue": "#659",
           "reason": "After the commit, relatedOutstandingItems reads every pending item of the project and scores it in JS (P2-7, relatedOutstanding)"
+        },
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "Approved 2026-12-26: scoring the related pending items over every pending item is handled with the other reads after a commit in phase 3; phase 2 did not change it."
         }
       ],
       "at": {
@@ -3866,6 +4202,13 @@
           },
           "issue": "#659",
           "reason": "After the commit, relatedOutstandingItems reads the changed files of every pending item's source Session for that scoring (P2-7, relatedOutstanding)"
+        },
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "Approved 2026-12-26: scoring the related pending items over every pending item is handled with the other reads after a commit in phase 3; phase 2 did not change it."
         }
       ],
       "at": {
@@ -3900,6 +4243,13 @@
           },
           "issue": "#659",
           "reason": "After the commit, relatedOutstandingItems reads the changed files of every pending item's source Session for that scoring (P2-7, relatedOutstanding)"
+        },
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "Approved 2026-12-26: scoring the related pending items over every pending item is handled with the other reads after a commit in phase 3; phase 2 did not change it."
         }
       ],
       "at": {
@@ -3919,6 +4269,74 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          }
+        ]
+      }
+    }
+  ],
+  "recall (same text)": [
+    {
+      "gate": "aggregated",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "A control case added in phase 2: the exact number of matches of a word is counted over its whole posting list, as in recall, and phase 3 handles it with recall's."
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 232037
+            },
+            "issue": "#659",
+            "reason": "The first ceiling of a control case added in phase 2."
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 969904
+            },
+            "issue": "#659",
+            "reason": "The first ceiling of a control case added in phase 2."
+          }
+        ]
+      }
+    }
+  ],
+  "recall (largest documents)": [
+    {
+      "gate": "aggregated",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "A control case added in phase 2: the exact number of matches of a word is counted over its whole posting list, as in recall, and phase 3 handles it with recall's."
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "aggregatedRows": 235637
+            },
+            "issue": "#659",
+            "reason": "The first ceiling of a control case added in phase 2."
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "aggregatedRows": 973504
+            },
+            "issue": "#659",
+            "reason": "The first ceiling of a control case added in phase 2."
           }
         ]
       }
