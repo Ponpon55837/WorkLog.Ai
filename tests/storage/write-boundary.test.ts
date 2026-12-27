@@ -315,3 +315,79 @@ describe("a write whose record another process changes just before it takes the 
     expect(w.user.databaseHandle.prepare("SELECT 1 FROM report_summaries").all()).toEqual([]);
   });
 });
+
+/** The table of a request, how one is asked for, and the calls that write it. */
+const REQUESTS: Array<
+  [
+    table: string,
+    ask: (w: World) => { outcome: string; request?: { id: string } | undefined },
+    calls: Record<string, (w: World, requestId: string) => { outcome: string }>,
+  ]
+> = [
+  [
+    "report_synthesis_requests",
+    (w) => w.store.createReportSynthesisRequest({ period: "day", projectId: w.projectId }),
+    {
+      context: ({ store }, requestId) => store.getReportSynthesisContext({ requestId }),
+      cancel: ({ store }, requestId) => store.cancelReportSynthesisRequest(requestId),
+      retry: ({ store }, requestId) => store.retryReportSynthesisRequest(requestId),
+    },
+  ],
+  [
+    "metadata_backfill_requests",
+    (w) => w.store.createMetadataBackfillRequest({ projectId: w.projectId }),
+    {
+      context: ({ store }, requestId) => store.getMetadataBackfillContext({ requestId }),
+      cancel: ({ store }, requestId) => store.cancelMetadataBackfillRequest(requestId),
+    },
+  ],
+  [
+    "knowledge_candidate_requests",
+    (w) => w.store.requestKnowledgeCandidates(w.root),
+    {
+      context: ({ store }, requestId) => store.getKnowledgeCandidateContext({ requestId }),
+      cancel: ({ store }, requestId) => store.cancelKnowledgeCandidateRequest(requestId),
+    },
+  ],
+  [
+    "agent_review_requests",
+    (w) => w.store.requestAgentReview({ projectRoot: w.root, idempotencyKey: "r" }),
+    {
+      context: ({ store }, requestId) => store.getAgentReviewContext({ requestId }),
+      cancel: ({ store }, requestId) => store.cancelAgentReviewRequest(requestId),
+    },
+  ],
+];
+
+/** The locks of a call = 1: what is recovered, claimed, read back and answered shares it, so a call waits once. */
+describe("a request an Agent left half an hour ago", () => {
+  it.each(
+    REQUESTS.flatMap(([table, ask, calls]) =>
+      Object.entries(calls).map(([name, call]) => ({ table, name, ask, call })),
+    ),
+  )("$table: $name takes the lock once", ({ table, ask, call }) => {
+    const w = world();
+    w.finalize("a", {
+      changedFiles: undefined,
+      verification: undefined,
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        verification: [],
+        nextSteps: [],
+        decisions: [{ text: "Keep the gate shut.", origin: "agent_autonomous" }],
+      },
+    });
+    buildProjections(w.store);
+    const requestId = requestOf(ask(w));
+    w.user.databaseHandle
+      .prepare(`UPDATE ${table} SET status = 'processing', started_at = '2026-01-01T00:00:00.000Z' WHERE id = ?`)
+      .run(requestId);
+    const { answer, taken } = w.beforeLock(
+      () => undefined,
+      () => call(w, requestId),
+    );
+    expect(answer.outcome).not.toBe("skipped");
+    expect(taken).toBe(1);
+  });
+});
