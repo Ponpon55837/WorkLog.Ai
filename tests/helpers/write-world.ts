@@ -406,6 +406,23 @@ export async function undisturbed(worlds: WriteWorlds, call: Call, entry: WriteE
 
 export type Undisturbed = Awaited<ReturnType<typeof undisturbed>>;
 
+/** What is wrong with the answer of a call disturbed after its commit: it is still the answer of the commit. */
+function wrongOnceStored(plain: Answer, answer: Answer, entry: WriteEntry): string[] {
+  return committed(answer, entry) === committed(plain, entry) ? [] : [difference(plain, answer)];
+}
+
+/** What is wrong with the answer of a call disturbed before its commit: it answers as one sent after, whole or not at all. */
+function wrongBeforeStored(sequential: Answer, answer: Answer, changed: boolean, name: Disturbance): string[] {
+  const wrong: string[] = [];
+  const refused = isRefused(answer);
+  if (changed && refused) wrong.push("refused, and something was stored");
+  if (refused && JSON.stringify(answer.body).includes(PROJECT_TEXT)) wrong.push("refused with content");
+  // A project that is another one now, or a record that went with it, may be refused by another name.
+  if (refused && (isRefused(sequential) || name === "delete" || name === "recreate")) return wrong;
+  if (verdictOf(answer) !== verdictOf(sequential)) wrong.push(`${verdictOf(answer)}, not ${verdictOf(sequential)}`);
+  return wrong;
+}
+
 /** What is wrong with the call when `name` happens ahead of each step at which another process can commit. */
 export async function disturbed(
   worlds: WriteWorlds,
@@ -434,19 +451,10 @@ export async function disturbed(
     });
     const answer = await call(w, entry);
     const place = `${name} before step ${at} (${step.sql.replace(/\s+/gu, " ").slice(0, 60)}), ${step.stored ? "stored" : "not stored"}`;
-    if (step.stored) {
-      if (committed(answer, entry) !== committed(plain.answer, entry))
-        wrong.push(`${place}: ${difference(plain.answer, answer)}`);
-      continue;
-    }
-    const changed = stored(w) !== left;
-    const refused = isRefused(answer);
-    if (changed && refused) wrong.push(`${place}: refused, and something was stored`);
-    if (refused && JSON.stringify(answer.body).includes(PROJECT_TEXT)) wrong.push(`${place}: refused with content`);
-    // A project that is another one now, or a record that went with it, may be refused by another name.
-    if (refused && (isRefused(sequential) || name === "delete" || name === "recreate")) continue;
-    if (verdictOf(answer) !== verdictOf(sequential))
-      wrong.push(`${place}: ${verdictOf(answer)}, not ${verdictOf(sequential)}`);
+    const faults = step.stored
+      ? wrongOnceStored(plain.answer, answer, entry)
+      : wrongBeforeStored(sequential, answer, stored(w) !== left, name);
+    wrong.push(...faults.map((fault) => `${place}: ${fault}`));
   }
   return { points, wrong };
 }
