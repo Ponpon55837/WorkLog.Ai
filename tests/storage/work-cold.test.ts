@@ -3,7 +3,7 @@
 // keyed by the data revision is found. Fictional fixtures only.
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inspect, isDeepStrictEqual } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +26,8 @@ import {
   readConnectionDatabaseId,
 } from "../../packages/storage/src/data-revision-cache.js";
 import { connectionMark, trackConnections, withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { comparedContext, contextHash } from "../../packages/storage/src/projector/knowledge-waiting.js";
+import type { PathContext } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 
@@ -419,13 +421,35 @@ describe("result and (fixture) say the same thing on every run", () => {
     ).toBe('"<T1>","<T0>","<T1>","x 2026-12-01"');
   });
 
+  const contextHashOf = (project: PathContext) => contextHash(comparedContext(project));
+  const hashOf = (directory: string): string => fixtureHash(directory, [[directory, "<fixture>"]], contextHashOf);
+
+  it("hashes a project's root alike in two directories where only the hash of the root is stored, a wrong one not", () => {
+    const [first, second] = [seeded(), seeded()];
+    buildProjections(stores.at(-2)!);
+    for (const store of stores.splice(0)) store.close();
+    copyFileSync(first.path, second.path);
+    const copy = new DatabaseSync(second.path);
+    // The move leaves no other mark: a trigger would count it as a revision.
+    for (const { name } of copy.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger'").all())
+      copy.exec(`DROP TRIGGER "${name}"`);
+    copy.prepare("UPDATE projects SET root_path = ?").run(second.root);
+    const moved = hashOf(dirname(second.path));
+    const { changes } = copy
+      .prepare("UPDATE knowledge_waiting SET context = ?")
+      .run(contextHashOf({ name: "cold", rootPath: second.root }));
+    copy.close();
+    expect(changes).toBe(30);
+    expect(hashOf(dirname(second.path))).toBe(hashOf(dirname(first.path)));
+    expect(moved).not.toBe(hashOf(dirname(first.path)));
+  });
+
   it("hashes the seeded data: the same seed in two directories alike, a project more or a value more not", () => {
     const directoryOf = (): string => {
       const directory = mkdtempSync(join(tmpdir(), "wi-fx-"));
       directories.push(directory);
       return directory;
     };
-    const hashOf = (directory: string): string => fixtureHash(directory, [[directory, "<fixture>"]]);
     const first = directoryOf();
     const store = new WorkIntelligenceStore(join(first, "fixture.sqlite"));
     stores.push(store);

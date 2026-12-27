@@ -10,6 +10,9 @@ import { DatabaseSync } from "node:sqlite";
 /** An ISO-8601 instant in UTC, the one timestamp format the store writes. */
 const TIMESTAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g;
 
+/** Bytes as `canonicalJson` writes them. */
+const STORED_BYTES = /@bytes:[0-9a-f]+/g;
+
 /** Hex digits of a hash that is kept: 128 bits, far past any collision among a few hundred values. */
 const HASH_LENGTH = 32;
 
@@ -161,24 +164,46 @@ export function seedDatabaseId(file, name) {
 }
 
 /**
+ * The hash of each project's name and root that a projection stores, as `canonicalJson` writes bytes: a root lies in a
+ * random directory, and its hash shows none to replace.
+ * @param {DatabaseSync} database
+ * @param {(project: { name: string, rootPath: string }) => Uint8Array} contextHashOf
+ * @returns {Map<string, string>}
+ */
+function storedContexts(database, contextHashOf) {
+  const projects = /** @type {Array<{ walk_seq: number, name: string, rootPath: string }>} */ (
+    database.prepare("SELECT walk_seq, name, root_path AS rootPath FROM projects").all()
+  );
+  return new Map(
+    projects.map((project) => [
+      `@bytes:${Buffer.from(contextHashOf(project)).toString("hex")}`,
+      `@context:${project.walk_seq}`,
+    ]),
+  );
+}
+
+/**
  * `(fixture)`: the hash of the content of every `*.sqlite` under `directory`, table by table in a fixed row order,
  * normalized like a result. It says whether two measurements read the same seed: a case's work follows its data, and
  * `result` cannot see a change in rows the case does not return (an unrelated project doubled `recall`'s VM steps with
  * every result unchanged). Two passes over the rows: the first collects the instants, the second hashes. O(rows) plus
  * the sort of the distinct instants.
  * @param {string} directory
- * @param {Array<[string, string]>} [placeholders]
+ * @param {Array<[string, string]>} placeholders
+ * @param {(project: { name: string, rootPath: string }) => Uint8Array} contextHashOf
  * @returns {string}
  */
-export function fixtureHash(directory, placeholders = []) {
+export function fixtureHash(directory, placeholders, contextHashOf) {
   const files = databaseFiles(directory);
-  const rowText = (/** @type {unknown} */ row) => replacePaths(canonicalJson(row), placeholders);
   /** @type {Set<string>} */
   const instants = new Set();
   const visit = (/** @type {(text: string) => void} */ each) => {
     for (const file of files) {
       const database = new DatabaseSync(file, { readOnly: true });
       try {
+        const contexts = storedContexts(database, contextHashOf);
+        const rowText = (/** @type {unknown} */ row) =>
+          replacePaths(canonicalJson(row), placeholders).replace(STORED_BYTES, (bytes) => contexts.get(bytes) ?? bytes);
         each(`@file ${relative(directory, file)}`);
         for (const table of tablesOf(database)) {
           each(`@table ${table.name} ${table.sql}`);

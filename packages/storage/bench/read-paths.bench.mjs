@@ -2643,6 +2643,9 @@ try {
     const { CONNECTION_IDENTITY_SQL } = await import(
       pathToFileURL(join(benchRoot, "packages", "storage", "dist", "data-revision-cache.js")).href
     );
+    const { comparedContext, contextHash } = await import(
+      pathToFileURL(join(benchRoot, "packages", "storage", "dist", "projector", "knowledge-waiting.js")).href
+    );
     // Work the probe could not count fails the run, every case listed, before any baseline is read or written. Every
     // case runs under --case too, so the selected one measures what the full run measures (measureWork).
     // What a result or the seed must not see: the fixture's root, whose name is random and whose padding follows the
@@ -2652,7 +2655,7 @@ try {
       [root, "<root>"],
       [fixtureDirectory, "<fixture>"],
     ];
-    const fixture = fixtureHash(root, placeholders);
+    const fixture = fixtureHash(root, placeholders, (project) => contextHash(comparedContext(project)));
     console.log(`(fixture) ${fixture}`);
     const caseOptions = (name, run) => ({
       run,
