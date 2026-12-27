@@ -149,16 +149,9 @@ export class AttentionService {
     const items: AttentionItem[] = [];
     const groups: AttentionCoverage[] = [];
     for (const kind of query.kind ? [query.kind] : ATTENTION_KINDS) {
-      try {
-        const result = this.readKind(kind, query.projectId);
-        items.push(...result.items);
-        groups.push(result.coverage);
-      } catch (error) {
-        const failure = this.dependencies.explainFailure(error);
-        if (isDatabaseSchemaChangedError(failure)) throw failure;
-        // A failed source shows as unknown coverage, never a healthy empty queue.
-        groups.push({ kind, state: "failed", total: null, examined: 0, available: 0 });
-      }
+      const result = this.readKindOrUnknown(kind, query.projectId);
+      items.push(...result.items);
+      groups.push(result.coverage);
     }
     items.sort(
       (a, b) =>
@@ -275,6 +268,17 @@ export class AttentionService {
     return this.readKind(input.kind, input.projectId).items.find(
       (candidate) => candidate.sourceId === input.sourceId && candidate.projectId === input.projectId,
     );
+  }
+
+  /** A failed source shows as unknown coverage, never a healthy empty queue; a database a newer build upgraded is told. */
+  private readKindOrUnknown(kind: AttentionKind, projectId?: string): ReturnType<AttentionService["readKind"]> {
+    try {
+      return this.readKind(kind, projectId);
+    } catch (error) {
+      const failure = this.dependencies.explainFailure(error);
+      if (isDatabaseSchemaChangedError(failure)) throw failure;
+      return { items: [], coverage: { kind, state: "failed", total: null, examined: 0, available: 0 } };
+    }
   }
 
   private readKind(kind: AttentionKind, projectId?: string): { items: AttentionItem[]; coverage: AttentionCoverage } {
