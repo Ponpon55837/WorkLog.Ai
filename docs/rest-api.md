@@ -49,7 +49,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 | `database_busy` | 503 | SQLite 回報 `SQLITE_BUSY` 或 `SQLITE_LOCKED`；使用安全的資料庫忙碌訊息。 |
 | `database_read_only` | 503 | 資料庫檔案、所在資料夾或磁碟唯讀（`SQLITE_READONLY`），這次寫入沒有保存；讀取仍可使用。 |
 | `database_disk_full` | 507 | 磁碟空間不足（`SQLITE_FULL`，或檔案系統回報 `ENOSPC`），這次寫入沒有保存。 |
-| `server_restart_required` | 503 | 另一個行程（較新版本）已把資料庫 schema 升級到這個 server 不認得的版本；為避免舊程式寫出舊格式資料，所有寫入（POST／PATCH／DELETE，含匯入與刪除）在同一個 SQLite 寫入鎖內被拒絕、沒有保存。讀取不受影響。請重新啟動 Work Intelligence server（`error` 為「資料庫 schema 已更新，請重新啟動 Work Intelligence server。」）。 |
+| `server_restart_required` | 503 | 另一個行程（較新版本）已把資料庫 schema 升級到這個 server 不認得的版本；為避免舊程式寫出舊格式資料，所有寫入（POST／PATCH／DELETE，含匯入與刪除）在同一個 SQLite 寫入鎖內被拒絕、沒有保存。這個版本仍讀得動的讀取照常回答；讀不動的（查到新版改掉的表或欄位）也回這個代碼。請重新啟動 Work Intelligence server（`error` 為「資料庫 schema 已更新，請重新啟動 Work Intelligence server。」）。 |
 | `backup_unavailable` | 409 | 備份功能或備份檔案目前不可用。備份清單／建立回應仍保留 `outcome` 與 `reason`，並附加 `code` 和相容用的 `error` 欄位。 |
 | `project_not_found` | 404 | 專案資料轉移、重新指定位置或刪除操作找不到 URL 或輸入指定的專案。 |
 | `invalid_bundle` | 400 | 可攜式匯入檔與所選匯入範圍不相符或無效。 |

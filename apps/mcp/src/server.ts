@@ -989,7 +989,8 @@ export function createWorkIntelligenceMcpServer(
             audited = true;
           }
           return response;
-        } catch (error) {
+        } catch (cause) {
+          const error = store.explainFailure(cause);
           const failure = failureResponse(error);
           // A failure after the read was audited must not add a second row.
           if (readOnly && !audited) {

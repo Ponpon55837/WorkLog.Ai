@@ -335,6 +335,7 @@ describe("attention aggregate", () => {
           throw new Error("private SQL body secret");
         },
         knowledgeInDoubtOf: () => undefined,
+        explainFailure: (error) => error,
       });
       const result = service.list({ kind: "knowledge" });
       expect(result).toMatchObject({

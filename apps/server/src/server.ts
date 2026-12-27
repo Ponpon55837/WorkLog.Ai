@@ -490,7 +490,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
         return;
       }
 
-      if (isDatabaseSchemaChangedError(error)) {
+      if (isDatabaseSchemaChangedError(store.explainFailure(error))) {
         sendError(response, 503, SERVER_RESTART_REQUIRED_MESSAGE, undefined, "server_restart_required");
         return;
       }

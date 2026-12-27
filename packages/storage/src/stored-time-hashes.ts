@@ -54,6 +54,7 @@ function readers(db: DatabaseSync) {
     knowledgeInDoubt: (projectId) => knowledge.inDoubt(projectId),
     knowledgeInDoubtOf: (projectId, id) => knowledge.inDoubtOf(projectId, id),
     pages: (projectId) => pages.attentionPages(projectId),
+    explainFailure: (error) => error,
   });
   const reviews = new AgentReviewService(db, {
     checkProjectRoot: unavailable,

@@ -31,6 +31,7 @@ import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { throughIndex } from "./database-schema.js";
 import { answersReportRequestSql } from "./report-versions.js";
 import { refusal } from "./policy-helper.js";
+import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 
 export interface AttentionDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -42,6 +43,7 @@ export interface AttentionDependencies {
     total: number;
     late: ReadonlyMap<string, readonly string[]>;
   };
+  explainFailure(error: unknown): unknown;
 }
 
 type PointerRow = {
@@ -151,7 +153,9 @@ export class AttentionService {
         const result = this.readKind(kind, query.projectId);
         items.push(...result.items);
         groups.push(result.coverage);
-      } catch {
+      } catch (error) {
+        const failure = this.dependencies.explainFailure(error);
+        if (isDatabaseSchemaChangedError(failure)) throw failure;
         // A failed source shows as unknown coverage, never a healthy empty queue.
         groups.push({ kind, state: "failed", total: null, examined: 0, available: 0 });
       }
