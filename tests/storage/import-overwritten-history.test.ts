@@ -342,7 +342,7 @@ describe("a value an import replaced", () => {
     expect(everything(here)).toEqual(before);
   });
 
-  it("is noted although an event an Agent sent says the same: only the server's notes are history", () => {
+  it("is noted although an event an Agent sent here says the same: history is what the server noted or a file brought", () => {
     const { here, there, started } = pair();
     at(10);
     work(here, "here", { field: "title", next: "Title from here" });
@@ -409,6 +409,81 @@ describe("a value an import replaced", () => {
     at(30);
     take(here, there);
     expect(replaced(here, session)).toEqual({});
+  });
+
+  it("is looked up for its own record alone", () => {
+    const { here, there, session, started } = finishedTwice();
+    here.store.updateSessionTitle({ sessionId: session, title: "Title from here" });
+    at(40);
+    there.store.updateSessionTitle({ sessionId: session, title: "Title from there" });
+    take(here, there);
+    expect(noted(here, session, "title")).toContain("Title from here");
+    expect(replaced(here, session)).toEqual({});
+    expect(replaced(here, started)).toEqual(FROM_HERE);
+  });
+
+  it("is told at the time of the import that replaced it", () => {
+    const { here, there, started } = finishedTwice();
+    at(77);
+    take(here, there);
+    const notes = here.store.getSessionDetail(started)!.events.filter((event) => event.details?.source === "import");
+    expect(notes.map(({ occurredAt }) => occurredAt)).toEqual(notes.map(() => time(77)));
+    expect(notes).toHaveLength(4);
+  });
+
+  /** Both computers finished the record; `note` is what a note here says of its Git, and the row what `row` sets. */
+  function gitReplaced(note: Record<string, unknown> | undefined, row: { commit?: string; branch?: string } = {}) {
+    const { here, there, started } = finishedTwice();
+    const db = new DatabaseSync(here.path);
+    db.prepare("UPDATE sessions SET commit_sha = ?, git_branch = ? WHERE id = ?").run(
+      row.commit ?? COMMIT.here,
+      row.branch ?? "branch-here",
+      started,
+    );
+    if (note)
+      db.prepare(
+        `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at, origin)
+         VALUES ('git', ?, 'note', 'Synthetic.', ?, ?, 'server')`,
+      ).run(started, JSON.stringify({ field: "git", previous: { commitSha: null, branch: null }, ...note }), time(10));
+    db.close();
+    take(here, there);
+    return replaced(here, started).git;
+  }
+  const own = { commitSha: COMMIT.here, branch: "branch-here" };
+
+  it.each<[string, Record<string, unknown>, boolean]>([
+    ["what the server observed", { observed: own }, true],
+    ["what an Agent claimed", { claimed: own }, true],
+    ["what an earlier write replaced", { previous: { ...own, checkout: "elsewhere" } }, true],
+    ["the commit on another branch", { observed: { ...own, branch: "other" } }, false],
+    ["the branch at another commit", { claimed: { ...own, commitSha: COMMIT.there } }, false],
+  ])("is held by a note of the Git information or not: %s", (_name, note, held) => {
+    expect(gitReplaced(note)).toEqual(held ? undefined : FROM_HERE.git);
+  });
+
+  it("is a branch replaced at the same commit", () => {
+    expect(gitReplaced(undefined, { commit: COMMIT.there })).toEqual({ ...FROM_HERE.git, commitSha: COMMIT.there });
+  });
+
+  it("is masked by the rules of a secret where its own column is not: a branch name", () => {
+    const token = `ghp_${"A1b2".repeat(9)}`;
+    expect(gitReplaced(undefined, { branch: `fix/${token}` })).toMatchObject({
+      branch: expect.stringMatching(/^fix\/\[REDACTED/),
+    });
+  });
+
+  it("is no replaced title when only a masking rule tells the two apart", () => {
+    const { here, there, started } = finishedTwice();
+    const token = `ghp_${"A1b2".repeat(9)}`;
+    for (const on of [here, there]) {
+      const db = new DatabaseSync(on.path);
+      db.prepare("UPDATE sessions SET title = ? WHERE id = ?").run(`Deploy ${token}`, started);
+      db.close();
+    }
+    take(here, there);
+    expect(here.store.getSessionById(started)!.title).toMatch(/^Deploy \[REDACTED/);
+    const { title: _title, ...others } = FROM_HERE;
+    expect(replaced(here, started)).toEqual(others);
   });
 
   it("is masked by the rules of the day it is kept", () => {
