@@ -6,7 +6,7 @@
  * @typedef {import("../../src/index.js").WorkIntelligenceStore} Store
  * @typedef {import("@work-intelligence/core").FinalizeSessionInput} FinalizeSessionInput
  * @typedef {{ id: string, root: string }} ControlProject
- * @typedef {{ few: ControlProject, empty: ControlProject, judged: ControlProject, sharingSessionId: string, aloneSessionId: string, judgedSessionId: string, days: { passed: string, failed: string, broad: string } }} AnswerControls `days`: when the control Sessions completed, the failed ones and the one of many files each on a day of their own
+ * @typedef {{ few: ControlProject, empty: ControlProject, judged: ControlProject, crowded: ControlProject, sharingSessionId: string, aloneSessionId: string, judgedSessionId: string, days: { passed: string, failed: string, broad: string } }} AnswerControls `days`: when the control Sessions completed, the failed ones and the one of many files each on a day of their own
  */
 
 /** A word that only the Sessions of the project "few" hold. */
@@ -15,6 +15,7 @@ export const RARE_WORD = "quokka";
 export const SHARED_PATH = "control/shared.ts";
 /** The file every Session of the project "judged" changed, two of them in another spelling. */
 export const JUDGED_PATH = "control/judged.ts";
+export const OTHER_SPELLING = "Control/Judged.ts";
 /** One of the 20 other files of the one Session there that changed more files than a hotspot counts. */
 export const BROAD_PATH = "control/broad.ts";
 /** The Knowledge of the project "judged", each by the one word only it holds. */
@@ -22,21 +23,35 @@ export const JUDGED_WORD = "narwhal";
 export const WITHDRAWN_WORD = "okapi";
 export const UNJUDGED_WORD = "numbat";
 
+/** The word every Session of the project "crowded" holds in its title, and the file they changed, half in each spelling. */
+export const CROWDED_WORD = "wombat";
+export const CROWDED_PATH = "control/crowded.ts";
+export const OTHER_CROWDED_PATH = "Control/Crowded.ts";
+/** The word of each raw text of those Sessions, by how many of them hold a copy of it. */
+export const COPIED_WORDS = { most: "marmot", some: "tapir", one: "jerboa" };
+/** The word every section of the largest raw texts holds. */
+export const LARGEST_WORD = "capybara";
+/** The largest number of hits a recall shows (packages/schema, recall's limit). */
+export const MOST_HITS = 20;
+
+const CROWD = 500;
+/** The first instant of a week of the text index (weeks from 1970-01-01), before any other Session. */
+const CROWDED_WEEK = Date.parse("2020-06-04T00:00:00.000Z");
+const HANDOFF_CHARACTERS = 200_000;
 const DAY_MS = 86_400_000;
-const OTHER_SPELLING = "Control/Judged.ts";
 /** @type {FinalizeSessionInput["verification"]} */
 const FAILED = { status: "failed", summary: "synthetic" };
 
 /**
- * Adds what the generated data lacks: a project with a few Sessions, one with no Session and one whose records people
- * judged. Written after the scale cases and the finalize samples were measured, so it moves none of them. The
+ * Adds what the generated data lacks: a project with a few Sessions, one with no Session, one whose records people
+ * judged, and two of the most a store holds of one thing (a week, a text, a file, a document). Written after the scale cases and the finalize samples were measured, so it moves none of them. The
  * projections must be settled after it.
  * @param {Store} store
  * @param {(name: string) => string} rootOf an existing directory for a project of this name
  * @returns {AnswerControls}
  */
 export function addAnswerControls(store, rootOf) {
-  const [few, empty, judged] = ["few", "empty", "judged"].map((name) => {
+  const [few, empty, judged, crowded, largest] = ["few", "empty", "judged", "crowded", "largest"].map((name) => {
     const project = store.addProject(`Answer control ${name}`, rootOf(name));
     store.updateProject(project.id, { status: "tracked" });
     return { id: project.id, root: project.rootPath };
@@ -45,10 +60,13 @@ export function addAnswerControls(store, rootOf) {
   const [reported] = addJudgedKnowledge(store, judged.root);
   const [passed, failed, broad] = [0, 1, 2].map((days) => new Date(Date.now() - days * DAY_MS).toISOString());
   const judgedSession = addJudgedSessions(store, judged.root, reported, { failed, broad });
+  addCrowdedWeek(store, crowded.root);
+  addLargestDocuments(store, largest.root);
   return {
     few,
     empty,
     judged,
+    crowded,
     sharingSessionId: sharing.id,
     aloneSessionId: alone.id,
     judgedSessionId: judgedSession.id,
@@ -127,6 +145,46 @@ function addJudgedSessions(store, projectRoot, knowledgeId, { failed, broad }) {
     finalizeControl(store, projectRoot, { title: `Judged control ${index}`, changedFiles: [JUDGED_PATH], ...input }),
   );
   return sessions[sessions.length - 1];
+}
+
+/**
+ * One week of many Sessions that share what a store may hold many times: a word, a file in two spellings and a raw
+ * text. They completed in another order than they were written in, as Sessions written later about an earlier time.
+ * @param {Store} store
+ * @param {string} projectRoot
+ */
+function addCrowdedWeek(store, projectRoot) {
+  for (let index = 0; index < CROWD; index += 1) {
+    const word = index === 0 ? COPIED_WORDS.one : index % 5 === 0 ? COPIED_WORDS.some : COPIED_WORDS.most;
+    finalizeControl(store, projectRoot, {
+      title: `Crowded control ${index} ${CROWDED_WORD}`,
+      changedFiles: [index % 2 === 0 ? CROWDED_PATH : OTHER_CROWDED_PATH],
+      completedAt: new Date(CROWDED_WEEK + ((index * 7) % CROWD) * 60_000).toISOString(),
+      handoffPath: "HANDOFF.md",
+      handoffContent: `# Copied\n\nThe ${word} text.`,
+    });
+  }
+}
+
+/**
+ * As many Sessions as a recall shows, each with the largest handoff an Agent may send, in sections of about 1,000
+ * characters that all hold the word and differ from one another.
+ * @param {Store} store
+ * @param {string} projectRoot
+ */
+function addLargestDocuments(store, projectRoot) {
+  for (let index = 0; index < MOST_HITS; index += 1) {
+    const section = (/** @type {number} */ at) =>
+      `# Section ${at}\n\nThe ${LARGEST_WORD} of ${index} at ${at}. `.padEnd(990, "Synthetic text. ");
+    const sections = Array.from({ length: HANDOFF_CHARACTERS / 1000 }, (_, at) => section(at));
+    finalizeControl(store, projectRoot, {
+      title: `Largest control ${index}`,
+      changedFiles: [`control/largest-${index}.ts`],
+      completedAt: new Date(CROWDED_WEEK - (index + 1) * DAY_MS).toISOString(),
+      handoffPath: "HANDOFF.md",
+      handoffContent: sections.join("\n\n"),
+    });
+  }
 }
 
 /**

@@ -159,5 +159,11 @@
   },
   {
     "name": "finalizeSession (call): related pending items' Session files"
+  },
+  {
+    "name": "recall (same text)"
+  },
+  {
+    "name": "recall (largest documents)"
   }
 ]

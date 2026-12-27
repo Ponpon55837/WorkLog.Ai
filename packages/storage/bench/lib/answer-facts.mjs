@@ -8,12 +8,14 @@
 /**
  * @typedef {import("node:sqlite").DatabaseSync} DatabaseSync
  * @typedef {Record<string, number>} AnswerFacts how many of each thing the answer is made of
+ * @typedef {{ week: number, completed: string, seq: number, voided: number }} TextMatch a Session that holds a word
  * @typedef {{ project: string, path: string, last: string, failed: number, sessions: string[] }} RankedFile a file changed in a range, its Sessions newest first
  */
 
 /** A Session that lists more files than this counts for no hotspot and is no related work. */
 const BROAD_CHANGE_FILES = 20;
 const LISTED_FILE_PREVIEW = 5;
+const WEEK_SECONDS = 604_800;
 
 /**
  * The one number a counting query answers.
@@ -57,20 +59,32 @@ export function graphTotalsFacts(db, { projectId }) {
 }
 
 /**
- * The live Sessions of a project that changed one file.
+ * The live Sessions of a project that list one file under the name asked for, and those that only list another spelling
+ * of it. The Sessions of many files are kept apart from the rest, each list newest first: `mergedSessions` are the ones
+ * taken while both lists still had one, each a comparison of the two.
  * @param {DatabaseSync} db
  * @param {{ projectId: string, path: string }} file
  * @returns {AnswerFacts}
  */
 export function fileSessionsFacts(db, { projectId, path }) {
+  const rows = /** @type {Array<{ exact: number, broad: number }>} */ (
+    /** @type {unknown} */ (
+      db
+        .prepare(
+          `SELECT EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file WHERE file.value = ?2) AS exact,
+                  json_array_length(s.changed_files_json) > ${BROAD_CHANGE_FILES} AS broad
+             FROM sessions s WHERE s.project_id = ?1 AND s.voided_at IS NULL
+              AND EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file WHERE lower(file.value) = lower(?2))
+            ORDER BY s.completed_at DESC, s.walk_seq DESC`,
+        )
+        .all(projectId, path)
+    )
+  );
+  const lists = rows.filter(({ exact }) => exact).map(({ broad }) => broad);
   return {
-    sessions: countOf(
-      db,
-      `SELECT COUNT(*) FROM sessions s WHERE s.project_id = ? AND s.voided_at IS NULL
-         AND EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file WHERE lower(file.value) = lower(?))`,
-      projectId,
-      path,
-    ),
+    sessions: lists.length,
+    otherSpellings: rows.length - lists.length,
+    mergedSessions: Math.min(lists.lastIndexOf(0), lists.lastIndexOf(1)) + 1,
   };
 }
 
@@ -100,7 +114,8 @@ function ruleFacts(db, { projectId, path }) {
 
 /**
  * What the history of one file counts: its live Sessions, how they were verified, those without a decision, those that
- * changed many files, their pending items, how the Sessions wrote the path, and the rules it chooses from.
+ * changed many files, their pending items, how the Sessions wrote the path and how many wrote it with a
+ * capital letter, and the rules it chooses from.
  * @param {DatabaseSync} db
  * @param {{ projectId: string, path: string }} file
  * @returns {AnswerFacts}
@@ -116,7 +131,8 @@ export function fileHistoryFacts(db, { projectId, path }) {
                   COUNT(*) FILTER (WHERE json_array_length(s.changed_files_json) > ${BROAD_CHANGE_FILES}) AS broadSessions,
                   COALESCE(SUM((SELECT COUNT(*) FROM outstanding_items i
                     WHERE i.source_session_id = s.id AND i.status = 'pending')), 0) AS pendingItems,
-                  COUNT(DISTINCT file.value) AS spellings
+                  COUNT(DISTINCT file.value) AS spellings,
+                  COUNT(*) FILTER (WHERE file.value <> lower(file.value)) AS capitalSessions
              FROM sessions s JOIN json_each(s.changed_files_json) file ON lower(file.value) = lower(?2)
             WHERE s.project_id = ?1 AND s.voided_at IS NULL`,
         )
@@ -225,22 +241,65 @@ export function hotspotFacts(db, { from, to, limit }) {
 
 /**
  * The Sessions whose stored text holds one word, live and voided: the substring comparison the search index stands in
- * for.
+ * for; and those of them in the weeks its first page of `limit` is read from.
  * @param {DatabaseSync} db
- * @param {{ word: string }} query
+ * @param {{ word: string, limit: number }} query
  * @returns {AnswerFacts}
  */
-export function textMatchFacts(db, { word }) {
+export function textMatchFacts(db, { word, limit }) {
   const holds = (/** @type {string} */ text) => `instr(lower(${text}), ?1) > 0`;
-  const matching = `SELECT COUNT(*) FROM sessions s WHERE (
-      ${holds("s.title")} OR ${holds("s.summary")}
-      OR EXISTS (SELECT 1 FROM json_tree(s.work_summary_json) line WHERE line.type = 'text' AND ${holds("line.value")})
-      OR EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file WHERE ${holds("file.value")})
-      OR EXISTS (SELECT 1 FROM work_events e WHERE e.session_id = s.id AND ${holds("e.summary")}))`;
+  const matches = /** @type {TextMatch[]} */ (
+    /** @type {unknown} */ (
+      db
+        .prepare(
+          `SELECT CAST(strftime('%s', s.completed_at) AS INTEGER) / ${WEEK_SECONDS} AS week, s.completed_at AS completed,
+                  s.walk_seq AS seq, s.voided_at IS NOT NULL AS voided
+             FROM sessions s WHERE (${holds("s.title")} OR ${holds("s.summary")}
+              OR EXISTS (SELECT 1 FROM json_tree(s.work_summary_json) line WHERE line.type = 'text' AND ${holds("line.value")})
+              OR EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file WHERE ${holds("file.value")})
+              OR EXISTS (SELECT 1 FROM work_events e WHERE e.session_id = s.id AND ${holds("e.summary")}))
+            ORDER BY week DESC, s.walk_seq DESC`,
+        )
+        .all(word)
+    )
+  );
+  const live = matches.filter(({ voided }) => !voided);
   return {
-    matches: countOf(db, `${matching} AND s.voided_at IS NULL`, word),
-    voidedMatches: countOf(db, `${matching} AND s.voided_at IS NOT NULL`, word),
+    matches: live.length,
+    voidedMatches: matches.length - live.length,
+    ...firstPageFacts(matches, live, limit),
   };
+}
+
+/**
+ * What the first page of a text search reads: the index gives the matches by week and then by number, so the week that
+ * holds the last of the first `limit` is read whole, oldest number first, and the page keeps the newest `limit` so far.
+ * `pageChanges` are the matches that took the place of another on the way.
+ * @param {TextMatch[]} matches in the order of the index
+ * @param {TextMatch[]} live those of them that are not voided
+ * @param {number} limit
+ * @returns {AnswerFacts}
+ */
+function firstPageFacts(matches, live, limit) {
+  const oldestWeek = live[Math.min(limit, live.length) - 1]?.week ?? Infinity;
+  const read = matches.filter(({ week }) => week >= oldestWeek);
+  /** @type {TextMatch[]} */
+  const page = [];
+  let pageChanges = 0;
+  const newestFirst = (/** @type {TextMatch} */ a, /** @type {TextMatch} */ b) =>
+    compareText(b.completed, a.completed) || b.seq - a.seq;
+  for (const match of read.filter(({ voided }) => !voided).toReversed()) {
+    const full = page.length === limit;
+    if (full && newestFirst(page[limit - 1], match) < 0) continue;
+    if (full) {
+      page.pop();
+      pageChanges += 1;
+    }
+    page.push(match);
+    page.sort(newestFirst);
+  }
+  const weekMatches = read.filter(({ voided }) => !voided).length;
+  return { weekMatches, weekVoided: read.length - weekMatches, pageMatches: page.length, pageChanges };
 }
 
 /**
@@ -289,8 +348,6 @@ export function recallFacts(db, { words }) {
         .split(/[^a-z0-9]+/)
         .includes(word),
     ).length;
-  // The read checks each text's project in the index of projects by status and ID.
-  const lastProject = db.prepare("SELECT id FROM projects ORDER BY status DESC, id DESC LIMIT 1").get()?.id;
   const textsOf = (/** @type {string} */ sql) =>
     /** @type {Array<{ id: string, project: string, a: string, b: string }>} */ (
       /** @type {unknown} */ (db.prepare(sql).all())
@@ -312,7 +369,6 @@ export function recallFacts(db, { words }) {
   return {
     sessionTexts: sessionTexts.length,
     knowledgeTexts: knowledgeTexts.length,
-    lastProjectTexts: texts.filter(({ project }) => project === lastProject).length,
     wordMatches,
     words: words.length,
     listedMatches: listed ? wordMatches : 0,
@@ -343,4 +399,35 @@ function feedbackFacts(db, ids) {
         .get(JSON.stringify(ids))
     )
   );
+}
+
+/**
+ * The stored copies of the raw texts that hold one of the words, one section each in the control data, and how many
+ * different texts they are.
+ * @param {DatabaseSync} db
+ * @param {{ words: string[] }} query
+ * @returns {AnswerFacts}
+ */
+export function rawCopyFacts(db, { words }) {
+  return /** @type {AnswerFacts} */ (
+    /** @type {unknown} */ (
+      db
+        .prepare(
+          `SELECT COUNT(*) AS copies, COUNT(DISTINCT r.content) AS texts FROM raw_snapshots r
+            WHERE EXISTS (SELECT 1 FROM json_each(?) word WHERE instr(r.content, word.value) > 0)`,
+        )
+        .get(JSON.stringify(words))
+    )
+  );
+}
+
+/**
+ * The Sessions a recall shows whose raw text holds the word: the first `limit` of them.
+ * @param {DatabaseSync} db
+ * @param {{ word: string, limit: number }} query
+ * @returns {AnswerFacts}
+ */
+export function shownRawFacts(db, { word, limit }) {
+  const holding = countOf(db, "SELECT COUNT(DISTINCT session_id) FROM raw_snapshots WHERE instr(content, ?) > 0", word);
+  return { shownDocuments: Math.min(limit, holding) };
 }

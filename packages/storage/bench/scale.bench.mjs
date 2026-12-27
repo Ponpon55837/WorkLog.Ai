@@ -9,7 +9,14 @@ import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { addAnswerControls } from "./lib/answer-controls.mjs";
 import { CASE_SHAPE, casesWithoutAnswers, judgeAnswers, readAnswerCosts } from "./lib/answer-costs.mjs";
-import { GRAPH_PAGE_SIZE, PAGE, answerCases, measureAnswer, measureControlShapes } from "./lib/answer-shapes.mjs";
+import {
+  GRAPH_PAGE_SIZE,
+  PAGE,
+  answerCases,
+  controlCases,
+  measureAnswer,
+  measureControlShapes,
+} from "./lib/answer-shapes.mjs";
 import {
   CALL_SAMPLE,
   callSample,
@@ -650,18 +657,25 @@ function measureFinalize(context, settle) {
 }
 
 /**
- * Measures the other shapes of the reads whose cost follows their answer, beside the case each of them has. It writes
- * the control projects, so it runs after every other measurement.
+ * Measures the cases asked of the control projects, which it returns, and the other shapes of the reads whose cost
+ * follows their answer, beside the case each of them has. It writes those projects, so it runs after every other
+ * measurement.
  */
 function measureAnswerControls(context, settle, rootOf) {
   const controls = addAnswerControls(context.store, rootOf);
   settle(context.store);
+  const cases = Object.entries(controlCases(context.store))
+    .filter(([name]) => !caseFilter || name.includes(caseFilter))
+    .map(([name, answer]) =>
+      measureCase(context, { name, items: 1, answer, run: answer.read, nonEmpty: (result) => result.hits.length > 0 }),
+    );
   const shapes = measureControlShapes(context.store, context.refs, controls, {
     costs: context.costs,
     names: Object.keys(context.answers),
     probe: context.probe,
   });
   for (const [name, measured] of Object.entries(shapes)) context.answers[name].push(...measured);
+  return cases;
 }
 
 /** The known violations that still excuse a gate: an entry whose every tier ends in a tombstone has left. */
@@ -806,11 +820,13 @@ async function measureTier(tier) {
     context.stats.timedPassMs = round(performance.now() - timedStarted, 0);
     const { callCases, ...finalize } = measureFinalize(context, settle);
     cases.push(...callCases);
-    measureAnswerControls(context, settle, (name) => {
-      const directory = join(root, tier, `answer-${name}`);
-      mkdirSync(directory);
-      return directory;
-    });
+    cases.push(
+      ...measureAnswerControls(context, settle, (name) => {
+        const directory = join(root, tier, `answer-${name}`);
+        mkdirSync(directory);
+        return directory;
+      }),
+    );
     const summary = {
       stats: context.stats,
       rssMb: round(process.memoryUsage().rss / 1048576, 0),

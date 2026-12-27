@@ -3,14 +3,23 @@ import {
   fileSessionsFacts,
   graphTotalsFacts,
   hotspotFacts,
+  rawCopyFacts,
   recallFacts,
   relatedWorkFacts,
+  shownRawFacts,
   textMatchFacts,
 } from "./answer-facts.mjs";
 import {
   BROAD_PATH,
+  COPIED_WORDS,
+  CROWDED_PATH,
+  CROWDED_WORD,
   JUDGED_PATH,
   JUDGED_WORD,
+  LARGEST_WORD,
+  MOST_HITS,
+  OTHER_CROWDED_PATH,
+  OTHER_SPELLING,
   RARE_WORD,
   SHARED_PATH,
   UNJUDGED_WORD,
@@ -117,8 +126,8 @@ const hotspots = (store, from, to, limit = 20) => ({
  */
 const textSearch = (store, word) => ({
   read: () => store.listSessionsPage({ query: word, page: 1, pageSize: PAGE }),
-  facts: () => textMatchFacts(store.databaseHandle, { word }),
-  answered: ({ pageInfo }) => ({ matches: pageInfo.total }),
+  facts: () => textMatchFacts(store.databaseHandle, { word, limit: PAGE }),
+  answered: ({ items, pageInfo }) => ({ matches: pageInfo.total, pageMatches: items.length }),
 });
 
 /**
@@ -146,6 +155,41 @@ const recall = (store, q) => ({
       (omitted.find(({ section }) => section === "knowledge")?.count ?? 0),
   }),
 });
+
+/**
+ * A recall of words that only raw texts hold, of which many Sessions have a copy.
+ * @param {Store} store
+ * @param {string[]} words
+ */
+const copiedText = (store, ...words) => ({
+  read: () => store.recall({ q: words.join(" "), limit: 8 }),
+  facts: () => rawCopyFacts(store.databaseHandle, { words }),
+  answered: () => ({}),
+});
+
+/**
+ * A recall whose every hit is a section of a largest document.
+ * @param {Store} store
+ * @param {number} limit
+ */
+const largestDocuments = (store, limit) => ({
+  read: () => store.recall({ q: LARGEST_WORD, limit }),
+  facts: () => shownRawFacts(store.databaseHandle, { word: LARGEST_WORD, limit }),
+  answered: ({ hits }) => ({ shownDocuments: hits.length }),
+});
+
+/**
+ * The scale case of each read asked of the control projects, by the name it has in scale-cases.json. Their data is the
+ * same at every tier, so the growth formulas say the read does not depend on the rest of the database.
+ * @param {Store} store
+ * @returns {Record<string, Omit<AnswerShape, "shape">>}
+ */
+export function controlCases(store) {
+  return {
+    "recall (same text)": copiedText(store, COPIED_WORDS.most),
+    "recall (largest documents)": largestDocuments(store, MOST_HITS),
+  };
+}
 
 /**
  * The scale case of each listed read, by the name it has in scale.bench.mjs.
@@ -193,6 +237,9 @@ function controlShapes(store, refs, controls) {
       { shape: "another file", ...graphPath(store, { projectId: big.id, path: warmPath }) },
       { shape: "a file of one Session", ...graphPath(store, { projectId: big.id, path: refs.coldPath }) },
       { shape: "no such file", ...graphPath(store, { projectId: big.id, path: absentPath }) },
+      { shape: "a Session of many files", ...graphPath(store, { projectId: controls.judged.id, path: JUDGED_PATH }) },
+      { shape: "another spelling", ...graphPath(store, { projectId: controls.judged.id, path: OTHER_SPELLING }) },
+      { shape: "two common spellings", ...graphPath(store, { projectId: controls.crowded.id, path: CROWDED_PATH }) },
     ],
     "fileHistory (hot file)": [
       { shape: "another file", ...fileHistory(store, big, pathAt(1)) },
@@ -200,6 +247,7 @@ function controlShapes(store, refs, controls) {
       { shape: "failed Sessions", ...fileHistory(store, controls.judged, JUDGED_PATH) },
       { shape: "a Session of many files", ...fileHistory(store, controls.judged, BROAD_PATH) },
       { shape: "Sessions without decisions", ...fileHistory(store, controls.few, SHARED_PATH) },
+      { shape: "two common spellings", ...fileHistory(store, controls.crowded, OTHER_CROWDED_PATH) },
       { shape: "a file of one Session", ...fileHistory(store, big, refs.coldPath) },
       { shape: "no such file", ...fileHistory(store, big, absentPath) },
     ],
@@ -216,7 +264,9 @@ function controlShapes(store, refs, controls) {
       { shape: "no Session", ...hotspots(store, "2030-01-01", "2030-01-31") },
     ],
     "sessions.list (query)": [
+      { shape: "another word", ...textSearch(store, "billing") },
       { shape: "nearly every Session", ...textSearch(store, "synthetic") },
+      { shape: "a crowded week", ...textSearch(store, CROWDED_WORD) },
       { shape: "a rare word", ...textSearch(store, RARE_WORD) },
       { shape: "no match", ...textSearch(store, ABSENT_WORD) },
     ],
@@ -236,6 +286,15 @@ function controlShapes(store, refs, controls) {
       { shape: "two judged Knowledge", ...recall(store, `${JUDGED_WORD} ${WITHDRAWN_WORD}`) },
       { shape: "a rare word", ...recall(store, RARE_WORD) },
       { shape: "no match", ...recall(store, ABSENT_WORD) },
+    ],
+    "recall (same text)": [
+      { shape: "fewer copies", ...copiedText(store, COPIED_WORDS.some) },
+      { shape: "one copy", ...copiedText(store, COPIED_WORDS.one) },
+      { shape: "two texts", ...copiedText(store, COPIED_WORDS.most, COPIED_WORDS.some) },
+    ],
+    "recall (largest documents)": [
+      { shape: "fewer hits", ...largestDocuments(store, 8) },
+      { shape: "one hit", ...largestDocuments(store, 1) },
     ],
   };
 }

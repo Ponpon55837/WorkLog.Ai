@@ -18,19 +18,6 @@
     },
     "statements": [
       {
-        "statement": "files",
-        "match": ["FROM json_each(?) ids CROSS JOIN graph_files g"],
-        "perRow": [
-          {
-            "fact": "files",
-            "steps": 5,
-            "counted": "aggregatedRows"
-          }
-        ],
-        "fixedSteps": 20,
-        "reason": "The total of files: one row of graph_files per file of the project, its Sessions summed on the way."
-      },
-      {
         "statement": "links",
         "match": ["COUNT(*)", "CROSS JOIN session_links l"],
         "perRow": [
@@ -108,16 +95,24 @@
     "statements": [
       {
         "statement": "Sessions of the file",
-        "match": ["SELECT sp.session_id AS id, sp.file_count"],
+        "match": ["sp.broad AS broad, CASE WHEN s.project_id = $project"],
         "perRow": [
           {
             "fact": "sessions",
-            "steps": 22,
+            "steps": 40,
             "counted": "rows"
+          },
+          {
+            "fact": "mergedSessions",
+            "steps": 2
+          },
+          {
+            "fact": "otherSpellings",
+            "steps": 6
           }
         ],
-        "fixedSteps": 15,
-        "reason": "An index row per Session of the file and the Session's own row, to leave out a voided one."
+        "fixedSteps": 45,
+        "reason": "An index row per Session of the file and the Session's own row, to leave out a voided one. The Sessions of many files are a list of their own, merged with the rest by time; a Session of another spelling is passed over in the index."
       }
     ]
   },
@@ -135,11 +130,11 @@
     "statements": [
       {
         "statement": "totals of the file",
-        "match": ["sp.verification_status AS status, COUNT(*) AS sessions"],
+        "match": ["SELECT sp.status, COUNT(*) AS sessions"],
         "perRow": [
           {
             "fact": "sessions",
-            "steps": 74,
+            "steps": 78,
             "counted": "aggregatedRows"
           },
           {
@@ -147,21 +142,21 @@
             "steps": 1
           },
           {
-            "fact": "broadSessions",
-            "steps": -1
-          },
-          {
             "fact": "pendingItems",
             "steps": 3
           },
           {
+            "fact": "capitalSessions",
+            "steps": -1
+          },
+          {
             "fact": "statuses",
-            "steps": 19,
+            "steps": 17,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 30,
-        "reason": "A row per Session of the file: whether it has a decision is read from its own row and its pending items are counted one by one. A Session whose list of decisions is empty takes one step more, one that changed over 20 files one less."
+        "fixedSteps": 43,
+        "reason": "A row per Session of the file: whether it has a decision is read from its own row and its pending items are counted one by one. A Session whose list of decisions is empty takes one step more, one that wrote the path with a capital letter one less."
       },
       {
         "statement": "spellings of the file",
@@ -169,8 +164,12 @@
         "perRow": [
           {
             "fact": "sessions",
-            "steps": 18,
+            "steps": 25,
             "counted": "aggregatedRows"
+          },
+          {
+            "fact": "capitalSessions",
+            "steps": -1
           },
           {
             "fact": "spellings",
@@ -178,8 +177,8 @@
             "counted": "rows"
           }
         ],
-        "fixedSteps": 29,
-        "reason": "A row per Session of the file, sorted into a group per way the Sessions wrote the path."
+        "fixedSteps": 39,
+        "reason": "A row per Session of the file, sorted into a group per way the Sessions wrote the path. One that wrote it with a capital letter takes one step less."
       },
       {
         "statement": "rules that may apply",
@@ -200,10 +199,10 @@
           },
           {
             "fact": "pathParts",
-            "steps": 9
+            "steps": 12
           }
         ],
-        "fixedSteps": 59,
+        "fixedSteps": 82,
         "reason": "A seek per part of the path, then an index row and the Knowledge itself per rule found, sorted by its last change. A rule for a file of the same name in another folder is found too, and left out only by the matcher."
       }
     ]
@@ -226,19 +225,19 @@
         "perRow": [
           {
             "fact": "changes",
-            "steps": 37
+            "steps": 38
           },
           {
             "fact": "leftOutChanges",
-            "steps": 9
+            "steps": 12
           },
           {
             "fact": "unpassedChanges",
-            "steps": -1
+            "steps": 1
           },
           {
             "fact": "sessions",
-            "steps": 6
+            "steps": 10
           },
           {
             "fact": "files",
@@ -258,21 +257,21 @@
             "steps": 18
           }
         ],
-        "fixedSteps": 41,
+        "fixedSteps": 38,
         "reason": "A row per change of the range, sorted into a group per file, a seek per Session and per tracked project. The changes of a Session of over 20 files are read and left out. A file that enters a full list pushes one out (rankChanges)."
       },
       {
         "statement": "newest Sessions of a listed file",
-        "match": ["SELECT s.session_id, s.path_exact, s.verification_status FROM session_paths s"],
+        "match": ["SELECT sp.session_walk_seq, sp.path_exact, sp.status FROM session_paths sp"],
         "executions": "listedFiles",
         "perRow": [
           {
             "fact": "listedFiles",
-            "steps": 20
+            "steps": 32
           },
           {
             "fact": "previews",
-            "steps": 12,
+            "steps": 22,
             "counted": "rows"
           },
           {
@@ -285,11 +284,11 @@
       },
       {
         "statement": "titles of the shown Sessions",
-        "match": ["SELECT s.id, s.project_id, s.title, s.completed_at FROM json_each(?) ids"],
+        "match": ["SELECT s.id, s.walk_seq, s.project_id, s.title, s.completed_at FROM json_each(?) ids"],
         "perRow": [
           {
             "fact": "previewedSessions",
-            "steps": 12,
+            "steps": 14,
             "counted": "rows"
           }
         ],
@@ -316,16 +315,41 @@
         "perRow": [
           {
             "fact": "matches",
-            "steps": 13,
+            "steps": 10,
             "counted": "aggregatedRows"
           },
           {
             "fact": "voidedMatches",
-            "steps": 10
+            "steps": 7
           }
         ],
-        "fixedSteps": 15,
+        "fixedSteps": 14,
         "reason": "Every match is a row of the full-text index and a seek of its Session, to leave out a voided one. The work inside the full-text index is no VM step, so this number does not show it."
+      },
+      {
+        "statement": "the first page",
+        "match": ["SELECT s.id, s.completed_at, s.walk_seq FROM session_text_fts f"],
+        "perRow": [
+          {
+            "fact": "weekMatches",
+            "steps": 22,
+            "counted": "rows"
+          },
+          {
+            "fact": "weekVoided",
+            "steps": 7
+          },
+          {
+            "fact": "pageMatches",
+            "steps": 22
+          },
+          {
+            "fact": "pageChanges",
+            "steps": 4
+          }
+        ],
+        "fixedSteps": 59,
+        "reason": "The index gives the matches week by week, so the week of the page's last Session is read whole and sorted by time. The matches of that page are read once before, to find the week."
       }
     ]
   },
@@ -347,11 +371,11 @@
     "statements": [
       {
         "statement": "Sessions that share a file",
-        "match": ["SELECT sp.session_id AS id, COUNT(*) AS bound"],
+        "match": ["SELECT sp.session_walk_seq AS session, COUNT(*) AS bound"],
         "perRow": [
           {
             "fact": "sharedFiles",
-            "steps": 31,
+            "steps": 48,
             "counted": "aggregatedRows"
           },
           {
@@ -361,10 +385,10 @@
           },
           {
             "fact": "files",
-            "steps": 26
+            "steps": 41
           }
         ],
-        "fixedSteps": 45,
+        "fixedSteps": 62,
         "reason": "An index row per (Session, shared file), a group per Session, and a seek per file of the start Session."
       }
     ]
@@ -387,21 +411,17 @@
         "perRow": [
           {
             "fact": "sessionTexts",
-            "steps": 37,
+            "steps": 50,
             "counted": "rows"
           },
           {
             "fact": "knowledgeTexts",
-            "steps": 39,
+            "steps": 52,
             "counted": "rows"
-          },
-          {
-            "fact": "lastProjectTexts",
-            "steps": -1
           }
         ],
-        "fixedSteps": 16,
-        "reason": "Every text that holds a word is scored before the best 8 are known: its row and the row of its owner, one step less for a text of the last tracked project. The scoring inside the full-text index is no VM step, so this number does not show it."
+        "fixedSteps": 26,
+        "reason": "Every text that holds a word is scored before the best 8 are known: its row and the row of its owner. The scoring inside the full-text index is no VM step, so this number does not show it."
       },
       {
         "statement": "matches of a word",
@@ -470,6 +490,47 @@
         ],
         "fixedSteps": 30,
         "reason": "A seek per ranked Knowledge, a row per feedback of it, withdrawn or not, and a group per Knowledge with feedback that counts. A contradiction takes one step more than a confirmation."
+      }
+    ]
+  },
+  "recall (same text)": {
+    "gates": {},
+    "statements": [
+      {
+        "statement": "copies of the texts found",
+        "match": ["FROM json_each(?) wanted CROSS JOIN search_raw_chunks raw"],
+        "perRow": [
+          {
+            "fact": "copies",
+            "steps": 18,
+            "counted": "rows"
+          },
+          {
+            "fact": "texts",
+            "steps": 5
+          }
+        ],
+        "fixedSteps": 16,
+        "reason": "Which Session of the project had a text first: an index row and the document of each copy, sorted, whatever the number of hits."
+      }
+    ]
+  },
+  "recall (largest documents)": {
+    "gates": {},
+    "statements": [
+      {
+        "statement": "the matched column",
+        "match": ["SELECT content FROM raw_snapshots"],
+        "executions": "shownDocuments",
+        "perRow": [
+          {
+            "fact": "shownDocuments",
+            "steps": 16,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per document shown: only the column the hit is in is read again, and once however many of its sections hold the word."
       }
     ]
   }
