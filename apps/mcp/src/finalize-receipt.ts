@@ -67,7 +67,7 @@ const OID: Leaf = { width: 66 };
  */
 const NEXT_ACTIONS = {
   complete_start_record: "start record saved; finalize again, same key, to complete it",
-  started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence",
+  started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence; never estimate",
   verification_missing:
     "work_update_session_metadata { sessionId, verification } with the confirmed result, or not_run",
   changed_files_unconfirmed:
@@ -93,11 +93,11 @@ const COUNT_MEANINGS = {
   notNeeded: "own pending items closed as not_needed",
   linkWarnings: "links not written; compare links in work_get_session",
   knowledgeWarnings: "Knowledge ids not recorded; compare in work_get_session",
-  timestampWarnings: "times not applied or unusual; compare in work_get_session",
+  timestampWarnings: "times not applied or unusual; compare startedAt and completedAt in work_get_session",
   changeStatusMissing: "changed files without a status now; see change_status_missing",
   serverObservedChanges: "statuses the server added from Git",
   baselineExcluded: "baseline paths left out",
-  baselineReattributed: "baseline paths kept: edited again",
+  baselineReattributed: "baseline paths kept: you edited them again",
   privateTagsUnclosed: "opening <private> tags saved as text (private-content guide)",
   privateTagsStray: "closing <private> tags as text",
 } as const;

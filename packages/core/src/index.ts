@@ -2362,8 +2362,9 @@ export interface FinalizedSessionResult {
   elsewhere?: true;
   /** The request named a folder that is not registered: the project is the one that follows its repository's worktrees. */
   attributed?: true;
-  /** Why the write stored no Git facts when the request sent none (never when facts were stored). */
+  /** Why the write stored no Git facts when the request sent none. A repeat drops it once the record has a commit. */
   gitOmitted?: "backfill" | "multiple_worktrees" | "unreadable";
+  /** Only in the answer of the call that writes. */
   startedAtSource?: "reported" | "events" | "server_observed";
   redactions?: RedactionSummary;
   verificationFollowUp?: VerificationFollowUp;
