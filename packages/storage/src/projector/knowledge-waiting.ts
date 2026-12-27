@@ -19,7 +19,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { KNOWLEDGE_STATUSES } from "@work-intelligence/core";
+import { KNOWLEDGE_STATUSES, MAX_APPLIES_TO_ENTRIES } from "@work-intelligence/core";
 import { appliesToAnchor, appliesToLookupKeys, segmentsOf } from "../applies-to-keys.js";
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
 import { byRowid, throughIndex } from "../database-schema.js";
@@ -34,6 +34,9 @@ import type { PathRow } from "./session-paths.js";
 
 /** Of the newest changes of a path at most one is a Knowledge's own, as a Session has one counted row per path. */
 const CHANGES_PER_PATH_LIMIT = 3;
+
+/** More anchors than a rule may be written with are compared in memory, where the cost does not follow their number. */
+const ANCHORS_IN_SQL = MAX_APPLIES_TO_ENTRIES;
 
 /** Bytes of a sha256 that tell one name and root of a project from another. */
 const CONTEXT_HASH_BYTES = 8;
@@ -278,23 +281,45 @@ export function subjectIndex(subjects: readonly Subject[]): (path: string) => It
 }
 
 /**
+ * What a path key holds when one of `subjects` matches the path, as an SQL condition with its parameters:
+ *   matches(P, path) => anchor(P) is a segment of the path (`subjectIndex`) => anchor(P) is a substring of its key
+ * since `normalizePath` only cuts the ends off a key, which `pathKey` leaves as it is. A pattern without an anchor may
+ * match any path, so with one the condition holds always.
+ */
+export function mayMatchSql(key: string, subjects: readonly Subject[]): { sql: string; anchors: readonly string[] } {
+  const anchors = [...new Set(subjects.flatMap(({ patterns }) => patterns.map(appliesToAnchor)))];
+  if (anchors.length === 0 || anchors.length > ANCHORS_IN_SQL || anchors.includes(""))
+    return { sql: "TRUE", anchors: [] };
+  return { sql: `(${anchors.map(() => `instr(${key}, ?)`).join(" OR ")})`, anchors };
+}
+
+/**
  * The paths of a project that a subject matches, the newest change first (`path_stats.last_changed_at` bounds every
  * change of a path), each with the subjects that still need a path of that bound; it ends when none does. A subject that
  * needs one no more never does again. The subjects are of one project. O(the paths passed + the
  * matches), at worst every distinct path, whatever the number of subjects.
+ *
+ * With `since`, a time up to which no subject ever needs a path, the statement itself ends there and passes over the
+ * paths that cannot match. A caller whose need rises as it reads gives none: a path passed over could not end the walk.
  */
 export function* matchedPaths(
   db: DatabaseSync,
   subjects: readonly Subject[],
   needs: (subject: Subject, bound: number) => boolean,
+  since?: number,
 ): Generator<{ readonly key: string; readonly path: string; readonly matched: readonly Subject[] }> {
   const { project, context } = subjects[0]!;
+  const { sql, anchors } = mayMatchSql("p.path_key", subjects);
   const paths = db
     .prepare(
       `SELECT p.path_key, p.last_changed_at FROM ${throughIndex("idx_path_stats_newest", "p")}
-       WHERE p.project = ? ORDER BY p.last_changed_at DESC`,
+       WHERE p.project = ? ${since === undefined ? "" : `AND p.last_changed_at > ? AND ${sql}`}
+       ORDER BY p.last_changed_at DESC`,
     )
-    .iterate(project) as Iterable<{ path_key: string; last_changed_at: number }>;
+    .iterate(project, ...(since === undefined ? [] : [since, ...anchors])) as Iterable<{
+    path_key: string;
+    last_changed_at: number;
+  }>;
   // Keyed at the first path: a project without any costs its long patterns nothing.
   let candidatesOf: ReturnType<typeof subjectIndex> | undefined;
   const open = new Set(subjects);

@@ -23,6 +23,7 @@ import {
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
 import {
   matchedPaths,
+  mayMatchSql,
   PATTERN_ROW_SQL,
   PROJECT_OF_ROW,
   toSubject,
@@ -82,6 +83,31 @@ export interface ShownChanges {
   /** How many of them changed a path the Knowledge names; absent when there was too much text to compare. */
   readonly direct?: number;
   readonly newest: readonly AgentReviewLaterSession[];
+}
+
+/** The later Sessions of one Knowledge by number alone. */
+export interface LaterCount {
+  readonly sessions: number;
+  /** How many of them changed a path the Knowledge names; absent when there was too much text to compare. */
+  readonly direct?: number;
+}
+
+/** A path of the project that the Knowledge covers and a later Session changed. */
+interface ChangedPath {
+  readonly hash: number;
+  readonly key: string;
+  /** As the patterns are compared with it. */
+  readonly path: string;
+  /** Another path has rows under the same hash, so the rows of this one are told by their text. */
+  readonly shared: boolean;
+}
+
+/** What the rows under the hash of a path say: 0 or 1 each. */
+interface ChangedFact {
+  readonly asked: number;
+  readonly shared: number;
+  /** One of them is of a later Session, whatever the path. */
+  readonly later: number;
 }
 
 interface LaterRow {
@@ -266,7 +292,7 @@ function changesOf(db: DatabaseSync, group: readonly Subject[]): Map<Subject, Ma
          AND sp.path_key = json_extract(asked.value, '$[1]')`,
   );
   const found = new Map(group.map((subject) => [subject, new Map<number, SessionChange>()]));
-  const matching = matchedPaths(db, group, ({ baseline }, bound) => bound > baseline);
+  const matching = matchedPaths(db, group, ({ baseline }, bound) => bound > baseline, since);
   for (const batch of inBatches(matching, PATHS_PER_READ)) {
     const keys = JSON.stringify(batch.map(({ key }) => [pathHash(projectId, key), key]));
     for (const { asked, at, seq, exact } of laterOf.iterate(keys, since, project) as unknown as Iterable<LaterRow>) {
@@ -286,20 +312,90 @@ function changesOf(db: DatabaseSync, group: readonly Subject[]): Map<Subject, Ma
   return found;
 }
 
-/** The later Sessions that changed a path the Knowledge names; undefined when there was too much text to compare. */
-function directSessions(
+/** Those of `changed`, paths as the patterns are compared with, that the Knowledge names; undefined for too much text. */
+function directPaths(
   { patterns, context }: Subject,
   text: KnowledgeTextRow,
-  changes: readonly SessionChange[],
-): Set<number> | undefined {
+  changed: Iterable<string>,
+): Set<string> | undefined {
   const budget = createAppliesToBudget();
   const plain = patterns.filter((pattern) => !isAppliesToGlob(pattern));
   const mentions = mentionSetOf(text, plain, [context], budget);
-  const paths = [...new Set(changes.flatMap((change) => change.paths))];
+  const paths = [...new Set(changed)];
   const flags = mentions && directFlags(mentions, paths, true, budget);
-  if (!flags) return undefined;
-  const direct = new Set(paths.filter((_, index) => flags[index]));
-  return new Set(changes.filter((change) => change.paths.some((path) => direct.has(path))).map(({ seq }) => seq));
+  return flags && new Set(paths.filter((_, index) => flags[index]));
+}
+
+/** The later Sessions that changed a path the Knowledge names; undefined when there was too much text to compare. */
+function directSessions(
+  subject: Subject,
+  text: KnowledgeTextRow,
+  changes: readonly SessionChange[],
+): Set<number> | undefined {
+  const direct = directPaths(
+    subject,
+    text,
+    changes.flatMap((change) => change.paths),
+  );
+  return (
+    direct && new Set(changes.filter((change) => change.paths.some((path) => direct.has(path))).map(({ seq }) => seq))
+  );
+}
+
+/**
+ * The later Sessions that changed one of `paths`, by their `walk_seq`: a union, as one Session may have changed several.
+ * A path that shares its hash is read by the text of its rows, the others from the index alone.
+ */
+function sessionsThatChanged(
+  db: DatabaseSync,
+  { project, baseline, ownSeq }: Subject,
+  paths: readonly ChangedPath[],
+): Set<number> {
+  const sessions = new Set<number>();
+  for (const shared of [false, true]) {
+    const statement = db.prepare(
+      `SELECT DISTINCT sp.session_walk_seq AS seq
+       FROM json_each(?) AS asked CROSS JOIN ${throughIndex("idx_session_paths_key", "sp")}
+         ON sp.key_hash = json_extract(asked.value, '$[0]') AND sp.counted = 1 AND sp.completed_at > ?
+         ${shared ? "AND sp.project = ? AND sp.path_key = json_extract(asked.value, '$[1]')" : ""}`,
+    );
+    const asked = paths.filter((path) => path.shared === shared);
+    for (const batch of inBatches(asked, PATHS_PER_READ)) {
+      const keys = JSON.stringify(batch.map(({ hash, key }) => [hash, key]));
+      const rows = statement.iterate(keys, baseline, ...(shared ? [project] : [])) as Iterable<{ seq: number }>;
+      for (const { seq } of rows) if (seq !== ownSeq) sessions.add(seq);
+    }
+  }
+  return sessions;
+}
+
+/**
+ * The paths the subject matches that a later Session changed, its own left out. The rows under a hash are all of one
+ * path exactly when they are as many as `path_stats` counts for it, since the rows of the path are among them.
+ */
+function changedPaths(db: DatabaseSync, subject: Subject): ChangedPath[] {
+  const { project, projectId, baseline, ownSeq } = subject;
+  const rowsOf = (condition: string) =>
+    `FROM ${throughIndex("idx_session_paths_key", "sp")}
+     WHERE sp.key_hash = json_extract(asked.value, '$[0]') AND sp.counted = 1 ${condition}`;
+  const statement = db.prepare(
+    `SELECT asked.key AS asked, p.session_count <> (SELECT COUNT(*) ${rowsOf("")}) AS shared,
+       EXISTS (SELECT 1 ${rowsOf("AND sp.completed_at > ? AND sp.session_walk_seq IS NOT ?")}) AS later
+     FROM json_each(?) AS asked CROSS JOIN ${byRowid("path_stats", "p")}
+       ON p.project = ? AND p.path_key = json_extract(asked.value, '$[1]')`,
+  );
+  const changed: ChangedPath[] = [];
+  const matching = matchedPaths(db, [subject], (_, bound) => bound > baseline, baseline);
+  for (const batch of inBatches(matching, PATHS_PER_READ)) {
+    const hashed = batch.map(({ key, path }) => ({ hash: pathHash(projectId, key), key, path }));
+    const keys = JSON.stringify(hashed.map(({ hash, key }) => [hash, key]));
+    const facts = statement.iterate(baseline, ownSeq, keys, project) as unknown as Iterable<ChangedFact>;
+    for (const { asked, shared, later } of facts) {
+      const path = { ...hashed[asked]!, shared: shared === 1 };
+      if (path.shared ? sessionsThatChanged(db, subject, [path]).size > 0 : later === 1) changed.push(path);
+    }
+  }
+  return changed;
 }
 
 /** The id and title of each Session, by its `walk_seq`. */
@@ -362,6 +458,29 @@ export function shownChanges(db: DatabaseSync, ids: readonly string[], shown: nu
 }
 
 /**
+ * How many later Sessions a stale record has, as many as `shownChanges` lists, without reading one of them. The cost
+ * follows the project's paths changed since the baseline and the rows of those that match, in their index alone.
+ */
+export function countLaterSessions(db: DatabaseSync, id: string): LaterCount | undefined {
+  const [subject] = subjectsOf(db, [id]);
+  if (!subject) return undefined;
+  const changed = changedPaths(db, subject);
+  const sessions = sessionsThatChanged(db, subject, changed).size;
+  const [text] = knowledgeTextRows(db, [id]);
+  const direct = directPaths(
+    subject,
+    text!,
+    changed.map(({ path }) => path),
+  );
+  if (!direct) return { sessions };
+  const named = changed.filter(({ path }) => direct.has(path));
+  return {
+    sessions,
+    direct: named.length === changed.length ? sessions : sessionsThatChanged(db, subject, named).size,
+  };
+}
+
+/**
  * The live Sessions after the baseline that list too many files to count and changed what the Knowledge covers. They
  * flag nothing. The cost follows the project's Sessions since the baseline, so it is for a record opened by itself.
  */
@@ -375,6 +494,7 @@ export function broadChangesSince(db: DatabaseSync, id: string): number {
   if (!row) return 0;
   const subject = toSubject(row);
   if (subject.patterns.length === 0) return 0;
+  const { sql, anchors } = mayMatchSql("sp.path_key", [subject]);
   const rows = db
     .prepare(
       `SELECT sp.session_walk_seq AS session, sp.path_key AS key
@@ -382,9 +502,9 @@ export function broadChangesSince(db: DatabaseSync, id: string): number {
        CROSS JOIN ${byRowid("session_paths", "sp")} ON ${pathsOfSession("s.walk_seq")}
        WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at > ? AND s.walk_seq IS NOT ?
          AND (SELECT sp.broad FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("s.walk_seq")} LIMIT 1)
-         AND sp.changed AND sp.key_head`,
+         AND sp.changed AND sp.key_head AND ${sql}`,
     )
-    .iterate(subject.projectId, new Date(subject.baseline).toISOString(), subject.ownSeq) as Iterable<{
+    .iterate(subject.projectId, new Date(subject.baseline).toISOString(), subject.ownSeq, ...anchors) as Iterable<{
     session: number;
     key: string;
   }>;
