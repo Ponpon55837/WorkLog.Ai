@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -45,4 +46,67 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
     const again = store.exportProjectData({ type: "all" });
     expect(again.tables.session_work_summary_updates[0]!.work_summary_json).toBe(cell);
   });
+
+  it.each(["changed_files_json", "changed_files_provenance_json", "changed_file_changes_json"])(
+    "reads JSON null in %s as no entry, and merges into it",
+    (column) => {
+      const store = imported(path, (tables) => tables.sessions.forEach((row) => (row[column] = "null")));
+      const sessionId = String(world.tables.sessions[0]!.id);
+      const before = store.getSessionById(sessionId)!;
+      for (const list of [before.changedFiles, before.changedFilesProvenance, before.changedFileChanges])
+        expect(Array.isArray(list)).toBe(true);
+      const result = store.updateSessionMetadata({ sessionId, changedFilesMode: "merge", changedFiles: ["b.ts"] });
+      expect(result.outcome).toBe("updated");
+      expect(store.getSessionById(sessionId)!.changedFiles).toContain("b.ts");
+    },
+  );
+
+  it("shows no review, withdrawal, verification or earlier snapshot for a JSON null", () => {
+    const store = imported(path, (tables) => {
+      tables.knowledge_feedback = [];
+      for (const row of tables.knowledge)
+        Object.assign(row, { review_json: "null", convention_withdrawal_json: "null" });
+      for (const row of tables.sessions) row.verification_json = "null";
+      for (const row of tables.session_verification_updates) row.previous_json = "null";
+      for (const row of tables.knowledge_audit) row.before_json = "null";
+    });
+    const found = store.searchKnowledge({ limit: 100 });
+    if (found.outcome !== "knowledge") throw new Error("Expected the Knowledge");
+    expect(found.items.length).toBeGreaterThan(0);
+    for (const knowledge of found.items) {
+      expect(knowledge).not.toHaveProperty("review");
+      expect(knowledge).not.toHaveProperty("conventionWithdrawal");
+    }
+    const { tables } = store.exportProjectData({ type: "all" });
+    expect(tables.sessions.map((row) => row.verification_json)).toEqual(tables.sessions.map(() => null));
+    expect(tables.session_verification_updates.map((row) => row.previous_json)).toEqual(
+      tables.session_verification_updates.map(() => null),
+    );
+    expect(tables.knowledge_audit.map((row) => row.before_json)).toEqual(tables.knowledge_audit.map(() => null));
+  });
+
+  it("reads the null parts of a verification as undeclared, and the same verification again changes nothing", () => {
+    const store = imported(path, (tables) => {
+      for (const row of tables.sessions) row.verification_json = '{"status":"passed","summary":null,"gaps":null}';
+    });
+    const sessionId = String(world.tables.sessions[0]!.id);
+    expect(store.getSessionById(sessionId)!.verification).toEqual({ status: "passed" });
+    store.updateSessionMetadata({ sessionId, verification: { status: "passed", gaps: ["a"] } });
+    expect(store.getSessionById(sessionId)!.verification).toEqual({ status: "passed", gaps: ["a"] });
+  });
+});
+
+it("invents no review or withdrawal for a value a database already holds that is no object", () => {
+  const store = imported("bundle", () => {});
+  const { db } = store as unknown as { db: DatabaseSync };
+  for (const value of ["null", "[]", "5", "{"]) {
+    db.prepare("UPDATE knowledge SET review_json = @value, convention_withdrawal_json = @value").run({ value });
+    const found = store.searchKnowledge({ limit: 100 });
+    if (found.outcome !== "knowledge") throw new Error("Expected the Knowledge");
+    expect(found.items.length).toBeGreaterThan(0);
+    for (const knowledge of found.items) {
+      expect(knowledge, value).not.toHaveProperty("review");
+      expect(knowledge, value).not.toHaveProperty("conventionWithdrawal");
+    }
+  }
 });

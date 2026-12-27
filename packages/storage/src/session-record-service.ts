@@ -58,7 +58,7 @@ import {
   carryStoredChanges,
   withStoredProvenance,
   normalizeVerification,
-  parseJson,
+  parseVerification,
   parseWorkSummarySections,
   normalizeWorkSummaryPatch,
   normalizeWorkSummaryDecisions,
@@ -372,7 +372,7 @@ export class SessionRecordService {
           checkout: string | null;
         }
       | undefined;
-    const previous = parseJson<VerificationSummary | undefined>(row?.verification_json ?? null, undefined);
+    const previous = parseVerification(row?.verification_json ?? null);
     const result = redactUpdatedValue(
       normalizeVerification(verification),
       storedShape("sessions", "verification_json"),

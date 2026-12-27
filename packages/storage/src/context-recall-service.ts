@@ -67,6 +67,7 @@ import {
 import type { SessionListOptions } from "./session-repository.js";
 import type { RankedMatches, RecallComputation, SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
+import { parseJson } from "./stored-json.js";
 import {
   LINK_READ_RANGES,
   linkCandidates,
@@ -204,17 +205,6 @@ interface ContextRecallStoreReader {
   };
   hotspotHints(projectId: string, paths: readonly string[]): BesideRead<HintAnswer>;
   withSharedReads<T>(read: () => T): T;
-}
-
-function parseJson<T>(value: string | null, fallback: T): T {
-  if (!value) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
 }
 
 function truncateAtSentenceBoundary(text: string, limit: number): { text: string; truncated: boolean } {

@@ -56,6 +56,7 @@ import { getReportRange } from "./report-utils.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { redactFields } from "./secret-redaction.js";
+import { parseJson } from "./stored-json.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionRepository } from "./session-repository.js";
 import {
@@ -165,17 +166,6 @@ type SynthesisSnapshotRow = {
   content: string;
   captured_at: string;
 };
-
-function parseJson<T>(value: string | null, fallback: T): T {
-  if (!value) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}
 
 /**
  * The summaries `walk` reads (alias `s`), each with its request (`r`, for the zone label of its calendar) and its

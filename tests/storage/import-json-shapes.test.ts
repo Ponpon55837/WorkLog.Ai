@@ -173,6 +173,12 @@ const CASES: Partial<Record<ProjectDataTable, Record<string, ColumnCase>>> = {
   },
 };
 
+/** Every column the database lets be SQL NULL. */
+const NULLABLE = new Set<string>();
+/** JSON null in a column that may be SQL NULL is stored as that; in the others it stays, and is read as absent. */
+const storedValue = (table: string, column: string, value: string): string | null =>
+  value === "null" && NULLABLE.has(`${table}.${column}`) ? null : value;
+
 /** An import computes this column from the usage reports of the file, so it does not keep the file's value. */
 const COMPUTED = "knowledge.review_json";
 /** Absent only with its whole table: a row of it always has its results. */
@@ -234,6 +240,10 @@ beforeAll(() => {
   const { store } = seedProjectDataWorld(directory);
   stores.push(store);
   world = store.exportProjectData({ type: "all" });
+  const db = (store as unknown as { db: DatabaseSync }).db;
+  for (const { table, column } of COLUMNS)
+    if (db.prepare(`SELECT 1 FROM pragma_table_info(?) WHERE name = ? AND "notnull" = 0`).get(table, column))
+      NULLABLE.add(`${table}.${column}`);
 });
 
 afterAll(() => {
@@ -296,7 +306,7 @@ describe("the shape of every JSON column of an import (#659)", () => {
         expect(
           { table, column, ...db.prepare(`SELECT ${column} AS value FROM ${table} WHERE id = ?`).get(id) },
           `turn ${turn}`,
-        ).toEqual({ table, column, value });
+        ).toEqual({ table, column, value: storedValue(table, column, value) });
     }
   });
 

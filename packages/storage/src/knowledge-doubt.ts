@@ -22,8 +22,8 @@ import {
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { parseJson } from "./session-record-codecs.js";
 import { compareSqlText } from "./sql-text-order.js";
+import { parseJson, parseStoredObject } from "./stored-json.js";
 
 export type InDoubtKnowledge = Pick<
   KnowledgeRecord,
@@ -53,6 +53,7 @@ interface InDoubtRow {
 }
 
 function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
+  const review = parseStoredObject<KnowledgeReview>(row.review_json);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -60,9 +61,7 @@ function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
     title: row.title,
     updatedAt: row.updated_at,
     appliesTo: parseJson<string[]>(row.applies_to_json, []),
-    ...(row.review_json
-      ? { review: parseJson<KnowledgeReview>(row.review_json, { reason: "contradicted", at: "" }) }
-      : {}),
+    ...(review ? { review } : {}),
     ...(row.latest_session_id === null
       ? {}
       : {
