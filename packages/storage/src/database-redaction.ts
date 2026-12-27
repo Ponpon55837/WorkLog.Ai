@@ -562,6 +562,11 @@ class RowsTooLarge {
   }
 }
 
+/** The check of a cleanup's rows. The content rules alone never add to what an export already measures, so need none. */
+function tooLargeCheck(database: DatabaseSync, scope: PrivateBlockCleanupScope | undefined): RowsTooLarge | undefined {
+  return scope === undefined ? undefined : new RowsTooLarge(database);
+}
+
 interface RowPlace {
   session: string;
   project: string;
@@ -905,8 +910,7 @@ function applyToDatabase(
   const dirty = new Set<string>();
   const lists = readSessionLists(database, inScope, scopedFields, scope !== undefined);
   const listCounts: RedactedListCounts = {};
-  // The content rules alone never add to what an export already measures: only a cleanup's markers do.
-  const tooLarge = scope === undefined ? undefined : new RowsTooLarge(database);
+  const tooLarge = tooLargeCheck(database, scope);
   /** The items each Session's field takes from its listed rows. */
   const followed = new Map<string, Map<string, Map<number, string>>>();
   const count = (owner: string, table: string, record: string, field: string, hidden: RedactionSummary) => {
