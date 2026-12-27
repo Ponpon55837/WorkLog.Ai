@@ -6413,6 +6413,16 @@
       },
       "issue": "#659",
       "reason": "A file's Sessions are counted from path_stats again instead of row by row: vmSteps 12,268 -> 10,998. Six reads more, one row each: the kept count and the rows it leaves out (twice: +4), the project's number once more (+1) and its Sessions counted to 16 before the budget (+1). The first round to 16 changes nothing in this case; it is what makes a common file with a capital in its name cheap against a lighter end. The answer is the same."
+    },
+    {
+      "to": {
+        "executions": 20,
+        "rows": 71,
+        "bytes": 7422,
+        "vmSteps": 3243
+      },
+      "issue": "#659",
+      "reason": "The project is counted to one past the file's Sessions, whose number is kept, and once: vmSteps 10,998 -> 3,243, executions 24 -> 20. The answer is the same."
     }
   ],
   "getTimeline (month)": [
