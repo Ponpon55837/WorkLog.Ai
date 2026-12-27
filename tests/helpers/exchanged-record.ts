@@ -121,6 +121,17 @@ export class ExchangedRecord {
     if (saved.outcome !== "session_edits_saved") throw new Error(JSON.stringify(saved));
   }
 
+  /** Corrects the times or the commit, as a person does after the record was written. */
+  correct(on: Computer, said: { startedAt?: string; completedAt?: string; commitSha?: string; branch?: string }): void {
+    this.tick();
+    const { commitSha, branch, ...times } = said;
+    on.store.updateSessionMetadata({
+      sessionId: this.sessionId,
+      ...times,
+      ...(commitSha ? { git: { commitSha, ...(branch ? { branch } : {}) } } : {}),
+    });
+  }
+
   take(to: Computer, from: Computer, path: ImportPath = "bundle", strategy: ProjectDataImportStrategy = "newer-wins") {
     this.tick();
     return importThrough(path, to.store, from.store.exportProjectData({ type: "all" }), { strategy });
