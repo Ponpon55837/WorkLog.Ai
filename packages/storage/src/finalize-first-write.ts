@@ -1,5 +1,6 @@
 import type {
   FinalizedSessionResult,
+  FinalizeItemReason,
   FinalizeSessionInput,
   OutstandingItemRejectionReason,
   SessionLinkRelation,
@@ -14,11 +15,19 @@ import {
   type NotNeededItems,
 } from "./outstanding-item-service.js";
 import { LINK_REFUSALS } from "./session-links.js";
-import { timeWarningText } from "./work-timestamps.js";
+import { timeWarningText, stillUnusual } from "./work-timestamps.js";
 
 type Request = FinalizeSessionInput;
 type Fields = Required<FinalizedSessionResult>;
 type Answer<K extends keyof Fields> = (
+  request: Request,
+  entry: FinalizeLogEntry,
+  record: WorkSessionRecord,
+  now: LeftOutNow,
+) => Fields[K] | undefined;
+/** What the call itself closed: not given `now`, so it cannot follow what happened since. */
+type ClosedByCall = "resolvedOutstandingItemIds" | "supersededOutstandingItemIds";
+type WriteAnswer<K extends keyof Fields> = (
   request: Request,
   entry: FinalizeLogEntry,
   record: WorkSessionRecord,
@@ -57,6 +66,16 @@ function refusedItems(
     if (!reason) return [position, null];
     return reason.requestId ? [position, reason.code, reason.requestId] : [position, reason.code];
   });
+}
+
+/** How what the first call left out stands for the call that answers. */
+export interface LeftOutNow {
+  /** What stands in the way of an item left out; an item nothing stands against has no row. */
+  readonly items: readonly OutstandingItemRejectionReason[];
+  readonly hasNextSteps: boolean;
+  /** The ids of links left out that a live link joins to the Session, and what keeps others out. */
+  readonly linked: ReadonlySet<string>;
+  readonly blockedLinks: ReadonlyMap<string, RefusedLink[1]>;
 }
 
 /** What the write told of the request's lists once the Session's row was there. */
@@ -107,6 +126,49 @@ function refusedReasons(request: Request, list: ItemList, refused: readonly Refu
   return { ids, reasons };
 }
 
+/** What the first call left out, by the ids of its request. */
+export function leftOut(request: Request, first: FirstWrite | undefined) {
+  const links = requestedLinks(request);
+  return {
+    resolved: refusedReasons(request, "resolved", first?.resolved),
+    superseded: refusedReasons(request, "superseded", first?.superseded),
+    links: (first?.links ?? []).map(([position, code]) => ({ id: links[position]!.id, code })),
+  };
+}
+
+/** For the call that writes: everything left out stands as it was just found, so nothing is read again. */
+function asKept(request: Request, first: FirstWrite | undefined): LeftOutNow {
+  const { resolved, superseded, links } = leftOut(request, first);
+  return {
+    items: [...resolved.reasons, ...superseded.reasons],
+    hasNextSteps: true,
+    linked: new Set(),
+    blockedLinks: new Map(links.map(({ id, code }) => [id, code])),
+  };
+}
+
+/**
+ * The items of one list still to be told, each with what stands in its way now:
+ *
+ *   told   = { x ∈ refused | ¬(now(x) = not_pending ∧ first(x) ≠ not_pending) }   closed since the call: not told
+ *   reason = now(x) ?? (superseded ∧ ¬hasNextSteps → no_next_steps) ?? (first(x) → open_now)
+ *
+ * An item refused for no reason the store can name is never said to be open.
+ */
+function stillLeftOut(list: ItemList, refused: ReturnType<typeof refusedReasons>, now: LeftOutNow) {
+  const first = new Map(refused.reasons.map(({ id, code }) => [id, code]));
+  const current = new Map(now.items.filter((reason) => reason.list === list).map((reason) => [reason.id, reason]));
+  const ids = refused.ids.filter((id) => current.get(id)?.code !== "not_pending" || first.get(id) === "not_pending");
+  const unblocked = list === "superseded" && !now.hasNextSteps ? "no_next_steps" : undefined;
+  const reasons = ids.flatMap((id): FinalizeItemReason[] => {
+    const standing = current.get(id);
+    if (standing) return [standing];
+    const code = unblocked ?? (first.has(id) ? "open_now" : undefined);
+    return code ? [{ id, list, code }] : [];
+  });
+  return { ids, reasons };
+}
+
 const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(ids ?? [])];
 
 /**
@@ -114,13 +176,17 @@ const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(i
  * finds them. `"writing_call"`: said from `written`, which only the call that writes has; nothing of it is kept.
  * A function: what the call that wrote did, from its request and the entry it kept,
  *
- *   first(k).f = ANSWER[f](q, e_k, r),   again(k, t).f = ANSWER[f](q', e_k, r_t),   print(q') = print(q)
+ *   first(k).f = ANSWER[f](q, e_k, r, s),   again(k, t).f = ANSWER[f](q', e_k, r_t, s_t),   print(q') = print(q)
  *
- * A function reads the record only to drop what has since been done: shown ⟺ left out by the first call ∧ still needed.
+ * A function reads the record and `now` (s) only to drop what has since been done and to say what stands in the way:
+ * shown ⟺ left out by the first call ∧ still needed. Two are told whatever happened since: a Knowledge id that was not
+ * found, and an item that was already closed when the call named it.
  *
  * A field added to the answer does not compile until it has its row.
  */
-const ANSWER: { readonly [K in keyof Fields]: "now" | "writing_call" | Answer<K> } = {
+const ANSWER: {
+  readonly [K in keyof Fields]: "now" | "writing_call" | (K extends ClosedByCall ? WriteAnswer<K> : Answer<K>);
+} = {
   outcome: "now",
   duplicate: "now",
   session: "now",
@@ -161,11 +227,17 @@ const ANSWER: { readonly [K in keyof Fields]: "now" | "writing_call" | Answer<K>
   changedFileChangesSource: (_request, { first }) =>
     first?.observedChanges === undefined ? undefined : { serverObservedGit: first.observedChanges },
   baselineChangedFiles: (_request, { first }) => first?.baseline,
-  timestampWarnings: (_request, { first }) => some((first?.times ?? []).map(timeWarningText)),
-  linkWarnings: (request, { first }) => {
-    const links = requestedLinks(request);
-    return some((first?.links ?? []).map(([position, code]) => `${links[position]!.id}: ${LINK_REFUSALS[code]}`));
-  },
+  timestampWarnings: (_request, { first }, record) =>
+    some(stillUnusual(first?.times ?? [], record).map(timeWarningText)),
+  linkWarnings: (request, { first }, _record, now) =>
+    some(
+      leftOut(request, first)
+        .links.filter(({ id }) => !now.linked.has(id))
+        .map(({ id }) => {
+          const code = now.blockedLinks.get(id);
+          return `${id}: ${code ? LINK_REFUSALS[code] : "Nothing blocks it now; it is still not linked."}`;
+        }),
+    ),
   knowledgeWarnings: ({ appliedKnowledgeIds, contradictedKnowledgeIds }, { first }) =>
     some([
       ...at(appliedKnowledgeIds, first?.knowledge?.applied).map((id) => feedbackWarningText(id, "applied_not_found")),
@@ -175,9 +247,10 @@ const ANSWER: { readonly [K in keyof Fields]: "now" | "writing_call" | Answer<K>
     ]),
   knowledgePagesAcknowledged: (request, { first }) => some(at(request.maintainedKnowledgePages, first?.pages)),
   supersededOutstandingItemIds: (request, { first }) => at(request.supersededOutstandingItemIds, first?.supersededNow),
-  outstandingItemWarnings: (request, { first }) => {
-    const resolved = refusedReasons(request, "resolved", first?.resolved);
-    const superseded = refusedReasons(request, "superseded", first?.superseded);
+  outstandingItemWarnings: (request, { first }, _record, now) => {
+    const refused = leftOut(request, first);
+    const resolved = stillLeftOut("resolved", refused.resolved, now);
+    const superseded = stillLeftOut("superseded", refused.superseded, now);
     if (resolved.ids.length + superseded.ids.length === 0) return undefined;
     return finalizeItemWarnings({
       unresolvedIds: resolved.ids,
@@ -193,12 +266,13 @@ export function firstWriteAnswer(
   request: Request,
   entry: FinalizeLogEntry,
   record: WorkSessionRecord,
+  now: LeftOutNow = asKept(request, entry.first),
   written: Partial<FinalizedSessionResult> = {},
 ): Partial<FinalizedSessionResult> {
   return Object.fromEntries(
     Object.entries(ANSWER).flatMap(([field, answer]) => {
       const own = answer === "writing_call" ? written[field as keyof Fields] : undefined;
-      const value = typeof answer === "function" ? answer(request, entry, record) : own;
+      const value = typeof answer === "function" ? answer(request, entry, record, now) : own;
       return value === undefined ? [] : [[field, value]];
     }),
   );

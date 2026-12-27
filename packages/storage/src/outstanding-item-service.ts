@@ -13,6 +13,8 @@ import type {
   OutstandingItemIdsResult,
   OutstandingItemListQueryResult,
   OutstandingItemWalkResult,
+  FinalizedSessionResult,
+  FinalizeItemReason,
   OutstandingItemRejectionCode,
   OutstandingItemRejectionReason,
   OutstandingItemSyncSummary,
@@ -182,11 +184,13 @@ const LIST_ARGUMENT_NAMES = {
   superseded: "supersededOutstandingItemIds",
 } as const;
 
-function heldHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
+function heldHint(reasons: readonly FinalizeItemReason[]): { hint?: string } {
   return reasons.some((reason) => reason.code === "held_by_cleanup") ? { hint: HELD_BY_CLEANUP_HINT } : {};
 }
 
-export function finalizeItemWarnings(refusals: FinalizeItemRefusals): OutstandingWarnings {
+export function finalizeItemWarnings(
+  refusals: Omit<FinalizeItemRefusals, "reasons"> & { reasons: FinalizeItemReason[] },
+): NonNullable<FinalizedSessionResult["outstandingItemWarnings"]> {
   return { ...refusals, message: FINALIZE_WARNING_MESSAGE, ...heldHint(refusals.reasons) };
 }
 

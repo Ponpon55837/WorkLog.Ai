@@ -1,9 +1,9 @@
 import {
   VERIFICATION_STATUSES,
   type ExecutionStatus,
+  type FinalizeItemReason,
   type FinalizeRejectionCode,
   type FinalizeSessionInput,
-  type OutstandingItemRejectionCode,
   type PrivateSelectionRejectedResult,
   type TransientNextStepCategory,
 } from "@work-intelligence/core";
@@ -152,11 +152,11 @@ const REJECTION_FIELDS = [
 ] as const;
 
 /**
- * Why the store left an outstanding item you named unchanged (the item stays as it was). both_lists and no_next_steps
- * never reach a finalized receipt: finalize rejects those requests before writing (REJECTION_ACTIONS), so the table is
- * total over every code a finalized result can carry.
+ * Why the store left an outstanding item you named unchanged (the item stays as it was). both_lists never reaches a
+ * finalized receipt (REJECTION_ACTIONS), and nor does no_next_steps from the call that writes; a repeat finds it only
+ * once the record has lost its nextSteps, and it has no line here: the item is counted in `omitted`.
  */
-type UnresolvedCode = Exclude<OutstandingItemRejectionCode, "both_lists" | "no_next_steps">;
+type UnresolvedCode = Exclude<FinalizeItemReason["code"], "both_lists" | "no_next_steps">;
 const LEAVE_IT = "another project's, closed, voided or later item: nothing to do";
 const UNRESOLVED_ACTIONS = {
   not_found: "not in this project (index: its place in your list): see work_list_outstanding_items",
@@ -166,6 +166,7 @@ const UNRESOLVED_ACTIONS = {
   held_by_cleanup:
     "a cleanup request holds it (requestId): answer via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
   not_earlier: LEAVE_IT,
+  open_now: "nothing holds it now: work_resolve_outstanding_items with this sessionId",
 } as const satisfies Record<UnresolvedCode, string>;
 const UNRESOLVED_CODE_LIST = Object.keys(UNRESOLVED_ACTIONS) as Array<keyof typeof UNRESOLVED_ACTIONS>;
 
@@ -470,7 +471,7 @@ function finalizedReceipt(
   };
   const unresolved: Candidate[] = [];
   for (const reason of warnings?.reasons ?? []) {
-    if (reason.code === "both_lists" || reason.code === "no_next_steps") continue; // rejected before writing
+    if (reason.code === "both_lists" || reason.code === "no_next_steps") continue; // no line in the guide
     if (reason.code === "not_found" || reason.code === "other_project") {
       const index = positions[reason.list].get(reason.id);
       if (index !== undefined) unresolved.push({ list: reason.list, code: reason.code, index });

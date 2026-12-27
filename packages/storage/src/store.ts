@@ -284,7 +284,7 @@ import {
 } from "./backup.js";
 import { segmentLengthWarnings, startedAfterCompletedWarning, suppliedCompletedAtWarnings } from "./work-timestamps.js";
 import { finalizeCellOf, readFinalizeCell, type FinalizeLogEntry, type RefusedLink } from "./finalize-log-entry.js";
-import { firstWriteAnswer, listFacts, requestedLinks } from "./finalize-first-write.js";
+import { firstWriteAnswer, leftOut, listFacts, requestedLinks, type LeftOutNow } from "./finalize-first-write.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import {
   HandoffImportService,
@@ -2866,7 +2866,7 @@ export class WorkIntelligenceStore {
           session: existing,
           ...placement(existing.checkout),
           ...(decision.member ? { attributed: true as const } : {}),
-          ...firstWriteAnswer(input, stored!.entry!, existing),
+          ...firstWriteAnswer(input, stored!.entry!, existing, this.leftOutNow(input, stored!.entry!, existing)),
           verificationFollowUp: getVerificationFollowUp(existing),
           ...(this.hasConfirmedChangedFilesForSession(existing.id)
             ? {}
@@ -3312,7 +3312,7 @@ export class WorkIntelligenceStore {
         session,
         ...placement(session.checkout),
         ...(decision.member ? { attributed: true as const } : {}),
-        ...firstWriteAnswer(input, entry, session, { startedAtSource: effectiveStart?.source }),
+        ...firstWriteAnswer(input, entry, session, undefined, { startedAtSource: effectiveStart?.source }),
         verificationFollowUp: getVerificationFollowUp(session),
         changedFilesFollowUp: input.changedFiles === undefined ? getChangedFilesFollowUp(session) : undefined,
         ...changedFileChangesFollowUpEntry(session),
@@ -3750,6 +3750,30 @@ export class WorkIntelligenceStore {
     const linked = pairedLinks(this.db, JSON.stringify([sessionId]), JSON.stringify(named));
     const joined = new Set(linked.map((link) => link.cited_id));
     return named.filter((id) => joined.has(id));
+  }
+
+  /** Reads how what the first call left out stands now; nothing left out, nothing read. */
+  private leftOutNow(input: FinalizeSessionInput, entry: FinalizeLogEntry, record: WorkSessionRecord): LeftOutNow {
+    const { resolved, superseded, links } = leftOut(input, entry.first);
+    const items = this.outstandingItems.explainRejections(record.projectId, {
+      unresolvedIds: resolved.ids,
+      unsupersededIds: superseded.ids,
+      ambiguous: new Set(),
+      // Asked as if there were next steps, so that a closed item is told as closed; the answer adds the lack of them.
+      hasNextSteps: true,
+      later: { actorSessionId: record.id, actorCompletedAt: record.completedAt },
+    });
+    const linked = new Set(links.length > 0 ? this.namedAndLinked(record.id, input) : []);
+    const blockedLinks = new Map(
+      links.flatMap(({ id }) => {
+        if (linked.has(id)) return [];
+        const code =
+          this.linkProblem(record.id, id)?.code ??
+          (this.sessionRecords.linkRemovedByPerson(record.id, id) ? "removed_by_person" : undefined);
+        return code ? [[id, code] as const] : [];
+      }),
+    );
+    return { items, hasNextSteps: (record.workSummary?.nextSteps.length ?? 0) > 0, linked, blockedLinks };
   }
 
   /**
