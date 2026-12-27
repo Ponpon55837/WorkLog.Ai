@@ -1,7 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { MCP_SELFTEST_ENVIRONMENT } from "@work-intelligence/shared/mcp-contract-fingerprint";
 import {
@@ -63,11 +62,10 @@ async function startSelfTestServer(): Promise<void> {
 
 async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
   const storeAccess = new McpStoreAccess(
-    () => {
+    (atStart) => {
       const store = new WorkIntelligenceStore(databasePath, {
         backup: backupOptionsFromEnvironment(databasePath),
-        // An Agent waits for this start-up and later calls open again, so another process's upgrade is not waited out.
-        migrationLockTimeoutMs: MIGRATION_LOCK_BUSY_TIMEOUT_MS,
+        deferUpgrade: atStart,
       });
       store.startProjectionSweep();
       return store;

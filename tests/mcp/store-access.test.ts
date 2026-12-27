@@ -49,19 +49,32 @@ describe("MCP store access", () => {
 
   it("bounds retries to one open attempt per call and per retry interval", () => {
     const clock = manualClock();
-    const open = vi.fn(failing("DATABASE_BUSY"));
+    const open = vi.fn<(atStart: boolean) => WorkIntelligenceStore>(failing("DATABASE_BUSY"));
     const access = new McpStoreAccess(open, { now: clock.now, retryIntervalMs: 1000 });
 
+    // The start waited for nothing, so its failure answers no call: the first call tries at once.
     for (let call = 0; call < 5; call += 1) {
       expect(access.resolve()).toEqual({ failure: { code: "DATABASE_BUSY", message: "DATABASE_BUSY message" } });
     }
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls).toEqual([[true], [false]]);
 
     for (let call = 0; call < 3; call += 1) {
       clock.advance(1000);
       access.resolve();
     }
-    expect(open).toHaveBeenCalledTimes(4);
+    expect(open).toHaveBeenCalledTimes(5);
+  });
+
+  it("answers the calls that queued behind a long attempt with its failure, not each with a wait of its own", () => {
+    const clock = manualClock();
+    const open = vi.fn((atStart: boolean): never => {
+      if (!atStart) clock.advance(45_000);
+      return failing("DATABASE_BUSY")();
+    });
+    const access = new McpStoreAccess(open, { now: clock.now, retryIntervalMs: 1000 });
+    const started = clock.now();
+    for (let call = 0; call < 4; call += 1) access.resolve();
+    expect(clock.now() - started).toBe(45_000);
   });
 
   it("retries read-only, disk-full and unfinished-change startups, which the user can fix without a restart", () => {

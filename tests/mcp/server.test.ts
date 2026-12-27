@@ -932,12 +932,7 @@ describe("Work Intelligence MCP server", () => {
     try {
       access = new McpStoreAccess(
         () =>
-          builtBeforeReads(
-            new WorkIntelligenceStore(databasePath, {
-              backup: { directory: join(root, "backups") },
-              migrationLockTimeoutMs: 100,
-            }),
-          ),
+          builtBeforeReads(new WorkIntelligenceStore(databasePath, { backup: { directory: join(root, "backups") } })),
         { retryIntervalMs: 0 },
       );
     } finally {

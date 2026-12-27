@@ -5,7 +5,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { citesSessionsSql } from "./cites-sessions.js";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
-import { finishDeletion } from "./projector/maintenance.js";
+import { deletePermanently } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
@@ -415,18 +415,17 @@ export class ProjectDeletionService {
     if (confirmationName !== project.name) {
       throw new ProjectDeletionError("project_name_mismatch");
     }
-    if (this.databasePath === ":memory:") {
-      throw new ProjectDeletionError("project_backup_failed");
-    }
+    return deletePermanently(this.db, this.projections, () => this.removeProject(projectId, confirmationName));
+  }
 
+  private removeProject(projectId: string, confirmationName: string): Omit<DeleteProjectResult, "fileRewritten"> {
     const backup = {
       kind: "project_deletion" as const,
       options: this.backupOptions,
       failed: () => new ProjectDeletionError("project_backup_failed"),
     };
-    let result: Omit<DeleteProjectResult, "fileRewritten">;
     try {
-      result = runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
+      return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
         const currentProject = this.findProject(projectId);
         if (!currentProject) {
           throw new ProjectDeletionError("project_not_found");
@@ -435,6 +434,7 @@ export class ProjectDeletionService {
           throw new ProjectDeletionError("project_name_mismatch");
         }
         const backupFileName = backUp();
+        if (!backupFileName) throw new ProjectDeletionError("project_backup_failed");
         // The number the projections have the project by; gone with its row.
         const { walk_seq: projectNumber } = this.db
           .prepare("SELECT walk_seq FROM projects WHERE id = ?")
@@ -576,7 +576,6 @@ export class ProjectDeletionService {
       }
       throw new ProjectDeletionError("project_delete_failed");
     }
-    return { ...result, fileRewritten: finishDeletion(this.db, this.projections) };
   }
 
   private findProject(projectId: string): ProjectRow | undefined {

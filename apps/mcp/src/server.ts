@@ -137,6 +137,8 @@ import {
   type DatabaseUnavailableReason,
   isDatabaseBusyError,
   DATABASE_SCHEMA_CHANGED_CODE,
+  SAVE_WAIT_MS,
+  withWaitDeadline,
   toSessionDigest,
   toSessionDigests,
   agentContextFrameLength,
@@ -652,7 +654,7 @@ function registerToolDispatchers(server: McpServer, operations: Map<string, Regi
             ...textResult(servedElsewhere(operation)),
           };
         }
-        return operation.invoke(parsed.data.arguments ?? {});
+        return withWaitDeadline(SAVE_WAIT_MS, () => operation.invoke(parsed.data.arguments ?? {}));
       },
     );
   }
@@ -722,7 +724,7 @@ function failureResponse(error: unknown) {
     isError: true,
     ...textResult({
       code: DATABASE_UNAVAILABLE_CODES[unavailable],
-      error: databaseUnavailableMessage(unavailable),
+      error: databaseUnavailableMessage(unavailable, error),
     }),
   };
 }
@@ -738,6 +740,9 @@ function auditRead(store: WorkIntelligenceStore, input: Parameters<WorkIntellige
 
 function startupFailureInstructions(failure: McpStartupFailure | undefined, retried: boolean): string {
   if (!failure) return "";
+  if (retried && failure.code === "DATABASE_BUSY") {
+    return ` The database is not open yet (${failure.code}): ${failure.message} The first tool call opens it. Each tool call tries to open the database again, and may wait up to ${SAVE_WAIT_MS / 1000} seconds.`;
+  }
   const recovery =
     retried && isTransientStartupFailure(failure)
       ? "Each tool call tries to open the database again; retry after the user resolves it."

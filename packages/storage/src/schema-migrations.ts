@@ -3237,6 +3237,12 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE review_request_id IS NOT NULL;
       CREATE INDEX idx_session_diagrams_project ON session_diagrams(project_id);`,
   },
+  {
+    version: 88,
+    name: "file-rewrite-debt",
+    // The data revision of the last permanent deletion that the file still holds the content of (`file-rewrite.ts`).
+    sql: "ALTER TABLE change_revisions ADD COLUMN rewrite_owed_revision INTEGER",
+  },
 ];
 
 /**

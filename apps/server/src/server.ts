@@ -17,7 +17,9 @@ import {
   type ProjectionDefinition,
   SessionContentTimeError,
   WorkIntelligenceStore,
+  SAVE_WAIT_MS,
   SWEEP_IDLE_MS,
+  withWaitDeadline,
 } from "@work-intelligence/storage";
 import {
   computeInstanceProof,
@@ -232,7 +234,10 @@ function knownFailure(error: unknown): { status: number; message: string; code: 
   }
   const unavailable = databaseUnavailableReason(error);
   return (
-    unavailable && { ...DATABASE_UNAVAILABLE_RESPONSES[unavailable], message: databaseUnavailableMessage(unavailable) }
+    unavailable && {
+      ...DATABASE_UNAVAILABLE_RESPONSES[unavailable],
+      message: databaseUnavailableMessage(unavailable, error),
+    }
   );
 }
 
@@ -530,7 +535,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
 
   // The last resort: `handle` answers every error it knows, and this settles every request.
   const handler = (request: IncomingMessage, response: ServerResponse): Promise<void> =>
-    handle(request, response).catch((error: unknown) => {
+    withWaitDeadline(SAVE_WAIT_MS, () => handle(request, response)).catch((error: unknown) => {
       console.error("[work-intelligence] API request failed outside its handler", error);
       try {
         if (response.headersSent) response.destroy();

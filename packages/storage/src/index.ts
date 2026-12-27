@@ -119,6 +119,7 @@ export {
   isDatabaseBusyError,
 } from "./sqlite-errors.js";
 export type { DatabaseUnavailableReason } from "./sqlite-errors.js";
+export { SAVE_WAIT_MS, withWaitDeadline } from "./long-write.js";
 export { canonicalizeProjectRoot, isPathWithinProject } from "@work-intelligence/project-policy";
 export { ProjectDeletionError, type ProjectDeletionErrorCode } from "./project-deletion-service.js";
 export { SessionDeletionError, type SessionDeletionErrorCode } from "./session-deletion-service.js";
