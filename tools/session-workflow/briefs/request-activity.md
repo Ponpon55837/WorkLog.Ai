@@ -21,11 +21,22 @@ Agent 分好幾頁讀來源、整理報告，做超過 30 分鐘就被標成失�
 read_revision 只在第一次認領時寫，續讀不動它
 已失敗的請求不交出脈絡：Agent 不會做完才知道存不進去
 ```
+設計：S/redesign/design-request-activity.md
 共用狀態：有（請求的 status 與 started_at；入口：四個佇列的讀脈絡、寫入結果、逾時標記）
 
 - 不加背景心跳、不加欄位、不加計時器。四個佇列用同一個小函式更新時間，不要各寫一份。
 - 報告提煉的續讀頁現在也開寫入交易，別的程式握鎖時會等 5 秒：只有第一頁的認領需要寫入交易，續讀只剩「更新最後動作」這個可以略過的整理。讀到的內容仍要一致（同一個讀取交易）。
 - 失敗的請求要不要自動復活：不要。照現有流程由使用者重試；審查與候選原本把失敗當可續做，維持不變，並在報告說明差別的理由。
+
+## 入口對照表
+窮舉模型：S/redesign/request-activity.model.out（反例 0；四種錯版都變紅）。鎖一直被占住時更新會略過，所以「每次都剛好被占住超過 30 分鐘」仍會被判逾時，這是接受的界線。
+| 入口 | 判斷用什麼 | 存下什麼 |
+|---|---|---|
+| 任何一次讀佇列 | 處理中且最後動作超過 30 分鐘；鎖拿不到就略過 | status = failed |
+| 讀脈絡第一頁（認領） | status = pending，寫入交易內 | status = processing、最後動作、read_revision |
+| 讀脈絡續讀 | status = processing；鎖拿不到就略過 | 只有最後動作 |
+| 存摘要、套用回補 | 自己的寫入交易內先標逾時，再看 status | 結果與 status；回補另更新最後動作 |
+| 取消、重試、建立 | 寫入交易內先標逾時（基準已修） | status |
 
 ## 前例（先讀原文，再自己補查至少一個不同領域的，附網址與差異）
 - [PgQueuer 心跳](https://janbjorge.github.io/pgqueuer/guides/heartbeat/)、[Monque](https://ueberbrot.github.io/monque/advanced/heartbeat)、[活著不等於有進展](https://dev.to/robertpaschal/liveness-lies-a-heartbeat-is-not-progress-2hf0)
