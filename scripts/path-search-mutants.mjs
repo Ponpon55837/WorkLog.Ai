@@ -33,7 +33,7 @@ const MUTANTS = [
   {
     name: "a project is weighed by all its Sessions",
     file: SEARCH,
-    find: ".get(projectId, this.uncovered)",
+    find: ".get(projectId, Math.min(enough, this.uncovered))",
     replace: ".get(projectId, -1)",
   },
   {
