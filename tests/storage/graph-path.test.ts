@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { GraphPathQuery, GraphPathResult, GraphResult } from "../../packages/core/src/index.js";
 import {
@@ -41,6 +41,18 @@ function searchWith(
 function ask(f: Fixture, query: GraphPathQuery): GraphPathResult {
   if (!f.db.isTransaction) settle(f.db, SESSION_PATHS);
   return f.store.getGraphPath(query);
+}
+
+/** The answer of a store on disk while another connection holds the write lock, so no read catches the index up. */
+function askBehind(f: Fixture, query: GraphPathQuery): GraphPathResult {
+  const writer = new DatabaseSync(f.db.location()!);
+  writer.exec("BEGIN IMMEDIATE");
+  try {
+    return f.store.getGraphPath(query);
+  } finally {
+    writer.exec("ROLLBACK");
+    writer.close();
+  }
 }
 
 /** `count` links from `from` to new voided Sessions of its project, inserted as rows (the F2 reproduction's shape). */
@@ -533,17 +545,14 @@ describe("graph path search", () => {
   });
 
   it("never calls a path shortest or missing while the index lacks a Session, and shows no relation that is gone", () => {
-    const f = fixture();
+    const f = fixture({ onDisk: true });
     const owner = f.project("behind");
     const a = f.finalize(owner, "a", { completedAt: at(1), files: ["src/a.ts", "src/b.ts"] });
     f.finalize(owner, "b", { completedAt: at(2), files: ["src/b.ts"] });
     settle(f.db, SESSION_PATHS);
     const query = { projectId: owner.id, from: `file:${owner.id}:src/a.ts`, to: `file:${owner.id}:src/b.ts` };
-    // Inside a transaction no read catches the index up.
-    f.db.exec("BEGIN");
     f.db.prepare("UPDATE sessions SET changed_files_json = '[\"src/b.ts\"]' WHERE id = ?").run(a);
-    const behind = ask(f, query) as unknown as PathResult;
-    f.db.exec("COMMIT");
+    const behind = askBehind(f, query) as unknown as PathResult;
     expect(behind).toMatchObject({ found: false, steps: [], completeness: { state: "pending", reason: "behind" } });
     expect(behind.reason).toContain("不能當成兩者沒有關係");
     expect(ask(f, query)).toMatchObject({ found: false, completeness: { state: "complete" } });
@@ -574,7 +583,7 @@ describe("graph path search", () => {
   });
 
   it("counts no voided Session in a co-change while the index still holds it, and says the count may be short", () => {
-    const f = fixture();
+    const f = fixture({ onDisk: true });
     const owner = f.project("p");
     const files = ["src/a.ts", "src/b.ts"];
     const ids = [1, 2, 3, 4].map((day) => f.finalize(owner, `s${day}`, { completedAt: at(day), files }));
@@ -586,11 +595,10 @@ describe("graph path search", () => {
       includeDerived: true,
     };
     const whileBehind = (voided: number) => {
-      f.db.exec("BEGIN");
-      for (const id of ids.slice(0, voided))
-        f.db.prepare("UPDATE sessions SET voided_at = ? WHERE id = ?").run(at(9), id);
-      const answer = ask(f, query) as unknown as PathResult;
-      f.db.exec("ROLLBACK");
+      const mark = f.db.prepare("UPDATE sessions SET voided_at = ? WHERE id = ?");
+      for (const id of ids.slice(0, voided)) mark.run(at(9), id);
+      const answer = askBehind(f, query) as unknown as PathResult;
+      for (const id of ids.slice(0, voided)) mark.run(null, id);
       return answer;
     };
     // Three left: still a relation, from their count. Two left: the files share a Session and nothing more.

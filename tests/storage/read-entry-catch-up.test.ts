@@ -300,6 +300,8 @@ for (const [what, projection, entries] of CASES) {
       const answer = read();
       expect(answer).toBeDefined();
       expect(JSON.stringify(answer)).not.toMatch(/"outcome":"(rejected|skipped|not_found|agent_review_unchecked)"/u);
+      // Nor was a part of the answer read before the catch-up.
+      expect(JSON.stringify(answer)).not.toContain(`"projection":"${projection.name}"`);
       expect(isProjectionCurrent(w.store.databaseHandle, projection)).toBe(true);
     });
   });
