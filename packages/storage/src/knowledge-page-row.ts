@@ -51,8 +51,19 @@ export function compareCursor(left: CompletedSessionCursor, right: CompletedSess
   return compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
 }
 
-export function parseStoredSections(json: string): StoredKnowledgePageSection[] {
-  return parseJson<StoredKnowledgePageSection[]>(json, []);
+/** The one reader of a `sections_json`. An imported section may lack its Sessions (or hold null): it cites none. */
+export function parseStoredSections(json: string | null): StoredKnowledgePageSection[] {
+  return parseJson<StoredKnowledgePageSection[]>(json, []).map(({ heading, content, sourceSessionIds, ...rest }) => ({
+    heading,
+    content,
+    sourceSessionIds: sourceSessionIds ?? [],
+    ...rest,
+  }));
+}
+
+/** Equal for two stored texts exactly when their readers see the same sections. */
+export function sectionsText(json: string): string {
+  return JSON.stringify(parseStoredSections(json));
 }
 
 export function publicSections(row: PageRow): KnowledgePageSection[] {

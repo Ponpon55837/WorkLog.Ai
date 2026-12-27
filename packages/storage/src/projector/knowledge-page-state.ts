@@ -11,7 +11,6 @@
  * the totals; both follow the rows above by their differences.
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgePageSection } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import {
   candidateUnder,
@@ -24,7 +23,7 @@ import {
 } from "../knowledge-page-progress.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-source-marks.js";
 import { byIdList, idListJson } from "../query/single-candidate.js";
-import { parseJson } from "../stored-json.js";
+import { parseStoredSections, type StoredKnowledgePageSection } from "../knowledge-page-row.js";
 import { ReadableSessions, type ReadableSession, type SessionFiles } from "./readable-sessions.js";
 import type { Derived, EntityRef, OwnerBatch, PrepareOnce, ProjectionDefinition, ProjectionRow } from "./projector.js";
 import { KeptCountError } from "./row-difference.js";
@@ -64,7 +63,7 @@ interface PageFacts {
   walk_seq: number;
 }
 
-type Sections = Array<Pick<KnowledgePageSection, "sourceSessionIds"> & { sourcedThrough?: string | null }>;
+type Sections = readonly StoredKnowledgePageSection[];
 
 const READABLE = `voided_at IS NULL AND ${NOT_IN_PROGRESS}`;
 
@@ -169,7 +168,7 @@ function followedSources(db: DatabaseSync, cited: readonly string[], present: Re
 function needsSourceCheck(page: PageFacts, sections: Sections, present: ReadonlyMap<string, number>): boolean {
   const marks = parseMarks(page.source_marks_json);
   return sections.some((section, index) =>
-    (section.sourceSessionIds ?? []).some((id) => {
+    section.sourceSessionIds.some((id) => {
       const at = present.get(id);
       return at === undefined || !baselineOf(section, page.sourced_through) || sourceNeedsCheck(marks[index], id, at);
     }),
@@ -188,8 +187,8 @@ function derivePage(db: DatabaseSync, id: string): Derived {
     )
     .get(id) as PageFacts | undefined;
   if (!page) return { rows: { knowledge_page_state: [], knowledge_page_sources: [] } };
-  const sections = parseJson<Sections>(page.sections_json, []);
-  const cited = [...new Set(sections.flatMap((section) => section.sourceSessionIds ?? []))];
+  const sections = parseStoredSections(page.sections_json);
+  const cited = [...new Set(sections.flatMap((section) => section.sourceSessionIds))];
   const position: PagePoint | undefined =
     page.covered_through_completed_at === null
       ? undefined

@@ -60,6 +60,7 @@ import {
   parseStoredSections,
   publicSection,
   publicSections,
+  sectionsText,
   sessionCoverage,
   type CompletedSessionCursor,
   type CoveragePoint,
@@ -71,7 +72,7 @@ import { readCitedSources, reviewSectionsOf, type CitedSources } from "./knowled
 import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-versions.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
-import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./session-record-codecs.js";
+import { parseChangedFiles, parseWorkSummarySections } from "./session-record-codecs.js";
 import { hasTerm, parseQueryWords, tokenize } from "./search-text.js";
 import {
   arrivalFilter,
@@ -1185,7 +1186,7 @@ function toVersion(row: VersionRow): KnowledgePageVersionRecord {
     version: row.version,
     title: row.title,
     question: row.question,
-    sections: parseJson<KnowledgePageSection[]>(row.sections_json, []),
+    sections: parseStoredSections(row.sections_json),
     author: row.author,
     createdAt: row.created_at,
   };
@@ -1853,7 +1854,7 @@ export class KnowledgePageService {
   ): SaveKnowledgePageResult {
     const { input, dropped } = this.reconcileSourceIds(
       saveInput,
-      parseJson<KnowledgePageSection[]>(saved.sections_json, []),
+      parseStoredSections(saved.sections_json),
       saved.created_at,
     );
     const decoded = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
@@ -1883,19 +1884,18 @@ export class KnowledgePageService {
     };
     if (input.sections) {
       // Reusing the key for other content would silently drop that content.
-      return saved.sections_json === JSON.stringify(storedSections(input.sections).value)
+      return sectionsText(saved.sections_json) === JSON.stringify(storedSections(input.sections).value)
         ? replay()
         : IDEMPOTENCY_CONFLICT_RESULT;
     }
     const previous = this.db
       .prepare("SELECT sections_json FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
       .get(row.id, saved.version - 1) as { sections_json: string } | undefined;
-    const merged = mergeSections(
-      parseJson<KnowledgePageSection[]>(previous?.sections_json ?? "[]", []),
-      input,
-      publicSection,
-    );
-    if ("missingHeadings" in merged || saved.sections_json !== JSON.stringify(storedSections(merged.sections).value)) {
+    const merged = mergeSections(parseStoredSections(previous?.sections_json ?? "[]"), input, publicSection);
+    if (
+      "missingHeadings" in merged ||
+      sectionsText(saved.sections_json) !== JSON.stringify(storedSections(merged.sections).value)
+    ) {
       return IDEMPOTENCY_CONFLICT_RESULT;
     }
     return replay(merged.changes);
@@ -2453,7 +2453,7 @@ export class KnowledgePageService {
               .prepare("SELECT sections_json FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
               .get(pageId, version) as { sections_json: string } | undefined
           )?.sections_json;
-    return json === undefined ? undefined : parseJson<KnowledgePageSection[]>(json, []);
+    return json === undefined ? undefined : parseStoredSections(json);
   }
 
   private insertVersion(

@@ -94,6 +94,43 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
     store.updateSessionMetadata({ sessionId, verification: { status: "passed", gaps: ["a"] } });
     expect(store.getSessionById(sessionId)!.verification).toEqual({ status: "passed", gaps: ["a"] });
   });
+
+  describe("a page section without its Sessions", () => {
+    const LACKING = ['[{"heading":"a","content":"b"}]', '[{"heading":"a","content":"b","sourceSessionIds":null}]'];
+    const withSections = (sections: string) => (tables: ProjectDataExport["tables"]) => {
+      for (const row of [...tables.knowledge_pages, ...tables.knowledge_page_versions]) row.sections_json = sections;
+    };
+
+    it.each(LACKING)("cites none, in every read of the page: %s", (sections) => {
+      const store = imported(path, withSections(sections));
+      for (const { id } of world.tables.sessions) expect(() => store.getSessionVoidImpact(String(id))).not.toThrow();
+      const pages = store.listKnowledgePages();
+      if (pages.outcome !== "knowledge_pages") throw new Error("Expected the pages");
+      expect(pages.items.length).toBeGreaterThan(0);
+      for (const page of pages.items)
+        expect(page.sections).toEqual([{ heading: "a", content: "b", sourceSessionIds: [] }]);
+      const { id } = world.tables.knowledge_page_versions[0]!;
+      const pageId = String(world.tables.knowledge_page_versions[0]!.page_id);
+      expect(store.getKnowledgePageVersion({ pageId, versionId: String(id) })).toMatchObject({
+        version: { sections: [{ heading: "a", content: "b", sourceSessionIds: [] }] },
+      });
+    });
+
+    it.each(LACKING)("is the same content on a second import, of the file and of its export: %s", (sections) => {
+      const store = imported(path, withSections(sections));
+      const exported = store.exportProjectData({ type: "all" });
+      const file = structuredClone(world);
+      withSections(sections)(file.tables);
+      const written = structuredClone(world);
+      withSections('[{"heading":"a","content":"b","sourceSessionIds":[]}]')(written.tables);
+      for (const bundle of [file, exported, written]) {
+        const result = importThrough(path, store, bundle);
+        expect(Object.values(result.conflicts).every((count) => count === 0)).toBe(true);
+        for (const table of ["knowledge_pages", "knowledge_page_versions"] as const)
+          expect(result.skipped[table], table).toBe(bundle.tables[table].length);
+      }
+    });
+  });
 });
 
 it("invents no review or withdrawal for a value a database already holds that is no object", () => {

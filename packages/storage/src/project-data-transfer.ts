@@ -31,7 +31,7 @@ import {
 } from "@work-intelligence/schema";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
-import { parseJson } from "./stored-json.js";
+import { parseStoredSections, sectionsText } from "./knowledge-page-row.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import {
   REPORT_GROUP_COLUMNS,
@@ -1043,6 +1043,7 @@ function sameColumnValue(
   ) {
     return true;
   }
+  if (column === "sections_json") return sectionsText(String(leftValue)) === sectionsText(String(rightValue));
   return (
     UNORDERED_JSON_FIELDS[table]?.includes(column) === true &&
     normalizeUnorderedJson(leftValue) === normalizeUnorderedJson(rightValue)
@@ -1902,7 +1903,7 @@ function importedVersionEntry(row: ProjectDataRow): PageVersionEntry {
     author: () => String(hydrateRow(row).author),
     content: () => {
       const full = hydrateRow(row);
-      return JSON.stringify([full.title, full.question, full.sections_json]);
+      return JSON.stringify([full.title, full.question, sectionsText(String(full.sections_json))]);
     },
     row,
   };
@@ -1941,7 +1942,7 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
       version: version.version,
       createdAt: version.created_at,
       author: () => version.author,
-      content: () => JSON.stringify([version.title, version.question, version.sections_json]),
+      content: () => JSON.stringify([version.title, version.question, sectionsText(version.sections_json)]),
     })),
     added,
   };
@@ -1997,7 +1998,7 @@ const PAGE_UNPROVABLE_ORDER_REASON = "無法判斷兩台電腦的版本先後，
 
 /** A page row without the check time of each section. */
 function withoutCheckTimes(row: ProjectDataRow): ProjectDataRow {
-  const sections = parseJson<Array<Record<string, unknown>>>(String(row.sections_json), []);
+  const sections = parseStoredSections(String(row.sections_json));
   return { ...row, sections_json: JSON.stringify(sections.map(({ sourcedThrough: _time, ...section }) => section)) };
 }
 
