@@ -99,8 +99,8 @@ const MUTANTS = [
   {
     name: "a file weighs one Session",
     file: SEARCH,
-    find: 'parsed?.kind === "file" ? this.fileEntries(',
-    replace: 'parsed?.kind === "none" ? this.fileEntries(',
+    find: 'parsed?.kind === "file" ? this.fileEntries.count(',
+    replace: 'parsed?.kind === "none" ? this.fileEntries.count(',
   },
   {
     name: "a voided Session the index still holds is a relation",
