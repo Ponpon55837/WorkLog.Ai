@@ -1,6 +1,7 @@
 /*
  *   Behind(submit) ⟹ Stored(submit) at the first call, whether the commits land before it or between its catch-up and
  *   its lock, as long as the commits end
+ *   the catch-up cannot be written ⟹ the verdict says so at once, unless it is stored already
  *
  * A verdict rests on the index of what Sessions touched. Another process's Session puts that index behind, and the
  * verdict then has nothing to be checked against until it is caught up.
@@ -10,8 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { databaseUnavailableReason } from "../../packages/storage/src/sqlite-errors.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
+import { UNWRITABLE } from "../helpers/unwritable.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -105,5 +108,31 @@ describe("a verdict whose index another process puts behind", () => {
     expect(submit()).toMatchObject(applied);
     expect(left).toBe(0);
     expect(submit()).toMatchObject({ ...applied, duplicate: true });
+  });
+
+  it("says that the disk is full without trying for five seconds", () => {
+    const { db, commit, submit } = reviewed(1_000);
+    commit();
+    const exec = db.exec.bind(db);
+    let taken = 0;
+    db.exec = (sql) => {
+      if (sql === "BEGIN IMMEDIATE") taken += 1;
+      exec(sql);
+    };
+    let thrown: unknown;
+    try {
+      UNWRITABLE.disk_full(db, submit);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(databaseUnavailableReason(thrown)).toBe("disk_full");
+    expect(taken).toBeLessThanOrEqual(3);
+  });
+
+  it("is answered on a full disk when it is stored already", () => {
+    const { db, commit, submit } = reviewed(1_000);
+    expect(submit()).toMatchObject(applied);
+    commit();
+    expect(UNWRITABLE.disk_full(db, submit)).toMatchObject({ ...applied, duplicate: true });
   });
 });

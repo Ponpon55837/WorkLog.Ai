@@ -34,6 +34,7 @@ import type { ProjectsAsked } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
 import { byIdList, idListJson, perTrackedProject } from "./query/single-candidate.js";
+import type { GaveUp } from "./read-upkeep.js";
 import { pathsOfSession } from "./session-path-rows.js";
 import type { ReadScope } from "./read-scope.js";
 import { normalizePath } from "./search-text.js";
@@ -110,8 +111,8 @@ export function flagsTold({ reason }: PendingCompleteness): boolean {
 }
 
 /** One bounded try to catch up, for the entry of a read: before the transaction that tells what later work changed. */
-export function catchUpStaleness(db: DatabaseSync, readOnly = false): void {
-  catchUpForRead(db, [{ projection: SESSION_PATHS }], { readOnly });
+export function catchUpStaleness(db: DatabaseSync, readOnly = false): GaveUp {
+  return catchUpForRead(db, [{ projection: SESSION_PATHS }], { readOnly });
 }
 
 /** `read` runs in the snapshot the state describes. The caller has called `catchUpStaleness` before its transaction. */
