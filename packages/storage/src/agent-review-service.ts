@@ -111,6 +111,7 @@ import {
 import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { refusal, type Refusal } from "./policy-helper.js";
 import { forFolder, forProject, writeFor, type OneProject } from "./observation-stamp.js";
+import { writeWhenCurrent } from "./projector/read-gate.js";
 import { settledStatus } from "./request-settlement.js";
 
 interface Dependencies {
@@ -431,6 +432,11 @@ function withheld({ scans }: Pick<CurrentRows, "scans">): PendingCompleteness | 
   return scans.find((scan) => !flagsTold(scan));
 }
 
+/** A refusal that a catch-up can lift: a projection that is being rebuilt, or is a newer version's, stays as it is. */
+function isIndexBehind(answer: SubmitAgentReviewVerdictsResult): boolean {
+  return "completeness" in answer && answer.completeness?.reason === "behind";
+}
+
 function currentOf(item: ItemRow, rows: CurrentRows): { pending: boolean; fingerprint: string } | undefined {
   if (item.item_kind === "decision") {
     const row = rows.decisions.get(item.item_id);
@@ -679,25 +685,29 @@ export class AgentReviewService {
 
     // Any verdict may be the last one, which completes the request and keeps its list of pages.
     this.dependencies.pages.catchUp();
-    this.dependencies.catchUpStaleness();
     const rootPath = policy.project.rootPath;
     const itemIds = input.verdicts.map((verdict) => verdict.itemId);
-    const pending = readAhead(this.db, () => this.pendingRows(row, itemIds));
-    const answer = writeFor(this.db, forProject(policy), (): SubmitAgentReviewVerdictsResult => {
-      this.recoverStale();
-      const current = this.requestRow(row.id);
-      if (!current) return { outcome: "not_found", requestId: row.id };
-      const replay = this.replay(current.id, input.idempotencyKey, hash);
-      if (replay) return replay;
-      if (!isOpen(current.status)) return { outcome: "rejected", reason: "request_not_open", requestId: current.id };
-      const outcome = this.apply(current, rootPath, input, normalized, hash, pending());
-      if (!("applied" in outcome)) return { outcome: "rejected", requestId: current.id, ...outcome };
-      const { results, redactions } = outcome.applied;
-      return {
-        ...this.submitted(current.id, results, false),
-        ...(redactions.total > 0 ? { redactions } : {}),
-      };
-    });
+    const catchUp = () => {
+      this.dependencies.catchUpStaleness();
+      return readAhead(this.db, () => this.pendingRows(row, itemIds));
+    };
+    const write = (pending: () => PendingRows) =>
+      writeFor(this.db, forProject(policy), (): SubmitAgentReviewVerdictsResult => {
+        this.recoverStale();
+        const current = this.requestRow(row.id);
+        if (!current) return { outcome: "not_found", requestId: row.id };
+        const replay = this.replay(current.id, input.idempotencyKey, hash);
+        if (replay) return replay;
+        if (!isOpen(current.status)) return { outcome: "rejected", reason: "request_not_open", requestId: current.id };
+        const outcome = this.apply(current, rootPath, input, normalized, hash, pending());
+        if (!("applied" in outcome)) return { outcome: "rejected", requestId: current.id, ...outcome };
+        const { results, redactions } = outcome.applied;
+        return {
+          ...this.submitted(current.id, results, false),
+          ...(redactions.total > 0 ? { redactions } : {}),
+        };
+      });
+    const answer = writeWhenCurrent(catchUp, write, isIndexBehind);
     if (!("completion" in answer) || !answer.completion?.completeness) return answer;
     // The list of pages is behind the very verdicts that completed the request: only after the commit can it catch up.
     const { completion } = answer;
