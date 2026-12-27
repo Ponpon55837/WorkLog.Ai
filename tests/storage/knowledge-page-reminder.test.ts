@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PAGE_WAITS_HINT } from "../../packages/storage/src/knowledge-page-reminder.js";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
@@ -133,7 +134,7 @@ describe("the reminder of a finalize and the startup context's list of pages", (
         for (let n = 1; n < pages; n += 1) copy.run(`copy-${n}`, SLUG);
       });
       buildProjections(store);
-      finalize("warm");
+      const { totals: whole } = withReadProbe(db, () => finalize("whole"));
       const { result, reads } = observeReads(db, () => finalize("asked"));
       expect(result.knowledgePageMaintenanceHint).toBeUndefined();
       const ofPages = reads.filter(({ sql }) => /knowledge_page/.test(sql));
@@ -142,6 +143,8 @@ describe("the reminder of a finalize and the startup context's list of pages", (
         statements: ofPages.length,
         rows: ofPages.reduce((sum, read) => sum + read.rows, 0),
         vmSteps: ofPages.reduce((sum, read) => sum + (read.vmSteps ?? 0), 0),
+        // The triggers of the Session's INSERT ask the pages too, which no statement above shows.
+        finalizeVmSteps: whole.vmSteps,
       };
     };
     const [few, many] = [costOf(10), costOf(1_000)];
