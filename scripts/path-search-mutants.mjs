@@ -12,6 +12,8 @@ import { URL, fileURLToPath } from "node:url";
 const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const source = (file) => join(repositoryRoot, "packages", "storage", "src", file);
 const testFiles = ["tests/storage/graph-path.test.ts", "tests/redesign/fixed/review-f2-shortest-path.test.ts"];
+/** Under the default time limit the largest case fails without a mutant, so every mutant would count as caught. */
+const STORAGE_TESTS = ["--root", ".", "--config", "packages/storage/vitest.config.ts"];
 const DIFFERENTIAL = "under small budgets is complete and equal to the reference, or partial with no path";
 const SEARCH = "graph-path-search.ts";
 
@@ -31,7 +33,7 @@ const MUTANTS = [
   {
     name: "a project is weighed by all its Sessions",
     file: SEARCH,
-    find: ".get(projectId, this.budget.maxEdges + 1)",
+    find: ".get(projectId, this.uncovered)",
     replace: ".get(projectId, -1)",
   },
   {
@@ -101,10 +103,10 @@ const MUTANTS = [
     replace: "AND s.project_id = $project`",
   },
   {
-    name: "a file is looked up by its bare name",
+    name: "a file is weighed by its name as asked, not by its key",
     file: join("query", "graph-files.ts"),
-    find: ".get(projectId, graphFileKey(path))",
-    replace: ".get(projectId, path)",
+    find: "const keyHash = pathHash(projectId, pathKey(exact));",
+    replace: "const keyHash = pathHash(projectId, path);",
   },
   {
     name: "a half-built index is read",
@@ -143,10 +145,11 @@ try {
       original.replace(mutant.find, () => mutant.replace),
     );
     const reportPath = join(temporaryRoot, "report.json");
-    spawnSync("pnpm", ["exec", "vitest", "run", ...testFiles, "--reporter=json", `--outputFile=${reportPath}`], {
-      cwd: repositoryRoot,
-      stdio: "ignore",
-    });
+    spawnSync(
+      "pnpm",
+      ["exec", "vitest", "run", ...STORAGE_TESTS, ...testFiles, "--reporter=json", `--outputFile=${reportPath}`],
+      { cwd: repositoryRoot, stdio: "ignore" },
+    );
     writeFileSync(source(mutant.file), original);
     const failed = failingTests(reportPath);
     const beyond = failed.filter((title) => !title.startsWith(DIFFERENTIAL));

@@ -452,10 +452,11 @@ describe("graph path search", () => {
 
     it("is found from a file few Sessions changed, whichever end is asked from", () => {
       const f = fixture();
+      // Its key is not its name: the index files both spellings of a letter under one key.
       const owner = f.project("hot");
-      f.finalize(owner, "both", { completedAt: at(0), files: ["src/hot.ts", "src/cold.ts"] });
-      manySessions(f, owner, "hot", 1_100, ["src/hot.ts"]);
-      for (const ends of bothWays(`file:${owner.id}:src/hot.ts`, `file:${owner.id}:src/cold.ts`)) {
+      f.finalize(owner, "both", { completedAt: at(0), files: ["src/Hot.ts", "src/cold.ts"] });
+      manySessions(f, owner, "hot", 1_100, ["src/Hot.ts"]);
+      for (const ends of bothWays(`file:${owner.id}:src/Hot.ts`, `file:${owner.id}:src/cold.ts`)) {
         settle(f.db, SESSION_PATHS);
         const { value, totals } = withReadProbe(f.db, () => ask(f, ends));
         expect(value).toMatchObject({ found: true, steps: [{}, {}], completeness: { state: "complete" } });
