@@ -98,7 +98,7 @@ const QUERIES: readonly Query[] = [
 /** Few enough minutes that several Sessions share one, some of them the same instant. */
 const instant = (n: number): string => new Date(Date.UTC(2026, 0, 1 + (n % 3), 0, n % 2, n % 5, n % 7)).toISOString();
 
-/** A completion time the index has no place for. */
+/** A completion time before 1970, whose week and rowid are negative. */
 const FAR = "1901-05-05T00:00:00.000Z";
 const LONG = "timezone ".repeat(470_000);
 

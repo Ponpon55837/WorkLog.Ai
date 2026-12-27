@@ -307,24 +307,6 @@ interface SessionRowFilter {
   readonly names: Map<string, string | null>;
 }
 
-/** The options `session_texts` has the columns for, with the ones that filter nothing. */
-const SESSION_TEXT_FILTERS: ReadonlySet<string> = new Set([
-  "projectId",
-  "voided",
-  "trackedOnly",
-  "completedIn",
-  "completedAfter",
-  "completedBefore",
-  "query",
-  "page",
-  "pageSize",
-  "limit",
-] satisfies Array<keyof SessionListOptions>);
-
-function usesOnly(options: SessionListOptions, known: ReadonlySet<string>): boolean {
-  return Object.entries(options).every(([key, value]) => value === undefined || known.has(key));
-}
-
 export class SessionRepository {
   public constructor(
     private readonly db: DatabaseSync,
@@ -870,7 +852,6 @@ export class SessionRepository {
       words: filter.terms,
       source: displaySource(options),
       sourceIsNarrow: options.commitSha !== undefined,
-      indexHoldsFilter: usesOnly(options, SESSION_TEXT_FILTERS),
       completed: filter.completed,
       filter,
     });

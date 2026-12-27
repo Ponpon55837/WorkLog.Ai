@@ -469,7 +469,7 @@ describe("Sessions list query plans", () => {
         idx_session_diagrams_session: (opened) => opened.getSessionDetail(cited),
         idx_session_verification_updates_session: (opened) => opened.getSessionDetail(cited),
         idx_void_audit_session: (opened) => opened.getSessionDetail(cited),
-        idx_session_texts_place: (opened) => {
+        idx_sessions_walk_place: (opened) => {
           buildProjections(opened);
           return opened.listSessionsPage({ query: "listed" });
         },

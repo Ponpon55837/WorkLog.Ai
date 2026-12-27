@@ -16,7 +16,6 @@ type SessionFacts = {
   voided_at: string | null;
 };
 
-const EPOCH_MINUTE = Date.UTC(2000, 0, 1) / 60_000;
 const ROW_LIMIT = 4 * 1024 * 1024;
 
 /** SQLite's LOWER: the 26 ASCII letters and no other. */
@@ -75,25 +74,24 @@ function sizeOf(db: DatabaseSync, session: SessionFacts): number {
 function sessionTextTruth(db: DatabaseSync) {
   const truth = { rows: [] as unknown[], skips: [] as unknown[], tokens: [] as string[] };
   for (const session of sessionFacts(db).sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    const { id, project_id, completed_at, walk_seq, voided_at } = session;
+    const { id, project_id, completed_at, walk_seq } = session;
     const at = Date.parse(completed_at);
-    const minute = Math.floor(at / 60_000) - EPOCH_MINUTE;
-    const placed = !Number.isNaN(at) && new Date(at).toISOString() === completed_at && Math.abs(minute) < 2 ** 25;
+    const placed = !Number.isNaN(at) && new Date(at).toISOString() === completed_at;
     const reason = sizeOf(db, session) > ROW_LIMIT ? "oversized" : placed ? undefined : "invalid_instant";
     if (reason) {
       truth.skips.push({ entity_id: id, reason, project_id });
       continue;
     }
-    truth.rows.push({ session_id: id, completed_minute: minute, walk_seq, project_id, completed_at, voided_at });
+    const place = Math.floor(at / 604_800_000) * 2 ** 28 + walk_seq;
+    truth.rows.push({ session_id: id, place });
     const characters = [
       ...searchedValues(db, session)
         .map((value) => `${indexedText(value)}\x1f`)
         .join(""),
       "\x1f",
     ];
-    const doc = minute * 2 ** 28 + walk_seq;
     for (let i = 0; i + 2 < characters.length; i += 1) {
-      truth.tokens.push(`${doc} ${i} ${characters.slice(i, i + 3).join("")}`);
+      truth.tokens.push(`${place} ${i} ${characters.slice(i, i + 3).join("")}`);
     }
   }
   truth.tokens.sort();
@@ -108,9 +106,7 @@ function sessionTextTables(db: DatabaseSync) {
       .all()
       .map((row) => ({ ...row }));
   return {
-    rows: plain(
-      "SELECT session_id, completed_minute, walk_seq, project_id, completed_at, voided_at FROM session_texts ORDER BY session_id",
-    ),
+    rows: plain("SELECT session_id, place FROM session_texts ORDER BY session_id"),
     skips: plain(
       "SELECT entity_id, reason, project_id FROM projection_skips WHERE name = 'session_text' ORDER BY entity_id",
     ),

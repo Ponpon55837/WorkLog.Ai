@@ -124,10 +124,6 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "session_paths.project_id",
     "session_paths.stored_as",
     "session_paths.verification_status",
-    "session_texts.completed_at",
-    "session_texts.project_id",
-    "session_texts.text_hash",
-    "session_texts.voided_at",
   ],
   "a projection's bookkeeping: ids and cursors the server writes": [
     "projection_skips.project_id",

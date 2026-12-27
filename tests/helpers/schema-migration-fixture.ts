@@ -137,7 +137,7 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
         changes: MIGRATION_76_CHANGES.knowledge,
       }),
     );
-    db.exec(`DROP TABLE session_paths; DROP TABLE path_stats;
+    db.exec(`DROP TABLE session_paths; DROP TABLE path_stats; DROP INDEX idx_sessions_walk_place;
     ${stampedTableSql(db, {
       table: "sessions",
       stamps: ["walk_seq", "change_seq"],
