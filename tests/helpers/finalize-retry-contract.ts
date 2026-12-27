@@ -12,12 +12,9 @@ import { inspect } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
-import { buildProjections } from "./build-projections.js";
 import { fingerprintConnection, type DatabaseFingerprint } from "./database-fingerprint.js";
 import { RetryBase, SHAPES, type Shape } from "./finalize-retry-world.js";
-import { expectProjectionsMatchFacts } from "./projection-truth.js";
-import { sequentialIds } from "./sequential-ids.js";
+import { atFixedTime, expectCaughtUpProjections, factsOf, sweepSteps } from "./retry-facts.js";
 import { FAULTS, watchWrites, type Fault } from "./write-faults.js";
 
 export type Reply = { answer: Record<string, unknown> } | { refused: unknown };
@@ -32,44 +29,11 @@ export type OpenEntry = (databasePath: string) => Promise<Entry>;
 
 const FIRST = Date.UTC(2031, 0, 1);
 const AGAIN = FIRST + 60_000;
-const QUEUE = "record_changes";
 /** What only the call that wrote can say; everything else of its answer comes back when it is sent again. */
 const SAID_ONCE = new Set(["startedAtSource", "knowledgeFeedback", "knowledgePagesAcknowledged"]);
 
-/** Every table of the facts and the bookkeeping, and the change queue unless a sweep may have drained it. */
-export function factsOf(store: WorkIntelligenceStore, { queue = true } = {}): DatabaseFingerprint {
-  const excludeTables = DERIVED_TABLES.filter((table) => !queue || table !== QUEUE);
-  return fingerprintConnection(store.databaseHandle, { excludeTables });
-}
-
-const RECORD_ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/g;
-const INSTANT = /\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
-
-/** The rows of `factsOf` with every record id and time blanked, to compare what two processes wrote. */
-export function factsWithoutIdsAndTimes(store: WorkIntelligenceStore): Record<string, string[]> {
-  const tables = Object.keys(factsOf(store, { queue: false }));
-  return Object.fromEntries(
-    tables.map((table) => [
-      table,
-      store.databaseHandle
-        .prepare(`SELECT * FROM "${table}"`)
-        .all()
-        .map((row) => JSON.stringify(row).replace(RECORD_ID, "<id>").replace(INSTANT, "<time>"))
-        .sort(),
-    ]),
-  );
-}
-
-/** Sends at `time`, with record ids counted from the start, so two calls that write the same leave the same rows. */
-async function sendAt(entry: Entry, time: number, input: FinalizeSessionInput): Promise<Reply> {
-  vi.setSystemTime(time);
-  const restore = sequentialIds();
-  try {
-    return await entry.send(input);
-  } finally {
-    restore();
-  }
-}
+const sendAt = (entry: Entry, time: number, input: FinalizeSessionInput): Promise<Reply> =>
+  atFixedTime(time, () => entry.send(input));
 
 function answered(reply: Reply): Record<string, unknown> {
   if ("refused" in reply) throw new Error(`Expected an answer, got a refusal: ${inspect(reply.refused)}`);
@@ -121,11 +85,6 @@ export function describeFinalizeRetries(name: string, open: OpenEntry): void {
     };
   };
 
-  const expectCaughtUpProjections = (store: WorkIntelligenceStore) => {
-    buildProjections(store);
-    expectProjectionsMatchFacts(store.databaseHandle);
-  };
-
   /** One fresh copy whose `step`-th write fails; false when the call had no such step. */
   const failAt = async (step: number, shape: Shape, fault: Fault, once: Record<"first" | "again", Success>) => {
     const entry = await openCopy();
@@ -167,11 +126,11 @@ export function describeFinalizeRetries(name: string, open: OpenEntry): void {
         { timeout: 120_000 },
         async (fault) => {
           const once = { first: await succeed(shape, FIRST), again: await succeed(shape, AGAIN) };
-          let failed = 0;
-          while (await failAt(failed + 1, shape, fault, once)) {
-            failed += 1;
+          const failed = await sweepSteps(async (step) => {
+            const reached = await failAt(step, shape, fault, once);
             for (const entry of entries.splice(0)) await entry.close();
-          }
+            return reached;
+          });
           expect(failed).toBe(once.first.steps.length);
         },
       );

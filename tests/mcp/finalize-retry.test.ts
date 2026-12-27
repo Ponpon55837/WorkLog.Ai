@@ -8,15 +8,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import {
-  describeFinalizeRetries,
-  factsOf,
-  factsWithoutIdsAndTimes,
-  type Entry,
-  type Reply,
-} from "../helpers/finalize-retry-contract.js";
+import { describeFinalizeRetries, type Entry, type Reply } from "../helpers/finalize-retry-contract.js";
 import { RetryBase, SHAPES } from "../helpers/finalize-retry-world.js";
 import { BarrierSandbox, REPOSITORY_ROOT } from "../helpers/old-writer-barrier.js";
+import { factsOf, factsWithoutIdsAndTimes } from "../helpers/retry-facts.js";
 
 const MCP_ENTRY = join(REPOSITORY_ROOT, "tests/helpers/old-writer-barrier-mcp-entry.ts");
 const CLIENT = { name: "finalize-retry", version: "1.0.0" };
