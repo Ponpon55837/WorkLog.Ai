@@ -279,12 +279,7 @@ describe("what a change of the project or the Knowledge does to the keys", () =>
 
 describe("an answer that may lack a Knowledge says so", () => {
   const without = (completeness: unknown) =>
-    Object.fromEntries(
-      Object.keys(ALL_FOUND).map((name) => [
-        name,
-        { found: false, completeness: name === "review" ? "truncated" : completeness },
-      ]),
-    );
+    Object.fromEntries(ENTRIES.map((entry) => [entry, { found: false, completeness }]));
   const pending = (reason: string) => ({ state: "pending", projection: "session_paths", reason });
 
   it("while the keys are being built, and reads none of them", () => {
