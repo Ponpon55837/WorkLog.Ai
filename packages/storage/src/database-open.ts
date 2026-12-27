@@ -75,6 +75,9 @@ export interface WriteLock {
 
 type UriPaths = Pick<typeof nodePath, "resolve" | "sep">;
 
+/** The name each connection to a swappable file was opened by, so that what the connection waits for can be asked. */
+const connectionNames = new WeakMap<DatabaseSync, DatabaseName>();
+
 /** The names this process holds X on: a file of a held name needs no S (E3), X is stronger. */
 const heldNames = new Set<DatabaseName>();
 
@@ -243,8 +246,8 @@ const EXCLUDE = (lock: DatabaseSync): void => {
 };
 
 /**
- * U, the announcement of an upgrade: RESERVED on the same file, which coexists with every S and excludes another U. Shown
- * to be held (rule W), and the operating system takes it back when its holder dies.
+ * U, the announcement of a long write (`long-write.ts`): RESERVED on the same file, which coexists with every S and
+ * excludes another U. Shown to be held (rule W), and the operating system takes it back when its holder dies.
  */
 const ANNOUNCE = (lock: DatabaseSync): void => {
   lock.exec("BEGIN IMMEDIATE");
@@ -309,14 +312,14 @@ function shareDatabaseName(path: string, attemptMs: number): DatabaseSync | unde
 }
 
 /**
- * U on the name of `path` until the returned connection closes. Every upgrade takes it before the write lock, so while
- * it is held by another, that other is upgrading or next in line to: a wait here is a wait for an upgrade, which the
- * write lock alone cannot tell from any other write. (X also has RESERVED while it is being taken, for at most its own
- * 5 s.) SQLite's busy error once `attemptMs` has passed. It only informs: the write lock alone keeps two upgrades apart,
- * so where U cannot be taken (a stable file, a lock file this user cannot write) the answer is `undefined` and the
- * upgrade goes on without it. A build before 1.8.0 does not take it.
+ * U on the name of `path` until the returned connection closes. Every long write takes it before the write lock, so
+ * while it is held by another, that other is writing for long or next in line to: a wait here is a wait for one, which
+ * the write lock alone cannot tell from any other write. (X also has RESERVED while it is being taken, for at most its
+ * own 5 s.) SQLite's busy error once `attemptMs` has passed. It only informs: the write lock alone keeps two writers
+ * apart, so where U cannot be taken (a stable file, a lock file this user cannot write) the answer is `undefined` and the
+ * write goes on without it. A build before 1.8.0 does not take it.
  */
-export function announceUpgrade(path: string, attemptMs: number): DatabaseSync | undefined {
+export function announceLongWrite(path: string, attemptMs: number): DatabaseSync | undefined {
   const name = databaseName(path);
   if (isStableFile(name)) return undefined;
   try {
@@ -325,6 +328,26 @@ export function announceUpgrade(path: string, attemptMs: number): DatabaseSync |
     if (isDatabaseBusyError(error)) throw error;
     return undefined;
   }
+}
+
+/** Whether another connection has announced a long write on `name`: U cannot be taken while S can (X excludes both). */
+export function isLongWriteAnnounced(name: DatabaseName): boolean {
+  try {
+    lockName(name, 0, SHARE).close();
+  } catch {
+    return false;
+  }
+  try {
+    announceLongWrite(name, 0)?.close();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** The name a product connection was opened by; `undefined` for one in memory or not opened here. */
+export function databaseNameOf(db: DatabaseSync): DatabaseName | undefined {
+  return connectionNames.get(db);
 }
 
 function closingBoth(db: DatabaseSync, share: DatabaseSync): DatabaseSync {
@@ -363,6 +386,7 @@ export function openAttached(
   try {
     beforeOpen?.(() => connect(path, { readOnly: true }));
     const db = connect(path, options);
+    connectionNames.set(db, databaseName(path));
     return share ? closingBoth(db, share) : db;
   } catch (error) {
     share?.close();

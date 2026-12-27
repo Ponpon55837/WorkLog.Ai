@@ -3621,13 +3621,13 @@ export class ProjectDataTransferService {
       options: this.backupOptions,
       failed: () =>
         new ProjectDataTransferError("project_backup_failed", "匯入前無法建立並檢查安全備份，資料沒有變更。"),
-      expected: planWritesData(planned.plan) && this.databasePath !== ":memory:",
+      expected: planWritesData(planned.plan),
     };
     return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
       const plan = dataRevision(this.db) === planned.revision ? planned.plan : makePlan(this.db, validated);
       assertExpectedPlan(validated, plan);
       const changed = planWritesData(plan);
-      const backupFileName = changed && this.databasePath !== ":memory:" ? backUp() : undefined;
+      const backupFileName = changed ? backUp() : undefined;
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
       applyDecisionSets(this.db, plan.decisionSets);
       applyItemSets(this.db, plan.itemSets);

@@ -3,7 +3,6 @@ import {
   backupBeforeWrite,
   backupFromSeparateReader,
   discardStaged,
-  sameChangeRevisions,
   stageBackup,
   type BackupRetentionOptions,
   type PendingBackup,
@@ -12,6 +11,7 @@ import {
 } from "./backup.js";
 import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js";
 import { assertWriteLock } from "./database-open.js";
+import { duringLongWrite } from "./long-write.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { assertWriteGate, runAfterImmediateTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
 
@@ -50,10 +50,19 @@ function usesWriteAheadLog(db: DatabaseSync): boolean {
 function unchangedSince(db: DatabaseSync, before: BeforeWrite, reachedCommit: boolean): boolean {
   if (db.isTransaction || (reachedCommit && before.writeAheadLog)) return false;
   try {
-    return sameChangeRevisions(readChangeRevisions(db), before.revisions);
+    return sameFacts(readChangeRevisions(db), before.revisions);
   } catch {
     return false;
   }
+}
+
+/**
+ * The copy and the file hold the same facts. The audit of Agent reads is not compared: every read adds to it, so a busy
+ * Agent would make each copy stale and put the last one under the lock. The price is that a backup may miss the reads
+ * recorded while it was made.
+ */
+function sameFacts(left: ChangeRevisions, right: ChangeRevisions): boolean {
+  return left.databaseId === right.databaseId && left.dataRevision === right.dataRevision;
 }
 
 /** Older snapshots are pruned once the write has committed (#659 M-r1); a failure to prune leaves one more copy. */
@@ -101,21 +110,32 @@ function stageOutsideLock(db: DatabaseSync, databasePath: string, backup: PreWri
  * removes none. The copy, O(size of the database), is made and verified before the lock is taken and has no name yet;
  * under the lock it is only compared and named:
  *
- *   revisions(copy) = revisions(db under the write lock) => the copy holds the facts the write starts from
+ *   facts(copy) = facts(db under the write lock) (`sameFacts`) => the copy holds the facts the write starts from
  *   not equal => another process wrote meanwhile: roll back, copy again, at most C times (`OUTSIDE_COPIES`)
  *   not equal C times => copied once more under the lock, where nothing can write
  *
  * so the lock is held for O(rows of the write), and for the O(size) of a copy only when others wrote during each of C
  * copies: with writes arriving at rate r and a copy taking T, (1 - e^(-rT))^C. `write` runs once, whatever the retries.
  * A write that touches no table with a revision trigger is not seen (`ChangeRevisions`): what a projection derived, and
- * the record of an import that changed nothing.
+ * the record of an import that changed nothing. All of it is one long write, announced from before the first copy. A
+ * database in memory has no backup: `backUp()` answers `undefined`.
  */
 export function runImmediateTransactionWithBackup<T>(
   db: DatabaseSync,
   databasePath: string,
   backup: PreWriteBackup,
-  write: (backUp: () => string) => T,
+  write: (backUp: () => string | undefined) => T,
 ): T {
+  return duringLongWrite(db, () => copyThenWrite(db, databasePath, backup, write));
+}
+
+function copyThenWrite<T>(
+  db: DatabaseSync,
+  databasePath: string,
+  backup: PreWriteBackup,
+  write: (backUp: () => string | undefined) => T,
+): T {
+  if (databasePath === ":memory:") return runImmediateTransaction(db, () => write(() => undefined));
   // Inside a write already open there is no outside: its lock is held and its changes are not in the file yet.
   const outside = backup.expected === false || db.isTransaction ? 0 : OUTSIDE_COPIES;
   for (let left = outside; left > 0; left -= 1) {
@@ -144,7 +164,7 @@ function writeWithBackup<T>(
   db: DatabaseSync,
   databasePath: string,
   backup: PreWriteBackup,
-  write: (backUp: () => string) => T,
+  write: (backUp: () => string | undefined) => T,
   staged?: StagedSnapshot,
 ): T {
   let pending: { readonly backup: PendingBackup; readonly before: BeforeWrite } | undefined;
@@ -174,7 +194,7 @@ function writeWithBackup<T>(
   };
   try {
     return runImmediateTransaction(db, () => {
-      if (staged && !sameChangeRevisions(readChangeRevisions(db), staged.revisions)) throw new StaleCopyError();
+      if (staged && !sameFacts(readChangeRevisions(db), staged.revisions)) throw new StaleCopyError();
       const result = write(backUp);
       reachedCommit = true;
       return result;

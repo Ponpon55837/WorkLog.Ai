@@ -35,7 +35,13 @@ import {
   UnsupportedTextEncodingError,
 } from "./stored-times.js";
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
-import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError } from "./sqlite-errors.js";
+import { announceUntilClosed, duringLongWrite, usesExclusiveLocking, waitLeft } from "./long-write.js";
+import {
+  databaseUnavailableMessage,
+  databaseUnavailableReason,
+  isDiskIoError,
+  LongWriteInProgressError,
+} from "./sqlite-errors.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "./database-connection.js";
 import { assertWriteLock } from "./database-open.js";
@@ -47,10 +53,15 @@ import {
   type UpgradeDisk,
   upgradeVolumes,
 } from "./upgrade-space.js";
-import { waitForUpgrade } from "./upgrade-wait.js";
 
 /** Whatever stopped the open before the upgrade's write lock: nothing was written and no backup was made. */
 const BEFORE_LOCK: UpgradeStop = { database: "unchanged", backup: "none" };
+/**
+ * An upgrade was measured at 0.8 ms a record (80 s for 100,000), so this covers 750,000 records, or 100,000 on a disk 7.5
+ * times slower. One that dies gives its announcement back at once: only one that hangs is waited for this long.
+ */
+const UPGRADE_WAIT_MS = 10 * 60_000;
+const UPGRADE_DEFERRED_MESSAGE = "資料庫需要先升級到這個版本；第一次使用工具時才會升級，資料越多，需要的時間越長。";
 const UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, DatabaseInitializationErrorCode> = {
   busy: "DATABASE_BUSY",
   read_only: "DATABASE_READ_ONLY",
@@ -295,7 +306,9 @@ function useWriteAheadLog(db: DatabaseSync): void {
 function unavailableError(error: unknown): DatabaseInitializationError | undefined {
   const reason = databaseUnavailableReason(error);
   return reason
-    ? new DatabaseInitializationError(UNAVAILABLE_CODES[reason], databaseUnavailableMessage(reason), { cause: error })
+    ? new DatabaseInitializationError(UNAVAILABLE_CODES[reason], databaseUnavailableMessage(reason, error), {
+        cause: error,
+      })
     : undefined;
 }
 
@@ -410,11 +423,6 @@ function backupInsideMigrationLock(
  * and process, so a second connection could not read it and none can write a competing backup: it backs up through
  * its own connection before the transaction instead.
  */
-function usesExclusiveLocking(db: DatabaseSync): boolean {
-  const row = db.prepare("PRAGMA locking_mode").get() as { locking_mode?: string } | undefined;
-  return row?.locking_mode?.toLowerCase() === "exclusive";
-}
-
 function backupBeforeExclusiveMigration(
   db: DatabaseSync,
   databasePath: string,
@@ -524,12 +532,14 @@ function forUpgrade(error: DatabaseInitializationError, pending: boolean): Datab
 }
 
 /**
- * How an upgrade runs: how long it waits (for another process's upgrade first, then for the write lock; given here, the
- * same time bounds both), and the owner's readings of stored texts. The stored hashes
+ * How an upgrade runs: how long it waits (for another process's long write first, then for the write lock; given here,
+ * the same time bounds both), and the owner's readings of stored texts. The stored hashes
  * over time text are always carried (`STORED_TIME_HASHES`): no entry chooses to leave them out (B32 round 4, MF-B).
  */
 export interface DatabaseInitializationOptions extends Omit<SchemaMigrationContext, "timeHashes"> {
   lockTimeoutMs?: number;
+  /** Refuse with `DATABASE_BUSY`, before any lock, a file that has to be upgraded: its caller opens it again later. */
+  deferUpgrade?: boolean;
   /**
    * The stored-time preflight the caller read on this connection under its exclusive lock (the repair), so the entry
    * reads the file once. Refused on a connection without that lock: the file could have changed since.
@@ -812,13 +822,15 @@ function readMaxPageCount(db: DatabaseSync): number {
 /**
  * Takes the exclusive lock a maintenance command writes under, then refuses a schema this program does not support,
  * before the command's backup and first write. `locking_mode = EXCLUSIVE` keeps the lock until the connection closes, so
- * no upgrade lands between the verdict and the writes. A lock that cannot be taken is answered by `lockError`.
+ * no upgrade lands between the verdict and the writes, and what others then wait for is announced as long. A lock that
+ * cannot be taken is answered by `lockError`.
  */
 export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unknown) => Error): void {
   // Rule W: on a file this user cannot write, the lock taken is a shared one; refused here as read-only, before the
   // backup and before anything it ranks out is removed. Busy and a file that is not a database stay `lockError`'s. The
   // proof's transaction ends with ROLLBACK (the lock stays, in exclusive locking mode), so the file is left as it was.
   try {
+    announceUntilClosed(db);
     db.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
     assertWriteLock(db);
   } catch (error) {
@@ -834,36 +846,35 @@ export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unkn
   assertSchemaVersionSupported(db);
 }
 
-/**
- * What another process is upgrading is waited for as an upgrade (`waitForUpgrade`). Where the state cannot be read, the
- * open itself tells why.
- */
-function holdUpgrade(
-  db: DatabaseSync,
-  databasePath: string,
-  lockTimeoutMs: number | undefined,
-): DatabaseSync | undefined {
-  let pending: boolean;
+/** The state an upgrade is judged by; `undefined` where it cannot be read, and then the open itself tells why. */
+function peekMigrationState(db: DatabaseSync): MigrationState | undefined {
   try {
-    pending = databasePath !== ":memory:" && getNextPendingSchemaMigrationVersion(db) !== undefined;
+    return readMigrationState(db);
   } catch {
     return undefined;
   }
-  return pending ? waitForUpgrade(databasePath, usesExclusiveLocking(db), lockTimeoutMs) : undefined;
 }
 
-/** Opens or upgrades the database (`openOrUpgrade`), one process at a time where an upgrade is pending. */
+/** Opens or upgrades the database (`openOrUpgrade`), one process at a time where an upgrade or a repair is pending. */
 export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,
   databasePath: string,
   backupOptions: BackupRetentionOptions = {},
   options: DatabaseInitializationOptions = {},
 ): void {
-  const upgrade = holdUpgrade(db, databasePath, options.lockTimeoutMs);
+  const seen = databasePath === ":memory:" ? undefined : peekMigrationState(db);
+  if (!seen?.migrationPending) return openOrUpgrade(db, databasePath, backupOptions, options, seen);
+  if (options.deferUpgrade && !seen.isFreshDatabase) {
+    throw new DatabaseInitializationError("DATABASE_BUSY", UPGRADE_DEFERRED_MESSAGE, { upgrade: BEFORE_LOCK });
+  }
   try {
-    openOrUpgrade(db, databasePath, backupOptions, options);
-  } finally {
-    upgrade?.close();
+    duringLongWrite(db, () => openOrUpgrade(db, databasePath, backupOptions, options), {
+      path: databasePath,
+      waitMs: options.lockTimeoutMs ?? UPGRADE_WAIT_MS,
+    });
+  } catch (error) {
+    if (!(error instanceof LongWriteInProgressError)) throw error;
+    throw new DatabaseInitializationError("DATABASE_BUSY", error.message, { cause: error, upgrade: BEFORE_LOCK });
   }
 }
 
@@ -880,6 +891,8 @@ function openOrUpgrade(
   databasePath: string,
   backupOptions: BackupRetentionOptions,
   options: DatabaseInitializationOptions,
+  /** The state just read, when nothing was waited for since. */
+  seen?: MigrationState,
 ): void {
   const {
     lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS,
@@ -907,7 +920,7 @@ function openOrUpgrade(
   }
   let pending = false;
   try {
-    state = readMigrationState(db);
+    state = seen ?? readMigrationState(db);
     pending = state.migrationPending;
     if (isCurrent(db, state)) {
       return;
@@ -946,7 +959,7 @@ function openOrUpgrade(
   try {
     if (waitsForMigrationLock) {
       previousBusyTimeout = readBusyTimeout(db);
-      db.prepare(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(lockTimeoutMs))}`).run();
+      db.prepare(`PRAGMA busy_timeout = ${Math.trunc(waitLeft(lockTimeoutMs))}`).run();
     }
     if (exclusiveLocking) {
       // The exclusive lock is held already, so the file cannot change between this check and the backup.

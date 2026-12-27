@@ -5,7 +5,8 @@
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { openDatabaseConnection } from "../database-connection.js";
-import { rewriteFile } from "../file-rewrite.js";
+import { owesFileRewrite, rewriteFile } from "../file-rewrite.js";
+import { duringLongWrite } from "../long-write.js";
 import { getAppliedSchemaVersions, LATEST_SCHEMA_VERSION } from "../schema-migrations.js";
 import { SchemaWriteGate } from "../schema-write-gate.js";
 import {
@@ -15,7 +16,7 @@ import {
   setImmediateTransactionGate,
   withoutBusyWait,
 } from "../sqlite-transaction.js";
-import { hasSqliteBusyCode } from "../sqlite-errors.js";
+import { hasSqliteBusyCode, isDatabaseBusyError } from "../sqlite-errors.js";
 import {
   isProjectionCurrent,
   owesPurge,
@@ -252,4 +253,34 @@ export function finishDeletion(db: DatabaseSync, projections: readonly Projectio
     return false;
   }
   return rewriteFile(db);
+}
+
+/**
+ * A permanent deletion, announced from before its backup and first lock until the file is rewritten. `remove` owes the
+ * rewrite in its own transaction (`applyDeletions`), so a process that ends after it leaves the debt, not a half answer.
+ */
+export function deletePermanently<T extends object>(
+  db: DatabaseSync,
+  projections: readonly ProjectionDefinition[],
+  remove: () => T,
+): T & { fileRewritten: boolean } {
+  return duringLongWrite(db, () => {
+    const result = remove();
+    return { ...result, fileRewritten: finishDeletion(db, projections) };
+  });
+}
+
+/**
+ * Pays what an interrupted deletion left owed: false when the file still owes a rewrite. It does not wait for another
+ * process's long write, which is often the one that pays.
+ */
+export function finishOwedDeletion(db: DatabaseSync, projections: readonly ProjectionDefinition[]): boolean {
+  if (!owesFileRewrite(db)) return true;
+  try {
+    // Asked again: another process may have paid while the announcement was taken.
+    return duringLongWrite(db, () => !owesFileRewrite(db) || finishDeletion(db, projections), { waitMs: 0 });
+  } catch (error) {
+    if (!isDatabaseBusyError(error)) throw error;
+    return false;
+  }
 }

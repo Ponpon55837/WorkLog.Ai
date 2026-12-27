@@ -328,10 +328,11 @@ import {
   assertDatabaseSchemaVersion,
   assertNodeSqliteSupported,
   DatabaseInitializationError,
-  DEFAULT_BUSY_TIMEOUT_MS,
   DEFAULT_CACHE_SIZE_KIB,
   openDatabaseConnection,
 } from "./database-connection.js";
+import { owesFileRewrite } from "./file-rewrite.js";
+import { openOutwaiting } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
 import {
   runAfterImmediateTransaction,
@@ -340,6 +341,7 @@ import {
   setImmediateTransactionGate,
 } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
+import { finishOwedDeletion } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { catchUpForRead, hasCaughtUp, passingAnswerCounts } from "./projector/read-gate.js";
 import { SESSION_TEXT } from "./projector/session-text.js";
@@ -718,8 +720,8 @@ export interface WorkIntelligenceStoreOptions {
   expectedSchemaVersion?: number;
   /** So a file swapped away after verification is reported instead of silently replaced by a new empty database. */
   requireExistingDatabase?: boolean;
-  /** How long a pending migration waits for another process's upgrade or write lock before failing with `DATABASE_BUSY`. */
-  migrationLockTimeoutMs?: number;
+  /** Fail with `DATABASE_BUSY` instead of upgrading a file that needs it; the caller opens it again without this. */
+  deferUpgrade?: boolean;
   /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
   upgradeFence?: () => UpgradeFenceVerdict;
 }
@@ -816,7 +818,7 @@ export class WorkIntelligenceStore {
       );
     }
     const initialization = {
-      ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
+      ...(options.deferUpgrade ? { deferUpgrade: true } : {}),
       ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
     };
     // A missing file is built aside and published whole; then it is opened below like any existing file.
@@ -825,11 +827,11 @@ export class WorkIntelligenceStore {
     }
 
     // A read-only store waits and caches as a writable one does; a read-only open gets only what it names.
-    this.db = openDatabaseConnection(
-      databasePath,
-      readOnly
-        ? { readOnly, busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB }
-        : { backupDirectory: backup.directory },
+    this.db = openOutwaiting(databasePath, (busyTimeoutMs) =>
+      openDatabaseConnection(databasePath, {
+        busyTimeoutMs,
+        ...(readOnly ? { readOnly, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB } : { backupDirectory: backup.directory }),
+      }),
     );
     try {
       if (existingOnly) {
@@ -1130,6 +1132,19 @@ export class WorkIntelligenceStore {
     if (this.readOnly) return;
     this.stopSweep?.();
     this.stopSweep = startSweep(this.db, projections);
+  }
+
+  /** Whether a permanent deletion still owes the rewrite of the file (`finishOwedDeletion`). One statement. */
+  public owesFileRewrite(): boolean {
+    return !this.readOnly && owesFileRewrite(this.db);
+  }
+
+  /**
+   * Finishes what an interrupted permanent deletion left; false when the file still owes its rewrite. O(size of the file)
+   * on the calling thread, so a process that answers others asks another one for it.
+   */
+  public finishOwedDeletion(): boolean {
+    return finishOwedDeletion(this.db, PROJECTIONS);
   }
 
   public close(): void {

@@ -1,14 +1,23 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "../../packages/shared/src/index.js";
 import { NAME_LOCK_MARK } from "../../packages/shared/src/database-path.js";
-import { announceUpgrade } from "../../packages/storage/src/database-open.js";
-import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/index.js";
+import { announceLongWrite } from "../../packages/storage/src/database-open.js";
+import {
+  initializeWorkIntelligenceDatabase,
+  SAVE_WAIT_MS,
+  withWaitDeadline,
+} from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { BarrierSandbox, inspectDatabase } from "../helpers/old-writer-barrier.js";
+
+vi.mock("../../packages/storage/src/database-open.js", async (original) => {
+  const actual = await original<typeof import("../../packages/storage/src/database-open.js")>();
+  return { ...actual, announceLongWrite: vi.fn(actual.announceLongWrite) };
+});
 
 const WORKER = join(import.meta.dirname, "../helpers/migration-interruption-worker.ts");
 const UPGRADED = { integrity: "ok", highestMigration: LATEST_SCHEMA_VERSION };
@@ -78,7 +87,7 @@ describe("waiting for another process's upgrade", () => {
 
   it("does not wait for the next in line on a connection that has the exclusive lock that one waits for", () => {
     const { databasePath, backupDirectory } = oldDatabase();
-    const next = announceUpgrade(databasePath, 0);
+    const next = announceLongWrite(databasePath, 0);
     try {
       expect(next).toBeDefined();
       const started = performance.now();
@@ -90,16 +99,58 @@ describe("waiting for another process's upgrade", () => {
     expect(inspectDatabase(databasePath)).toMatchObject(UPGRADED);
   });
 
+  it("gives another's upgrade the time 750,000 records take, and a tool call's upgrade what the call has left", () => {
+    const own = oldDatabase();
+    vi.mocked(announceLongWrite).mockClear();
+    upgrade(own.databasePath, own.backupDirectory);
+    expect(vi.mocked(announceLongWrite).mock.calls).toEqual([[own.databasePath, 750_000 * 0.8]]);
+
+    const called = oldDatabase();
+    vi.mocked(announceLongWrite).mockClear();
+    withWaitDeadline(SAVE_WAIT_MS, () => upgrade(called.databasePath, called.backupDirectory));
+    const [[, waitMs]] = vi.mocked(announceLongWrite).mock.calls as [[string, number]];
+    expect(waitMs).toBeLessThanOrEqual(45_000);
+    expect(waitMs).toBeGreaterThan(40_000);
+  });
+
+  it("announces a repair that no schema version is pending for, and nothing on a current database", () => {
+    const { sandbox, databasePath, backupDirectory } = oldDatabase();
+    upgrade(databasePath, backupDirectory);
+    const root = join(sandbox.root, "orchard");
+    const rootPath = (): unknown => {
+      const db = new DatabaseSync(databasePath);
+      const row = db.prepare("SELECT root_path FROM projects").get();
+      db.close();
+      return row?.root_path;
+    };
+    const db = new DatabaseSync(databasePath);
+    db.prepare("UPDATE projects SET root_path = ?").run(`${root}/`);
+    db.close();
+
+    const other = announceLongWrite(databasePath, 0);
+    expect(() => upgrade(databasePath, backupDirectory, 100)).toThrow(
+      expect.objectContaining({ code: "DATABASE_BUSY", upgrade: { database: "unchanged", backup: "none" } }),
+    );
+    expect(rootPath()).toBe(`${root}/`);
+    other?.close();
+
+    vi.mocked(announceLongWrite).mockClear();
+    upgrade(databasePath, backupDirectory);
+    expect(rootPath()).toBe(root);
+    upgrade(databasePath, backupDirectory);
+    expect(announceLongWrite).toHaveBeenCalledTimes(1);
+  });
+
   it("gives the announcement back after an upgrade, and leaves a lock file that cannot be opened to the upgrade", () => {
     const { databasePath, backupDirectory } = oldDatabase();
     upgrade(databasePath, backupDirectory);
-    const taken = announceUpgrade(databasePath, 0);
+    const taken = announceLongWrite(databasePath, 0);
     expect(taken).toBeDefined();
     taken?.close();
 
     const lockFile = `${databasePath}${NAME_LOCK_MARK}`;
     rmSync(lockFile);
     mkdirSync(lockFile);
-    expect(announceUpgrade(databasePath, 0)).toBeUndefined();
+    expect(announceLongWrite(databasePath, 0)).toBeUndefined();
   });
 });

@@ -8,8 +8,8 @@ export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";
 
 /**
  * How long an upgrade waits for the database's write lock before it gives up. It holds the lock through its backup, so
- * a process waiting for it outlasts the usual 5 seconds. Another process's upgrade is waited for longer
- * (`waitForUpgrade`), except by an MCP server, which stops here.
+ * a process waiting for it outlasts the usual 5 seconds. A long write another process announced is waited for before
+ * this (`duringLongWrite`).
  */
 export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
 

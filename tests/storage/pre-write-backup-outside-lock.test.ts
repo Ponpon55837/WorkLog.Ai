@@ -109,6 +109,38 @@ describe("the copy made before the write lock", () => {
     expect(copies).toBe(3);
   });
 
+  it("is the backup when an Agent only read meanwhile, and may miss that reading's record", () => {
+    const target = place();
+    const reader = new WorkIntelligenceStore(target.databasePath);
+    stores.push(reader);
+    duringCopy = () => reader.recordAgentRead({ tool: "work_search", agentClient: "synthetic", connectionId: "one" });
+    const { backupFileName } = target.store.deleteProject(target.projectId, "Apiary");
+    expect(copies).toBe(1);
+    const readings = (path: string) => {
+      const db = new DatabaseSync(path, { readOnly: true });
+      try {
+        return db.prepare("SELECT audit_revision AS revision FROM change_revisions").get()?.revision;
+      } finally {
+        db.close();
+      }
+    };
+    expect(readings(join(target.backupDirectory, backupFileName))).toBe(0);
+    expect(readings(target.databasePath)).toBe(1);
+  });
+
+  it("is made again when the file became another database at the same revision", () => {
+    const target = place();
+    duringCopy = (copy) => {
+      if (copy > 1) return;
+      writeFrom(target.databasePath, "UPDATE change_revisions SET database_id = ?", "another-database");
+    };
+    const { backupFileName } = target.store.deleteProject(target.projectId, "Apiary");
+    expect(copies).toBe(2);
+    const copy = new DatabaseSync(join(target.backupDirectory, backupFileName), { readOnly: true });
+    expect(copy.prepare("SELECT database_id AS id FROM change_revisions").get()?.id).toBe("another-database");
+    copy.close();
+  });
+
   it("is made under the lock after others wrote during each of three", () => {
     const target = place();
     const wrote: boolean[] = [];

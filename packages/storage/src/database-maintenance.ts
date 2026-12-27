@@ -11,6 +11,7 @@ import {
   initializeWorkIntelligenceDatabase,
   readMigrationState,
 } from "./database-initialization.js";
+import { clearFileRewriteDebt } from "./file-rewrite.js";
 import { clearOwedDerived } from "./projector/derived-tables.js";
 import { rebuildProjectionOn } from "./projector/maintenance.js";
 import { SEARCH } from "./projector/search.js";
@@ -212,6 +213,7 @@ export function maintainDatabase(options: {
       // First: the rewrite would copy the words that an interrupted deletion left in an index.
       clearOwedDerived(database);
       database.exec("VACUUM;");
+      clearFileRewriteDebt(database);
       // The exclusive lock is held here. An index a newer build made is left to that build.
       rebuildProjectionOn(database, SEARCH, { alone: true });
       const indexed = indexedCounts(database);

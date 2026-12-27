@@ -2,6 +2,7 @@ import { boundedMessage } from "@work-intelligence/core";
 import {
   DatabaseInitializationError,
   StoredTimesNeedReadingError,
+  withWaitDeadline,
   type WorkIntelligenceStore,
 } from "@work-intelligence/storage";
 import { PROCESS_TEXT } from "./process-text.js";
@@ -49,21 +50,26 @@ export function isTransientStartupFailure(failure: McpStartupFailure): boolean {
   return TRANSIENT_STARTUP_CODES.has(failure.code);
 }
 
-/** At most one open attempt per call and per retry interval, so a burst of calls against a locked database does not queue a burst of opens. */
+/**
+ * One open attempt at the start, which waits for nothing: a client gives up a server that is slow to start. Then at most
+ * one per call and per retry interval, counted from the end of the attempt, so the calls that queued behind one that
+ * waited for a long write answer with it instead of each waiting as long.
+ */
 export class McpStoreAccess {
   private store: WorkIntelligenceStore | undefined;
   private failure: McpStartupFailure | undefined;
-  private lastAttemptAt = 0;
+  private lastAttemptAt = -Infinity;
   private readonly retryIntervalMs: number;
   private readonly now: () => number;
 
   public constructor(
-    private readonly open: () => WorkIntelligenceStore,
+    /** `atStart` attempts are not to upgrade the file either: that takes as long as the data is large. */
+    private readonly open: (atStart: boolean) => WorkIntelligenceStore,
     private readonly options: McpStoreAccessOptions = {},
   ) {
     this.retryIntervalMs = options.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS;
     this.now = options.now ?? Date.now;
-    this.attempt();
+    withWaitDeadline(0, () => this.attempt(true));
   }
 
   public get startupFailure(): McpStartupFailure | undefined {
@@ -74,7 +80,8 @@ export class McpStoreAccess {
     if (this.store) return { store: this.store };
     const failure = this.failure!;
     if (isTransientStartupFailure(failure) && this.now() - this.lastAttemptAt >= this.retryIntervalMs) {
-      this.attempt();
+      this.attempt(false);
+      this.lastAttemptAt = this.now();
     }
     return this.store ? { store: this.store } : { failure: this.failure! };
   }
@@ -84,10 +91,9 @@ export class McpStoreAccess {
     this.store = undefined;
   }
 
-  private attempt(): void {
-    this.lastAttemptAt = this.now();
+  private attempt(atStart: boolean): void {
     try {
-      this.store = this.open();
+      this.store = this.open(atStart);
       this.failure = undefined;
     } catch (error) {
       this.failure = classifyStartupFailure(error);

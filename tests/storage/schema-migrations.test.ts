@@ -256,6 +256,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (87, 'foreign-key-child-indexes', 'fixture')",
   ).run();
+  // Migration 88 adds a column to a table of 30; file-rewrite-debt.test.ts covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (88, 'file-rewrite-debt', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -1087,8 +1091,9 @@ describe("database change revision migration", () => {
       const changeRevisionsSql = db
         .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='change_revisions'")
         .get() as { sql: string } | undefined;
+      // Migration 88 adds the last column.
       expect(normalizeSql(changeRevisionsSql?.sql)).toBe(
-        "CREATE TABLE change_revisions ( singleton INTEGER PRIMARY KEY CHECK (singleton = 1), database_id TEXT NOT NULL, data_revision INTEGER NOT NULL CHECK (data_revision >= 0), audit_revision INTEGER NOT NULL CHECK (audit_revision >= 0) )",
+        "CREATE TABLE change_revisions ( singleton INTEGER PRIMARY KEY CHECK (singleton = 1), database_id TEXT NOT NULL, data_revision INTEGER NOT NULL CHECK (data_revision >= 0), audit_revision INTEGER NOT NULL CHECK (audit_revision >= 0) , rewrite_owed_revision INTEGER)",
       );
       const laterSql = Array.from(
         { length: LATEST_SCHEMA_VERSION - 31 },

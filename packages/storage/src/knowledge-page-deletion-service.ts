@@ -7,7 +7,7 @@ import {
   type PolicyDecision,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { finishDeletion } from "./projector/maintenance.js";
+import { deletePermanently } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -26,6 +26,7 @@ export class KnowledgePageDeletionError extends Error {
   }
 }
 
+type KnowledgePageDeleted = Extract<DeleteKnowledgePageResult, { outcome: "knowledge_page_deleted" }>;
 type PageStateRow = { id: string; project_id: string; slug: string };
 
 /** The content-free audit row lets a merge import report the page as deleted instead of adding it back. */
@@ -45,7 +46,11 @@ export class KnowledgePageDeletionService {
     if (!decision.allowed) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
-    const result = runImmediateTransaction(this.db, () => {
+    return deletePermanently(this.db, this.projections, () => this.removePage(pageId, expected.versionCount));
+  }
+
+  private removePage(pageId: string, versionCount?: number): Omit<KnowledgePageDeleted, "fileRewritten"> {
+    return runImmediateTransaction(this.db, () => {
       const page = this.assertDeletable(pageId);
       const deletedCounts: KnowledgePageDeletionCounts = {
         knowledgePageVersions: this.count("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?", [
@@ -56,7 +61,7 @@ export class KnowledgePageDeletionService {
           [page.project_id, page.id],
         ),
       };
-      if (expected.versionCount !== undefined && expected.versionCount !== deletedCounts.knowledgePageVersions) {
+      if (versionCount !== undefined && versionCount !== deletedCounts.knowledgePageVersions) {
         throw new KnowledgePageDeletionError("knowledge_page_changed");
       }
       this.db.prepare("DELETE FROM knowledge_page_versions WHERE page_id = ?").run(page.id);
@@ -78,7 +83,6 @@ export class KnowledgePageDeletionService {
         deletedCounts,
       };
     });
-    return { ...result, fileRewritten: finishDeletion(this.db, this.projections) };
   }
 
   /** Re-run inside the transaction: the page may have been deleted since the first check. */

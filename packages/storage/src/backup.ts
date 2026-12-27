@@ -49,6 +49,7 @@ import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-
 import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
+import { clearFileRewriteDebt } from "./file-rewrite.js";
 import { clearDerived, clearOwedDerived } from "./projector/derived-tables.js";
 import { currentKey, type RestoreExpectation, sourceKey } from "./restore-keys.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -401,6 +402,8 @@ function stageSnapshot(
     let revisions: ChangeRevisions;
     try {
       clearOwedDerived(copy);
+      // VACUUM INTO writes no freed page, so the copy owes no rewrite.
+      clearFileRewriteDebt(copy);
       revisions = readChangeRevisions(copy);
     } finally {
       copy.close();
@@ -1274,7 +1277,7 @@ function holdFileExclusively(db: DatabaseSync): void {
   db.exec("ROLLBACK");
 }
 
-export function sameChangeRevisions(left: ChangeRevisions, right: ChangeRevisions): boolean {
+function sameChangeRevisions(left: ChangeRevisions, right: ChangeRevisions): boolean {
   return (
     left.databaseId === right.databaseId &&
     left.dataRevision === right.dataRevision &&
