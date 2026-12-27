@@ -114,7 +114,7 @@ describe("finalize with baselineReEditedFiles", () => {
 
     const replay = await finalize(restarted, completion);
     expect(replay.duplicate).toBe(true);
-    expect(replay.counts?.baselineExcluded).toBeUndefined();
+    expect(replay.counts).toEqual(receipt.counts);
   });
 
   it("excludes every baseline path for a caller that sends no claim", async () => {
