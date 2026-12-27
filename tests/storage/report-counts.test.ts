@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkReport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { capture } from "../helpers/query-plan.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -104,6 +106,43 @@ describe("report counts beyond the 200-Session detail limit", () => {
     });
     expect(sum(report.trends.map((point) => point.sessions))).toBe(202);
     expect(sum(report.trends.map((point) => point.events))).toBe(report.totals.events);
+  });
+
+  it("reads the Sessions and events of a period in one statement, and each decision once", () => {
+    const { store, addProject, finalize } = setup();
+    const { root } = addProject("Apiary");
+    const { db } = store as unknown as { db: DatabaseSync };
+    const months = ["2030-01-31T10:00:00.000Z", "2030-02-10T10:00:00.000Z", "2030-02-10T10:00:00.000Z"];
+    const [, bare, busy] = months.map((completedAt) => {
+      const saved = finalize(root, completedAt);
+      if (saved.outcome !== "finalized") throw new Error("Expected a finalized Session");
+      return saved.session.id;
+    });
+    db.prepare("DELETE FROM work_events WHERE session_id = ?").run(bare!);
+    const statuses = [...Array.from({ length: 23 }, () => "pending"), "confirmed", "rejected", "promoted"];
+    const insert = db.prepare(
+      `INSERT INTO session_decisions (id, session_id, project_id, position, text, origin, review_status)
+       SELECT ?, id, project_id, ?, 'Move a hive.', 'agent_autonomous', ? FROM sessions WHERE id = ?`,
+    );
+    statuses.forEach((status, index) => insert.run(`decision-${index}`, index, status, busy!));
+
+    let report: WorkReport | undefined;
+    const reads = capture(db, /work_events e|session_decisions d/, () => {
+      report = expectReport(store.getReport({ language: "zh-TW", period: "month", date: "2030-02-10" }));
+    });
+    expect(report!.totals).toMatchObject({ sessions: 2, events: 3 });
+    expect(report!.trends.find((point) => point.date === "2030-02-10")).toMatchObject({ sessions: 2, events: 3 });
+    expect(report!.comparison).toMatchObject({ sessions: { previous: 1 }, events: { previous: 3 } });
+    expect(report!.agentAutonomousDecisions).toMatchObject({ total: 26, pending: 23 });
+    expect(report!.agentAutonomousDecisions.pendingItems).toHaveLength(20);
+    // The month and the one before it, one statement each, besides the events of the listed Sessions.
+    expect(reads.filter((read) => read.sql.includes("GROUP BY project_id"))).toHaveLength(2);
+    expect(reads.filter((read) => /COUNT\(\*\) FROM work_events/.test(read.sql))).toHaveLength(2);
+    const decisions = reads.filter((read) => read.sql.includes("session_decisions d"));
+    expect(decisions.map((read) => /review_status IN \(([^)]*)\)/.exec(read.sql)?.[1])).toEqual([
+      "'confirmed', 'rejected', 'promoted'",
+      "'pending'",
+    ]);
   });
 
   it("reads a report date by core's calendar rules: years 0000 to 0099 are taken as written", () => {
