@@ -29,7 +29,8 @@ function listedNames(row: NamedRow): readonly string[] {
  * How often the lists of the project's live Sessions, other than Session `besides`, name the file so: exact below
  * `enough`, where it stops. A list that holds the name as `pathExact` writes it, once, has a row with that spelling and
  * no `stored_as`; every other has its names there. A spelling that is not its key, and every `stored_as`, is one seek
- * of `idx_session_paths_spelling`; one that is passes over the ids of the key's other spellings.
+ * of `idx_session_paths_spelling`; one that is passes over the ids of the key's other spellings, newest first: after a
+ * rename in case only, the Sessions of the old spelling are the older ones, and `enough` is met before them.
  */
 export function entriesOf(
   prepare: PrepareOnce,
@@ -43,13 +44,14 @@ export function entriesOf(
     AND sp.session_walk_seq <> ? AND sp.changed = 1`;
   let entries = 0;
   if (exact === file.name) {
-    const [index, spelling] =
+    // The index of the spellings holds no time, so an order there would sort every match first.
+    const [index, spelling, order] =
       pathKey(exact) === exact
-        ? (["idx_session_paths_key", "NULL"] as const)
-        : (["idx_session_paths_spelling", "NOT NULL"] as const);
+        ? (["idx_session_paths_key", "NULL", "ORDER BY sp.counted DESC, sp.completed_at DESC"] as const)
+        : (["idx_session_paths_spelling", "NOT NULL", ""] as const);
     const plain = prepare(
       `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${throughIndex(index, "sp")}
-         WHERE ${listing} AND sp.folded_key IS ${spelling} AND sp.stored_as IS NULL LIMIT ?)`,
+         WHERE ${listing} AND sp.folded_key IS ${spelling} AND sp.stored_as IS NULL ${order} LIMIT ?)`,
     );
     entries = (plain.get(...sought, enough) as { n: number }).n;
     if (entries >= enough) return entries;
