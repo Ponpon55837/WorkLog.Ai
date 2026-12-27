@@ -66,5 +66,5 @@ test("pick", () => {
     [{ open_now: ["fail"], redo_now: ["pass"], not_saved: ["pass"] }, "redo_now"],
     [{ open_now: ["pass"], redo_now: ["pass"], not_saved: ["pass"] }, "open_now"],
   ];
-  for (const [tally, expected] of picks) assert.equal(pick(rows(tally)), expected);
+  for (const [tally, expected] of picks) assert.equal(pick(rows(tally), "code"), expected);
 });

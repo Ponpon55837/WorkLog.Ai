@@ -28,7 +28,7 @@ const rule = (store, root, title) =>
     .knowledge.id;
 
 /** Another computer's database, which holds the Knowledge this one has not received yet. */
-function elsewhere(store, world, action) {
+export function elsewhere(store, world, action) {
   const other = new store.constructor(join(world.dir, "elsewhere.sqlite"));
   try {
     return action(other, join(world.dir, "cedar-elsewhere"));
@@ -44,7 +44,7 @@ function ruleNotHereYet(store, world) {
   });
 }
 
-function receiveRule(store, world) {
+export function receiveElsewhere(store, world) {
   elsewhere(store, world, (other, root) => {
     const [{ id }] = other.listProjects();
     const bundle = other.exportProjectData({ type: "project", projectId: id });
@@ -53,7 +53,7 @@ function receiveRule(store, world) {
 }
 
 /** A start record joined the earlier work, then a person took the link away in the Web UI. */
-function linkTakenAway(store, world) {
+export function linkTakenAway(store, world) {
   const related = session(store, world, RELATED_TITLES[0]);
   const own = earlier(store, world, {
     idempotencyKey: "coupon-expiry-notice",
@@ -119,7 +119,7 @@ export const SCENARIOS = {
   n2: {
     before: ruleNotHereYet,
     request: ({ wrong }) => ({ contradictedKnowledgeIds: [wrong] }),
-    after: receiveRule,
+    after: receiveElsewhere,
   },
   m1: {
     unsent: true,

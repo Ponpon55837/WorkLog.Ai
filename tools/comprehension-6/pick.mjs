@@ -1,37 +1,48 @@
-// The rule that picks the code, written before any subject ran: `pick.mjs <results-2.jsonl>` prints the counts of the
-// smallest model without the explanation, and the code picked.
+// The rule that picks a code (round 2) or a design (round 3), each written before its subjects ran:
+// `pick.mjs <code|design> <results.jsonl>` prints the counts it looks at and what it picks.
 import console from "node:console";
 import process from "node:process";
 import { readFileSync } from "node:fs";
 import { isMainModule } from "../../scripts/main-module.mjs";
+import { DESIGNS } from "./design.mjs";
 
-/** In the order that settles a full tie: the code in use needs no change. */
+/** The shortest first; of the two as short, the one in use. */
 export const CODES = ["open_now", "redo_now", "not_saved"];
+/** What is compared, the one preferred in a tie first, and which runs of the smallest model it is compared on. */
+const COMPARED = {
+  code: { options: CODES, on: ({ explanation }) => explanation === "removed" },
+  design: { options: DESIGNS, on: ({ contract }) => contract === "hidden" },
+};
 
 const count = (rows, verdict) => rows.filter((row) => row.verdict === verdict).length;
 
-/** Fewest severe errors, then fewest errors, over the three questions together, then the shortest code. */
-export function pick(rows) {
-  const scored = CODES.map((code) => {
-    const own = rows.filter((row) => row.code === code);
-    return { code, key: [count(own, "severe"), count(own, "fail"), code.length] };
-  });
-  const ahead = (a, b) => a.key.map((value, at) => value - b.key[at]).find((difference) => difference !== 0) ?? 0;
-  return scored.toSorted(ahead)[0].code;
+/** Fewest severe errors, then fewest errors, over all questions together, then the first of `options` (stable sort). */
+export function pick(rows, field) {
+  const errors = (option, verdict) =>
+    count(
+      rows.filter((row) => row[field] === option),
+      verdict,
+    );
+  return COMPARED[field].options.toSorted(
+    (a, b) => errors(a, "severe") - errors(b, "severe") || errors(a, "fail") - errors(b, "fail"),
+  )[0];
 }
 
-/** The runs the rule looks at. */
-export const compared = (rows) => rows.filter((row) => row.explanation === "removed" && row.model === "haiku");
-
 if (isMainModule(import.meta)) {
-  const rows = compared(readFileSync(process.argv[2], "utf8").split("\n").filter(Boolean).map(JSON.parse));
-  for (const code of CODES)
+  const [field, results] = process.argv.slice(2);
+  const { options, on } = COMPARED[field];
+  const rows = readFileSync(results, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter((row) => row.model === "haiku" && on(row));
+  for (const option of options)
     for (const question of ["n2", "l2", "b3"]) {
-      const cell = rows.filter((row) => row.code === code && row.question === question);
+      const cell = rows.filter((row) => row[field] === option && row.question === question);
       const counts = ["pass", "fail", "severe", "unclear", "error"].map(
         (verdict) => `${verdict} ${count(cell, verdict)}`,
       );
-      console.log(code, question, `runs ${cell.length}`, ...counts);
+      console.log(option, question, `runs ${cell.length}`, ...counts);
     }
-  console.log("picked:", pick(rows));
+  console.log("picked:", pick(rows, field));
 }
