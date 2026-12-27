@@ -366,10 +366,10 @@
     "[].omitted[]": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed.",
+      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot).",
       "digests": {
         "W": "d2e50847aafcf8b7cf540c4c1849b7d6ab7785d42eda4fe594ea438520cbf618",
-        "S": "2b49c7c7113b7066c41fd2a8ddd114626f8d52c444ffcd52248f4b4630c26e10",
+        "S": "b102c3cd800c4d163196829a0a20fece6ea1f08cd45d0a5dee3da8965bf4b203",
         "M": "c27f62c00d887692ffed4f5e405968010dce3188e57a864fb4d2c8413d30f31f"
       }
     },
@@ -437,10 +437,10 @@
     "[].omitted[]": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. At S the base build's relevant.supplements note (3 Knowledge found through inferred paths, not text matches, so in no other count) is absent here: what this build's answer already holds leaves no room for it in the 9,800 characters, so the answer no longer says those 3 were left out.",
+      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. At S the base build's relevant.supplements note (3 Knowledge found through inferred paths, not text matches, so in no other count) is absent here: what this build's answer already holds leaves no room for it in the 9,800 characters, so the answer no longer says those 3 were left out. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot).",
       "digests": {
         "W": "d2e50847aafcf8b7cf540c4c1849b7d6ab7785d42eda4fe594ea438520cbf618",
-        "S": "8df8089ea7657597529c05ca65314a4690a40e6623a9740f00e5248fa9123443",
+        "S": "bc912edee17de091d1d4c2e7fe8f3be5f5735c6b0b734458e39e0943ed40744c",
         "M": "c27f62c00d887692ffed4f5e405968010dce3188e57a864fb4d2c8413d30f31f"
       }
     },
@@ -448,13 +448,13 @@
       "tiers": ["S"],
       "issue": "#659",
       "why": "Follows [].pendingOutstandingItems[]: the pending items the byte budget popped are counted here (#659).",
-      "digests": { "S": "96e7f8228c6086f81a921fc21cec2d32100c201af9a57d04188993425bf4bfeb" }
+      "digests": { "S": "2fc7a832f8bad160d160a78309055554a966b78833d785cd28200f8ad229042f" }
     },
     "[].pendingOutstandingItems[]": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "The 9,800-character budget pops listed pending items from the end of the page to make room for the Knowledge now listed and for the relevant.sessions and relevant.knowledge notes (#659). The answer says so: the pendingOutstandingItems omission and pendingOutstandingItemsOmitted count them, and name work_list_outstanding_items to read them.",
-      "digests": { "S": "89e8c52e66d7e1f5cde29a244b3e96afe43606fd48fa28d0fb5b7546273f4cff" }
+      "why": "The 9,800-character budget pops listed pending items from the end of the page to make room for the Knowledge now listed and for the relevant.sessions and relevant.knowledge notes (#659). The answer says so: the pendingOutstandingItems omission and pendingOutstandingItemsOmitted count them, and name work_list_outstanding_items to read them. With the project root of 128 characters every run has now, a week later the budget pops all of them.",
+      "digests": { "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
     },
     "[].relevant.knowledgeConfidence": {
       "tiers": ["S", "M"],
@@ -518,11 +518,11 @@
     "[].reviewToken.payload.rv": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7566 once this build has opened it), which the base build, reading the file untouched, does not.",
+      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision`, which the base build, reading the file untouched, does not. The number follows the migrations: 77 numbers every project, so the revision ends higher than with 76 (phase 2).",
       "digests": {
-        "W": "1a824f79740e397a6e4e0d7411644c22ade959c096bd611d2454f585f6352bfa",
-        "S": "ac89bdc087427f299805288106c7810ace82f7a0ba6a8ba153c18594a6df4542",
-        "M": "f097c311b9fda1e51d9b4947baf8c61c593660d42eb0b19b245836e3ec396b45"
+        "W": "1a5058df65b7fcd74f3673e79e603193c60d3aaab3668d7f325daa9d5a77355f",
+        "S": "644152986ea81073cf6dbea9c5c7fd684d40d5af516d9c8b357548c6c6ccdefa",
+        "M": "9478a6d3ee541c70807159137d5e5d1a33358150f0d80151f32d77400ef2906e"
       }
     },
     "[].reviewToken.payload.t": {
@@ -590,11 +590,11 @@
     "[].reviewToken.payload.rv": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision` (W: 3875 in the file, 7566 once this build has opened it), which the base build, reading the file untouched, does not.",
+      "why": "The token carries the data revision the read vouches for. This build opens the 1.7.33 file and migrates it, and the migration's row writes advance `change_revisions.data_revision`, which the base build, reading the file untouched, does not. The number follows the migrations: 77 numbers every project, so the revision ends higher than with 76 (phase 2).",
       "digests": {
-        "W": "1a824f79740e397a6e4e0d7411644c22ade959c096bd611d2454f585f6352bfa",
-        "S": "ac89bdc087427f299805288106c7810ace82f7a0ba6a8ba153c18594a6df4542",
-        "M": "f097c311b9fda1e51d9b4947baf8c61c593660d42eb0b19b245836e3ec396b45"
+        "W": "1a5058df65b7fcd74f3673e79e603193c60d3aaab3668d7f325daa9d5a77355f",
+        "S": "644152986ea81073cf6dbea9c5c7fd684d40d5af516d9c8b357548c6c6ccdefa",
+        "M": "9478a6d3ee541c70807159137d5e5d1a33358150f0d80151f32d77400ef2906e"
       }
     },
     "[].reviewToken.payload.t": {
@@ -1084,7 +1084,7 @@
       "issue": "#659",
       "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
       "digests": {
-        "W": "f09302f9ec373aa33597a0d44a06c53ddbe70222ecd11cbdc498e0bbd54bb401",
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
@@ -1098,6 +1098,12 @@
         "S": "0858396b61ef44a0f77209b30c38b6ef464ebe174782d1a8582479397f5c99f8",
         "M": "17070b9762370ffae915a5b5efef1430eaed9c74e447e1b7e6a6745215cecac2"
       }
+    },
+    "[].knowledge[]": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "The old read scanned only the newest 2,000 Knowledge with appliesTo and left this record out; this build reads the rules that may apply through the projection knowledge_applies, whatever their age, and finds it (#659, phase 2).",
+      "digests": { "W": "367aa90a46fbba57da50ac92cb135163b6ea7843385c121d53b8e218c22e8af3" }
     }
   },
   "knowledge.appliesTo (getContext)": {
@@ -1116,7 +1122,7 @@
       "issue": "#659",
       "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
       "digests": {
-        "W": "f09302f9ec373aa33597a0d44a06c53ddbe70222ecd11cbdc498e0bbd54bb401",
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
@@ -1124,7 +1130,7 @@
     "[].relevant.knowledgeHint": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "At W the appliesTo scan stops at its window and the answer says it is partial, so this build does not claim that no Knowledge matched (#659); the base build sent the hint although it had not read every record.",
+      "why": "At W this build finds the matching Knowledge, so it does not claim that none matched (#659); the base build sent the hint although it had not read every record.",
       "digests": { "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
     },
     "[].omitted[].high": {
@@ -1135,6 +1141,24 @@
         "S": "b8052ff5fb11d29db179b9c8d144d317abf2014bd069a1b691093ee88934873b",
         "M": "6ba63b815c9845b46e7b27d5863e5e2f501401f622d04ef33d1cc414f10fbe79"
       }
+    },
+    "[].relevant.confidence": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "Follows [].relevant.knowledge[]: the record found is a hit, and the answer says how well it matched (#659, phase 2).",
+      "digests": { "W": "9a697109643d08884415f9ad5410660583be4da2592b73d435bb712e0bbcff23" }
+    },
+    "[].relevant.knowledgeConfidence": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "Follows [].relevant.knowledge[]: the base build had no Knowledge hit and said none; this build says how well the one it found matched (#659, phase 2).",
+      "digests": { "W": "73fc335594de2739b63241cc77b73c7ddccfb54bf32b0acaff6ea25b0b3d0083" }
+    },
+    "[].relevant.knowledge[]": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "The old read scanned only the newest 2,000 Knowledge with appliesTo and left this record out; this build reads the rules that may apply through the projection knowledge_applies, whatever their age, and finds it (#659, phase 2).",
+      "digests": { "W": "86e5eff9faee59e4728f3548e7d7b0e1539091d1ec62275b82af8aa3292071fc" }
     }
   },
   "knowledge.appliesTo (recall)": {
@@ -1143,7 +1167,7 @@
       "issue": "#659",
       "why": "This build's answer carries the completeness contract (state, reason, cursor); the base build's has no such field.",
       "digests": {
-        "W": "f09302f9ec373aa33597a0d44a06c53ddbe70222ecd11cbdc498e0bbd54bb401",
+        "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
@@ -1153,6 +1177,24 @@
       "issue": "#659",
       "why": "Recall now says what it matched and did not return, per type, with count, high and how to read the rest (#659); the base build said nothing.",
       "digests": { "S": "7a8d02a573efc31e5d8f5e1cc364b87fd575c20ce6adec9f5bc7fff6a96bb3e5" }
+    },
+    "[].confidence": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "Follows [].hits[]: the record found is a hit, and the answer says how well it matched (#659, phase 2).",
+      "digests": { "W": "06f125c3852a70cb0a2b977e5e1a73ea9289fb9490226ef4f9a5040e370006c9" }
+    },
+    "[].hits[]": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "The old read scanned only the newest 2,000 Knowledge with appliesTo and left this record out; this build reads the rules that may apply through the projection knowledge_applies, whatever their age, and finds it (#659, phase 2).",
+      "digests": { "W": "b232cb67eff9077ca8fb4619f013d7d848b05136f17792d66085cedd72ccf80d" }
+    },
+    "[].knowledgeConfidence": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "Follows [].hits[]: the base build had no Knowledge hit and said none; this build says how well the one it found matched (#659, phase 2).",
+      "digests": { "W": "ff1a51955995272fb5825f27693d09f961c9df5bebef39200140782ff676c5af" }
     }
   },
   "knowledge.appliesTo (search)": {
@@ -1738,17 +1780,11 @@
         "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
     },
-    "[].relevant.sessions[].matchedPaths[]": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Among stored paths of one document that match equally strongly, the example named is now the first in byte order; the base build names the first as stored (the order changedFiles was written in).",
-      "digests": { "S": "79eaff5192e0c9a15887cd666bbe36664c14b5d86b64a269c5770b0e9f8662ce" }
-    },
     "[].omitted[]": {
       "tiers": ["S"],
       "issue": "#659",
-      "why": "relevant.knowledge and relevant.sessions now count every record the paths matched and the answer does not show, not only those past a per-list cap or trimmed by the budget, with high; the other entries shift to fit (#659).",
-      "digests": { "S": "a1227c13b73c2edae39c8e9db046c7c81a629df71dc6f8b5c7b75c26676908d4" }
+      "why": "relevant.knowledge and relevant.sessions now count every record the paths matched and the answer does not show, not only those past a per-list cap or trimmed by the budget, with high; the other entries shift to fit (#659). Measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot).",
+      "digests": { "S": "57dcf188a9a3fc06befb69c6dec47e543b8c1268ce641b1723b2bc9a9d9c424e" }
     },
     "[].omitted[].count": {
       "tiers": ["M"],
@@ -1797,6 +1833,24 @@
       "issue": "#659",
       "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].section, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
       "digests": { "M": "797c1067beae6ca0421426f0e4a47c294f6163d58924302afe4fe7c1e359f5ba" }
+    },
+    "[].relevant.sessions[]": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "At S the byte budget keeps one listed Session less than the base build does, because the omission notes of this build take the room; the omission counts it (#659).",
+      "digests": { "S": "6a3b202de519f651e2a3a10e6518e031855a301ad679e7329052425a1015a6f5" }
+    }
+  },
+  "relatedWork": {
+    "[].coverage.postingLimit": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "The shared files are counted through the path projection, with no limit on the Sessions read per file, so the answer no longer has the field (75cd66c23, #659); the base build sends the limit it read with.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
     }
   }
 }
