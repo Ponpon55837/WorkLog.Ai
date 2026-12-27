@@ -43,7 +43,7 @@ export interface AttentionGroup {
   kind: AttentionKind;
   /** `pending`: what is stored may lack some; `failed`: could not be read, and none of it is listed. */
   state: "complete" | "pending" | "failed";
-  /** What waits and is not put away. On a first page, of a complete kind. */
+  /** How many the list has of the kind, on a first page; none of a kind that failed. */
   total?: number;
 }
 
@@ -51,9 +51,10 @@ export interface AttentionPage {
   items: AttentionItem[];
   completeness: Completeness;
   groups: AttentionGroup[];
-  /** The sum over the kinds, on a first page and when every kind is complete. */
+  /** On a first page: how many the list has, which is what waits, is not put away and is stored. `groups` says of which
+   * kinds some may be missing. */
   total?: number;
-  /** What is put away, as `total`. */
+  /** How many are put away, as `total`. */
   suppressedCount?: number;
 }
 
@@ -323,17 +324,20 @@ class AttentionReading {
   private totals(
     away: ReadonlyMap<string, AttentionRow> | undefined,
   ): Pick<AttentionPage, "groups" | "total" | "suppressedCount"> {
-    const hidden = [...(away?.values() ?? [])];
-    const groups = (this.query.kind ? [this.query.kind] : ATTENTION_KINDS).map((kind): AttentionGroup => {
+    const asked = this.query.kind ? [this.query.kind] : ATTENTION_KINDS;
+    const groups = asked.map((kind): AttentionGroup => {
       if (this.failed.has(kind)) return { kind, state: "failed" };
-      if (this.sources.pending(kind)) return { kind, state: "pending" };
-      if (!away) return { kind, state: "complete" };
-      const total = this.sources.count(kind) - hidden.filter((row) => row.kind === kind).length;
-      return { kind, state: "complete", total };
+      return { kind, state: this.sources.pending(kind) ? "pending" : "complete" };
     });
-    const counted = groups.flatMap(({ total }) => total ?? []);
-    if (counted.length < groups.length) return { groups };
-    return { groups, total: counted.reduce((sum, count) => sum + count, 0), suppressedCount: hidden.length };
+    if (!away) return { groups };
+    const hidden = [...away.values()];
+    let total = 0;
+    for (const group of groups) {
+      if (group.state === "failed") continue;
+      group.total = this.sources.count(group.kind) - hidden.filter(({ kind }) => kind === group.kind).length;
+      total += group.total;
+    }
+    return { groups, total, suppressedCount: hidden.length };
   }
 }
 
