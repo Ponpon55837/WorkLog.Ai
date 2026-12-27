@@ -322,24 +322,25 @@ export const NAMED_READ_INDEXES = {
   },
   idx_knowledge_page_state_seen: {
     table: "knowledge_page_state",
-    sql: "CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project_id, seen)",
+    sql: "CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project, seen)",
   },
   idx_knowledge_page_state_project_saved: {
     table: "knowledge_page_state",
-    sql: `CREATE INDEX idx_knowledge_page_state_project_saved
-        ON knowledge_page_state(project_id, saved_at DESC, walk_seq DESC)`,
+    sql: "CREATE INDEX idx_knowledge_page_state_project_saved ON knowledge_page_state(project, saved_at)",
   },
   idx_knowledge_page_state_saved: {
     table: "knowledge_page_state",
-    sql: "CREATE INDEX idx_knowledge_page_state_saved ON knowledge_page_state(saved_at DESC, walk_seq DESC, project_id)",
+    sql: "CREATE INDEX idx_knowledge_page_state_saved ON knowledge_page_state(saved_at)",
   },
-  idx_knowledge_page_waiting_project: {
-    table: "knowledge_page_waiting",
-    sql: "CREATE INDEX idx_knowledge_page_waiting_project ON knowledge_page_waiting(project_id, reason, at, walk_seq)",
+  idx_knowledge_page_state_project_waiting: {
+    table: "knowledge_page_state",
+    sql: `CREATE INDEX idx_knowledge_page_state_project_waiting ON knowledge_page_state(project, reason, at)
+        WHERE reason IS NOT NULL`,
   },
-  idx_knowledge_page_waiting_all: {
-    table: "knowledge_page_waiting",
-    sql: "CREATE INDEX idx_knowledge_page_waiting_all ON knowledge_page_waiting(reason, at, walk_seq, project_id)",
+  idx_knowledge_page_state_waiting: {
+    table: "knowledge_page_state",
+    sql: `CREATE INDEX idx_knowledge_page_state_waiting ON knowledge_page_state(reason, at)
+        WHERE reason IS NOT NULL`,
   },
   idx_knowledge_page_sources_session: {
     table: "knowledge_page_sources",

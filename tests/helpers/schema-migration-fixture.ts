@@ -129,7 +129,6 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     DROP TABLE knowledge_page_state;
     DROP TABLE knowledge_page_sources;
     DROP TABLE knowledge_page_projects;
-    DROP TABLE knowledge_page_waiting;
     DROP TABLE knowledge_page_counts;
     ALTER TABLE knowledge_pages DROP COLUMN walk_seq;`);
     // Generated from the tables as they are now.

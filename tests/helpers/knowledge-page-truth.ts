@@ -41,8 +41,8 @@ interface HeldRow {
   late: number;
   apart: number;
   stale: number;
-  requested_at: string | null;
-  saved_at: string;
+  requested_at: number | null;
+  saved_at: number;
   walk_seq: number;
   readable: number;
 }
@@ -100,8 +100,8 @@ export interface PageTruth {
   late: number;
   apart: number;
   stale: boolean;
-  requestedAt: string | null;
-  savedAt: string;
+  requestedAt: number | null;
+  savedAt: number;
   walk: number;
   placed: boolean;
 }
@@ -109,7 +109,7 @@ export interface PageTruth {
 export interface Truth {
   pages: PageTruth[];
   readable: Array<{ project_id: string; readable: number }>;
-  waiting: Array<{ page_id: string; project_id: string; reason: number; at: string; walk_seq: number }>;
+  waiting: Array<{ page_id: string; project_id: string; reason: number; at: number; walk_seq: number }>;
   counts: Array<{ project_id: string; pages: number; waiting: number }>;
   sources: Array<{ page_id: string; session_id: string }>;
 }
@@ -185,8 +185,8 @@ function pageTruth(
     late,
     apart,
     stale,
-    requestedAt: page.update_requested_at,
-    savedAt: current?.created_at ?? page.created_at,
+    requestedAt: page.update_requested_at === null ? null : Date.parse(page.update_requested_at),
+    savedAt: Date.parse(current?.created_at ?? page.created_at),
     walk: page.walk_seq,
     placed: position !== null,
     cited,
@@ -248,8 +248,8 @@ export function pagesHeld(db: DatabaseSync): Truth {
   const plain = <T>(sql: string) => all<object>(db, sql).map((row) => ({ ...row })) as T[];
   return {
     pages: plain<HeldRow>(
-      `SELECT p.*, r.readable FROM knowledge_page_state p
-       LEFT JOIN knowledge_page_projects r ON r.project_id = p.project_id`,
+      `SELECT p.*, r.project_id, r.readable FROM knowledge_page_state p
+       LEFT JOIN knowledge_page_projects r ON r.project = p.project`,
     )
       .map((row) => ({
         id: row.page_id,
@@ -264,11 +264,15 @@ export function pagesHeld(db: DatabaseSync): Truth {
         placed: row.seen !== null,
       }))
       .sort(byText<PageTruth>("id")),
-    readable: plain<Truth["readable"][0]>("SELECT * FROM knowledge_page_projects").sort(byText("project_id")),
+    readable: plain<Truth["readable"][0]>("SELECT project_id, readable FROM knowledge_page_projects").sort(
+      byText("project_id"),
+    ),
     waiting: plain<Truth["waiting"][0]>(
-      "SELECT page_id, project_id, reason, at, walk_seq FROM knowledge_page_waiting",
+      `SELECT p.page_id, r.project_id, p.reason, p.at, p.walk_seq FROM knowledge_page_state p
+       LEFT JOIN knowledge_page_projects r ON r.project = p.project WHERE p.reason IS NOT NULL`,
     ).sort(byText("page_id")),
-    counts: plain<Truth["counts"][0]>("SELECT * FROM knowledge_page_counts").sort(byText("project_id")),
+    counts: plain<Truth["counts"][0]>(`SELECT r.project_id, c.pages, c.waiting FROM knowledge_page_counts c
+       LEFT JOIN knowledge_page_projects r ON r.project = c.project`).sort(byText("project_id")),
     sources: plain<Truth["sources"][0]>("SELECT * FROM knowledge_page_sources").sort(byText("page_id", "session_id")),
   };
 }

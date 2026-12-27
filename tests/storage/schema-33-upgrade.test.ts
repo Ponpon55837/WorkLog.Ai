@@ -223,7 +223,6 @@ describe("schema 31 to 33 upgrade", () => {
       "knowledge_page_projects",
       "knowledge_page_sources",
       "knowledge_page_state",
-      "knowledge_page_waiting",
       "knowledge_waiting",
       "path_stats",
       "projection_skips",

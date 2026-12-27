@@ -185,7 +185,7 @@ describe("the state of a Knowledge page", () => {
       author: "agent",
       created_at: at(6),
     });
-    const before = { k: at(6), unwritten: at(4) };
+    const before = { k: Date.parse(at(6)), unwritten: Date.parse(at(4)) };
     assert.deepStrictEqual(saved(), before);
     for (const change of ["update_requested_at = ?1", "update_requested_at = NULL", "title = 'new'"]) {
       run(db, `UPDATE knowledge_pages SET ${change}, updated_at = ?1`, at(9));
@@ -289,7 +289,7 @@ describe("the state of a Knowledge page", () => {
       const texts: string[] = [];
       const prepare = db.prepare.bind(db);
       db.prepare = (sql: string) => {
-        if (/knowledge_page_(waiting|counts)|SELECT readable/.test(sql)) texts.push(sql);
+        if (/knowledge_page_counts|SET reason|SELECT readable/.test(sql)) texts.push(sql);
         return prepare(sql);
       };
       try {
@@ -310,7 +310,7 @@ describe("the state of a Knowledge page", () => {
     { name: "the project's totals gone", sql: "DELETE FROM knowledge_page_counts" },
     { name: "too few pages", sql: "UPDATE knowledge_page_counts SET pages = 0" },
     { name: "too few waiting pages", sql: "UPDATE knowledge_page_counts SET waiting = 0" },
-    { name: "a waiting page gone from the list", sql: "DELETE FROM knowledge_page_waiting" },
+    { name: "a waiting page gone from the list", sql: "UPDATE knowledge_page_state SET reason = NULL" },
   ])("$name, written from outside", ({ sql }) => {
     /** Two pages wait for their request; the kept rows are damaged and one request ends. */
     function damaged(): void {

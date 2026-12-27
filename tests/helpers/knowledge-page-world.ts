@@ -186,12 +186,11 @@ export class PageHistory {
       all(
         this.db,
         `SELECT page_id FROM knowledge_page_state WHERE page_id NOT IN (SELECT id FROM knowledge_pages)
-         UNION ALL SELECT page_id FROM knowledge_page_waiting WHERE page_id NOT IN (SELECT id FROM knowledge_pages)
          UNION ALL SELECT page_id FROM knowledge_page_sources WHERE page_id NOT IN (SELECT id FROM knowledge_pages)
          UNION ALL SELECT session_id FROM knowledge_page_sources
            WHERE session_id IN (SELECT session_id FROM session_deletion_audit)
          UNION ALL SELECT project_id FROM knowledge_page_projects WHERE project_id NOT IN (SELECT id FROM projects)
-         UNION ALL SELECT project_id FROM knowledge_page_counts WHERE project_id NOT IN (SELECT id FROM projects)`,
+         UNION ALL SELECT project FROM knowledge_page_counts WHERE project NOT IN (SELECT walk_seq FROM projects)`,
       ),
       [],
       "rows of a deleted owner",

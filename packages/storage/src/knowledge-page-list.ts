@@ -20,7 +20,7 @@ import { KNOWLEDGE_PAGE_STATE } from "./projector/knowledge-page-state.js";
 import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import type { ProjectsAsked } from "./projector/projector.js";
 import { runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
-import { byIdList, idListJson, PROJECT_COLUMN_SQL, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
+import { byIdList, idListJson, PROJECT_COLUMN_SQL, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 /** How many pages that need an update a context names, beside the total of all of them. */
@@ -55,7 +55,7 @@ interface PageRow {
 }
 
 interface SummaryRow extends PageRow {
-  saved_at: string;
+  saved_at: number;
   walk_seq: number;
   seen: number | null;
   late: number;
@@ -73,7 +73,7 @@ const PAGES_BY_SAVED: KeysetSpec<SummaryRow> = {
   ...KEYSET_CURSOR_SHAPES.pagesList,
   class: "display",
   columns: [
-    { sql: "st.saved_at", direction: "desc", kind: "timestamp", read: (row) => row.saved_at },
+    { sql: "st.saved_at", direction: "desc", kind: "integer", read: (row) => row.saved_at },
     { sql: "st.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
   ],
   defaultLimit: 20,
@@ -85,8 +85,10 @@ const SUMMARY_COLUMNS = "k.id, k.project_id, k.slug, k.title, k.version, k.updat
 const STATE_COLUMNS = "st.saved_at, st.walk_seq, st.seen, st.late, st.stale, r.readable";
 const PAGE_OF = (id: string) => `CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ${id}`;
 /** Outer joins keep the order written: each is one seek of a primary key. */
-const READABLE_OF = "LEFT JOIN knowledge_page_projects r ON r.project_id = st.project_id";
-const TRACKED = (alias: string) => `${PROJECT_COLUMN_SQL(alias, "status")} = 'tracked'`;
+const READABLE_OF = "LEFT JOIN knowledge_page_projects r ON r.project = st.project";
+const TRACKED_PROJECT_OF = `CROSS JOIN ${throughIndex("ux_projects_walk_seq", "p")} ON p.walk_seq = st.project
+              AND p.status = 'tracked'`;
+const WAITS = "EXISTS (SELECT 1 FROM knowledge_page_state st WHERE st.page_id = k.id AND st.reason IS NOT NULL)";
 
 /** `counts`: the row of the state, when its numbers are those of the records now. */
 function summary(row: PageRow, counts?: SummaryRow): WaitingPage {
@@ -144,9 +146,10 @@ export class KnowledgePageList {
         (plan) => ({
           sql: `SELECT ${SUMMARY_COLUMNS}, ${STATE_COLUMNS}
             FROM ${throughIndex(index, "st")}
+              ${TRACKED_PROJECT_OF}
               ${PAGE_OF("st.page_id")}
               ${READABLE_OF}
-            WHERE ${projectId ? "st.project_id = ? AND " : ""}${TRACKED("st")} ${plan.whereSql}
+            WHERE ${projectId ? `st.project = ${PROJECT_NUMBER_SQL}` : "TRUE"} ${plan.whereSql}
             ${plan.orderBySql} LIMIT ?`,
           parameters: [...(projectId ? [projectId] : []), ...plan.whereParameters],
         }),
@@ -155,7 +158,10 @@ export class KnowledgePageList {
       const counted = state.state === "complete";
       return {
         outcome: "knowledge_page_list",
-        items: listed.items.map((row) => ({ ...summary(row, counted ? row : undefined), savedAt: row.saved_at })),
+        items: listed.items.map((row) => ({
+          ...summary(row, counted ? row : undefined),
+          savedAt: new Date(row.saved_at).toISOString(),
+        })),
         ...(counted ? { totals: this.totals(projectId) } : {}),
         completeness:
           state.state === "pending" ? combineCompleteness(listed.completeness, [state]) : listed.completeness,
@@ -174,12 +180,12 @@ export class KnowledgePageList {
       const rows = this.db
         .prepare(
           `SELECT ${SUMMARY_COLUMNS}, ${STATE_COLUMNS}
-           FROM ${throughIndex(projectId ? "idx_knowledge_page_waiting_project" : "idx_knowledge_page_waiting_all", "w")}
-             ${PAGE_OF("w.page_id")}
-             LEFT JOIN knowledge_page_state st ON st.page_id = w.page_id
+           FROM ${throughIndex(projectId ? "idx_knowledge_page_state_project_waiting" : "idx_knowledge_page_state_waiting", "st")}
+             ${TRACKED_PROJECT_OF}
+             ${PAGE_OF("st.page_id")}
              ${READABLE_OF}
-           WHERE ${projectId ? "w.project_id = ? AND " : ""}${TRACKED("w")}
-           ORDER BY w.reason, w.at, w.walk_seq LIMIT ?`,
+           WHERE ${projectId ? `st.project = ${PROJECT_NUMBER_SQL} AND ` : ""}st.reason IS NOT NULL
+           ORDER BY st.reason, st.at, st.walk_seq LIMIT ?`,
         )
         .all(...(projectId ? [projectId] : []), limit) as unknown as SummaryRow[];
       const counted = state.state === "complete";
@@ -241,9 +247,7 @@ export class KnowledgePageList {
   public waitingOf(projectId: string, slugs: readonly string[]): { slugs: Set<string>; state: Completeness } {
     if (slugs.length === 0) return { slugs: new Set(), state: COMPLETE };
     return this.reading([projectId], ({ readable, state }) => {
-      const waits = readable
-        ? "EXISTS (SELECT 1 FROM knowledge_page_waiting w WHERE w.page_id = k.id)"
-        : "k.update_requested_at IS NOT NULL";
+      const waits = readable ? WAITS : "k.update_requested_at IS NOT NULL";
       const rows = this.db
         .prepare(
           `SELECT k.slug FROM ${byIdList("idx_knowledge_pages_project_slug", "k")}
@@ -259,7 +263,7 @@ export class KnowledgePageList {
     return this.db
       .prepare(
         `SELECT DISTINCT k.slug, k.title,
-           EXISTS (SELECT 1 FROM knowledge_page_waiting w WHERE w.page_id = k.id) AS waits
+           ${WAITS} AS waits
          FROM ${byIdList("idx_knowledge_page_sources_session", "c")} ON c.session_id = ids.value
            ${PAGE_OF("c.page_id")}
          WHERE k.project_id = ? AND k.version > 0 ORDER BY k.slug LIMIT ?`,
@@ -273,7 +277,8 @@ export class KnowledgePageList {
       .prepare(
         `SELECT ${SUMMARY_COLUMNS}
          FROM ${throughIndex("idx_knowledge_pages_update_requested", "k")}
-         WHERE k.update_requested_at IS NOT NULL ${projectId ? "AND k.project_id = ?" : ""} AND ${TRACKED("k")}
+         WHERE k.update_requested_at IS NOT NULL ${projectId ? "AND k.project_id = ?" : ""}
+           AND ${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'
          ORDER BY k.update_requested_at, k.walk_seq LIMIT ?`,
       )
       .all(...(projectId ? [projectId] : []), limit) as unknown as PageRow[];
@@ -285,7 +290,7 @@ export class KnowledgePageList {
     return this.db
       .prepare(
         `SELECT COALESCE(SUM(pages), 0) AS pages, COALESCE(SUM(waiting), 0) AS waiting FROM knowledge_page_counts
-         WHERE project_id ${projectId ? "= ?" : `IN (${TRACKED_PROJECT_IDS_SQL})`}`,
+         WHERE project IN (SELECT p.walk_seq FROM projects p WHERE p.status = 'tracked' ${projectId ? "AND p.id = ?" : ""})`,
       )
       .get(...(projectId ? [projectId] : [])) as { pages: number; waiting: number };
   }

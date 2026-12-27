@@ -548,11 +548,11 @@ describe("Sessions list query plans", () => {
           return opened.listKnowledgePagesByCursor();
         },
         // The startup context names the pages that need an update, of one project and of all.
-        idx_knowledge_page_waiting_project: (opened) => {
+        idx_knowledge_page_state_project_waiting: (opened) => {
           buildProjections(opened);
           return opened.getContext(projectRoot);
         },
-        idx_knowledge_page_waiting_all: (opened) => {
+        idx_knowledge_page_state_waiting: (opened) => {
           buildProjections(opened);
           return opened.getContext();
         },
