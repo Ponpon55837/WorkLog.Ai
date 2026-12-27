@@ -142,10 +142,13 @@ const ANSWER: { readonly [K in keyof Fields]: "now" | Answer<K> } = {
       contradicted: contradicted - (first?.knowledge?.contradicted?.length ?? 0),
     };
   },
+  startedAtSource: ({ startedAt }, { first }) => {
+    const refused = first?.times?.some(([code]) => code === "started_after_completed");
+    return first?.startedAtSource ?? (startedAt && !refused ? "reported" : undefined);
+  },
   // Kept.
   redactions: (_request, { redactions }) => redactions ?? { total: 0, byKind: {} },
   privateTagWarnings: (_request, { warnings }) => warnings,
-  startedAtSource: (_request, { first }) => first?.startedAtSource,
   gitOmitted: (_request, { first }) => first?.gitOmitted,
   changedFileChangesSource: (_request, { first }) =>
     first?.observedChanges === undefined ? undefined : { serverObservedGit: first.observedChanges },

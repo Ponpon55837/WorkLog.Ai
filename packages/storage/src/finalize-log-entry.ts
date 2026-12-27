@@ -14,7 +14,8 @@ export type RefusedItem = readonly [position: number, code: OutstandingItemRejec
  * and a cleanup request of the project.
  */
 export interface FirstWrite {
-  startedAtSource?: FinalizedSessionResult["startedAtSource"];
+  /** Absent for a start the request gave: it was applied unless `times` says it was not. */
+  startedAtSource?: Exclude<FinalizedSessionResult["startedAtSource"], "reported">;
   gitOmitted?: FinalizedSessionResult["gitOmitted"];
   observedChanges?: number;
   baseline?: FinalizedSessionResult["baselineChangedFiles"];
