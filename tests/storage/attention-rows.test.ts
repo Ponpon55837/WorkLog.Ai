@@ -87,14 +87,14 @@ describe("the first rows of the waiting list", () => {
       if (world.chance(0.2)) oneRowEach(world, 55);
       for (let step = 0; step < 60; step += 1) world.step();
       settleAttention(db);
-      const scopes: Scope[] = [
+      const asked: Scope[] = [
         {},
         { kind: world.pick(ATTENTION_KINDS) },
         { projectId: world.pick(projects) },
         { projectId: world.pick(projects), kind: "decision" },
         { view: "suppressed" },
-      ].filter(({ projectId }) => projectId === undefined || tracked(projectId));
-      for (const scope of scopes) {
+      ];
+      for (const scope of asked.filter(({ projectId }) => projectId === undefined || tracked(projectId))) {
         const size = expectPrefixes(world, scope, `seed ${seed} ${JSON.stringify(scope)}`);
         seen.lists += 1;
         seen.rows += size;
