@@ -1,6 +1,7 @@
-// `node run2.mjs <tree> <worlds> <raw> <results-2.jsonl> [picked code]`. The worlds are what comprehension-rw/seed.mjs
+// `node run2.mjs <tree> <worlds> <raw> <results-2.jsonl> [picked code | unread]`. The worlds are what comprehension-rw/seed.mjs
 // wrote with worlds2.mjs. Without a code: haiku on every code, unexplained. With one: sonnet on that code, unexplained,
-// and haiku on it with the explanation in place. Finished trials are not run again.
+// and haiku on it with the explanation in place. `unread`: haiku on every code with n2
+// and the whole finalize contract hidden, a supplement the rule does not look at. Finished trials are not run again.
 import process from "node:process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -25,12 +26,15 @@ const cell = (code, explanation, question, model, times) =>
     model,
     repeat: index + 1,
   }));
-const cells = picked
-  ? [
-      ...QUESTIONS.flatMap((question) => cell(picked, "removed", question, "sonnet", 3)),
-      ...cell(picked, "kept", "n2", "haiku", 10),
-    ]
-  : CODES.flatMap((code) => QUESTIONS.flatMap((question) => cell(code, "removed", question, "haiku", 10)));
+const comparison = () =>
+  CODES.flatMap((code) => QUESTIONS.flatMap((question) => cell(code, "removed", question, "haiku", 10)));
+const supplement = () => CODES.flatMap((code) => cell(code, "hidden", "n2", "haiku", 10));
+const confirmation = (code) => [
+  ...QUESTIONS.flatMap((question) => cell(code, "removed", question, "sonnet", 3)),
+  ...cell(code, "kept", "n2", "haiku", 10),
+];
+const cellsOf = { undefined: comparison, unread: supplement };
+const cells = (cellsOf[picked] ?? confirmation)(picked);
 /** A fixed shuffle: by the hash of the id. */
 const place = ({ id }) => createHash("sha256").update(id).digest("hex");
 const trials = cells.toSorted((a, b) => place(a).localeCompare(place(b)));
