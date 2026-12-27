@@ -93,7 +93,9 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     return;
   }
   if (version === 78) {
-    db.exec("DROP TABLE graph_file_totals; ALTER TABLE session_paths DROP COLUMN stored_as;");
+    db.exec(
+      "DROP TABLE graph_file_totals; DROP INDEX idx_session_paths_spelling; ALTER TABLE session_paths DROP COLUMN stored_as;",
+    );
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

@@ -205,6 +205,12 @@ export const NAMED_READ_INDEXES = {
     table: "session_paths",
     sql: "CREATE INDEX idx_session_paths_key ON session_paths(key_hash, counted, completed_at)",
   },
+  idx_session_paths_spelling: {
+    table: "session_paths",
+    // The rows whose name is not the key itself: a common file has many rows, and a rare spelling of it is one seek.
+    sql: `CREATE INDEX idx_session_paths_spelling ON session_paths(key_hash, id & 31)
+        WHERE folded_key IS NOT NULL OR stored_as IS NOT NULL`,
+  },
   idx_path_stats_rank: {
     table: "path_stats",
     // Ascending and read backwards: paths arrive in time order, and a descending key would split each page in half.

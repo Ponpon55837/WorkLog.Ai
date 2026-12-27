@@ -14,7 +14,7 @@ import {
 } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS, sessionPathsProjection } from "../../packages/storage/src/projector/session-paths.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
-import { groupedStats, hashOf, pathTables, pathTruth } from "./session-paths-truth.js";
+import { groupedStats, hashedPathSets, hashOf, pathSets, pathTables, pathTruth } from "./session-paths-truth.js";
 import { all, run } from "./projector-toy.js";
 
 const SCRATCH = existsSync("/dev/shm") ? "/dev/shm" : tmpdir();
@@ -72,6 +72,7 @@ export function checkPaths(db: DatabaseSync, bits = 48): void {
   const held = pathTables(db);
   assert.deepStrictEqual(held, pathTruth(db, bits));
   assert.deepStrictEqual(held.stats, groupedStats(db));
+  assert.deepStrictEqual(pathSets(db), hashedPathSets(db));
 }
 
 /** Park and Miller: the same history for the same seed. */

@@ -5,7 +5,7 @@ import { entriesOf } from "../projector/graph-file-counts.js";
 import { preparedOnce } from "../projector/projector.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "../projector/session-paths.js";
-import { NEWEST_FIRST_SQL, pathsOfSession } from "../session-path-rows.js";
+import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";
 import { parseChangedFiles, parseJson } from "../session-record-codecs.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./single-candidate.js";
 
@@ -140,7 +140,8 @@ export function fileEntriesOf(db: DatabaseSync): (projectId: string, path: strin
     const exact = pathExact(path);
     const { project } = prepare(`SELECT ${PROJECT_NUMBER_SQL} AS project`).get(projectId) as { project: number | null };
     if (exact === undefined || project === null) return 0;
-    return entriesOf(prepare, { project, keyHash: pathHash(projectId, pathKey(exact)), name: path }, enough);
+    const keyHash = pathHash(projectId, pathKey(exact));
+    return entriesOf(prepare, { project, keyHash, tag: spellingTag(pathHash, projectId, exact), name: path }, enough);
   };
 }
 
@@ -174,13 +175,14 @@ export function* sessionsOfFile(
         CASE WHEN s.project_id = $project AND s.voided_at IS NULL THEN s.changed_files_json END AS changed_files_json
       FROM ${throughIndex("idx_session_paths_key", "sp")}
       LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
-      WHERE sp.key_hash = $hash AND sp.counted = ${counted} AND sp.path_exact = $exact
+      WHERE sp.key_hash = $hash AND sp.counted = ${counted} AND ${rowsOfSpelling("$tag", "$exact")}
         AND sp.project = (SELECT p.walk_seq FROM ${throughIndex("sqlite_autoindex_projects_1", "p")} WHERE p.id = $project)`,
   );
   const rows = db.prepare(`${ranges.join(" UNION ALL ")} ${NEWEST_FIRST_SQL}`).iterate({
     $project: projectId,
     $exact: exact,
     $hash: pathHash(projectId, pathKey(exact)),
+    $tag: spellingTag(pathHash, projectId, exact),
   }) as unknown as Iterable<{ session_id: string | null; broad: number; changed_files_json: string | null }>;
   for (const row of rows) {
     const files = parseChangedFiles(row.changed_files_json);
@@ -202,7 +204,7 @@ export function sessionsOfBoth(db: DatabaseSync, projectId: string, paths: reado
       `SELECT s.changed_files_json
          FROM ${throughIndex("idx_session_paths_key", "sp")}
          CROSS JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
-        WHERE sp.key_hash = $hash AND sp.counted IN (0, 1) AND sp.path_exact = $few AND NOT sp.broad
+        WHERE sp.key_hash = $hash AND sp.counted IN (0, 1) AND ${rowsOfSpelling("$tag", "$few")} AND NOT sp.broad
           AND EXISTS (SELECT 1 FROM ${byRowid("session_paths", "sp")}
                       WHERE ${pathsOfSession("s.walk_seq")} AND sp.path_exact = $many)
           AND s.project_id = $project AND s.voided_at IS NULL`,
@@ -211,6 +213,7 @@ export function sessionsOfBoth(db: DatabaseSync, projectId: string, paths: reado
       $many: many,
       $few: few,
       $hash: pathHash(projectId, pathKey(few)),
+      $tag: spellingTag(pathHash, projectId, few),
       $project: projectId,
     }) as unknown as Iterable<{ changed_files_json: string }>;
   let count = 0;

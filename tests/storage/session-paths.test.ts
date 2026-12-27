@@ -2,13 +2,17 @@
 // only an older build or a hand could have written.
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { backupDatabase, restoreDatabase } from "../../packages/storage/src/backup.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { projectionStanding, resetProjection } from "../../packages/storage/src/projector/projector.js";
+import { fileEntriesOf } from "../../packages/storage/src/query/graph-files.js";
+import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { observeReads } from "../helpers/observe-reads.js";
 import { checkPaths, closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { pathTables, pathTruth } from "../helpers/session-paths-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
@@ -71,6 +75,79 @@ function world(...names: string[]) {
 
 const day = (n: number): number => Date.parse(`2026-01-0${n}T00:00:00.000Z`);
 const names = (count: number, prefix = "f"): string[] => Array.from({ length: count }, (_, i) => `${prefix}${i}.ts`);
+
+describe("a file most Sessions spell one way", () => {
+  const SESSIONS = 150;
+  const COMMON = "src/lib/hot.ts";
+
+  /** The VM steps of the largest statement `act` runs over `session_paths`. */
+  function largestRead(db: DatabaseSync, act: () => unknown): number {
+    const { reads } = observeReads(db, act);
+    const steps = reads.filter(({ sql }) => sql.includes("session_paths")).map(({ vmSteps }) => vmSteps!);
+    expect(steps.length).toBeGreaterThan(0);
+    return Math.max(...steps);
+  }
+
+  it.runIf(vmStepsAvailable()).each([
+    { name: "a name that is not its path", other: "src//lib/hot.ts", perSession: 0 },
+    { name: "another case", other: "src/lib/Hot.ts", perSession: 0 },
+    // Passing over a row of another spelling is a step of the index alone: its row is not read.
+    {
+      name: "the lower case of a name with a capital",
+      other: "src/lib/cold.ts",
+      common: "src/lib/Cold.ts",
+      perSession: 6,
+    },
+  ])("finds $name without reading the others' rows", ({ other, common = COMMON, perSession }) => {
+    const w = world();
+    for (let at = 0; at < SESSIONS; at += 1) w.finalize([common]);
+    const id = w.finalize(["x.ts"]);
+    w.settled();
+    const fixed = 200;
+    for (const files of [[other], [common], [other], []]) {
+      w.files(id, files);
+      expect(largestRead(w.db, () => slice(w.db, SESSION_PATHS, "changes"))).toBeLessThan(
+        fixed + perSession * SESSIONS,
+      );
+      w.settled();
+    }
+    const graphFiles = fileEntriesOf(w.db);
+    w.files(id, [other]);
+    w.settled();
+    for (const [name, entries] of [
+      [other, 1],
+      [common, SESSIONS],
+      [`./${common}`, 0],
+      [common.toUpperCase(), 0],
+    ] as const) {
+      expect(graphFiles(w.projects[0]!.id, name, SESSIONS + 1), name).toBe(entries);
+    }
+    expect(largestRead(w.db, () => graphFiles(w.projects[0]!.id, other, 1))).toBeLessThan(
+      fixed + perSession * SESSIONS,
+    );
+  });
+});
+
+describe("a Session that moves to another project", () => {
+  it("leaves what a build from nothing makes, on both sides", () => {
+    const w = world("one", "two");
+    const files = ["src/a.ts", "src//b.ts", "SRC/a.ts"];
+    const id = w.finalize(files);
+    w.finalize(["src/a.ts"], { project: 0 });
+    w.finalize(["src/b.ts"], { project: 1 });
+    w.settled();
+    for (const { id: project } of [w.projects[1]!, w.projects[0]!]) {
+      w.write(id, "project_id", project);
+      w.settled();
+      const moved = all(w.db, "SELECT * FROM session_paths ORDER BY id");
+      const sets = all(w.db, "SELECT * FROM session_path_sets ORDER BY session_id");
+      resetProjection(w.db, SESSION_PATHS);
+      w.settled();
+      expect(all(w.db, "SELECT * FROM session_paths ORDER BY id")).toEqual(moved);
+      expect(all(w.db, "SELECT * FROM session_path_sets ORDER BY session_id")).toEqual(sets);
+    }
+  });
+});
 
 describe("path_stats", () => {
   it("returns to what it was when a Session goes from 5 files to 60 and back", () => {

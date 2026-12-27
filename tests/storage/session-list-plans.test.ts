@@ -397,6 +397,17 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
         },
+        // The names a Session lists are looked for among the others' when it is written, by this index when one has a capital.
+        idx_session_paths_spelling: (opened) => {
+          opened.finalizeSession({
+            projectRoot,
+            idempotencyKey: `named-indexes-spelling-${Math.random()}`,
+            title: "A name with a capital",
+            summary: "A Session that lists one.",
+            changedFiles: ["src/Named.ts"],
+          });
+          buildProjections(opened);
+        },
         idx_search_raw_chunks_hash: (opened) => {
           opened.finalizeSession({
             projectRoot,

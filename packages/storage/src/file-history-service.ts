@@ -36,7 +36,15 @@ import { pathCandidates, renameHint, type PathCandidate, type PathMatch } from "
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
-import { FAILED, NEWEST_FIRST_SQL, NOT_RUN, STATUS_NAMES, pathRowBounds } from "./session-path-rows.js";
+import {
+  FAILED,
+  NEWEST_FIRST_SQL,
+  NOT_RUN,
+  STATUS_NAMES,
+  pathRowBounds,
+  rowsOfSpelling,
+  spellingTag,
+} from "./session-path-rows.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 
@@ -391,11 +399,16 @@ export class FileHistoryService {
    * rows. The hash seeks and the text decides, so a collision only costs a row read.
    */
   private pathScope(projectId: string, mode: PathMatch, match: string): PathScope {
-    const key = mode === "exact" ? pathKey(match) : match;
+    const path = `sp.key_hash = ? AND sp.project = ${PROJECT_NUMBER_SQL}`;
+    if (mode !== "exact") {
+      return {
+        where: `${path} AND sp.key_head = 1 AND sp.path_key = ?`,
+        parameters: [this.hash(projectId, match), projectId, match],
+      };
+    }
     return {
-      where: `sp.key_hash = ? AND sp.project = ${PROJECT_NUMBER_SQL}
-        AND ${mode === "exact" ? "sp.path_exact = ?" : "sp.key_head = 1 AND sp.path_key = ?"}`,
-      parameters: [this.hash(projectId, key), projectId, match],
+      where: `${path} AND ${rowsOfSpelling("?", "?")}`,
+      parameters: [this.hash(projectId, pathKey(match)), projectId, spellingTag(this.hash, projectId, match), match],
     };
   }
 

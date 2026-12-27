@@ -2890,7 +2890,7 @@ const MIGRATIONS: SchemaMigration[] = [
         broad INTEGER NOT NULL CHECK (broad IN (0, 1)),
         confirmed INTEGER NOT NULL CHECK (confirmed IN (0, 1)),
         status INTEGER NOT NULL CHECK (status BETWEEN 0 AND 4),
-        session_walk_seq INTEGER AS (id >> 11) VIRTUAL,
+        session_walk_seq INTEGER AS (id >> 16) VIRTUAL,
         path_key TEXT AS (COALESCE(folded_key, path_exact)) VIRTUAL,
         counted INTEGER AS (key_head AND changed AND NOT broad) VIRTUAL
       );
@@ -2913,6 +2913,8 @@ const MIGRATIONS: SchemaMigration[] = [
     name: "graph-files",
     // Derived like the rest of migration 77: no row is filled in here, version 2 of the path projection builds them.
     sql: `ALTER TABLE session_paths ADD COLUMN stored_as TEXT;
+      CREATE INDEX idx_session_paths_spelling ON session_paths(key_hash, id & 31)
+        WHERE folded_key IS NOT NULL OR stored_as IS NOT NULL;
       CREATE TABLE graph_file_totals (
         project INTEGER PRIMARY KEY,
         files INTEGER NOT NULL,

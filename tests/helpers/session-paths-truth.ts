@@ -157,6 +157,7 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
       broad: strings.length > 20 ? 1 : 0,
       completed_at: new Date(session.completed_at).getTime(),
       session_walk_seq: session.walk_seq,
+      tag: hashOf(session.project_id, each.path, bits) % 32,
       verification_status: status,
       confirmed: session.changed_files_confirmed,
       stored_as:
@@ -244,6 +245,7 @@ export function pathTables(db: DatabaseSync) {
         db,
         `SELECT ${idOf("sessions", "p.session_walk_seq")} AS session_id, ${idOf("projects", "p.project")} AS project_id,
            path_exact, path_key, key_hash, key_head, changed, counted, broad, completed_at, session_walk_seq,
+           id % 32 AS tag,
            json_extract('["failed","in_progress","not_run","not_supplied","passed"]', '$[' || status || ']')
              AS verification_status, confirmed, stored_as FROM session_paths p`,
       ),
@@ -285,3 +287,28 @@ export const groupedStats = (db: DatabaseSync) =>
     "project_id",
     "path_key",
   );
+
+/** What `session_path_sets` holds: per Session with rows, its number and the hash of them. */
+export const pathSets = (db: DatabaseSync) =>
+  all(db, "SELECT session_id, walk_seq, lower(hex(paths_hash)) AS hash FROM session_path_sets ORDER BY walk_seq");
+
+/** The same from the rows now in `session_paths`: a hash that is not theirs would hide a difference for good. */
+export function hashedPathSets(db: DatabaseSync) {
+  const rows = db
+    .prepare(
+      `SELECT id, project, path_exact, folded_key, key_hash, completed_at, key_head, changed, broad, confirmed, status,
+         stored_as FROM session_paths ORDER BY id`,
+    )
+    .all();
+  const sets = new Map<number, string>();
+  for (const row of rows) {
+    const walkSeq = Math.floor((row.id as number) / 65_536);
+    sets.set(walkSeq, (sets.get(walkSeq) ?? "") + JSON.stringify(Object.values(row)));
+  }
+  const idOfSession = db.prepare("SELECT id FROM sessions WHERE walk_seq = ?");
+  return [...sets].map(([walk_seq, text]) => ({
+    session_id: (idOfSession.get(walk_seq) as { id: string } | undefined)?.id ?? null,
+    walk_seq,
+    hash: createHash("sha256").update(text).digest("hex").slice(0, 16),
+  }));
+}

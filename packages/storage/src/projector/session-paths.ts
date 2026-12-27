@@ -4,8 +4,8 @@
  * voided or deleted Session has none and nothing depends on the project's name or root. `knowledge_applies`
  * (`knowledge-applies.ts`) is kept here too, so both sides of "which paths" share one checkpoint.
  *
- * A row's id is walk_seq(Session) * 2^11 + its place in the Session, so it names the Session, and by (completed_at, id)
- * the rows of a path are in display order. The project is its `walk_seq`. `session_path_sets` holds, per Session, what
+ * A row's id names its Session, its place in it and its spelling (`session-path-rows.ts`), and by (completed_at, id) the
+ * rows of a path are in display order. The project is its `walk_seq`. `session_path_sets` holds, per Session, what
  * finds its rows and tells that they changed. A text is stored once: the key only where it is not the spelling.
  *
  * A row counts in `path_stats` when it is the key's first spelling of its Session (`key_head`), names a changed file
@@ -27,7 +27,7 @@ import {
 } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
-import { FAILED, NOT_RUN, PATHS_PER_SESSION, STATUS_NAMES, pathsOfSession } from "../session-path-rows.js";
+import { FAILED, NOT_RUN, pathRowId, STATUS_NAMES, pathsOfSession, spellingTag } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { maintainGraphFiles, storedAs } from "./graph-file-counts.js";
 import { deriveKnowledgeApplies } from "./knowledge-applies.js";
@@ -45,7 +45,7 @@ import { KeptCountError, signedRows } from "./row-difference.js";
 
 export { pathHash, type PathHash };
 
-/** K: a Session with more distinct paths has no rows and an `oversized` skip. It is below `PATHS_PER_SESSION`. */
+/** K: a Session with more distinct paths has no rows and an `oversized` skip. It is below the places a row's id has. */
 const SESSION_PATH_LIMIT = 2_000;
 /** A Session listing more names than this is a broad change: left out of `path_stats` and of co-change. */
 export const BROAD_FILE_COUNT = 20;
@@ -218,7 +218,7 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
     keys.add(key);
     return {
       ...shared,
-      id: row.walk_seq * PATHS_PER_SESSION + position,
+      id: pathRowId(row.walk_seq, position, spellingTag(hash, row.project_id, exact)),
       path_exact: exact,
       folded_key: key === exact ? null : key,
       key_hash: hash(row.project_id, key),

@@ -6,9 +6,9 @@
  * for the Sessions without a skip. A name joins or leaves the union only when no other Session lists it, which one seek
  * of `session_paths` tells, so the names themselves are not kept again.
  */
-import { pathExact } from "@work-intelligence/core";
+import { pathExact, pathKey } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { PATHS_PER_SESSION } from "../session-path-rows.js";
+import { ofPathRowId, rowsOfSpelling } from "../session-path-rows.js";
 import type { PrepareOnce } from "./projector.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 import type { PathRow } from "./session-paths.js";
@@ -27,25 +27,37 @@ function listedNames(row: NamedRow): readonly string[] {
 
 /**
  * How often the lists of the project's live Sessions, other than Session `besides`, name the file so: exact below
- * `enough`, where it stops. The rows passed on the way are those of the key's other spellings.
+ * `enough`, where it stops. A list that holds the name as `pathExact` writes it, once, has a row with that spelling and
+ * no `stored_as`; every other has its names there. A spelling that is not its key, and every `stored_as`, is one seek
+ * of `idx_session_paths_spelling`; one that is passes over the ids of the key's other spellings.
  */
 export function entriesOf(
   prepare: PrepareOnce,
-  file: { project: number; keyHash: number; name: string },
+  file: { project: number; keyHash: number; tag: number; name: string },
   enough: number,
   besides = -1,
 ): number {
   const exact = pathExact(file.name)!;
-  const sought = [file.keyHash, file.project, exact, besides] as const;
-  const listing = `FROM ${throughIndex("idx_session_paths_key", "sp")} WHERE sp.key_hash = ? AND sp.project = ?
-    AND sp.path_exact = ? AND sp.session_walk_seq <> ? AND sp.changed = 1`;
+  const sought = [file.keyHash, file.tag, exact, file.project, besides] as const;
+  const listing = `sp.key_hash = ? AND ${rowsOfSpelling("?", "?")} AND sp.project = ?
+    AND sp.session_walk_seq <> ? AND sp.changed = 1`;
   let entries = 0;
   if (exact === file.name) {
-    const plain = prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 ${listing} AND sp.stored_as IS NULL LIMIT ?)`);
+    const [index, spelling] =
+      pathKey(exact) === exact
+        ? (["idx_session_paths_key", "NULL"] as const)
+        : (["idx_session_paths_spelling", "NOT NULL"] as const);
+    const plain = prepare(
+      `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${throughIndex(index, "sp")}
+         WHERE ${listing} AND sp.folded_key IS ${spelling} AND sp.stored_as IS NULL LIMIT ?)`,
+    );
     entries = (plain.get(...sought, enough) as { n: number }).n;
     if (entries >= enough) return entries;
   }
-  const spelled = prepare(`SELECT sp.path_exact, sp.stored_as ${listing} AND sp.stored_as IS NOT NULL`);
+  const spelled = prepare(
+    `SELECT sp.path_exact, sp.stored_as FROM ${throughIndex("idx_session_paths_spelling", "sp")}
+     WHERE ${listing} AND sp.stored_as IS NOT NULL`,
+  );
   for (const row of spelled.iterate(...sought) as unknown as Iterable<NamedRow>) {
     entries += listedNames(row).filter((name) => name === file.name).length;
     if (entries >= enough) break;
@@ -70,8 +82,8 @@ export function maintainGraphFiles(prepare: PrepareOnce, removed: readonly PathR
   }
   for (const { row, name, was, is } of names.values()) {
     if (was === is) continue;
-    const file = { project: row.project, keyHash: row.key_hash, name };
-    const others = entriesOf(prepare, file, 1, Math.floor(row.id / PATHS_PER_SESSION));
+    const { walkSeq, tag } = ofPathRowId(row.id);
+    const others = entriesOf(prepare, { project: row.project, keyHash: row.key_hash, tag, name }, 1, walkSeq);
     if (others === 0) totals.get(row.project)!.files += is ? 1 : -1;
   }
   addToTotals(prepare, totals);
