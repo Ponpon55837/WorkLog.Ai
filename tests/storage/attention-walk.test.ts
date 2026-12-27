@@ -9,7 +9,7 @@ import { seenRevisionOf } from "../../packages/storage/src/attention-facts.js";
 import { ATTENTION_STREAMS } from "../../packages/storage/src/attention-streams.js";
 import { AttentionWalk } from "../../packages/storage/src/attention-walk.js";
 import { KnowledgeDoubtReader } from "../../packages/storage/src/knowledge-doubt.js";
-import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { AttentionTruth, AttentionWorld, instant, isPutAway, settleAttention } from "../helpers/attention-world.js";
 import { expectOpenSessions } from "../helpers/open-sessions.js";
@@ -237,7 +237,7 @@ describe("the waiting list read page by page", () => {
     }
     expect(seen).toEqual(truth.rows().map(({ id }) => id));
     expect(seen).toHaveLength(4_000);
-    expect(Math.max(...work)).toBeLessThanOrEqual(work[0]! * 1.1);
+    if (vmStepsAvailable()) expect(Math.max(...work)).toBeLessThanOrEqual(work[0]! * 1.1);
   });
 
   it("merges 200 projects in the order of the list", () => {
