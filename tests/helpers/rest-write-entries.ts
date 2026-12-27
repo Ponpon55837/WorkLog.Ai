@@ -278,8 +278,8 @@ export const REQUEST_WRITES: Readonly<Record<string, RestEntry>> = {
     given: ({ user, projectId }) => {
       const attention = user.getAttention({ projectId });
       if (attention.outcome !== "attention") throw new Error(attention.outcome);
-      const [reminder] = attention.items;
-      return { kind: reminder!.kind, sourceId: reminder!.sourceId, revision: reminder!.sourceRevision };
+      const reminder = attention.items.find((entry) => "sourceId" in entry)!;
+      return { kind: reminder.kind, sourceId: reminder.sourceId, revision: reminder.sourceRevision };
     },
     input: ({ projectId, found }) => ({
       body: {
