@@ -2866,7 +2866,7 @@ export class WorkIntelligenceStore {
           session: existing,
           ...placement(existing.checkout),
           ...(decision.member ? { attributed: true as const } : {}),
-          ...firstWriteAnswer(input, stored?.entry),
+          ...firstWriteAnswer(input, stored?.entry, existing),
           verificationFollowUp: getVerificationFollowUp(existing),
           ...(this.hasConfirmedChangedFilesForSession(existing.id)
             ? {}
@@ -3313,7 +3313,7 @@ export class WorkIntelligenceStore {
         session,
         ...placement(session.checkout),
         ...(decision.member ? { attributed: true as const } : {}),
-        ...firstWriteAnswer(input, entry),
+        ...firstWriteAnswer(input, entry, session),
         verificationFollowUp: getVerificationFollowUp(session),
         changedFilesFollowUp: input.changedFiles === undefined ? getChangedFilesFollowUp(session) : undefined,
         ...changedFileChangesFollowUpEntry(session),
