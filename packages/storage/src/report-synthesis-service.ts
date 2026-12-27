@@ -45,6 +45,7 @@ import type {
   ReportSummaryBlocksInvalidResult,
   ReportSummaryIncompleteSource,
   ReportSummarySourceProblem,
+  ReportSummarySourcesIncompleteResult,
   RetryReportSynthesisRequestResult,
   SaveReportSummaryInput,
   SaveReportSummaryResult,
@@ -380,6 +381,92 @@ function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSumma
     ...(row.calendar_key ? { calendarKey: row.calendar_key } : {}),
     isCurrent,
   };
+}
+
+/** What the Agent sent, masked, as it is stored; a section it left out is empty. */
+function maskedSummary(input: SaveReportSummaryInput) {
+  return redactFields(
+    {
+      title: input.title.trim(),
+      executiveSummary: input.executiveSummary.trim(),
+      themes: input.themes ?? [],
+      highlights: input.highlights,
+      verification: input.verification ?? [],
+      comparison: input.comparison ?? [],
+      risks: input.risks,
+      decisions: input.decisions,
+      nextSteps: input.nextSteps,
+      generatedByAgent: input.generatedByAgent.trim(),
+      generatedByModel: input.generatedByModel?.trim(),
+      promptVersion: input.promptVersion.trim(),
+    },
+    reportBlockShapes(),
+  );
+}
+
+type MaskedSummary = ReturnType<typeof maskedSummary>["value"];
+
+/** The Sessions more than one of the blocks cites. */
+function citedByTwoBlocks(blocks: readonly ReportSummaryBlock[]): string[] {
+  const owners = new Map<string, number>();
+  for (const block of blocks)
+    for (const id of new Set(block.sourceSessionIds)) owners.set(id, (owners.get(id) ?? 0) + 1);
+  return [...owners].filter(([, count]) => count > 1).map(([sessionId]) => sessionId);
+}
+
+/** The blocks citing a Session the top-level list lacks. */
+function blocksOutsideSources(input: SaveReportSummaryInput): ReportSummaryIncompleteSource[] {
+  const listed = new Set(input.sourceSessionIds);
+  return REPORT_SECTION_KEYS.flatMap((section) =>
+    (input[section] ?? []).flatMap((block, blockIndex) => {
+      const missingSessionIds = [...new Set(block.sourceSessionIds)].filter((id) => !listed.has(id));
+      return missingSessionIds.length > 0 ? [{ section, blockIndex, missingSessionIds }] : [];
+    }),
+  );
+}
+
+/** The version a publish stores, by the parameters of its INSERT. */
+function versionToStore(requestId: string, summary: MaskedSummary, sourceSessionIds: readonly string[]) {
+  return {
+    id: randomUUID(),
+    requestId,
+    title: summary.title,
+    executiveSummary: summary.executiveSummary,
+    themes: JSON.stringify(summary.themes),
+    highlights: JSON.stringify(summary.highlights),
+    verification: JSON.stringify(summary.verification),
+    comparison: JSON.stringify(summary.comparison),
+    risks: JSON.stringify(summary.risks),
+    decisions: JSON.stringify(summary.decisions),
+    nextSteps: JSON.stringify(summary.nextSteps),
+    sourceSessionIds: JSON.stringify(sourceSessionIds),
+    generatedByAgent: summary.generatedByAgent,
+    generatedByModel: summary.generatedByModel ?? null,
+    promptVersion: summary.promptVersion,
+    createdAt: nowIso(),
+  };
+}
+
+type VersionToStore = ReturnType<typeof versionToStore>;
+
+function refuseOversizedVersion(version: VersionToStore): void {
+  refuseOversizedRow(
+    "report_summaries",
+    {
+      title: version.title,
+      executive_summary: version.executiveSummary,
+      themes_json: version.themes,
+      highlights_json: version.highlights,
+      verification_json: version.verification,
+      comparison_json: version.comparison,
+      risks_json: version.risks,
+      decisions_json: version.decisions,
+      next_steps_json: version.nextSteps,
+      source_session_ids_json: version.sourceSessionIds,
+    },
+    (column) => column?.replace(/_json$/, "").replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()) ?? "report",
+    "report_summary",
+  );
 }
 
 const SYNTHESIS_REQUESTS: RequestQueue = {
@@ -1226,54 +1313,48 @@ export class ReportSynthesisService {
       }
     }
 
-    const sanitizedInput = redactFields(
-      {
-        title: input.title.trim(),
-        executiveSummary: input.executiveSummary.trim(),
-        themes: input.themes ?? [],
-        highlights: input.highlights,
-        verification: input.verification ?? [],
-        comparison: input.comparison ?? [],
-        risks: input.risks,
-        decisions: input.decisions,
-        nextSteps: input.nextSteps,
-        generatedByAgent: input.generatedByAgent.trim(),
-        generatedByModel: input.generatedByModel?.trim(),
-        promptVersion: input.promptVersion.trim(),
-      },
-      reportBlockShapes(),
-    );
-
+    const masked = maskedSummary(input);
     if (row.status !== "pending" && row.status !== "processing") {
-      return this.publishedAnswer(row, sanitizedInput.redactions);
+      return this.publishedAnswer(row, masked.redactions);
     }
 
     const request = toReportSynthesisRequest(row);
-    const sourceSessionIds = [...new Set(input.sourceSessionIds)];
-    // Everything wrong is answered at once, so one corrected resend is enough.
+    const refused = this.refusedSummary(input, masked.value, request);
+    if (refused) return refused;
+
+    const version = versionToStore(request.id, masked.value, [...new Set(input.sourceSessionIds)]);
+    if (!this.publishVersion(version)) {
+      const now = this.readRequest(request.id);
+      if (!now) return { outcome: "not_found", requestId: input.requestId };
+      return this.publishedAnswer(now, masked.redactions);
+    }
+    const summaryRow = this.db.prepare(SUMMARY_BY_ID).get(version.id) as ReportSummaryRow;
+    return {
+      outcome: "report_summary_saved",
+      duplicate: false,
+      summary: toReportSummary(summaryRow, true),
+      redactions: masked.redactions,
+    };
+  }
+
+  /** Everything wrong with a summary for `request`, answered at once, so one corrected resend is enough. */
+  private refusedSummary(
+    input: SaveReportSummaryInput,
+    masked: MaskedSummary,
+    request: ReportSynthesisRequest,
+  ): ReportSummaryBlocksInvalidResult | ReportSummarySourcesIncompleteResult | undefined {
+    const byWork = masked.promptVersion === WORK_REPORT_PROMPT_VERSION;
     const cited = new Set([
-      ...sourceSessionIds,
+      ...input.sourceSessionIds,
       ...REPORT_SECTION_KEYS.flatMap((section) => (input[section] ?? []).flatMap((block) => block.sourceSessionIds)),
     ]);
-    const workReport = sanitizedInput.value.promptVersion === WORK_REPORT_PROMPT_VERSION;
     const invalidSources = this.invalidSources(cited, request);
-    if (workReport) {
-      const owners = new Map<string, number>();
-      for (const block of sanitizedInput.value.highlights)
-        for (const id of new Set(block.sourceSessionIds)) owners.set(id, (owners.get(id) ?? 0) + 1);
-      for (const [sessionId, count] of owners)
-        if (count > 1) invalidSources.push({ sessionId, problem: "in_two_blocks" });
+    if (byWork) {
+      for (const sessionId of citedByTwoBlocks(masked.highlights))
+        invalidSources.push({ sessionId, problem: "in_two_blocks" });
     }
-
-    const topLevelSourceIds = new Set(sourceSessionIds);
-    const incompleteBlocks: ReportSummaryIncompleteSource[] = [];
-    for (const section of REPORT_SECTION_KEYS) {
-      (input[section] ?? []).forEach((block, blockIndex) => {
-        const missingSessionIds = [...new Set(block.sourceSessionIds)].filter((id) => !topLevelSourceIds.has(id));
-        if (missingSessionIds.length > 0) incompleteBlocks.push({ section, blockIndex, missingSessionIds });
-      });
-    }
-    const problems = workReport ? workReportProblems(sanitizedInput.value) : [];
+    const problems = byWork ? workReportProblems(masked) : [];
+    const incompleteBlocks = blocksOutsideSources(input);
     if (problems.length > 0 || invalidSources.length > 0) {
       return {
         outcome: "report_summary_blocks_invalid",
@@ -1295,60 +1376,27 @@ export class ReportSynthesisService {
           "Every block's sourceSessionIds must also appear in the top-level sourceSessionIds. Nothing was saved and the request is still open: add the listed missingSessionIds to the top-level sourceSessionIds (or remove them from that block; blockIndex is 0-based) and resend with the same requestId.",
       };
     }
+    return undefined;
+  }
 
-    const summaryId = randomUUID();
-    const createdAt = nowIso();
-    const published = runImmediateSqlTransaction(this.db, () => {
+  /** Stores the version and completes its request; false when the request had already been published. */
+  private publishVersion(version: VersionToStore): boolean {
+    return runImmediateSqlTransaction(this.db, () => {
       // A request publishes once: the state change is the decision, made from the request's own row in this transaction.
       const completed = this.db
         .prepare(
           `UPDATE report_synthesis_requests SET status = 'completed', completed_at = ?, failure_reason = NULL
            WHERE id = ? AND status IN ('pending', 'processing')`,
         )
-        .run(createdAt, request.id);
+        .run(version.createdAt, version.requestId);
       if (Number(completed.changes) === 0) return false;
       const group = groupOf(
         this.db
           .prepare(`SELECT ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_synthesis_requests WHERE id = ?`)
-          .get(request.id) as ReportGroup,
+          .get(version.requestId) as ReportGroup,
       );
       const replaced = reportGroupUnreplaced(this.db, group);
-      const version = {
-        id: summaryId,
-        requestId: request.id,
-        title: sanitizedInput.value.title,
-        executiveSummary: sanitizedInput.value.executiveSummary,
-        themes: JSON.stringify(sanitizedInput.value.themes),
-        highlights: JSON.stringify(sanitizedInput.value.highlights),
-        verification: JSON.stringify(sanitizedInput.value.verification),
-        comparison: JSON.stringify(sanitizedInput.value.comparison),
-        risks: JSON.stringify(sanitizedInput.value.risks),
-        decisions: JSON.stringify(sanitizedInput.value.decisions),
-        nextSteps: JSON.stringify(sanitizedInput.value.nextSteps),
-        sourceSessionIds: JSON.stringify(sourceSessionIds),
-        generatedByAgent: sanitizedInput.value.generatedByAgent,
-        generatedByModel: sanitizedInput.value.generatedByModel ?? null,
-        promptVersion: sanitizedInput.value.promptVersion,
-        createdAt,
-      };
-      refuseOversizedRow(
-        "report_summaries",
-        {
-          title: version.title,
-          executive_summary: version.executiveSummary,
-          themes_json: version.themes,
-          highlights_json: version.highlights,
-          verification_json: version.verification,
-          comparison_json: version.comparison,
-          risks_json: version.risks,
-          decisions_json: version.decisions,
-          next_steps_json: version.nextSteps,
-          source_session_ids_json: version.sourceSessionIds,
-        },
-        (column) =>
-          column?.replace(/_json$/, "").replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()) ?? "report",
-        "report_summary",
-      );
+      refuseOversizedVersion(version);
       // The version's scope is its request's, copied by SQL from the request row.
       this.db
         .prepare(
@@ -1371,22 +1419,9 @@ export class ReportSynthesisService {
          SELECT json_array(?1, s.id), ?1, s.id, s.project_id, s.period, s.range_from, s.range_to, s.calendar_key
          FROM report_summaries s WHERE s.id = ?2`,
       );
-      for (const replacedId of replaced) record.run(replacedId, summaryId);
+      for (const replacedId of replaced) record.run(replacedId, version.id);
       return true;
     });
-
-    if (!published) {
-      const now = this.readRequest(request.id);
-      if (!now) return { outcome: "not_found", requestId: input.requestId };
-      return this.publishedAnswer(now, sanitizedInput.redactions);
-    }
-    const summaryRow = this.db.prepare(SUMMARY_BY_ID).get(summaryId) as ReportSummaryRow;
-    return {
-      outcome: "report_summary_saved",
-      duplicate: false,
-      summary: toReportSummary(summaryRow, true),
-      redactions: sanitizedInput.redactions,
-    };
   }
 
   /** The cited Sessions that cannot be sources of a summary of `request`, each with why. */
