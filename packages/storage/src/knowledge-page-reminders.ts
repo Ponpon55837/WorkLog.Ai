@@ -209,15 +209,12 @@ export class KnowledgePageReminders {
       revisionsOf: (pageIds) => {
         const { rows: askedRows, asked } = taken(pageIds);
         const after = this.sessionsAfterPositions(askedRows);
-        const latestOf = this.db.prepare(
-          `SELECT MAX(s.change_seq) AS latest
-           FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
-        );
+        const named = new Map(asked.map((page) => [page.id, [...(late.get(page.id) ?? []), ...flaggedSources(page)]]));
+        const changes = this.changesOf(new Set([...named.values()].flat()));
         return new Map(
           asked.map((page) => {
-            const lateIds = late.get(page.id) ?? [];
-            const named = [...lateIds, ...flaggedSources(page)];
-            const latest = named.length ? (latestOf.get(idListJson(named)) as { latest: number | null }).latest : null;
+            const written = named.get(page.id)!.flatMap((id) => changes.get(id) ?? []);
+            const latest = written.length > 0 ? Math.max(...written) : null;
             return [
               page.id,
               [
@@ -227,7 +224,7 @@ export class KnowledgePageReminders {
                 page.reviewSections,
                 basis.get(page.id)?.basis,
                 after.get(page.id),
-                lateIds.length,
+                late.get(page.id)?.length ?? 0,
                 latest,
               ],
             ];
@@ -235,6 +232,14 @@ export class KnowledgePageReminders {
         );
       },
     };
+  }
+
+  /** The number of the last write of each Session. */
+  private changesOf(sessionIds: ReadonlySet<string>): Map<string, number> {
+    const rows = this.db
+      .prepare(`SELECT s.id, s.change_seq FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`)
+      .all(idListJson(sessionIds)) as Array<{ id: string; change_seq: number }>;
+    return new Map(rows.map((row) => [row.id, row.change_seq]));
   }
 
   /**
