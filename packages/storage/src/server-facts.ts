@@ -44,6 +44,8 @@ export type ServerEvent = {
   occurredAt?: string;
 };
 
+const FACTS_AT_ONCE = 5_000;
+
 declare const serverFactBrand: unique symbol;
 
 /** An event the server wrote: made only by `serverFact`, and the only kind `insertServerFact` takes. */
@@ -69,20 +71,46 @@ export const HISTORY_EVENT_SQL = `(e.origin IS NOT NULL AND CASE WHEN json_valid
 
 type Insertable = { type: string; summary: string; details?: Record<string, unknown>; occurredAt?: string };
 
-/** The one place a work event is written: `origin` is 'server' for a fact and NULL for anything else. */
-export function insertEvent(db: DatabaseSync, sessionId: string, event: Insertable, fallbackOccurredAt: string): void {
-  db.prepare(
-    `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at, origin)
-     VALUES (@id, @sessionId, @type, @summary, @details, @occurredAt, @origin)`,
-  ).run({
-    id: randomUUID(),
+const EVENT_COLUMNS = "id, session_id, type, summary, details_json, occurred_at, origin";
+
+/** The one place a work event is made a row: `origin` is 'server' for a fact and NULL for anything else. */
+function eventRow(sessionId: string, event: Insertable, fallbackOccurredAt: string) {
+  return [
+    randomUUID(),
     sessionId,
-    type: event.type,
-    summary: event.summary,
-    details: event.details ? JSON.stringify(event.details) : null,
-    occurredAt: event.occurredAt ?? fallbackOccurredAt,
-    origin: isServerFact(event) ? "server" : null,
-  });
+    event.type,
+    event.summary,
+    event.details ? JSON.stringify(event.details) : null,
+    event.occurredAt ?? fallbackOccurredAt,
+    isServerFact(event) ? "server" : null,
+  ];
+}
+
+export function insertEvent(db: DatabaseSync, sessionId: string, event: Insertable, fallbackOccurredAt: string): void {
+  db.prepare(`INSERT INTO work_events (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+    ...eventRow(sessionId, event, fallbackOccurredAt),
+  );
+}
+
+/**
+ * Writes the facts of many Sessions, in order, by one statement for each `FACTS_AT_ONCE` of them: what an import has to
+ * say has no bound of its own, and a JSON text of all of it would.
+ */
+export function insertServerFacts(
+  db: DatabaseSync,
+  facts: ReadonlyArray<{ sessionId: string; fact: ServerFact }>,
+  occurredAt: string,
+): void {
+  const insert = db.prepare(
+    `INSERT INTO work_events (${EVENT_COLUMNS})
+     SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6 FROM json_each(?)`,
+  );
+  for (let at = 0; at < facts.length; at += FACTS_AT_ONCE) {
+    const rows = facts
+      .slice(at, at + FACTS_AT_ONCE)
+      .map(({ sessionId, fact }) => eventRow(sessionId, fact, occurredAt));
+    insert.run(JSON.stringify(rows));
+  }
 }
 
 /** The details of the oldest server fact of `field`, or undefined. An event of that field an Agent sent is not read. */
