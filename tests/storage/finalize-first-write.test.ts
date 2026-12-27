@@ -247,6 +247,22 @@ describe("a finalize sent again after its record was changed", () => {
   });
 });
 
+describe("a finalize sent again once what was left out has been done", () => {
+  it("no longer says no Git facts were stored when the record has a commit now", () => {
+    const { here, owner } = world();
+    const input = request(owner, { completedAt: at(3) });
+    const first = send(here.store, input);
+    expect(first.gitOmitted).toBe("backfill");
+    const commitSha = "a".repeat(40);
+    here.store.updateSessionMetadata({ sessionId: first.session.id, git: { commitSha } } as never);
+    const before = fingerprintConnection(here.db);
+    const again = send(here.store, input);
+    expect(again).not.toHaveProperty("gitOmitted");
+    expect(again.session.commitSha).toBe(commitSha);
+    expect(fingerprintConnection(here.db)).toEqual(before);
+  });
+});
+
 describe("what is kept of the first write", () => {
   it("is codes, counts and places: no word of the request, and no id it named that is not its own", () => {
     const { here, owner, item, late } = world();

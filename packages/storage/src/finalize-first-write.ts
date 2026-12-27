@@ -3,6 +3,7 @@ import type {
   FinalizeSessionInput,
   OutstandingItemRejectionReason,
   SessionLinkRelation,
+  WorkSessionRecord,
 } from "@work-intelligence/core";
 import type { FinalizeLogEntry, FirstWrite, RefusedItem, RefusedLink } from "./finalize-log-entry.js";
 import { feedbackWarningText, type KnowledgeFeedbackResult } from "./knowledge-service.js";
@@ -17,7 +18,11 @@ import { timeWarningText } from "./work-timestamps.js";
 
 type Request = FinalizeSessionInput;
 type Fields = Required<FinalizedSessionResult>;
-type Answer<K extends keyof Fields> = (request: Request, entry: FinalizeLogEntry) => Fields[K] | undefined;
+type Answer<K extends keyof Fields> = (
+  request: Request,
+  entry: FinalizeLogEntry,
+  record: WorkSessionRecord,
+) => Fields[K] | undefined;
 type ItemList = OutstandingItemRejectionReason["list"];
 
 const REQUESTED_ITEMS = {
@@ -105,7 +110,9 @@ const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(i
  * Where each field of a finalize answer comes from. `"now"`: the record, the project or the folder named, as this call
  * finds them. A function: what the call that wrote did, from its request and the entry it kept,
  *
- *   first(k).f = ANSWER[f](q, e_k),   again(k, t).f = ANSWER[f](q', e_k),   print(q') = print(q)  =>  equal for every t
+ *   first(k).f = ANSWER[f](q, e_k, r),   again(k, t).f = ANSWER[f](q', e_k, r_t),   print(q') = print(q)
+ *
+ * A function reads the record only to drop what has since been done: shown ⟺ left out by the first call ∧ still needed.
  *
  * A field added to the answer does not compile until it has its row.
  */
@@ -149,7 +156,7 @@ const ANSWER: { readonly [K in keyof Fields]: "now" | Answer<K> } = {
   // Kept.
   redactions: (_request, { redactions }) => redactions ?? { total: 0, byKind: {} },
   privateTagWarnings: (_request, { warnings }) => warnings,
-  gitOmitted: (_request, { first }) => first?.gitOmitted,
+  gitOmitted: (_request, { first }, record) => (record.commitSha === undefined ? first?.gitOmitted : undefined),
   changedFileChangesSource: (_request, { first }) =>
     first?.observedChanges === undefined ? undefined : { serverObservedGit: first.observedChanges },
   baselineChangedFiles: (_request, { first }) => first?.baseline,
@@ -184,11 +191,12 @@ const ANSWER: { readonly [K in keyof Fields]: "now" | Answer<K> } = {
 export function firstWriteAnswer(
   request: Request,
   entry: FinalizeLogEntry | undefined,
+  record: WorkSessionRecord,
 ): Partial<FinalizedSessionResult> {
   if (!entry) return { firstWriteUnknown: true };
   return Object.fromEntries(
     Object.entries(ANSWER).flatMap(([field, answer]) => {
-      const value = answer === "now" ? undefined : answer(request, entry);
+      const value = answer === "now" ? undefined : answer(request, entry, record);
       return value === undefined ? [] : [[field, value]];
     }),
   );
