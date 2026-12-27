@@ -392,6 +392,36 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
+/** The outstanding items the store left as they were, as the receipt names them; the ones it cannot name are counted. */
+function unresolvedItems(
+  input: FinalizeReceiptRequest,
+  warnings: FinalizedResult["outstandingItemWarnings"],
+): { candidates: Candidate[]; uncounted: number } {
+  // An id the request named that this project does not hold is not echoed: the item says where in its list it was.
+  const positions = {
+    resolved: positionsOf(input.resolvedOutstandingItemIds),
+    superseded: positionsOf(input.supersededOutstandingItemIds),
+  };
+  const candidates: Candidate[] = [];
+  for (const reason of warnings?.reasons ?? []) {
+    if (reason.code === "both_lists" || reason.code === "no_next_steps") continue; // no line in the guide
+    if (reason.code === "not_found" || reason.code === "other_project") {
+      const index = positions[reason.list].get(reason.id);
+      if (index !== undefined) candidates.push({ list: reason.list, code: reason.code, index });
+    } else if (within(reason.id, ID) && (reason.requestId === undefined || within(reason.requestId, ID))) {
+      candidates.push({
+        id: reason.id,
+        list: reason.list,
+        code: codeOf(ITEMS.unresolved.code, reason.code),
+        ...(reason.requestId !== undefined ? { requestId: reason.requestId } : {}),
+      });
+    }
+  }
+  // Every id the store refused is counted once: the ones that cannot be shown go to `omitted`.
+  const refused = (warnings?.unresolvedIds.length ?? 0) + (warnings?.unsupersededIds?.length ?? 0);
+  return { candidates, uncounted: Math.max(0, refused - candidates.length) };
+}
+
 function finalizedReceipt(
   input: FinalizeReceiptRequest,
   result: FinalizedResult,
@@ -474,29 +504,6 @@ function finalizedReceipt(
   for (const key of COUNT_KEYS) if (count(counts[key]) > 0) receipt.put(`counts.${key}`, count(counts[key]));
   putServer(receipt, around.server);
 
-  // An id the request named that this project does not hold is not echoed: the item says where in its list it was.
-  const warnings = result.outstandingItemWarnings;
-  const positions = {
-    resolved: positionsOf(input.resolvedOutstandingItemIds),
-    superseded: positionsOf(input.supersededOutstandingItemIds),
-  };
-  const unresolved: Candidate[] = [];
-  for (const reason of warnings?.reasons ?? []) {
-    if (reason.code === "both_lists" || reason.code === "no_next_steps") continue; // no line in the guide
-    if (reason.code === "not_found" || reason.code === "other_project") {
-      const index = positions[reason.list].get(reason.id);
-      if (index !== undefined) unresolved.push({ list: reason.list, code: reason.code, index });
-    } else if (within(reason.id, ID) && (reason.requestId === undefined || within(reason.requestId, ID))) {
-      unresolved.push({
-        id: reason.id,
-        list: reason.list,
-        code: codeOf(ITEMS.unresolved.code, reason.code),
-        ...(reason.requestId !== undefined ? { requestId: reason.requestId } : {}),
-      });
-    }
-  }
-  // Every id the store refused is counted once: the ones that cannot be shown go to `omitted`.
-  const refused = (warnings?.unresolvedIds.length ?? 0) + (warnings?.unsupersededIds?.length ?? 0);
   const ids = (values: ReadonlyArray<{ id: string }> | undefined): { candidates: Candidate[]; uncounted: number } => {
     const usable = (values ?? []).flatMap(({ id: value }) => (within(value, ID) ? [{ id: value }] : []));
     return { candidates: usable, uncounted: (values?.length ?? 0) - usable.length };
@@ -505,7 +512,7 @@ function finalizedReceipt(
   const unreported = ids(result.unreportedKnowledge?.items);
   const fixed = JSON.stringify(receipt.value).length;
   fill(receipt.value, FINALIZE_RECEIPT_BUDGET - STRUCTURED_EXTRA - fixed, [
-    { key: "unresolved", candidates: unresolved, uncounted: Math.max(0, refused - unresolved.length) },
+    { key: "unresolved", ...unresolvedItems(input, result.outstandingItemWarnings) },
     {
       key: "nextStepsFlags",
       candidates: (result.nextStepsWarnings?.items ?? []).map((item) => ({
