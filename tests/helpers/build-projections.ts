@@ -40,6 +40,7 @@ export function builtBeforeReads<Store extends WorkIntelligenceStore>(store: Sto
   const names = [
     "getReport",
     "getReportSources",
+    "getReportSynthesisContext",
     "getHotspots",
     "getFileHistory",
     "recall",

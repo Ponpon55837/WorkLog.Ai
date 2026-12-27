@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { GraphPathQuery, GraphPathResult, GraphResult } from "../../packages/core/src/index.js";
 import {
@@ -14,6 +14,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { at, copyRows, type Fixture, fixture } from "../helpers/repro-fixture.js";
 import { settle, slice } from "../helpers/session-paths-world.js";
+import { whileWriteLocked } from "../helpers/write-lock.js";
 
 type PathResult = {
   found: boolean;
@@ -41,18 +42,6 @@ function searchWith(
 function ask(f: Fixture, query: GraphPathQuery): GraphPathResult {
   if (!f.db.isTransaction) settle(f.db, SESSION_PATHS);
   return f.store.getGraphPath(query);
-}
-
-/** The answer of a store on disk while another connection holds the write lock, so no read catches the index up. */
-function askBehind(f: Fixture, query: GraphPathQuery): GraphPathResult {
-  const writer = new DatabaseSync(f.db.location()!);
-  writer.exec("BEGIN IMMEDIATE");
-  try {
-    return f.store.getGraphPath(query);
-  } finally {
-    writer.exec("ROLLBACK");
-    writer.close();
-  }
 }
 
 /** `count` links from `from` to new voided Sessions of its project, inserted as rows (the F2 reproduction's shape). */
@@ -552,7 +541,7 @@ describe("graph path search", () => {
     settle(f.db, SESSION_PATHS);
     const query = { projectId: owner.id, from: `file:${owner.id}:src/a.ts`, to: `file:${owner.id}:src/b.ts` };
     f.db.prepare("UPDATE sessions SET changed_files_json = '[\"src/b.ts\"]' WHERE id = ?").run(a);
-    const behind = askBehind(f, query) as unknown as PathResult;
+    const behind = whileWriteLocked(f.db, () => f.store.getGraphPath(query)) as unknown as PathResult;
     expect(behind).toMatchObject({ found: false, steps: [], completeness: { state: "pending", reason: "behind" } });
     expect(behind.reason).toContain("不能當成兩者沒有關係");
     expect(ask(f, query)).toMatchObject({ found: false, completeness: { state: "complete" } });
@@ -597,7 +586,7 @@ describe("graph path search", () => {
     const whileBehind = (voided: number) => {
       const mark = f.db.prepare("UPDATE sessions SET voided_at = ? WHERE id = ?");
       for (const id of ids.slice(0, voided)) mark.run(at(9), id);
-      const answer = askBehind(f, query) as unknown as PathResult;
+      const answer = whileWriteLocked(f.db, () => f.store.getGraphPath(query)) as unknown as PathResult;
       for (const id of ids.slice(0, voided)) mark.run(null, id);
       return answer;
     };
