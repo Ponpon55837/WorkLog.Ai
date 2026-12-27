@@ -12,6 +12,12 @@ const TOOLS = "ListMcpResourcesTool,ReadMcpResourceTool";
 const NOT_INHERITED =
   /^(CLAUDE_CODE_(ADDITIONAL_DIRECTORIES_CLAUDE_MD|SESSION_ID|REMOTE_SESSION_ID|MESSAGING_SOCKET|MESSAGING_TOKEN|CHILD_SESSION)|CLAUDE_ADDITIONAL_DIRECTORIES|CLAUDE_EFFORT)$/;
 
+/** The environment a subject starts in. */
+export function subjectEnv() {
+  const kept = Object.entries(process.env).filter(([name]) => !NOT_INHERITED.test(name));
+  return { ...Object.fromEntries(kept), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
+}
+
 /** The events of a stream-json output; a line that is not JSON is skipped. */
 function events(stdout) {
   return stdout.split("\n").flatMap((line) => {
@@ -78,7 +84,6 @@ function runSubject({ scenario, server, prompt, model, id, raw }) {
       },
     }),
   );
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !NOT_INHERITED.test(name)));
   const child = spawn(
     "claude",
     ["-p", "--model", model, "--tools", TOOLS, "--mcp-config", config, "--strict-mcp-config"].concat(
@@ -86,7 +91,7 @@ function runSubject({ scenario, server, prompt, model, id, raw }) {
       ["--allowedTools", `mcp__work-intelligence,${TOOLS}`, "--max-budget-usd", "3"],
       ["--output-format", "stream-json", "--verbose"],
     ),
-    { cwd: join(scenario, "cedar-shop"), env: { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }, timeout: 600_000 },
+    { cwd: join(scenario, "cedar-shop"), env: subjectEnv(), timeout: 600_000 },
   );
   child.stdin.end(prompt);
   let stdout = "";
