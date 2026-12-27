@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   isDefaultKnowledgePageSlug,
+  type AllowedDecision,
   type DeleteKnowledgePageResult,
   type KnowledgePageDeletionCounts,
   type PolicyDecision,
@@ -10,7 +11,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { deletePermanently } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { forFolder, writeFor } from "./observation-stamp.js";
 import { refusal } from "./policy-helper.js";
 
 export type KnowledgePageDeletionErrorCode =
@@ -46,11 +47,11 @@ export class KnowledgePageDeletionService {
     if (!decision.allowed) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
-    return deletePermanently(this.db, this.projections, () => this.removePage(pageId, expected.versionCount));
+    return deletePermanently(this.db, this.projections, () => this.removePage(decision, pageId, expected.versionCount));
   }
 
-  private removePage(pageId: string, versionCount?: number): Omit<KnowledgePageDeleted, "fileRewritten"> {
-    return runImmediateTransaction(this.db, () => {
+  private removePage(decision: AllowedDecision, pageId: string, versionCount?: number) {
+    return writeFor(this.db, forFolder(decision), (): Omit<KnowledgePageDeleted, "fileRewritten"> => {
       const page = this.assertDeletable(pageId);
       const deletedCounts: KnowledgePageDeletionCounts = {
         knowledgePageVersions: this.count("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?", [

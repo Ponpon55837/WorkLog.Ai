@@ -66,16 +66,16 @@ function world() {
   const rows = () => TABLES.map((table) => user.databaseHandle.prepare(`SELECT * FROM ${table} ORDER BY 1`).all());
 
   /**
-   * `act` commits in another process once `write` is about to take its last lock (the first is that of the recovery of
-   * stale requests, where the write begins with one); answers the rows as `act` left them.
+   * `act` commits in another process once `write` is about to take its first lock; answers the rows as `act` left them,
+   * and how often the write took a lock.
    */
-  const beforeLock = <T>(act: () => void, write: () => T, locks = 1): { answer: T; left: unknown[] } => {
+  const beforeLock = <T>(act: () => void, write: () => T): { answer: T; left: unknown[]; taken: number } => {
     const db = store.databaseHandle;
     const exec = db.exec.bind(db);
     let left: unknown[] | undefined;
     let taken = 0;
     const spy = vi.spyOn(db, "exec").mockImplementation((sql) => {
-      if (sql === "BEGIN IMMEDIATE" && (taken += 1) === locks) {
+      if (sql === "BEGIN IMMEDIATE" && (taken += 1) === 1) {
         act();
         left = rows();
       }
@@ -84,7 +84,7 @@ function world() {
     try {
       const answer = write();
       if (!left) throw new Error("The write took no lock.");
-      return { answer, left };
+      return { answer, left, taken };
     } finally {
       spy.mockRestore();
     }
@@ -102,8 +102,8 @@ const requestOf = (answer: { outcome: string; request?: { id: string } | undefin
 const reportOf = (w: World) =>
   requestOf(w.store.createReportSynthesisRequest({ period: "day", projectId: w.projectId, idempotencyKey: "report" }));
 
-/** Each prepares what the write needs and returns the write; with the number of locks it takes, when not one. */
-const WRITES: Array<[string, (w: World) => () => { outcome: string }, locks?: number]> = [
+/** Each prepares what the write needs and returns the write. Every tool and route is in tests/{mcp,server}/write-entries*. */
+const WRITES: Array<[string, (w: World) => () => { outcome: string }]> = [
   [
     "linkSessions",
     (w) => {
@@ -151,7 +151,6 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }, locks?: nu
       w.finalize("a");
       return () => w.store.createReportSynthesisRequest({ period: "day", projectId: w.projectId });
     },
-    2,
   ],
   [
     "cancelReportSynthesisRequest",
@@ -159,7 +158,6 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }, locks?: nu
       const id = reportOf(w);
       return () => w.store.cancelReportSynthesisRequest(id);
     },
-    2,
   ],
   [
     "retryReportSynthesisRequest",
@@ -168,7 +166,6 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }, locks?: nu
       w.store.cancelReportSynthesisRequest(id);
       return () => w.store.retryReportSynthesisRequest(id);
     },
-    2,
   ],
   [
     "saveReportSummary",
@@ -189,7 +186,6 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }, locks?: nu
           promptVersion: "4",
         });
     },
-    2,
   ],
   [
     "createMetadataBackfillRequest",
@@ -197,7 +193,6 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }, locks?: nu
       w.finalize("a", { changedFiles: undefined, verification: undefined });
       return () => w.store.createMetadataBackfillRequest({ projectId: w.projectId });
     },
-    2,
   ],
   [
     "cancelMetadataBackfillRequest",
@@ -206,7 +201,6 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }, locks?: nu
       const id = requestOf(w.store.createMetadataBackfillRequest({ projectId: w.projectId }));
       return () => w.store.cancelMetadataBackfillRequest(id);
     },
-    2,
   ],
   [
     "recordKnowledge",
@@ -256,28 +250,30 @@ const WRITES: Array<[string, (w: World) => () => { outcome: string }, locks?: nu
         },
         "agent",
       );
+      // An index that is behind catches up under a lock of its own.
+      buildProjections(w.store);
       return () => w.store.requestAgentReview({ projectRoot: w.root, idempotencyKey: "r" });
     },
   ],
 ];
 
 describe("a write whose project another process pauses just before it takes the lock", () => {
-  it.each(WRITES)("%s is skipped and stores nothing", (_name, prepare, locks) => {
+  it.each(WRITES)("%s is skipped and stores nothing", (_name, prepare) => {
     const w = world();
     const write = prepare(w);
-    const { answer, left } = w.beforeLock(
+    const { answer, left, taken } = w.beforeLock(
       () => void w.user.updateProject(w.projectId, { status: "paused" }),
       write,
-      locks,
     );
+    expect(taken).toBe(1);
     expect(answer).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
     expect(w.rows()).toEqual(left);
   });
 
-  it.each(WRITES)("%s is stored when nothing changes", (_name, prepare, locks) => {
+  it.each(WRITES)("%s is stored when nothing changes", (_name, prepare) => {
     const w = world();
     const write = prepare(w);
-    const { answer, left } = w.beforeLock(() => undefined, write, locks);
+    const { answer, left } = w.beforeLock(() => undefined, write);
     expect(answer.outcome).not.toBe("skipped");
     expect(w.rows()).not.toEqual(left);
   });
@@ -314,7 +310,7 @@ describe("a write whose record another process changes just before it takes the 
     const write = WRITES.find(([name]) => name === "saveReportSummary")![1](w);
     const [{ id }] = w.user.databaseHandle.prepare("SELECT id FROM sessions").all() as [{ id: string }];
     expect(() =>
-      w.beforeLock(() => void w.user.setSessionVoid({ sessionId: id, voided: true, reason: "Wrong." }), write, 2),
+      w.beforeLock(() => void w.user.setSessionVoid({ sessionId: id, voided: true, reason: "Wrong." }), write),
     ).toThrow("nonvoided Sessions");
     expect(w.user.databaseHandle.prepare("SELECT 1 FROM report_summaries").all()).toEqual([]);
   });

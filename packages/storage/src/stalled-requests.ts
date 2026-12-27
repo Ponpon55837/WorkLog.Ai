@@ -1,10 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
-import { writeFor } from "./observation-stamp.js";
+import { readFor, writeFor, type WriteScope } from "./observation-stamp.js";
+import type { Refusal } from "./policy-helper.js";
 import { runReadUpkeep } from "./read-upkeep.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
-
-type MemberDecision = Parameters<typeof writeFor>[1];
 
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -58,25 +57,34 @@ export function markActive(db: DatabaseSync, { table }: RequestQueue, requestId:
 
 /**
  * `markActive` for a read, which answers the same when another writer holds the lock: the mark is then left to the
- * next read. Returns `writeFor`'s refusal for a member folder whose project changed.
+ * next read. A project the scope no longer allows is not marked.
  */
-export function markRead(db: DatabaseSync, queue: RequestQueue, requestId: string, decision?: MemberDecision) {
-  let moved: ReturnType<typeof writeFor<void>> | undefined;
-  runReadUpkeep(() =>
-    withoutBusyWait(db, () => {
-      moved = writeFor(db, decision, () => markActive(db, queue, requestId));
-    }),
-  );
-  return moved;
-}
-
-/** A context read of a queue whose claim also resumes: a processing request is only marked, any other is claimed. */
-export function takeRequest<Claimed>(
+export function markRead<Identity extends object>(
   db: DatabaseSync,
   queue: RequestQueue,
-  { id, status }: { readonly id: string; readonly status: string },
-  decision: MemberDecision | undefined,
-  claim: () => Claimed,
-) {
-  return status === "processing" ? markRead(db, queue, id, decision) : writeFor(db, decision, claim);
+  scope: WriteScope<Identity>,
+  requestId: string,
+): void {
+  runReadUpkeep(() => withoutBusyWait(db, () => writeFor(db, scope, () => markActive(db, queue, requestId))));
+}
+
+/**
+ * The context of a request, all of one snapshot. `read` answers undefined for a request that must first be claimed: only
+ * then is the lock waited for, and the claim and the answer are one transaction. After `claim`, `read` always answers.
+ */
+export function readContext<Answer, Identity extends object>(
+  db: DatabaseSync,
+  queue: RequestQueue,
+  scope: WriteScope<Identity>,
+  requestId: string,
+  claim: () => void,
+  read: () => Answer | undefined,
+): Answer | Refusal<Identity> {
+  const row = db.prepare(`SELECT status FROM ${queue.table} WHERE id = ?`).get(requestId);
+  if (row?.status === "processing") markRead(db, queue, scope, requestId);
+  const claimed = (): Answer => {
+    claim();
+    return read()!;
+  };
+  return readFor(db, scope, read) ?? writeFor(db, scope, claimed);
 }

@@ -141,6 +141,15 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
   return result;
 }
 
+/** What only a read after the commit can add to an answer. The write is stored, so a read that fails answers `without`. */
+export function supplement<T>(read: () => T, without: T): T {
+  try {
+    return read();
+  } catch {
+    return without;
+  }
+}
+
 /**
  * Runs `operation` with the connection not waiting for another writer's lock: a lock it cannot take fails at once with
  * SQLITE_BUSY. The connection's own wait is put back.

@@ -255,18 +255,22 @@ export function finishDeletion(db: DatabaseSync, projections: readonly Projectio
   return rewriteFile(db);
 }
 
+type PermanentDeletion<T> = T extends { readonly outcome: "skipped" } ? T : T & { fileRewritten: boolean };
+
 /**
  * A permanent deletion, announced from before its backup and first lock until the file is rewritten. `remove` owes the
  * rewrite in its own transaction (`applyDeletions`), so a process that ends after it leaves the debt, not a half answer.
+ * A `remove` that was refused its project deleted nothing, and nothing is rewritten.
  */
-export function deletePermanently<T extends object>(
+export function deletePermanently<T extends { readonly outcome: string }>(
   db: DatabaseSync,
   projections: readonly ProjectionDefinition[],
   remove: () => T,
-): T & { fileRewritten: boolean } {
+): PermanentDeletion<T> {
   return duringLongWrite(db, () => {
     const result = remove();
-    return { ...result, fileRewritten: finishDeletion(db, projections) };
+    if (result.outcome === "skipped") return result as PermanentDeletion<T>;
+    return { ...result, fileRewritten: finishDeletion(db, projections) } as PermanentDeletion<T>;
   });
 }
 

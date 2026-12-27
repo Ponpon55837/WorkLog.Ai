@@ -145,6 +145,7 @@ import type {
   MetadataBackfillRequestListQueryResult,
   MetadataBackfillRequestQuery,
   PendingCompleteness,
+  AllowedDecision,
   PolicyDecision,
   ProjectIdSkippedResult,
   FinalizeSessionInput,
@@ -314,7 +315,7 @@ import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
 import { wellFormed } from "./outstanding-item-membership.js";
-import { atWrite, writeFor } from "./observation-stamp.js";
+import { EVERY_PROJECT, forFolder, forProject, writeFor, type WriteScope } from "./observation-stamp.js";
 import { repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
@@ -517,7 +518,7 @@ export type { ContextFocus } from "./context-recall-service.js";
 export type FinalizeObservation =
   | { readonly answer: FinalizeSessionResult }
   | {
-      readonly decision: PolicyDecision;
+      readonly decision: AllowedDecision;
       readonly project: ProjectRecord;
       readonly standing: Standing;
       readonly paths: FinalizePaths;
@@ -577,6 +578,7 @@ type AgentSessionListInput = {
 } & TrackedScopeInput;
 
 type HandoffImportPlan = {
+  decision: AllowedDecision;
   project: ProjectRecord;
   /** ω: the folder the plan reads and the import writes from, carried here so no step takes it from the project. */
   root: string;
@@ -1475,7 +1477,7 @@ export class WorkIntelligenceStore {
       items,
       totals: countHandoffPreviewItems(items),
     };
-    return { project, root, discovery, candidates: discovery.candidates, items, preview };
+    return { decision, project, root, discovery, candidates: discovery.candidates, items, preview };
   }
 
   public previewHandoffImport(options: HandoffImportOptions): HandoffImportPreviewResult {
@@ -1550,7 +1552,7 @@ export class WorkIntelligenceStore {
     const skipped: HandoffImportPreviewItem[] = [];
     // One transaction for the batch: a call that throws stored nothing of it. Five hundred handoffs of nearly 4 MB each
     // can hold the write lock longer than another writer waits for it.
-    runImmediateSqlTransaction(this.db, () => {
+    const refused = writeFor(this.db, forFolder(plan.decision), () => {
       for (const [selectedPath, handoff] of selected) {
         const item = itemByPath.get(selectedPath);
         const places = [...observation.places.get(selectedPath)!];
@@ -1604,6 +1606,7 @@ export class WorkIntelligenceStore {
         }
       }
     });
+    if (refused) return refused;
 
     return {
       outcome: "imported",
@@ -2890,11 +2893,8 @@ export class WorkIntelligenceStore {
       },
     ];
 
-    const result = runImmediateSqlTransaction<FinalizeSessionResult>(this.db, () => {
-      // Git ran since the gate: whether the project still takes this write is asked before anything else.
-      const gate = atWrite(this.db, { ...decision, project });
-      if ("moved" in gate) return refusal(gate.moved, { projectRoot: root });
-      const { holds } = gate;
+    // Git ran since the gate: whether the project still takes this write is asked before anything else.
+    const result = writeFor(this.db, forFolder(decision), (holds): FinalizeSessionResult => {
       const stored = this.sessions.getByIdempotencyKeyWithCall(input.idempotencyKey, project.id);
       const existing = stored?.record;
       if (!existing && this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) {
@@ -3637,8 +3637,7 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    const { decision } = scope;
-    return writeFor(this.db, decision, () =>
+    return writeFor(this.db, scope.write, () =>
       this.createReportSynthesisRequest({
         period: input.period,
         ...(input.date ? { date: input.date } : {}),
@@ -3655,8 +3654,7 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    const { decision } = scope;
-    return writeFor(this.db, decision, () =>
+    return writeFor(this.db, scope.write, () =>
       this.createMetadataBackfillRequest({
         ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
         ...(scope.projectId ? { projectId: scope.projectId } : {}),
@@ -3699,10 +3697,12 @@ export class WorkIntelligenceStore {
     return query.includeRawSnapshots ? { ...result, rawSnapshots: detail.rawSnapshots } : result;
   }
 
-  private resolveTrackedScope(
-    scope: TrackedScopeInput,
-  ):
-    | { projectId?: string; project?: ProjectRecord; decision?: PolicyDecision }
+  private resolveTrackedScope(scope: TrackedScopeInput):
+    | {
+        projectId?: string;
+        project?: ProjectRecord;
+        write: WriteScope<{ projectId: string } | { projectRoot: string }>;
+      }
     | SkippedResult
     | ProjectIdSkippedResult {
     if (scope.projectRoot) {
@@ -3716,16 +3716,16 @@ export class WorkIntelligenceStore {
           { projectId: scope.projectId },
         );
       }
-      return { projectId: decision.project.id, project: decision.project, decision };
+      return { projectId: decision.project.id, project: decision.project, write: forFolder(decision) };
     }
     if (scope.projectId) {
       const decision = this.checkProjectById(scope.projectId);
       if (!decision.allowed || !decision.project) {
         return skippedByProjectId(scope.projectId, decision);
       }
-      return { projectId: decision.project.id, project: decision.project };
+      return { projectId: decision.project.id, project: decision.project, write: forProject(decision) };
     }
-    return {};
+    return { write: EVERY_PROJECT };
   }
 
   private finalizePaths(input: FinalizeSessionInput, root: string): FinalizePaths {
