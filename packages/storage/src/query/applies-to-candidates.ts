@@ -10,7 +10,7 @@ import {
 } from "../applies-to-match.js";
 import { throughIndex } from "../database-schema.js";
 import { projectionReadState, type ProjectionReadState } from "../projector/read-gate.js";
-import { SESSION_PATHS } from "../projector/session-paths.js";
+import { APPLIES_TO_PATHS } from "../projector/session-paths.js";
 import type { PathContext } from "../search-text.js";
 import { PROJECT_NUMBER_SQL } from "./single-candidate.js";
 import { windowHit } from "./scan-window.js";
@@ -43,7 +43,7 @@ export class AppliesToCandidates {
     private readonly statuses: readonly KnowledgeStatus[],
   ) {
     const projects = projectId === undefined ? "tracked" : [projectId];
-    this.state = projectionReadState(db, [SESSION_PATHS], projects, "knowledge");
+    this.state = projectionReadState(db, [APPLIES_TO_PATHS], projects);
     this.keys = JSON.stringify(appliesToLookupKeys(paths, contexts));
     this.paths = { count: paths.length, characters: paths.reduce((total, path) => total + path.length, 0) };
   }

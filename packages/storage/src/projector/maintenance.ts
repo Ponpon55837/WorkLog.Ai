@@ -85,7 +85,7 @@ export function readProjectionStatus(
         ? (db
             .prepare(
               `SELECT revision FROM record_changes
-               WHERE ${queuedAbove(definition, "?")}
+               WHERE ${queuedAbove(definition.entityTypes, "?")}
                ORDER BY revision LIMIT 1`,
             )
             .get(row.last_revision, ...definition.entityTypes) as { revision: number } | undefined)
@@ -217,7 +217,7 @@ export function rebuildProjectionOn(
   };
   insist(reset);
   for (;;) {
-    const reason = unreadableReason(projectionStanding(db, projection), projection);
+    const reason = unreadableReason(projectionStanding(db, { projection }), projection);
     if (reason !== "rebuilding") return reason === undefined;
     for (const work of ["changes", "walk"] as const) insist(() => sliceAndGap(db, projection, work, alone));
   }

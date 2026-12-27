@@ -76,7 +76,7 @@ function unsettledIds(db: DatabaseSync): string[] {
   const rows = db
     .prepare(
       `SELECT entity_id AS id FROM record_changes
-       WHERE ${queuedAbove(SESSION_TEXT, "(SELECT last_revision FROM projection_state WHERE name = ?)")}
+       WHERE ${queuedAbove(SESSION_TEXT.entityTypes, "(SELECT last_revision FROM projection_state WHERE name = ?)")}
        UNION SELECT entity_id FROM projection_skips WHERE name = ?`,
     )
     .all(SESSION_TEXT.name, ...SESSION_TEXT.entityTypes, SESSION_TEXT.name) as Array<{ id: string }>;
@@ -129,7 +129,8 @@ class IndexedTextMatches implements SessionTextMatches {
   /** The search, or undefined when the text has to be read: no index to read in this snapshot, or no word it can find. */
   public static open(db: DatabaseSync, query: SessionTextQuery): IndexedTextMatches | undefined {
     // The index's state and its rows are of one snapshot, or the state says nothing about the rows.
-    if (!db.isTransaction || unreadableReason(projectionStanding(db, SESSION_TEXT), SESSION_TEXT)) return undefined;
+    if (!db.isTransaction || unreadableReason(projectionStanding(db, { projection: SESSION_TEXT }), SESSION_TEXT))
+      return undefined;
     const words = lookUp(db, query.words);
     if (words.long.length + words.short.length === 0) return undefined;
     return new IndexedTextMatches(db, query, words, unsettledIds(db));

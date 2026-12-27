@@ -38,6 +38,7 @@ import type {
   OwnerBatch,
   PrepareOnce,
   ProjectionDefinition,
+  ProjectionRead,
   ProjectionRow,
   SkipReason,
 } from "./projector.js";
@@ -413,3 +414,9 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
 }
 
 export const SESSION_PATHS: ProjectionDefinition = sessionPathsProjection();
+
+/** What Sessions changed: `session_paths`, `path_stats` and `graph_file_totals`, each a function of the Sessions alone. */
+export const CHANGED_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["session"] };
+
+/** `knowledge_applies`, a function of the Knowledge rows alone: what a project is called or where it is changes none. */
+export const APPLIES_TO_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["knowledge"] };

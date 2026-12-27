@@ -35,7 +35,7 @@ import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { pathCandidates, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
-import { SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
+import { CHANGED_PATHS, SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
 import {
   FAILED,
   NEWEST_FIRST_SQL,
@@ -251,7 +251,7 @@ export class FileHistoryService {
       { name: project.name, rootPath: project.rootPath },
     ];
     // One bounded try outside the transaction, so a read right after a write holds it; the state is judged inside.
-    catchUpForRead(this.db, [this.projection], { readOnly: this.dependencies.readOnly });
+    catchUpForRead(this.db, [{ projection: this.projection }], { readOnly: this.dependencies.readOnly });
     return runReadTransaction(this.db, () => this.read(query, project, contexts));
   }
 
@@ -264,7 +264,7 @@ export class FileHistoryService {
     const mode = query.match ?? "key";
     const limit = clampLimit(FILE_HISTORY_SESSIONS, query.limit);
     const scope: KeysetScope = keysetScope(this.db);
-    const state = projectionReadState(this.db, [this.projection], [project.id], "session");
+    const state = projectionReadState(this.db, [{ ...CHANGED_PATHS, projection: this.projection }], [project.id]);
     const wanted = query.paths.map((raw) => ({
       path: raw.trim(),
       candidates: pathCandidates(raw, mode, contexts),

@@ -645,7 +645,7 @@ describe("kept counts that lack what the rows lose", () => {
       "graph_file_totals does not hold what session_paths lost.",
     );
     expect(pathTables(w.db)).toEqual(before);
-    expect(projectionStanding(w.db, SESSION_PATHS)).toMatchObject({ building: true });
+    expect(projectionStanding(w.db, { projection: SESSION_PATHS })).toMatchObject({ building: true });
   });
 
   it("any other error fails the slice, and a deletion, whole", () => {

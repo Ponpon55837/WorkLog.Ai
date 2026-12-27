@@ -31,9 +31,9 @@ import {
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
 import { byRowid, throughIndex } from "./database-schema.js";
-import type { ProjectionDefinition } from "./projector/projector.js";
+import type { ProjectionDefinition, ProjectionRead } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
-import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
+import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "./projector/session-paths.js";
 import { FAILED, NEWEST_FIRST_SQL, NOT_RUN, STATUS_NAMES, pathRowBounds, pathsOfSession } from "./session-path-rows.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { normalizePath } from "./search-text.js";
@@ -189,15 +189,19 @@ function sessionOf(row: PreviewRow, facts: ReadonlyMap<number, Fact>): HotspotSe
 }
 
 export class HotspotRepository {
+  private readonly changedPaths: ProjectionRead;
+
   public constructor(
     private readonly db: DatabaseSync,
-    private readonly projection: ProjectionDefinition = SESSION_PATHS,
+    projection: ProjectionDefinition = SESSION_PATHS,
     private readonly hash = pathHash,
-  ) {}
+  ) {
+    this.changedPaths = { ...CHANGED_PATHS, projection };
+  }
 
   /** One bounded try to apply what the path index has not, before the transaction that reads it. */
   public catchUp(readOnly: boolean): void {
-    catchUpForRead(this.db, [this.projection], { readOnly });
+    catchUpForRead(this.db, [this.changedPaths], { readOnly });
   }
 
   /**
@@ -213,7 +217,7 @@ export class HotspotRepository {
    */
   public hotspots(options: HotspotOptions): HotspotAnswer {
     const projects = options.projectId === undefined ? "tracked" : [options.projectId];
-    const state = projectionReadState(this.db, [this.projection], projects, "session");
+    const state = projectionReadState(this.db, [this.changedPaths], projects);
     if (!state.readable) return { items: [], completeness: state.completeness };
     const { range, groupBy } = options;
     const allTime = range?.start === undefined && range?.end === undefined;
@@ -246,7 +250,7 @@ export class HotspotRepository {
       if ("outcome" in values) return values;
       after = values;
     }
-    const state = projectionReadState(this.db, [this.projection], [projectId], "session");
+    const state = projectionReadState(this.db, [this.changedPaths], [projectId]);
     if (!state.readable) {
       const kept = options.cursor === undefined ? {} : { nextCursor: options.cursor };
       return { items: [], completeness: { ...state.completeness, ...kept } as Completeness };
@@ -451,7 +455,7 @@ export class HotspotRepository {
 
   /** `hints` for the read of another answer: it tries the path index too, then reads both in its one snapshot. */
   public hintsBeside(projectId: string, paths: readonly string[], now = Date.now()): BesideRead<HintAnswer> {
-    return { projection: this.projection, read: () => this.hints(projectId, paths, now) };
+    return { ...this.changedPaths, read: () => this.hints(projectId, paths, now) };
   }
 
   /**
@@ -460,7 +464,7 @@ export class HotspotRepository {
    * plus the rows of the key for its total.
    */
   private hints(projectId: string, paths: readonly string[], now: number): HintAnswer {
-    const { readable, completeness } = projectionReadState(this.db, [this.projection], [projectId], "session");
+    const { readable, completeness } = projectionReadState(this.db, [this.changedPaths], [projectId]);
     if (!readable) return { items: [], completeness };
     const project = this.db
       .prepare("SELECT name, root_path FROM projects WHERE id = ? AND status = 'tracked'")

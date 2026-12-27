@@ -17,6 +17,7 @@ import {
   runProjectionSlice,
   unreadableReason,
   type ProjectionDefinition,
+  type ProjectionRead,
   type ProjectionStanding,
   type ProjectsAsked,
 } from "./projector.js";
@@ -29,8 +30,7 @@ export interface CatchUpOptions {
 }
 
 /** A second projection's read made by the reader of a first one: one catch-up and one snapshot serve both. */
-export interface BesideRead<T> {
-  readonly projection: ProjectionDefinition;
+export interface BesideRead<T> extends ProjectionRead {
   /** In the transaction, where it judges the state of its own projection. */
   read(): T;
 }
@@ -80,26 +80,42 @@ export function passingAnswerCounts(db: DatabaseSync): ReadonlyMap<ProjectionDef
 
 /** Whether asking again can get past "behind" and "being built". One statement. */
 export function hasCaughtUp(db: DatabaseSync, projection: ProjectionDefinition): boolean {
-  return !passesByItself(pendingReason(projectionStanding(db, projection), projection));
+  return !passesByItself(pendingReason(projectionStanding(db, { projection }), projection));
+}
+
+/** One read of each projection, of all that `reads` read of it. */
+function readsByProjection(reads: readonly ProjectionRead[]): Iterable<ProjectionRead> {
+  const merged = new Map<ProjectionDefinition, ProjectionRead>();
+  for (const read of reads) {
+    const { projection, types } = read;
+    const held = merged.get(projection);
+    const all = held && (!held.types || !types);
+    merged.set(
+      projection,
+      !held ? read : all ? { projection } : { projection, types: [...new Set([...held.types!, ...types!])] },
+    );
+  }
+  return merged.values();
 }
 
 /**
- * Applies queued changes to the readable projections that are behind, for at most one sweep slice's budget in all (past
- * it by at most one revision). It never waits for the write lock, never begins a build, and gives up where the file cannot
+ * Applies queued changes to the readable projections that are behind for what is read of them, for at most one sweep
+ * slice's budget in all (past it by at most one revision). It never waits for the write lock, never begins a build, and gives up where the file cannot
  * be written (full disk, read-only). Inside a transaction, or read-only, it does nothing. Walks are left to the sweep.
  */
 export function catchUpForRead(
   db: DatabaseSync,
-  projections: readonly ProjectionDefinition[],
+  reads: readonly ProjectionRead[],
   { readOnly, now = () => performance.now() }: CatchUpOptions,
 ): void {
   if (readOnly || db.isTransaction) return;
   const deadline = now() + SWEEP_SLICE_MS;
   // A file this process cannot write now can still be read, and the answer then says it is behind.
   runReadUpkeep(() => {
-    for (const projection of projections) {
+    for (const read of readsByProjection(reads)) {
+      const { projection } = read;
       for (;;) {
-        const standing = projectionStanding(db, projection);
+        const standing = projectionStanding(db, read);
         if (unreadableReason(standing, projection) || !standing?.behind) break;
         const budgetMs = deadline - now();
         if (budgetMs <= 0) return;
@@ -114,17 +130,17 @@ export function catchUpForRead(
 
 /**
  * For the projects the answer is about, one statement per projection. It runs in the caller's transaction, the one that
- * reads the rows, so no commit can land between the two. `skipsOf`: the owner type whose rows the answer reads.
+ * reads the rows, so no commit can land between the two.
  */
 export function projectionReadState(
   db: DatabaseSync,
-  projections: readonly ProjectionDefinition[],
+  reads: readonly ProjectionRead[],
   projects: ProjectsAsked,
-  skipsOf?: string,
 ): ProjectionReadState {
   if (!db.isTransaction) throw new Error("A projection's state is read in the transaction that reads its rows.");
-  const parts = projections.map((projection): ScanCompleteness => {
-    const reason = pendingReason(projectionStanding(db, projection, projects, skipsOf), projection);
+  const parts = reads.map((read): ScanCompleteness => {
+    const { projection } = read;
+    const reason = pendingReason(projectionStanding(db, read, projects), projection);
     if (passesByItself(reason)) countPassingAnswer(db, projection);
     return reason ? { state: "pending", projection: projection.name, reason } : COMPLETE;
   });

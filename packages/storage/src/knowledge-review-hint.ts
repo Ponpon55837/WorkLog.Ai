@@ -17,7 +17,7 @@ import {
 } from "./applies-to-match.js";
 import { throughIndex } from "./database-schema.js";
 import { AppliesToCandidates, type AppliesToCandidateRow } from "./query/applies-to-candidates.js";
-import { SESSION_PATHS } from "./projector/session-paths.js";
+import { APPLIES_TO_PATHS } from "./projector/session-paths.js";
 import { catchUpForRead } from "./projector/read-gate.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { LIST_SEARCH_CHARGE_FUNCTION, registerListSearchFunctions, runListSearchScan } from "./list-search-scan.js";
@@ -268,7 +268,7 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
   if (!any) return { hints: [], truncated: false };
   // The finalize is committed: a failed catch-up only leaves the projection behind, which the answer then says.
   try {
-    catchUpForRead(db, [SESSION_PATHS], { readOnly: false });
+    catchUpForRead(db, [APPLIES_TO_PATHS], { readOnly: false });
   } catch {
     // `reviewWithin` reads how far behind it is.
   }

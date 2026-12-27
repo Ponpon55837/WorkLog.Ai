@@ -3488,7 +3488,7 @@ export class WorkIntelligenceStore {
    * that few Sessions are left to the substring predicate; the answer is the same without it.
    */
   private readSessionList<T>(query: string | undefined, read: () => T): T {
-    if (query) catchUpForRead(this.db, [SESSION_TEXT], { readOnly: this.readOnly });
+    if (query) catchUpForRead(this.db, [{ projection: SESSION_TEXT }], { readOnly: this.readOnly });
     return runReadTransaction(this.db, read);
   }
 

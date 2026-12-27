@@ -41,8 +41,8 @@ import { basenameHashes, pathHash } from "./search-path-keys.js";
 import { scoredChunks } from "./search-scored-chunks.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
-import type { ProjectionDefinition } from "./projector/projector.js";
-import { SESSION_PATHS } from "./projector/session-paths.js";
+import type { ProjectionRead } from "./projector/projector.js";
+import { APPLIES_TO_PATHS } from "./projector/session-paths.js";
 import { SEARCH } from "./projector/search.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { continuationsAmong } from "./query/link-candidates.js";
@@ -382,8 +382,8 @@ export class SearchRepository {
   }
 
   /** One bounded try to apply what the index has not, before the transaction that reads it. */
-  public catchUp(beside: readonly ProjectionDefinition[] = []): void {
-    catchUpForRead(this.db, [...new Set([SEARCH, SESSION_PATHS, ...beside])], { readOnly: this.readOnly });
+  public catchUp(beside: readonly ProjectionRead[] = []): void {
+    catchUpForRead(this.db, [{ projection: SEARCH }, APPLIES_TO_PATHS, ...beside], { readOnly: this.readOnly });
   }
 
   /**
@@ -395,11 +395,15 @@ export class SearchRepository {
     projectId: string | undefined,
     unreadable: (completeness: PendingCompleteness) => T,
     read: (completeness: Completeness, behind: boolean) => T,
-    beside: readonly ProjectionDefinition[] = [],
+    beside: readonly ProjectionRead[] = [],
   ): T {
     this.catchUp(beside);
     return runReadTransaction(this.db, () => {
-      const state = projectionReadState(this.db, [SEARCH], projectId === undefined ? "tracked" : [projectId]);
+      const state = projectionReadState(
+        this.db,
+        [{ projection: SEARCH }],
+        projectId === undefined ? "tracked" : [projectId],
+      );
       const { completeness } = state;
       if (!state.readable) return unreadable(completeness as PendingCompleteness);
       return read(completeness, completeness.state === "pending" && completeness.reason === "behind");
@@ -428,7 +432,7 @@ export class SearchRepository {
       options.projectId,
       (completeness) => withBeside({ hits: [], confidence: "none", knowledgeConfidence: "none", completeness }),
       (completeness, behind) => withBeside(this.recallRows(options, completeness, behind)),
-      beside ? [beside.projection] : [],
+      beside ? [beside] : [],
     );
   }
 

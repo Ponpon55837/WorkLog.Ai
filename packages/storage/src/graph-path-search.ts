@@ -15,7 +15,7 @@ import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
-import { SESSION_PATHS } from "./projector/session-paths.js";
+import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { parseJson } from "./session-record-codecs.js";
 import {
   changedFileEdge,
@@ -185,7 +185,7 @@ export class GraphPathSearch {
   private fileIndexReadable(projectId: string): boolean {
     let state = this.fileIndexes.get(projectId);
     if (!state) {
-      state = projectionReadState(this.db, [SESSION_PATHS], [projectId]);
+      state = projectionReadState(this.db, [CHANGED_PATHS], [projectId]);
       this.fileIndexes.set(projectId, state);
     }
     return state.readable;

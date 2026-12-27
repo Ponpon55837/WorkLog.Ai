@@ -126,6 +126,16 @@ export interface ProjectionDefinition {
   ): void;
 }
 
+/** What a reader reads of a projection. */
+export interface ProjectionRead {
+  readonly projection: ProjectionDefinition;
+  /**
+   * The queue types that can change a row of the tables read; every type of the projection when absent. A change of
+   * another type, or a skip of one, takes nothing from the answer.
+   */
+  readonly types?: readonly string[];
+}
+
 interface QueueRow extends EntityRef {
   readonly revision: number;
   readonly op: "upsert" | "delete" | "input";
@@ -525,7 +535,7 @@ export function runProjectionSlice(
 ): SliceResult {
   return sliceTransaction(db, () => {
     // Asked under the write lock: another process may have cleared the state since the caller looked.
-    if (options.mayBuild === false && unreadableReason(projectionStanding(db, projection), projection)) return 0;
+    if (options.mayBuild === false && unreadableReason(projectionStanding(db, { projection }), projection)) return 0;
     let state = stateOf(db, projection.name);
     if (!state || state.version < projection.version) state = begin(db, projection);
     let done = 0;
@@ -533,7 +543,7 @@ export function runProjectionSlice(
       try {
         done = doWork(sliceOf(db), projection, work, state, options);
       } catch (error) {
-        if (!(error instanceof KeptCountError) || projectionStanding(db, projection)?.building) throw error;
+        if (!(error instanceof KeptCountError) || projectionStanding(db, { projection })?.building) throw error;
         resetProjection(db, projection);
       }
     }
@@ -621,9 +631,9 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
   }
 }
 
-/** The condition on `record_changes` for the rows of a projection's types above a checkpoint, then one `?` per type. */
-export function queuedAbove(projection: ProjectionDefinition, checkpoint: string): string {
-  return `revision > ${checkpoint} AND +entity_type IN (${projection.entityTypes.map(() => "?").join(", ")})`;
+/** The condition on `record_changes` for the rows of `types` above a checkpoint, then one `?` per type. */
+export function queuedAbove(types: readonly string[], checkpoint: string): string {
+  return `revision > ${checkpoint} AND +entity_type IN (${types.map(() => "?").join(", ")})`;
 }
 
 /**
@@ -635,11 +645,11 @@ export interface ProjectionStanding {
   readonly version: number;
   /** The walk over all owners stands: the rows are only partly there. */
   readonly building: boolean;
-  /** A walk of an input group, or a queue row of its types above the checkpoint. */
+  /** A walk of an input group, or a queue row above the checkpoint, of the types read. */
   readonly behind: boolean;
   /**
-   * A skip of one of the projects asked about, or of no known project, of an owner of the type asked about; false when
-   * no project is asked about.
+   * A skip of one of the projects asked about, or of no known project, of an owner of the types read; false when no
+   * project is asked about.
    */
   readonly skipped: boolean;
 }
@@ -648,8 +658,7 @@ export interface ProjectionStanding {
 export type ProjectsAsked = readonly string[] | "tracked";
 
 /**
- * `skipsOf` leaves out the skips of other owner types: a reader of one of a projection's tables is not made incomplete
- * by what another could not derive.
+ * How the stored rows stand for one reader (`ProjectionRead`): it is behind only by what can change the rows it reads.
  *
  * Undefined with no state row. One statement: O(log n + the queue rows above the checkpoint before the first of its
  * types), and with projects O(the projection's skips before the first of theirs).
@@ -658,33 +667,34 @@ export type ProjectsAsked = readonly string[] | "tracked";
  */
 export function projectionStanding(
   db: DatabaseSync,
-  projection: ProjectionDefinition,
+  { projection, types = projection.entityTypes }: ProjectionRead,
   projects?: ProjectsAsked,
-  skipsOf?: string,
 ): ProjectionStanding | undefined {
   const asked =
     projects === "tracked"
       ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
       : "k.project_id IN (SELECT value FROM json_each(?))";
-  const ofType = skipsOf === undefined ? "" : " AND k.entity_type = ?";
+  const ofTypes = types === projection.entityTypes ? undefined : types;
+  const among = (alias: string) =>
+    ofTypes ? ` AND ${alias}.entity_type IN (${ofTypes.map(() => "?").join(", ")})` : "";
   const skipped = projects
     ? `EXISTS (SELECT 1 FROM projection_skips AS k
-         WHERE k.name = s.name${ofType} AND (k.project_id IS NULL OR ${asked}))`
+         WHERE k.name = s.name${among("k")} AND (k.project_id IS NULL OR ${asked}))`
     : "0";
-  const ids = [
-    ...(projects && skipsOf !== undefined ? [skipsOf] : []),
+  const skipParameters = [
+    ...(projects && ofTypes ? ofTypes : []),
     ...(projects && projects !== "tracked" ? [JSON.stringify(projects)] : []),
   ];
   const row = db
     .prepare(
       `SELECT s.version,
          EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type = '') AS building,
-         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type <> '')
-           OR EXISTS (SELECT 1 FROM record_changes WHERE ${queuedAbove(projection, "s.last_revision")}) AS behind,
+         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type <> ''${among("w")})
+           OR EXISTS (SELECT 1 FROM record_changes WHERE ${queuedAbove(types, "s.last_revision")}) AS behind,
          ${skipped} AS skipped
        FROM projection_state AS s WHERE s.name = ?`,
     )
-    .get(...projection.entityTypes, ...ids, projection.name) as
+    .get(...(ofTypes ?? []), ...types, ...skipParameters, projection.name) as
     { version: number; building: number; behind: number; skipped: number } | undefined;
   return (
     row && {
@@ -717,6 +727,6 @@ export function unreadableReason(
  * @internal test-only: the product reads it through the rebuild and status commands.
  */
 export function isProjectionCurrent(db: DatabaseSync, projection: ProjectionDefinition): boolean {
-  const standing = projectionStanding(db, projection);
+  const standing = projectionStanding(db, { projection });
   return !unreadableReason(standing, projection) && standing?.behind === false;
 }
