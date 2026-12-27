@@ -34,7 +34,7 @@ const CLASSIFIERS: ReadonlyArray<readonly [DatabaseUnavailableReason, ErrorClass
     "busy",
     {
       primaryCodes: [SQLITE_BUSY, SQLITE_LOCKED],
-      codes: ["SQLITE_BUSY", "SQLITE_LOCKED", LONG_WRITE_CODE],
+      codes: ["SQLITE_BUSY", "SQLITE_LOCKED", "DATABASE_BUSY", LONG_WRITE_CODE],
       text: /\b(?:SQLITE_BUSY|SQLITE_LOCKED|database (?:table |schema )?is (?:locked|busy))\b/i,
     },
   ],
@@ -43,7 +43,7 @@ const CLASSIFIERS: ReadonlyArray<readonly [DatabaseUnavailableReason, ErrorClass
     {
       primaryCodes: [SQLITE_READONLY],
       // EROFS comes from the file system (for example a backup staging file on a read-only volume), not SQLite.
-      codes: ["SQLITE_READONLY", "EROFS"],
+      codes: ["SQLITE_READONLY", "DATABASE_READ_ONLY", "EROFS"],
       text: /\b(?:SQLITE_READONLY\w*|attempt to write a readonly database)\b/i,
     },
   ],
@@ -51,8 +51,8 @@ const CLASSIFIERS: ReadonlyArray<readonly [DatabaseUnavailableReason, ErrorClass
     "disk_full",
     {
       primaryCodes: [SQLITE_FULL],
-      // SQLite reports a write that ran out of space as SQLITE_FULL; file-system writes carry ENOSPC.
-      codes: ["SQLITE_FULL", "ENOSPC"],
+      // SQLite reports a write that ran out of space as SQLITE_FULL; file-system writes carry ENOSPC, or EDQUOT where a quota ends.
+      codes: ["SQLITE_FULL", "DATABASE_DISK_FULL", "ENOSPC", "EDQUOT"],
       text: /\b(?:SQLITE_FULL|database or disk is full|ENOSPC|no space left on device)\b/i,
     },
   ],

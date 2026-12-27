@@ -1093,7 +1093,6 @@ const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
 const SQLITE_CANTOPEN = 14;
 const SQLITE_PERM = 3;
-const SQLITE_BUSY = 5;
 const SQLITE_READONLY = 8;
 const SQLITE_IOERR = 10;
 
@@ -1105,10 +1104,10 @@ function sqliteResultCode(error: unknown): number | undefined {
 function classifyOpenFailure(error: unknown): BackupInspection {
   const code = sqliteResultCode(error);
   if (code === SQLITE_NOTADB) return { status: "not-database" };
-  if (code === SQLITE_CANTOPEN || code === SQLITE_PERM || code === SQLITE_BUSY || code === SQLITE_READONLY) {
+  if (isDatabaseBusyError(error)) return { status: "unreadable" };
+  if (code === SQLITE_CANTOPEN || code === SQLITE_PERM || code === SQLITE_READONLY || code === SQLITE_IOERR) {
     return { status: "unreadable" };
   }
-  if (code === SQLITE_IOERR) return { status: "unreadable" };
   if (code === SQLITE_CORRUPT) return { status: "corrupt" };
   const fsCode = (error as { code?: unknown } | null)?.code;
   if (fsCode === "EACCES" || fsCode === "EPERM" || fsCode === "EBUSY" || fsCode === "ENOENT") {
