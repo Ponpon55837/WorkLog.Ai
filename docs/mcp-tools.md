@@ -705,7 +705,7 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 
 回條最長 7,057 字元，不重複項目 id，用判定在請求裡的位置（0 起算）指出是哪一筆：`results`、`knowledgeOutcome`、`knowledgeReason`、`warnings` 都是代碼對位置，`knowledgeIds` 是位置對新建的 Knowledge id。例如 `{ "results": { "applied": [0, 2], "skipped_stale": [1] }, "knowledgeIds": { "2": "…" } }`。`warnings` 的 `convention_withdrawn` 表示那筆 Knowledge 原本是使用者確認的專案慣例，這次變更撤回了它：要告訴使用者，使用者可在 Web 重新確認。
 
-紀錄的索引還沒追上、無法判斷 Knowledge 是否變動時，整批回 `outcome: "rejected"`、`reason: "index_behind"` 與 `completeness`（`pending` 與原因）：什麼都沒寫入，稍後用同一個 `idempotencyKey` 與相同內容重送。
+別的程序剛存進 Session 時，會先補上索引再試，最多 5 秒。紀錄的索引仍沒追上、無法判斷 Knowledge 是否變動時，整批回 `outcome: "rejected"`、`reason: "index_behind"` 與 `completeness`（`pending` 與原因）：什麼都沒寫入，稍後用同一個 `idempotencyKey` 與相同內容重送。
 
 結果逐項回報 `applied`（`promote`／`accept`／`supersede` 建立的 Knowledge 在 `knowledgeIds`）、`skipped_stale`、`skipped_reviewed`、`not_in_request` 或 `knowledge_rejected`；skipped 的項目在快照之後被他人更動或審查過，不會被覆寫；Knowledge 也包含它之後的 Session 有任何增減或修改（完成時間、相符的檔案、作廢與還原）。`knowledge_rejected`（`knowledgeOutcome` 是 `not_found`、`rejected` 或 `skipped`，有原因時帶 `knowledgeReason`：`superseded_by_active`、`source_voided`（`accept` 的候選來源 Session 已作廢或已不在這個專案；取消作廢後可用新的 key 重送），其他為 `other`）表示 Knowledge 寫入被拒絕：沒有套用任何變更，項目不是 stale 也不是已完成，維持 open；Agent 要回報拒絕與原因，修正草稿或留待使用者處理，需要重送時使用新的 key。同 key 與相同內容重送回傳原結果（`duplicate: true`），但沒有 `redactions`：遮罩筆數只在寫入時計算，沒有保存；不同內容重用同一個 key 回傳 `idempotency_conflict`。`work_submit_agent_review_verdicts` 歸類為 `work_write_overwrite`，因為它會改變既有決策、候選與 Knowledge 的審查狀態（前一個狀態保留在稽核紀錄）。
 
