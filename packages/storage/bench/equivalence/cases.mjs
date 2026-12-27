@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import {
   GRAPH_EDGE_KINDS,
   GRAPH_NODE_KINDS,
@@ -251,6 +252,26 @@ function candidateCount(db, status) {
        WHERE p.status = 'tracked' AND c.status = ?`,
     )
     .get(status).n;
+}
+
+/**
+ * Runs `run` with a monotonic clock that a read of it moves by one microsecond, and nothing else does. A read catches a
+ * projection up for a bounded time, so on a busy machine how much it applied, and with it the answer and the work, would
+ * be the machine's; a loop that never ends still meets its bound.
+ * @template T
+ * @param {() => T} run
+ * @returns {T}
+ */
+function offWallClock(run) {
+  const own = Object.getOwnPropertyDescriptor(performance, "now");
+  let at = performance.now();
+  Object.defineProperty(performance, "now", { configurable: true, value: () => (at += 0.001) });
+  try {
+    return run();
+  } finally {
+    if (own) Object.defineProperty(performance, "now", own);
+    else Reflect.deleteProperty(performance, "now");
+  }
 }
 
 /**
@@ -1085,7 +1106,7 @@ const coverageCases = [
     // The work a read leaves for its first caller: a changed Session is re-indexed by the next search, so the
     // window holds writes (changes > 0) that a clean index never shows.
     ...both("search (first read after a dirty document)", 4, "sequence", newestSessionText, (store, input) => {
-      const result = store.search(input.word);
+      const result = offWallClock(() => store.search(input.word));
       if (!Array.isArray(result)) throw new Error("search was skipped.");
       return { ids: result.map((hit) => hit.session.id) };
     }),

@@ -1068,6 +1068,29 @@ describe("the projection is what the window read (info(projection) ⊆ info(wind
   });
 });
 
+describe("the first search after a dirty document", () => {
+  const { branch } = CASES.find(({ name }) => name === "search (first read after a dirty document)")!;
+
+  it.each(["answers", "throws"])("is not bounded by the wall clock, which is back once the read %s", (how) => {
+    const wall = performance.now;
+    let took = Infinity;
+    const search = () => {
+      const from = performance.now();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60);
+      took = performance.now() - from;
+      if (how === "throws") throw new Error("Synthetic.");
+      return [];
+    };
+    const read = () => branch({ search }, { word: "synthetic" });
+    if (how === "throws") expect(read).toThrow("Synthetic.");
+    else expect(read()).toEqual({ ids: [] });
+    expect(took).toBeGreaterThan(0);
+    expect(took).toBeLessThan(1);
+    expect(performance.now).toBe(wall);
+    expect(Object.hasOwn(performance, "now")).toBe(false);
+  });
+});
+
 describe("smoke: the endpoint mode on the synthetic W tier", () => {
   const repository = fileURLToPath(new URL("../..", import.meta.url));
   const runScript = fileURLToPath(new URL("../../packages/storage/bench/equivalence/run.mjs", import.meta.url));
@@ -1100,7 +1123,7 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
       ],
       ["--check"],
     );
-    expect(run.status, run.stderr).toBe(0);
+    expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
     // The probe is checked on each build before any case: an independent count equals it, component by component, and none is zero.
     expect(
       run.stdout.match(/probe on the (anchor|candidate): the independent counter equals the probe and none is zero/g),
@@ -1132,7 +1155,7 @@ describe("smoke: the endpoint mode on the synthetic W tier", () => {
     const withoutWall = (output: string) => output.replace(/ +[0-9-]+ +[0-9-]+ *$/gm, "");
     const first = measure();
     const second = measure();
-    expect(first.status, first.stderr).toBe(0);
+    expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
     expect(withoutWall(second.stdout)).toBe(withoutWall(first.stdout));
     expect(first.stdout).toMatch(/recall\s+\d+\s+\d+/);
   }, 240_000);
