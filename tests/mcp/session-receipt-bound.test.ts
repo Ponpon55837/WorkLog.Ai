@@ -703,6 +703,7 @@ describe("work_link_sessions", () => {
         outcome: "session_link_updated",
         duplicate: false,
         sessionId: WIDE_ID,
+        relation: "continued_by",
         links: { items: { length: 9_999_999 }, completeness: { state: "partial" } },
       } as any,
       AROUND,
@@ -710,6 +711,7 @@ describe("work_link_sessions", () => {
     expect(made("work_link_sessions", receipt)).toEqual({
       outcome: "session_link_updated",
       duplicate: false,
+      relation: "continued_by",
       links: 9_999_999,
       linksPartial: true,
       server: SERVER,
@@ -739,6 +741,18 @@ describe("work_link_sessions", () => {
     const wideId = importedId(world, a);
     const renamed = await call(world, "work_link_sessions", { sessionId: wideId, relatedSessionId: c });
     expect(renamed).toMatchObject({ outcome: "session_link_updated" });
+  });
+
+  it("says the stored relation from either side, also when the request names none", async () => {
+    const world = await opened();
+    const [a, b] = ["a", "b"].map((key) => world.seedSession(key).id) as [string, string];
+    const link = (sessionId: string, relatedSessionId: string, rest: Any = {}) =>
+      call(world, "work_link_sessions", { sessionId, relatedSessionId, ...rest });
+    expect(await link(a, b, { relation: "continues" })).toMatchObject({ duplicate: false, relation: "continues" });
+    expect(await link(a, b)).toMatchObject({ duplicate: true, relation: "continues" });
+    expect(await link(b, a)).toMatchObject({ duplicate: true, relation: "continued_by" });
+    expect(await link(a, b, { linked: false })).not.toHaveProperty("relation");
+    expect(await link(a, b)).toMatchObject({ duplicate: false, relation: "related" });
   });
 
   it("a link that was written is answered without another read of the Session", async () => {

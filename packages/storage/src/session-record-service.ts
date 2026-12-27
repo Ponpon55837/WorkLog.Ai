@@ -46,7 +46,7 @@ import type {
   VoidTargetType,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import { LINK_REFUSALS, readSessionLinks } from "./session-links.js";
+import { answersLinkRequest, LINK_REFUSALS, pairLinks, pairRelation, readSessionLinks } from "./session-links.js";
 import { deleteLocalFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
@@ -467,24 +467,13 @@ export class SessionRecordService {
     }
     return runImmediateSqlTransaction(this.db, () => {
       // A removed link keeps its row, so an import cannot add it back; at most one direction of a pair is live.
-      const rows = this.db
-        .prepare(
-          `SELECT id, session_id, related_session_id, relation, removed_at FROM session_links
-           WHERE (session_id = ? AND related_session_id = ?) OR (session_id = ? AND related_session_id = ?)`,
-        )
-        .all(input.sessionId, input.relatedSessionId, input.relatedSessionId, input.sessionId) as Array<{
-        id: string;
-        session_id: string;
-        related_session_id: string;
-        relation: SessionLinkRelation;
-        removed_at: string | null;
-      }>;
+      const readPair = () => pairLinks(this.db, input.sessionId, input.relatedSessionId);
+      const rows = readPair();
       const live = rows.filter(isLiveLink);
-      const forward = rows.find((row) => row.session_id === input.sessionId);
-      const duplicate = input.linked
-        ? live.length === 1 && live[0] === forward && forward?.relation === input.relation
-        : live.length === 0;
+      const duplicate = answersLinkRequest(live, input);
       if (!duplicate) {
+        const forward = rows.find((row) => row.session_id === input.sessionId);
+        const relation = input.relation ?? "related";
         const changedAt = nowIso();
         const remove = this.db.prepare(
           `UPDATE session_links SET removed_at = ?, changed_at = ? WHERE id = ? AND ${LIVE_LINK_SQL("session_links")}`,
@@ -497,17 +486,19 @@ export class SessionRecordService {
             .prepare(
               "UPDATE session_links SET relation = ?, source = ?, removed_at = NULL, changed_at = ? WHERE id = ?",
             )
-            .run(input.relation, source, changedAt, forward.id);
+            .run(relation, source, changedAt, forward.id);
         } else if (input.linked) {
-          this.writeSessionLink(input.sessionId, input.relatedSessionId, input.relation, source, changedAt);
+          this.writeSessionLink(input.sessionId, input.relatedSessionId, relation, source, changedAt);
         }
         this.touchSession(input.sessionId, changedAt);
         this.touchSession(input.relatedSessionId, changedAt);
       }
+      const stored = pairRelation(duplicate ? live : readPair().filter(isLiveLink), input.sessionId);
       return {
         outcome: "session_link_updated",
         duplicate,
         sessionId: input.sessionId,
+        ...(stored ? { relation: stored } : {}),
         links: this.getSessionLinks(input.sessionId),
       };
     });

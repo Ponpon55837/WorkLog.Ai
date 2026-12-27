@@ -1577,7 +1577,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_link_sessions", {
     title: "Link related work sessions",
     description:
-      "Link two tracked Sessions so finding one leads to the other: relation continues means sessionId continues relatedSessionId's work (e.g. the implementation of a planning Session), related is a plain association. A pair has one link; a new relation replaces the old one, and linked: false removes it. Read links with work_get_session or the graph; the receipt counts them (linksPartial: there are more). Finalize takes parentSessionId or relatedSessionIds instead. Link only when the user or the records confirm it.",
+      "Link two tracked Sessions so finding one leads to the other: relation continues means sessionId continues relatedSessionId's work (e.g. the implementation of a planning Session), related is a plain association. A pair has one link; a relation you send replaces it, linked: false removes it. Omit relation to keep the pair's link as it is, in either direction; only a pair with no link then becomes related. The receipt gives the relation now stored, seen from sessionId (continued_by: relatedSessionId continues it), and counts the links (linksPartial: there are more); read them with work_get_session or the graph. Finalize takes parentSessionId or relatedSessionIds instead. Link only when the user or the records confirm it.",
     inputShape: linkSessionsInputSchema.shape,
     schema: linkSessionsInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,

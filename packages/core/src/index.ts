@@ -900,7 +900,8 @@ export type ThreadSegmentPageResult =
 export interface LinkSessionsInput {
   sessionId: string;
   relatedSessionId: string;
-  relation: SessionLinkRelation;
+  /** Absent: a pair that has a link keeps it as it is, and one that has none becomes `related`. */
+  relation?: SessionLinkRelation;
   linked: boolean;
 }
 
@@ -909,7 +910,14 @@ export const INVALID_LINK_CODES = ["same_session", "related_not_found", "related
 export type InvalidLinkCode = (typeof INVALID_LINK_CODES)[number];
 
 export type LinkSessionsResult =
-  | { outcome: "session_link_updated"; duplicate: boolean; sessionId: string; links: Page<SessionLinkRecord> }
+  | {
+      outcome: "session_link_updated";
+      duplicate: boolean;
+      sessionId: string;
+      /** The pair's link as stored now, seen from `sessionId`; absent when the pair has none. */
+      relation?: SessionLinkDirection;
+      links: Page<SessionLinkRecord>;
+    }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_link"; sessionId: string; code: InvalidLinkCode; reason: string }
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });

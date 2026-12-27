@@ -2554,6 +2554,14 @@ describe("Work Intelligence MCP server", () => {
       links: { items: [{ sessionId: build.session.id, relation: "continued_by" }] },
     });
 
+    // The planning Session is linked again from its side with no relation: the implementation still continues it.
+    expect(
+      await callJson(client, "work_link_sessions", {
+        sessionId: plan.session.id,
+        relatedSessionId: build.session.id,
+      }),
+    ).toMatchObject({ outcome: "session_link_updated", duplicate: true, relation: "continued_by", links: 1 });
+
     expect(
       await callJson(client, "work_link_sessions", {
         sessionId: build.session.id,
