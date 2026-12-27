@@ -270,7 +270,7 @@ describe("the shape of every JSON column of an import (#659)", () => {
       const before = databaseRows(store);
       for (const value of refused) {
         const { bundle, index } = withLast(table, column, value);
-        const named = `tables.${table}[${index}].${column} `;
+        const says = new RegExp(`tables\\.${table}\\[${index}\\]\\.${column} (必須是|不是有效的)`);
         for (const path of IMPORT_PATHS) {
           const runs = {
             preview: () => store.previewProjectDataImport(importInputThrough(path, bundle)),
@@ -279,7 +279,7 @@ describe("the shape of every JSON column of an import (#659)", () => {
           for (const [name, run] of Object.entries(runs))
             expect(refusal(run), `${path} ${name} of ${value.slice(0, 80)}`).toEqual({
               code: "invalid_input",
-              message: expect.stringContaining(named) as string,
+              message: expect.stringMatching(says) as string,
             });
         }
       }
