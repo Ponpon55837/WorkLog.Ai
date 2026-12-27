@@ -12,10 +12,10 @@ import {
   type ReportSummary,
 } from "@work-intelligence/core";
 import {
+  importedReportBlocksSchema,
   reportPresentationStateSchema,
   reportPresentationExportQuerySchema,
   reportPresentationHistoryQuerySchema,
-  saveReportSummaryInputSchema,
   updateReportPresentationSchema,
 } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
@@ -65,15 +65,14 @@ export class ReportPresentationService {
       throw new ReportPresentationError("not_found");
     const summary = this.summaries(summaryId);
     if (!summary) throw new ReportPresentationError("not_found");
-    const checked = saveReportSummaryInputSchema.safeParse(summary);
+    // The read shape, without the input's lengths: masking may have lengthened what was saved within them.
     const allowed = new Set(ids);
-    if (
-      !checked.success ||
-      REPORT_SECTION_KEYS.some((key) =>
-        checked.data[key]?.some((block) => block.sourceSessionIds.some((id) => !allowed.has(id))),
-      )
-    )
-      throw new ReportPresentationError("report_unreadable");
+    const readable = REPORT_SECTION_KEYS.every((key) =>
+      importedReportBlocksSchema
+        .safeParse(summary[key])
+        .data?.every((block) => block.sourceSessionIds.every((id) => allowed.has(id))),
+    );
+    if (!readable) throw new ReportPresentationError("report_unreadable");
     return {
       // Each field was stored, and is masked, as its own document.
       summary: redactFields(summary, reportBlockShapes()).value,

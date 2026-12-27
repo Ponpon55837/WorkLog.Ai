@@ -11,6 +11,7 @@ import {
 } from "../../packages/core/src/index.js";
 import { ProjectDataTransferError } from "../../packages/storage/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 
@@ -173,4 +174,31 @@ it("leaves every JSON value the product writes, through SQL too, in that spellin
   expect(otherSpellings(store)).toEqual([]);
   for (const row of store.exportProjectData({ type: "all" }).tables.knowledge)
     if (typeof row.review_json === "string") expect(canon(row.review_json)).toBe(row.review_json);
+});
+
+it("shows a report it saved after masking made its text longer than what a save takes", () => {
+  const root = mkdtempSync(join(directory, "report-"));
+  const store = open(join(root, "report.sqlite"));
+  const { summary } = seedReportPresentation(store, root);
+  const grows = "pg://u:abcdefgh@h ".repeat(400).slice(0, 7_990);
+  const requested = store.createReportSynthesisRequest({ period: "week", date: "2026-09-10" });
+  if (requested.outcome !== "report_synthesis_request") throw new Error("Missing synthetic request");
+  store.getReportSynthesisContext({ requestId: requested.request.id });
+  const saved = store.saveReportSummary({
+    requestId: requested.request.id,
+    title: "pg://u:abcdefgh@h ".repeat(16).slice(0, 300),
+    executiveSummary: "Fictional.",
+    themes: [],
+    highlights: [{ title: "Fictional", detail: grows, sourceSessionIds: summary.sourceSessionIds }],
+    verification: [],
+    risks: [],
+    decisions: [],
+    nextSteps: [],
+    sourceSessionIds: summary.sourceSessionIds,
+    generatedByAgent: "fixture",
+    promptVersion: "fixture-v1",
+  });
+  if (saved.outcome !== "report_summary_saved") throw new Error("Missing synthetic summary");
+  expect(saved.summary.highlights[0]!.detail.length).toBeGreaterThan(8_000);
+  expect(store.getReportPresentation(saved.summary.id).revision).toBe(0);
 });

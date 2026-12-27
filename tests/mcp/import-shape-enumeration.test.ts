@@ -366,7 +366,7 @@ describe("every value at the edge of a column's shape is read (#659)", () => {
 
       const answers = await readEverything(store!, file.tables);
       const changed = [...unedited].filter(([read, answer]) => answers.get(read) !== answer);
-      // A report whose blocks are wider than the rules of today says so; nothing else answers in another way.
+      // A report with a block that cites a Session outside its own sources says so; nothing else answers in another way.
       expect(
         changed.filter(([read]) => !/\/presentation/.test(read) || answers.get(read) !== UNREADABLE_REPORT),
       ).toEqual([]);
