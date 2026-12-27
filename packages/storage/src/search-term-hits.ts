@@ -36,16 +36,16 @@ export function readTermHits(db: DatabaseSync, terms: string[], found: boolean):
     const hits = terms.map((term) => (count.get(ftsTermExpression(term)) as { count: number }).count);
     return { idf: weights(db, hits), holds: terms.map(() => () => false) };
   }
-  // One row of text: a row object per hit costs several times the match itself.
+  // One row of text: a row object per hit costs several times the match itself. The count says how many it stands for.
   const list = db.prepare(
-    "SELECT json_group_array(id) AS ids FROM (SELECT rowid AS id FROM search_fts WHERE search_fts MATCH ? ORDER BY rowid)",
+    "SELECT COUNT(*) AS count, json_group_array(id) AS ids FROM (SELECT rowid AS id FROM search_fts WHERE search_fts MATCH ? ORDER BY rowid)",
   );
-  const lists = terms.map((term) => JSON.parse((list.get(ftsTermExpression(term)) as { ids: string }).ids) as number[]);
+  const lists = terms.map((term) => list.get(ftsTermExpression(term)) as { count: number; ids: string });
   return {
     idf: weights(
       db,
-      lists.map((ids) => ids.length),
+      lists.map(({ count }) => count),
     ),
-    holds: lists.map(ascendingMembership),
+    holds: lists.map(({ ids }) => ascendingMembership(JSON.parse(ids) as number[])),
   };
 }
