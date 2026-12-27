@@ -1,5 +1,5 @@
-const UPPER_A = 65;
-const UPPER_Z = 90;
+export const UPPER_A = 65;
+export const UPPER_Z = 90;
 const TO_LOWER = 32;
 /** One bit of a 32-bit integer per word. */
 const MAX_WORDS = 31;

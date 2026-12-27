@@ -1,4 +1,4 @@
-import { bitCount, createTrie, foldUnit, unitsOf } from "./pattern-trie.js";
+import { bitCount, createTrie, foldUnit, unitsOf, UPPER_A, UPPER_Z } from "./pattern-trie.js";
 
 const CODE_UNITS = 65_536;
 
@@ -39,7 +39,9 @@ function automatonOf(terms: readonly string[]): Automaton {
       queue.push(child);
     }
   }
-  return { columns: columns.map((_, read) => columns[foldUnit(read)]!), next, ends, width };
+  // Only now: a text's capital reads as its small letter, but a term's capital is a unit no folded text holds.
+  for (let capital = UPPER_A; capital <= UPPER_Z; capital += 1) columns[capital] = columns[foldUnit(capital)]!;
+  return { columns, next, ends, width };
 }
 
 /**
