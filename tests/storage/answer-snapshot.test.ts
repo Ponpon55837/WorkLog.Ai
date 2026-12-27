@@ -672,7 +672,7 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
     // Not a Sessions list: one Session's detail, two paths, the hotspot ranking (its states and fact checks are in
     // hotspot-projection.test.ts) and the report, whose hotspot read getReportSources' first page makes the same way.
     // Their snapshots are not tested here.
-    const excluded = ["getSessionDetailForAgent", "getHotspots", "getReport"];
+    const excluded = ["getSessionDetailForAgent", "getHotspots", "private readReport"];
     // The first is tested on its own above; the second is what the lists read through.
     const alone = ["getAdjacentSessions", "private readSessionList"];
     expect([...new Set(opening)].sort()).toEqual([...new Set([...answered, ...alone, ...excluded])].sort());
