@@ -50,21 +50,30 @@ const UPDATE_LOG_CELL: ColumnCase = {
   taken: ["{}", "null", '{"decisions":[{"text":"a","origin":"user_requested"}]}', '{"outcomes":"a"}'],
 };
 const VERIFICATION: ColumnCase = {
-  refused: ["5", "[]", "{}", '"passed"', '{"status":5}', '{"status":"passed","gaps":"a"}'],
-  taken: ['{"status":"retired_status"}', '{"status":"passed","summary":"a","gaps":[],"retired":5}'],
-};
-const SNAPSHOT = { title: "a", body: "a", tags: [], references: [] };
-const SNAPSHOTS: ColumnCase = {
-  refused: ["5", "[]", '"a"', JSON.stringify({ ...SNAPSHOT, body: 5 }), JSON.stringify({ ...SNAPSHOT, tags: "a" })],
-  taken: [
-    '{"title":"a"}',
-    JSON.stringify(SNAPSHOT),
-    JSON.stringify({ ...SNAPSHOT, kind: "retired_kind", appliesTo: ["a"] }),
+  refused: [
+    "5",
+    "[]",
+    "{}",
+    '"passed"',
+    '{"status":5}',
+    '{"status":"passed","summary":5}',
+    '{"status":"passed","gaps":"a"}',
+    '{"status":"passed","gaps":[5]}',
   ],
+  taken: [
+    '{"status":"retired_status"}',
+    '{"status":"passed","summary":"a","gaps":[],"retired":5}',
+    '{"status":"passed","summary":null,"gaps":null}',
+  ],
+};
+/** No reader needs a field of it: the history shows each as it is stored. */
+const SNAPSHOTS: ColumnCase = {
+  refused: ["5", "[]", '"a"'],
+  taken: ["{}", '{"title":"a","tags":[],"kind":"retired_kind","appliesTo":["a"]}', '{"title":5,"references":"a"}'],
 };
 const PAGE_SECTIONS: ColumnCase = {
   refused: ["5", "{}", "null", '[{"heading":"a"}]', '[{"heading":"a","content":"a","sourceSessionIds":"a"}]'],
-  taken: ["[]", JSON.stringify([{ heading: "a".repeat(500), content: "a", retired: 5 }])],
+  taken: ["[]", JSON.stringify([{ heading: "a".repeat(500), content: "a", sourceSessionIds: ["a"], retired: 5 }])],
 };
 const REPORT_BLOCKS: ColumnCase = {
   refused: ["5", "{}", "null", '["a"]', '[{"title":"a","detail":"a"}]', '[{"title":"a","sourceSessionIds":[]}]'],
@@ -78,15 +87,15 @@ const CASES: Partial<Record<ProjectDataTable, Record<string, ColumnCase>>> = {
     changed_files_json: { refused: ["5", "{}", '"a"'], taken: ["[]", "null", '["a",5,{"a":1}]'] },
     changed_files_provenance_json: {
       refused: ["5", "{}", '["a"]', '[{"path":"a"}]', '[{"sources":[]}]', '[{"path":"a","sources":[],"references":5}]'],
-      taken: ["[]", "null", '[{"path":"a","sources":["retired_source"],"retired":5}]'],
+      taken: ["[]", "null", '[{"path":"a","sources":["retired_source"],"references":[5],"retired":5}]'],
     },
     changed_file_changes_json: {
-      refused: ["5", "{}", '["a"]', '[{"path":"a"}]', '[{"path":"a","status":"renamed","previousPath":5}]'],
-      taken: ["[]", "null", '[{"path":"a","status":"retired_status"}]'],
+      refused: ["5", "{}", '["a"]', '[{"status":"a"}]', '[{"path":"a","status":"renamed","previousPath":5}]'],
+      taken: ["[]", "null", '[{"path":"a","status":"retired_status"}]', '[{"path":"a","previousPath":null}]'],
     },
     verification_json: nullable(VERIFICATION),
   },
-  work_events: { details_json: { refused: ["5", "true", '"a"'], taken: ["{}", "null", '[["a"]]', '{"a":[1]}'] } },
+  work_events: { details_json: { refused: [], taken: ["{}", "null", '[["a"]]', '{"a":[1]}', "5", '"a"'] } },
   session_verification_updates: {
     previous_json: nullable(VERIFICATION),
     resulting_json: { ...VERIFICATION, refused: [...VERIFICATION.refused, "null"] },
@@ -101,11 +110,19 @@ const CASES: Partial<Record<ProjectDataTable, Record<string, ColumnCase>>> = {
     references_json: TEXT_LIST,
     applies_to_json: APPLIES_TO,
     review_json: {
-      refused: ["5", "[]", "{}", '{"reason":"a"}', '{"reason":"a","at":"","sessionId":5}'],
-      taken: ["null", '{"reason":"retired_reason","at":"2026-01-01T00:00:00.000Z"}'],
+      refused: ["5", "[]", '{"at":5}', '{"at":"","sessionId":5}'],
+      taken: ["null", "{}", '{"reason":"retired_reason","at":"2026-01-01T00:00:00.000Z"}'],
     },
     convention_withdrawal_json: {
-      refused: ["5", "[]", "{}", '{"at":"2026-01-01T00:00:00.000Z","by":"system"}'],
+      refused: [
+        "5",
+        "[]",
+        "{}",
+        '{"at":"2026-01-01T00:00:00.000Z","by":"system"}',
+        '{"at":"2026-01-01T00:00:00.000Z","reason":"unmarked"}',
+        '{"at":"2026-01-01T00:00:00.000Z","by":5,"reason":"unmarked"}',
+        '{"at":"","by":"system","reason":"unmarked"}',
+      ],
       taken: ["null", '{"at":"2026-01-01T00:00:00.000Z","by":"retired_actor","reason":"retired_reason"}'],
     },
   },
@@ -150,7 +167,7 @@ const CASES: Partial<Record<ProjectDataTable, Record<string, ColumnCase>>> = {
   },
   agent_review_submissions: {
     results_json: {
-      refused: ["5", "{}", "null", '["a"]', '[{"itemKind":"a","itemId":"a"}]'],
+      refused: ["5", "{}", "null", '["a"]', '[{"itemKind":"a"}]', '[{"itemKind":"a","itemId":5}]'],
       taken: ["[]", '[{"itemKind":"retired_kind","itemId":"a","outcome":"retired_outcome","retired":5}]'],
     },
   },
