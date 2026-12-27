@@ -34,8 +34,8 @@ interface ProjectKey {
   column: string;
   /** Every tracked project (alias `p`) by that name. */
   tracked: string;
-  /** The id of the project of the row `t`. */
-  id: string;
+  /** The id of the project so named, of the SQL expression that names it. */
+  id: (name: string) => string;
 }
 
 /** Rows of one table in the order (time desc, walk_seq desc) of an index that starts with the project. */
@@ -52,6 +52,8 @@ export interface OrderedRows {
   unscoped?: true;
   /** From the row `t` to the rows listed. */
   join?: string;
+  /** Of the rows `join` finds for one `t`, the first in the order of the list. */
+  first?: string;
   /** What no index holds. */
   holds?: string;
   source: string;
@@ -78,12 +80,12 @@ export type StreamRow = {
   position: number;
 };
 
-const BY_ID: ProjectKey = { column: "project_id", tracked: TRACKED_PROJECT_IDS_SQL, id: "t.project_id" };
+const BY_ID: ProjectKey = { column: "project_id", tracked: TRACKED_PROJECT_IDS_SQL, id: (name) => name };
 const BY_NUMBER: ProjectKey = {
   column: "project",
   tracked: `SELECT p.walk_seq FROM ${throughIndex("idx_projects_status_id", "p")} WHERE p.status = 'tracked'`,
-  id: `(SELECT row_project.id FROM ${throughIndex("ux_projects_walk_seq", "row_project")}
-    WHERE row_project.walk_seq = t.project)`,
+  id: (name) => `(SELECT row_project.id FROM ${throughIndex("ux_projects_walk_seq", "row_project")}
+    WHERE row_project.walk_seq = ${name})`,
 };
 
 const MAX = Number.MAX_SAFE_INTEGER;
@@ -210,6 +212,8 @@ export const ATTENTION_STREAMS: readonly AttentionStream[] = [
     where: (row) => `${row}kind = 'decision'`,
     join: `CROSS JOIN ${throughIndex("idx_session_decisions_open", "d")}
       ON d.session_id = t.session_id AND ${OPEN_DECISION_SQL("d.")}`,
+    first: `d.position = (SELECT f.position FROM ${throughIndex("idx_session_decisions_open", "f")}
+      WHERE f.session_id = t.session_id AND ${OPEN_DECISION_SQL("f.")} ORDER BY f.position LIMIT 1)`,
     source: "d.id",
     session: "t.session_id",
     position: "d.position",
@@ -240,7 +244,7 @@ const partitionsSql = ({ project, unscoped }: OrderedRows, given: boolean) =>
   given ? `${project.tracked} AND p.id = ?3` : `${project.tracked}${unscoped ? " UNION ALL SELECT NULL" : ""}`;
 
 const columnsOf = ({ project, source, session, position }: OrderedRows) =>
-  `${source} AS source_id, ${project.id} AS project_id, ${session ?? "NULL"} AS session_id, ${position ?? "0"} AS position`;
+  `${source} AS source_id, ${project.id(`t.${project.column}`)} AS project_id, ${session ?? "NULL"} AS session_id, ${position ?? "0"} AS position`;
 
 const conditions = (parts: readonly (string | undefined)[]) => {
   const held = parts.filter((part) => part !== undefined);
@@ -268,13 +272,13 @@ export function orderedRowsSql(rows: OrderedRows, given: boolean, columns = ""):
     FROM queue CROSS JOIN ${byRowid(table, "t")} ON t.rowid = queue.id ${join} ${conditions([rows.holds])}`;
 }
 
-/** As `orderedRowsSql`. Every project's head is read and sorted: a project's place is its newest row's. */
-function headsSql(rows: OrderedRows, given: boolean): string {
-  const { table, at } = rows;
+/** As `orderedRowsSql`, of the first row of each project. Every one is read and sorted. */
+export function headsSql(rows: OrderedRows, given: boolean): string {
+  const { table, at, join = "" } = rows;
   return `WITH parts(p) AS MATERIALIZED (${partitionsSql(rows, given)})
     SELECT t.${at} AS at, t.walk_seq AS seq, ${columnsOf(rows)}
-    FROM parts CROSS JOIN ${byRowid(table, "t")} ON t.rowid = ${newestSql(rows, "parts.p")}
-    WHERE (t.${at}, t.walk_seq) < (?1, ?2) ORDER BY 1 DESC, 2 DESC`;
+    FROM parts CROSS JOIN ${byRowid(table, "t")} ON t.rowid = ${newestSql(rows, "parts.p")} ${join}
+    ${conditions([`(t.${at}, t.walk_seq) < (?1, ?2)`, rows.first])} ORDER BY 1 DESC, 2 DESC`;
 }
 
 export function streamSql(stream: AttentionStream, given: boolean): string {
@@ -290,13 +294,19 @@ export function streamByIdSql(stream: AttentionStream): string {
     FROM ${stream.byId} ${conditions([stream.where("t."), project, stream.holds])}`;
 }
 
-/** How many rows a stream has: its index range per project, and the seek of each row that `join` or `holds` needs. */
-export function streamCountSql(stream: AttentionStream, given: boolean): string {
-  const parts = `WITH parts(p) AS MATERIALIZED (${partitionsSql(stream, given).replace("?3", "?1")})`;
-  if (stream.shape === "heads") return `${parts} SELECT COUNT(${newestSql(stream, "parts.p")}) AS count FROM parts`;
-  return `${parts} SELECT COUNT(*) AS count FROM parts CROSS JOIN ${throughIndex(stream.index, "t")}
-      ON t.${stream.project.column} ${stream.unscoped ? "IS" : "="} parts.p AND ${stream.where("t.")}
-    ${stream.join ?? ""} ${conditions([stream.holds])}`;
+/**
+ * How many rows a stream has of each project: its index range, and the seek of each row that `join` or `holds` needs. A
+ * count per project of `parts`, where `GROUP BY` would sort every row counted.
+ */
+export function streamCountsSql(stream: AttentionStream, given: boolean): string {
+  const { project, index, unscoped, where, join = "", holds, shape } = stream;
+  const count =
+    shape === "heads"
+      ? `${newestSql(stream, "parts.p")} IS NOT NULL`
+      : `(SELECT COUNT(*) FROM ${throughIndex(index, "t")} ${join}
+          ${conditions([`t.${project.column} ${unscoped ? "IS" : "="} parts.p`, where("t."), holds])})`;
+  return `WITH parts(p) AS MATERIALIZED (${partitionsSql(stream, given).replace("?3", "?1")})
+    SELECT ${project.id("parts.p")} AS project_id, ${count} AS count FROM parts`;
 }
 
 export const kindRank = (kind: AttentionKind) => ATTENTION_KINDS.indexOf(kind);

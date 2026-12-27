@@ -7,6 +7,7 @@ import type { AttentionItem, AttentionKind } from "../../packages/core/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { everyReminder, shownReminders } from "../helpers/attention-pages.js";
 
 /* A hidden reminder comes back only for something about it that the user has not seen (#725). */
 
@@ -127,7 +128,7 @@ function hive() {
   function item(kind: AttentionKind, sourceId: string): (AttentionItem & { hidden: boolean }) | undefined {
     for (const view of [undefined, "suppressed"] as const) {
       const result = must(store.getAttention({ projectId: project.id, kind, view, limit: 50 }), "attention");
-      const found = result.items.find((candidate) => candidate.sourceId === sourceId);
+      const found = shownReminders(result.items).find((candidate) => candidate.sourceId === sourceId);
       if (found) return { ...found, hidden: view === "suppressed" };
     }
     return undefined;
@@ -559,7 +560,7 @@ describe("what is stored", () => {
 describe("a comparison that runs out of budget", () => {
   const RULES = 40;
   const listed = (h: Hive, view?: "suppressed") =>
-    h.must(h.store.getAttention({ projectId: h.projectId, kind: "knowledge", view, limit: 50 }), "attention").items;
+    everyReminder(h.store, { projectId: h.projectId, kind: "knowledge", view });
 
   /** Hidden rules, each with something about it that was not seen. */
   function conflicted(h: Hive, count: number): string[] {

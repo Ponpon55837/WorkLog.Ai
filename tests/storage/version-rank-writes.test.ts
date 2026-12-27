@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataTable } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { compareRanks, snapshotRanked } from "../helpers/version-rank.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
@@ -837,7 +838,7 @@ describe("the remaining public writes", () => {
     const item = () => {
       const result = expectOutcome(store.getAttention({ projectId, kind: "decision" }), "attention");
       const suppressed = store.getAttention({ projectId, kind: "decision", view: "suppressed" });
-      return result.items[0] ?? expectOutcome(suppressed, "attention").items[0]!;
+      return shownReminders([...result.items, ...expectOutcome(suppressed, "attention").items])[0]!;
     };
     const prefer = (action: "hide" | "restore") => {
       const current = item();

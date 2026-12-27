@@ -53,8 +53,7 @@ export class AttentionService {
     this.catchUp();
     // Between two pages nothing is moved by the read itself.
     const page = this.walk.page(query, query.cursor === undefined ? this.unrefreshed(query.kind) : []);
-    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-    return { outcome: "attention", ...page };
+    return "outcome" in page ? page : { outcome: "attention", ...page };
   }
 
   public updatePreference(input: UpdateAttentionPreference): AttentionPreferenceResult {

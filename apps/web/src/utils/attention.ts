@@ -1,21 +1,12 @@
 import type { RouteLocationRaw } from "vue-router";
-import type { AttentionItem, AttentionKind } from "@work-intelligence/core";
+import {
+  isAttentionItemGroup,
+  type AttentionEntry,
+  type AttentionItem,
+  type AttentionItemGroup,
+} from "@work-intelligence/core";
 import { knowledgeRoute } from "./knowledge-route";
 import type { MessageKey } from "../i18n";
-
-export type GroupedAttentionKind = "decision" | "knowledge" | "knowledge_page";
-export type AttentionGroup = { id: string; kind: GroupedAttentionKind; projectId: string; items: AttentionItem[] };
-type AttentionEntry = { type: "item"; item: AttentionItem } | { type: "group"; group: AttentionGroup };
-
-/** Records previewed when a group opens. */
-export const ATTENTION_GROUP_PREVIEW = 3;
-
-/** Kinds whose pointers are single records; the others already stand for a whole project or request. */
-const GROUPED_KINDS: readonly AttentionKind[] = ["decision", "knowledge", "knowledge_page"];
-
-function isGroupedKind(kind: AttentionKind): kind is GroupedAttentionKind {
-  return GROUPED_KINDS.includes(kind);
-}
 
 export const attentionKindKeys = {
   synthesis: "attention.kinds.synthesis",
@@ -69,48 +60,39 @@ export function attentionRoute(item: AttentionItem): RouteLocationRaw {
   }
 }
 
-const GROUP_TABS: Record<GroupedAttentionKind, string> = {
+const GROUP_TABS: Record<AttentionItemGroup["kind"], string> = {
   decision: "decisions",
   knowledge: "list",
   knowledge_page: "pages",
 };
 
 /** The list page that holds a whole group, without pointing at one record. */
-export function attentionGroupRoute(group: AttentionGroup): RouteLocationRaw {
+export function attentionGroupRoute(group: Pick<AttentionItemGroup, "kind" | "projectId">): RouteLocationRaw {
   return { name: "knowledge", params: { tab: GROUP_TABS[group.kind] }, query: { project: group.projectId } };
 }
 
-/** The reason every member of a group shares, or `undefined` when they differ. */
-export function sharedAttentionReason(group: AttentionGroup): AttentionItem["reason"] | undefined {
-  const [first, ...rest] = group.items;
-  return first && rest.every((item) => item.reason === first.reason) ? first.reason : undefined;
-}
-
-/** Folds two or more pointers of one kind and project into one entry, placed where the first of them sat. */
-export function groupAttentionItems(items: readonly AttentionItem[]): AttentionEntry[] {
-  const members = new Map<string, AttentionItem[]>();
-  for (const item of items) {
-    if (!item.projectId || !isGroupedKind(item.kind)) continue;
-    const key = `${item.kind}:${item.projectId}`;
-    members.set(key, [...(members.get(key) ?? []), item]);
-  }
-  const entries: AttentionEntry[] = [];
-  const placed = new Set<string>();
-  for (const item of items) {
-    const key = `${item.kind}:${item.projectId}`;
-    const group = members.get(key);
-    if (!item.projectId || !isGroupedKind(item.kind) || !group || group.length < 2) {
-      entries.push({ type: "item", item });
-    } else if (!placed.has(key)) {
-      placed.add(key);
-      entries.push({ type: "group", group: { id: key, kind: item.kind, projectId: item.projectId, items: group } });
-    }
-  }
-  return entries;
+/** How many reminders the rows stand for. */
+export function remindersIn(entries: readonly AttentionEntry[]): number {
+  return entries.reduce((sum, entry) => sum + (isAttentionItemGroup(entry) ? entry.count : 1), 0);
 }
 
 /** A decision is waiting for the Agent when its project has an open review request made after the Session finished. */
-export function isWaitingForAgent(item: AttentionItem, requestedAtByProject: ReadonlyMap<string, string>): boolean {
+export function isWaitingForAgent(
+  item: Pick<AttentionItem, "kind" | "projectId" | "updatedAt">,
+  requestedAtByProject: ReadonlyMap<string, string>,
+): boolean {
   const requestedAt = item.projectId ? requestedAtByProject.get(item.projectId) : undefined;
   return item.kind === "decision" && requestedAt !== undefined && Date.parse(item.updatedAt) <= Date.parse(requestedAt);
+}
+
+/**
+ * How many of a group wait for the Agent. Members run from the newest to the oldest, so those that wait are the ones
+ * after the last that does not; nothing when the preview ends before the first that waits.
+ */
+export function waitingInGroup(
+  { preview, count }: AttentionItemGroup,
+  requestedAtByProject: ReadonlyMap<string, string>,
+): number | undefined {
+  const first = preview.findIndex((item) => isWaitingForAgent(item, requestedAtByProject));
+  return first < 0 ? undefined : count - first;
 }

@@ -2,7 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { ArrowRight, ChevronDown, ChevronRight, CircleCheckBig, Filter, FolderGit2 } from "lucide-vue-next";
-import { ATTENTION_KINDS, type AttentionItem, type UpdateAttentionPreference } from "@work-intelligence/core";
+import {
+  ATTENTION_KINDS,
+  isAttentionItemGroup,
+  type AttentionItem,
+  type AttentionItemGroup,
+  type UpdateAttentionPreference,
+} from "@work-intelligence/core";
 import AttentionItemRow from "./AttentionItemRow.vue";
 import ProjectFilterMenu from "./ProjectFilterMenu.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
@@ -22,25 +28,17 @@ import { enumQuery, stringQuery, useRouteQuery } from "../../composables/useRout
 import { useAttentionStore } from "../../stores/attention";
 import { useProjectsStore } from "../../stores/projects";
 import {
-  ATTENTION_GROUP_PREVIEW,
   attentionGroupRoute,
   attentionReasonKeys,
   attentionKindKeys,
-  groupAttentionItems,
   isWaitingForAgent,
-  sharedAttentionReason,
-  type AttentionGroup,
-  type GroupedAttentionKind,
+  remindersIn,
+  waitingInGroup,
 } from "../../utils/attention";
 import { errorMessage, formatRelative } from "../../utils/format";
 import { t, type MessageKey } from "../../i18n";
 
-const groupTitlePartialKeys: Record<GroupedAttentionKind, MessageKey> = {
-  decision: "attention.groupTitlesPartial.decision",
-  knowledge: "attention.groupTitlesPartial.knowledge",
-  knowledge_page: "attention.groupTitlesPartial.knowledgePage",
-};
-const groupTitleKeys: Record<GroupedAttentionKind, MessageKey> = {
+const groupTitleKeys: Record<AttentionItemGroup["kind"], MessageKey> = {
   decision: "attention.groupTitles.decision",
   knowledge: "attention.groupTitles.knowledge",
   knowledge_page: "attention.groupTitles.knowledgePage",
@@ -53,7 +51,8 @@ const {
   view,
   saving,
   result,
-  items,
+  entries,
+  shownCount,
   listTotal,
   groups,
   loaded,
@@ -101,61 +100,45 @@ const pendingSources = computed(() =>
     .filter((group) => group.state === "pending")
     .map((group) => t("attention.sourcePending", { source: t(attentionKindKeys[group.kind]) })),
 );
-// An exact project and kind filter asks for that list as it is, so it is never folded.
-const folded = computed(() => !(projectId.value && kind.value));
-const entries = computed(() =>
-  folded.value ? groupAttentionItems(items.value) : items.value.map((item) => ({ type: "item" as const, item })),
-);
-// A count only reads true once the whole filtered list has been read.
-const groupsComplete = computed(() => !hasMore.value && !hasIncomplete.value);
-const mergedRows = computed(() => (entries.value.length < items.value.length ? entries.value.length : 0));
+const mergedRows = computed(() => (entries.value.length < shownCount.value ? entries.value.length : 0));
 const footed = computed(() =>
   hasMore.value
-    ? items.value.length > 0 || Boolean(moreError.value)
-    : Math.max(items.value.length, listTotal.value) > (result.value?.items.length ?? 0),
+    ? entries.value.length > 0 || Boolean(moreError.value)
+    : Math.max(shownCount.value, listTotal.value) > remindersIn(result.value?.items ?? []),
 );
 
 function isWaiting(item: AttentionItem): boolean {
   return isWaitingForAgent(item, openDecisionRequestAt.value);
 }
 
-function groupTitle(group: AttentionGroup): string {
-  const project =
-    group.items[0]?.projectName ||
-    projects.value.find((entry) => entry.id === group.projectId)?.name ||
-    group.projectId;
-  return groupsComplete.value
-    ? t(groupTitleKeys[group.kind], { project, count: group.items.length })
-    : t(groupTitlePartialKeys[group.kind], { project });
+function groupTitle({ kind, projectId, count, preview }: AttentionItemGroup): string {
+  const project = preview[0]?.projectName || projects.value.find((entry) => entry.id === projectId)?.name || projectId;
+  return t(groupTitleKeys[kind], { project, count });
 }
 
-function groupMeta(group: AttentionGroup): string {
-  const waiting = group.items.filter(isWaiting).length;
-  const updated = formatRelative(group.items[0]?.updatedAt ?? "");
-  return groupsComplete.value && waiting > 0 && waiting < group.items.length
+function groupMeta(group: AttentionItemGroup): string {
+  const waiting = waitingInGroup(group, openDecisionRequestAt.value);
+  const updated = formatRelative(group.updatedAt);
+  return waiting !== undefined && waiting < group.count
     ? t("attention.groupMetaWaiting", { updated, waiting })
     : t("attention.groupMeta", { source: t(attentionKindKeys[group.kind]), updated });
 }
 
-function groupWaiting(group: AttentionGroup): boolean {
-  return group.items.every(isWaiting);
+function groupWaiting(group: AttentionItemGroup): boolean {
+  return waitingInGroup(group, openDecisionRequestAt.value) === group.count;
 }
 
-function groupLabel(group: AttentionGroup): string {
-  if (groupWaiting(group)) return t("attention.waitingForAgent");
-  const reason = sharedAttentionReason(group);
-  return reason ? t(attentionReasonKeys[reason], { count: group.items.length }) : t("attention.groupMixed");
+function groupLabel(group: AttentionItemGroup): string {
+  return groupWaiting(group)
+    ? t("attention.waitingForAgent")
+    : t(attentionReasonKeys[group.reason], { count: group.count });
 }
 
-function groupPreview(group: AttentionGroup): AttentionItem[] {
-  return group.items.slice(0, ATTENTION_GROUP_PREVIEW);
-}
-
-function isGroupOpen(group: AttentionGroup): boolean {
+function isGroupOpen(group: AttentionItemGroup): boolean {
   return openGroupIds.value.includes(group.id);
 }
 
-function toggleGroup(group: AttentionGroup): void {
+function toggleGroup(group: AttentionItemGroup): void {
   openGroupIds.value = isGroupOpen(group)
     ? openGroupIds.value.filter((id) => id !== group.id)
     : [...openGroupIds.value, group.id];
@@ -276,48 +259,46 @@ defineExpose({ reveal });
       :description="suppressedCount ? t('attention.suppressedDescription') : t('attention.emptyDescription')"
     />
     <ul v-else-if="entries.length" class="attention__list" :aria-label="t('attention.list')">
-      <template v-for="entry in entries" :key="entry.type === 'item' ? entry.item.id : entry.group.id">
+      <template v-for="entry in entries" :key="entry.id">
         <AttentionItemRow
-          v-if="entry.type === 'item'"
-          :item="entry.item"
+          v-if="!isAttentionItemGroup(entry)"
+          :item="entry"
           :view="view"
-          :waiting="isWaiting(entry.item)"
+          :waiting="isWaiting(entry)"
           :saving="saving"
-          :reviewing="isReviewing(entry.item.sourceId)"
-          @review="review({ id: entry.item.sourceId, projectId: entry.item.projectId }, $event)"
-          @preference="changePreference(entry.item, $event)"
+          :reviewing="isReviewing(entry.sourceId)"
+          @review="review({ id: entry.sourceId, projectId: entry.projectId }, $event)"
+          @preference="changePreference(entry, $event)"
         />
         <li v-else class="attention__group" data-testid="attention-group">
           <UiBoxRow
             tag="div"
             wrap-trailing
             class="attention__group-row"
-            :title="groupTitle(entry.group)"
-            :meta="groupMeta(entry.group)"
+            :title="groupTitle(entry)"
+            :meta="groupMeta(entry)"
           >
             <template #trailing>
-              <UiLabel :tone="groupWaiting(entry.group) ? 'accent' : 'attention'">{{
-                groupLabel(entry.group)
-              }}</UiLabel>
+              <UiLabel :tone="groupWaiting(entry) ? 'accent' : 'attention'">{{ groupLabel(entry) }}</UiLabel>
               <UiButton
                 size="sm"
-                :icon="isGroupOpen(entry.group) ? ChevronDown : ChevronRight"
-                :aria-expanded="isGroupOpen(entry.group)"
-                @click="toggleGroup(entry.group)"
+                :icon="isGroupOpen(entry) ? ChevronDown : ChevronRight"
+                :aria-expanded="isGroupOpen(entry)"
+                @click="toggleGroup(entry)"
                 >{{
-                  isGroupOpen(entry.group)
+                  isGroupOpen(entry)
                     ? t("attention.collapseGroup")
-                    : t("attention.expandGroup", { count: groupPreview(entry.group).length })
+                    : t("attention.expandGroup", { count: entry.preview.length })
                 }}</UiButton
               >
-              <UiButton size="sm" :to="attentionGroupRoute(entry.group)" :trailing-icon="ArrowRight">{{
+              <UiButton size="sm" :to="attentionGroupRoute(entry)" :trailing-icon="ArrowRight">{{
                 t("attention.openSource")
               }}</UiButton>
             </template>
           </UiBoxRow>
-          <ul v-if="isGroupOpen(entry.group)" class="attention__children" :aria-label="groupTitle(entry.group)">
+          <ul v-if="isGroupOpen(entry)" class="attention__children" :aria-label="groupTitle(entry)">
             <AttentionItemRow
-              v-for="child in groupPreview(entry.group)"
+              v-for="child in entry.preview"
               :key="child.id"
               nested
               :item="child"
@@ -328,12 +309,8 @@ defineExpose({ reveal });
               @review="review({ id: child.sourceId, projectId: child.projectId }, $event)"
               @preference="changePreference(child, $event)"
             />
-            <li v-if="entry.group.items.length > ATTENTION_GROUP_PREVIEW" class="attention__more">
-              {{
-                groupsComplete
-                  ? t("attention.groupMore", { count: entry.group.items.length - ATTENTION_GROUP_PREVIEW })
-                  : t("attention.groupMoreUnknown")
-              }}
+            <li v-if="entry.count > entry.preview.length" class="attention__more">
+              {{ t("attention.groupMore", { count: entry.count - entry.preview.length }) }}
             </li>
           </ul>
         </li>
@@ -344,7 +321,7 @@ defineExpose({ reveal });
     </p>
     <UiFlash v-if="moreError" tone="danger">{{ moreError }}</UiFlash>
     <template v-if="footed" #footer>
-      <span data-testid="attention-shown">{{ t("attention.shownOf", { shown: items.length, count: listTotal }) }}</span>
+      <span data-testid="attention-shown">{{ t("attention.shownOf", { shown: shownCount, count: listTotal }) }}</span>
       <UiButton
         v-if="hasMore"
         size="sm"

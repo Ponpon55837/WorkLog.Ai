@@ -10,8 +10,10 @@ import {
   namedIndexForm,
   type NamedReadIndex,
 } from "../../packages/storage/src/database-schema.js";
+import { isGroupedAttentionKind } from "../../packages/core/src/index.js";
+import { ATTENTION_STREAMS } from "../../packages/storage/src/attention-streams.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { attentionPage } from "../helpers/attention-pages.js";
+import { attentionPage, shownReminders } from "../helpers/attention-pages.js";
 import { buildProjections, rebuildSearch } from "../helpers/build-projections.js";
 import { capture, expectBoundedPlan, planFacts } from "../helpers/query-plan.js";
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
@@ -288,7 +290,7 @@ describe("Sessions list query plans", () => {
       store.close();
       // Puts the project's unfinished items away, then lists what is put away.
       const putAwayOutstanding = (opened: WorkIntelligenceStore, projectId: string) => {
-        const [item] = attentionPage(opened, { projectId, kind: "outstanding" }).items;
+        const [item] = shownReminders(attentionPage(opened, { projectId, kind: "outstanding" }).items);
         if (item)
           opened.updateAttentionPreference({
             ...{ projectId, kind: item.kind, sourceId: item.sourceId, sourceRevision: item.sourceRevision },
@@ -634,6 +636,31 @@ describe("Sessions list query plans", () => {
         }),
       );
       expect(facts.detail).not.toContain("idx_sessions_completed");
+    }
+  });
+
+  it("reads the groups of the waiting list and their counts through the named indexes, whatever is stored", () => {
+    const { f } = seeded();
+    buildProjections(f.store);
+    const grouped = ATTENTION_STREAMS.filter(({ kind }) => isGroupedAttentionKind(kind));
+    expect(grouped).toHaveLength(6);
+    // One column list each; what tells the two apart is what they select.
+    const [group, count] = [/ORDER BY 1 DESC, 2 DESC$/, /AS count FROM parts$/];
+    const calls = capture(f.db, /\bparts\(p\) AS MATERIALIZED/, () => attentionPage(f.store, {}));
+    for (const { index, reason, where } of grouped) {
+      const own = calls.filter(({ sql }) => sql.includes(`INDEXED BY ${index}`) && sql.includes(where("")));
+      for (const [name, form] of Object.entries({ group, count })) {
+        const label = `${index} ${reason} (${name})`;
+        const call = own.find(({ sql }) => form.test(sql));
+        expect(call, label).toBeDefined();
+        const facts = planFacts(f.db, call!);
+        expect(facts.detail, label).toMatch(
+          new RegExp(`SEARCH \\w+ USING (COVERING )?INDEX ${index} \\([^)]*project(_id)?=\\?`),
+        );
+        // Only the projects themselves are walked.
+        const scans = facts.detail.split("\n").filter((step) => step.startsWith("SCAN"));
+        expect(scans, `${label}\n${facts.detail}`).toEqual(["SCAN parts"]);
+      }
     }
   });
 

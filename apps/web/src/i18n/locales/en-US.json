@@ -2312,13 +2312,6 @@
     "expandGroup": "Show first {count}",
     "collapseGroup": "Collapse",
     "groupMore": "{count} more; use Open source to see them",
-    "groupTitlesPartial": {
-      "decision": "{project} · Decisions to confirm",
-      "knowledge": "{project} · Knowledge to check",
-      "knowledgePage": "{project} · Knowledge pages to maintain"
-    },
-    "groupMoreUnknown": "More; use Open source to see them",
-    "groupMixed": "Needs attention",
     "mergedRows": "Merged into {rows} row|Merged into {rows} rows",
     "viewPutAway": "Reminder view · {count} put away",
     "sourcePending": "{source} are still being updated, so some reminders may not be listed yet. Look again shortly.",

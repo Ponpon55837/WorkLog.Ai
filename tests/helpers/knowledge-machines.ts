@@ -3,8 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, vi } from "vitest";
+import type { AttentionItem } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyReminder } from "./attention-pages.js";
 import { importThrough, type ImportPath } from "./import-paths.js";
 
 export interface Machine {
@@ -67,10 +69,8 @@ export function carry(from: Machine, to: Machine, path: ImportPath = "bundle"): 
   });
 }
 
-export function forkReminders(m: Machine) {
-  const result = m.store.getAttention({ kind: "knowledge" });
-  if (result.outcome !== "attention") throw new Error(result.outcome);
-  return result.items.filter((item) => item.reason === "forked");
+export function forkReminders(m: Machine): AttentionItem[] {
+  return everyReminder(m.store, { kind: "knowledge" }).filter((item) => item.reason === "forked");
 }
 
 export function activeRules(m: Machine) {

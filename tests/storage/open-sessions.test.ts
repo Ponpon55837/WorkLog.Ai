@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { expectOpenSessions } from "../helpers/open-sessions.js";
 import { copySample } from "../helpers/sample-copy.js";
+import { shownReminders } from "../helpers/attention-pages.js";
 
 const SAMPLES = join(import.meta.dirname, "../fixtures/upgrade");
 const TIME = "2026-01-01T00:00:00.000Z";
@@ -127,7 +128,7 @@ describe("the Sessions with an open decision or item (migration 86)", () => {
     });
     const listed = here.getAttention({ projectId });
     if (listed.outcome !== "attention") throw new Error("Expected reminders.");
-    for (const { kind, sourceId, sourceRevision } of listed.items)
+    for (const { kind, sourceId, sourceRevision } of shownReminders(listed.items))
       here.updateAttentionPreference({
         projectId,
         kind,

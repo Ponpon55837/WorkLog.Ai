@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AttentionPreferenceError } from "../../packages/storage/src/attention-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import type { AttentionItem } from "../../packages/core/src/index.js";
+import { attentionPage, shownReminders } from "../helpers/attention-pages.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
@@ -85,9 +87,8 @@ describe("attention REST boundary", () => {
   });
   it("validates and commits Web display intents, enforcing source and preference CAS", async () => {
     const { baseUrl, store, project } = await setup();
-    const result = store.getAttention({ projectId: project.id, kind: "decision" });
-    if (result.outcome !== "attention") throw new Error("Missing fixture attention");
-    const item = result.items[0]!;
+    const { items } = attentionPage(store, { projectId: project.id, kind: "decision" });
+    const [item] = shownReminders(items) as [AttentionItem];
     const input = {
       projectId: project.id,
       kind: item.kind,
