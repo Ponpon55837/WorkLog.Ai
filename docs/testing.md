@@ -742,7 +742,7 @@ W 資料庫由 `packages/storage/bench/lib/synthetic-window.mjs` 以舊版建置
 | --- | --- |
 | 時鐘跟著真實經過時間走（每次的毫秒不同，`session.revision` 這類雜湊 `updated_at` 的值也跟著不同） | 每個層級用邏輯時鐘（`pinClock(FIXTURE_NOW, { logical: true })`，每讀一次時鐘前進 1 毫秒），從層級自己的起點開始；`child.mjs` 帶 `--body` 時也用邏輯時鐘 |
 | `change_revisions.database_id`（遷移用 `randomblob` 寫入，cursor 綁著它） | 產生資料後改成常數（`run.mjs` 的 `SYNTHETIC_DATABASE_ID`） |
-| 專案根目錄（每次是新的暫存目錄，隨機名稱） | 回答裡出現這個目錄的文字，在欄裡寫成 `@root`；回答本身與真實路徑不改 |
+| 專案根目錄（每次是新的暫存目錄，隨機名稱；不論 `TMPDIR` 多長都補到 128 個字元，`fixtureRoot`，因為預算按存下的長度計） | 回答裡出現這個目錄的文字，在欄裡寫成 `@root`；回答本身與真實路徑不改 |
 | 子行程的雜湊鹽（每次隨機） | 合成模式用固定鹽（`SYNTHETIC_SALT`）；真實副本模式維持每次隨機 |
 
 只有合成模式（`--tier=W,S,M` 與 `--determinism`）改了；真實副本模式（`--real-copy`）、計時模式（`--time`）與端點模式（`--endpoint`）的程式路徑沒有改。
