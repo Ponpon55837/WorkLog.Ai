@@ -33,16 +33,17 @@ export function usesExclusiveLocking(db: DatabaseSync): boolean {
 }
 
 /**
- * `attempt` again, `POLL_MS` apart and without holding the thread, while it finds the database at `path` busy and a long
- * write on it is announced; `LongWriteInProgressError` once `deadline` (`performance.now()`) has passed. Any other
- * failure, a busy database nobody announced included, goes up at once. `attempt` itself is not to wait.
+ * `attempt(0)` again, `POLL_MS` apart and without holding the thread, while it finds the database at `path` busy and a
+ * long write on it is announced; `LongWriteInProgressError` once `deadline` (`performance.now()`) has passed. Busy with
+ * nobody announcing: `attempt(B)` once. The argument is how long the attempt may wait for a lock, in ms.
  */
-export async function outwaitLongWrite<T>(path: string, deadline: number, attempt: () => T): Promise<T> {
+export async function outwaitLongWrite<T>(path: string, deadline: number, attempt: (waitMs: number) => T): Promise<T> {
   for (;;) {
     try {
-      return attempt();
+      return attempt(0);
     } catch (error) {
-      if (!isDatabaseBusyError(error) || !isLongWriteAnnounced(databaseName(path))) throw error;
+      if (!isDatabaseBusyError(error)) throw error;
+      if (!isLongWriteAnnounced(databaseName(path))) return attempt(DEFAULT_BUSY_TIMEOUT_MS);
       if (performance.now() >= deadline) throw new LongWriteInProgressError({ cause: error });
     }
     await sleep(POLL_MS);
