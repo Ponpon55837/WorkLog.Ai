@@ -1277,12 +1277,14 @@ export class KnowledgeService {
   }
 
   public searchKnowledge(options: KnowledgeQuery = {}): KnowledgeQueryResult | KnowledgeSkippedResult {
-    const result = this.dependencies.searchKnowledge(options);
-    if (result.outcome !== "knowledge") return result;
-    const scans: PendingCompleteness[] = [];
-    const items = this.withKnowledgeTrustMany(result.items, scans);
-    const pending = result.completeness ?? scans[0];
-    return { ...result, items, ...(pending ? { completeness: pending } : {}) };
+    return this.listing(() => {
+      const result = this.dependencies.searchKnowledge(options);
+      if (result.outcome !== "knowledge") return result;
+      const scans: PendingCompleteness[] = [];
+      const items = this.withKnowledgeTrustMany(result.items, scans);
+      const pending = result.completeness ?? scans[0];
+      return { ...result, items, ...(pending ? { completeness: pending } : {}) };
+    });
   }
 
   /**
@@ -1291,31 +1293,39 @@ export class KnowledgeService {
    * (`KeysetBudget.exact`, filter and refine), and that trust is the one the page returns.
    */
   public searchKnowledgeByCursor(options: KnowledgeCursorQuery = {}): KnowledgeCursorQueryResult {
-    const trusted = new Map<string, KnowledgeRecord>();
-    const scans: PendingCompleteness[] = [];
-    const withTrust = (items: readonly KnowledgeRecord[]): KnowledgeRecord[] => {
-      for (const item of this.withKnowledgeTrustMany(
-        items.filter((each) => !trusted.has(each.id)),
-        scans,
-      ))
-        trusted.set(item.id, item);
-      return items.map((item) => trusted.get(item.id)!);
-    };
-    const { budget } = options;
-    const result = this.dependencies.searchKnowledgeByCursor({
-      ...options,
-      ...(budget
-        ? {
-            budget: {
-              ...budget,
-              exact: (items) => (budget.exact ? budget.exact(withTrust(items)) : withTrust(items).map(budget.weigh)),
-            },
-          }
-        : {}),
+    return this.listing(() => {
+      const trusted = new Map<string, KnowledgeRecord>();
+      const scans: PendingCompleteness[] = [];
+      const withTrust = (items: readonly KnowledgeRecord[]): KnowledgeRecord[] => {
+        for (const item of this.withKnowledgeTrustMany(
+          items.filter((each) => !trusted.has(each.id)),
+          scans,
+        ))
+          trusted.set(item.id, item);
+        return items.map((item) => trusted.get(item.id)!);
+      };
+      const { budget } = options;
+      const result = this.dependencies.searchKnowledgeByCursor({
+        ...options,
+        ...(budget
+          ? {
+              budget: {
+                ...budget,
+                exact: (items) => (budget.exact ? budget.exact(withTrust(items)) : withTrust(items).map(budget.weigh)),
+              },
+            }
+          : {}),
+      });
+      if (result.outcome !== "knowledge") return result;
+      const items = withTrust(result.items);
+      return { ...result, items, completeness: combineCompleteness(result.completeness, scans) };
     });
-    if (result.outcome !== "knowledge") return result;
-    const items = withTrust(result.items);
-    return { ...result, items, completeness: combineCompleteness(result.completeness, scans) };
+  }
+
+  /** The records a list picks and what it says of each are of one snapshot, so none is picked as stale and not marked. */
+  private listing<T>(read: () => T): T {
+    catchUpStaleness(this.db, this.readOnly);
+    return runReadTransaction(this.db, read);
   }
 
   /** After the commit and outside the write lock; any failure leaves the result as it is. */

@@ -11,6 +11,7 @@ import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { ReadScope } from "../../packages/storage/src/read-scope.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { withInterleavedCommits } from "../helpers/interleaved-commits.js";
 import { WaitingHistory, waitingTruths } from "../helpers/knowledge-waiting-world.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { all } from "../helpers/projector-toy.js";
@@ -308,6 +309,42 @@ describe("a reader of what later work says", () => {
     other.prepare("UPDATE sessions SET voided_at = NULL WHERE id = ?").run(w.later.id);
     expect(list()).toEqual({ flagged: true, completeness: undefined });
   });
+
+  it.each(["searchKnowledge", "searchKnowledgeForAgent"] as const)(
+    "%s: lists no rule as stale without the mark, wherever another connection confirms it during the read",
+    (name) => {
+      const seen = { marked: 0, left: 0 };
+      for (let at = 0; ; at += 1) {
+        const w = world();
+        const other = new WorkIntelligenceStore(join(w.directory, "w.sqlite"));
+        others.push(other);
+        let statement = 0;
+        const confirm = () => {
+          if (statement++ !== at) return;
+          other.finalizeSession({
+            projectRoot: w.root,
+            idempotencyKey: "applied",
+            title: "Applied",
+            summary: "Applied.",
+            changedFiles: [],
+            appliedKnowledgeIds: [w.stale],
+            completedAt: "2031-02-01T00:00:00.000Z",
+          });
+          buildProjections(other);
+        };
+        const { value: answer } = withInterleavedCommits(w.db, confirm, { catchUp: () => undefined }, () =>
+          w.store[name]({ projectRoot: w.root, possiblyStale: true }),
+        );
+        if (answer.outcome !== "knowledge") throw new Error(answer.outcome);
+        expect(answer.items.filter((item) => !item.possiblyStale && !item.review)).toEqual([]);
+        if (answer.items.length > 0) seen.marked += 1;
+        else seen.left += 1;
+        // The read ran fewer statements than the confirmation waited for: every place was tried.
+        if (statement <= at) break;
+      }
+      expect(Math.min(seen.marked, seen.left)).toBeGreaterThan(0);
+    },
+  );
 
   it("no longer flags a rule confirmed after the change, and again after a newer one", () => {
     const w = world();
