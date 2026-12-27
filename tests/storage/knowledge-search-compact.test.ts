@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgeCursorQuery } from "../../packages/core/src/index.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 
@@ -138,5 +139,27 @@ describe("compact Knowledge search", () => {
       outcome: "skipped",
       projectStatus: "paused",
     });
+  });
+});
+
+describe("the paged Knowledge list of one project", () => {
+  it.each([{}, { query: "orchard" }])("reads no other tracked project (%o)", (words) => {
+    const { store, root, project, db } = setup();
+    const list = () => {
+      const { value, totals } = withReadProbe(db, () =>
+        store.searchKnowledge({ projectId: project.id, page: 1, pageSize: 2, ...words }),
+      );
+      if (value.outcome !== "knowledge") throw new Error(`Expected a Knowledge result; got ${value.outcome}.`);
+      return { projects: value.projects.map(({ id }) => id), executions: totals.executions, rows: totals.rows };
+    };
+    const alone = list();
+    for (let index = 0; index < 5; index += 1) {
+      const other = store.addProject(`Other ${index}`, `${root}-other-${index}`);
+      store.updateProject(other.id, { status: "tracked" });
+    }
+    expect(alone.projects).toEqual([project.id]);
+    expect(list()).toEqual(alone);
+    const everywhere = store.searchKnowledge(words);
+    expect(everywhere.outcome === "knowledge" && everywhere.projects).toHaveLength(6);
   });
 });
