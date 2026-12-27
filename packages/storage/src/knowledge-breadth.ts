@@ -49,12 +49,15 @@ export interface BreadthWindow {
   readonly sessions: number;
   readonly truncated: boolean;
   readonly sessionsOf: ReadonlyMap<string, readonly number[]>;
+  /** A file of it in the form the project's patterns are compared with, worked out once. */
+  readonly comparedAs: (file: string) => string;
 }
 
 /** `undefined` when the stored lists are too long to read within the budget. */
 export function breadthWindowOf(
   db: DatabaseSync,
   projectId: string,
+  context: PathContext,
   budget: AppliesToBudget,
 ): BreadthWindow | undefined {
   const rows = db
@@ -79,6 +82,18 @@ export function breadthWindowOf(
     sessions: Math.min(rows.length, BREADTH_SCAN_LIMIT),
     truncated: rows.length > BREADTH_SCAN_LIMIT,
     sessionsOf,
+    comparedAs: comparedOnce(context),
+  };
+}
+
+function comparedOnce(context: PathContext): (file: string) => string {
+  const compared = new Map<string, string>();
+  return (file) => {
+    const held = compared.get(file);
+    if (held !== undefined) return held;
+    const path = comparableFile(file, context);
+    compared.set(file, path);
+    return path;
   };
 }
 
@@ -87,7 +102,7 @@ export function breadthWindowOf(
  * project and one context. `undefined` when the budget ran out. The write-time scan and the labels of a list share it.
  */
 export function touchedInWindow(
-  { sessionsOf }: BreadthWindow,
+  { sessionsOf, comparedAs }: BreadthWindow,
   subjects: readonly Subject[],
   budget: AppliesToBudget,
 ): ReadonlyMap<string, number> | undefined {
@@ -96,7 +111,7 @@ export function touchedInWindow(
   const touched = new Map(subjects.map(({ id }) => [id, new Set<number>()]));
   for (const [file, sessions] of sessionsOf) {
     if (!chargeNormalizePath(budget, file, [context])) return undefined;
-    const path = comparableFile(file, context);
+    const path = comparedAs(file);
     for (const subject of candidatesOf(path)) {
       const matches = subject.matches(path, budget);
       if (budget.exhausted || !chargeAppliesTo(budget, sessions.length)) return undefined;
@@ -125,7 +140,7 @@ export function scanAppliesToBreadth(
 ): AppliesToBreadthScan {
   const subject = subjectOf(context, appliesTo);
   if (subject.patterns.length === 0) return { broad: false, unchecked: false };
-  const window = breadthWindowOf(db, projectId, createAppliesToBudget());
+  const window = breadthWindowOf(db, projectId, subject.context, createAppliesToBudget());
   const touched = window && touchedInWindow(window, [subject], createAppliesToBudget());
   if (!touched) return { broad: false, unchecked: true };
   const { sessions, truncated } = window;

@@ -8,6 +8,7 @@ import { laterChanges, newestChanges } from "../../packages/storage/src/knowledg
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { ReadScope } from "../../packages/storage/src/read-scope.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { WaitingHistory, waitingTruths } from "../helpers/knowledge-waiting-world.js";
@@ -454,5 +455,110 @@ describe("the statements that find what changed", () => {
     const held = all<{ key: string }>(w.db, "SELECT path_key AS key FROM path_stats WHERE path_key LIKE 'src/odd/%'");
     expect(held).toHaveLength(names.length);
     expect(laterChanges(w.db, [rule]).get(rule)![0]!.paths).toEqual(held.map(({ key }) => key).sort());
+  });
+});
+
+describe("the breadth of what an answer flags", () => {
+  /** More flagged rules than one section of a context shows, and a window a third of whose Sessions one of them covers. */
+  function flaggedWorld() {
+    const w = world();
+    const rules = Array.from({ length: 12 }, (_, i) => w.rule([`lib/${i}/**`]));
+    buildProjections(w.store);
+    rules.forEach((_, i) => w.session([`lib/${i}/A.ts`, `lib/${i % 3}/b.ts`, `${w.root}/lib/0/c.ts`]));
+    buildProjections(w.store);
+    return { ...w, rules };
+  }
+  const FOCUSES = [
+    {},
+    { task: "orchard ladder" },
+    { paths: ["lib/1/A.ts"] },
+    { task: "orchard ladder", paths: ["lib/1/A.ts"] },
+  ];
+  const windowReads = (db: DatabaseSync, read: () => unknown) =>
+    [...withReadProbe(db, read).totals.bySql]
+      .filter(([sql]) => sql.startsWith("SELECT changed_files_json FROM sessions"))
+      .reduce((sum, [, { executions }]) => sum + executions, 0);
+  const contextOf = (w: World, focus = {}) => {
+    const answer = w.store.getContext(w.root, focus);
+    if (answer.outcome !== "context") throw new Error(answer.outcome);
+    return { ...answer, clock: undefined };
+  };
+  const broadOf = (w: World) =>
+    contextOf(w).recentKnowledge.flatMap(({ id, staleReason }) => (staleReason === "broad_applies_to" ? [id] : []));
+
+  it("reads the project's newest Sessions once for a context, whatever its sections", () => {
+    const w = flaggedWorld();
+    for (const focus of FOCUSES) expect(windowReads(w.db, () => w.store.getContext(w.root, focus))).toBe(1);
+  });
+
+  it("is the same as read for each section", () => {
+    const w = flaggedWorld();
+    for (const focus of FOCUSES) {
+      const shared = contextOf(w, focus);
+      const unshared = vi.spyOn(ReadScope.prototype, "mapOf").mockReturnValue(undefined);
+      const each = contextOf(w, focus);
+      unshared.mockRestore();
+      expect(JSON.stringify(shared)).toBe(JSON.stringify(each));
+    }
+    expect(broadOf(w).sort()).toEqual(w.rules.slice(0, 3).sort());
+  });
+
+  it("is of each project by itself", () => {
+    const w = flaggedWorld();
+    const other = join(w.directory, "other");
+    mkdirSync(other);
+    const { id } = w.store.addProject("other", other);
+    w.store.updateProject(id, { status: "tracked" });
+    const saved = w.store.recordKnowledge({
+      projectRoot: other,
+      idempotencyKey: "other-rule",
+      kind: "gotcha",
+      title: "Meadow gate",
+      body: "Meadow gate.",
+      appliesTo: ["lib/0/**"],
+    });
+    if (saved.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    w.store.finalizeSession({
+      projectRoot: other,
+      idempotencyKey: "other-session",
+      title: "Meadow",
+      summary: "Meadow.",
+      changedFiles: ["lib/0/c.ts"],
+      completedAt: "2031-02-01T00:00:00.000Z",
+    });
+    // As a list stored before the root was cut from it.
+    w.db
+      .prepare("UPDATE sessions SET changed_files_json = ? WHERE project_id = ?")
+      .run(JSON.stringify([`${other}/lib/0/c.ts`]), id);
+    buildProjections(w.store);
+    const scope = new ReadScope();
+    const asked = [...w.rules, saved.knowledge.id];
+    const apart = newestChanges(w.db, asked);
+    expect(apart.get(saved.knowledge.id)!.appliesToBreadth).toEqual({ share: 1, sessions: 1 });
+    expect(scope.run(() => [newestChanges(w.db, asked, scope), newestChanges(w.db, asked, scope)])).toEqual([
+      apart,
+      apart,
+    ]);
+  });
+
+  it("holds nothing for the next answer or for a write", () => {
+    const w = flaggedWorld();
+    expect(broadOf(w)).toHaveLength(3);
+    for (let i = 0; i < 30; i += 1) w.session(["elsewhere.ts"]);
+    const saved = w.store.recordKnowledge({
+      projectRoot: w.root,
+      idempotencyKey: "after",
+      kind: "gotcha",
+      title: "Orchard after",
+      body: "Orchard ladder.",
+      appliesTo: ["elsewhere.ts"],
+    });
+    expect(saved).toMatchObject({
+      warnings: [expect.stringContaining("70% of this project's recent Sessions (43 with")],
+    });
+    buildProjections(w.store);
+    if (saved.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    // The first rule is no longer among the newest shown; what covered 5 of 13 Sessions covers 5 of 43.
+    expect(broadOf(w)).toEqual([saved.knowledge.id]);
   });
 });

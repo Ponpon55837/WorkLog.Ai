@@ -60,6 +60,7 @@ import { readAuditPage, readChangesPage, readFeedbackPage, readHistoryCursorPage
 import { keysetScope } from "./query/keyset.js";
 import { cleanList, knowledgeColumns, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
+import type { ReadScope } from "./read-scope.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
 import {
@@ -372,6 +373,7 @@ export class KnowledgeService {
     private readonly dependencies: KnowledgeServiceDependencies,
     /** A read-only store writes nothing, so its reads do not catch the path projection up. */
     private readonly readOnly = false,
+    private readonly readScope?: ReadScope,
   ) {}
 
   public applyKnowledgeFeedback(
@@ -523,6 +525,7 @@ export class KnowledgeService {
         ? newestChanges(
             this.db,
             compared.map(({ id }) => id),
+            this.readScope,
           )
         : new Map();
     });
@@ -535,7 +538,7 @@ export class KnowledgeService {
     return readStaleness(this.db, [projectId], this.readOnly, ({ pending, told }) => {
       const state = pending ? { completeness: pending } : {};
       if (!told) return state;
-      const newest = newestChanges(this.db, [id]).get(id);
+      const newest = newestChanges(this.db, [id], this.readScope).get(id);
       const later = shownChanges(this.db, [id], 0).get(id);
       const broad = broadChangesSince(this.db, id);
       return {

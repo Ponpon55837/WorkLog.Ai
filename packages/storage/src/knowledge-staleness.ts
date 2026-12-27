@@ -13,7 +13,13 @@ import {
 } from "@work-intelligence/core";
 import { createAppliesToBudget, hasAppliesToSql } from "./applies-to-match.js";
 import { byRowid, throughIndex } from "./database-schema.js";
-import { appliesToBreadthOf, breadthWindowOf, isBroadAppliesTo, touchedInWindow } from "./knowledge-breadth.js";
+import {
+  appliesToBreadthOf,
+  breadthWindowOf,
+  isBroadAppliesTo,
+  touchedInWindow,
+  type BreadthWindow,
+} from "./knowledge-breadth.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
 import {
   comparable,
@@ -30,6 +36,7 @@ import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
 import { byIdList, idListJson, perTrackedProject } from "./query/single-candidate.js";
 import { pathsOfSession } from "./session-path-rows.js";
+import type { ReadScope } from "./read-scope.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
 
@@ -37,6 +44,8 @@ const SHOWN_PATHS = 5;
 
 /** The matching paths whose Sessions one statement reads: what is held at a time, whatever the history. */
 const PATHS_PER_READ = 500;
+
+const WINDOWS = Symbol("the breadth window of each project");
 
 /** The longest `pending` a reader of the flags can answer, for an answer that reserves its room. */
 export const WIDEST_LATER_CHANGE_PENDING = {
@@ -168,14 +177,30 @@ function countedPaths(
   return paths;
 }
 
+/** The window of the project of `subject`, one for all the reads of a `scope`: also that there is none to compare. */
+function breadthWindowIn(
+  scope: ReadScope | undefined,
+  db: DatabaseSync,
+  { projectId, context }: Subject,
+): BreadthWindow | undefined {
+  const shared = scope?.mapOf<{ window: BreadthWindow | undefined }>(WINDOWS);
+  const key = JSON.stringify([projectId, context.name, context.rootPath]);
+  const held = shared?.get(key);
+  if (held) return held.window;
+  const window = breadthWindowOf(db, projectId, context, createAppliesToBudget());
+  shared?.set(key, { window });
+  return window;
+}
+
 /** The reason and breadth of each stale Knowledge: labels only, without a breadth when it was too much to compare. */
 function breadthLabels(
   db: DatabaseSync,
   subjects: readonly Subject[],
+  scope: ReadScope | undefined,
 ): Map<string, Pick<KnowledgeStaleness, "reason" | "appliesToBreadth">> {
   const labels = new Map<string, Pick<KnowledgeStaleness, "reason" | "appliesToBreadth">>();
   for (const group of walkGroups(subjects)) {
-    const window = breadthWindowOf(db, group[0]!.projectId, createAppliesToBudget());
+    const window = breadthWindowIn(scope, db, group[0]!);
     const touched = window && touchedInWindow(window, group, createAppliesToBudget());
     for (const { id } of group) {
       const count = touched?.get(id) ?? 0;
@@ -191,7 +216,11 @@ function breadthLabels(
 }
 
 /** Those of `ids` that later work put in doubt, each with the newest change of what it covers. */
-export function newestChanges(db: DatabaseSync, ids: readonly string[]): Map<string, KnowledgeStaleness> {
+export function newestChanges(
+  db: DatabaseSync,
+  ids: readonly string[],
+  scope?: ReadScope,
+): Map<string, KnowledgeStaleness> {
   const rows = db
     .prepare(
       `SELECT ${PATTERN_ROW_SQL}, w.latest_at, w.latest_walk_seq, s.id AS session_id, s.title FROM json_each(?) AS ids
@@ -203,7 +232,7 @@ export function newestChanges(db: DatabaseSync, ids: readonly string[]): Map<str
     PatternRow & { latest_at: number; latest_walk_seq: number; session_id: string; title: string }
   >;
   const subjects = rows.map(toSubject);
-  const labels = breadthLabels(db, subjects);
+  const labels = breadthLabels(db, subjects, scope);
   const pathsOf = countedPaths(db, new Set(rows.map((row) => row.latest_walk_seq)));
   return new Map(
     rows.map((row, index) => {
