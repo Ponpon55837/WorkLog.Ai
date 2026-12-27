@@ -76,9 +76,10 @@ function derive(db: DatabaseSync, { id }: EntityRef): Derived {
  */
 function enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
   const [, walkSeq, completedAt, projectId] = after?.match(/^(\d+)\|([^|]*)\|(.*)$/s) ?? [null, "-1", "", "\u{10ffff}"];
-  const read = (where: string) => `SELECT * FROM (SELECT s.id, s.project_id, s.completed_at, s.walk_seq
-    FROM ${throughIndex("idx_sessions_project_completed_walk", "s")} WHERE ${where}
-    ORDER BY s.project_id DESC, s.completed_at, s.walk_seq LIMIT ?)`;
+  const read = (where: string) =>
+    `SELECT id, project_id, completed_at, walk_seq FROM (SELECT s.id, s.project_id, s.completed_at, s.walk_seq
+       FROM ${throughIndex("idx_sessions_project_completed_walk", "s")} WHERE ${where}
+       ORDER BY s.project_id DESC, s.completed_at, s.walk_seq LIMIT ?)`;
   const rows = db
     .prepare(
       `${read("s.project_id = ? AND (s.completed_at, s.walk_seq) > (?, ?)")}
