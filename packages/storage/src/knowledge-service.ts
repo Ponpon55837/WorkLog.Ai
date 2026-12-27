@@ -1765,8 +1765,7 @@ export class KnowledgeService {
     verdictId: VerdictId | undefined,
   ): JudgedWrite | KnowledgeVerdictRefusedResult {
     if (actor !== "agent" || !(planned.supersedesId || input.review)) return {};
-    const row = { id: planned.id, projectId: planned.projectId, status: "active", supersedesId: input.supersedesId! };
-    const archived = supersededKnowledge(this.db, [planned.id], new Map([[planned.id, row]]));
+    const archived = this.archivedBy({ ...planned, supersedesId: input.supersedesId! });
     const touched = verdictId ? archived.filter((id) => id !== input.supersedesId) : archived;
     const judged = judgeDirectWrite(this.db, {
       named: input.supersedesId!,
@@ -1777,6 +1776,12 @@ export class KnowledgeService {
     if ("refusal" in judged) return refusedVerdict(judged);
     if (verdictId) return { verdictId };
     return judged.verdict ? { verdictId: randomUUID(), direct: true } : {};
+  }
+
+  /** What `planned` would archive once it is active. */
+  private archivedBy(planned: { id: string; projectId: string; supersedesId: string | null }): string[] {
+    const { id, projectId, supersedesId } = planned;
+    return supersededKnowledge(this.db, [id], new Map([[id, { id, projectId, status: "active", supersedesId }]]));
   }
 
   /** Stores the verdict a general tool's write was; one an Agent review gave is stored by the review. */
@@ -1806,30 +1811,26 @@ export class KnowledgeService {
     input: UpdateKnowledgeInput,
     edited: boolean,
   ): { verdictId?: VerdictId } | KnowledgeVerdictRefusedResult {
-    const standing = personStanding(this.db, row.id);
     // The same status sent again, as after a lost answer, changes nothing.
     const archive = input.status === "archived" && row.status !== "archived";
     const restore = input.status === "active" && row.status !== "active";
-    let touched: string[] = [];
-    if (standing) {
-      if (archive || restore || edited || input.confirm) touched = [row.id];
-    } else if (restore) {
-      const planned = {
-        id: row.id,
-        projectId: row.project_id,
-        status: "active",
-        supersedesId: row.supersedes_id ?? null,
-      };
-      touched = supersededKnowledge(this.db, [row.id], new Map([[row.id, planned]]));
-    }
+    const changes = archive || restore || edited || input.confirm === true;
     const judged = judgeDirectWrite(this.db, {
       named: row.id,
-      touched,
+      touched: this.touchedByUpdate(row, { changes, restore }),
       alone: !edited && !restore && row.status === "active" && !(archive && input.confirm),
       review: input.review,
     });
     if ("refusal" in judged) return refusedVerdict(judged);
     return input.confirm || judged.verdict ? { verdictId: randomUUID() } : {};
+  }
+
+  /** What an update touches that may be a person's: the record they stand behind, else what restoring it would archive. */
+  private touchedByUpdate(row: KnowledgeRow, update: { changes: boolean; restore: boolean }): string[] {
+    if (personStanding(this.db, row.id)) return update.changes ? [row.id] : [];
+    return update.restore
+      ? this.archivedBy({ id: row.id, projectId: row.project_id, supersedesId: row.supersedes_id ?? null })
+      : [];
   }
 
   public setKnowledgeConvention(input: {
