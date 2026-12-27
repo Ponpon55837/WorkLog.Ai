@@ -129,6 +129,26 @@ describe("an import of what the database already holds", () => {
     }
   });
 
+  it.each(
+    IMPORT_PATHS.flatMap((path) => (["merge", "newer-wins"] as const).map((strategy) => [path, strategy] as const)),
+  )("changes nothing: decisions stored before a masking rule (%s, %s)", (path, strategy) => {
+    const target = database();
+    importThrough(path, target.store, rewritten(recorded(false).file(), "decisions", REWRITES["one fewer"]!), {});
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    target.using((db) => {
+      db.prepare("UPDATE session_decisions SET text = replace(text, 'decision', ?)").run(secret);
+      db.prepare("UPDATE sessions SET work_summary_json = replace(work_summary_json, 'decision\"', ?)").run(
+        `${secret}"`,
+      );
+    });
+    const before = target.all();
+    expect(JSON.stringify(before.session_decisions)).toContain(`Second ${secret}`);
+    expect(JSON.stringify(before.sessions)).toContain(`Third ${secret}`);
+
+    importThrough(path, target.store, target.file(), { strategy });
+    expect(target.all().session_decisions).toEqual(before.session_decisions);
+  });
+
   it.each<[string, (row: Record<string, unknown>) => void]>([
     ["position", (row) => (row.position = 7)],
     ["time it left the list", (row) => (row.retired_at = "2031-01-02T00:00:00.000Z")],
