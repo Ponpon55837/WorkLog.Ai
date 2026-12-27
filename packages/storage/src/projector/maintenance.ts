@@ -248,11 +248,10 @@ function purgeOwed(db: DatabaseSync, projections: readonly ProjectionDefinition[
  */
 export function finishDeletion(db: DatabaseSync, projections: readonly ProjectionDefinition[]): boolean {
   try {
-    if (!purgeOwed(db, projections)) return false;
+    return purgeOwed(db, projections) && rewriteFile(db);
   } catch {
     return false;
   }
-  return rewriteFile(db);
 }
 
 type PermanentDeletion<T> = T extends { readonly outcome: "skipped" } ? T : T & { fileRewritten: boolean };

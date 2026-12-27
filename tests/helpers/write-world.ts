@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
+import { databaseNameOf, isLongWriteAnnounced } from "../../packages/storage/src/database-open.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "./build-projections.js";
 import { contradictDirectly } from "./doubt-knowledge.js";
@@ -261,6 +262,9 @@ export const DISTURBANCES = {
 } as const satisfies Record<string, (w: WriteWorld) => void>;
 export type Disturbance = keyof typeof DISTURBANCES;
 
+/** Those that are long writes themselves: while the call has announced one, they are refused and nothing happens. */
+const LONG: ReadonlySet<Disturbance> = new Set(["delete", "recreate"]);
+
 /**
  * What a call finds after the disturbance once another process has read what it changed. A stale request is recovered by
  * whoever comes first, so a call that meets one answers as if a reader had: Answer(stale) = Answer(recovered).
@@ -427,7 +431,7 @@ export async function undisturbed(worlds: WriteWorlds, call: Call, entry: WriteE
 
 export type Undisturbed = Awaited<ReturnType<typeof undisturbed>>;
 
-/** What is wrong with the answer of a call disturbed after its commit: it is still the answer of the commit. */
+/** What is wrong with the answer of a call that nothing disturbed before its commit: it is the answer of the commit. */
 function wrongOnceStored(plain: Answer, answer: Answer, entry: WriteEntry): string[] {
   return committed(answer, entry) === committed(plain, entry) ? [] : [difference(plain, answer)];
 }
@@ -474,14 +478,19 @@ export async function disturbed(
     const w = worlds.open(entry);
     let count = 0;
     let left = "";
+    let kept = step.stored;
     watch(w.store.databaseHandle, () => {
       if (count++ !== at) return;
+      if (LONG.has(name) && isLongWriteAnnounced(databaseNameOf(w.store.databaseHandle)!)) {
+        kept = true;
+        return;
+      }
       act(w);
       left = stored(w);
     });
     const answer = await call(w, entry);
     const place = `${name} before step ${at} (${step.sql.replace(/\s+/gu, " ").slice(0, 60)}), ${step.stored ? "stored" : "not stored"}`;
-    const faults = step.stored
+    const faults = kept
       ? wrongOnceStored(plain.answer, answer, entry)
       : wrongBeforeStored(sequential, answer, holdsMore(w, left, settled, name), name);
     wrong.push(...faults.map((fault) => `${place}: ${fault}`));

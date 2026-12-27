@@ -69,8 +69,7 @@ export function clearFileRewriteDebt(db: DatabaseSync, revision = Number.MAX_SAF
 /**
  * Rewrites the database file after a committed deletion or masking, so that what it removed is not left in the file or
  * its `-wal`. VACUUM waits for another writer as the connection does. True only when it and the emptying of the WAL
- * after it finished, and then the debt is cleared; a failure is an answer, never thrown. O(size of the file), with up to
- * twice that in free disk space.
+ * after it finished, and then the debt is cleared. O(size of the file), with up to twice that in free disk space.
  *
  * The WAL is emptied first or nothing is rewritten: a reader that stays keeps every frame, so each try would add a copy
  * of the whole file to the WAL, and a VACUUM that fills the disk leaves no room to give those pages back.
