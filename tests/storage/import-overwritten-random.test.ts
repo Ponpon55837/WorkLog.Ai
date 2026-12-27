@@ -1,6 +1,7 @@
 // Random histories of one record on two or three computers, each import checked against an oracle of its own: which values
-// it must note, no other, and that a block a title shows no more is in no note of an import. Synthetic data only.
+// it must note, no other, and that a block a title shows no more is in no table of the computer. Synthetic data only.
 import { afterEach, describe, expect, it } from "vitest";
+import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
 import { ExchangedRecord, type Computer } from "../helpers/exchanged-record.js";
 import { randomFrom } from "../helpers/random-text.js";
 
@@ -76,16 +77,8 @@ function owed(was: Held, is: Held, history: Note[]): string[] {
   });
 }
 
-/** The rows that show the word though the title does not, but for the corrections of a title, which keep what they said. */
-function leaks(made: ExchangedRecord, on: Computer, word: string): string[] {
-  const tables = made.tablesHolding(on, word);
-  const events = on.db.prepare("SELECT details_json FROM work_events WHERE instr(details_json, ?) > 0").all(word);
-  const corrections = events.filter(({ details_json }) => {
-    const { field, source } = JSON.parse(String(details_json)) as Record<string, unknown>;
-    return field === "title" && source !== "import";
-  });
-  return tables.filter((table) => table !== "work_events" || corrections.length < events.length);
-}
+const everyRow = (on: Computer) =>
+  PROJECT_DATA_TABLES.map((table) => on.db.prepare(`SELECT * FROM ${table} ORDER BY id`).all());
 
 interface Counts {
   imports: number;
@@ -125,7 +118,7 @@ function story(seed: number, counts: Counts): void {
     if (kind === "correct" || !hide) return;
     for (const word of WORDS.filter((each) => text.includes(each))) {
       counts.hides += 1;
-      expect(leaks(made, on, word), `${word}\n${steps.join("\n")}`).toEqual([]);
+      expect(made.tablesHolding(on, word), `${word}\n${steps.join("\n")}`).toEqual([]);
     }
   };
 
@@ -152,9 +145,11 @@ function story(seed: number, counts: Counts): void {
     counts.notes += added.length;
     for (const word of changed ? WORDS : []) {
       if (valuesOf(to).title!.includes(word)) counts.shown += 1;
-      else expect(leaks(made, to, word), `${word}\n${steps.join("\n")}`).toEqual([]);
+      else expect(made.tablesHolding(to, word), `${word}\n${steps.join("\n")}`).toEqual([]);
     }
-    return changed;
+    const rows = everyRow(to);
+    expect(made.take(to, from, path, strategy).changed, steps.join("\n")).toBe(false);
+    expect(everyRow(to), steps.join("\n")).toEqual(rows);
   };
 
   for (let step = 6 + random(7); step > 0; step -= 1) {
