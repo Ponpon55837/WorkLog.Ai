@@ -16,13 +16,13 @@ import {
   type SessionProjectionResult,
   type SessionReadField,
   type SessionUnchangedResult,
-  type VerificationSummary,
   type WorkSessionRecord,
   type WorkSummarySections,
 } from "@work-intelligence/core";
 import { SESSION_REVISION_LENGTH, sessionDetailQuerySchema } from "@work-intelligence/schema";
 import {
   parseJson,
+  parseVerification,
   sessionCheckout,
   toEvent,
   toSnapshot,
@@ -293,7 +293,7 @@ export class SessionAgentReadService {
       (result.session.workSummary ??= {})[key] = value.filter((item): item is string => typeof item === "string");
     }
     if (selected.has("session.verification")) {
-      const verification = parseJson<VerificationSummary | undefined>(row.verification_json ?? null, undefined);
+      const verification = parseVerification(row.verification_json ?? null);
       if (verification) result.session.verification = verification;
       else unavailable.add("session.verification");
     }

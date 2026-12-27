@@ -134,7 +134,8 @@ function verificationStatus(text: unknown, skips: Set<SkipReason>): Verification
 
 /** A rename list element's two ends, or undefined when either is no path: then neither is taken. */
 export function renameEnds(item: unknown): { to: string; from?: string; renamed: boolean } | undefined {
-  const { path, previousPath, status } = (item ?? {}) as { path?: unknown; previousPath?: unknown; status?: unknown };
+  const { path, status, ...rest } = (item ?? {}) as { path?: unknown; previousPath?: unknown; status?: unknown };
+  const previousPath = rest.previousPath ?? undefined;
   if (typeof path !== "string" || (previousPath !== undefined && typeof previousPath !== "string")) return undefined;
   const to = pathExact(path);
   const from = previousPath === undefined ? undefined : pathExact(previousPath);
@@ -424,7 +425,7 @@ function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBat
 export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
-    version: 4,
+    version: 5,
     entityTypes: ["session", "knowledge", "project_path_inputs"],
     tables: ["session_path_sets", "knowledge_applies", "knowledge_waiting"],
     ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies", "knowledge_waiting"] },

@@ -64,14 +64,14 @@ const WORK_SUMMARY: ColumnShape = {
   expected: "不是有效的工作摘要：必須是物件，outcomes、scope、decisions、verification、nextSteps 若有就是文字清單。",
 };
 const UPDATE_LOG_CELL: ColumnShape = { schema: importedUpdateLogCellSchema, expected: "必須是物件。" };
-const VERIFICATION_EXPECTED =
-  "不是有效的驗證結果：必須是物件，有文字的 status，summary 若有就是文字，gaps 若有就是文字清單。";
-const VERIFICATION: ColumnShape = { schema: importedVerificationSchema, expected: VERIFICATION_EXPECTED };
-const OPTIONAL_VERIFICATION: ColumnShape = {
-  schema: importedVerificationSchema.nullable(),
-  expected: VERIFICATION_EXPECTED,
+const VERIFICATION: ColumnShape = {
+  schema: importedVerificationSchema,
+  expected: "不是有效的驗證結果：必須是物件，有文字的 status，summary 若有就是文字，gaps 若有就是文字清單。",
 };
-const SNAPSHOT_EXPECTED = "不是有效的知識內容：必須是物件。";
+const SNAPSHOT: ColumnShape = {
+  schema: importedKnowledgeSnapshotSchema,
+  expected: "不是有效的知識內容：必須是物件。",
+};
 const PAGE_SECTIONS: ColumnShape = {
   schema: importedKnowledgePageSectionsSchema,
   expected:
@@ -95,11 +95,11 @@ const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
       schema: importedChangedFileChangesSchema,
       expected: "不是有效的檔案變更：必須是清單，每筆有文字的 path，previousPath 若有就是文字。",
     },
-    verification_json: OPTIONAL_VERIFICATION,
+    verification_json: VERIFICATION,
   },
   // No reader looks for more than a field of it, and a value without one has none.
   work_events: { details_json: "any JSON" },
-  session_verification_updates: { previous_json: OPTIONAL_VERIFICATION, resulting_json: VERIFICATION },
+  session_verification_updates: { previous_json: VERIFICATION, resulting_json: VERIFICATION },
   session_work_summary_updates: {
     work_summary_json: UPDATE_LOG_CELL,
     previous_work_summary_json: UPDATE_LOG_CELL,
@@ -121,8 +121,8 @@ const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
   knowledge_pages: { sections_json: PAGE_SECTIONS },
   knowledge_page_versions: { sections_json: PAGE_SECTIONS },
   knowledge_audit: {
-    before_json: { schema: importedKnowledgeSnapshotSchema.nullable(), expected: SNAPSHOT_EXPECTED },
-    after_json: { schema: importedKnowledgeSnapshotSchema, expected: SNAPSHOT_EXPECTED },
+    before_json: SNAPSHOT,
+    after_json: SNAPSHOT,
     changed_fields_json: TEXT_LIST,
   },
   knowledge_feedback: { seen_json: "row checker" },
@@ -163,6 +163,19 @@ const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
   },
 };
 
+/**
+ * The columns that may be SQL NULL and whose JSON `null` an import stores as that: SQL readers ask `IS NULL`. The row
+ * checker takes no JSON `null` in the other columns that may be NULL.
+ */
+const NULL_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = {
+  sessions: ["verification_json"],
+  work_events: ["details_json"],
+  session_verification_updates: ["previous_json"],
+  knowledge: ["review_json", "convention_withdrawal_json"],
+  knowledge_audit: ["before_json"],
+  agent_review_requests: ["completion_pages_json"],
+};
+
 /** The same table by column, built once: the check runs for every row of a file. */
 const TABLE_SHAPES = new Map(
   Object.entries(IMPORTED_JSON_SHAPES).map(([table, columns]: [string, Record<string, Shape>]) => [
@@ -177,6 +190,16 @@ function hasShape(value: string, { schema }: ColumnShape): boolean {
   } catch {
     return false;
   }
+}
+
+function isJsonNull(value: ProjectDataRow[string] | undefined): boolean {
+  return typeof value === "string" && value.trim() === "null";
+}
+
+/** The row with each JSON `null` of `NULL_COLUMNS` as SQL NULL; the same row when it has none. */
+export function withoutJsonNulls(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
+  const columns = NULL_COLUMNS[table]?.filter((column) => isJsonNull(row[column])) ?? [];
+  return columns.length === 0 ? row : { ...row, ...Object.fromEntries(columns.map((column) => [column, null])) };
 }
 
 /**

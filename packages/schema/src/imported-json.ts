@@ -12,7 +12,8 @@ import { z } from "zod";
 // An import refuses nothing any version wrote, so these are wider than the `stored…Schema` of the same columns: no
 // length (masking may lengthen a text), no set of names (a retired status still reads), no refusal of a further key.
 // Every restriction names a reader that fails without it, or that would show the value as absent; a part no reader
-// needs is not restricted. JSON `null` is an absent value (`parseJson`), so an optional part may be null.
+// needs is not restricted. JSON `null` is an absent value (`parseJson`), so an optional part may be null, and so may
+// a column that has no SQL NULL to store it as; the others are stored as that before the check (`withoutJsonNulls`).
 
 const text = z.string();
 const anyList = z.array(z.unknown());
@@ -61,14 +62,14 @@ export const importedAppliesToSchema = z
   .max(MAX_STORED_APPLIES_TO_ENTRIES);
 
 /** Only `reportsOfColumns` reads the file's value, to make the usage reports the stored one is computed from. */
-export const importedKnowledgeReviewSchema = z
-  .looseObject({ at: text.nullish(), sessionId: text.nullish() })
-  .nullable();
+export const importedKnowledgeReviewSchema = z.looseObject({ at: text.nullish(), sessionId: text.nullish() });
 
 /** The sentence of `KnowledgeRow.vue` names all three, and shows `at` as a time. */
-export const importedConventionWithdrawalSchema = z
-  .looseObject({ at: text.refine((value) => readInstant(value).kind === "instant"), by: text, reason: text })
-  .nullable();
+export const importedConventionWithdrawalSchema = z.looseObject({
+  at: text.refine((value) => readInstant(value).kind === "instant"),
+  by: text,
+  reason: text,
+});
 
 /** The history shows a snapshot field by field as it is stored; `toKnowledgeAudit` would show a list as an empty one. */
 export const importedKnowledgeSnapshotSchema = z.record(z.string(), z.unknown());
@@ -84,9 +85,7 @@ export const importedReportBlocksSchema = z.array(
 );
 
 /** `parseStoredPages` reads a list with any other page as not stored. */
-export const importedAgentReviewPagesSchema = z
-  .array(z.looseObject({ slug: text, title: text, reasons: anyList }))
-  .nullable();
+export const importedAgentReviewPagesSchema = z.array(z.looseObject({ slug: text, title: text, reasons: anyList }));
 
 /** `matchVerdicts` of the MCP receipt finds a verdict's result by both. */
 export const importedAgentReviewResultsSchema = z.array(z.looseObject({ itemKind: text, itemId: text }));

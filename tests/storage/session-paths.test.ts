@@ -388,7 +388,7 @@ describe("what cannot be read", () => {
       column: "changed_file_changes_json",
       value: '[null,{"path":"b.ts","previousPath":null},{"path":"c.ts","previousPath":""}]',
       reasons: ["invalid_path"],
-      paths: ["kept.ts"],
+      paths: ["b.ts", "kept.ts"],
     },
     { column: "verification_json", value: "[", reasons: ["invalid_json"], paths: ["kept.ts"] },
     { column: "verification_json", value: "null", reasons: ["invalid_json"], paths: ["kept.ts"] },

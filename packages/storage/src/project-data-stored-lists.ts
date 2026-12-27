@@ -19,7 +19,7 @@ import {
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { redactRow } from "./project-data-export.js";
-import { jsonShapeIssue } from "./project-data-json-shapes.js";
+import { jsonShapeIssue, withoutJsonNulls } from "./project-data-json-shapes.js";
 
 interface StoredListIssue {
   path: (string | number)[];
@@ -194,7 +194,8 @@ export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): 
 }
 
 /**
- * The row an import stores, and what masking it hid: the file's row with its list in its one spelling, masked once.
+ * The row an import stores, and what masking it hid: the file's row with its list and its JSON nulls in their one
+ * spelling, masked once.
  * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and never changes what
  * stands between a list's entries, so the result `y` is compact and `redactRow(y)` is `y` itself: an export, which
  * masks every row, writes `y`, and a row an import stored imports again as the same row. Masking reads a
@@ -205,7 +206,7 @@ export function importedForm(
   table: ProjectDataTable,
   input: ProjectDataRow,
 ): { row: ProjectDataRow; redactions: ReturnType<typeof redactRow>["redactions"] } {
-  return redactRow(table, compactStoredLists(table, input), redactArchitectureDiagramSource);
+  return redactRow(table, compactStoredLists(table, withoutJsonNulls(table, input)), redactArchitectureDiagramSource);
 }
 
 /**

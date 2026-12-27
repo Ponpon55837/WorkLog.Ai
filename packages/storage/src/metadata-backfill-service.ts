@@ -39,6 +39,7 @@ import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./cha
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { failStalledRequests, markActive, markRead, type RequestQueue } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
+import { parseJson } from "./stored-json.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
@@ -199,17 +200,6 @@ const BACKFILL_CONTEXT_BY_POSITION: KeysetSpec<ContextRow> = {
   maxLimit: BACKFILL_CONTEXT_PAGE_LIMIT,
 };
 
-function parseJson<T>(value: string | null, fallback: T): T {
-  if (!value) {
-    return fallback;
-  }
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}
-
 function toMetadataBackfillRequest(row: MetadataBackfillRequestRow): MetadataBackfillRequest {
   return {
     ...metadataBackfillRequestFields(row),
@@ -257,15 +247,7 @@ function toMetadataBackfillItem(
   row: MetadataBackfillRow,
   mapSession: (row: SessionRow) => WorkSessionRecord,
 ): MetadataBackfillItem {
-  const mapped = mapSession(row);
-  // Legacy or hand-edited rows may hold JSON `null`, which parseJson returns as-is.
-  const session = {
-    ...mapped,
-    changedFiles: Array.isArray(mapped.changedFiles) ? mapped.changedFiles : [],
-    changedFilesProvenance: Array.isArray(mapped.changedFilesProvenance) ? mapped.changedFilesProvenance : [],
-    changedFileChanges: Array.isArray(mapped.changedFileChanges) ? mapped.changedFileChanges : [],
-    verification: mapped.verification ?? undefined,
-  };
+  const session = mapSession(row);
   const gaps = [
     ...(!isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed)
       ? ["changed_files" as const]

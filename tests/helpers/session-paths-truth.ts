@@ -110,9 +110,9 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
       entry !== null &&
       typeof entry === "object" &&
       typeof entry.path === "string" &&
-      (!("previousPath" in entry) || typeof entry.previousPath === "string");
+      ((entry.previousPath ?? null) === null || typeof entry.previousPath === "string");
     const to = shaped ? exactOf(entry.path as string) : undefined;
-    const from = shaped && "previousPath" in entry ? exactOf(entry.previousPath as string) : null;
+    const from = shaped && typeof entry.previousPath === "string" ? exactOf(entry.previousPath) : null;
     if (to === undefined || from === undefined) note("invalid_path");
     else items.push({ to, from, renamed: entry!.status === "renamed" && from !== null && from !== to });
   }

@@ -34,7 +34,7 @@ import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { isFullOid } from "@work-intelligence/schema";
 import { wellFormed } from "./outstanding-item-membership.js";
 import { LOCAL_FACT_KEYS } from "./server-facts.js";
-import { parseChangedFiles, parseJson } from "./stored-json.js";
+import { parseChangedFiles, parseJson, parseStoredObject, parseVerification } from "./stored-json.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
 import { KNOWLEDGE_ANSWERS_SQL, lastConfirmationOf, type KnowledgeAnswerRow } from "./knowledge-feedback.js";
@@ -609,7 +609,7 @@ export function toSession(row: SessionRow): WorkSessionRecord {
     changedFiles: parseChangedFiles(row.changed_files_json),
     changedFilesProvenance: parseJson<ChangedFileProvenance[]>(row.changed_files_provenance_json, []),
     changedFileChanges: parseJson<ChangedFileChange[]>(row.changed_file_changes_json, []),
-    verification: parseJson<VerificationSummary | undefined>(row.verification_json, undefined),
+    verification: parseVerification(row.verification_json),
     ...(row.agent_client ? { agentClient: row.agent_client } : {}),
     ...(row.agent_model ? { agentModel: row.agent_model } : {}),
     ...(row.voided_at ? { voided: { at: row.voided_at, reason: row.void_reason ?? "" } } : {}),
@@ -695,12 +695,12 @@ export type VerificationUpdateRow = {
 };
 
 export function toVerificationUpdate(row: VerificationUpdateRow): VerificationUpdateRecord {
-  const previous = parseJson<VerificationSummary | undefined>(row.previous_json, undefined);
+  const previous = parseVerification(row.previous_json);
   return {
     id: row.id,
     source: row.source,
     ...(previous ? { previous } : {}),
-    resulting: parseJson<VerificationSummary>(row.resulting_json, { status: "not_run" }),
+    resulting: parseVerification(row.resulting_json) ?? { status: "not_run" },
     createdAt: row.created_at,
   };
 }
@@ -791,6 +791,8 @@ export function requireVoidReason(voided: boolean, reason: string | undefined): 
 
 export function toKnowledge(row: KnowledgeRow): KnowledgeRecord {
   const confirmed = lastConfirmationOf(row);
+  const review = parseStoredObject<KnowledgeReview>(row.review_json);
+  const conventionWithdrawal = parseStoredObject<KnowledgeConventionWithdrawal>(row.convention_withdrawal_json);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -809,19 +811,9 @@ export function toKnowledge(row: KnowledgeRow): KnowledgeRecord {
     ...(confirmed.at ? { lastConfirmedAt: confirmed.at } : {}),
     ...(confirmed.sessionId ? { lastConfirmedSessionId: confirmed.sessionId } : {}),
     ...(row.supersedes_id ? { supersedesId: row.supersedes_id } : {}),
-    ...(row.review_json
-      ? { review: parseJson<KnowledgeReview>(row.review_json, { reason: "contradicted", at: "" }) }
-      : {}),
+    ...(review ? { review } : {}),
     ...(row.convention_confirmed_at ? { conventionConfirmedAt: row.convention_confirmed_at } : {}),
-    ...(row.convention_withdrawal_json
-      ? {
-          conventionWithdrawal: parseJson<KnowledgeConventionWithdrawal>(row.convention_withdrawal_json, {
-            at: "",
-            by: "system",
-            reason: "unmarked",
-          }),
-        }
-      : {}),
+    ...(conventionWithdrawal ? { conventionWithdrawal } : {}),
   };
 }
 
@@ -921,4 +913,4 @@ export function getWorkSummaryFollowUp(session: WorkSessionRecord): WorkSummaryF
   };
 }
 
-export { parseChangedFiles, parseJson };
+export { parseChangedFiles, parseJson, parseVerification };

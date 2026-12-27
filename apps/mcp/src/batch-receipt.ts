@@ -381,7 +381,7 @@ export function toAgentReviewVerdictsReceipt(
   const positions = (codeAt: (result: AgentReviewVerdictResult | undefined) => string | undefined): Position[] =>
     matched.flatMap((entry, index): Position[] => {
       const code = codeAt(entry.result);
-      return code === undefined ? [] : [[code, index]];
+      return code ? [[code, index]] : [];
     });
   const outcomes = positions((entry) => entry?.outcome ?? UNKNOWN_CODE);
   receipt.put("outcome", result.outcome);
@@ -395,7 +395,7 @@ export function toAgentReviewVerdictsReceipt(
   receipt.put("results", groupBy(shape.results, outcomes));
   let idsOmitted = 0;
   matched.forEach(({ result: entry }, index) => {
-    if (entry?.knowledgeId === undefined) return;
+    if (!entry?.knowledgeId) return;
     const id = within(entry.knowledgeId, ID);
     if (id) receipt.put(`knowledgeIds.${index}`, id);
     else idsOmitted += 1;
