@@ -50,8 +50,12 @@ const VERIFICATION: ColumnCase = {
 };
 const SNAPSHOT = { title: "a", body: "a", tags: [], references: [] };
 const SNAPSHOTS: ColumnCase = {
-  refused: ["5", "[]", "{}", JSON.stringify({ ...SNAPSHOT, body: 5 }), JSON.stringify({ ...SNAPSHOT, tags: "a" })],
-  taken: [JSON.stringify(SNAPSHOT), JSON.stringify({ ...SNAPSHOT, kind: "retired_kind", appliesTo: ["a"] })],
+  refused: ["5", "[]", '"a"', JSON.stringify({ ...SNAPSHOT, body: 5 }), JSON.stringify({ ...SNAPSHOT, tags: "a" })],
+  taken: [
+    '{"title":"a"}',
+    JSON.stringify(SNAPSHOT),
+    JSON.stringify({ ...SNAPSHOT, kind: "retired_kind", appliesTo: ["a"] }),
+  ],
 };
 const PAGE_SECTIONS: ColumnCase = {
   refused: ["5", "{}", "null", '[{"heading":"a"}]', '[{"heading":"a","content":"a","sourceSessionIds":"a"}]'],
@@ -77,7 +81,7 @@ const CASES: Partial<Record<ProjectDataTable, Record<string, ColumnCase>>> = {
     },
     verification_json: nullable(VERIFICATION),
   },
-  work_events: { details_json: { refused: ["5", "[]", '"a"'], taken: ["{}", "null", '{"a":[1]}'] } },
+  work_events: { details_json: { refused: ["5", "true", '"a"'], taken: ["{}", "null", '[["a"]]', '{"a":[1]}'] } },
   session_verification_updates: {
     previous_json: nullable(VERIFICATION),
     resulting_json: { ...VERIFICATION, refused: [...VERIFICATION.refused, "null"] },
