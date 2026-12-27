@@ -65,23 +65,28 @@ export function jsonValueExceedsDepth(value: unknown, limit: number = MAX_STORED
   return false;
 }
 
+/** Bytes of one UTF-16 unit that is not half of a pair, as JSON.stringify writes it. */
+function jsonUnitBytes(code: number): number {
+  if (code < 0x20) return code === 8 || code === 9 || code === 10 || code === 12 || code === 13 ? 2 : 6;
+  if (code === 0x22 || code === 0x5c) return 2;
+  if (code < 0x80) return 1;
+  if (code < 0x800) return 2;
+  return code < 0xd800 || code > 0xdfff ? 3 : 6;
+}
+
+function isSurrogatePair(high: number, low: number): boolean {
+  return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
+}
+
 /** UTF-8 bytes of `JSON.stringify(text)`, without building it. */
 function jsonStringBytes(text: string): number {
   let bytes = 2;
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
-    if (code < 0x20) bytes += code === 8 || code === 9 || code === 10 || code === 12 || code === 13 ? 2 : 6;
-    else if (code === 0x22 || code === 0x5c) bytes += 2;
-    else if (code < 0x80) bytes += 1;
-    else if (code < 0x800) bytes += 2;
-    else if (code < 0xd800 || code > 0xdfff) bytes += 3;
-    else {
-      const next = code < 0xdc00 ? text.charCodeAt(index + 1) : 0;
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        index += 1;
-      } else bytes += 6;
-    }
+    if (isSurrogatePair(code, text.charCodeAt(index + 1))) {
+      bytes += 4;
+      index += 1;
+    } else bytes += jsonUnitBytes(code);
   }
   return bytes;
 }
