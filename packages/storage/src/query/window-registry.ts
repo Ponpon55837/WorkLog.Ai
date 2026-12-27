@@ -61,7 +61,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     id: "outstanding.changedFiles",
     file: "packages/storage/src/applies-to-match.ts",
     constant: "MAX_STORED_CHANGED_FILES_JSON_BYTES",
-    expression: "MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * 1_000 + 3) + 2",
+    expression: "MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * MAX_CHANGED_PATH_LENGTH + 3) + 2",
     limit: 1200602,
     signal: "completeness",
     resumable: false,
