@@ -38,7 +38,7 @@ import { ENTRY_BYTES, ORDINAL_BITS } from "./search-entries.js";
 import { SearchExcerpts } from "./search-excerpts.js";
 import { readHitHeaders, type HitHeader, type HitHeaders } from "./search-hit-headers.js";
 import { basenameHashes, pathHash } from "./search-path-keys.js";
-import { scoredChunks } from "./search-scored-chunks.js";
+import { scoredChunks, type ScoredChunk } from "./search-scored-chunks.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import type { ProjectionRead } from "./projector/projector.js";
@@ -47,7 +47,13 @@ import { SEARCH } from "./projector/search.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { continuationsAmong } from "./query/link-candidates.js";
 import { byRowid, throughIndex } from "./database-schema.js";
-import { byIdList, idListJson, leadingProjectNumbers, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
+import {
+  byIdList,
+  idListJson,
+  leadingProjectNumbers,
+  PROJECT_NUMBER_SQL,
+  TRACKED_PROJECT_NUMBER_SQL,
+} from "./query/single-candidate.js";
 
 export { CHANGED_FILES_NORMAL } from "./search-documents.js";
 
@@ -1033,7 +1039,7 @@ export class SearchRepository {
       return { idf, totalIdf };
     }
 
-    const rows = scoredChunks(this.db, terms.map(ftsTermExpression).join(" OR "), this.scopeClause("d", options));
+    const rows = this.scoredChunksOf(terms, options);
     const termSets = this.termMembership(terms, termCounts, rows.length);
 
     for (const row of rows) {
@@ -1066,6 +1072,11 @@ export class SearchRepository {
     return { idf, totalIdf };
   }
 
+  private scoredChunksOf(terms: string[], options: RecallOptions): ScoredChunk[] {
+    const match = terms.map(ftsTermExpression).join(" OR ");
+    return scoredChunks(this.db, match, this.scopeClause("d", options), options.projectId || undefined);
+  }
+
   private termMembership(
     terms: string[],
     termCounts: number[],
@@ -1092,7 +1103,7 @@ export class SearchRepository {
     accumulator: (type: DocType, id: string, projectId: string, date: string) => DocAccumulator,
     options: RecallOptions,
   ): void {
-    const rows = scoredChunks(this.db, terms.map(ftsTermExpression).join(" OR "), this.scopeClause("d", options));
+    const rows = this.scoredChunksOf(terms, options);
 
     for (const row of rows) {
       const { field } = row.kind;
@@ -1288,7 +1299,8 @@ export class SearchRepository {
   /**
    * The WHERE conjunction that scopes a search read, in the order SQLite tests it per row: the row's own key columns
    * first (doc type, project, date: one column compare each), then the Knowledge status and kind, which reach another
-   * row. Tracking is the caller's: its joins lead with tracked projects or check the row's project (`TRACKED_PROJECT_OF`).
+   * row. Tracking is the caller's (its joins lead with tracked projects or check the row's project), but for the project
+   * number of a search row, which only a tracked project has.
    */
   private scopeClause(alias: string, options: RecallOptions): { clause: string; parameters: string[] } {
     const { clauses: keys, parameters: keyParameters } = this.keyClauses(alias, options);
@@ -1317,7 +1329,7 @@ export class SearchRepository {
       parameters.push(...options.types);
     }
     if (options.projectId) {
-      clauses.push(alias === "k" ? "k.project_id = ?" : `${alias}.project = ${PROJECT_NUMBER_SQL}`);
+      clauses.push(alias === "k" ? "k.project_id = ?" : `${alias}.project = ${TRACKED_PROJECT_NUMBER_SQL}`);
       parameters.push(options.projectId);
     }
     const dated = rangeClauses(`${alias}.doc_date`, options.range);

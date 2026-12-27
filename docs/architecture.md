@@ -186,7 +186,7 @@ Work Intelligence 的資料庫沒有規劃器統計：`sqlite_stat1` 不存在�
   - 計數走的索引與列表相同：Session 計數經 live-Session 索引（`idx_sessions_project_voided_completed`）讀，以專案開頭的索引有好幾個。依 Agent 篩選的計數仍交給規劃器（它會走 Agent 索引）。
   - 整表計數（`SELECT COUNT(*) FROM t`）由規劃器挑最小的索引來數，`INDEXED BY` 不影響這個選擇；寫成 `NOT INDEXED` 時一律數資料表本身。
 - 只想要比對、不想要 SQLite 推導等式時，在欄位前加一元 `+`（例如 `s.id = +i.source_session_id`）：SQLite 會把 `ids.value` 的等式傳遞到其他表，再由規劃器選哪一個欄位當 seek 的鍵，計畫文字相同但工作量不同。
-- 指定單一專案的跨專案讀取，專案 id 寫在追蹤中專案清單自己的子查詢裡（`perTrackedProject(index, alias, true)`：`AND p.id = ?`），不寫成外層的 `tracked.value = ?`：外層的常數會被傳遞到每個等於 id 的欄位，每個 seek 由規劃器選用常數或欄位。不經清單的單一專案讀取，追蹤檢查寫成不相關的純量子查詢 `GIVEN_PROJECT_TRACKED_SQL`（以主鍵讀一列 `projects`）：子查詢每條語句只跑一次（`OP_Once`），保存的結果在第一層迴圈逐列比較，成本是一次主鍵 seek 加上第一層每列一次比較，所以只用在第一層就是該專案自己的 seek 的讀取。全文檢索的第一層是所有專案的命中，所以即使指定專案，也在 chunk 之後以主鍵 join 它的專案（`TRACKED_PROJECT_OF`）：寫成純量時每個命中都比較一次（15,564 個命中 141,602 步，join 是 79,645 步）。
+- 指定單一專案的跨專案讀取，專案 id 寫在追蹤中專案清單自己的子查詢裡（`perTrackedProject(index, alias, true)`：`AND p.id = ?`），不寫成外層的 `tracked.value = ?`：外層的常數會被傳遞到每個等於 id 的欄位，每個 seek 由規劃器選用常數或欄位。不經清單的單一專案讀取，追蹤檢查寫成不相關的純量子查詢 `GIVEN_PROJECT_TRACKED_SQL`（以主鍵讀一列 `projects`）：子查詢每條語句只跑一次（`OP_Once`），保存的結果在第一層迴圈逐列比較，成本是一次主鍵 seek 加上第一層每列一次比較，所以只用在第一層就是該專案自己的 seek 的讀取。全文檢索的第一層是所有專案的命中，所以不用它：指定專案時，命中的文件直接和該專案的編號比較（`TRACKED_PROJECT_NUMBER_SQL`，未追蹤的專案沒有編號，同樣每條語句只查一次），不逐命中讀專案；沒有指定專案時，在文件之後以專案編號 join 追蹤中的專案。
 - 索引欄位上的值清單不寫成 `col IN (...)`：規劃器在逐一 seek 與 `OP_SeekScan` 跨過去之間選，計畫文字相同。改成 `json_each` 清單驅動，每個值一次 seek（Knowledge 候選請求的開放狀態、時間軸 `totals` 的範圍專案、檔案歷史列出的 Session 的待處理未結項計數，`GROUP BY ids.rowid` 在清單順序上串流，不建暫存 B-tree）。
 
 `tests/storage/cross-join-naming.test.ts` 掃描 `packages/storage/src`：`CROSS JOIN` 只固定迴圈順序、不固定讀法，所以被 join 的表必須經 `throughIndex`（或值就是它的模組常數）或是 `json_each`，否則測試失敗；允許清單目前是空的，只能減少。

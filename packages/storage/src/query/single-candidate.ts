@@ -51,6 +51,10 @@ export function PROJECT_COLUMN_SQL(alias: string, column: "name" | "status" | "r
 export const PROJECT_NUMBER_SQL = `(SELECT given_project.walk_seq FROM ${throughIndex("sqlite_autoindex_projects_1", "given_project")}
   WHERE given_project.id = ?)`;
 
+/** As `PROJECT_NUMBER_SQL`, NULL for a project that is not tracked: comparing a row with it checks both at once. */
+export const TRACKED_PROJECT_NUMBER_SQL = `(SELECT given_project.walk_seq FROM ${throughIndex("sqlite_autoindex_projects_1", "given_project")}
+  WHERE given_project.id = ? AND given_project.status = 'tracked')`;
+
 /**
  * A column of the row's Session, looked up by its key in a subquery of its own (as `PROJECT_NAME_SQL`). The key is
  * named: `sessions` has two unique indexes led by the id, so the name leaves one.
@@ -197,7 +201,8 @@ function projectIds(projectIdsSql: string): string {
  * a compare per row of that loop. Nothing joins the project, so the term changes no loop's index, order or Bloom
  * filter, and the rows' own seek keeps its index order (a page stops at its LIMIT unsorted). Cost: one seek of the
  * projects' primary key per statement and a compare per row of the first loop; so it is for a first loop that is the
- * project's own seek, not one that reads every project's rows (a full-text match joins `TRACKED_PROJECT_OF` instead). As an `EXISTS` term, SQLite turned it into a join whose place the planner
+ * project's own seek, not one that reads every project's rows (a full-text match compares its document with
+ * `TRACKED_PROJECT_NUMBER_SQL` instead). As an `EXISTS` term, SQLite turned it into a join whose place the planner
  * chose, or tested it once per row.
  */
 export const GIVEN_PROJECT_TRACKED_SQL = `(SELECT given_project.status FROM ${throughIndex("sqlite_autoindex_projects_1", "given_project")}
