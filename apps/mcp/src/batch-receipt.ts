@@ -23,6 +23,7 @@ import {
   type UpdateKnowledgeResult,
   type MetadataBackfillApplyInput,
   type MetadataBackfillNotice,
+  type MetadataBackfillRequest,
   type OutstandingCleanupEvidenceIssueCode,
   type OutstandingCleanupSubmitRejectedReason,
   type OutstandingItemList,
@@ -714,11 +715,12 @@ const BACKFILL_SHAPES = {
     request: BACKFILL_REQUEST_AFTER,
     server: SERVER,
   },
+  skipped: SKIPPED,
 } as const satisfies Record<BackfillApplyResult["outcome"], Shape>;
 
 function putRequestAfter(
   receipt: Pick<Receipt<{ readonly request: typeof BACKFILL_REQUEST_AFTER }>, "put">,
-  request: NonNullable<BackfillApplyResult["request"]>,
+  request: MetadataBackfillRequest,
 ): void {
   const id = within(request.id, ID);
   receipt.put("request.id", id);
@@ -738,6 +740,7 @@ export function toBackfillApplyReceipt(
   result: BackfillApplyResult,
   around: ReceiptSurroundings,
 ): Record<string, unknown> {
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
   if (result.outcome === "metadata_backfill_request_not_ready") {
     const refused = new Receipt(BACKFILL_SHAPES.metadata_backfill_request_not_ready);
     refused.put("outcome", result.outcome);

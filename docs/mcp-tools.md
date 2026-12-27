@@ -911,7 +911,7 @@ REST 對應端點是 `GET /api/imports/handoffs/preview` 與 `POST /api/imports/
 - `failures`：`duplicate_session`（同一個 `sessionId` 第二次以後）、`not_found`、`invalid_path`（路徑空白、在專案外、不是檔案，或 `renamed` 缺 `previousPath`）、`commit_unconfirmed`（`git.commitSha` 無法確認）、`failed`（其他錯誤；只重送這一筆一次）。錯誤的原句只有 REST 回應有，MCP 不提供，這是刻意的。
 - `skipped`：有原因時以原因為代碼（`project_changed`：專案設定在呼叫期間改變，重送這一筆即可；`worktree_not_followed`、`ambiguous_checkout`：由使用者在專案設定處理），否則是專案狀態（`paused`、`ignored`、`unregistered`）。已作廢的 Session 照常寫入 metadata，不會列在這裡。
 - 寫入成功但需要看一下的項目：`timestampWarnings`、`gitOmitted`、`privateTagWarnings`（`unclosed`、`stray`）、`changedFileChangesFollowUp`（`change_status_missing`），代碼的意思與 `work_update_session_metadata` 相同；`redactions` 是整批加總。內容用 `work_get_session` 讀。
-- 帶 `requestId` 時另有 `request`（`id`、`status`、`completedAt`）、`remaining`（仍有缺口的筆數）與 `remainingReadWith`（用 `work_get_metadata_backfill_context` 讀是哪些）。請求已取消時回 `metadata_backfill_request_not_ready` 與 `request`。
+- 帶 `requestId` 時另有 `request`（`id`、`status`、`completedAt`）、`remaining`（仍有缺口的筆數）與 `remainingReadWith`（用 `work_get_metadata_backfill_context` 讀是哪些）。請求已取消時回 `metadata_backfill_request_not_ready` 與 `request`；請求所屬的專案不在記錄中（暫停、忽略或已刪除）時整批不寫入、請求狀態不變，回 `skipped` 與專案狀態。
 
 `work_import_handoffs` 回 `imported`：`selected` 是送出的 `sourcePaths` 筆數，`imported` 是匯入的位置數；其餘每個位置恰好出現在 `skipped` 或 `failures` 的一個代碼下。指到同一個檔案的多個位置算同一個檔案的結果（`sessionIds` 只列一次）。
 
