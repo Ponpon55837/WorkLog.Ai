@@ -228,21 +228,33 @@ describe("record_changes", () => {
   });
 
   it.each([
-    ["the record, then its report", ["knowledge", "knowledge_feedback"]],
-    ["the report, then its record", ["knowledge_feedback", "knowledge"]],
-  ])("queues a deleted Knowledge as gone, whichever goes first: %s", (_, order) => {
-    const db = database();
-    onlyQueueTriggers(db);
-    insert(db, "knowledge", rowFor(db, "knowledge", "k1"));
-    insert(db, "knowledge_feedback", { ...rowFor(db, "knowledge_feedback", "f1"), knowledge_id: "k1" });
-    expect(queueOf(db)).toEqual(expect.arrayContaining([expect.objectContaining({ id: "k1", op: "upsert" })]));
-    for (const table of order) db.exec(`DELETE FROM ${table}`);
-    expect(queueOf(db).map(({ type, id, op }) => [type, id, op])).toEqual([
-      ["feedback", "f1", "delete"],
-      ["knowledge", "k1", "delete"],
-    ]);
-    db.close();
-  });
+    { type: "knowledge", of: "knowledge", table: "knowledge_feedback", column: "knowledge_id", own: ["feedback"] },
+    { type: "page_project", of: "projects", table: "sessions", column: "project_id", own: ["session"] },
+    { type: "knowledge_page", of: "knowledge_pages", table: "knowledge_page_versions", column: "page_id", own: [] },
+  ])(
+    "queues a deleted $type as gone, whether it or its row in $table goes first",
+    ({ type, of, table, column, own }) => {
+      for (const order of [
+        [of, table],
+        [table, of],
+      ]) {
+        const db = database();
+        onlyQueueTriggers(db);
+        insert(db, of, rowFor(db, of, "r1"));
+        insert(db, table, { ...rowFor(db, table, "p1"), [column]: "r1" });
+        expect(queueOf(db)).toEqual(
+          expect.arrayContaining([expect.objectContaining({ type, id: "r1", op: "upsert" })]),
+        );
+        for (const each of order) db.exec(`DELETE FROM ${each}`);
+        const queue = queueOf(db).map((row) => `${String(row.type)} ${String(row.id)} ${String(row.op)}`);
+        expect({ order, queue }).toEqual({
+          order,
+          queue: [`${type} r1 delete`, ...own.map((each) => `${each} p1 delete`)].sort(),
+        });
+        db.close();
+      }
+    },
+  );
 
   it("queues cascaded, nulled, upserted and multi-row writes, one counter step for each row", () => {
     const db = database();

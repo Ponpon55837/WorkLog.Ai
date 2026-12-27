@@ -34,6 +34,9 @@ const REFERENCES: Readonly<Record<string, string>> = {
   "work_events.session_id": "sessions",
 };
 
+/** The pointers of the frozen map of migration 76, whose rows go before the Session they name does. */
+const POINTERS_OF_76 = ["work_events.session_id", "raw_snapshots.session_id"];
+
 /** SHA-256 of the `trg_queue_*` names and text a database migrated through each version holds. */
 const QUEUE_TRIGGERS_AT: Readonly<Record<number, string>> = {
   76: "2fc48c10c2b61adf84ebd911bdf9c09f312df9a25b055b0dc988d589a1710304",
@@ -82,7 +85,9 @@ describe("the change map", () => {
           if (owns) (owners[entry.type] ??= []).push(table);
           continue;
         }
-        if (entry.of) expect({ table, of: entry.of }).toEqual({ table, of: OWNING_TABLE[entry.type] });
+        const { type } = entry;
+        const judged = POINTERS_OF_76.includes(`${table}.${entry.id}`) || INPUT_TYPES.includes(type);
+        expect({ table, type, of: entry.of }).toEqual({ table, type, of: judged ? undefined : OWNING_TABLE[type] });
         const target = foreign.find((key) => key.from === entry.id)?.table ?? REFERENCES[`${table}.${entry.id}`];
         expect({ table, column: entry.id, target }).toEqual({
           table,
