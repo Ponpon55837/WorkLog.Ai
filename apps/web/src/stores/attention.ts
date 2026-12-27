@@ -5,6 +5,7 @@ import type {
   AgentReviewRequest,
   AttentionItem,
   AttentionKind,
+  AttentionPage,
   AttentionQuery,
   AttentionResult,
   UpdateAttentionPreference,
@@ -61,7 +62,7 @@ export const useAttentionStore = defineStore("attention", () => {
     },
   });
   const result = computed(() => (shown.value.data?.outcome === "attention" ? shown.value.data : null));
-  const later = useCursorPages<AttentionItem>({
+  const later = useCursorPages<AttentionItem, AttentionPage>({
     key: () => [...queryKeys.attention.list, filters.value],
     firstPage: () => result.value ?? undefined,
     loadPage: async (cursor, signal) => {
@@ -83,7 +84,17 @@ export const useAttentionStore = defineStore("attention", () => {
     return requestedAt;
   });
   const items = computed(() => [...(result.value?.items ?? []), ...later.more.value]);
-  const groups = computed(() => result.value?.groups ?? []);
+  /** A kind any page read could not read is missing from the list, however complete the first page found it. */
+  const groups = computed(() => {
+    const failed = new Set(
+      later.pages.value.flatMap((page) =>
+        page.groups.flatMap((group) => (group.state === "failed" ? [group.kind] : [])),
+      ),
+    );
+    return (result.value?.groups ?? []).map((group) =>
+      failed.has(group.kind) ? { ...group, state: "failed" as const } : group,
+    );
+  });
   const loaded = computed(() => shown.value.data !== undefined);
   const loading = computed(() => shown.value.isLoading);
   const error = computed(() => (shown.value.error ? errorMessage(shown.value.error, t("attention.loadFailed")) : ""));

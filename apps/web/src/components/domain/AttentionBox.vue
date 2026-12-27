@@ -113,7 +113,7 @@ const mergedRows = computed(() => (entries.value.length < items.value.length ? e
 const footed = computed(() =>
   hasMore.value
     ? items.value.length > 0 || Boolean(moreError.value)
-    : items.value.length > (result.value?.items.length ?? 0),
+    : Math.max(items.value.length, listTotal.value) > (result.value?.items.length ?? 0),
 );
 
 function isWaiting(item: AttentionItem): boolean {
