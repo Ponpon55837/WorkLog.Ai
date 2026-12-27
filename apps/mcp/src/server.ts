@@ -771,10 +771,9 @@ export function createWorkIntelligenceMcpServer(
     return startupFailure ? { failure: startupFailure } : { store };
   }
 
-  /** `write` in one transaction, once another process's announced long write is over. */
-  async function save(deadline: number, write: () => unknown): Promise<unknown> {
-    await store.enterWrite(deadline);
-    return store.withCompatibleSchema(schemaVersion, write);
+  /** `write` after the wait for another process's announced long write. */
+  function save(deadline: number, write: () => unknown): Promise<unknown> {
+    return store.enterWrite(() => store.withCompatibleSchema(schemaVersion, write), deadline);
   }
 
   function registerStoreTool<S extends z.ZodType, O extends object>(

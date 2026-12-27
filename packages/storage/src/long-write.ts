@@ -4,9 +4,12 @@
  *
  *   long(w) => U before the write lock, one order everywhere, so no two of them wait for each other in a circle
  *   entry(request) = repeat { probe; busy and announced => sleep } until free, or not announced, or D has passed
+ *   request        = entry ; write        the write runs in every case, and it alone answers for the request
  *
  * A request that writes waits at its entry, on a timer, so the thread goes on answering others. After it, everything
- * waits as its connection does, at most B = `DEFAULT_BUSY_TIMEOUT_MS` in one synchronous call.
+ * waits as its connection does, at most B = `DEFAULT_BUSY_TIMEOUT_MS` in one synchronous call. After an entry that ended
+ * at D no lock is waited for again (`runWaitedOut`): what a call sent again is owed is read without one (`writeFor`),
+ * and any other write says what is running.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -18,7 +21,7 @@ import {
   isLongWriteAnnounced,
 } from "./database-open.js";
 import { isDatabaseBusyError, LongWriteInProgressError } from "./sqlite-errors.js";
-import { withoutBusyWait } from "./sqlite-transaction.js";
+import { hasWaitedOut, runWaitedOut, withoutBusyWait } from "./sqlite-transaction.js";
 
 /** D: with one wait of a connection (B) after it, below the 60 s a client of the MCP TypeScript SDK gives a tool call. */
 export const SAVE_WAIT_MS = 45_000;
@@ -50,16 +53,17 @@ export async function outwaitLongWrite<T>(path: string, deadline: number, attemp
   }
 }
 
-/** The entry of a request that writes on `db`: over once the write lock is free or nobody announced a long write. */
-export async function enterWrite(db: DatabaseSync, deadline: number): Promise<void> {
+/** `write`, a request's on `db`, once the write lock is free or nobody announced a long write, and at `deadline` at last. */
+export async function enterWrite<T>(db: DatabaseSync, deadline: number, write: () => T): Promise<Awaited<T>> {
   const name = databaseNameOf(db);
-  if (name === undefined || db.isTransaction) return;
+  if (name === undefined || db.isTransaction) return await write();
   try {
     await outwaitLongWrite(name, deadline, () => withoutBusyWait(db, () => db.exec("BEGIN IMMEDIATE; ROLLBACK")));
   } catch (error) {
+    if (error instanceof LongWriteInProgressError) return await runWaitedOut(write);
     // Whatever else the probe met, the write meets it and answers for it.
-    if (error instanceof LongWriteInProgressError) throw error;
   }
+  return await write();
 }
 
 /**
@@ -70,7 +74,7 @@ export async function enterWrite(db: DatabaseSync, deadline: number): Promise<vo
 function announce(db: DatabaseSync, path: string, waitMs: number): DatabaseSync | undefined {
   const holdsLock = db.isTransaction || usesExclusiveLocking(db);
   try {
-    return announceLongWrite(path, holdsLock ? 0 : waitMs);
+    return announceLongWrite(path, holdsLock || hasWaitedOut() ? 0 : waitMs);
   } catch (error) {
     if (!isDatabaseBusyError(error)) throw error;
     if (holdsLock) return undefined;

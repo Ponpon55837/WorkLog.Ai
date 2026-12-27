@@ -1135,9 +1135,9 @@ export class WorkIntelligenceStore {
     return this.schemaWriteGate.explain(error);
   }
 
-  /** The wait of a request that writes, before it is handled (`enterWrite`); `deadline` on the clock of `performance.now()`. */
-  public enterWrite(deadline = performance.now() + SAVE_WAIT_MS): Promise<void> {
-    return enterWrite(this.db, deadline);
+  /** Every request that writes runs through here (`enterWrite`); `deadline` on the clock of `performance.now()`. */
+  public enterWrite<T>(write: () => T, deadline = performance.now() + SAVE_WAIT_MS): Promise<Awaited<T>> {
+    return enterWrite(this.db, deadline, write);
   }
 
   /**

@@ -7,6 +7,8 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { McpStoreAccess } from "../../apps/mcp/src/store-access.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { DEFAULT_BUSY_TIMEOUT_MS } from "../../packages/storage/src/database-open.js";
+import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.js";
 import { LongWriteWorld } from "../helpers/long-write.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
@@ -81,9 +83,9 @@ describe("an MCP process and another process's long write", () => {
     const { client, call } = await connect(new McpStoreAccess(shared.databasePath, () => store));
     const entered: Array<[deadline: number, at: number]> = [];
     const enter = store.enterWrite.bind(store);
-    vi.spyOn(store, "enterWrite").mockImplementation((deadline) => {
+    vi.spyOn(store, "enterWrite").mockImplementation((write, deadline) => {
       entered.push([deadline!, performance.now()]);
-      return enter(deadline);
+      return enter(write, deadline);
     });
     const holder = holdLongWrite(shared.databasePath);
     const save = (key: string) => {
@@ -116,6 +118,53 @@ describe("an MCP process and another process's long write", () => {
     } finally {
       holder.release();
     }
+    await client.close();
+  }, 20_000);
+
+  it("answers verdicts sent again once its wait is over, and refuses new ones with what is running", async () => {
+    const shared = world();
+    const store = shared.open();
+    const { root } = shared.project(store, "apiary");
+    buildProjections(store);
+    const itemIds = ["gates", "sheds"].map((key) => {
+      const recorded = store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: key,
+        body: `Synthetic ${key}.`,
+        appliesTo: [`src/${key}/**`],
+      });
+      if (recorded.outcome !== "knowledge_recorded") throw new Error(recorded.outcome);
+      return recorded.knowledge.id;
+    });
+    store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "touch",
+      title: "Synthetic",
+      summary: "Synthetic.",
+      changedFiles: ["src/gates/a.ts", "src/sheds/a.ts"],
+    });
+    const { client, call } = await connect(new McpStoreAccess(shared.databasePath, () => store));
+    const requested = store.requestAgentReview({ projectRoot: root, idempotencyKey: "review" });
+    if (requested.outcome !== "agent_review_request") throw new Error(requested.outcome);
+    const submit = (index: number) =>
+      call("work_write_overwrite", "work_submit_agent_review_verdicts", {
+        requestId: requested.request.id,
+        idempotencyKey: `verdict-${index}`,
+        verdicts: [{ itemKind: "knowledge", itemId: itemIds[index], verdict: "confirm", reason: "Seen." }],
+      });
+    expect(await submit(0)).toContain("agent_review_verdicts_submitted");
+    const enter = store.enterWrite.bind(store);
+    vi.spyOn(store, "enterWrite").mockImplementation((write) => enter(write, performance.now() + 500));
+    const holder = holdLongWrite(shared.databasePath);
+    try {
+      expect(await submit(0)).toMatch(/duplicate\W+true/);
+      expect(await submit(1)).toContain(new LongWriteInProgressError().message);
+    } finally {
+      holder.release();
+    }
+    expect(await submit(1)).toContain("agent_review_verdicts_submitted");
     await client.close();
   }, 20_000);
 

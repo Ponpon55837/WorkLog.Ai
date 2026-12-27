@@ -46,7 +46,9 @@ describe("the API and long writes", () => {
     const store = world.open();
     const { id } = world.project(store, "apiary");
     const enter = store.enterWrite.bind(store);
-    const entered = vi.spyOn(store, "enterWrite").mockImplementation(() => enter(performance.now() + 1_500));
+    const entered = vi
+      .spyOn(store, "enterWrite")
+      .mockImplementation((write) => enter(write, performance.now() + 1_500));
     const server = createServer(createApiHandler(store));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as { port: number };

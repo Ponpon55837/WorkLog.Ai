@@ -4,7 +4,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { databaseUnavailableReason } from "../../packages/storage/src/sqlite-errors.js";
+import { databaseUnavailableReason, LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
+import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.js";
 import { UNWRITABLE, type Unwritable } from "../helpers/unwritable.js";
 import { DISTURBANCES, stored, WriteWorlds, type WriteWorld } from "../helpers/write-world.js";
 
@@ -143,6 +144,37 @@ describe("the read that stands in for the lock", () => {
     const w = sent();
     failingLock(w.store, 11);
     expect(() => CALLS[name](w)).toThrow("synthetic");
+  });
+});
+
+describe("a call sent again while another process announces a long write and holds the lock", () => {
+  const WAIT_MS = 300;
+  const late = <T>(w: WriteWorld, call: () => T) => w.store.enterWrite(call, performance.now() + WAIT_MS);
+
+  it.each(NAMES)("answers %s from what is stored once the wait at the entry is over", async (name) => {
+    const w = sent();
+    const before = stored(w);
+    const holder = holdLongWrite(w.store.databaseHandle.location()!);
+    const started = performance.now();
+    try {
+      expect(await late(w, () => CALLS[name](w))).toMatchObject({ duplicate: true });
+    } finally {
+      holder.release();
+    }
+    expect(performance.now() - started).toBeGreaterThan(WAIT_MS);
+    expect(performance.now() - started).toBeLessThan(WAIT_MS + ANSWERS_WITHIN_MS);
+    expect(stored(w)).toBe(before);
+  });
+
+  it("says what is running when nothing is stored under the key", async () => {
+    const w = worlds.open({ input: () => ({}) });
+    const holder = holdLongWrite(w.store.databaseHandle.location()!);
+    try {
+      await expect(late(w, () => submit(w))).rejects.toThrow(LongWriteInProgressError);
+    } finally {
+      holder.release();
+    }
+    expect(await late(w, () => submit(w))).toMatchObject({ duplicate: false });
   });
 });
 

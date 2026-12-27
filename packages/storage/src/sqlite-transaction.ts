@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseSync } from "node:sqlite";
+import { isDatabaseBusyError, LongWriteInProgressError } from "./sqlite-errors.js";
 
 const immediateTransactions = new WeakSet<DatabaseSync>();
 /**
@@ -12,6 +14,9 @@ interface AfterCommit {
 
 const afterCommitOperations = new WeakMap<DatabaseSync, AfterCommit[]>();
 const writeGates = new WeakMap<DatabaseSync, () => void>();
+
+/** The request that runs has waited for another process's long write as long as it may. */
+const waitedOut = new AsyncLocalStorage<true>();
 
 /** Write transactions open in this process, on any connection. */
 let openWrites = 0;
@@ -108,10 +113,28 @@ function abandon(operations: readonly AfterCommit[]): void {
   }
 }
 
+/** Runs a request whose wait is over: a write lock it cannot take at once is `LongWriteInProgressError`. */
+export function runWaitedOut<T>(operation: () => T): T {
+  return waitedOut.run(true, operation);
+}
+
+export function hasWaitedOut(): boolean {
+  return waitedOut.getStore() === true;
+}
+
+function takeWriteLock(db: DatabaseSync): void {
+  if (!hasWaitedOut()) return void db.exec("BEGIN IMMEDIATE");
+  try {
+    withoutBusyWait(db, () => db.exec("BEGIN IMMEDIATE"));
+  } catch (error) {
+    throw isDatabaseBusyError(error) ? new LongWriteInProgressError({ cause: error }) : error;
+  }
+}
+
 export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T): T {
   // A service called inside another's write shares that atomic boundary.
   if (immediateTransactions.has(db)) return runNested(db, operation);
-  db.exec("BEGIN IMMEDIATE");
+  takeWriteLock(db);
   immediateTransactions.add(db);
   openWrites += 1;
   const afterCommit = [] as AfterCommit[];

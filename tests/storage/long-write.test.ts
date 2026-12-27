@@ -61,8 +61,7 @@ async function timed(run: () => unknown): Promise<number> {
 
 /** What a request that writes does: its entry, then the write. */
 async function save(store: WorkIntelligenceStore, root: string, key: string, waitMs = SAVE_WAIT_MS) {
-  await store.enterWrite(performance.now() + waitMs);
-  return finalize(store, root, key);
+  return store.enterWrite(() => finalize(store, root, key), performance.now() + waitMs);
 }
 
 const count = (store: WorkIntelligenceStore): unknown =>
@@ -96,7 +95,7 @@ describe("a save while another process writes for long", () => {
     const { made, store, root } = world();
     await made.worker({ type: "hold", announced: false });
     // The entry only tries the lock: it is over long before the 5 s its connection waits.
-    expect(await timed(() => store.enterWrite())).toBeLessThan(1_000);
+    expect(await timed(() => store.enterWrite(() => undefined))).toBeLessThan(1_000);
     busyTimeout(store.databaseHandle, 200);
     const { error, ms } = await failureOf(() => save(store, root, "refused"));
     expect(error).not.toBeInstanceOf(LongWriteInProgressError);
@@ -137,9 +136,9 @@ describe("a save while another process writes for long", () => {
   });
 
   it("gives each request its own limit", async () => {
-    const { made, store } = world();
+    const { made, store, root } = world();
     await made.worker({ type: "hold", announced: true });
-    const wait = () => failureOf(() => store.enterWrite(performance.now() + 900));
+    const wait = () => failureOf(() => save(store, root, "late", 900));
     const first = wait();
     await new Promise((wake) => setTimeout(wake, 500));
     for (const { error, ms } of await Promise.all([first, wait(), wait()])) {
@@ -154,14 +153,29 @@ describe("a save while another process writes for long", () => {
     expect(SAVE_WAIT_MS + DEFAULT_BUSY_TIMEOUT_MS).toBeLessThan(60_000);
   });
 
+  it("runs a write whose wait is over without holding the thread for a lock, and saves it when the lock is free", async () => {
+    const { made, store, root } = world();
+    const holder = await made.worker({ type: "hold", announced: true });
+    const late = (write: () => unknown) => store.enterWrite(write, performance.now() + 200);
+    const held = await late(async () => {
+      const { error, ms } = await failureOf(() => finalize(store, root, "held"));
+      holder.go();
+      await holder.exited;
+      return { error, ms, saved: finalize(store, root, "freed") };
+    });
+    expect(held).toMatchObject({ error: expect.any(LongWriteInProgressError), saved: { outcome: "finalized" } });
+    expect((held as { ms: number }).ms).toBeLessThan(1_000);
+    expect(count(store)).toBe(1);
+  });
+
   it("leaves its connection without a transaction and with the wait it had", async () => {
-    const { made, store } = world();
+    const { made, store, root } = world();
     const own = () => store.databaseHandle.prepare("PRAGMA busy_timeout").get()?.timeout;
     const before = own();
-    await store.enterWrite();
+    await store.enterWrite(() => undefined);
     expect(store.databaseHandle.isTransaction).toBe(false);
     await made.worker({ type: "hold", announced: true });
-    await failureOf(() => store.enterWrite(performance.now() + 200));
+    await failureOf(() => save(store, root, "refused", 200));
     expect(store.databaseHandle.isTransaction).toBe(false);
     expect(own()).toBe(before);
   });
@@ -175,8 +189,8 @@ describe("a save while another process writes for long", () => {
     const memory = new WorkIntelligenceStore(":memory:");
     await made.worker({ type: "hold", announced: true, forMs: 3_000 });
     try {
-      expect(await timed(() => reader.enterWrite())).toBeLessThan(1_000);
-      expect(await timed(() => memory.enterWrite())).toBeLessThan(1_000);
+      expect(await timed(() => reader.enterWrite(() => undefined))).toBeLessThan(1_000);
+      expect(await timed(() => memory.enterWrite(() => undefined))).toBeLessThan(1_000);
     } finally {
       reader.close();
       memory.close();
@@ -187,7 +201,7 @@ describe("a save while another process writes for long", () => {
     const statements = vi.spyOn(DatabaseSync.prototype, "exec");
     runImmediateTransaction(db, () => {
       statements.mockClear();
-      entered = store.enterWrite();
+      entered = store.enterWrite(() => undefined);
       expect(statements).not.toHaveBeenCalled();
     });
     await entered;

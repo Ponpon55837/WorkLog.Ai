@@ -454,8 +454,9 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
   }
 
   /** A request that may write waits for another process's announced long write here, on a timer; one that reads does not. */
-  async function enterRequest({ method = "GET" }: IncomingMessage): Promise<void> {
-    if (!["GET", "HEAD", "OPTIONS"].includes(method)) await store.enterWrite();
+  async function enterRequest({ method = "GET" }: IncomingMessage, handle: () => Promise<void> | void): Promise<void> {
+    if (["GET", "HEAD", "OPTIONS"].includes(method)) return handle();
+    await store.enterWrite(handle);
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -493,16 +494,11 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
 
       const matched = router.match(request.method ?? "GET", requestUrl.pathname);
       if (matched) {
-        await enterRequest(request);
-        await matched.route.handler({
-          store,
-          request,
-          response,
-          url: requestUrl,
-          params: matched.params,
-          language: requestLanguage(request, requestUrl),
-          services,
-        });
+        const { route, params } = matched;
+        const language = requestLanguage(request, requestUrl);
+        await enterRequest(request, () =>
+          route.handler({ store, request, response, url: requestUrl, params, language, services }),
+        );
         return;
       }
 
