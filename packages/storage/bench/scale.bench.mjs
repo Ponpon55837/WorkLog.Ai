@@ -32,7 +32,7 @@ import {
   owedTiers,
   requiredScaleItems,
 } from "./lib/scale-gates.mjs";
-import { fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
+import { engine, fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
 
 const args = process.argv.slice(2);
 const checkMode = args.includes("--check");
@@ -671,7 +671,7 @@ function loadKnownViolations() {
 
 function evaluate(results) {
   const known = loadKnownViolations();
-  const costs = readAnswerCosts();
+  const { costs, engineMismatch } = readAnswerCosts(engine());
   const answers = judgeAnswers(results, tiers, { costs });
   const rest = Object.fromEntries(
     tiers.map((tier) => [
@@ -693,6 +693,7 @@ function evaluate(results) {
     caseFilter ? results[tiers[0]].cases : expected,
     owedTiers(process.env.GITHUB_JOB, tiers),
   );
+  if (engineMismatch) outcome.failures.push(engineMismatch);
   outcome.failures.push(...answers.failures, ...jobTierProblems(process.env.GITHUB_JOB, tiers));
   if (!caseFilter)
     for (const tier of tiers) outcome.failures.push(...caseSetProblems(tier, results[tier].cases, expected));
@@ -790,7 +791,7 @@ async function measureTier(tier) {
       refs: generated.refs,
       candidateRequestId: request.request.id,
       stats: generated.stats,
-      costs: readAnswerCosts(),
+      costs: readAnswerCosts(engine()).costs,
       answers: {},
       probe: (run) => withReadProbe(store.databaseHandle, () => run()),
     };
@@ -879,6 +880,9 @@ function measureInChild(tier) {
 }
 
 async function main() {
+  // A checked run ends here on another engine: each of its answer costs would fail for that one reason.
+  const { engineMismatch } = readAnswerCosts(engine());
+  if (checkMode && engineMismatch) throw new Error(engineMismatch);
   const results = {};
   for (const tier of tiers) results[tier] = await measureInChild(tier);
   if (!vmStepsAvailable())

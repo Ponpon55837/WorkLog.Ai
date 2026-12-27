@@ -1,11 +1,12 @@
 // The scale gate of a read whose answer grows with the data (packages/storage/bench/lib/answer-costs.mjs): steps by what
 // one counted thing costs, rows by what the fact tables hold. The wrong versions these tests are written against do the
 // work a real read did when each was planted in it: a walk of the whole project, 2 steps more a row (another seek), 80
-// more a row (a JSON expansion), a filter left out, the statement run twice, and an answer wrong by one.
+// more a row (a JSON expansion), 1 step more a row, a filter left out, the statement run twice, and an answer wrong by one.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  answerCostProblems,
   casesWithoutAnswers,
   judgeAnswer,
   judgeAnswers,
@@ -17,11 +18,15 @@ import {
 import type { ScaleCase } from "../../packages/storage/bench/lib/scale-gates.mjs";
 import { toleranceOf } from "../../packages/storage/bench/lib/work-gates.mjs";
 
+/** The engine the recorded numbers were counted on (`(measuredWith)` of scale-answer-costs.json). */
+const ENGINE = { node: "v26.15.1", sqlite: "3.54.1" };
+
 const read = (path: string) =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../packages/storage/bench/${path}`, import.meta.url)), "utf8"));
 const tolerance = toleranceOf(read("work-baseline.json"));
 
 const PROJECT = 1_000;
+const rowsOf = (fact: string, steps: number) => ({ fact, steps, counted: "rows" as const });
 const cost: AnswerCost = {
   gates: { growth: { issue: "#1", reason: "test" }, rows: { issue: "#1", reason: "test" } },
   statements: [
@@ -72,6 +77,7 @@ describe("the cost of an answer", () => {
   it.each([
     ["walks the whole project", (a: number) => measured(a, { steps: 3 * PROJECT }), [0, 1, 100, PROJECT]],
     ["seeks once more a row", (a: number) => measured(a, { steps: 2 * a }), [100, PROJECT]],
+    ["takes one step more a row", (a: number) => measured(a, { steps: a }), [51, 100, PROJECT]],
     ["expands a JSON a row", (a: number) => measured(a, { steps: 80 * a }), [1, 100, PROJECT]],
     ["leaves a filter out", (a: number) => measured(a, { steps: 22, rows: 1 }), [0, 1, 100, PROJECT]],
     [
@@ -105,6 +111,24 @@ describe("the cost of an answer", () => {
     expect(runs(1)).toBe("fail");
   });
 
+  it("holds the steps to the same few whatever the size of the answer", () => {
+    for (const size of [10, PROJECT, 100 * PROJECT]) {
+      expect(judge(measured(size, { steps: 50 })).outcome).toBe("pass");
+      expect(judge(measured(size, { steps: 51 })).outcome).toBe("fail");
+    }
+  });
+
+  it("holds a count to the sum of the things that make it up", () => {
+    const both: AnswerCost = {
+      ...cost,
+      statements: [{ ...cost.statements[0]!, perRow: ["sessions", "knowledge"].map((fact) => rowsOf(fact, 22)) }],
+    };
+    const texts = (sessions: number, knowledge: number) =>
+      judgeAnswer("recall", "M", both, { ...measured(10), facts: { sessions, knowledge }, answered: {} }, tolerance);
+    expect(texts(6, 4).outcome).toBe("pass");
+    expect(texts(6, 5).detail).toContain("rows 10, but the facts hold 11 sessions + knowledge");
+  });
+
   it("does not judge steps on a Node that counts none", () => {
     const { vmSteps: _none, ...work } = measured(10).statements[0]!;
     expect(judge({ ...measured(10), statements: [work] }).outcome).toBe("pass");
@@ -112,6 +136,38 @@ describe("the cost of an answer", () => {
 
   it("refuses a fact nobody counted", () => {
     expect(() => judge({ ...measured(1), facts: {} })).toThrow('No fact "sessions"');
+  });
+});
+
+describe("the recorded numbers of an answer", () => {
+  const two = (steps: number, fixedSteps = 15): AnswerCost => ({
+    ...cost,
+    statements: [{ ...cost.statements[0]!, perRow: [rowsOf("sessions", 22), { fact: "items", steps }], fixedSteps }],
+  });
+  const shapes = (...facts: Array<[sessions: number, items: number]>) =>
+    facts.map(([sessions, items]) => ({ ...measured(sessions), facts: { sessions, items } }));
+  const independent = shapes([300, 131], [118, 44], [1, 0], [0, 0]);
+
+  it("are whole numbers: an average is a kind of thing nobody listed", () => {
+    expect(answerCostProblems(two(3), independent)).toEqual([]);
+    expect(answerCostProblems(two(0.27), independent)).toEqual([expect.stringContaining("0.27 steps for items")]);
+    expect(answerCostProblems(two(3, 48.5), independent)).toEqual([expect.stringContaining("48.5 steps for (fixed)")]);
+  });
+
+  it.each([
+    ["as many shapes as numbers", shapes([300, 131], [118, 44], [0, 0]), "3 different shapes of rank 3"],
+    ["one shape asked twice", shapes([300, 131], [118, 44], [0, 0], [0, 0]), "3 different shapes of rank 3"],
+    ["things that grow together", shapes([300, 600], [118, 236], [7, 14], [0, 0]), "4 different shapes of rank 2"],
+    ["a thing no shape has", shapes([300, 0], [118, 0], [7, 0], [0, 0]), "4 different shapes of rank 2"],
+  ])("are not settled by %s", (_name, measurements, problem) => {
+    expect(answerCostProblems(two(3), measurements)).toEqual([expect.stringContaining(problem)]);
+  });
+
+  it("are not settled by shapes the statement did not run in", () => {
+    const skipped = independent.map((shape, index) =>
+      index === 0 ? { ...shape, statements: [{ ...shape.statements[0]!, executions: 0 }] } : shape,
+    );
+    expect(answerCostProblems(two(3), skipped)).toEqual([expect.stringContaining("3 different shapes")]);
   });
 });
 
@@ -137,16 +193,18 @@ describe("the statements of an answer", () => {
 });
 
 describe("the answers of a run", () => {
+  const shapesOf = (answer: number) => [measured(answer), measured(1, {}, "one"), measured(0, {}, "none")];
   const entry = (answer: number, rest: number): ScaleCase => ({
     name: "path",
     statements: 4,
     vmSteps: 22 * answer + 15 + rest,
     rows: answer + 5,
-    aggregatedRows: 0,
+    aggregatedRows: answer,
   });
+  /** A tier's run, with the other shapes that settle the two recorded numbers. */
   const run = (small: [number, number], big: [number, number]) => ({
-    S: { cases: [entry(...small)], answers: { path: [measured(small[0])] } },
-    M: { cases: [entry(...big)], answers: { path: [measured(big[0])] } },
+    S: { cases: [entry(...small)], answers: { path: shapesOf(small[0]) } },
+    M: { cases: [entry(...big)], answers: { path: shapesOf(big[0]) } },
   });
 
   it("pass, with the rest held to the growth formulas", () => {
@@ -155,9 +213,13 @@ describe("the answers of a run", () => {
       tolerance,
     });
     expect(failures).toEqual([]);
-    expect(verdicts.map(({ tier, outcome }) => [tier, outcome])).toEqual([
-      ["S", "pass"],
-      ["M", "pass"],
+    expect(verdicts.map(({ tier, shape, outcome }) => `${tier} ${shape} ${outcome}`)).toEqual([
+      "S case pass",
+      "S one pass",
+      "S none pass",
+      "M case pass",
+      "M one pass",
+      "M none pass",
     ]);
     expect(rests).toEqual([
       { name: "path", gate: "growth", tier: "M", outcome: "pass" },
@@ -172,6 +234,29 @@ describe("the answers of a run", () => {
       outcome: "fail",
       detail: expect.stringContaining("VM steps 900"),
     });
+  });
+
+  it("keep in the rest a count that no equation holds: only a fact that was checked leaves the growth formula", () => {
+    const aggregated: AnswerCost = { ...cost, gates: { aggregated: { issue: "#1", reason: "test" } } };
+    const pinned = structuredClone(aggregated);
+    pinned.statements[0]!.perRow.push({ fact: "sessions", steps: 0, counted: "aggregatedRows" });
+    const results = run([10, 900], [900, 900]);
+    for (const { answers } of Object.values(results))
+      for (const { facts, statements } of answers.path) statements[0]!.aggregatedRows = facts.sessions!;
+    const restOf = (listed: AnswerCost) =>
+      judgeAnswers(results, ["S", "M"], { costs: { path: listed }, tolerance }).rests;
+    expect(restOf(aggregated)).toEqual([
+      expect.objectContaining({ gate: "aggregated", outcome: "fail", detail: "aggregatedRows 10 at S, 900 at M" }),
+    ]);
+    expect(restOf(pinned)).toEqual([{ name: "path", gate: "aggregated", tier: "M", outcome: "pass" }]);
+  });
+
+  it("fail when the shapes do not settle the recorded numbers", () => {
+    const results = run([10, 900], [900, 900]);
+    results.M.answers.path.length = 1;
+    expect(judgeAnswers(results, ["S", "M"], { costs: { path: cost }, tolerance }).failures).toEqual([
+      expect.stringContaining("path at M: Sessions of the file: 1 different shapes of rank 1 do not settle 2 numbers"),
+    ]);
   });
 
   it("fail when a listed case was measured without its answer, and owe nothing for a case the run left out", () => {
@@ -197,7 +282,23 @@ describe("the answers of a run", () => {
 });
 
 describe("scale-answer-costs.json", () => {
-  const costs = readAnswerCosts();
+  const { costs } = readAnswerCosts(ENGINE);
+
+  it("holds for the Node and SQLite it was counted on, and says so on any other", () => {
+    expect(readAnswerCosts(ENGINE).engineMismatch).toBeUndefined();
+    for (const other of [
+      { ...ENGINE, node: "v26.16.0" },
+      { ...ENGINE, sqlite: "3.55.0" },
+    ])
+      expect(readAnswerCosts(other).engineMismatch).toMatch(/^scale-answer-costs.json: .*measured with Node v26.15.1/);
+  });
+
+  it("holds whole numbers only", () => {
+    const steps = Object.values(costs).flatMap(({ statements }) =>
+      statements.flatMap(({ perRow, fixedSteps }) => [fixedSteps, ...perRow.map((term) => term.steps)]),
+    );
+    expect(steps.filter((count) => !Number.isSafeInteger(count))).toEqual([]);
+  });
 
   it("lists the approved gates and no other", () => {
     expect(
@@ -209,8 +310,10 @@ describe("scale-answer-costs.json", () => {
       ["hotspots (date range)", "growth"],
       ["hotspots (date range)", "rows"],
       ["sessions.list (query)", "growth"],
+      ["sessions.list (query)", "aggregated"],
       ["relatedWork", "growth"],
       ["relatedWork", "rows"],
+      ["relatedWork", "aggregated"],
       ["recall", "growth"],
       ["recall", "rows"],
     ]);

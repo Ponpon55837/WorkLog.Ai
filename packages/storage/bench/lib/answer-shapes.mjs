@@ -1,4 +1,5 @@
 import {
+  fileHistoryFacts,
   fileSessionsFacts,
   graphTotalsFacts,
   hotspotFacts,
@@ -6,7 +7,15 @@ import {
   relatedWorkFacts,
   textMatchFacts,
 } from "./answer-facts.mjs";
-import { RARE_WORD } from "./answer-controls.mjs";
+import {
+  BROAD_PATH,
+  JUDGED_PATH,
+  JUDGED_WORD,
+  RARE_WORD,
+  SHARED_PATH,
+  UNJUDGED_WORD,
+  WITHDRAWN_WORD,
+} from "./answer-controls.mjs";
 import { statementWork } from "./answer-costs.mjs";
 import { pathAt } from "./synthetic-scale.mjs";
 
@@ -34,9 +43,6 @@ export const PAGE = 20;
 export const GRAPH_PAGE_SIZE = 180;
 
 const ABSENT_WORD = "zyzzyva";
-/** The files a hotspots read lists. */
-const HOTSPOT_LIMIT = 20;
-
 /**
  * The first page of a project's graph. Its totals are the nodes by kind.
  * @param {Store} store
@@ -77,21 +83,29 @@ const graphPath = (store, file) => ({
  */
 const fileHistory = (store, project, path) => ({
   read: () => store.getFileHistory({ projectRoot: project.root, paths: [path] }),
-  facts: () => fileSessionsFacts(store.databaseHandle, { projectId: project.id, path }),
-  answered: ({ files }) => ({ sessions: files[0]?.totals.sessions ?? 0 }),
+  facts: () => fileHistoryFacts(store.databaseHandle, { projectId: project.id, path }),
+  answered: ({ files: [{ totals }] }) => ({
+    sessions: totals.sessions,
+    pendingItems: totals.pendingItems,
+    broadSessions: totals.broadChanges,
+    statuses: Object.keys(totals.verification).length,
+  }),
 });
 
 /**
  * The hotspots of a range of days, which say how many files they list and not how many they counted.
  * @param {Store} store
- * @param {{ from: string, to: string }} days
+ * @param {string} from
+ * @param {string} to
+ * @param {number} [limit] the files it lists
  */
-const hotspots = (store, days) => ({
-  read: () => store.getHotspots({ ...days, limit: HOTSPOT_LIMIT }),
-  facts: () => hotspotFacts(store.databaseHandle, { ...days, limit: HOTSPOT_LIMIT }),
+const hotspots = (store, from, to, limit = 20) => ({
+  read: () => store.getHotspots({ from, to, limit }),
+  facts: () => hotspotFacts(store.databaseHandle, { from, to, limit }),
   answered: ({ items }) => ({
     listedFiles: items.length,
-    previews: items.reduce((sum, item) => sum + item.recentSessions.length, 0),
+    previews: items.reduce((sum, { recentSessions }) => sum + recentSessions.length, 0),
+    shortFiles: items.filter(({ sessionCount }) => sessionCount < 5).length,
   }),
 });
 
@@ -146,7 +160,7 @@ export function answerCases(store, refs) {
     "graph (first page)": graphPage(store, { projectId: big.id }),
     "graph (path search)": graphPath(store, { projectId: big.id, path: newestPath }),
     "fileHistory (hot file)": fileHistory(store, big, refs.hotPath),
-    "hotspots (date range)": hotspots(store, { from: "2026-03-01", to: "2026-03-31" }),
+    "hotspots (date range)": hotspots(store, "2026-03-01", "2026-03-31"),
     "sessions.list (query)": textSearch(store, "graph"),
     relatedWork: relatedWork(store, refs.sessionIds[0]),
     recall: recall(store, "graph renderer"),
@@ -154,23 +168,25 @@ export function answerCases(store, refs) {
 }
 
 /**
- * The other shapes of each listed read. The recorded coefficients come from S alone, some constants from the empty
- * answer there and the steps of a feedback row from "Knowledge only"; every shape at M and L checks them.
+ * The other shapes of each listed read, more of them than the things a statement is charged for (answerCostProblems in
+ * lib/answer-costs.mjs), so that no two sets of whole numbers fit them.
  * @param {Store} store
  * @param {ScaleRefs} refs
  * @param {AnswerControls} controls
  * @returns {Record<string, AnswerShape[]>}
  */
 function controlShapes(store, refs, controls) {
-  const [big, second] = refs.projects;
+  const [big, second, third] = refs.projects;
   // Few enough Sessions at L for the path search (it stops at 1,000 edges), enough at S for 2 steps each to show.
   const warmPath = pathAt(6);
   const absentPath = "src/absent/none.ts";
   return {
     "graph (first page)": [
       { shape: "another project", ...graphPage(store, { projectId: second.id }) },
-      { shape: "few Sessions", ...graphPage(store, { projectId: controls.fewId }) },
-      { shape: "no Session", ...graphPage(store, { projectId: controls.emptyId }) },
+      { shape: "a third project", ...graphPage(store, { projectId: third.id }) },
+      { shape: "few Sessions", ...graphPage(store, { projectId: controls.few.id }) },
+      { shape: "judged records", ...graphPage(store, { projectId: controls.judged.id }) },
+      { shape: "no Session", ...graphPage(store, { projectId: controls.empty.id }) },
     ],
     "graph (path search)": [
       { shape: "another file", ...graphPath(store, { projectId: big.id, path: warmPath }) },
@@ -179,13 +195,24 @@ function controlShapes(store, refs, controls) {
     ],
     "fileHistory (hot file)": [
       { shape: "another file", ...fileHistory(store, big, pathAt(1)) },
+      { shape: "another project", ...fileHistory(store, second, refs.hotPath) },
+      { shape: "failed Sessions", ...fileHistory(store, controls.judged, JUDGED_PATH) },
+      { shape: "a Session of many files", ...fileHistory(store, controls.judged, BROAD_PATH) },
+      { shape: "Sessions without decisions", ...fileHistory(store, controls.few, SHARED_PATH) },
       { shape: "a file of one Session", ...fileHistory(store, big, refs.coldPath) },
       { shape: "no such file", ...fileHistory(store, big, absentPath) },
     ],
     "hotspots (date range)": [
-      { shape: "two months", ...hotspots(store, { from: "2025-09-01", to: "2025-10-31" }) },
-      { shape: "three days", ...hotspots(store, { from: "2026-03-01", to: "2026-03-03" }) },
-      { shape: "no Session", ...hotspots(store, { from: "2030-01-01", to: "2030-01-31" }) },
+      { shape: "two months", ...hotspots(store, "2025-09-01", "2025-10-31") },
+      { shape: "a week", ...hotspots(store, "2026-01-05", "2026-01-11") },
+      { shape: "three days", ...hotspots(store, "2026-03-01", "2026-03-03") },
+      { shape: "one day", ...hotspots(store, "2026-02-10", "2026-02-10") },
+      { shape: "the first 5 files", ...hotspots(store, "2026-03-01", "2026-03-31", 5) },
+      { shape: "the first 50 files", ...hotspots(store, "2026-02-01", "2026-02-14", 50) },
+      { shape: "the control Sessions", ...hotspots(store, controls.days.passed, controls.days.passed) },
+      { shape: "failed Sessions", ...hotspots(store, controls.days.failed, controls.days.failed) },
+      { shape: "a Session of many files", ...hotspots(store, controls.days.broad, controls.days.broad) },
+      { shape: "no Session", ...hotspots(store, "2030-01-01", "2030-01-31") },
     ],
     "sessions.list (query)": [
       { shape: "nearly every Session", ...textSearch(store, "synthetic") },
@@ -194,12 +221,18 @@ function controlShapes(store, refs, controls) {
     ],
     relatedWork: [
       { shape: "another start", ...relatedWork(store, refs.newestSessionIds[0]) },
+      { shape: "one file of many Sessions", ...relatedWork(store, controls.judgedSessionId) },
       { shape: "one related Session", ...relatedWork(store, controls.sharingSessionId) },
       { shape: "nothing related", ...relatedWork(store, controls.aloneSessionId) },
     ],
     recall: [
       { shape: "other words", ...recall(store, "billing sync") },
+      { shape: "three words", ...recall(store, "graph billing rule") },
       { shape: "Knowledge only", ...recall(store, "rule") },
+      { shape: "a judged Knowledge", ...recall(store, JUDGED_WORD) },
+      { shape: "withdrawn feedback", ...recall(store, WITHDRAWN_WORD) },
+      { shape: "no feedback", ...recall(store, UNJUDGED_WORD) },
+      { shape: "two judged Knowledge", ...recall(store, `${JUDGED_WORD} ${WITHDRAWN_WORD}`) },
       { shape: "a rare word", ...recall(store, RARE_WORD) },
       { shape: "no match", ...recall(store, ABSENT_WORD) },
     ],

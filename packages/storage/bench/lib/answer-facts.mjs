@@ -1,13 +1,14 @@
 /*
  * The size of a read's answer, counted from the tables the user's writes fill (sessions, knowledge, evidence, ...) and
  * never through what the measured read uses: no projection table, no full-text index. A wrong read therefore cannot
- * move the number it is judged by (lib/answer-costs.mjs). The synthetic data spells every file one way, so a file is
- * its stored text here; a file listed twice by one Session does not occur in it.
+ * move the number it is judged by (lib/answer-costs.mjs). A file is its stored text without regard to letter case,
+ * and each spelling of it a file of the graph; a file listed twice by one Session does not occur in the synthetic data.
  */
 
 /**
  * @typedef {import("node:sqlite").DatabaseSync} DatabaseSync
  * @typedef {Record<string, number>} AnswerFacts how many of each thing the answer is made of
+ * @typedef {{ project: string, path: string, last: string, failed: number, sessions: string[] }} RankedFile a file changed in a range, its Sessions newest first
  */
 
 /** A Session that lists more files than this counts for no hotspot and is no related work. */
@@ -66,7 +67,7 @@ export function fileSessionsFacts(db, { projectId, path }) {
     sessions: countOf(
       db,
       `SELECT COUNT(*) FROM sessions s WHERE s.project_id = ? AND s.voided_at IS NULL
-         AND EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file WHERE file.value = ?)`,
+         AND EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file WHERE lower(file.value) = lower(?))`,
       projectId,
       path,
     ),
@@ -74,48 +75,126 @@ export function fileSessionsFacts(db, { projectId, path }) {
 }
 
 /**
- * What the hotspots of a range of days count: the Sessions, their changes (one Session, one file), the files they are
- * in, and the first `limit` files with the newest Sessions each shows.
+ * What the history of one file counts: its live Sessions, how they were verified, those without a decision, those that
+ * changed many files, their pending items, and how the Sessions wrote the path.
+ * @param {DatabaseSync} db
+ * @param {{ projectId: string, path: string }} file
+ * @returns {AnswerFacts}
+ */
+export function fileHistoryFacts(db, { projectId, path }) {
+  return /** @type {AnswerFacts} */ (
+    /** @type {unknown} */ (
+      db
+        .prepare(
+          `SELECT COUNT(*) AS sessions,
+                  COUNT(DISTINCT COALESCE(json_extract(s.verification_json, '$.status'), 'not_run')) AS statuses,
+                  COUNT(*) FILTER (WHERE json_array_length(s.work_summary_json, '$.decisions') = 0) AS undecidedSessions,
+                  COUNT(*) FILTER (WHERE json_array_length(s.changed_files_json) > ${BROAD_CHANGE_FILES}) AS broadSessions,
+                  COALESCE(SUM((SELECT COUNT(*) FROM outstanding_items i
+                    WHERE i.source_session_id = s.id AND i.status = 'pending')), 0) AS pendingItems,
+                  COUNT(DISTINCT file.value) AS spellings
+             FROM sessions s JOIN json_each(s.changed_files_json) file ON lower(file.value) = lower(?2)
+            WHERE s.project_id = ?1 AND s.voided_at IS NULL`,
+        )
+        .get(projectId, path)
+    )
+  );
+}
+
+/**
+ * The rank of a file among the hotspots: most Sessions, then most failed, then the newest change, then the path and the
+ * project. Negative when `a` is listed before `b`.
+ * @param {RankedFile} a
+ * @param {RankedFile} b
+ */
+function byRank(a, b) {
+  return (
+    b.sessions.length - a.sessions.length ||
+    b.failed - a.failed ||
+    compareText(b.last, a.last) ||
+    compareText(a.path, b.path) ||
+    compareText(a.project, b.project)
+  );
+}
+
+/**
+ * The order of two texts by their code units, as SQLite orders ASCII.
+ * @param {string} a
+ * @param {string} b
+ */
+const compareText = (a, b) => Number(a > b) - Number(a < b);
+
+/**
+ * The first `limit` files by rank, and how many files took the place of another on the way: the read takes the files by
+ * project and path and keeps the best `limit` so far.
+ * @param {RankedFile[]} files
+ * @param {number} limit
+ * @returns {{ listed: RankedFile[], rankChanges: number }}
+ */
+function topByRank(files, limit) {
+  /** @type {RankedFile[]} */
+  const listed = [];
+  let rankChanges = 0;
+  for (const file of files.toSorted((a, b) => compareText(a.project, b.project) || compareText(a.path, b.path))) {
+    const full = listed.length === limit;
+    if (full && byRank(listed[limit - 1], file) < 0) continue;
+    if (full) {
+      listed.pop();
+      rankChanges += 1;
+    }
+    listed.push(file);
+    listed.sort(byRank);
+  }
+  return { listed, rankChanges };
+}
+
+/**
+ * What the hotspots of a range of days count: the Sessions, their changes (one Session, one file; those of a Session
+ * that changed too many files are read and left out), the files they are in, and the first `limit` files with the
+ * newest Sessions each shows.
  * @param {DatabaseSync} db
  * @param {{ from: string, to: string, limit: number }} range
  * @returns {AnswerFacts}
  */
 export function hotspotFacts(db, { from, to, limit }) {
-  const changes = /** @type {Array<{ file: string, session: string, completed: string }>} */ (
-    /** @type {unknown} */ (
-      db
-        .prepare(
-          `SELECT s.project_id || ' ' || file.value AS file, s.id AS session, s.completed_at AS completed
-             FROM sessions s JOIN projects p ON p.id = s.project_id AND p.status = 'tracked',
-                  json_each(s.changed_files_json) file
-            WHERE s.voided_at IS NULL AND date(s.completed_at) BETWEEN ? AND ?
-              AND json_array_length(s.changed_files_json) <= ${BROAD_CHANGE_FILES}
-            ORDER BY s.completed_at DESC, s.walk_seq DESC`,
-        )
-        .all(from, to)
-    )
-  );
-  const files = [...Map.groupBy(changes, (change) => change.file)];
-  // The read's order: most Sessions, then the newest change, then the path and the project. Every synthetic Session
-  // passed its verification, so the count of failures orders nothing.
-  const orderKey = (/** @type {string} */ file) => file.split(" ").reverse().join(" ");
-  const listed = files
-    .sort(
-      ([fileA, a], [fileB, b]) =>
-        b.length - a.length ||
-        Number(b[0].completed > a[0].completed) - Number(b[0].completed < a[0].completed) ||
-        (orderKey(fileA) < orderKey(fileB) ? -1 : 1),
-    )
-    .slice(0, limit);
-  const previews = listed.flatMap(([, sessions]) => sessions.slice(0, LISTED_FILE_PREVIEW));
+  const read =
+    /** @type {Array<{ project: string, path: string, session: string, completed: string, status: string, broad: number }>} */ (
+      /** @type {unknown} */ (
+        db
+          .prepare(
+            `SELECT s.project_id AS project, lower(file.value) AS path, s.id AS session, s.completed_at AS completed,
+                    COALESCE(json_extract(s.verification_json, '$.status'), 'not_run') AS status,
+                    json_array_length(s.changed_files_json) > ${BROAD_CHANGE_FILES} AS broad
+               FROM sessions s JOIN projects p ON p.id = s.project_id AND p.status = 'tracked',
+                    json_each(s.changed_files_json) file
+              WHERE s.voided_at IS NULL AND date(s.completed_at) BETWEEN ? AND ?
+              ORDER BY s.completed_at DESC, s.walk_seq DESC`,
+          )
+          .all(from, to)
+      )
+    );
+  const changes = read.filter(({ broad }) => !broad);
+  const files = [...Map.groupBy(changes, ({ project, path }) => `${project} ${path}`).values()].map((group) => ({
+    project: group[0].project,
+    path: group[0].path,
+    last: group[0].completed,
+    failed: group.filter(({ status }) => status === "failed").length,
+    sessions: group.map(({ session }) => session),
+  }));
+  const { listed, rankChanges } = topByRank(files, limit);
+  const previews = listed.flatMap(({ sessions }) => sessions.slice(0, LISTED_FILE_PREVIEW));
   return {
-    sessions: new Set(changes.map((change) => change.session)).size,
+    sessions: new Set(read.map(({ session }) => session)).size,
     changes: changes.length,
+    leftOutChanges: read.length - changes.length,
+    unpassedChanges: changes.filter(({ status }) => status !== "passed").length,
     files: files.length,
     projects: countOf(db, "SELECT COUNT(*) FROM projects WHERE status = 'tracked'"),
     listedFiles: listed.length,
+    rankChanges,
     previews: previews.length,
-    previewedSessions: new Set(previews.map((change) => change.session)).size,
+    shortFiles: listed.filter(({ sessions }) => sessions.length < LISTED_FILE_PREVIEW).length,
+    previewedSessions: new Set(previews).size,
   };
 }
 
@@ -151,7 +230,7 @@ export function relatedWorkFacts(db, { sessionId }) {
     FROM sessions start, json_each(start.changed_files_json) own
     JOIN sessions s ON s.project_id = start.project_id AND s.id <> start.id AND s.voided_at IS NULL
      AND s.changed_files_confirmed = 1 AND json_array_length(s.changed_files_json) <= ${BROAD_CHANGE_FILES}
-    JOIN json_each(s.changed_files_json) file ON file.value = own.value
+    JOIN json_each(s.changed_files_json) file ON lower(file.value) = lower(own.value)
    WHERE start.id = ?1 AND json_array_length(start.changed_files_json) <= ${BROAD_CHANGE_FILES}
      AND NOT EXISTS (SELECT 1 FROM session_links l WHERE l.removed_at IS NULL
        AND ((l.session_id = start.id AND l.related_session_id = s.id)
@@ -185,47 +264,58 @@ export function recallFacts(db, { words }) {
         .split(/[^a-z0-9]+/)
         .includes(word),
     ).length;
+  // The read checks each text's project in the index of projects by status and ID.
+  const lastProject = db.prepare("SELECT id FROM projects ORDER BY status DESC, id DESC LIMIT 1").get()?.id;
   const textsOf = (/** @type {string} */ sql) =>
-    /** @type {Array<{ id: string, texts: number[] }>} */ (
-      /** @type {Array<{ id: string, a: string, b: string }>} */ (/** @type {unknown} */ (db.prepare(sql).all())).map(
-        ({ id, a, b }) => ({ id, texts: [holds(a), holds(b)].filter((words) => words > 0) }),
-      )
-    ).filter(({ texts }) => texts.length > 0);
+    /** @type {Array<{ id: string, project: string, a: string, b: string }>} */ (
+      /** @type {unknown} */ (db.prepare(sql).all())
+    ).flatMap(({ id, project, a, b }) =>
+      [holds(a), holds(b)].filter((held) => held > 0).map((held) => ({ id, project, held })),
+    );
   const tracked = "project_id IN (SELECT id FROM projects WHERE status = 'tracked')";
-  const sessions = textsOf(
-    `SELECT id, title AS a, summary AS b FROM sessions WHERE voided_at IS NULL AND ${tracked}`,
-  ).flatMap(({ texts }) => texts);
-  const knowledge = textsOf(`SELECT id, title AS a, body AS b FROM knowledge WHERE status = 'active' AND ${tracked}`);
-  const knowledgeTexts = knowledge.flatMap(({ texts }) => texts);
-  const wordMatches = [...sessions, ...knowledgeTexts].reduce((sum, held) => sum + held, 0);
+  const sessionTexts = textsOf(
+    `SELECT id, project_id AS project, title AS a, summary AS b FROM sessions WHERE voided_at IS NULL AND ${tracked}`,
+  );
+  const knowledgeTexts = textsOf(
+    `SELECT id, project_id AS project, title AS a, body AS b FROM knowledge WHERE status = 'active' AND ${tracked}`,
+  );
+  const texts = [...sessionTexts, ...knowledgeTexts];
+  const knowledge = [...new Set(knowledgeTexts.map(({ id }) => id))];
+  const wordMatches = texts.reduce((sum, { held }) => sum + held, 0);
   // One word is matched by the ranking itself; only several words are listed one by one, to say which text holds which.
   const listed = words.length > 1;
   return {
-    sessionTexts: sessions.length,
+    sessionTexts: sessionTexts.length,
     knowledgeTexts: knowledgeTexts.length,
+    lastProjectTexts: texts.filter(({ project }) => project === lastProject).length,
     wordMatches,
     words: words.length,
     listedMatches: listed ? wordMatches : 0,
     listedWords: listed ? words.length : 0,
     knowledge: knowledge.length,
-    ...feedbackFacts(
-      db,
-      knowledge.map(({ id }) => id),
-    ),
+    ...feedbackFacts(db, knowledge),
   };
 }
 
 /**
- * The feedback of a list of Knowledge, and how many of them have any.
+ * The feedback of a list of Knowledge: what still counts, what a person withdrew, and how many Knowledge have any that
+ * counts.
  * @param {DatabaseSync} db
  * @param {string[]} ids
- * @returns {{ feedback: number, knowledgeWithFeedback: number }}
+ * @returns {AnswerFacts}
  */
 function feedbackFacts(db, ids) {
-  const from = "FROM knowledge_feedback WHERE reversed_at IS NULL AND knowledge_id IN (SELECT value FROM json_each(?))";
-  const list = JSON.stringify(ids);
-  return {
-    feedback: countOf(db, `SELECT COUNT(*) ${from}`, list),
-    knowledgeWithFeedback: countOf(db, `SELECT COUNT(DISTINCT knowledge_id) ${from}`, list),
-  };
+  return /** @type {AnswerFacts} */ (
+    /** @type {unknown} */ (
+      db
+        .prepare(
+          `SELECT COUNT(*) FILTER (WHERE reversed_at IS NULL) AS feedback,
+                  COUNT(*) FILTER (WHERE reversed_at IS NULL AND kind = 'contradicted') AS contradictions,
+                  COUNT(*) FILTER (WHERE reversed_at IS NOT NULL) AS withdrawnFeedback,
+                  COUNT(DISTINCT knowledge_id) FILTER (WHERE reversed_at IS NULL) AS knowledgeWithFeedback
+             FROM knowledge_feedback WHERE knowledge_id IN (SELECT value FROM json_each(?))`,
+        )
+        .get(JSON.stringify(ids))
+    )
+  );
 }

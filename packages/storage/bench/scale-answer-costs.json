@@ -1,4 +1,14 @@
 {
+  "(measuredWith)": [
+    {
+      "to": {
+        "node": "v26.15.1",
+        "sqlite": "3.54.1"
+      },
+      "issue": "#659",
+      "reason": "The Node and SQLite the steps below were counted with."
+    }
+  ],
   "graph (first page)": {
     "gates": {
       "growth": {
@@ -18,7 +28,7 @@
           }
         ],
         "fixedSteps": 20,
-        "reason": "The total of distinct files: one row of graph_files per file, its Sessions summed on the way."
+        "reason": "The total of files: one row of graph_files per file of the project, its Sessions summed on the way."
       },
       {
         "statement": "links",
@@ -125,12 +135,29 @@
         "perRow": [
           {
             "fact": "sessions",
-            "steps": 75.27,
+            "steps": 74,
             "counted": "aggregatedRows"
+          },
+          {
+            "fact": "undecidedSessions",
+            "steps": 1
+          },
+          {
+            "fact": "broadSessions",
+            "steps": -1
+          },
+          {
+            "fact": "pendingItems",
+            "steps": 3
+          },
+          {
+            "fact": "statuses",
+            "steps": 19,
+            "counted": "rows"
           }
         ],
-        "fixedSteps": 39,
-        "reason": "A row per Session of the file, its decisions read from the Session's row and its pending items counted by a seek."
+        "fixedSteps": 30,
+        "reason": "A row per Session of the file: whether it has a decision is read from its own row and its pending items are counted one by one. A Session whose list of decisions is empty takes one step more, one that changed over 20 files one less."
       },
       {
         "statement": "spellings of the file",
@@ -140,10 +167,15 @@
             "fact": "sessions",
             "steps": 18,
             "counted": "aggregatedRows"
+          },
+          {
+            "fact": "spellings",
+            "steps": 21,
+            "counted": "rows"
           }
         ],
-        "fixedSteps": 50,
-        "reason": "A row per Session of the file, grouped by how the Session wrote the path."
+        "fixedSteps": 29,
+        "reason": "A row per Session of the file, sorted into a group per way the Sessions wrote the path."
       }
     ]
   },
@@ -168,6 +200,14 @@
             "steps": 37
           },
           {
+            "fact": "leftOutChanges",
+            "steps": 9
+          },
+          {
+            "fact": "unpassedChanges",
+            "steps": -1
+          },
+          {
             "fact": "sessions",
             "steps": 6
           },
@@ -181,12 +221,16 @@
             "steps": 9
           },
           {
+            "fact": "rankChanges",
+            "steps": 4
+          },
+          {
             "fact": "projects",
             "steps": 18
           }
         ],
-        "fixedSteps": 37,
-        "reason": "A row per change of the range, sorted into a group per file, a seek per Session, and an index seek per tracked project."
+        "fixedSteps": 41,
+        "reason": "A row per change of the range, sorted into a group per file, a seek per Session and per tracked project. The changes of a Session of over 20 files are read and left out. A file that enters a full list pushes one out (rankChanges)."
       },
       {
         "statement": "newest Sessions of a listed file",
@@ -195,16 +239,20 @@
         "perRow": [
           {
             "fact": "listedFiles",
-            "steps": 22.5
+            "steps": 20
           },
           {
             "fact": "previews",
-            "steps": 11.5,
+            "steps": 12,
             "counted": "rows"
+          },
+          {
+            "fact": "shortFiles",
+            "steps": 2
           }
         ],
         "fixedSteps": 0,
-        "reason": "Run once per listed file: the newest 5 Sessions of each."
+        "reason": "Run once per listed file: the newest 5 Sessions of each. A file with fewer reads on to the end of its range."
       },
       {
         "statement": "titles of the shown Sessions",
@@ -226,6 +274,10 @@
       "growth": {
         "issue": "#659",
         "reason": "The list shows an exact number of matches and of pages, so every match is counted."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of matches is a COUNT over them."
       }
     },
     "statements": [
@@ -244,7 +296,7 @@
           }
         ],
         "fixedSteps": 15,
-        "reason": "A row of the full-text index per match and a seek of its Session, to leave out a voided one."
+        "reason": "Every match is a row of the full-text index and a seek of its Session, to leave out a voided one. The work inside the full-text index is no VM step, so this number does not show it."
       }
     ]
   },
@@ -257,6 +309,10 @@
       "rows": {
         "issue": "#658",
         "reason": "The read takes one row per Session that shares a file, to look at the highest counts first."
+      },
+      "aggregated": {
+        "issue": "#658",
+        "reason": "Each Session's shared files are counted before the nearest are known."
       }
     },
     "statements": [
@@ -302,15 +358,21 @@
         "perRow": [
           {
             "fact": "sessionTexts",
-            "steps": 37
+            "steps": 37,
+            "counted": "rows"
           },
           {
             "fact": "knowledgeTexts",
-            "steps": 39
+            "steps": 39,
+            "counted": "rows"
+          },
+          {
+            "fact": "lastProjectTexts",
+            "steps": -1
           }
         ],
         "fixedSteps": 16,
-        "reason": "Every text that holds a word is scored before the best are known: the full-text row, its score and its owner's row."
+        "reason": "Every text that holds a word is scored before the best 8 are known: its row and the row of its owner, one step less for a text of the last tracked project. The scoring inside the full-text index is no VM step, so this number does not show it."
       },
       {
         "statement": "matches of a word",
@@ -328,7 +390,7 @@
           }
         ],
         "fixedSteps": 0,
-        "reason": "Run once per word when there are several, to say which text holds which: a full-text row per match."
+        "reason": "Run once per word when there are several, to say which text holds which: a row per match. The work inside the full-text index is no VM step."
       },
       {
         "statement": "number of matches of a word",
@@ -342,11 +404,12 @@
           },
           {
             "fact": "words",
-            "steps": 12
+            "steps": 12,
+            "counted": "rows"
           }
         ],
         "fixedSteps": 0,
-        "reason": "Run once per word, for the word's weight: a full-text row per match."
+        "reason": "Run once per word, for the word's weight: a row per match. The work inside the full-text index is no VM step."
       },
       {
         "statement": "feedback of the ranked Knowledge",
@@ -356,20 +419,28 @@
         "perRow": [
           {
             "fact": "knowledge",
-            "steps": 8.07
+            "steps": 8
           },
           {
             "fact": "feedback",
-            "steps": 41.22
+            "steps": 25
+          },
+          {
+            "fact": "contradictions",
+            "steps": 1
+          },
+          {
+            "fact": "withdrawnFeedback",
+            "steps": 5
           },
           {
             "fact": "knowledgeWithFeedback",
-            "steps": 0,
+            "steps": 16,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 19,
-        "reason": "A seek per ranked Knowledge and a row per feedback of it, grouped by Knowledge."
+        "fixedSteps": 30,
+        "reason": "A seek per ranked Knowledge, a row per feedback of it, withdrawn or not, and a group per Knowledge with feedback that counts. A contradiction takes one step more than a confirmation."
       }
     ]
   }
