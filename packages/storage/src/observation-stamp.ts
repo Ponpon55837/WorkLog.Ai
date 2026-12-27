@@ -76,8 +76,8 @@ function readRow(
  * at them and the follow grants), and registering the folder itself or a second follower changes the answer without
  * touching p's row. So a write for a member folder takes the gate's own decision again inside its transaction, over the
  * database as it is then and the checkouts the first decision verified: no Git and no file is read, and the cost is one
- * read by the folder and one indexed batch of at most 256 paths. A registered folder is what the request says, so it
- * reads nothing here.
+ * read by the folder and one indexed batch of at most 256 paths. A registered folder is what the request says, so
+ * only its row is read (`atWrite`).
  */
 
 /** The refusal to answer with when the membership a decision rests on no longer holds; for use inside the transaction. */
@@ -121,8 +121,8 @@ function holdingUnder(current: () => string | undefined): Holds {
  *   registered folder, or by a Session id:  ⟺ row_txn(p) exists ∧ status = tracked ∧ root_path = root_gate(p)
  *   member folder:                          the gate's own decision taken again (`movedOn`)
  *
- * For a write that ran Git between its gate and its transaction, a time in which the user can pause, ignore, move or
- * delete the project. It is the first thing the transaction asks, before any answer from the store, so a repeated call
+ * For a write whose gate ran before its transaction, a time in which the user can pause, ignore, move or delete the
+ * project. It is the first thing the transaction asks, before any answer from the store, so a repeated call
  * is not answered from a project the gate would now refuse. A grant that ends alone does not refuse a registered
  * folder: `holds` then drops what Git showed and the request's own values are written. Cost: a registered folder reads
  * the project's row once, which `holds` shares; a member folder reads what `movedOn` reads.
@@ -142,19 +142,19 @@ export function atWrite(
 }
 
 /**
- * Runs a write of a request that names a project by a folder: as it is when the folder is the registered one (no added
- * read), and for a member folder in one transaction that first asks `movedOn`, answering `refuse` with nothing written.
- * No Git runs between the gate and these writes, so for a registered folder a change of the project in the milliseconds
- * between them is a known limit.
+ * Runs a write whose project was decided before it, in one transaction that first asks `atWrite`, answering the refusal
+ * with nothing written when the project was paused, moved or deleted since. What the write reads, it reads under the
+ * lock it writes with. A catch-up of a projection comes before this call, never inside `write`.
  */
 export function writeFor<Written>(
   db: DatabaseSync,
   decision: MemberDecision | undefined,
   write: () => Written,
 ): Written | Refusal<{ projectRoot: string }> {
-  if (!decision?.member) return write();
+  if (!decision?.project) return write();
+  const { project, canonicalRoot } = decision;
   return runImmediateTransaction(db, () => {
-    const moved = movedOn(db, decision);
-    return moved ? refusal(moved, { projectRoot: decision.canonicalRoot }) : write();
+    const gate = atWrite(db, { ...decision, project });
+    return "moved" in gate ? refusal(gate.moved, { projectRoot: canonicalRoot }) : write();
   });
 }

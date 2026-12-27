@@ -647,11 +647,7 @@ export class AgentReviewService {
   public requestForRoot(input: RequestAgentReviewInput): RequestAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) return skippedByRoot(policy);
-    const project = policy.project;
-    const write = (): RequestAgentReviewResult => {
-      return this.open(project.id, input.idempotencyKey ?? randomUUID());
-    };
-    return writeFor(this.db, policy, write);
+    return this.open(policy.project.id, input.idempotencyKey ?? randomUUID(), policy);
   }
 
   public context(input: AgentReviewContextQuery): AgentReviewContextResult {
@@ -908,13 +904,13 @@ export class AgentReviewService {
     return knowledge ? { knowledge } : {};
   }
 
-  private open(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult {
+  private open(projectId: string, idempotencyKey: string, asked?: PolicyDecision): RequestAgentReviewResult {
     catchUpStaleness(this.db);
     const read = () => this.snapshot(projectId);
     // Read only for a call that seems to open one. The answer itself is given under the lock, where a stalled request
     // has been marked.
     const snapshotNow = this.answeredBefore(projectId, idempotencyKey) ? read : readAhead(this.db, read);
-    return runImmediateTransaction(this.db, (): CreateAgentReviewRequestResult => {
+    const write = (): CreateAgentReviewRequestResult => {
       this.recoverStale();
       const answered = this.answeredBefore(projectId, idempotencyKey);
       if (answered) return answered;
@@ -951,7 +947,8 @@ export class AgentReviewService {
         ...(snapshot.omitted > 0 ? { remaining: snapshot.omitted } : {}),
         ...(snapshot.unchecked ? { unchecked: snapshot.unchecked } : {}),
       };
-    });
+    };
+    return writeFor(this.db, asked, () => runImmediateTransaction(this.db, write));
   }
 
   /** What a call that opens no request answers: a refusal, or the request this key opened or the project has open. */

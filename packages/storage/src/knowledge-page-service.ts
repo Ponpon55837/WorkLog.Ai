@@ -1255,22 +1255,20 @@ export class KnowledgePageService {
       const question = redactedQuestion.value;
       const redactions = combineRedactionSummaries(redactedTitle.redactions, redactedQuestion.redactions);
       const now = nowIso();
-      runImmediateTransaction(this.db, () => {
-        if (existing) {
-          this.db
-            .prepare(
-              "UPDATE knowledge_pages SET title = ?, question = ?, update_requested_at = ?, updated_at = ? WHERE id = ?",
-            )
-            .run(title, question, now, now, existing.id);
-        } else {
-          this.db
-            .prepare(
-              `INSERT INTO knowledge_pages (id, project_id, slug, title, question, update_requested_at, created_at, updated_at)
+      if (existing) {
+        this.db
+          .prepare(
+            "UPDATE knowledge_pages SET title = ?, question = ?, update_requested_at = ?, updated_at = ? WHERE id = ?",
+          )
+          .run(title, question, now, now, existing.id);
+      } else {
+        this.db
+          .prepare(
+            `INSERT INTO knowledge_pages (id, project_id, slug, title, question, update_requested_at, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .run(randomUUID(), projectId, input.slug, title, question, now, now, now);
-        }
-      });
+          )
+          .run(randomUUID(), projectId, input.slug, title, question, now, now, now);
+      }
       return {
         outcome: "knowledge_page_update_requested",
         page: this.recordFor(this.findPage(projectId, input.slug)!),

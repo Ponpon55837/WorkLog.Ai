@@ -730,7 +730,7 @@ export class KnowledgeCandidateService {
       { projectId: request.projectId, requestId: request.id, createdAtOrBefore: createdAt },
       sanitizedCandidates.map((candidate) => candidate.value),
     );
-    const stored = runImmediateTransaction(this.db, () => {
+    const stored = writeFor(this.db, decision, () => {
       const live = liveSourceIds(this.db, request.projectId, [...sources]);
       const kept = sanitizedCandidates.flatMap((candidate, index) =>
         live.has(candidate.value.sourceSessionId) ? [{ ...candidate, index }] : [],
@@ -775,6 +775,7 @@ export class KnowledgeCandidateService {
         next: this.openNextRequest(request.projectId),
       };
     });
+    if (stored && "outcome" in stored) return stored;
     if (!stored) {
       const current = this.getRequest(request.id);
       return current ? this.closedAnswer(current, input.candidates) : requestNotFound(request.id);
