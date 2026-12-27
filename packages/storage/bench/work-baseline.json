@@ -201,6 +201,14 @@
       },
       "issue": "#659",
       "reason": "the Session detail answers a status for each next step: one execution when the Session has next steps; new case for it"
+    },
+    {
+      "to": {
+        "fixture": "b355c3ebbad5608a5eb0c06f20790630",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "The hash of the seeded data: the previous version of phase 2 had moved it, and keeping every derived fact once changed the derived tables in it again."
     }
   ],
   "getContext (large report source request)": [
@@ -312,6 +320,24 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 55,
+        "rows": 7592,
+        "bytes": 932996,
+        "vmSteps": 852458,
+        "changes": 0,
+        "appliesToUnits": 6467648,
+        "result": "38d122f7cca215f42450c451f1b4e880"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 58 -> 55, rows 7,595 -> 7,592, bytes 933,036 -> 932,996 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "report fixed-source context page": [
@@ -568,6 +594,15 @@
       },
       "issue": "#659",
       "reason": "The stored schema gained the content order of a Session and the read order of a report"
+    },
+    {
+      "to": {
+        "bytes": 384823,
+        "vmSteps": 818412,
+        "lockVmSteps": 818412
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 805,338 -> 805,346, lockVmSteps 805,338 -> 805,346. Moved by keeping every derived fact once: vmSteps 805,346 -> 818,412, lockVmSteps 805,346 -> 818,412, bytes 385,278 -> 384,823 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
     }
   ],
   "report Agent context later page": [
@@ -849,6 +884,16 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 8,
+        "rows": 186,
+        "bytes": 4988,
+        "vmSteps": 13518
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 32,114 -> 9,524, vmSteps 15,990 -> 10,229, executions 5 -> 8, rows 347 -> 186. Moved by keeping every derived fact once: bytes 9,524 -> 4,988, vmSteps 10,229 -> 13,518 (a shared file leads back to the Session's own record (31 -> 48 steps); its stored path text is no longer read)."
     }
   ],
   "getAttention (mixed sources)": [
@@ -965,6 +1010,24 @@
       },
       "issue": "#659",
       "reason": "an attention item of a decision names the Session it was made in (sessionId): the answer and its bytes, no more executions"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 29,
+        "rows": 5596,
+        "bytes": 544663,
+        "vmSteps": 483852,
+        "changes": 0,
+        "appliesToUnits": 6653032,
+        "result": "cb5eb38b6ee3cf774e3c30d7e9073f0e"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 32 -> 29, rows 5,599 -> 5,596, bytes 544,703 -> 544,663 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -1853,6 +1916,16 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "executions": 8,
+        "rows": 54,
+        "bytes": 13271,
+        "vmSteps": 9125
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): rows 737 -> 46, vmSteps 878,783 -> 11,183, executions 3 -> 8, bytes 37,571 -> 13,271 (the query is answered by the text index and no longer by reading every row). Moved by keeping every derived fact once: rows 46 -> 54, vmSteps 11,183 -> 9,125 (a match takes 10 steps instead of 13, and the first page reads the whole last week before it sorts)."
     }
   ],
   "listSessionsPage (query, no match)": [
@@ -1868,6 +1941,16 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 7,
+        "rows": 4,
+        "bytes": 80,
+        "vmSteps": 203
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 997,882 -> 204, executions 1 -> 7, rows 0 -> 4, bytes 0 -> 80 (the query is answered by the text index and no longer by reading every row). Moved by keeping every derived fact once: vmSteps 204 -> 203 (a match takes 10 steps instead of 13, and the first page reads the whole last week before it sorts)."
     }
   ],
   "listSessionDigests (page 100 + pending items)": [
@@ -2057,6 +2140,13 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "bytes": 113091
+      },
+      "issue": "#659",
+      "reason": "Moved by keeping every derived fact once: bytes 113,364 -> 113,091 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
     }
   ],
   "getReport (in-progress verification)": [
@@ -2133,6 +2223,13 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "bytes": 59131
+      },
+      "issue": "#659",
+      "reason": "Moved by keeping every derived fact once: bytes 59,404 -> 59,131 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
     }
   ],
   "getReport month": [
@@ -2201,6 +2298,13 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "bytes": 242061
+      },
+      "issue": "#659",
+      "reason": "Moved by keeping every derived fact once: bytes 242,516 -> 242,061 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
     }
   ],
   "getReport year": [
@@ -2262,6 +2366,14 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "bytes": 347094,
+        "vmSteps": 1520246
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 1,494,448 -> 1,494,461. Moved by keeping every derived fact once: vmSteps 1,494,461 -> 1,520,246, bytes 347,549 -> 347,094 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
     }
   ],
   "getContext": [
@@ -2368,6 +2480,24 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 51,
+        "rows": 6022,
+        "bytes": 593774,
+        "vmSteps": 942929,
+        "changes": 0,
+        "appliesToUnits": 6467648,
+        "result": "e754d5ddcd4e6da27db46def275b4a1b"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 54 -> 51, rows 6,025 -> 6,022, bytes 593,814 -> 593,774 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "metadata follow-up counts": [
@@ -2483,6 +2613,20 @@
       },
       "issue": "#659",
       "reason": "the search projection reads verification_json, so text only in the verification gaps is found: one more column per Session"
+    },
+    {
+      "to": {
+        "executions": 115551,
+        "rows": 116100,
+        "bytes": 7983588,
+        "vmSteps": 3307970,
+        "changes": 91451,
+        "lockTransactions": 60,
+        "lockExecutions": 115331,
+        "lockVmSteps": 3305180
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 75,380 -> 120,561, rows 96,100 -> 161,820, bytes 13,454,895 -> 16,015,832, vmSteps 2,446,110 -> 4,256,868, changes 35,975 -> 108,381, lockExecutions 75,231 -> 120,341, lockVmSteps 2,439,188 -> 4,254,093, lockTransactions 40 -> 60 (the paths, the applicable rules and the text index became projections, each built from the records). Moved by keeping every derived fact once: executions 120,561 -> 115,551, rows 161,820 -> 116,100, bytes 16,015,832 -> 7,983,588, vmSteps 4,256,868 -> 3,307,970, changes 108,381 -> 91,451, lockExecutions 120,341 -> 115,331, lockVmSteps 4,254,093 -> 3,305,180 (the derived rows are shorter and fewer, so the first build writes less than before)."
     }
   ],
   "requestKnowledgeCandidates selection": [
@@ -2543,6 +2687,13 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "lockExecutions": 7
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): lockExecutions 6 -> 7 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "getContext with knowledge backlog (cold token)": [
@@ -2670,6 +2821,24 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 55,
+        "rows": 7593,
+        "bytes": 933068,
+        "vmSteps": 851306,
+        "changes": 0,
+        "appliesToUnits": 6467648,
+        "result": "8d4b31d3b16ba0b6ecd03cc011b0b99b"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 58 -> 55, rows 7,596 -> 7,593, bytes 933,108 -> 933,068 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -2789,6 +2958,24 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 55,
+        "rows": 7593,
+        "bytes": 933068,
+        "vmSteps": 851306,
+        "changes": 0,
+        "appliesToUnits": 6467648,
+        "result": "8d4b31d3b16ba0b6ecd03cc011b0b99b"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 58 -> 55, rows 7,596 -> 7,593, bytes 933,108 -> 933,068 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "getContext (project with pages)": [
@@ -2900,6 +3087,24 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 55,
+        "rows": 7592,
+        "bytes": 932996,
+        "vmSteps": 852458,
+        "changes": 0,
+        "appliesToUnits": 6467648,
+        "result": "38d122f7cca215f42450c451f1b4e880"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 58 -> 55, rows 7,595 -> 7,592, bytes 933,036 -> 932,996 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "getContext (related pending items)": [
@@ -3091,6 +3296,24 @@
       },
       "issue": "#659",
       "reason": "one read shares one later-Session index (approved 12-26)"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 160,
+        "rows": 27964,
+        "bytes": 1779551,
+        "vmSteps": 1244329,
+        "changes": 0,
+        "appliesToUnits": 6539399,
+        "result": "616d7f99822a07a98b6a22aae412f430"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): rows 27,960 -> 27,940, bytes 1,993,572 -> 1,988,392, vmSteps 1,184,281 -> 1,184,020, appliesToUnits 6,567,860 -> 6,539,399. Moved by keeping every derived fact once: rows 27,940 -> 27,964, bytes 1,988,392 -> 1,779,551, vmSteps 1,184,020 -> 1,244,329 (a ranked text takes 13 more steps to find its document from its number, an excerpt is cut from the record itself (one row per shown hit), and the index no longer stores the text, so fewer bytes are read)."
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -3252,6 +3475,24 @@
       },
       "issue": "#659",
       "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 130,
+        "rows": 16053,
+        "bytes": 1966967,
+        "vmSteps": 1263258,
+        "changes": 0,
+        "appliesToUnits": 6685212,
+        "result": "26f3d5c4afa27959e44c98d430920cbb"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): bytes 2,205,436 -> 2,205,567, vmSteps 1,186,336 -> 1,186,961, rows 16,054 -> 16,053. Moved by keeping every derived fact once: bytes 2,205,567 -> 1,966,967, vmSteps 1,186,961 -> 1,263,258 (a ranked text takes 13 more steps to find its document from its number, an excerpt is cut from the record itself (one row per shown hit), and the index no longer stores the text, so fewer bytes are read)."
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -3462,6 +3703,24 @@
       },
       "issue": "#659",
       "reason": "a context names the best Session it leaves out of each list, read only when it fits (approved 12-26)"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 132,
+        "rows": 24844,
+        "bytes": 1721870,
+        "vmSteps": 1232803,
+        "changes": 0,
+        "appliesToUnits": 6467648,
+        "result": "e362c7bed613bd5fba58325aff65d71e"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 134 -> 131, rows 24,827 -> 24,824, bytes 1,970,527 -> 1,970,380, vmSteps 1,168,100 -> 1,168,156. Moved by keeping every derived fact once: executions 131 -> 132, rows 24,824 -> 24,844, bytes 1,970,380 -> 1,721,870, vmSteps 1,168,156 -> 1,232,803 (a ranked text takes 13 more steps to find its document from its number, an excerpt is cut from the record itself (one row per shown hit), and the index no longer stores the text, so fewer bytes are read)."
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -3641,6 +3900,24 @@
       },
       "issue": "#659",
       "reason": "one read shares one later-Session index (approved 12-26)"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock since the previous version of phase 2 (fe076f58f), so its three lock counts have no value; the next event holds what is measured."
+    },
+    {
+      "to": {
+        "executions": 144,
+        "rows": 24907,
+        "bytes": 1732674,
+        "vmSteps": 1235376,
+        "changes": 0,
+        "appliesToUnits": 6663716,
+        "result": "c052027419d17916fb82c7f556116f68"
+      },
+      "issue": "#659",
+      "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): rows 24,888 -> 24,887, bytes 1,981,267 -> 1,981,184, vmSteps 1,169,455 -> 1,170,213. Moved by keeping every derived fact once: rows 24,887 -> 24,907, bytes 1,981,184 -> 1,732,674, vmSteps 1,170,213 -> 1,235,376 (a ranked text takes 13 more steps to find its document from its number, an excerpt is cut from the record itself (one row per shown hit), and the index no longer stores the text, so fewer bytes are read)."
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -3679,6 +3956,16 @@
       },
       "issue": "#659",
       "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
+    },
+    {
+      "to": {
+        "executions": 8,
+        "rows": 2020,
+        "bytes": 577423,
+        "vmSteps": 160399
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 32,273 -> 158,748, executions 6 -> 8, rows 2,018 -> 2,020, bytes 577,359 -> 577,423. Moved by keeping every derived fact once: vmSteps 158,748 -> 160,399 (the applicable rules are found by project number)."
     }
   ],
   "finalizeSession (related pending reminder)": [
@@ -3836,6 +4123,13 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "changes": 9
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): changes 10 -> 9 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -3995,6 +4289,21 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 141,
+        "rows": 5880,
+        "bytes": 611691,
+        "vmSteps": 254679,
+        "changes": 54,
+        "appliesToUnits": 3920485,
+        "lockTransactions": 2,
+        "lockExecutions": 112,
+        "lockVmSteps": 6763
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 34 -> 138, rows 5,815 -> 5,890, bytes 609,673 -> 612,100, vmSteps 249,049 -> 254,159, changes 10 -> 72, lockExecutions 12 -> 109, lockVmSteps 1,740 -> 6,376, lockTransactions 1 -> 2, appliesToUnits 3,921,688 -> 3,920,485 (the review waits for the path projection). Moved by keeping every derived fact once: executions 138 -> 141, rows 5,890 -> 5,880, bytes 612,100 -> 611,691, vmSteps 254,159 -> 254,679, changes 72 -> 54, lockExecutions 109 -> 112, lockVmSteps 6,376 -> 6,763 (one more statement tells whether the applicable rules are caught up, and the paths are not stored a second time)."
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -4191,6 +4500,13 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "changes": 9
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): changes 10 -> 9 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -4348,6 +4664,13 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "changes": 9
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): changes 10 -> 9 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -4848,6 +5171,16 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 69,
+        "rows": 802,
+        "bytes": 115389,
+        "vmSteps": 42260
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 114,644 -> 114,400, vmSteps 34,121 -> 34,198, rows 803 -> 802. Moved by keeping every derived fact once: executions 68 -> 69, bytes 114,400 -> 115,389, vmSteps 34,198 -> 42,260 (one statement finds the first document with the same raw text, a ranked text takes 13 more steps to find its document from its number, and an excerpt reads the matched column of the record instead of a stored copy)."
     }
   ],
   "recall (month range)": [
@@ -4886,6 +5219,16 @@
       },
       "issue": "#659",
       "reason": "a context, recall and search say what they cut off, and a one-type search reads that type (approved 12-26)"
+    },
+    {
+      "to": {
+        "executions": 27,
+        "rows": 8964,
+        "bytes": 120489,
+        "vmSteps": 91452
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 120,568 -> 120,324, vmSteps 83,137 -> 83,238, rows 8,965 -> 8,964. Moved by keeping every derived fact once: executions 26 -> 27, bytes 120,324 -> 120,489, vmSteps 83,238 -> 91,452 (one statement finds the first document with the same raw text, a ranked text takes 13 more steps to find its document from its number, and an excerpt reads the matched column of the record instead of a stored copy)."
     }
   ],
   "recall (synonym expansion)": [
@@ -4918,6 +5261,15 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "bytes": 553,
+        "vmSteps": 342
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 630 -> 386, vmSteps 255 -> 277. Moved by keeping every derived fact once: executions 11 -> 12, bytes 386 -> 553, vmSteps 277 -> 342 (one statement finds the first document with the same raw text, a ranked text takes 13 more steps to find its document from its number, and an excerpt reads the matched column of the record instead of a stored copy)."
     }
   ],
   "recall (20 Knowledge hits with staleness)": [
@@ -4991,6 +5343,16 @@
       },
       "issue": "#659",
       "reason": "a context, recall and search say what they cut off, and a one-type search reads that type (approved 12-26)"
+    },
+    {
+      "to": {
+        "executions": 83,
+        "rows": 11346,
+        "bytes": 705091,
+        "vmSteps": 240157
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 834,765 -> 834,658, vmSteps 205,240 -> 205,300. Moved by keeping every derived fact once: executions 82 -> 83, rows 11,316 -> 11,346, bytes 834,658 -> 705,091, vmSteps 205,300 -> 240,157 (one statement finds the first document with the same raw text, a ranked text takes 13 more steps to find its document from its number, and an excerpt reads the matched column of the record instead of a stored copy)."
     }
   ],
   "recall (paths, appliesTo)": [
@@ -5073,6 +5435,17 @@
       },
       "issue": "#659",
       "reason": "a context, recall and search say what they cut off, and a one-type search reads that type (approved 12-26)"
+    },
+    {
+      "to": {
+        "executions": 37,
+        "rows": 5173,
+        "bytes": 685748,
+        "vmSteps": 124618,
+        "appliesToUnits": 6417096
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 33 -> 36, bytes 685,437 -> 685,120, vmSteps 107,286 -> 107,976, rows 5,172 -> 5,173, appliesToUnits 6,418,798 -> 6,417,096. Moved by keeping every derived fact once: executions 36 -> 37, bytes 685,120 -> 685,748, vmSteps 107,976 -> 124,618 (one statement finds the first document with the same raw text, a ranked text takes 13 more steps to find its document from its number, and an excerpt reads the matched column of the record instead of a stored copy)."
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -5554,6 +5927,19 @@
       },
       "issue": "#659",
       "reason": "a context names the best Session it leaves out of each list, read only when it fits (approved 12-26)"
+    },
+    {
+      "to": {
+        "executions": 323,
+        "rows": 32853,
+        "bytes": 2212084,
+        "vmSteps": 3295917,
+        "appliesToUnits": 12950035,
+        "lockTransactions": 2,
+        "lockExecutions": 41
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 316 -> 321, bytes 2,371,852 -> 2,371,768, vmSteps 3,818,811 -> 3,873,292, rows 32,835 -> 32,853, appliesToUnits 12,951,561 -> 12,950,035, lockTransactions 4 -> 2, lockExecutions 45 -> 41. Moved by keeping every derived fact once: executions 321 -> 323, bytes 2,371,768 -> 2,212,084, vmSteps 3,873,292 -> 3,295,917 (it joins several recall and context reads, and which of them moved it was not taken apart)."
     }
   ],
   "searchKnowledge (staleness)": [
@@ -5695,6 +6081,17 @@
       },
       "issue": "#659",
       "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
+    },
+    {
+      "to": {
+        "executions": 37,
+        "rows": 38216,
+        "bytes": 634357,
+        "vmSteps": 317125,
+        "appliesToUnits": 6346271
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 636,368 -> 636,051, vmSteps 300,669 -> 301,165, executions 34 -> 37, rows 38,215 -> 38,216, appliesToUnits 6,347,821 -> 6,346,271. Moved by keeping every derived fact once: bytes 636,051 -> 634,357, vmSteps 301,165 -> 317,125 (a ranked text takes 13 more steps to find its document from its number, and the index no longer stores the text, so fewer bytes are read)."
     }
   ],
   "matchingProjects (unregistered subfolder)": [
@@ -5858,6 +6255,16 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 50,
+        "rows": 111,
+        "bytes": 13148,
+        "vmSteps": 19827
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 196,031 -> 20,500, executions 48 -> 50, rows 109 -> 111, bytes 13,084 -> 13,148. Moved by keeping every derived fact once: vmSteps 20,500 -> 19,827 (the file total is one stored row and no longer a sum over the files)."
     }
   ],
   "getGraph (with derived)": [
@@ -5926,6 +6333,16 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 50,
+        "rows": 111,
+        "bytes": 13148,
+        "vmSteps": 19827
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 196,031 -> 20,500, executions 48 -> 50, rows 109 -> 111, bytes 13,084 -> 13,148. Moved by keeping every derived fact once: vmSteps 20,500 -> 19,827 (the file total is one stored row and no longer a sum over the files)."
     }
   ],
   "getGraphPath (500 nodes)": [
@@ -5969,6 +6386,16 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 18,
+        "rows": 69,
+        "bytes": 7398,
+        "vmSteps": 12268
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 12 -> 15, rows 64 -> 67, bytes 3,404 -> 6,486, vmSteps 60,971 -> 9,593. Moved by keeping every derived fact once: executions 15 -> 18, rows 67 -> 69, bytes 6,486 -> 7,398, vmSteps 9,593 -> 12,268 (the search reads each step from the end with fewer rows and looks up names by number)."
     }
   ],
   "getTimeline (month)": [
@@ -6118,6 +6545,16 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "executions": 25,
+        "rows": 216,
+        "bytes": 17124,
+        "vmSteps": 6934
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 3,206 -> 5,445, bytes 19,241 -> 19,006, executions 26 -> 25, rows 236 -> 216. Moved by keeping every derived fact once: vmSteps 5,445 -> 6,934, bytes 19,006 -> 17,124 (the ranked rows hold numbers and short keys, turned back into the project and the Session)."
     }
   ],
   "getHotspots (directories, month)": [
@@ -6151,6 +6588,14 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "bytes": 22148,
+        "vmSteps": 117351
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 104,635 -> 104,648. Moved by keeping every derived fact once: vmSteps 104,648 -> 117,351, bytes 24,045 -> 22,148 (the ranked rows hold numbers and short keys, turned back into the project and the Session)."
     }
   ],
   "getFileHistory (3 paths)": [
@@ -6220,6 +6665,17 @@
       },
       "issue": "#659",
       "reason": "The history is read from the path tables: per path one choice of spelling, one page and one aggregate instead of every Session of the path"
+    },
+    {
+      "to": {
+        "executions": 21,
+        "rows": 76,
+        "bytes": 8889,
+        "vmSteps": 35910,
+        "appliesToUnits": 33290
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 8,851 -> 8,655, vmSteps 31,327 -> 31,443, executions 20 -> 21, rows 77 -> 76, appliesToUnits 35,144 -> 33,290. Moved by keeping every derived fact once: bytes 8,655 -> 8,889, vmSteps 31,443 -> 35,910 (a Session of the file is found from its number, and the row brings back the spelling)."
     }
   ],
   "appliesTo glob (star-heavy pattern, 500-char paths)": [
@@ -6287,6 +6743,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "appliesToUnits": 35998411
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): appliesToUnits 19,999,068 -> 163,993,579. Moved by keeping every derived fact once: appliesToUnits 163,993,579 -> 35,998,411 (one list may spend only its share of the match budget, so a hostile list ends earlier)."
     }
   ],
   "knowledgeCandidateOverlaps (30 candidates, 500 Knowledge)": [
@@ -6419,6 +6882,13 @@
       },
       "issue": "#659",
       "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
+    },
+    {
+      "to": {
+        "lockExecutions": 524
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): lockExecutions 523 -> 524 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "agentReview (200 possibly stale Knowledge: snapshot, first context page)": [
@@ -6559,6 +7029,13 @@
       },
       "issue": "#659",
       "reason": "one read shares one later-Session index (approved 12-26)"
+    },
+    {
+      "to": {
+        "lockExecutions": 229
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): lockExecutions 228 -> 229 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [
@@ -6824,6 +7301,16 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 5,
+        "rows": 204,
+        "bytes": 28645,
+        "appliesToUnits": 165817
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 2 -> 5, rows 203 -> 204, bytes 28,842 -> 28,645, appliesToUnits 167,355 -> 165,817 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "unreportedKnowledge (5,000 reads x 50 Knowledge, one client)": [
@@ -7158,6 +7645,16 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 50,
+        "rows": 111,
+        "bytes": 13148,
+        "vmSteps": 19827
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 196,031 -> 20,500, executions 48 -> 50, rows 109 -> 111, bytes 13,084 -> 13,148. Moved by keeping every derived fact once: vmSteps 20,500 -> 19,827 (the file total is one stored row and no longer a sum over the files)."
     }
   ],
   "getGraph (10-Knowledge project beside 30,000 Knowledge, first page)": [
@@ -7212,6 +7709,14 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 23,
+        "bytes": 2657
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 21 -> 23, bytes 2,617 -> 2,657 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)": [
@@ -7245,6 +7750,14 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "executions": 618,
+        "bytes": 108483
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 616 -> 618, bytes 108,443 -> 108,483 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)": [
@@ -8346,6 +8859,14 @@
       },
       "issue": "#659",
       "reason": "new case: the second page of a hotspot's Sessions, 2*limit+5 rows whatever the data"
+    },
+    {
+      "to": {
+        "bytes": 4036,
+        "vmSteps": 1042
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 787 -> 792. Moved by keeping every derived fact once: vmSteps 792 -> 1,042, bytes 4,611 -> 4,036 (the ranked rows hold numbers and short keys, turned back into the project and the Session)."
     }
   ],
   "searchKnowledgePages (words in page text)": [
@@ -8481,6 +9002,14 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    },
+    {
+      "to": {
+        "rows": 10186,
+        "bytes": 504198
+      },
+      "issue": "#659",
+      "reason": "Moved by the previous version of phase 2 (fe076f58f): rows 10,180 -> 10,186, bytes 504,150 -> 504,198 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
     }
   ],
   "getSessionDetail (next steps)": [
@@ -8496,6 +9025,25 @@
       },
       "issue": "#659",
       "reason": "the Session detail answers a status for each next step: one execution when the Session has next steps; new case for it"
+    }
+  ],
+  "finalizeSession (changed files, no Knowledge waiting)": [
+    {
+      "to": {
+        "executions": 36,
+        "rows": 3317,
+        "bytes": 345483,
+        "vmSteps": 172235,
+        "changes": 9,
+        "appliesToUnits": 72036,
+        "ftsSegments": 14,
+        "lockTransactions": 1,
+        "lockExecutions": 11,
+        "lockVmSteps": 1708,
+        "result": "d483cda40d48e3ecc70a44ccb50c9d8c"
+      },
+      "issue": "#659",
+      "reason": "New case: a finalize with changed files while no Knowledge waits for the path projection reads only the Sessions' part of it."
     }
   ]
 }
