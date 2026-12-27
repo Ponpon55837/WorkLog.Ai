@@ -161,7 +161,7 @@ describe("related work candidate boundaries", () => {
   });
 
   it.each([
-    ["the root after ./", (root: string) => `./${root}/src/a.ts`],
+    ["the root and a doubled separator", (root: string) => `${root}//src/a.ts`],
     ["white space outside ASCII after it", () => "src/a.ts\u00a0"],
   ])("finds a file stored with %s", (_, spelled) => {
     const { store, projectRoot, finalize, record } = setup();
@@ -169,6 +169,15 @@ describe("related work candidate boundaries", () => {
     const other = finalize("other", { files: ["src/b.ts"] });
     record(other.id, [spelled(projectRoot)]);
     expect(store.getRelatedWork(focus.id).items.map(({ id }) => id)).toEqual([other.id]);
+  });
+
+  // `.//tmp/orchard/src/a.ts` is relative, as POSIX resolves it, and the path index holds it as `tmp/orchard/src/a.ts`.
+  it("does not take a path below ./ for one below the root", () => {
+    const { store, projectRoot, finalize, record } = setup();
+    const focus = finalize("focus", { files: ["src/a.ts"] });
+    const other = finalize("other", { files: ["src/b.ts"] });
+    record(other.id, [`./${projectRoot}/src/a.ts`]);
+    expect(store.getRelatedWork(focus.id)).toMatchObject({ state: "ready", items: [] });
   });
 
   // `normalizePath` strips a leading "<project name>/" from a changed file, so the name is an input of the answer (#672).
