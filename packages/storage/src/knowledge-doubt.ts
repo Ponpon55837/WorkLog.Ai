@@ -139,7 +139,8 @@ export class KnowledgeDoubtReader {
            FROM ${throughIndex("idx_knowledge_feedback_against", "f")}
            WHERE f.kind = 'contradicted' AND f.reversed_at IS NULL) AS reported
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = reported.id
-         WHERE k.status = 'active' ${projectId === undefined ? "" : "AND k.project_id = ?"} AND ${IN_DOUBT_SQL("k")}`,
+         WHERE k.status = 'active' ${projectId === undefined ? "" : "AND k.project_id = ?"}
+           AND ${TRACKED_PROJECT_SQL("k")} AND ${IN_DOUBT_SQL("k")}`,
       )
       .all(...(projectId === undefined ? [] : [projectId])) as DoubtedKnowledge[];
   }

@@ -90,6 +90,13 @@ function expectList(world: AttentionWorld, label: string) {
   const listed = walkAll(walk, query);
   expect(ids(listed.items), `${label}: the list`).toEqual(ids(visible));
   expect(ids(walkAll(walk, { ...query, view: "suppressed" }).items), `${label}: what is put away`).toEqual(ids(away));
+  const { total, suppressedCount, groups } = listed.first;
+  expect({ total, suppressedCount }, `${label}: the totals`).toEqual({
+    total: visible.length,
+    suppressedCount: away.length,
+  });
+  for (const { kind, total: ofKind } of groups)
+    expect(ofKind, `${label}: the total of ${kind}`).toBe(visible.filter((row) => row.kind === kind).length);
   return { listed, visible, away, kinds: rows.map(({ kind }) => kind) };
 }
 
@@ -168,9 +175,11 @@ describe("the waiting list read page by page", () => {
        SELECT 'a' || d.id, d.project_id, 'decision', d.id, ?, 'hidden', 1, ? FROM session_decisions d
        WHERE CAST(substr(d.id, 2) AS INTEGER) <= 5000`,
     ).run(seenRevisionOf({ own: [], related: [] }), instant(900));
+    settleAttention(db);
     const walk = walkAt(world);
     const first = pageOf(walk, { limit: 20 });
     expect(first.items).toEqual([]);
+    expect(first).toMatchObject({ total: 3, suppressedCount: 5_000 });
     expect(first.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
     const { items, pages: read } = walkAll(walk, { limit: 20 });
     expect(items.map(({ sourceId }) => sourceId)).toEqual(["d5001", "d5002", "d5003"]);
@@ -237,7 +246,7 @@ describe("the waiting list read page by page", () => {
       expect(page.groups.filter(({ state }) => state !== "complete")).toEqual([
         { kind: "knowledge_page", state: "failed" },
       ]);
-      expect(page.total).toBeUndefined();
+      expect(page).toMatchObject({ total: 4, suppressedCount: 0 });
     } finally {
       other.close();
     }
