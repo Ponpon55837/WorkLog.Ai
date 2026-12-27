@@ -215,8 +215,10 @@ async function readDispatchers(): Promise<ReadonlyMap<string, string>> {
   const store = new WorkIntelligenceStore(":memory:");
   const client = await connect(store);
   try {
-    const text = async (uri: string) =>
-      ((await client.readResource({ uri })).contents[0] as unknown as { text: string }).text;
+    const text = async (uri: string) => {
+      const [content] = (await client.readResource({ uri })).contents;
+      return content && "text" in content ? content.text : "";
+    };
     const index = await text("work-intelligence://agent/tool-contracts");
     const found = new Map<string, string>();
     for (const name of new Set(index.match(/\bwork_[a-z_]+\b/gu))) {
