@@ -723,16 +723,15 @@ export class SessionRecordService {
     const askedGit =
       headBefore !== undefined ||
       (commitRead !== undefined && !(commitRead.ok && commitRead.commit.given !== undefined));
-    type Written =
-      { answer: UpdateSessionMetadataResult } | { feedback: KnowledgeFeedbackResult; session: WorkSessionRecord };
+    type Written = UpdateSessionMetadataResult | { feedback: KnowledgeFeedbackResult; written: WorkSessionRecord };
     const asked = { decision, identity: { sessionId: input.sessionId } };
-    const written = writeFor(this.db, asked, (holds): Written => {
+    const stored = writeFor(this.db, asked, (holds): Written => {
       // Nothing is written from the row read above: a caller waits for this lock while others write, so every value
       // that is not the request's comes from the row as it is now, and a field the call does not send is not written.
       const held = this.db
         .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
         .get(input.sessionId) as SessionRow | undefined;
-      if (!held) return { answer: { outcome: "not_found" as const, sessionId: input.sessionId } };
+      if (!held) return { outcome: "not_found", sessionId: input.sessionId };
       const current = toSession(held);
       const listedChangedFiles = leavesChangedFiles
         ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
@@ -801,7 +800,7 @@ export class SessionRecordService {
             input.git.commitSha,
             holds,
           );
-          if (!commit.ok) return { answer: commitRejected(commit.rejection) };
+          if (!commit.ok) return commitRejected(commit.rejection);
           sentCommit = commit.commitSha;
         }
       }
@@ -948,11 +947,10 @@ export class SessionRecordService {
       if (!session) {
         throw new Error("Session metadata was updated but could not be loaded.");
       }
-      return { feedback, session };
+      return { feedback, written: session };
     });
-    if ("outcome" in written) return written;
-    if ("answer" in written) return written.answer;
-    const { feedback: knowledgeFeedback, session } = written;
+    if (!("written" in stored)) return stored;
+    const { feedback: knowledgeFeedback, written: session } = stored;
     const changedFileChangesFollowUp = leavesChangedFiles ? undefined : getChangedFileChangesFollowUp(session);
     const verificationWritten = verificationWrite as ReturnType<SessionRecordService["applyVerification"]> | undefined;
     const privateTagWarnings = privateTagWarningsOf(verificationWritten?.tags ?? [], "update");
