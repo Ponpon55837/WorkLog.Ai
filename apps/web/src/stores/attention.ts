@@ -141,9 +141,11 @@ export const useAttentionStore = defineStore("attention", () => {
       return result;
     },
     onSuccess: async ({ preference }, input, { announcedRead }) => {
-      // The revision is put on the row at once, unless later pages are shown: a changed first page is read on from.
-      if (later.pages.value.length === 0) placePreference(preference, input);
+      // A read for the announcement holds the answer already. Without one it is placed before the invalidation, never
+      // after: what is put in the cache counts as freshly read, and would not be read again.
       if (!(await announcedRead?.())) {
+        // A changed first page is read on from, so later pages take the answer from the read below.
+        if (later.pages.value.length === 0) placePreference(preference, input);
         await Promise.allSettled([cache.invalidateQueries({ key: queryKeys.attention.list })]);
       }
       // The next choice is made against the list read back.
