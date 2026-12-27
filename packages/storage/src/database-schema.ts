@@ -415,7 +415,7 @@ export const NAMED_READ_INDEXES = {
   },
   idx_knowledge_waiting_context: {
     table: "knowledge_waiting",
-    sql: "CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project, project_name, root_path)",
+    sql: "CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project, context)",
   },
   sqlite_autoindex_knowledge_waiting_1: { table: "knowledge_waiting", origin: "u" },
   // The Knowledge whose appliesTo may cover a path (migration 80); the primary key it carries holds the Knowledge id.

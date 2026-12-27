@@ -7,15 +7,19 @@
  *   previous(k) = the same maximum without the Session of latest(k): with none, that Session alone made k possibly stale
  *   reason(k) = 1 contradicted, else 2 possibly stale, else NULL; only an active Knowledge has one. 0 is free.
  *
- * One row per Knowledge. `derive` gives what the facts say of k alone, its patterns, project name and root included;
- * `latest_*` and `previous_*` are the aggregate of `session_paths` and those stored columns, never of the facts, which
- * may be ahead of the queue; `reason` and `at` are generated from the row, so no write can leave them behind. A project
- * and a Session are their `walk_seq`, as in `session_paths`. The two greatest are maintained as a materialized view keeps
+ * One row per Knowledge. `derive` gives what the facts say of k alone, its patterns as they are compared included;
+ * `latest_*` and `previous_*` are the aggregate of `session_paths` and those columns; `reason` and `at` are generated from
+ * the row, so no write can leave them behind. A project and a Session are their `walk_seq`, as in `session_paths`.
+ * Patterns are compared under the name and root of the project now, and the row holds the hash of those it was derived
+ * under. Where the two differ the row waits in the queue to be derived again: until then no change is followed for it
+ * (`contextNow`), and it is found again whole. The two greatest are maintained as a materialized view keeps
  * a maximum: a change that arrives is put in its place, and only a Knowledge that lost one of the two is found again, all
  * of a slice together at its end. Until then its places may be wrong and are maintained as if they were right, since
  * `findAgain` starts from nothing.
  */
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import { KNOWLEDGE_STATUSES, pathExact, pathKey } from "@work-intelligence/core";
 import { appliesToAnchor, appliesToLookupKeys, segmentsOf } from "../applies-to-keys.js";
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
@@ -31,6 +35,9 @@ import type { PathRow } from "./session-paths.js";
 
 /** Of the newest changes of a path at most one is a Knowledge's own, as a Session has one counted row per path. */
 const CHANGES_PER_PATH_LIMIT = 3;
+
+/** Bytes of a sha256 that tell one name and root of a project from another. */
+const CONTEXT_HASH_BYTES = 8;
 
 /** The columns this file writes; `derive` gives the others. */
 export const LATEST_COLUMNS = ["latest_at", "latest_walk_seq", "previous_at", "previous_walk_seq"] as const;
@@ -67,6 +74,7 @@ export interface PatternRow {
   readonly walk_seq: number;
   readonly knowledge_id: string;
   readonly project: number;
+  readonly project_id: string;
   readonly own_walk_seq: number | null;
   readonly project_name: string;
   readonly root_path: string;
@@ -84,6 +92,7 @@ export interface Subject {
   /** Its `walk_seq`, the key of its row. */
   readonly seq: number;
   readonly project: number;
+  readonly projectId: string;
   /** The `walk_seq` of its own source Session. */
   readonly ownSeq: number | null;
   readonly context: PathContext;
@@ -94,11 +103,12 @@ export interface Subject {
 }
 
 /** What the latest change is found by. */
-const COMPARED_COLUMNS = ["walk_seq", "project", "own_walk_seq", "project_name", "root_path", "patterns_json"];
-/** The columns `toSubject` reads, of the row as `w`. */
-export const PATTERN_ROW_SQL = ["knowledge_id", ...COMPARED_COLUMNS, "baseline_at"]
-  .map((column) => `w.${column}`)
-  .join(", ");
+const COMPARED_COLUMNS = ["walk_seq", "project", "own_walk_seq", "context", "patterns_json"];
+/** The columns `toSubject` reads, of the row as `w` and its project as `p` (`PROJECT_OF_ROW`). */
+export const PATTERN_ROW_SQL = `w.walk_seq, w.knowledge_id, w.project, w.own_walk_seq, w.patterns_json, w.baseline_at,
+  p.id AS project_id, p.name AS project_name, p.root_path`;
+/** Joined after the row. A project deleted meanwhile leaves none: the row goes when its own deletion is applied. */
+export const PROJECT_OF_ROW = `CROSS JOIN ${throughIndex("ux_projects_walk_seq", "p")} ON p.walk_seq = w.project`;
 const HELD_ROW_SQL = `${PATTERN_ROW_SQL}, ${LATEST_COLUMNS.map((column) => `w.${column}`).join(", ")}`;
 
 /** Both sides of the comparison take this one form: the path key, then the search's rules for root, name and anchor. */
@@ -109,6 +119,12 @@ export function comparable(text: string, context: PathContext): string {
 /** What a project's paths and patterns are cut by, in the form of `comparable`. */
 export function comparedContext({ name, rootPath }: PathContext): PathContext {
   return { name: pathKey(name), rootPath: pathKey(rootPath) };
+}
+
+function contextHash({ name, rootPath }: PathContext): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(
+    createHash("sha256").update(`${name}\0${rootPath}`, "utf8").digest().subarray(0, CONTEXT_HASH_BYTES),
+  );
 }
 
 /** A path as a Session lists it, in the form its row of `session_paths` is compared in; empty when it is no path. */
@@ -156,8 +172,7 @@ export function waitingRow(id: string, facts: WaitingFacts, entries: readonly un
     project: facts.project,
     active: facts.status === "active" ? 1 : 0,
     own_walk_seq: facts.own_walk_seq,
-    project_name: context.name,
-    root_path: context.rootPath,
+    context: contextHash(context),
     patterns_json: JSON.stringify(patterns),
     baseline_at: Math.max(Date.parse(facts.created_at), confirmedAt === null ? -Infinity : Date.parse(confirmedAt)),
     doubted_at: facts.doubted_at === null ? null : Date.parse(facts.doubted_at),
@@ -172,8 +187,9 @@ export function toSubject(row: PatternRow): Subject {
     id: row.knowledge_id,
     seq: row.walk_seq,
     project: row.project,
+    projectId: row.project_id,
     ownSeq: row.own_walk_seq,
-    context: { name: row.project_name, rootPath: row.root_path },
+    context: comparedContext({ name: row.project_name, rootPath: row.root_path }),
     patterns,
     baseline: row.baseline_at,
     matches: (path, budget) =>
@@ -183,65 +199,65 @@ export function toSubject(row: PatternRow): Subject {
 
 /** An `appliesTo` that is not stored yet, compared as a stored one is. */
 export function subjectOf(project: PathContext, entries: readonly string[]): Subject {
-  const { context, patterns } = comparedBy(project, entries);
   return toSubject({
     walk_seq: 0,
     knowledge_id: "",
     project: 0,
+    project_id: "",
     own_walk_seq: null,
-    project_name: context.name,
-    root_path: context.rootPath,
-    patterns_json: JSON.stringify(patterns),
+    project_name: project.name,
+    root_path: project.rootPath,
+    patterns_json: JSON.stringify(comparedBy(project, entries).patterns),
     baseline_at: 0,
   });
 }
 
 /**
- * The names and roots the rows of a project were derived with: one, or more while a rename is being taken in. Two seeks
- * per context: SQLite bounds a range by the first column alone of `(project_name, root_path) > (?, ?)`, which would
- * read every row of the context again.
+ * What a project's paths and patterns are compared by now; undefined once it is deleted. The rows derived under another
+ * name or root lose their hash: whatever a rename back makes of the project, their next derivation differs from them, and
+ * they are found again. Two seeks while there are none.
  */
-function contextsOf(prepare: PrepareOnce, project: number): PathContext[] {
-  const after = (condition: string) =>
+function contextNow(prepare: PrepareOnce, project: number): PathContext | undefined {
+  const row = prepare(
+    `SELECT p.name, p.root_path AS rootPath FROM ${throughIndex("ux_projects_walk_seq", "p")} WHERE p.walk_seq = ?`,
+  ).get(project) as PathContext | undefined;
+  if (!row) return undefined;
+  const context = comparedContext(row);
+  for (const other of ["<", ">"]) {
     prepare(
-      `SELECT w.project_name AS name, w.root_path AS rootPath FROM ${throughIndex("idx_knowledge_waiting_context", "w")}
-       WHERE w.project = ? AND ${condition} ORDER BY w.project_name, w.root_path LIMIT 1`,
-    );
-  const sameName = after("w.project_name = ? AND w.root_path > ?");
-  const nextName = after("w.project_name > ?");
-  const contexts: PathContext[] = [];
-  let last: PathContext | undefined = { name: "", rootPath: "" };
-  while (
-    (last = (sameName.get(project, last.name, last.rootPath) ?? nextName.get(project, last.name)) as
-      PathContext | undefined)
-  )
-    contexts.push(last);
-  return contexts;
+      `UPDATE knowledge_waiting SET context = NULL WHERE walk_seq IN (
+         SELECT w.walk_seq FROM ${throughIndex("idx_knowledge_waiting_context", "w")}
+         WHERE w.project = ? AND w.context ${other} ?)`,
+    ).run(project, contextHash(context));
+  }
+  return context;
 }
 
-/** The Knowledge of a project that match one of `paths` (path keys), through the pattern keys: O(candidates x paths). */
-function matching(prepare: PrepareOnce, project: number, paths: readonly string[]): Array<Subject & { held: Held }> {
-  const contexts = contextsOf(prepare, project);
-  if (contexts.length === 0) return [];
-  const keys = new Set(
-    contexts.flatMap((context) =>
-      appliesToLookupKeys(
-        paths.map((path) => comparable(path, context)),
-        [context],
-      ),
-    ),
-  );
+/**
+ * The Knowledge of a project that match one of `paths` (path keys), through the pattern keys: O(candidates x paths). Those
+ * without a context are left out: `contextNow` marked them.
+ */
+function matching(
+  prepare: PrepareOnce,
+  { project, paths, context }: { project: number; paths: readonly string[]; context: PathContext },
+): Array<Subject & { held: Held }> {
+  const compared = paths.map((path) => comparable(path, context));
   const rows = prepare(
     `SELECT ${HELD_ROW_SQL}
        FROM (SELECT DISTINCT a.knowledge_id AS id
              FROM json_each(?) AS wanted CROSS JOIN ${throughIndex("idx_knowledge_applies_key", "a")}
                ON a.key_hash = wanted.value AND a.status IN (${KNOWLEDGE_STATUSES.map(() => "?").join(", ")})
                  AND a.project = ?) AS candidate
-       CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = candidate.id`,
-  ).all(JSON.stringify([...keys]), ...KNOWLEDGE_STATUSES, project) as unknown as HeldRow[];
+       CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = candidate.id
+       ${PROJECT_OF_ROW} WHERE w.context IS NOT NULL`,
+  ).all(
+    JSON.stringify([...new Set(appliesToLookupKeys(compared, [context]))]),
+    ...KNOWLEDGE_STATUSES,
+    project,
+  ) as unknown as HeldRow[];
   return rows.flatMap((row) => {
     const subject = toSubject(row);
-    if (!paths.some((path) => subject.matches(comparable(path, subject.context)))) return [];
+    if (!compared.some((path) => subject.matches(path))) return [];
     return [{ ...subject, held: heldOf(row) }];
   });
 }
@@ -286,7 +302,7 @@ export function subjectIndex(subjects: readonly Subject[]): (path: string) => It
 /**
  * The paths of a project that a subject matches, the newest change first (`path_stats.last_changed_at` bounds every
  * change of a path), each with the subjects that still need a path of that bound; it ends when none does. A subject that
- * needs one no more never does again. The subjects are of one project and one context. O(the paths passed + the
+ * needs one no more never does again. The subjects are of one project. O(the paths passed + the
  * matches), at worst every distinct path, whatever the number of subjects.
  */
 export function* matchedPaths(
@@ -323,13 +339,12 @@ function neededFrom({ baseline }: Subject, held: Held | undefined): number {
 }
 
 /**
- * What every subject of one project and one context holds, in one walk of the project's paths, the newest first: it ends
+ * What every subject of one project holds, in one walk of the project's paths, the newest first: it ends
  * at the first path older than what each of them still needs (the stopping rule of Fagin's threshold algorithm, with
  * one sorted list). What a subject needs only rises, so one passed is never looked at again.
  */
 function findLatest(db: DatabaseSync, hash: PathHash, subjects: readonly Subject[]): Map<Subject, Held> {
-  const { project } = subjects[0]!;
-  const projectId = projectIdOf(db, project);
+  const { project, projectId } = subjects[0]!;
   const newestOf = db.prepare(
     `SELECT sp.completed_at AS at, sp.session_walk_seq AS seq FROM ${throughIndex("idx_session_paths_key", "sp")}
      WHERE sp.key_hash = ? AND sp.counted = 1 AND sp.project = ? AND sp.path_key = ? ${NEWEST_FIRST_SQL} LIMIT ?`,
@@ -348,22 +363,13 @@ function findLatest(db: DatabaseSync, hash: PathHash, subjects: readonly Subject
   return found;
 }
 
-/** The id of a project the path tables name by number: its paths are hashed with it. */
-export function projectIdOf(db: DatabaseSync, project: number): string {
-  const row = db
-    .prepare(`SELECT p.id FROM ${throughIndex("ux_projects_walk_seq", "p")} WHERE p.walk_seq = ?`)
-    .get(project) as { id: string };
-  return row.id;
-}
-
 /** The subjects one walk of `matchedPaths` can serve together. */
 export function walkGroups(subjects: readonly Subject[]): Subject[][] {
-  const groups = new Map<string, Subject[]>();
+  const groups = new Map<number, Subject[]>();
   for (const subject of subjects) {
-    const key = JSON.stringify([subject.project, subject.context]);
-    const group = groups.get(key);
+    const group = groups.get(subject.project);
     if (group) group.push(subject);
-    else groups.set(key, [subject]);
+    else groups.set(subject.project, [subject]);
   }
   return [...groups.values()];
 }
@@ -373,7 +379,7 @@ export function findAgain(db: DatabaseSync, hash: PathHash, seqs: Iterable<numbe
   const rows = db
     .prepare(
       `SELECT ${PATTERN_ROW_SQL} FROM json_each(?) AS ids
-       CROSS JOIN ${byRowid("knowledge_waiting", "w")} ON w.walk_seq = ids.value`,
+       CROSS JOIN ${byRowid("knowledge_waiting", "w")} ON w.walk_seq = ids.value ${PROJECT_OF_ROW}`,
     )
     .all(idListJson(seqs)) as unknown as PatternRow[];
   const subjects = rows.map(toSubject);
@@ -403,7 +409,7 @@ export function afterWaitingRow(
   }
   const again = rows.filter((row) => {
     const old = before.get(row.walk_seq);
-    if (!old || COMPARED_COLUMNS.some((column) => old[column] !== row[column])) return true;
+    if (!old || COMPARED_COLUMNS.some((column) => !isDeepStrictEqual(old[column], row[column]))) return true;
     return row.baseline_at < (old.baseline_at as number);
   });
   return again.map((row) => row.walk_seq);
@@ -420,12 +426,15 @@ export function afterSessionPaths(
   added: readonly PathRow[],
 ): number[] {
   const arrived = added.filter(({ counted }) => counted);
+  const left = removed.find(({ counted }) => counted);
   const first = arrived[0];
-  if (first) {
+  const context = first && contextNow(prepare, first.project);
+  if (left && left.project !== first?.project) contextNow(prepare, left.project);
+  if (context) {
     const change = { at: first.completed_at, seq: ofPathRowId(first.id).walkSeq };
     const paths = arrived.map((row) => row.path_key);
     const placed = new Map<number, Held>();
-    for (const subject of matching(prepare, first.project, paths)) {
+    for (const subject of matching(prepare, { project: first.project, paths, context })) {
       const { seq, ownSeq, held, baseline } = subject;
       const before = [held.latest, held.previous].find((each) => each?.seq === change.seq);
       // Gone back in time, another Session may be before it: `lostBy` finds the old place gone.
@@ -434,14 +443,13 @@ export function afterSessionPaths(
     }
     store(prepare, placed);
   }
-  const left = removed.find(({ counted }) => counted);
   return left ? lostBy(prepare, ofPathRowId(left.id).walkSeq) : [];
 }
 
 /** The Knowledge that hold the Session, but whose patterns match none of its present rows at that place. */
 function lostBy(prepare: PrepareOnce, session: number): number[] {
   const holding = (column: string, index: Parameters<typeof throughIndex>[0]) =>
-    prepare(`SELECT ${HELD_ROW_SQL} FROM ${throughIndex(index, "w")} WHERE w.${column} = ?`).all(
+    prepare(`SELECT ${HELD_ROW_SQL} FROM ${throughIndex(index, "w")} ${PROJECT_OF_ROW} WHERE w.${column} = ?`).all(
       session,
     ) as unknown as HeldRow[];
   const holders = [

@@ -127,8 +127,6 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "knowledge_page_waiting.project_id",
     "knowledge_page_waiting.at",
     "knowledge_waiting.knowledge_id",
-    "knowledge_waiting.project_name",
-    "knowledge_waiting.root_path",
     "knowledge_waiting.patterns_json",
     "session_paths.folded_key",
     "session_paths.path_exact",

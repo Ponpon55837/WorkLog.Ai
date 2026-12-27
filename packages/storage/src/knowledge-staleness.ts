@@ -1,7 +1,7 @@
 /*
  * What later Sessions say against Knowledge (#659), read from the rows of `projector/knowledge-waiting.ts`: a list reads
  * the flag and the newest change, one record on its own also how many Sessions there are and what they changed. Both
- * compare only with the patterns, name and root stored in that row. Without a projection that is up to date nothing is
+ * compare only with the patterns stored in that row. Without a projection that is up to date nothing is
  * flagged: `StalenessState` says so, and no reader tells the absence of a flag as "not stale".
  */
 import type { DatabaseSync } from "node:sqlite";
@@ -19,7 +19,7 @@ import {
   comparable,
   matchedPaths,
   PATTERN_ROW_SQL,
-  projectIdOf,
+  PROJECT_OF_ROW,
   toSubject,
   walkGroups,
   type PatternRow,
@@ -139,7 +139,7 @@ function subjectsOf(db: DatabaseSync, ids: readonly string[]): Subject[] {
   const rows = db
     .prepare(
       `SELECT ${PATTERN_ROW_SQL} FROM json_each(?) AS ids
-       CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = ids.value
+       CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = ids.value ${PROJECT_OF_ROW}
        WHERE ${STALE_SQL}`,
     )
     .all(idListJson(ids)) as unknown as PatternRow[];
@@ -163,7 +163,7 @@ function breadthLabels(
 ): Map<string, Pick<KnowledgeStaleness, "reason" | "appliesToBreadth">> {
   const labels = new Map<string, Pick<KnowledgeStaleness, "reason" | "appliesToBreadth">>();
   for (const group of walkGroups(subjects)) {
-    const window = breadthWindowOf(db, projectIdOf(db, group[0]!.project), createAppliesToBudget());
+    const window = breadthWindowOf(db, group[0]!.projectId, createAppliesToBudget());
     const touched = window && touchedInWindow(window, group, createAppliesToBudget());
     for (const { id } of group) {
       const count = touched?.get(id) ?? 0;
@@ -183,7 +183,7 @@ export function newestChanges(db: DatabaseSync, ids: readonly string[]): Map<str
   const rows = db
     .prepare(
       `SELECT ${PATTERN_ROW_SQL}, w.latest_at, w.latest_walk_seq, s.id AS session_id, s.title FROM json_each(?) AS ids
-       CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = ids.value
+       CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = ids.value ${PROJECT_OF_ROW}
        CROSS JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = w.latest_walk_seq
        WHERE ${STALE_SQL}`,
     )
@@ -218,8 +218,7 @@ export function newestChanges(db: DatabaseSync, ids: readonly string[]): Map<str
 
 /** Per subject of one group, each later Session with the paths of it that match. One walk serves the group. */
 function changesOf(db: DatabaseSync, group: readonly Subject[]): Map<Subject, Map<number, SessionChange>> {
-  const { project } = group[0]!;
-  const projectId = projectIdOf(db, project);
+  const { project, projectId } = group[0]!;
   const since = group.reduce((least, { baseline }) => Math.min(least, baseline), Infinity);
   const laterOf = db.prepare(
     `SELECT sp.completed_at AS at, sp.session_walk_seq AS seq, sp.path_exact AS exact
@@ -326,7 +325,7 @@ export function shownChanges(db: DatabaseSync, ids: readonly string[], shown: nu
 export function broadChangesSince(db: DatabaseSync, id: string): number {
   const row = db
     .prepare(
-      `SELECT ${PATTERN_ROW_SQL} FROM ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")}
+      `SELECT ${PATTERN_ROW_SQL} FROM ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ${PROJECT_OF_ROW}
        WHERE w.knowledge_id = ?`,
     )
     .get(id) as PatternRow | undefined;
@@ -342,7 +341,7 @@ export function broadChangesSince(db: DatabaseSync, id: string): number {
          AND (SELECT sp.broad FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("s.walk_seq")} LIMIT 1)
          AND sp.changed AND sp.key_head`,
     )
-    .iterate(projectIdOf(db, subject.project), new Date(subject.baseline).toISOString(), subject.ownSeq) as Iterable<{
+    .iterate(subject.projectId, new Date(subject.baseline).toISOString(), subject.ownSeq) as Iterable<{
     session: number;
     key: string;
   }>;

@@ -3096,15 +3096,15 @@ const MIGRATIONS: SchemaMigration[] = [
     // (`DERIVED_TABLES`): the path projection builds it from the facts. `reason` and `at` are generated, so they cannot
     // differ from the columns they follow from; the reasons are exclusive and the least number is the first: 0 is kept
     // for diverged records. The row's key is the Knowledge's `walk_seq`, a project and a Session are theirs; the id of the
-    // Knowledge is kept because the facts no longer give it once it is deleted.
+    // Knowledge is kept because the facts no longer give it once it is deleted. `context` is a hash of the project's name
+    // and root, only to tell that the row was derived under another; NULL: it is to be found again (`contextNow`).
     sql: (db) => `CREATE TABLE knowledge_waiting (
         walk_seq INTEGER PRIMARY KEY,
         knowledge_id TEXT NOT NULL UNIQUE,
         project INTEGER NOT NULL,
         active INTEGER NOT NULL CHECK (active IN (0, 1)),
         own_walk_seq INTEGER,
-        project_name TEXT NOT NULL,
-        root_path TEXT NOT NULL,
+        context BLOB,
         patterns_json TEXT NOT NULL,
         baseline_at INTEGER NOT NULL,
         doubted_at INTEGER,
@@ -3126,7 +3126,7 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE latest_walk_seq IS NOT NULL;
       CREATE INDEX idx_knowledge_waiting_previous_session ON knowledge_waiting(previous_walk_seq)
         WHERE previous_walk_seq IS NOT NULL;
-      CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project, project_name, root_path);
+      CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project, context);
       CREATE INDEX idx_path_stats_newest ON path_stats(project, last_changed_at);
       ${stampedTableSql(db, {
         table: "knowledge_feedback",

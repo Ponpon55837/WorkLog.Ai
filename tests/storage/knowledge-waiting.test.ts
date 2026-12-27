@@ -456,7 +456,7 @@ describe("what a Knowledge waits for", () => {
     w.db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(root, w.id);
     slice(w.db, SESSION_PATHS, "changes", 1);
     slice(w.db, SESSION_PATHS, "changes", 1);
-    expect(all(w.db, "SELECT DISTINCT root_path FROM knowledge_waiting")).toHaveLength(2);
+    expect(all(w.db, "SELECT DISTINCT context FROM knowledge_waiting")).toHaveLength(2);
     expect(w.latest(moved)).toBe(session);
   });
 
@@ -495,6 +495,21 @@ describe("what a Knowledge waits for", () => {
       [left!.walk_seq, null],
     ]);
     w.store.deleteProject(w.id, "app");
+    expect(waitingHeld(w.db)).toEqual([]);
+  });
+
+  it("takes a deleted project in one change at a time, while its rows still hold its Sessions", () => {
+    const w = world();
+    for (let i = 0; i < 3; i += 1) w.rule(["src"]);
+    for (let i = 1; i < 5; i += 1) w.session(i, ["src/a.ts"]);
+    settle(w.db, SESSION_PATHS);
+    // Each table's rows on their own, the Sessions first, as another process may read the queue between any two.
+    w.db.exec("PRAGMA foreign_keys = OFF");
+    w.db.prepare("DELETE FROM projects WHERE id = ?").run(w.id);
+    w.db.prepare("DELETE FROM sessions WHERE project_id = ?").run(w.id);
+    w.db.prepare("DELETE FROM knowledge WHERE project_id = ?").run(w.id);
+    w.db.exec("PRAGMA foreign_keys = ON");
+    settle(w.db, SESSION_PATHS, 1);
     expect(waitingHeld(w.db)).toEqual([]);
   });
 
