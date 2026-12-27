@@ -144,9 +144,9 @@ describe("finalize warnings through MCP", () => {
       }),
     });
     expect(receipt.unresolved.items).toEqual([
-      { list: "resolved", code: "not_found", index: 0 },
-      { list: "resolved", code: "not_found", index: 1 },
-      { list: "resolved", code: "not_found", index: 2 },
+      { list: "resolvedOutstandingItemIds", code: "not_found", index: 0 },
+      { list: "resolvedOutstandingItemIds", code: "not_found", index: 1 },
+      { list: "resolvedOutstandingItemIds", code: "not_found", index: 2 },
     ]);
     expect(JSON.stringify(receipt)).not.toContain("missing-a");
     expect(receipt.counts.privateTagsUnclosed).toBe(1);

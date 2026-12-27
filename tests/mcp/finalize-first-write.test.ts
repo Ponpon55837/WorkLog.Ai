@@ -80,9 +80,9 @@ describe("the receipt of a finalize sent again", () => {
       gitOmitted: "backfill",
       unresolved: {
         items: [
-          { list: "resolved", code: "not_found", index: 1 },
-          { list: "link", code: "related_not_found", index: 0 },
-          { list: "applied", code: "not_found", index: 0 },
+          { list: "resolvedOutstandingItemIds", code: "not_found", index: 1 },
+          { list: "relatedSessionIds", code: "related_not_found", index: 0 },
+          { list: "appliedKnowledgeIds", code: "not_found", index: 0 },
         ],
       },
       counts: { redacted: 1, timestampWarnings: 2, privateTagsUnclosed: 1 },

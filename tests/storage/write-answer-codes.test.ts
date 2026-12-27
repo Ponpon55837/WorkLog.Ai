@@ -73,7 +73,7 @@ describe("codes beside the sentences of a write's answer", () => {
       relatedSessionIds: ["missing"],
     } as FinalizeSessionInput);
     expect(saved).toMatchObject({
-      referenceWarnings: [{ id: "missing", list: "link", code: "related_not_found" }],
+      referenceWarnings: [{ id: "missing", list: "relatedSessionIds", code: "related_not_found" }],
     });
   });
 

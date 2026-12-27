@@ -15,6 +15,7 @@ import type {
   OutstandingItemWalkResult,
   FinalizedSessionResult,
   FinalizeItemReason,
+  OutstandingItemList,
   OutstandingItemRejectionCode,
   OutstandingItemRejectionReason,
   OutstandingItemSyncSummary,
@@ -159,10 +160,6 @@ export function nextStepsRewrite(notNeededIds: string[]): { notNeededIds: string
 }
 
 const FULL_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const LIST_ARGUMENT_NAMES = {
-  resolved: "resolvedOutstandingItemIds",
-  superseded: "supersededOutstandingItemIds",
-} as const;
 
 function heldHint(reasons: readonly FinalizeItemReason[]): { hint?: string } {
   return reasons.some((reason) => reason.code === "held_by_cleanup") ? { hint: HELD_BY_CLEANUP_HINT } : {};
@@ -178,7 +175,7 @@ export function finalizeItemWarnings(
 function shortIdHint(reasons: readonly OutstandingItemRejectionReason[]): { hint?: string } {
   const failed = reasons.filter((reason) => reason.code === "not_found" && !FULL_ID_PATTERN.test(reason.id));
   if (failed.length === 0) return {};
-  const lists = [...new Set(failed.map((reason) => LIST_ARGUMENT_NAMES[reason.list]))].join(" and ");
+  const lists = [...new Set(failed.map((reason) => reason.list))].join(" and ");
   return {
     hint: `Not found in ${lists}: ${failed.map((reason) => reason.id).join(", ")}. Pass the full item id (UUID); short prefixes are not resolved.`,
   };
@@ -930,9 +927,9 @@ export class OutstandingItemService {
       )
       .all(...ids) as RejectionRow[];
     const byId = new Map(rows.map((row) => [row.id, row]));
-    const codeFor = (id: string, list: "resolved" | "superseded"): OutstandingItemRejectionCode | undefined => {
+    const codeFor = (id: string, list: OutstandingItemList): OutstandingItemRejectionCode | undefined => {
       if (rejected.ambiguous.has(id)) return "both_lists";
-      if (list === "superseded" && !rejected.hasNextSteps) return "no_next_steps";
+      if (list === "supersededOutstandingItemIds" && !rejected.hasNextSteps) return "no_next_steps";
       const row = byId.get(id);
       if (!row) return "not_found";
       if (row.project_id !== projectId) return "other_project";
@@ -942,13 +939,15 @@ export class OutstandingItemService {
       const { later } = rejected;
       if (!later) return undefined;
       const own = row.source_session_id === later.actorSessionId;
-      const notEarlier = own ? list === "superseded" : (row.source_completed_at ?? "") >= later.actorCompletedAt;
+      const notEarlier = own
+        ? list === "supersededOutstandingItemIds"
+        : (row.source_completed_at ?? "") >= later.actorCompletedAt;
       return notEarlier ? "not_earlier" : undefined;
     };
     const reasons: OutstandingItemRejectionReason[] = [];
     for (const [list, listIds] of [
-      ["resolved", rejected.unresolvedIds],
-      ["superseded", rejected.unsupersededIds],
+      ["resolvedOutstandingItemIds", rejected.unresolvedIds],
+      ["supersededOutstandingItemIds", rejected.unsupersededIds],
     ] as const) {
       for (const id of listIds) {
         const code = codeFor(id, list);

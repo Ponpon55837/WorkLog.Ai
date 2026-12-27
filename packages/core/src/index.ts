@@ -496,31 +496,44 @@ export type OutstandingItemRejectionCode =
   | "no_next_steps"
   | "both_lists";
 
+/** The argument an item was named in. */
+export type OutstandingItemList = "resolvedOutstandingItemIds" | "supersededOutstandingItemIds";
+
 export interface OutstandingItemRejectionReason {
   id: string;
-  list: "resolved" | "superseded";
+  list: OutstandingItemList;
   code: OutstandingItemRejectionCode;
   /** Set with `held_by_cleanup`: the pending request that holds the item. */
   requestId?: string;
 }
 
 /**
- * Why a finalize's answer still lists an item it did not close. `open_now`: what refused it no longer does, and nothing
- * else stands in the way.
+ * Why a finalize's answer still lists an item it did not close. `not_saved`: what refused it no longer does, and
+ * nothing else stands in the way.
  */
 export type FinalizeItemReason =
-  OutstandingItemRejectionReason | { id: string; list: "resolved" | "superseded"; code: "open_now"; requestId?: never };
+  OutstandingItemRejectionReason | { id: string; list: OutstandingItemList; code: "not_saved"; requestId?: never };
 
 /** Why a finalize did not write a link it was asked for. */
 export type FinalizeLinkRefusalCode = InvalidLinkCode | "removed_by_person";
 
 /**
- * A link or a Knowledge id a finalize named that the Session still does not hold, by the request's list it came in and
- * what stands in its way now (`open_now`: nothing). `link` is parentSessionId, then relatedSessionIds.
+ * A link or a Knowledge id a finalize named that the Session still does not hold, by the argument it came in and what
+ * stands in its way now (`not_saved`: nothing).
  */
 export type FinalizeReferenceReason =
-  | { id: string; list: "link"; code: FinalizeLinkRefusalCode | "open_now"; requestId?: never }
-  | { id: string; list: "applied" | "contradicted"; code: "not_found" | "open_now"; requestId?: never };
+  | {
+      id: string;
+      list: "parentSessionId" | "relatedSessionIds";
+      code: FinalizeLinkRefusalCode | "not_saved";
+      requestId?: never;
+    }
+  | {
+      id: string;
+      list: "appliedKnowledgeIds" | "contradictedKnowledgeIds";
+      code: "not_found" | "not_saved";
+      requestId?: never;
+    };
 
 export interface ResolveOutstandingItemsInput {
   sessionId: string;

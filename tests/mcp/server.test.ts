@@ -1942,7 +1942,9 @@ describe("Work Intelligence MCP server", () => {
       ...finalizePayload(root, "mcp-outstanding-cross-project", "Reject cross-project id"),
       resolvedOutstandingItemIds: [privateItemId],
     });
-    expect(crossProject.unresolved.items).toEqual([{ list: "resolved", code: "other_project", index: 0 }]);
+    expect(crossProject.unresolved.items).toEqual([
+      { list: "resolvedOutstandingItemIds", code: "other_project", index: 0 },
+    ]);
     expect(JSON.stringify(crossProject)).not.toContain(privateItemId);
     expect(JSON.stringify(crossProject)).not.toContain(privateText);
     expect(JSON.stringify(crossProject)).not.toContain("Private source title");
@@ -1957,7 +1959,7 @@ describe("Work Intelligence MCP server", () => {
       ...finalizePayload(root, "mcp-outstanding-nonexistent", "Reject nonexistent id"),
       resolvedOutstandingItemIds: [missingId],
     });
-    expect(nonexistent.unresolved.items).toEqual([{ list: "resolved", code: "not_found", index: 0 }]);
+    expect(nonexistent.unresolved.items).toEqual([{ list: "resolvedOutstandingItemIds", code: "not_found", index: 0 }]);
     expect(JSON.stringify(nonexistent)).not.toContain(missingId);
     expect(JSON.stringify(nonexistent)).not.toContain(privateText);
     expect(JSON.stringify(nonexistent)).not.toContain("Private source title");
@@ -1989,7 +1991,9 @@ describe("Work Intelligence MCP server", () => {
       ...finalizePayload(root, "mcp-outstanding-non-pending", "Reject non-pending id"),
       resolvedOutstandingItemIds: [ownItemId],
     });
-    expect(nonPending.unresolved.items).toEqual([{ id: ownItemId, list: "resolved", code: "not_pending" }]);
+    expect(nonPending.unresolved.items).toEqual([
+      { id: ownItemId, list: "resolvedOutstandingItemIds", code: "not_pending" },
+    ]);
     expect(JSON.stringify(nonPending)).not.toContain(ownText);
     expect(JSON.stringify(nonPending)).not.toContain("Private project follow-up");
   });
@@ -2186,9 +2190,11 @@ describe("Work Intelligence MCP server", () => {
       supersededOutstandingItemIds: maximumIds,
     });
     expect(accepted.outcome).toBe("finalized");
-    expect(accepted.unresolved?.items.every((item) => item.list === "superseded" && item.code === "not_found")).toBe(
-      true,
-    );
+    expect(
+      accepted.unresolved?.items.every(
+        (item) => item.list === "supersededOutstandingItemIds" && item.code === "not_found",
+      ),
+    ).toBe(true);
     expect((accepted.unresolved?.items.length ?? 0) + (accepted.unresolved?.omitted ?? 0)).toBe(maximumIds.length);
     expect(JSON.stringify(accepted)).not.toContain("missing-superseded-item-");
 

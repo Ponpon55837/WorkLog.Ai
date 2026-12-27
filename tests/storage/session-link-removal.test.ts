@@ -169,7 +169,7 @@ describe("removing a Session link", () => {
     const finished = start("passed");
     if (finished.outcome !== "finalized") throw new Error("Expected a finalized Session.");
 
-    expect(finished.referenceWarnings).toEqual([{ id: earlier, list: "link", code: "removed_by_person" }]);
+    expect(finished.referenceWarnings).toEqual([{ id: earlier, list: "relatedSessionIds", code: "removed_by_person" }]);
     expect(links(f.db)).toEqual([expect.objectContaining({ removed_at: expect.any(String) })]);
     expect(f.store.getSessionDetail(started.session.id)?.links.items ?? []).toEqual([]);
   });
@@ -198,7 +198,7 @@ describe("removing a Session link", () => {
     const finished = finish("passed", [other]);
 
     expect(finished).toMatchObject({
-      referenceWarnings: [{ id: other, list: "link", code: "removed_by_person" }],
+      referenceWarnings: [{ id: other, list: "relatedSessionIds", code: "removed_by_person" }],
     });
     expect(links(f.db)).toEqual([expect.objectContaining({ session_id: other, removed_at: expect.any(String) })]);
   });

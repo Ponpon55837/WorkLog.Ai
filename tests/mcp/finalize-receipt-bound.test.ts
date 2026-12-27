@@ -125,8 +125,8 @@ function everything(overrides: Record<string, unknown> = {}): Result {
     baselineChangedFiles: { excluded: 1e12, reattributed: 1e12 },
     workSummaryFollowUp: { required: true, sessionId: WIDE, message: WIDE },
     referenceWarnings: [
-      ...Array.from({ length: 21 }, () => ({ id: WIDE, list: "link", code: "removed_by_person" })),
-      ...Array.from({ length: 60 }, () => ({ id: WIDE, list: "applied", code: "open_now" })),
+      ...Array.from({ length: 21 }, () => ({ id: WIDE, list: "relatedSessionIds", code: "removed_by_person" })),
+      ...Array.from({ length: 60 }, () => ({ id: WIDE, list: "appliedKnowledgeIds", code: "not_saved" })),
     ],
     knowledgeFeedback: { applied: 1e12, contradicted: 1e12 },
     unreportedKnowledge: {
@@ -153,7 +153,7 @@ function everything(overrides: Record<string, unknown> = {}): Result {
       message: WIDE,
       reasons: Array.from({ length: 400 }, (_, index) => ({
         id: index % 2 ? WIDE : UUID(400 + index),
-        list: "superseded",
+        list: "supersededOutstandingItemIds",
         code: "held_by_cleanup",
         requestId: UUID(800 + index),
       })),
@@ -196,7 +196,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           "nextStepsFlags": 50,
           "related": 208,
           "unreportedKnowledge": 73,
-          "unresolved": 219,
+          "unresolved": 298,
         },
         "structuredExtra": 177,
       }
@@ -399,7 +399,11 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
   });
 
   it("(2) an id the request named that the project does not hold is not echoed; its position in the list is", () => {
-    const refused = (code: string, id: string, list: "resolved" | "superseded") => ({ id, list, code });
+    const refused = (
+      code: string,
+      id: string,
+      list: "resolvedOutstandingItemIds" | "supersededOutstandingItemIds",
+    ) => ({ id, list, code });
     const { text } = holds(
       "finalized, unknown ids named by the request",
       toFinalizeReceipt(
@@ -411,9 +415,9 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
             unsupersededIds: ["other"],
             message: "m",
             reasons: [
-              refused("not_found", UNKNOWN_ID, "resolved"),
-              refused("not_pending", UUID(5), "resolved"),
-              refused("other_project", "other", "superseded"),
+              refused("not_found", UNKNOWN_ID, "resolvedOutstandingItemIds"),
+              refused("not_pending", UUID(5), "resolvedOutstandingItemIds"),
+              refused("other_project", "other", "supersededOutstandingItemIds"),
             ],
           },
         }),
@@ -423,9 +427,9 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(JSON.stringify(text)).not.toContain('"other"');
     expect(text.unresolved).toMatchObject({
       items: [
-        { list: "resolved", code: "not_found", index: 1 },
-        { list: "superseded", code: "other_project", index: 1 },
-        { id: UUID(5), list: "resolved", code: "not_pending" },
+        { list: "resolvedOutstandingItemIds", code: "not_found", index: 1 },
+        { list: "supersededOutstandingItemIds", code: "other_project", index: 1 },
+        { id: UUID(5), list: "resolvedOutstandingItemIds", code: "not_pending" },
       ],
     });
   });
