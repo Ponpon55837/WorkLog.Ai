@@ -66,7 +66,7 @@ const OPTIONAL_VERIFICATION: ColumnShape = {
   expected: VERIFICATION_EXPECTED,
 };
 const SNAPSHOT_EXPECTED =
-  "不是有效的知識內容：必須是物件，有文字的 title 和 body，tags、references 是文字清單，appliesTo 若有也是。";
+  "不是有效的知識內容：必須是物件，title、body 若有就是文字，tags、references、appliesTo 若有就是文字清單。";
 const PAGE_SECTIONS: ColumnShape = {
   schema: importedKnowledgePageSectionsSchema,
   expected: "不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 是文字清單。",
@@ -91,7 +91,7 @@ const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
     },
     verification_json: OPTIONAL_VERIFICATION,
   },
-  work_events: { details_json: { schema: importedEventDetailsSchema, expected: "必須是物件。" } },
+  work_events: { details_json: { schema: importedEventDetailsSchema, expected: "必須是物件或清單。" } },
   session_verification_updates: { previous_json: OPTIONAL_VERIFICATION, resulting_json: VERIFICATION },
   session_work_summary_updates: {
     work_summary_json: WORK_SUMMARY,
