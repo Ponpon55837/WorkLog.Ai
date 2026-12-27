@@ -34,12 +34,14 @@ const AGAIN = FIRST + 60_000;
 
 type Reply = { answer: Record<string, unknown> } | { refusedWith: unknown };
 
-class FlowBase extends TemplateDatabase {
+export class FlowBase extends TemplateDatabase {
   public readonly calls: Calls;
+  public readonly flow: Flow;
   private readonly stores: WorkIntelligenceStore[] = [];
 
   public constructor(flow: Flow) {
     super("work-intelligence-write-retry-");
+    this.flow = flow;
     vi.setSystemTime(FIRST - 60_000);
     const root = join(this.directory, "orchard");
     mkdirSync(root);
@@ -54,7 +56,11 @@ class FlowBase extends TemplateDatabase {
   }
 
   public open(): WorkIntelligenceStore {
-    const path = this.copy();
+    return this.openAt(this.copy());
+  }
+
+  /** A store on a copy a test has already made. */
+  public openAt(path: string): WorkIntelligenceStore {
     const store = new WorkIntelligenceStore(path, { backup: { directory: `${path}.backups` } });
     this.stores.push(store);
     return store;

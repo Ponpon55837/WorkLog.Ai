@@ -44,7 +44,7 @@ export interface Flow {
 
 const at = (hour: number) => new Date(Date.UTC(2026, 0, 1, hour)).toISOString();
 
-function expectOutcome<T extends { outcome: string }, O extends T["outcome"]>(
+export function expectOutcome<T extends { outcome: string }, O extends T["outcome"]>(
   result: T,
   outcome: O,
 ): Extract<T, { outcome: O }> {
@@ -52,13 +52,13 @@ function expectOutcome<T extends { outcome: string }, O extends T["outcome"]>(
   return result as Extract<T, { outcome: O }>;
 }
 
-interface Seeded {
+export interface Seeded {
   id: string;
   decisionIds: string[];
   itemIds: string[];
 }
 
-function session(world: World, key: string, hour = 1, rest: Partial<FinalizeSessionInput> = {}): Seeded {
+export function session(world: World, key: string, hour = 1, rest: Partial<FinalizeSessionInput> = {}): Seeded {
   const { store, root } = world;
   const { session } = expectOutcome(
     store.finalizeSession({
@@ -89,7 +89,7 @@ function session(world: World, key: string, hour = 1, rest: Partial<FinalizeSess
   };
 }
 
-const rule = (world: World, key: string, rest: { sessionId?: string; supersedesId?: string } = {}) => ({
+export const rule = (world: World, key: string, rest: { sessionId?: string; supersedesId?: string } = {}) => ({
   projectRoot: world.root,
   idempotencyKey: key,
   kind: "gotcha" as const,
@@ -100,10 +100,10 @@ const rule = (world: World, key: string, rest: { sessionId?: string; supersedesI
   ...rest,
 });
 
-const recorded = (world: World, key: string, rest: { sessionId?: string } = {}) =>
+export const recorded = (world: World, key: string, rest: { sessionId?: string } = {}) =>
   expectOutcome(world.store.recordKnowledge(rule(world, key, rest)), "knowledge_recorded").knowledge.id;
 
-const candidateOf = (sourceSessionId: string, title: string) => ({
+export const candidateOf = (sourceSessionId: string, title: string) => ({
   sourceSessionId,
   kind: "gotcha" as const,
   title,
@@ -112,10 +112,10 @@ const candidateOf = (sourceSessionId: string, title: string) => ({
   rationale: "Fictional rationale.",
 });
 
-const candidateRequest = (world: World) =>
+export const candidateRequest = (world: World) =>
   expectOutcome(world.store.requestKnowledgeCandidates(world.root), "knowledge_candidate_request").request.id;
 
-function savedPage(
+export function savedPage(
   world: World,
   slug: string,
   sourceSessionId: string,
@@ -133,7 +133,7 @@ function savedPage(
   };
 }
 
-const voidedSession = (world: World, key: string) => {
+export const voidedSession = (world: World, key: string) => {
   const seeded = session(world, key);
   expectOutcome(
     world.store.setSessionVoid({ sessionId: seeded.id, voided: true, reason: "Fictional." }),
