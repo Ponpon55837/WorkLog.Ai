@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { pathExact, pathKey } from "../../packages/core/src/index.js";
 import { withReadProbe, vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
-import { fileEntriesOf } from "../../packages/storage/src/query/graph-files.js";
+import { FileEntries } from "../../packages/storage/src/query/graph-files.js";
 import { entriesOf } from "../../packages/storage/src/projector/graph-file-counts.js";
 import { preparedOnce } from "../../packages/storage/src/projector/projector.js";
 import { pathHash, SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
@@ -40,14 +40,14 @@ function countedByRow(db: DatabaseSync): Map<string, Map<string, number>> {
 /** Every name of any project is asked of each: `enough` or more is all that is said of a count that large. */
 function compare(db: DatabaseSync, enoughs: readonly number[]): number {
   const counted = countedByRow(db);
-  const entries = fileEntriesOf(db);
+  const entries = new FileEntries(db);
   const names = new Set([...counted.values()].flatMap((held) => [...held.keys()]));
   let compared = 0;
   for (const { id } of all<{ id: string }>(db, "SELECT id FROM projects")) {
     for (const name of names) {
       const truth = counted.get(id)?.get(name) ?? 0;
       for (const enough of enoughs) {
-        const said = entries(id, name, enough);
+        const said = entries.count(id, name, enough);
         assert.equal(Math.min(said, enough), Math.min(truth, enough), JSON.stringify({ name, enough, truth, said }));
         compared += 1;
       }
@@ -102,7 +102,7 @@ function stepsOf(f: Fixture, projectId: string, name: string, enough: number): {
   };
   return {
     kept: steps(() => entriesOf(preparedOnce(f.db), file, enough)),
-    byRow: steps(() => entriesOf(preparedOnce(f.db), file, enough, 0)),
+    byRow: steps(() => entriesOf(preparedOnce(f.db), file, enough, { besides: 0 })),
   };
 }
 
@@ -207,21 +207,35 @@ describe("the entries of a file", () => {
 describe("a path between a file of many Sessions and one of few", () => {
   it.runIf(vmStepsAvailable()).each([
     { name: "src/hot.ts", ends: "file" },
+    { name: "src/hot.ts", ends: "project" },
+    // More of another spelling than are taken off the kept count: 32 of its rows tell so, 10 for 200 Sessions.
+    { name: "src/hot.ts", ends: "file", old: ["src/Hot.ts"], more: 22 * 30 },
+    { name: "src/hot.ts", ends: "project", old: ["src/Hot.ts"], more: 22 * 30 },
+    // Sessions of many files, which the kept count leaves out.
+    { name: "src/hot.ts", ends: "file", old: ["src/hot.ts", ...BROAD] },
+    { name: "src/hot.ts", ends: "project", old: ["src/hot.ts", ...BROAD] },
     // Its key is another text, so its Sessions are counted row by row.
     { name: "README.md", ends: "file" },
     { name: "README.md", ends: "project" },
-  ])("takes as many steps for 1,200 Sessions of $name as for 200, to a $ends", ({ name, ends }) => {
-    const [few, many] = [200, 1_200].map((count) => {
+  ])("takes as many steps for 1,200 Sessions of $name as for 200, to a $ends", ({ name, ends, old, more = 0 }) => {
+    const steps = [200, 1_200].map((count) => {
       const f = fixture();
       const [owner, other] = [f.project("sizes"), f.project("other")];
-      addSessions(f, owner, "hot", [...times(count, { files: [name] }), { files: [name, "src/rare.ts"], day: 5 }]);
+      const before = old === undefined ? [] : times(count / 2, { files: old });
+      const both = { files: [name, "src/rare.ts"], day: 5 };
+      addSessions(f, owner, "hot", [...before, ...times(count, { files: [name], day: 3 }), both]);
       const to = ends === "file" ? `file:${owner.id}:src/rare.ts` : `project:${other.id}`;
-      const { value, totals } = withReadProbe(f.db, () =>
-        f.store.getGraphPath({ from: `file:${owner.id}:${name}`, to }),
-      );
-      expect(value).toMatchObject({ found: ends === "file", completeness: { state: "complete" } });
-      return totals.vmSteps!;
+      const from = `file:${owner.id}:${name}`;
+      return [
+        { from, to },
+        { from: to, to: from },
+      ].map((query) => {
+        const { value, totals } = withReadProbe(f.db, () => f.store.getGraphPath(query));
+        expect(value).toMatchObject({ found: ends === "file", completeness: { state: "complete" } });
+        return totals.vmSteps!;
+      });
     });
-    expect(many! - few!).toBeLessThan(10);
+    for (const [few, many] of [0, 1].map((way) => steps.map((each) => each[way]!)))
+      expect(many! - few!).toBeLessThan(10 + more);
   });
 });

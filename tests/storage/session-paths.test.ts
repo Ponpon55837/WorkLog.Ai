@@ -9,7 +9,7 @@ import { databaseName } from "../../packages/shared/src/database-path.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { projectionStanding, resetProjection } from "../../packages/storage/src/projector/projector.js";
-import { fileEntriesOf } from "../../packages/storage/src/query/graph-files.js";
+import { FileEntries } from "../../packages/storage/src/query/graph-files.js";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { observeReads } from "../helpers/observe-reads.js";
@@ -111,7 +111,7 @@ describe("a file most Sessions spell one way", () => {
       );
       w.settled();
     }
-    const graphFiles = fileEntriesOf(w.db);
+    const count = (name: string, enough: number) => new FileEntries(w.db).count(w.projects[0]!.id, name, enough);
     w.files(id, [other]);
     w.settled();
     for (const [name, entries] of [
@@ -120,11 +120,9 @@ describe("a file most Sessions spell one way", () => {
       [`./${common}`, 0],
       [common.toUpperCase(), 0],
     ] as const) {
-      expect(graphFiles(w.projects[0]!.id, name, SESSIONS + 1), name).toBe(entries);
+      expect(count(name, SESSIONS + 1), name).toBe(entries);
     }
-    expect(largestRead(w.db, () => graphFiles(w.projects[0]!.id, other, 1))).toBeLessThan(
-      fixed + perSession * SESSIONS,
-    );
+    expect(largestRead(w.db, () => count(other, 1))).toBeLessThan(fixed + perSession * SESSIONS);
   });
 
   it.runIf(vmStepsAvailable())("passes the rows of the old spelling once after a rename in case only", () => {

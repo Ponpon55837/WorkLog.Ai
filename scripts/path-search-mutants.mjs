@@ -45,7 +45,7 @@ const MUTANTS = [
   {
     name: "the side cheaper to count does not go first",
     file: SEARCH,
-    find: "costOfWeighing(b) < costOfWeighing(a)",
+    find: "costOfB < costOfA",
     replace: "false",
   },
   {

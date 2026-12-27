@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
-import { entriesOf } from "../projector/graph-file-counts.js";
-import { preparedOnce } from "../projector/projector.js";
+import { countedAsKey, entriesOf, type CountedFile } from "../projector/graph-file-counts.js";
+import { preparedOnce, type PrepareOnce } from "../projector/projector.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
 import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";
@@ -110,6 +110,69 @@ function listedTotals(
   return { files, edges };
 }
 
+/** A file with its count from `path_stats`, as far as it was asked for. */
+interface KnownFile extends CountedFile {
+  asKey: { readonly count: number | null; readonly enough: number };
+}
+
+/**
+ * How many entries of the lists of the project's live Sessions name a file so, as far as the path projection has got; 0
+ * for a name none lists or that is no path (one with U+0000). For the reads of one snapshot: what is kept of a file is
+ * read once.
+ */
+export class FileEntries {
+  private readonly prepare: PrepareOnce;
+  private readonly files = new Map<string, KnownFile | null>();
+
+  public constructor(db: DatabaseSync) {
+    this.prepare = preparedOnce(db);
+  }
+
+  /** Counted no further than `enough`. */
+  public count(projectId: string, path: string, enough: number): number {
+    const file = this.file(projectId, path);
+    return file ? entriesOf(this.prepare, file, enough, { asKey: this.asKey(file, enough) }) : 0;
+  }
+
+  /** The exact count when what is kept leaves fewer than `rows` rows to read for it, as far as `enough` weighs them. */
+  public kept(projectId: string, path: string, rows: number, enough: number): number | undefined {
+    const file = this.file(projectId, path);
+    if (!file) return 0;
+    const asKey = this.asKey(file, enough);
+    if (asKey === null) return undefined;
+    const count = entriesOf(this.prepare, file, asKey + rows, { asKey });
+    return count < asKey + rows ? count : undefined;
+  }
+
+  private file(projectId: string, path: string): KnownFile | null {
+    const id = `${projectId}:${path}`;
+    let file = this.files.get(id);
+    if (file === undefined) {
+      file = this.readFile(projectId, path);
+      this.files.set(id, file);
+    }
+    return file;
+  }
+
+  private readFile(projectId: string, path: string): KnownFile | null {
+    const exact = pathExact(path);
+    const { project } = this.prepare(`SELECT ${PROJECT_NUMBER_SQL} AS project`).get(projectId) as {
+      project: number | null;
+    };
+    if (exact === undefined || project === null) return null;
+    const keyHash = pathHash(projectId, pathKey(exact));
+    const tag = spellingTag(pathHash, projectId, exact);
+    return { project, keyHash, tag, name: path, asKey: { count: null, enough: 0 } };
+  }
+
+  /** `countedAsKey`: a count is exact for any `enough`, and one refused is refused for any smaller. */
+  private asKey(file: KnownFile, enough: number): number | null {
+    if (file.asKey.count === null && enough > file.asKey.enough)
+      file.asKey = { count: countedAsKey(this.prepare, file, enough), enough };
+    return file.asKey.count;
+  }
+}
+
 /**
  * The exact totals in the caller's read transaction, whatever the projection's state. With K the live Sessions it
  * passed over, L(s) a Session's list and N(s) the names its rows stand for:
@@ -125,24 +188,12 @@ export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[])
   }
   const kept = keptFileTotals(db, projectList);
   if (completeness.state === "complete") return kept;
-  const entries = fileEntriesOf(db);
-  const more = listedTotals(skippedSessions(db, projectList), (projectId, name) => entries(projectId, name, 1) > 0);
+  const entries = new FileEntries(db);
+  const more = listedTotals(
+    skippedSessions(db, projectList),
+    (projectId, name) => entries.count(projectId, name, 1) > 0,
+  );
   return { files: kept.files + more.files, edges: kept.edges + more.edges };
-}
-
-/**
- * How many entries of the lists of the project's live Sessions name the file so, as far as the path projection has got,
- * counted no further than `enough`; 0 for a name none lists or that is no path (one with U+0000).
- */
-export function fileEntriesOf(db: DatabaseSync): (projectId: string, path: string, enough: number) => number {
-  const prepare = preparedOnce(db);
-  return (projectId, path, enough) => {
-    const exact = pathExact(path);
-    const { project } = prepare(`SELECT ${PROJECT_NUMBER_SQL} AS project`).get(projectId) as { project: number | null };
-    if (exact === undefined || project === null) return 0;
-    const keyHash = pathHash(projectId, pathKey(exact));
-    return entriesOf(prepare, { project, keyHash, tag: spellingTag(pathHash, projectId, exact), name: path }, enough);
-  };
 }
 
 /** A Session a file's index entry names: a relation only when it is live, of the project and lists the file so. */
