@@ -11,7 +11,7 @@ import type {
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { createPageInfo } from "./pagination.js";
-import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { PROJECT_NAME_SQL, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { redactCallerName, storedCallerNames } from "./secret-redaction.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
@@ -321,11 +321,8 @@ export class AgentReadAuditService {
   }
 
   public listRecent(options: ListAgentReadsOptions = {}): AgentReadAuditPage {
-    const { where, parameters, walk, count } = this.filterClause(options);
-    const total = (
-      this.db.prepare(`SELECT COUNT(*) AS count FROM ${count} WHERE ${where}`).get(...parameters) as { count: number }
-    ).count;
-    const pageInfo = createPageInfo(options.page, options.pageSize, total, 100);
+    const { where, parameters, walk } = this.filterClause(options);
+    const pageInfo = createPageInfo(options.page, options.pageSize, this.countShown(options), 100);
     const rows = this.db
       .prepare(
         `SELECT a.*, ${PROJECT_NAME_SQL("a")} AS project_name FROM ${walk} WHERE ${where}
@@ -410,21 +407,34 @@ export class AgentReadAuditService {
     withoutBusyWait(this.db, operation);
   }
 
-  /** Reads of untracked projects stay hidden in every listing. */
   /**
-   * The filter, the index a newest-first list walks and the index its count reads: one project's rows through the
-   * project index; otherwise the list walks the time index and the count reads the (Agent, project) index, which holds
-   * every column the filter checks.
+   * |{shown reads}| = sum of |index range(project, Agent name)| over the tracked projects and "no project": a read names
+   * one project or none, so the ranges are disjoint. Cost: a seek per range and the entries counted; a paused project's
+   * reads are never reached. `LIMIT -1` keeps the scope one table and `+scope.x` leaves no key to seek it by, so it can
+   * only be the outer loop.
    */
-  private filterClause(options: SummarizeAgentReadsOptions): {
-    where: string;
-    parameters: string[];
-    walk: string;
-    count: string;
-  } {
-    const project = throughIndex("idx_agent_read_audit_project", "a");
-    const walk = options.projectId ? project : throughIndex("idx_agent_read_audit_created", "a");
-    const count = options.projectId ? project : throughIndex("idx_agent_read_audit_client_project", "a");
+  private countShown({ projectId, agentClient }: SummarizeAgentReadsOptions): number {
+    const names = agentClient ? storedCallerNames(agentClient) : [];
+    const projects = projectId
+      ? `${TRACKED_PROJECT_IDS_SQL} AND p.id = ?`
+      : `${TRACKED_PROJECT_IDS_SQL} UNION ALL SELECT NULL`;
+    const agents = names.length > 0 ? names.map(() => "SELECT ? AS name").join(" UNION ALL ") : "SELECT NULL AS name";
+    const index = names.length > 0 ? "idx_agent_read_audit_client_project" : "idx_agent_read_audit_project";
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM ${throughIndex(index, "a")}
+         JOIN (SELECT project.id, agent.name FROM (${projects}) project CROSS JOIN (${agents}) agent LIMIT -1) scope
+           ON a.project_id IS +scope.id ${names.length > 0 ? "AND a.agent_client = +scope.name" : ""}`,
+      )
+      .get(...(projectId ? [projectId] : []), ...names) as { count: number };
+    return row.count;
+  }
+
+  /**
+   * The filter and the index a newest-first list walks: one project's rows through the project index, otherwise the
+   * time index. Reads of untracked projects stay hidden in every listing.
+   */
+  private filterClause(options: SummarizeAgentReadsOptions): { where: string; parameters: string[]; walk: string } {
     const clauses = [`(a.project_id IS NULL OR ${TRACKED_PROJECT_SQL("a")})`];
     const parameters: string[] = [];
     if (options.projectId) {
@@ -436,6 +446,7 @@ export class AgentReadAuditService {
       clauses.push(`a.agent_client IN (${names.map(() => "?").join(", ")})`);
       parameters.push(...names);
     }
-    return { where: clauses.join(" AND "), parameters, walk, count };
+    const walk = throughIndex(options.projectId ? "idx_agent_read_audit_project" : "idx_agent_read_audit_created", "a");
+    return { where: clauses.join(" AND "), parameters, walk };
   }
 }
