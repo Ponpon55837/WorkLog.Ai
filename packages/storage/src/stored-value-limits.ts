@@ -199,6 +199,23 @@ export function refuseGrownSession(
   throw new StoredValueTooLargeError(field, grown, remedy);
 }
 
+/**
+ * Begins the check of a finalize that writes `values`, over the Session `rewritten` when it rewrites one. The answer
+ * ends it once everything is written: it refuses the Session when it grew over a limit. Only a Session this long can,
+ * or one in which markers replaced text (`hidden`), so only then is it read.
+ */
+export function beginFinalizeCheck(
+  db: DatabaseSync,
+  rewritten: string | undefined,
+  values: Readonly<Record<string, unknown>>,
+): (sessionId: string, hidden: boolean) => void {
+  const mayExceed = mayExceedLimits(values);
+  const before = mayExceed && rewritten !== undefined ? sessionExcess(db, rewritten) : [];
+  return (sessionId, hidden) => {
+    if (hidden || mayExceed) refuseGrownSession(db, sessionId, before, "resend");
+  };
+}
+
 /** One write of a Session, in its transaction, refused by `refuseGrownSession`. */
 export function runSessionWrite<T>(db: DatabaseSync, sessionId: string, write: () => T): T {
   try {

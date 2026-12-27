@@ -425,7 +425,7 @@ import {
   type SelectedByField,
 } from "./session-text-writes.js";
 import { hideSessionCopies } from "./database-redaction.js";
-import { mayExceedLimits, refuseGrownSession, sessionExcess } from "./stored-value-limits.js";
+import { beginFinalizeCheck } from "./stored-value-limits.js";
 import type { EvidenceRow, KnowledgeRow } from "./session-record-codecs.js";
 import {
   normalizeWorkSummarySections,
@@ -3077,12 +3077,9 @@ export class WorkIntelligenceStore {
         externalSessionId: input.externalSessionId ?? rewritten?.externalSessionId ?? null,
         requestFingerprint: fingerprint,
       };
-      // Only a Session this long can be over a limit, so only then is it read.
-      const mayExceed = mayExceedLimits(sessionColumns);
-      let excessBefore: ReturnType<typeof sessionExcess> = [];
+      const refuseGrown = beginFinalizeCheck(this.db, rewritten?.id, sessionColumns);
       if (rewritten) {
         sessionId = rewritten.id;
-        if (mayExceed) excessBefore = sessionExcess(this.db, sessionId);
         this.db
           .prepare(
             `UPDATE sessions SET
@@ -3300,7 +3297,7 @@ export class WorkIntelligenceStore {
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
         : [];
       hideSessionCopies(this.db, sessionId, hidden);
-      if (hidden.length > 0 || mayExceed) refuseGrownSession(this.db, sessionId, excessBefore, "resend");
+      refuseGrown(sessionId, hidden.length > 0);
       const session = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
       if (!session) {
         throw new Error("Session was inserted but could not be loaded.");
