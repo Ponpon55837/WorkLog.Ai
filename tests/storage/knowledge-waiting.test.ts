@@ -443,6 +443,18 @@ describe("what a Knowledge waits for", () => {
     expect(between).not.toBe(other);
   });
 
+  it("leaves out the Session a record is given as its source, and finds the one before it", () => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    for (const at of [3, 5]) w.session(at, ["src/a.ts"]);
+    const source = w.session(9, ["src/a.ts"]);
+    expect(w.latest(rule)).toBe(source);
+    // As an import writes it: the row of the other computer names the Session it came from.
+    w.db.prepare("UPDATE knowledge SET session_id = ? WHERE id = ?").run(source, rule);
+    settle(w.db, SESSION_PATHS);
+    checkWaiting(w.db);
+  });
+
   it("finds a record again when changes were followed under another name, then the name is as it was", () => {
     // However much of the queue was applied under the other name: the record may be derived again before the Session, or
     // still be as it was derived under the first name.

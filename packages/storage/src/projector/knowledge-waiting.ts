@@ -11,11 +11,10 @@
  * `latest_*` and `previous_*` are the aggregate of `session_paths` and those columns; `reason` and `at` are generated from
  * the row, so no write can leave them behind. A project and a Session are their `walk_seq`, as in `session_paths`.
  * Patterns are compared under the name and root of the project now, and the row holds the hash of those it was derived
- * under. Where the two differ the row waits in the queue to be derived again: until then no change is followed for it
- * (`contextNow`), and it is found again whole. The two greatest are maintained as a materialized view keeps
- * a maximum: a change that arrives is put in its place, and only a Knowledge that lost one of the two is found again, all
- * of a slice together at its end. Until then its places may be wrong and are maintained as if they were right, since
- * `findAgain` starts from nothing.
+ * under. Where the two differ the row waits in the queue to be derived again, and then it is found again whole
+ * (`contextNow`). The two greatest are maintained as a materialized view keeps a maximum: a change that arrives is put in
+ * its place, and only a Knowledge that lost one of the two is found again, all of a slice together at its end. Until then
+ * its places may be wrong and are maintained as if they were right, since `findAgain` starts from nothing.
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -229,10 +228,7 @@ function contextNow(prepare: PrepareOnce, project: number): PathContext | undefi
   return context;
 }
 
-/**
- * The Knowledge of a project that match one of `paths` (path keys), through the pattern keys: O(candidates x paths). Those
- * without a context are left out: `contextNow` marked them.
- */
+/** The Knowledge of a project that match one of `paths` (path keys), through the pattern keys: O(candidates x paths). */
 function matching(
   prepare: PrepareOnce,
   { project, paths, context }: { project: number; paths: readonly string[]; context: PathContext },
@@ -245,7 +241,7 @@ function matching(
                ON a.key_hash = wanted.value AND a.status IN (${KNOWLEDGE_STATUSES.map(() => "?").join(", ")})
                  AND a.project = ?) AS candidate
        CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = candidate.id
-       ${PROJECT_OF_ROW} WHERE w.context IS NOT NULL`,
+       ${PROJECT_OF_ROW}`,
   ).all(
     JSON.stringify([...new Set(appliesToLookupKeys(compared, [context]))]),
     ...KNOWLEDGE_STATUSES,

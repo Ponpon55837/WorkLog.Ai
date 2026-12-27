@@ -1163,23 +1163,25 @@ describe("graph path search", () => {
     });
 
     it("counts a project's Sessions no further than the meter to weigh it", () => {
-      const counted = (sessions: number) => {
+      const counted = (sessions: number, others: number) => {
         const f = fixture();
         const [large, other] = [f.project("large"), f.project("other")];
         manySessions(f, large, "large", sessions, []);
-        const lone = f.finalize(other, "lone", { completedAt: at(1), files: [] });
+        manySessions(f, other, "other", others, []);
         settle(f.db, SESSION_PATHS);
-        const ends = { from: `project:${large.id}`, to: `session:${lone}` };
+        const ends = { from: `project:${large.id}`, to: `project:${other.id}` };
         const { value, totals } = withReadProbe(f.db, () => ask(f, ends));
         expect(value).toMatchObject({ found: false, completeness: { state: "complete" } });
         return [...totals.bySql]
           .filter(([sql]) => sql.startsWith("SELECT COUNT(*) AS n FROM (SELECT 1 FROM sessions"))
           .reduce((sum, [, each]) => sum + each.aggregatedRows, 0);
       };
-      const small = counted(1_500);
-      // The large project up to one past the meter, and the other project's one Session.
-      expect(small).toBe(1_002);
-      expect(counted(5_000)).toBe(small);
+      // The large project up to where the other's one Session shows it is the lighter.
+      expect(counted(1_500, 1)).toBe(16 + 1);
+      // Both up to 16, then the large one up to one past the meter and all 20 of the other.
+      const both = counted(1_500, 20);
+      expect(both).toBe(16 + 16 + 1_001 + 20);
+      expect(counted(5_000, 20)).toBe(both);
     });
 
     it("reads no changed files for a neighbour it does not expand", () => {

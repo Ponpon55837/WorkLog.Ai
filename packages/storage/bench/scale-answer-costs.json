@@ -434,7 +434,7 @@
       },
       {
         "statement": "knowledge",
-        "match": ["SELECT COUNT(*) AS count FROM json_each(?) ids CROSS JOIN knowledge k"],
+        "match": ["COUNT(*)", "ON k.project_id = ids.value"],
         "perRow": [
           {
             "fact": "knowledge",
@@ -841,9 +841,7 @@
       },
       {
         "statement": "feedback of the ranked Knowledge",
-        "match": [
-          "MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at FROM knowledge_feedback f"
-        ],
+        "match": ["AS confirmed FROM json_each("],
         "perRow": [
           {
             "fact": "knowledge",
