@@ -123,7 +123,7 @@ function rule(on: Computer, key: string): string {
 const START_RECORD = "Work that both computers finish";
 
 /** The record of one piece of work: its start, or, sent again with the same key, its completion on `name`. */
-function work(on: Computer, name?: "here" | "there"): string {
+function work(on: Computer, name?: "here" | "there", said?: Record<string, unknown>): string {
   const minute = name === "here" ? 0 : 1;
   const result = on.store.finalizeSession({
     projectRoot: on.root,
@@ -133,6 +133,7 @@ function work(on: Computer, name?: "here" | "there"): string {
     summary: `Summary ${name ?? "at the start"}.`,
     workSummary: { outcomes: ["Done"], scope: [], decisions: [], verification: [], nextSteps: [] },
     changedFiles: ["README.md"],
+    ...(said ? { events: [{ type: "note", summary: "What the Agent said.", details: said }] } : {}),
     verification: { status: name ? "passed" : "in_progress", summary: `Checked ${name ?? "nothing yet"}.` },
     ...(name
       ? {
@@ -339,6 +340,17 @@ describe("a value an import replaced", () => {
     db.close();
     expect(() => take(here, there)).toThrow(/late failure/);
     expect(everything(here)).toEqual(before);
+  });
+
+  it("is noted although an event an Agent sent says the same: only the server's notes are history", () => {
+    const { here, there, started } = pair();
+    at(10);
+    work(here, "here", { field: "title", next: "Title from here" });
+    at(20);
+    work(there, "there");
+    take(here, there);
+    expect(noted(here, started, "title")).toContain("Title from there");
+    expect(replaced(here, started).title).toBe("Title from here");
   });
 
   it("is no history when nothing replaced it: a value that stayed, or an empty one", () => {
