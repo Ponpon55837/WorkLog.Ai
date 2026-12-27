@@ -142,6 +142,52 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     },
   );
 
+  it.each([1, 5, 6, 7, 39, 40, 41, 200])(
+    "counts the reports as the record read by itself does, on one walk of them (limit %i)",
+    (limit) => {
+      const f = fixture();
+      const { owner } = seedKnowledge(f, 1, false);
+      const session = (index: number) =>
+        f.finalize(owner, `said-${index}`, {
+          completedAt: new Date(Date.UTC(2026, 2, 1 + ((index * 7) % 13))).toISOString(),
+          files: [],
+        });
+      const report = copyRows(f.db, "knowledge_feedback", {
+        ...f.db.prepare("SELECT id AS knowledge_id, project_id FROM knowledge WHERE id = ?").get(ID)!,
+        id: "",
+        session_id: null,
+        kind: "",
+        occurred_at: "",
+        reversed_at: null,
+      });
+      let reports = 0;
+      const add = (index: number, said: string | null, kind: string) =>
+        report({
+          id: `r-${(reports += 1)}`,
+          session_id: said,
+          kind,
+          occurred_at: new Date(Date.UTC(2026, 3, 1, 0, 0, index)).toISOString(),
+          reversed_at: index % 9 === 4 ? "2026-05-01T00:00:00.000Z" : null,
+        });
+      for (let index = 0; index < 36; index += 1) {
+        const said = index % 6 === 0 ? null : session(index);
+        const kind = index % 4 === 1 ? "contradicted" : "applied";
+        add(index, said, said ? kind : "manual_confirm");
+        // One Session that says both counts for neither.
+        if (said && index % 8 === 5) add(index, said, kind === "applied" ? "contradicted" : "applied");
+        if (index % 7 === 3) f.db.prepare("UPDATE sessions SET voided_at = completed_at WHERE id = ?").run(said);
+      }
+      const { value: opening, totals } = withReadProbe(f.db, () => first(f, owner.root, limit));
+      const alone = f.store.getKnowledgeHistory({ projectRoot: owner.root, knowledgeId: ID, view: "current" });
+      if (alone.outcome !== "knowledge_current") throw new Error(`Expected the record: ${alone.outcome}`);
+      expect(reports).toBe(40);
+      expect(alone.knowledge.evidence).toMatchObject({ confirmed: 22, contradicted: 4 });
+      expect(opening.knowledge).toEqual(alone.knowledge);
+      const counting = [...totals.bySql.keys()].filter((sql) => / AS (older|totals)\b/.test(sql));
+      expect(counting).toHaveLength(limit < reports ? 1 : 0);
+    },
+  );
+
   it("refuses a cursor of another record or a malformed one", () => {
     const { f, root } = seeded(150, 150);
     const cursor = nextOf(first(f, root, 100).history.completeness);
