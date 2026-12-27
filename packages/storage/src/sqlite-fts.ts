@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
+import { compareSqliteVersions, parseSqliteVersion } from "@work-intelligence/shared/sqlite-version";
 import { readsOnlyCommitted } from "./sqlite-transaction.js";
 
 /*
@@ -70,14 +71,26 @@ function varints(bytes: Uint8Array): number[] | undefined {
   return (bytes.at(-1) ?? 0) < 0x80 ? values : undefined;
 }
 
+/** The first SQLite whose contentless-delete tables take a deleted row off the averages record (fts5_storage.c). */
+const ROW_COUNT_KEPT_SINCE = { major: 3, minor: 54, patch: 0 };
+
+/**
+ * Whether the row count FTS5 keeps can be believed under this SQLite; not under one whose version is unknown.
+ * @internal test-only outside this module
+ */
+export function keepsRowCount(sqlite: string | undefined): boolean {
+  const version = parseSqliteVersion(sqlite ?? "");
+  return version !== null && compareSqliteVersions(version, ROW_COUNT_KEPT_SINCE) >= 0;
+}
+
 /**
  * How many rows a full-text table has. FTS5 keeps the number, and ranks by it, in its averages record: the rows, then
  * the tokens of each column; empty in a table without rows (https://www.sqlite.org/fts5.html, "The %_data Table"). It
- * writes the record at the COMMIT, so a connection that is writing counts the rows, as it does when the record is not
- * of that form.
+ * writes the record at the COMMIT, so a connection that is writing counts the rows, as does any under an SQLite that
+ * miscounts (`keepsRowCount`) or when the record is not of that form.
  */
 export function fullTextRowCount(db: DatabaseSync, table: string, columns = 1): number {
-  if (readsOnlyCommitted(db)) {
+  if (keepsRowCount(process.versions.sqlite) && readsOnlyCommitted(db)) {
     const record = db.prepare(`SELECT block FROM ${table}_data WHERE id = 1`).get() as { block: unknown } | undefined;
     const numbers = record?.block instanceof Uint8Array ? varints(record.block) : undefined;
     if (numbers?.length === 0) return 0;
