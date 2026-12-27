@@ -863,12 +863,15 @@ export function initializeWorkIntelligenceDatabase(
   options: DatabaseInitializationOptions = {},
 ): void {
   const seen = databasePath === ":memory:" ? undefined : peekMigrationState(db);
-  if (!seen?.migrationPending) return openOrUpgrade(db, databasePath, backupOptions, options, seen);
+  const readState = () => readMigrationState(db);
+  if (!seen?.migrationPending) {
+    return openOrUpgrade(db, databasePath, backupOptions, options, seen ? () => seen : readState);
+  }
   if (options.deferUpgrade && !seen.isFreshDatabase) {
     throw new DatabaseInitializationError("DATABASE_BUSY", UPGRADE_DEFERRED_MESSAGE, { upgrade: BEFORE_LOCK });
   }
   try {
-    duringLongWrite(db, () => openOrUpgrade(db, databasePath, backupOptions, options), {
+    duringLongWrite(db, () => openOrUpgrade(db, databasePath, backupOptions, options, readState), {
       path: databasePath,
       waitMs: options.lockTimeoutMs ?? UPGRADE_WAIT_MS,
     });
@@ -891,8 +894,8 @@ function openOrUpgrade(
   databasePath: string,
   backupOptions: BackupRetentionOptions,
   options: DatabaseInitializationOptions,
-  /** The state just read, when nothing was waited for since. */
-  seen?: MigrationState,
+  /** A state read before is good only when nothing was waited for since. */
+  readState: () => MigrationState,
 ): void {
   const {
     lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS,
@@ -924,7 +927,7 @@ function openOrUpgrade(
   }
   let pending = false;
   try {
-    state = seen ?? readMigrationState(db);
+    state = readState();
     pending = state.migrationPending;
     if (isCurrent(db, state)) {
       return;
