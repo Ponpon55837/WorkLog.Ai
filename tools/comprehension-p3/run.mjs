@@ -54,44 +54,51 @@ const done = new Set(
     : [],
 );
 
+/** The events of a stream-json output; a line that is not JSON is skipped. */
+function events(stdout) {
+  return stdout.split("\n").flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Files one message part under its call: the request opens it, the result completes it. */
+function addPart(calls, part) {
+  if (part.type === "tool_use") {
+    const mcp = part.name.startsWith("mcp__");
+    calls.set(part.id, {
+      tool: mcp ? part.name.split("__").at(-1) : part.name,
+      op: mcp ? part.input.operation : part.input.uri,
+      args: part.input.arguments,
+      text: "",
+      error: false,
+    });
+  }
+  if (part.type === "tool_result" && calls.has(part.tool_use_id)) {
+    const call = calls.get(part.tool_use_id);
+    call.text = Array.isArray(part.content)
+      ? part.content.map((piece) => piece.text ?? "").join("")
+      : String(part.content ?? "");
+    call.error = part.is_error === true;
+  }
+}
+
 function transcript(stdout) {
   const calls = new Map();
-  let answer = "";
-  let model = "";
-  let ended = "";
-  for (const line of stdout.split("\n")) {
-    let event;
-    try {
-      event = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (event.type === "system" && event.subtype === "init") model = event.model;
-    if (event.type === "result") {
-      answer = event.result ?? "";
-      ended = event.subtype;
-    }
-    for (const part of Array.isArray(event.message?.content) ? event.message.content : []) {
-      if (part.type === "tool_use") {
-        const mcp = part.name.startsWith("mcp__");
-        calls.set(part.id, {
-          tool: mcp ? part.name.split("__").at(-1) : part.name,
-          op: mcp ? part.input.operation : part.input.uri,
-          args: part.input.arguments,
-          text: "",
-          error: false,
-        });
-      }
-      if (part.type === "tool_result" && calls.has(part.tool_use_id)) {
-        const call = calls.get(part.tool_use_id);
-        call.text = Array.isArray(part.content)
-          ? part.content.map((piece) => piece.text ?? "").join("")
-          : String(part.content ?? "");
-        call.error = part.is_error === true;
-      }
-    }
-  }
-  return { model, ended, answer, calls: [...calls.values()] };
+  const all = events(stdout);
+  const init = all.find((event) => event.type === "system" && event.subtype === "init");
+  const result = all.findLast((event) => event.type === "result");
+  for (const { message } of all)
+    for (const part of Array.isArray(message?.content) ? message.content : []) addPart(calls, part);
+  return {
+    model: init?.model ?? "",
+    ended: result?.subtype ?? "",
+    answer: result?.result ?? "",
+    calls: [...calls.values()],
+  };
 }
 
 function runTrial({ id, version, question, model }) {
