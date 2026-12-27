@@ -2,13 +2,22 @@ import { fork, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  KnowledgePageDeletionError,
   LATEST_SCHEMA_VERSION,
   ProjectDataTransferError,
+  ProjectDeletionError,
+  SessionDeletionError,
+  type KnowledgePageDeletionErrorCode,
   type ProjectDataTransferErrorCode,
+  type ProjectDeletionErrorCode,
+  type SessionDeletionErrorCode,
 } from "@work-intelligence/storage";
 import type {
   DatabaseBackupCreated,
   DatabaseBackupUnavailable,
+  DeleteKnowledgePageResult,
+  DeleteProjectResult,
+  DeleteSessionResult,
   ProjectDataExportScope,
   ProjectDataImportResult,
 } from "@work-intelligence/core";
@@ -31,6 +40,9 @@ export type BackupWorkerOperation =
   | { type: "previewProjectDataImport"; upload: ProjectDataImportUpload }
   | { type: "importProjectData"; upload: ProjectDataImportUpload }
   | { type: "inspectStagedProjectDataImport"; upload: ProjectDataImportUpload }
+  | { type: "deleteProject"; projectId: string; confirmationName: string }
+  | { type: "deleteSession"; sessionId: string }
+  | { type: "deleteKnowledgePage"; pageId: string; expected: { versionCount?: number } }
   | { type: "finishOwedDeletion" };
 
 export interface BackupWorkerRequest {
@@ -87,6 +99,8 @@ export interface BackupWorkerClientOptions {
   idleTimeoutMs?: number;
   heapMb?: number;
   operationTimeoutMs?: number;
+  /** After a permanent deletion ended in any way, also when the worker died: it may have left a rewrite owed. */
+  onDeletionEnded?: () => void;
 }
 
 /**
@@ -162,6 +176,9 @@ const OPERATION_TRAITS: Readonly<
   previewProjectDataImport: { activity: "import", heavy: true },
   importProjectData: { activity: "import", heavy: true },
   inspectStagedProjectDataImport: { activity: "import", heavy: true },
+  deleteProject: { activity: "deletion", heavy: true },
+  deleteSession: { activity: "deletion", heavy: true },
+  deleteKnowledgePage: { activity: "deletion", heavy: true },
   finishOwedDeletion: { activity: undefined, heavy: false },
 };
 
@@ -175,6 +192,9 @@ const RESTORED_ERRORS = new Map<string, (error: SerializedWorkerError) => Error>
     "ProjectDataTransferError",
     ({ code, message, limit }) => new ProjectDataTransferError(code as ProjectDataTransferErrorCode, message, limit),
   ],
+  ["ProjectDeletionError", ({ code }) => new ProjectDeletionError(code as ProjectDeletionErrorCode)],
+  ["SessionDeletionError", ({ code }) => new SessionDeletionError(code as SessionDeletionErrorCode)],
+  ["KnowledgePageDeletionError", ({ code }) => new KnowledgePageDeletionError(code as KnowledgePageDeletionErrorCode)],
 ]);
 
 function workerEntryPath(): string {
@@ -275,6 +295,21 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
     return this.run({ type: "inspectStagedProjectDataImport", upload });
   }
 
+  public deleteProject(projectId: string, confirmationName: string): Promise<DeleteProjectResult> {
+    return this.run({ type: "deleteProject", projectId, confirmationName });
+  }
+
+  public deleteSession(sessionId: string): Promise<DeleteSessionResult> {
+    return this.run({ type: "deleteSession", sessionId });
+  }
+
+  public deleteKnowledgePage(
+    pageId: string,
+    expected: { versionCount?: number } = {},
+  ): Promise<DeleteKnowledgePageResult> {
+    return this.run({ type: "deleteKnowledgePage", pageId, expected });
+  }
+
   public finishOwedDeletion(): Promise<boolean> {
     return this.run({ type: "finishOwedDeletion" });
   }
@@ -321,6 +356,7 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
         this.active.delete(promise);
         this.inFlight.set(operation.type, (this.inFlight.get(operation.type) ?? 1) - 1);
         this.scheduleIdleClose();
+        if (OPERATION_TRAITS[operation.type].activity === "deletion") this.options.onDeletionEnded?.();
       })
       .catch(() => undefined);
     return promise;

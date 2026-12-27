@@ -11,6 +11,7 @@ type OwedWorker = Pick<BackupWorkerClient, "finishOwedDeletion" | "stopNow">;
  */
 export class DeletionCatchUp {
   private running?: Promise<void>;
+  private wanted = false;
   private stopped = false;
 
   public constructor(
@@ -18,17 +19,25 @@ export class DeletionCatchUp {
     private readonly worker: OwedWorker,
   ) {}
 
+  /** Asked again while it runs, it looks once more after: a deletion may owe more than the running rewrite pays. */
   public start(): void {
-    if (this.stopped || this.running) return;
-    this.running = this.pay().finally(() => {
-      this.running = undefined;
-    });
+    if (this.stopped) return;
+    this.wanted = true;
+    this.running ??= this.payWhileWanted();
   }
 
   public async stop(): Promise<void> {
     this.stopped = true;
     await this.worker.stopNow();
     await this.running;
+  }
+
+  private async payWhileWanted(): Promise<void> {
+    while (this.wanted && !this.stopped) {
+      this.wanted = false;
+      await this.pay();
+    }
+    this.running = undefined;
   }
 
   private async pay(): Promise<void> {

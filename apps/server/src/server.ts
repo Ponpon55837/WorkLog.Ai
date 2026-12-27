@@ -212,6 +212,15 @@ function createInlineBackgroundStore(store: WorkIntelligenceStore): BackgroundSt
     async inspectStagedProjectDataImport(upload) {
       return inspectStagedProjectDataImport(store, upload);
     },
+    async deleteProject(projectId, confirmationName) {
+      return store.deleteProject(projectId, confirmationName);
+    },
+    async deleteSession(sessionId) {
+      return store.deleteSession(sessionId);
+    },
+    async deleteKnowledgePage(pageId, expected) {
+      return store.deleteKnowledgePage(pageId, expected);
+    },
     async close() {},
   };
 }
