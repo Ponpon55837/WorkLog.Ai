@@ -12,7 +12,7 @@ import {
 import { throughIndex } from "../../packages/storage/src/database-schema.js";
 import {
   GIVEN_PROJECT_TRACKED_SQL,
-  PROJECT_NUMBER_SQL,
+  TRACKED_PROJECT_NUMBER_SQL,
   TRACKED_PROJECT_SQL,
 } from "../../packages/storage/src/query/single-candidate.js";
 import { SearchRepository, type RecallOptions } from "../../packages/storage/src/search-repository.js";
@@ -74,7 +74,7 @@ function scanPerQuery(this: Internals, queried: string[], accumulate: Accumulate
     ]
       .join(" AND ")
       // A plain comparison is tested before the match, so a row of another project is not charged.
-      .replaceAll(`sp.project = ${PROJECT_NUMBER_SQL}`, "sp.project_id = ?"),
+      .replaceAll(`sp.project = ${TRACKED_PROJECT_NUMBER_SQL}`, "sp.project_id = ?"),
     parameters: [
       ...keys.parameters,
       pathBasename(path),

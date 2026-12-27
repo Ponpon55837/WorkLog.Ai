@@ -17,7 +17,7 @@ import { pathExact, pathKey, type RelatedWorkResult } from "@work-intelligence/c
 import { truncateText } from "@work-intelligence/shared";
 import { byRowid, throughIndex } from "./database-schema.js";
 import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
-import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
+import { pathHash, CHANGED_PATHS } from "./projector/session-paths.js";
 import { linkedSessionRows } from "./query/link-candidates.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 import { normalizePath, type PathContext } from "./search-text.js";
@@ -106,7 +106,7 @@ export class RelatedWorkService {
   ) {}
 
   public get(sessionId: string): RelatedWorkResult {
-    catchUpForRead(this.db, [SESSION_PATHS], this.options);
+    catchUpForRead(this.db, [CHANGED_PATHS], this.options);
     return runReadTransaction(this.db, () => this.read(sessionId));
   }
 
@@ -116,7 +116,7 @@ export class RelatedWorkService {
     if (typeof focus === "string") {
       return { ...answer, state: "unavailable", reason: focus, coverage: { partial: false, examined: 0 }, items: [] };
     }
-    const { readable, completeness } = projectionReadState(this.db, [SESSION_PATHS], [focus.projectId]);
+    const { readable, completeness } = projectionReadState(this.db, [CHANGED_PATHS], [focus.projectId]);
     const bounds = readable ? this.sharedBounds(sessionId, focus) : new Map<number, number>();
     return {
       ...answer,

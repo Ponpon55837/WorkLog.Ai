@@ -94,8 +94,6 @@ export interface ProjectionDefinition {
   readonly tables: readonly string[];
   /** Per type of an owner: the tables that hold its rows, where that is not all of them. */
   readonly ownedTables?: Readonly<Record<string, readonly string[]>>;
-  /** Per type of an owner: the queue types that change its rows, where that is not all of them. */
-  readonly changedBy?: Readonly<Record<string, readonly string[]>>;
   /**
    * The tables `onDifference` writes; at most one is a full-text table, named `*_fts`. A reset empties them and `tables`,
    * so none has a DELETE trigger or is referenced.
@@ -162,6 +160,16 @@ export const PROJECT_OF_RECORD = {
   session: "SELECT project_id FROM sessions WHERE id = ?",
   knowledge: "SELECT project_id FROM knowledge WHERE id = ?",
 } as const;
+
+/** What a reader reads of a projection. */
+export interface ProjectionRead {
+  readonly projection: ProjectionDefinition;
+  /**
+   * The queue types that can change a row of the tables read; every type of the projection when absent. A change of
+   * another type, or a skip of one, takes nothing from the answer.
+   */
+  readonly types?: readonly string[];
+}
 
 interface QueueRow extends EntityRef {
   readonly revision: number;
@@ -603,7 +611,7 @@ export function runProjectionSlice(
 ): SliceResult {
   return sliceTransaction(db, () => {
     // Asked under the write lock: another process may have cleared the state since the caller looked.
-    if (options.mayBuild === false && unreadableReason(projectionStanding(db, projection), projection)) return 0;
+    if (options.mayBuild === false && unreadableReason(projectionStanding(db, { projection }), projection)) return 0;
     let state = stateOf(db, projection.name);
     if (!state || state.version < projection.version) state = begin(db, projection);
     let done = 0;
@@ -611,7 +619,7 @@ export function runProjectionSlice(
       try {
         done = doWork(sliceOf(db), projection, work, state, options);
       } catch (error) {
-        if (!(error instanceof KeptCountError) || projectionStanding(db, projection)?.building) throw error;
+        if (!(error instanceof KeptCountError) || projectionStanding(db, { projection })?.building) throw error;
         resetProjection(db, projection);
       }
     }
@@ -750,11 +758,11 @@ export interface ProjectionStanding {
   readonly version: number;
   /** The walk over all owners stands: the rows are only partly there. */
   readonly building: boolean;
-  /** A walk of an input group, or a queue row of its types above the checkpoint, that can change the rows asked about. */
+  /** A walk of an input group, or a queue row above the checkpoint, of the types read. */
   readonly behind: boolean;
   /**
-   * A skip of one of the projects asked about, or of no known project, of an owner of the type asked about; false when
-   * no project is asked about.
+   * A skip of one of the projects asked about, or of no known project, of an owner of the types read; false when no
+   * project is asked about.
    */
   readonly skipped: boolean;
 }
@@ -763,8 +771,7 @@ export interface ProjectionStanding {
 export type ProjectsAsked = readonly string[] | "tracked";
 
 /**
- * `rowsOf` names the owner type whose rows are read, and leaves out the skips of other types and the changes that move
- * none of its rows: a reader of one of a projection's tables is not made incomplete by what another waits for.
+ * How the stored rows stand for one reader (`ProjectionRead`): it is behind only by what can change the rows it reads.
  *
  * Undefined with no state row. One statement: O(log n + the queue rows above the checkpoint before the first of its
  * types), and with projects O(the projection's skips before the first of theirs).
@@ -773,36 +780,34 @@ export type ProjectsAsked = readonly string[] | "tracked";
  */
 export function projectionStanding(
   db: DatabaseSync,
-  projection: ProjectionDefinition,
+  { projection, types = projection.entityTypes }: ProjectionRead,
   projects?: ProjectsAsked,
-  rowsOf?: string,
 ): ProjectionStanding | undefined {
-  const changedBy = rowsOf === undefined ? undefined : projection.changedBy?.[rowsOf];
-  const types = changedBy ?? projection.entityTypes;
-  const walks = changedBy ? `w.entity_type IN (${changedBy.map(() => "?").join(", ")})` : "w.entity_type <> ''";
   const asked =
     projects === "tracked"
       ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
       : "k.project_id IN (SELECT value FROM json_each(?))";
-  const ofType = rowsOf === undefined ? "" : " AND k.entity_type = ?";
+  const ofTypes = types === projection.entityTypes ? undefined : types;
+  const among = (alias: string) =>
+    ofTypes ? ` AND ${alias}.entity_type IN (${ofTypes.map(() => "?").join(", ")})` : "";
   const skipped = projects
     ? `EXISTS (SELECT 1 FROM projection_skips AS k
-         WHERE k.name = s.name${ofType} AND (k.project_id IS NULL OR ${asked}))`
+         WHERE k.name = s.name${among("k")} AND (k.project_id IS NULL OR ${asked}))`
     : "0";
-  const ids = [
-    ...(projects && rowsOf !== undefined ? [rowsOf] : []),
+  const skipParameters = [
+    ...(projects && ofTypes ? ofTypes : []),
     ...(projects && projects !== "tracked" ? [JSON.stringify(projects)] : []),
   ];
   const row = db
     .prepare(
       `SELECT s.version,
          EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type = '') AS building,
-         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND ${walks})
+         EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type <> ''${among("w")})
            OR EXISTS (SELECT 1 FROM record_changes WHERE ${queuedAbove(types, "s.last_revision")}) AS behind,
          ${skipped} AS skipped
        FROM projection_state AS s WHERE s.name = ?`,
     )
-    .get(...(changedBy ?? []), ...types, ...ids, projection.name) as
+    .get(...(ofTypes ?? []), ...types, ...skipParameters, projection.name) as
     { version: number; building: number; behind: number; skipped: number } | undefined;
   return (
     row && {
@@ -835,6 +840,6 @@ export function unreadableReason(
  * @internal test-only: the product reads it through the rebuild and status commands.
  */
 export function isProjectionCurrent(db: DatabaseSync, projection: ProjectionDefinition): boolean {
-  const standing = projectionStanding(db, projection);
+  const standing = projectionStanding(db, { projection });
   return !unreadableReason(standing, projection) && standing?.behind === false;
 }

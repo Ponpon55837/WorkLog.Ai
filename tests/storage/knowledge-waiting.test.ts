@@ -5,8 +5,12 @@ import {
   MAX_STORED_APPLIES_TO_JSON_BYTES,
   setAppliesToWorkCounter,
 } from "../../packages/storage/src/applies-to-match.js";
-import { projectionStanding, resetProjection } from "../../packages/storage/src/projector/projector.js";
-import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import {
+  projectionStanding,
+  resetProjection,
+  type ProjectionRead,
+} from "../../packages/storage/src/projector/projector.js";
+import { APPLIES_TO_PATHS, CHANGED_PATHS, SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
@@ -518,8 +522,8 @@ describe("what a Knowledge waits for", () => {
     const rule = w.rule(["src"]);
     settle(w.db, SESSION_PATHS);
     w.patterns(rule, ["lib"]);
-    const behind = (rowsOf: string) => projectionStanding(w.db, SESSION_PATHS, [w.id], rowsOf)?.behind;
-    expect([behind("session"), behind("knowledge")]).toEqual([false, true]);
+    const behind = (read: ProjectionRead) => projectionStanding(w.db, read, [w.id])?.behind;
+    expect([behind(CHANGED_PATHS), behind(APPLIES_TO_PATHS)]).toEqual([false, true]);
   });
 
   it("does not flag a change of the very millisecond of the confirmation", () => {

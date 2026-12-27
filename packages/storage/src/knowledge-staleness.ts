@@ -97,7 +97,7 @@ export function flagsTold({ reason }: PendingCompleteness): boolean {
 
 /** For a caller that reads the flags inside its own transaction, where nothing can be brought up to date: before it. */
 export function catchUpStaleness(db: DatabaseSync, readOnly = false): void {
-  catchUpForRead(db, [SESSION_PATHS], { readOnly });
+  catchUpForRead(db, [{ projection: SESSION_PATHS }], { readOnly });
 }
 
 /** `read` runs in the snapshot the state describes, after one bounded try to catch up. */
@@ -118,7 +118,7 @@ export function readStalenessAsKept<T>(
   read: (state: StalenessState) => T,
 ): T {
   return runReadTransaction(db, () => {
-    const { completeness } = projectionReadState(db, [SESSION_PATHS], projects);
+    const { completeness } = projectionReadState(db, [{ projection: SESSION_PATHS }], projects);
     if (completeness.state !== "pending") return read({ told: true });
     return read({ pending: completeness, told: flagsTold(completeness) });
   });

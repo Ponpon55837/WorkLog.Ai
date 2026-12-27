@@ -98,7 +98,7 @@ export class PageHistory {
         const projects = [...new Set(rows.map((row) => row.project_id))];
         return [
           pageCounts(this.db, rows),
-          projectionReadState(this.db, [this.projection], projects).completeness,
+          projectionReadState(this.db, [{ projection: this.projection }], projects).completeness,
         ] as const;
       });
       assert.deepStrictEqual(new Map([...counts].sort()), new Map([...truth].sort()), JSON.stringify(standing));

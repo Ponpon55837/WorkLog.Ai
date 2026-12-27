@@ -61,7 +61,13 @@ function poll(times = 1): void {
 
 /** An answer of each projection, as a reader in this process gives it. */
 function answer(...projections: ProjectionDefinition[]) {
-  return runReadTransaction(db, () => projectionReadState(db, projections, "tracked"));
+  return runReadTransaction(db, () =>
+    projectionReadState(
+      db,
+      projections.map((projection) => ({ projection })),
+      "tracked",
+    ),
+  );
 }
 
 const pendingWalk = (projection: ProjectionDefinition) =>

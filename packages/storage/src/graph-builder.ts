@@ -22,7 +22,7 @@ import { throughIndex } from "./database-schema.js";
 import { coChangedEdges, DEFAULT_CO_CHANGE_SESSIONS, MAX_DERIVED_EDGES } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
 import { catchUpForRead } from "./projector/read-gate.js";
-import { SESSION_PATHS } from "./projector/session-paths.js";
+import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { forkMarks } from "./knowledge-forks.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { changedFileEdge, fileNode, graphFileTotals, sessionFiles } from "./query/graph-files.js";
@@ -385,7 +385,7 @@ export class GraphBuilder {
 
   /** One bounded try to apply what the path projection has not, before the transaction that reads it. */
   private catchUp(): void {
-    catchUpForRead(this.db, [SESSION_PATHS], { readOnly: this.dependencies.readOnly });
+    catchUpForRead(this.db, [CHANGED_PATHS], { readOnly: this.dependencies.readOnly });
   }
 
   private buildRecorded(options: GraphQuery): RecordedGraphResult {

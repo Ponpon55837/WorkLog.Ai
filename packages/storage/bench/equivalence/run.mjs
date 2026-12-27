@@ -39,7 +39,7 @@ import {
 import { assertRealCopyAllowed, assertSchemaSupported, liveLocations } from "./guards.mjs";
 import { assertKnownCases, CASES, isWriteCase, selectCases } from "./cases.mjs";
 import { excludedOf, gapsOf } from "./coverage.mjs";
-import { FIXTURE_NOW, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
+import { FIXTURE_NOW, fixtureRoot, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
 import { checkBaseRefusesBranchExport } from "./format-check.mjs";
 import { prepareBase, readBaseRef, repositoryRoot } from "./prepare-base.mjs";
 import { formatTable, formatTotals } from "./printer.mjs";
@@ -404,14 +404,15 @@ const SYNTHETIC_DATABASE_ID = "0".repeat(32);
  * The synthetic data of a tier, made the same way every run, with what the run adds to it fixed (docs/testing.md, "回應主體的比對"):
  * the clock is a logical one that starts at the tier's own beginning (one millisecond per read, so a timestamp is a function of
  * the code that wrote it), the ids come from the tier's seed, the `database_id` that a cursor binds is a constant, and the
- * projects' directory (random, under a new temporary directory) is the one thing left: an answer holds it as ROOT_MARK.
+ * projects' directory is the one thing left. An answer holds it as ROOT_MARK, but a budget counts it as it is stored, so
+ * its length has to be the same everywhere: `root` is one of `fixtureRoot`.
  * @param {string} tier
  * @param {string} baseRoot
- * @param {string} workspace
+ * @param {string} root
  */
-async function generateDeterministic(tier, baseRoot, workspace) {
+async function generateDeterministic(tier, baseRoot, root) {
   pinClock(FIXTURE_NOW, { logical: true });
-  const generated = await generateSynthetic(tier, join(workspace, "source"), baseRoot);
+  const generated = await generateSynthetic(tier, root, baseRoot);
   generated.store.close();
   const db = new DatabaseSync(generated.databasePath);
   try {
@@ -421,7 +422,7 @@ async function generateDeterministic(tier, baseRoot, workspace) {
   } finally {
     db.close();
   }
-  return { databasePath: generated.databasePath, root: join(workspace, "source"), now: new Date().toISOString() };
+  return { databasePath: generated.databasePath, root, now: new Date().toISOString() };
 }
 
 /**
@@ -434,10 +435,10 @@ async function generateDeterministic(tier, baseRoot, workspace) {
  * @param {RecordedDigest[]} [recorded] with it (`--record-digests`) the digests each expected path has now are added to it
  */
 async function runSynthetic(tier, baseRoot, recorded) {
-  const workspace = mkdtempSync(join(tmpdir(), "wi-equivalence-"));
+  const { directory: workspace, root } = fixtureRoot("wi-equivalence-");
   chmodSync(workspace, 0o700);
   try {
-    const generated = await generateDeterministic(tier, baseRoot, workspace);
+    const generated = await generateDeterministic(tier, baseRoot, root);
     const { now } = generated;
     const copies = {};
     for (const role of ["base", "branch", "truth"]) {
@@ -563,10 +564,10 @@ async function runDeterminism(tier, baseRoot) {
   /** @type {Array<{ label: string, role: string, output: ChildOutput }>} */
   const reads = [];
   for (const round of [1, 2]) {
-    const workspace = mkdtempSync(join(tmpdir(), "wi-equivalence-"));
+    const { directory: workspace, root } = fixtureRoot("wi-equivalence-");
     chmodSync(workspace, 0o700);
     try {
-      const generated = await generateDeterministic(tier, baseRoot, workspace);
+      const generated = await generateDeterministic(tier, baseRoot, root);
       for (const role of ["base", "branch"]) {
         for (const [index, node] of nodes.entries()) {
           // A read can write (an upgrade, a backfill): each read gets its own copy of the data, as in the ordinary run.

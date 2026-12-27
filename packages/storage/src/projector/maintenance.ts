@@ -217,7 +217,7 @@ export function rebuildProjectionOn(
   };
   insist(reset);
   for (;;) {
-    const reason = unreadableReason(projectionStanding(db, projection), projection);
+    const reason = unreadableReason(projectionStanding(db, { projection }), projection);
     if (reason !== "rebuilding") return reason === undefined;
     for (const work of ["changes", "walk"] as const) insist(() => sliceAndGap(db, projection, work, alone));
   }

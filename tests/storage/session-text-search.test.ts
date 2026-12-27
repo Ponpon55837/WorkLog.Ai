@@ -12,7 +12,7 @@ import {
   runProjectionSlice,
 } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_TEXT } from "../../packages/storage/src/projector/session-text.js";
-import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import type { SessionListQuery } from "../../packages/storage/src/session-repository.js";
 import { ScannedTextMatches, type SessionTextQuery } from "../../packages/storage/src/session-text-matches.js";
 import { sessionTextMatches } from "../../packages/storage/src/session-text-search.js";
@@ -323,15 +323,17 @@ describe("the weeks the index is read by", () => {
   });
 
   it("end the first page's walk: older weeks are not passed", () => {
-    const steps = (older: number) => {
+    const walk = (older: number) => {
       const { db, store, add, build } = world();
       for (let n = 0; n < 5; n += 1) add("pear");
       for (let n = 0; n < older; n += 1)
         add("pear", { completedAt: new Date(Date.parse(INSTANT) - (n + 2) * WEEK).toISOString() });
       build();
-      return withReadProbe(db, () => store.listSessionsByCursor({ query: "pear" }, { limit: 3 })).totals.vmSteps!;
+      return withReadProbe(db, () => store.listSessionsByCursor({ query: "pear" }, { limit: 3 })).totals;
     };
-    expect(steps(60)).toBe(steps(10));
+    const [many, few] = [walk(60), walk(10)];
+    expect([many.rows, many.executions]).toEqual([few.rows, few.executions]);
+    if (vmStepsAvailable()) expect(many.vmSteps).toBe(few.vmSteps);
   });
 });
 
@@ -352,7 +354,8 @@ describe("the work of a search", () => {
       return lacking.vmSteps - whole.vmSteps;
     };
     // Each match is looked up once more, among the Sessions outside; none of its text is read.
-    expect((added(60) - added(10)) / 50).toBeLessThan(25);
+    const [many, few] = [added(60), added(10)];
+    if (vmStepsAvailable()) expect((many - few) / 50).toBeLessThan(25);
   });
 
   it("costs no more than the texts for a short word that stands everywhere, and reads none for a rare one", () => {
@@ -363,7 +366,8 @@ describe("the work of a search", () => {
     made.build();
     const after = words.map((word) => work(made, word).vmSteps);
     // Asking how often a word occurs stops one past two places a Session, at a few steps each.
-    for (const [n, word] of words.entries()) expect(after[n]! - before[n]!, word).toBeLessThan(2 * 2 * 20 * 15);
+    if (vmStepsAvailable())
+      for (const [n, word] of words.entries()) expect(after[n]! - before[n]!, word).toBeLessThan(2 * 2 * 20 * 15);
     expect(readsTexts(work(made, "柿").statements)).toBe(false);
   });
 
@@ -391,7 +395,7 @@ describe("the work of a search", () => {
     expect(after.rows).toBe(before.rows);
     expect(readsTexts(after.statements)).toBe(false);
     // Each voided match is one entry of each index, passed twice: for the total and for the page.
-    expect((after.vmSteps - before.vmSteps) / 300).toBeLessThan(40);
+    if (vmStepsAvailable()) expect((after.vmSteps - before.vmSteps) / 300).toBeLessThan(40);
   });
 });
 

@@ -168,8 +168,9 @@ function assertConsistent(db: DatabaseSync, label: string, options: { fts: boole
     name: string;
     sql: string | null;
   }>;
-  const ftsTables = tables.filter((table) => /USING\s+fts5/i.test(table.sql ?? "")).map((table) => table.name);
-  expect(ftsTables.length, `${label}: expected at least one FTS5 table`).toBeGreaterThan(0);
+  // The parenthesis leaves out an `fts5vocab` view of an index, which is read-only and has nothing of its own to check.
+  const ftsTables = tables.filter((table) => /USING\s+fts5\s*\(/i.test(table.sql ?? "")).map((table) => table.name);
+  expect(ftsTables.sort(), `${label}: the FTS5 tables`).toEqual(["search_fts", "session_text_fts"]);
   for (const name of ftsTables) {
     // Throws "database disk image is malformed" when the FTS index disagrees with itself.
     db.exec(`INSERT INTO "${name}"("${name}") VALUES('integrity-check')`);

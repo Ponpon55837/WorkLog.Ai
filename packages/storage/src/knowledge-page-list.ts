@@ -122,7 +122,7 @@ export class KnowledgePageList {
 
   /** For a read inside a write transaction, which cannot catch up itself: called before it begins. */
   public catchUp(): void {
-    catchUpForRead(this.db, [KNOWLEDGE_PAGE_STATE], { readOnly: this.readOnly });
+    catchUpForRead(this.db, [{ projection: KNOWLEDGE_PAGE_STATE }], { readOnly: this.readOnly });
   }
 
   /**
@@ -294,7 +294,7 @@ export class KnowledgePageList {
   private reading<T>(projects: ProjectsAsked, read: (standing: Standing) => T): T {
     this.catchUp();
     return runReadTransaction(this.db, () => {
-      const { readable, completeness } = projectionReadState(this.db, [KNOWLEDGE_PAGE_STATE], projects);
+      const { readable, completeness } = projectionReadState(this.db, [{ projection: KNOWLEDGE_PAGE_STATE }], projects);
       return read({ readable, state: completeness });
     });
   }

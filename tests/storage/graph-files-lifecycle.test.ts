@@ -125,7 +125,7 @@ it("an upgrade killed in the middle of its rebuild gives exact totals before, an
   const built = all<{ n: number }>(again.db, "SELECT COUNT(*) AS n FROM session_path_sets")[0]!.n;
   expect(built).toBeGreaterThan(0);
   expect(built).toBeLessThan(60);
-  expect(projectionStanding(again.db, SESSION_PATHS)).toMatchObject({
+  expect(projectionStanding(again.db, { projection: SESSION_PATHS })).toMatchObject({
     version: SESSION_PATHS.version,
     building: true,
   });

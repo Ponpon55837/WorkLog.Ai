@@ -317,7 +317,7 @@ node packages/storage/bench/read-paths.bench.mjs 5000 --check --backup-worker-on
 
 `summarizeAgentReads (5,000 rows)` 在 bench 資料庫寫入一個完整保留窗（5,000 筆合成 Agent 讀取稽核，12 個工具、3 個 Agent，每 50 筆一筆 `database_busy`、每 20 筆一筆沒有耗時），以一次 SELECT 讀出 tool／耗時／錯誤代碼，在記憶體依工具分組並各排序一次求 nearest-rank p50／p95。計時前檢查 12 個工具都有 p95。2026-11-07 macOS 本機量測 p90 13.99 ms（median 12.7 ms），上限 100 ms 只擋數量級退化。
 
-`finalizeSession (changed files, Knowledge review)` 量測真實大小的收尾寫入：20 個變更路徑與待辦來源 Session 及 Knowledge `appliesTo` 重疊，相關未結項的路徑評分與 `knowledgeToReview` 掃描都實際執行；種子的模組 Knowledge 早已可能過時（提早結束），每次計時前另記錄一筆從未被改過、建立時間早於所有 Session 的 Knowledge，讓檢查走完所有後續 Session；計時前後檢查結果含相關未結項，且 `knowledgeToReview` 只列這筆。操作 p90 上限 250 ms；寫入交易 p90 與 `finalizeSession (related pending reminder)` 一樣量並印出，不設門檻。相關未結項逐列讀出範圍內全部 pending 項目、在 JavaScript 評分（`tests/storage/related-pending-truth.test.ts` 以隨機歷史對獨立真值比對）；`tests/storage/outstanding-item-relevance.test.ts` 是改寫前以原 SQL 評分固定下來的特性測試，涵蓋同分依完成時間／Session id／位置排序、大小寫與反斜線、改名、目錄前綴與後綴、段落邊界及只折疊 ASCII 的大小寫規則。
+`finalizeSession (changed files, Knowledge review)` 量測真實大小的收尾寫入：20 個變更路徑與待辦來源 Session 及 Knowledge `appliesTo` 重疊，相關未結項的路徑評分與 `knowledgeToReview` 掃描都實際執行；種子的模組 Knowledge 早已可能過時（提早結束），每次計時前另記錄一筆從未被改過、建立時間早於所有 Session 的 Knowledge，讓檢查走完所有後續 Session；計時前後檢查結果含相關未結項，且 `knowledgeToReview` 只列這筆。這是少見的情況：剛新增的 Knowledge 還沒套用到路徑索引，收尾也要補它。`finalizeSession (changed files, no Knowledge waiting)` 是平常的存檔，同樣 20 個變更路徑，但除了這次的 Session 沒有別的改動在等，提醒讀 `knowledge_waiting`，所以收尾要補的只有這次的 Session。操作 p90 上限 250 ms；寫入交易 p90 與 `finalizeSession (related pending reminder)` 一樣量並印出，不設門檻。相關未結項逐列讀出範圍內全部 pending 項目、在 JavaScript 評分（`tests/storage/related-pending-truth.test.ts` 以隨機歷史對獨立真值比對）；`tests/storage/outstanding-item-relevance.test.ts` 是改寫前以原 SQL 評分固定下來的特性測試，涵蓋同分依完成時間／Session id／位置排序、大小寫與反斜線、改名、目錄前綴與後綴、段落邊界及只折疊 ASCII 的大小寫規則。
 
 `metadata follow-up count` 獨立量測 `work_get_context` 使用的 SQL 聚合，不建立完整預覽 DTO；bench 在計時前用 JavaScript 預覽 totals 驗證 SQL 結果完全相同。5,000 筆完整預覽的既有本機 p90 約 58 ms，因此 count-only 路徑設 100 ms 上限；完整明細預覽仍保留原本路徑與回傳內容。
 
@@ -527,7 +527,7 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
 - **量到的形狀要能決定每一個係數**（`answerCostProblems`，每一級各判一次）：語句有執行的那些形狀裡，不同的事實組合要比係數多，而且事實矩陣（加上固定的那一欄）要滿秩。兩種東西永遠一起變多時，步數可以在它們之間任意分配，這時檢查失敗，要補一種把它們分開的形狀。
 - **A 從事實表算**（`lib/answer-facts.mjs`：`sessions`、`knowledge`、`knowledge_feedback`、`outstanding_items`、`session_links`、`evidence` 與 `changed_files_json`），不讀被量的投影表或全文索引，所以讀錯的查詢不能連帶改掉判它的數字。讀取自己回報的數字（`answered`）也要和 A 相等。
 - **每個讀取量好幾種形狀**（`lib/answer-shapes.mjs`）：規模案例本身、其他大小、A 不到可選範圍 1% 的，以及 A = 0 的。多掃整個專案的查詢在 A 很小時一定超出容差。合成資料沒有的情況由對照專案補上（`lib/answer-controls.mjs`）：作廢的 Session 與 Evidence、封存的 Knowledge、失敗的 Session、改動超過 20 個檔案的 Session、同一個檔案的兩種寫法、有 3 筆回饋（其中一筆反駁）的 Knowledge、只有一筆已撤回回饋的 Knowledge，以及只和被查的檔案同名、不適用的規則。它們在其他量測都結束後才寫入。
-- **同一種東西最多的時候**：另外兩個對照專案。一個在同一週放 500 個 Session，全部有同一個字詞、同一個檔案（兩種寫法各半）與少數幾段相同的原始內容；另一個有 20 個 Session，各帶一份上限 200,000 字元的交接內容，每一節都符合。前者是 `sessions.list (query)`、`fileHistory (hot file)`、`graph (path search)` 的一種形狀，以及案例 `recall (same text)`；後者是案例 `recall (largest documents)`。這兩個案例的資料在每一級都相同，所以成長公式判的是「和資料庫其他部分的大小無關」，每筆固定步數判的是「隨份數線性成長」與「每份文件只讀符合的那一欄一次」。例外是計數列數：recall 每次都精確計算索引的段數，所以這兩個案例和 `recall` 有同一項 `aggregated` 已知違規。
+- **同一種東西最多的時候**：另外三個對照專案。一個在同一週放 500 個 Session，全部有同一個字詞、同一個檔案（兩種寫法各半）與少數幾段相同的原始內容；另一個有 20 個 Session，各帶一份上限 200,000 字元的交接內容，每一節都符合；第三個在一週內放 20,000 個都有同一個字詞的 Session，只給 `sessions.list (query)` 用：第一頁讀的是頁大小加上最後一週內的符合筆數，這是最貴的一頁。第一個是 `sessions.list (query)`、`fileHistory (hot file)`、`graph (path search)` 的一種形狀，以及案例 `recall (same text)`；第二個是案例 `recall (largest documents)`。這兩個案例的資料在每一級都相同，所以成長公式判的是「和資料庫其他部分的大小無關」，每筆固定步數判的是「隨份數線性成長」與「每份文件只讀符合的那一欄一次」。例外是計數列數：recall 每次都精確計算索引的段數，所以這兩個案例和 `recall` 有同一項 `aggregated` 已知違規。
 - **式子和實測之間還剩的差**都有上限，不隨資料變大：答案是空的時少 4 步（沒有任何一組要輸出），檔案歷史的兩條語句少 18 步以內；檔案同時有改動多檔的 Session 時多 11 步（路徑搜尋要合併兩份清單）；專案沒有連結時少 13 步（不建立專案 ID 的清單），沒有檔案時多 1 步；讀到索引最後一個鍵時少 1 步。它們留在固定的 50 步裡，不列成一種東西。
 - **recall 的字詞**：A 只數標題、摘要與 Knowledge 內容。量測用的字詞不可出現在索引的其他欄位（例如只在 `workSummary` 的「pending」），否則會誤紅。
 - **檔案的規則**：合成資料的每條規則只有一個 `appliesTo` 項目（一個路徑，或一個資料夾的全部）。多個項目同時命中一個路徑的規則沒有量過，式子不涵蓋。
@@ -705,7 +705,8 @@ node packages/storage/bench/equivalence/run.mjs --tier=S --reveal <案例名稱>
 `--tier` 可為 `W`（每個固定視窗都被超出一個已知數量的小型資料庫）、`S`、`M`。命令列是封閉集合（`parseRunArguments`）：每個參數都必須是已知的旗標、需要值的旗標都有值，否則在準備任何 build 之前就以 1 結束，不會退回預設值：`--tier=` 空值（沒有任何層級會被比對）、`--real-copy` 後面沒有路徑（會改跑合成資料並把它當成真實副本的證據）、`--cases=` 空值、不認得的旗標都是錯誤；封閉集合也含依賴：`--time` 要計時真實資料庫的副本，所以沒有 `--real-copy` 時同樣以 1 結束，不會被接受卻什麼都不做。`--time` 模式中，任何一個 build 試著計時但沒有取得時間的案例（讀取拋錯，三個 build 都要有值才能比）算一個失敗，並印出哪些 build 沒有；沒有任何案例被計時也算失敗。輸出每個案例一行，欄位是舊路徑／分支／基準事實的列數與各差異類別的筆數；`forbidden` 欄不為 0（`new_dropped`、`new_extra`、`order_changed`、`fact_wrong`、`truth_disagrees_base`、`new_duplicated`）或與 ledger 的筆數不符時，`--check` 以非零結束。`old_extra` 是 `old_dropped` 的反面：舊路徑回傳了基準事實裡不該有的 ID，分支不再回傳；它和 `old_dropped` 一樣要列在 ledger 才允許。有基準事實時，舊路徑有、分支沒有、事實也沒有的 ID 只算 `old_extra`，不算 `new_dropped` 或 `truth_disagrees_base`。有位元組預算的讀取（`getContext`）另標出每個 ID 所在的區段，並帶上回應能證明是預算刪掉的部分。預算從每個區段的尾端一筆筆刪，每刪一筆就把它的 ID 列進該區段的省略（前 3 個列在 `ids`，其餘只計入 `moreIds`）。省略的 `count` 不能當成預算刪的筆數：近況 Session 的 `count` 也算進因為已列在 `relevant.sessions` 而去重的筆數（記在 `duplicates`），待結項的省略筆數是「總數減顯示數」推算出來的，相關 Knowledge 的 `count` 還混了其他原因省略的筆數。分類規則分四點：
 
 - **`relevant.sessions`、`recentSessions`、待結項（s／r／o）**：這三個區段的 `ids` 與 `moreIds` 只有預算刪除會寫入，投影直接取「列出的 ID 數加 `moreIds`」當預算刪除筆數。同一區段裡一方顯示的是另一方的開頭、多出的尾端它一筆都沒有顯示，而且它的預算刪除筆數正好多出尾端的筆數，才算 `budget_moved`。
-- **相關 Knowledge（k）**：沒有這樣的數字，投影帶上省略列出的 ID（`ids` 與 `entries`）、`moreIds`，以及同一個回應 `conventions.items` 列出的 ID（`attachConventions` 把慣例從省略拿掉，但記錄仍在回應裡；拿掉的正好是 `conventions.items` 最後列出的那些）。尾端每一筆都列在其中之一、沒列出的筆數不超過 `moreIds`，才算 `budget_moved`。省略裡混入排名之外的路徑指標、被刪的近期路徑 Knowledge、被忘掉的指標，只發生在 `paths` 焦點；等價性的 `getContext` 案例只用 `task` 讀，不會遇到。
+- **相關 Knowledge（k）**：沒有這樣的數字，投影帶上省略列出的 ID（`ids` 與 `entries`）、`moreIds`，以及同一個回應 `conventions.items` 列出的 ID（`attachConventions` 把慣例從省略拿掉，但記錄仍在回應裡；拿掉的正好是 `conventions.items` 最後列出的那些）。尾端每一筆都列在其中之一、沒列出的筆數不超過 `moreIds`，才算 `budget_moved`。省略裡混入排名之外的路徑指標、被刪的近期路徑 Knowledge、被忘掉的指標，只發生在 `paths` 焦點，所以 `getContext (paths)` 的 Knowledge 不帶這項證明，少一筆就是 `new_dropped`。
+- **`getContext (paths)` 的 `relevant.sessions`**：回應的省略數是「符合而沒顯示」的總數，不只預算刪的。符合的 Session 有幾個由 `select` 從資料表算出，省略數超過「符合數減清單長度（5）」的部分就是預算刪除筆數：少列一筆，省略數必須多一，否則算 `new_dropped`。
 - **數字（facts）**：只比不受預算影響的量。總數，以及每個區段的「顯示加預算刪除」：待結項是預算刪除前列出的那一頁；近況 Session 是去重之後、預算刪除之前的清單（去重的筆數在 `duplicates`，不算進來）；相關 Session 是預算刪除之前的清單。所以一頁或一份清單少列一筆、多去重一筆，即使預算已經刪到它之下、顯示的記錄兩邊相同，也是 `fact_wrong`。
 - **仍然禁止**：區段開頭或中間少了記錄、兩方各顯示對方沒有的記錄、尾端少了一筆而回應沒有證明是預算刪的（包括近況 Session 被去重、慣例既不在相關 Knowledge 也不在 `conventions.items`），仍算 `new_dropped`／`new_extra`；`budget_moved` 也要列在 ledger 才允許。
 
@@ -742,7 +743,7 @@ W 資料庫由 `packages/storage/bench/lib/synthetic-window.mjs` 以舊版建置
 | --- | --- |
 | 時鐘跟著真實經過時間走（每次的毫秒不同，`session.revision` 這類雜湊 `updated_at` 的值也跟著不同） | 每個層級用邏輯時鐘（`pinClock(FIXTURE_NOW, { logical: true })`，每讀一次時鐘前進 1 毫秒），從層級自己的起點開始；`child.mjs` 帶 `--body` 時也用邏輯時鐘 |
 | `change_revisions.database_id`（遷移用 `randomblob` 寫入，cursor 綁著它） | 產生資料後改成常數（`run.mjs` 的 `SYNTHETIC_DATABASE_ID`） |
-| 專案根目錄（每次是新的暫存目錄，隨機名稱） | 回答裡出現這個目錄的文字，在欄裡寫成 `@root`；回答本身與真實路徑不改 |
+| 專案根目錄（每次是新的暫存目錄，隨機名稱；不論 `TMPDIR` 多長都補到 128 個字元，`fixtureRoot`，因為預算按存下的長度計） | 回答裡出現這個目錄的文字，在欄裡寫成 `@root`；回答本身與真實路徑不改 |
 | 子行程的雜湊鹽（每次隨機） | 合成模式用固定鹽（`SYNTHETIC_SALT`）；真實副本模式維持每次隨機 |
 
 只有合成模式（`--tier=W,S,M` 與 `--determinism`）改了；真實副本模式（`--real-copy`）、計時模式（`--time`）與端點模式（`--endpoint`）的程式路徑沒有改。

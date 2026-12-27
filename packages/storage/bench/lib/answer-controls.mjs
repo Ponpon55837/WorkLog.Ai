@@ -6,7 +6,7 @@
  * @typedef {import("../../src/index.js").WorkIntelligenceStore} Store
  * @typedef {import("@work-intelligence/core").FinalizeSessionInput} FinalizeSessionInput
  * @typedef {{ id: string, root: string }} ControlProject
- * @typedef {{ few: ControlProject, empty: ControlProject, judged: ControlProject, crowded: ControlProject, sharingSessionId: string, aloneSessionId: string, judgedSessionId: string, days: { passed: string, failed: string, broad: string } }} AnswerControls `days`: when the control Sessions completed, the failed ones and the one of many files each on a day of their own
+ * @typedef {{ few: ControlProject, empty: ControlProject, judged: ControlProject, crowded: ControlProject, busy: ControlProject, sharingSessionId: string, aloneSessionId: string, judgedSessionId: string, days: { passed: string, failed: string, broad: string } }} AnswerControls `days`: when the control Sessions completed, the failed ones and the one of many files each on a day of their own
  */
 
 /** A word that only the Sessions of the project "few" hold. */
@@ -27,6 +27,8 @@ export const UNJUDGED_WORD = "numbat";
 export const CROWDED_WORD = "wombat";
 export const CROWDED_PATH = "control/crowded.ts";
 export const OTHER_CROWDED_PATH = "Control/Crowded.ts";
+/** The word every Session of the project "busy" holds in its title. */
+export const BUSY_WORD = "dugong";
 /** The word of each raw text of those Sessions, by how many of them hold a copy of it. */
 export const COPIED_WORDS = { most: "marmot", some: "tapir", one: "jerboa" };
 /** The word every section of the largest raw texts holds. */
@@ -37,6 +39,9 @@ export const MOST_HITS = 20;
 const CROWD = 500;
 /** The first instant of a week of the text index (weeks from 1970-01-01), before any other Session. */
 const CROWDED_WEEK = Date.parse("2020-06-04T00:00:00.000Z");
+const BUSY = 20_000;
+/** The first instant of the week after it. */
+const BUSY_WEEK = CROWDED_WEEK + 7 * 86_400_000;
 const HANDOFF_CHARACTERS = 200_000;
 const DAY_MS = 86_400_000;
 /** @type {FinalizeSessionInput["verification"]} */
@@ -44,14 +49,16 @@ const FAILED = { status: "failed", summary: "synthetic" };
 
 /**
  * Adds what the generated data lacks: a project with a few Sessions, one with no Session, one whose records people
- * judged, and two of the most a store holds of one thing (a week, a text, a file, a document). Written after the scale cases and the finalize samples were measured, so it moves none of them. The
+ * judged, and three of the most a store holds of one thing (a week, a text, a file, a document). Written after the scale cases and the finalize samples were measured, so it moves none of them. The
  * projections must be settled after it.
  * @param {Store} store
  * @param {(name: string) => string} rootOf an existing directory for a project of this name
  * @returns {AnswerControls}
  */
 export function addAnswerControls(store, rootOf) {
-  const [few, empty, judged, crowded, largest] = ["few", "empty", "judged", "crowded", "largest"].map((name) => {
+  const [few, empty, judged, crowded, busy, largest] = [
+    ...["few", "empty", "judged", "crowded", "busy", "largest"],
+  ].map((name) => {
     const project = store.addProject(`Answer control ${name}`, rootOf(name));
     store.updateProject(project.id, { status: "tracked" });
     return { id: project.id, root: project.rootPath };
@@ -61,12 +68,14 @@ export function addAnswerControls(store, rootOf) {
   const [passed, failed, broad] = [0, 1, 2].map((days) => new Date(Date.now() - days * DAY_MS).toISOString());
   const judgedSession = addJudgedSessions(store, judged.root, reported, { failed, broad });
   addCrowdedWeek(store, crowded.root);
+  addBusyWeek(store, busy.root);
   addLargestDocuments(store, largest.root);
   return {
     few,
     empty,
     judged,
     crowded,
+    busy,
     sharingSessionId: sharing.id,
     aloneSessionId: alone.id,
     judgedSessionId: judgedSession.id,
@@ -164,6 +173,35 @@ function addCrowdedWeek(store, projectRoot) {
       handoffContent: `# Copied\n\nThe ${word} text.`,
     });
   }
+}
+
+/**
+ * One week in which every one of many Sessions holds the word, completed in another order than they were written in: the
+ * first through the product, the others copied from it as rows.
+ * @param {Store} store
+ * @param {string} projectRoot
+ */
+function addBusyWeek(store, projectRoot) {
+  const completedAt = (/** @type {number} */ index) =>
+    new Date(BUSY_WEEK + ((index * 7) % BUSY) * 30_000).toISOString();
+  const { id } = finalizeControl(store, projectRoot, {
+    title: `Busy control ${BUSY_WORD}`,
+    completedAt: completedAt(0),
+  });
+  const db = store.databaseHandle;
+  const assigned = new Set(["walk_seq", "change_seq", "content_seq"]);
+  const columns = /** @type {Array<{ name: string, hidden: number }>} */ (
+    /** @type {unknown} */ (db.prepare("PRAGMA table_xinfo(sessions)").all())
+  ).flatMap(({ name, hidden }) => (hidden || assigned.has(name) ? [] : [name]));
+  /** @type {Record<string, string>} */
+  const changed = { id: "?1", idempotency_key: "?1", completed_at: "?2" };
+  const copy = db.prepare(
+    `INSERT INTO sessions (${columns.join(", ")})
+     SELECT ${columns.map((name) => changed[name] ?? name).join(", ")} FROM sessions WHERE id = ?3`,
+  );
+  db.exec("BEGIN");
+  for (let index = 1; index < BUSY; index += 1) copy.run(`busy-control-${index}`, completedAt(index), id);
+  db.exec("COMMIT");
 }
 
 /**

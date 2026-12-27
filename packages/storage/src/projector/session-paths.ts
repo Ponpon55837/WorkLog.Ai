@@ -42,6 +42,7 @@ import {
   type OwnerBatch,
   type PrepareOnce,
   type ProjectionDefinition,
+  type ProjectionRead,
   type ProjectionRow,
   type SkipReason,
 } from "./projector.js";
@@ -427,8 +428,6 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
     entityTypes: ["session", "knowledge", "project_path_inputs"],
     tables: ["session_path_sets", "knowledge_applies", "knowledge_waiting"],
     ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies", "knowledge_waiting"] },
-    // Of `knowledge_applies`: a reader of `knowledge_waiting`, which Sessions and the project change too, names no type.
-    changedBy: { session: ["session"], knowledge: ["knowledge"] },
     aggregates: ["session_paths", "path_stats", "graph_file_totals"],
     maintained: { knowledge_waiting: LATEST_COLUMNS },
     sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
@@ -452,3 +451,12 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
 }
 
 export const SESSION_PATHS: ProjectionDefinition = sessionPathsProjection();
+
+/** What Sessions changed: `session_paths`, `path_stats` and `graph_file_totals`, each a function of the Sessions alone. */
+export const CHANGED_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["session"] };
+
+/**
+ * `knowledge_applies`, a function of the Knowledge rows alone: what a project is called or where it is changes none. A
+ * reader of `knowledge_waiting`, which Sessions and the project change too, names no type.
+ */
+export const APPLIES_TO_PATHS: ProjectionRead = { projection: SESSION_PATHS, types: ["knowledge"] };

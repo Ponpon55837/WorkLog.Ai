@@ -18,27 +18,34 @@ const TAKEN_UP = 100;
 
 /* ---------- the peak of the disk, seen from a second thread while the first one is inside SQLite ---------- */
 
+/**
+ * What `read` gives, or `otherwise` when what it reads is gone since it was listed.
+ * @template T
+ * @param {T} otherwise
+ * @param {() => T} read
+ */
+function unlessGone(otherwise, read) {
+  try {
+    return read();
+  } catch {
+    return otherwise;
+  }
+}
+
 const bytesUnder = (/** @type {string} */ directory) =>
-  readdirSync(directory, { recursive: true, withFileTypes: true }).reduce((sum, entry) => {
-    try {
-      return entry.isFile() ? sum + statSync(join(entry.parentPath, entry.name)).size : sum;
-    } catch {
-      return sum; // Gone between the two calls.
-    }
-  }, 0);
+  unlessGone([], () => readdirSync(directory, { recursive: true, withFileTypes: true })).reduce(
+    (sum, entry) => sum + unlessGone(0, () => (entry.isFile() ? statSync(join(entry.parentPath, entry.name)).size : 0)),
+    0,
+  );
 
 /** SQLite unlinks its temporary files at once: only the process's open files show them. Linux only. */
-function unlinkedBytes() {
-  let sum = 0;
-  for (const fd of readdirSync("/proc/self/fd")) {
-    try {
-      if (readlinkSync(`/proc/self/fd/${fd}`).endsWith("(deleted)")) sum += fstatSync(Number(fd)).size;
-    } catch {
-      // Closed between the two calls.
-    }
-  }
-  return sum;
-}
+const unlinkedBytes = () =>
+  unlessGone([], () => readdirSync("/proc/self/fd")).reduce(
+    (sum, fd) =>
+      sum +
+      unlessGone(0, () => (readlinkSync(`/proc/self/fd/${fd}`).endsWith("(deleted)") ? fstatSync(Number(fd)).size : 0)),
+    0,
+  );
 
 function watchPeak() {
   const peak = { files: 0, temporary: 0, total: 0 };

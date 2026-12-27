@@ -15,7 +15,7 @@ import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
-import { SESSION_PATHS } from "./projector/session-paths.js";
+import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { parseJson } from "./session-record-codecs.js";
 import {
   changedFileEdge,
@@ -122,8 +122,8 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
  */
 export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
-  /** What each node a side waited to expand will add (`expansionSize`). */
-  private readonly sizes = new Map<string, number>();
+  /** What each node a side waited to expand will add, as far as it was counted (`expansionSize`). */
+  private readonly sizes = new Map<string, { size: number; exact: boolean }>();
   /** What the path index can say of each project whose files were asked for. */
   private readonly fileIndexes = new Map<string, ProjectionReadState>();
   private readonly projectsInScope = new Map<string, TrackedProjectRow | null>();
@@ -185,7 +185,7 @@ export class GraphPathSearch {
   private fileIndexReadable(projectId: string): boolean {
     let state = this.fileIndexes.get(projectId);
     if (!state) {
-      state = projectionReadState(this.db, [SESSION_PATHS], [projectId]);
+      state = projectionReadState(this.db, [CHANGED_PATHS], [projectId]);
       this.fileIndexes.set(projectId, state);
     }
     return state.readable;
@@ -231,7 +231,7 @@ export class GraphPathSearch {
       completeness,
     });
     while (forward.frontier.length > 0 && backward.frontier.length > 0) {
-      const side = this.weight(backward) < this.weight(forward) ? backward : forward;
+      const side = this.costsLess(backward.frontier, forward.frontier) ? backward : forward;
       const other = side === forward ? backward : forward;
       const next: string[] = [];
       for (const current of side.frontier) {
@@ -299,39 +299,51 @@ export class GraphPathSearch {
    * more Sessions than the meter, so a path costs at most the meter and the smaller file of that one edge.
    */
   private coChanged(a: GraphNode, b: GraphNode): GraphEdge {
-    const [few, many] = this.expansionSize(b.id) < this.expansionSize(a.id) ? [b, a] : [a, b];
+    const [few, many] = this.costsLess([b.id], [a.id]) ? [b, a] : [a, b];
     const count = sessionsOfBoth(this.db, a.projectId!, [few.label, many.label]);
     return coChangedEdge(a.id, b.id, Math.max(DEFAULT_CO_CHANGE_SESSIONS, count));
   }
 
   /**
-   * What reading the side's waiting nodes will cost, in candidates, or `uncovered` when that is more than the budget;
-   * the lighter side is expanded next, which the proof does not depend on. So an end that a few candidates read whole is
-   * not kept waiting by a file every Session changed.
+   * Whether reading the nodes `a` costs fewer candidates than reading `b`. The lighter side is expanded next, which the
+   * proof does not depend on: so an end that a few candidates read whole is not kept waiting by a file every Session
+   * changed. With W the full size, min(W(a), cap) < min(W(b), cap) is W(a) < W(b) as soon as either is below `cap`, so
+   * `cap` grows by 4 until one is: exact, for at most 16/3 of the lighter side's size (or 4/3 of the first cap) in each.
    */
-  private weight(side: SearchSide): number {
+  private costsLess(a: readonly string[], b: readonly string[]): boolean {
+    for (let cap = this.uncovered; ; cap *= 4) {
+      const [sizeOfA, sizeOfB] = [this.weight(a, cap), this.weight(b, cap)];
+      if (Math.min(sizeOfA, sizeOfB) < cap) return sizeOfA < sizeOfB;
+    }
+  }
+
+  /** What reading the nodes will cost, in candidates: exact below `cap`, where the count stops. */
+  private weight(nodeIds: readonly string[], cap: number): number {
     let sum = 0;
-    for (const id of side.frontier) {
-      sum += this.expansionSize(id);
-      if (sum >= this.uncovered) return this.uncovered;
+    for (const id of nodeIds) {
+      sum += this.expansionSize(id, cap - sum);
+      if (sum >= cap) return cap;
     }
     return sum;
   }
 
-  private expansionSize(nodeId: string): number {
-    let size = this.sizes.get(nodeId);
-    if (size === undefined) this.sizes.set(nodeId, (size = this.readSize(nodeId)));
+  /** `readSize`, remembered: exact below `enough`. */
+  private expansionSize(nodeId: string, enough: number): number {
+    const known = this.sizes.get(nodeId);
+    if (known && (known.exact || known.size >= enough)) return known.size;
+    const size = this.readSize(nodeId, enough);
+    this.sizes.set(nodeId, { size, exact: size < enough });
     return size;
   }
 
   /**
    * A project's Sessions, a file's entries in their lists, and 1 for a node of another kind, whose relations are few.
-   * Counted no further than the budget: past it neither side could expand the node whole.
+   * A file's are counted up to `enough`, a project's no further than the budget.
    */
-  private readSize(nodeId: string): number {
+  private readSize(nodeId: string, enough: number): number {
     const parsed = parseNodeId(nodeId);
     if (parsed?.kind === "project") return this.projectWeight(parsed.parts[0]!);
-    return parsed?.kind === "file" ? this.fileEntries(parsed.parts[0]!, parsed.parts[1]!, this.uncovered) : 1;
+    return parsed?.kind === "file" ? this.fileEntries(parsed.parts[0]!, parsed.parts[1]!, enough) : 1;
   }
 
   /**
