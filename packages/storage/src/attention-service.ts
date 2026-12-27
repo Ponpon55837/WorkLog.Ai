@@ -22,7 +22,6 @@ import type { PageReminders } from "./knowledge-page-reminders.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
 import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-doubt.js";
-import { catchUpStaleness } from "./knowledge-staleness.js";
 import {
   byIdList,
   idListJson,
@@ -40,6 +39,8 @@ import { refusal } from "./policy-helper.js";
 export interface AttentionDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   refreshRequests(kind: "synthesis" | "backfill"): void;
+  /** Brings what the reminders of a kind are read from up to date: before them, and outside any transaction. */
+  catchUp(kind: AttentionKind): void;
   knowledgeInDoubt(projectId?: string): InDoubtResult;
   knowledgeInDoubtOf(projectId: string, id: string): { item?: InDoubtKnowledge; pending?: PendingCompleteness };
   knowledgeFacts(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, ReminderFacts>;
@@ -208,6 +209,7 @@ export class AttentionService {
       ({ kind, state: "failed", total: null, examined: 0, available: 0 });
     for (const kind of query.kind ? [query.kind] : ATTENTION_KINDS) {
       try {
+        this.dependencies.catchUp(kind);
         const source = this.readKind(kind, query.projectId);
         sources.set(kind, source);
         all.push(...source.items);
@@ -327,7 +329,7 @@ export class AttentionService {
   }
 
   public updatePreference(input: UpdateAttentionPreference): AttentionPreferenceResult {
-    if (input.kind === "knowledge") catchUpStaleness(this.db);
+    this.dependencies.catchUp(input.kind);
     return runImmediateTransaction(this.db, () => {
       const decision = this.dependencies.checkProjectById(input.projectId);
       if (!decision.allowed) return refusal(decision, { projectId: input.projectId });

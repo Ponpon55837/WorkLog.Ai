@@ -95,7 +95,8 @@ type ReportReaderOptions = {
 interface ReportSynthesisStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
   checkProjectById(projectId: string): PolicyDecision;
-  getReport(options: ReportReaderOptions): ReportQueryResult;
+  /** In the caller's transaction, after it tried to catch the path index up. */
+  readReport(options: ReportReaderOptions): ReportQueryResult;
   listReportIds(options: { completedIn: ClosedCalendarRange; projectId?: string }): string[];
   walkReportSources: SessionRepository["walkReportSources"];
   countReportSources: SessionRepository["countReportSources"];
@@ -1054,7 +1055,7 @@ export class ReportSynthesisService {
       let frame: ReportSynthesisContextFrame = { request };
       if (options.cursor === undefined) {
         // The first page frames its sources with the period's block and the coverage; a cursor page reads neither.
-        const reportResult = this.store.getReport({
+        const reportResult = this.store.readReport({
           period: request.period === "custom" ? "week" : request.period,
           ...(request.period === "custom"
             ? { from: request.range.from, to: request.range.to }

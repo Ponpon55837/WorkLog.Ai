@@ -1213,7 +1213,6 @@ export class KnowledgePageService {
   }
 
   public attentionPages(projectId?: string): PageReminders & { total: number } {
-    this.dependencies.catchUp();
     return this.reminders.attentionPages(projectId);
   }
 

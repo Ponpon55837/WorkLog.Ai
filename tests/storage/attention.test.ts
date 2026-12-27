@@ -337,6 +337,7 @@ describe("attention aggregate", () => {
       const service = new AttentionService(db, {
         checkProjectById: () => ({ allowed: false, projectStatus: "paused", canonicalRoot: "/fictional" }),
         refreshRequests: () => {},
+        catchUp: () => {},
         pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),
         knowledgeFacts: () => new Map(),
         knowledgeStates: () => new Map(),
@@ -382,6 +383,7 @@ describe("a kind whose comparison read fails", () => {
     const service = new AttentionService(db, {
       checkProjectById: () => ({ allowed: true, projectStatus: "tracked", canonicalRoot: "/fictional" }),
       refreshRequests: () => {},
+      catchUp: () => {},
       pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),
       knowledgeInDoubt: () => ({ items: [item], available: 1 }),
       knowledgeInDoubtOf: () => ({}),

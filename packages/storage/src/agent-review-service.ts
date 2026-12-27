@@ -98,7 +98,7 @@ import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import type { InDoubtResult } from "./knowledge-doubt.js";
 import type { LaterSessions, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
-import { catchUpStaleness, flagsTold, WIDEST_LATER_CHANGE_PENDING } from "./knowledge-staleness.js";
+import { flagsTold, WIDEST_LATER_CHANGE_PENDING } from "./knowledge-staleness.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runKeyset, type KeysetSpec } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
@@ -121,6 +121,8 @@ interface Dependencies {
   pages: Pick<KnowledgePageList, "catchUp" | "ofReview" | "waitingOf">;
   withKnowledgeTrustMany(items: KnowledgeRecord[], scans: PendingCompleteness[]): KnowledgeRecord[];
   trustedOnceCommitted<Answer extends KnowledgeWithTrust>(answer: Answer): Answer;
+  /** Before a read of what later work changed, and outside its transaction. */
+  catchUpStaleness(): void;
   knowledgeInDoubt(projectId?: string): InDoubtResult;
   laterSessionsOf(
     items: readonly KnowledgeRecord[],
@@ -558,6 +560,7 @@ export class AgentReviewService {
       )
       .all() as Array<{ id: string; name: string; decision_count: number; candidate_count: number }>;
     const knowledgeCounts = new Map<string, number>();
+    this.dependencies.catchUpStaleness();
     const doubted = this.knowledgeInDoubt();
     for (const row of doubted.rows) {
       knowledgeCounts.set(row.project_id, (knowledgeCounts.get(row.project_id) ?? 0) + 1);
@@ -588,6 +591,7 @@ export class AgentReviewService {
       if (!policy.allowed || !policy.project) return skippedByRoot(policy);
       projectId = policy.project.id;
     }
+    this.dependencies.catchUpStaleness();
     const page = readReviewedKnowledgePage(this.db, projectId, { cursor: input.cursor, limit: input.limit });
     if ("outcome" in page) return page;
     const rows = page.rows;
@@ -671,6 +675,7 @@ export class AgentReviewService {
     };
     const moved = writeFor(this.db, asked, claim);
     if (moved) return moved;
+    this.dependencies.catchUpStaleness();
     const request = this.request(requestRow.id)!;
     return this.contextPage(request, input);
   }
@@ -683,13 +688,13 @@ export class AgentReviewService {
     const normalized = normalizeVerdicts(input.verdicts);
     const hash = hashJson({ verdicts: normalized, complete: input.complete === true });
 
+    // Any verdict may be the last one, which completes the request and keeps its list of pages.
+    this.dependencies.pages.catchUp();
     const replay = this.replay(row.id, input.idempotencyKey, hash);
     if (replay) return replay;
     this.recoverStale();
-    catchUpStaleness(this.db);
+    this.dependencies.catchUpStaleness();
     const rootPath = policy.project.rootPath;
-    // Any verdict may be the last one, which completes the request and keeps its list of pages.
-    this.dependencies.pages.catchUp();
     const itemIds = input.verdicts.map((verdict) => verdict.itemId);
     const pending = readAhead(this.db, () => this.pendingRows(row, itemIds));
     const outcome = runImmediateTransaction(this.db, (): SubmitAgentReviewVerdictsResult | { applied: Applied } => {
@@ -705,6 +710,7 @@ export class AgentReviewService {
     });
     if (!("applied" in outcome)) return outcome;
     const request = this.request(row.id)!;
+    if (request.status === "completed") this.dependencies.pages.catchUp();
     return {
       outcome: "agent_review_verdicts_submitted",
       request,
@@ -899,7 +905,7 @@ export class AgentReviewService {
 
   private open(projectId: string, idempotencyKey: string, asked?: PolicyDecision): RequestAgentReviewResult {
     this.recoverStale();
-    catchUpStaleness(this.db);
+    this.dependencies.catchUpStaleness();
     const answered = this.answeredBefore(projectId, idempotencyKey);
     if (answered) return answered;
     const snapshotNow = readAhead(this.db, () => this.snapshot(projectId));
@@ -1942,14 +1948,15 @@ export class AgentReviewService {
   }
 
   private withKnowledgePages(requests: AgentReviewRequest[], rows: readonly RequestRow[]): AgentReviewRequest[] {
+    const completed = rows.filter((row) => row.status === "completed");
+    if (completed.length === 0) return requests;
+    this.dependencies.pages.catchUp();
     const pagesById = new Map<string, CompletionPages>();
-    for (const row of rows) {
-      if (row.status !== "completed") continue;
+    for (const row of completed) {
       const stored = parseStoredPages(row.completion_pages_json);
       pagesById.set(row.id, stored ? { knowledgePages: stored } : this.completionPages(row.id, row.project_id));
     }
-    if (pagesById.size === 0) return requests;
-    const projectIds = [...new Set(rows.filter((row) => pagesById.has(row.id)).map((row) => row.project_id))];
+    const projectIds = [...new Set(completed.map((row) => row.project_id))];
     const slugs = [
       ...new Set([...pagesById.values()].flatMap((pages) => pages.knowledgePages.map((page) => page.slug))),
     ];

@@ -921,9 +921,12 @@ export class WorkIntelligenceStore {
       listTrackedProjects: () => this.projects.listTracked(),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      inDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
+      inDoubt: (projectId) => {
+        catchUpStaleness(this.db, this.readOnly);
+        return this.knowledgeDoubt.inDoubt(projectId);
+      },
     });
-    this.knowledgeDoubt = new KnowledgeDoubtReader(this.db, this.readOnly);
+    this.knowledgeDoubt = new KnowledgeDoubtReader(this.db);
     this.knowledgeService = new KnowledgeService(
       this.db,
       {
@@ -958,7 +961,7 @@ export class WorkIntelligenceStore {
       {
         getProjectById: (projectId) => this.getProjectById(projectId),
         checkProjectById: (projectId) => this.checkProjectById(projectId),
-        getReport: (options) => this.getReport(options),
+        readReport: (options) => this.readReport(options),
         listReportIds: (options) => this.sessions.listReportIds(options),
         walkReportSources: (requestId, ids, options, request) =>
           this.sessions.walkReportSources(requestId, ids, options, request),
@@ -1021,6 +1024,7 @@ export class WorkIntelligenceStore {
       pages: this.knowledgePageList,
       withKnowledgeTrustMany: (items, scans) => this.knowledgeService.withKnowledgeTrustMany(items, scans),
       trustedOnceCommitted: (answer) => this.knowledgeService.trustedOnceCommitted(answer),
+      catchUpStaleness: () => catchUpStaleness(this.db, this.readOnly),
       knowledgeInDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
       laterSessionsOf: (items, scans, shown) => this.knowledgeService.laterSessionsOf(items, scans, shown),
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
@@ -1032,6 +1036,10 @@ export class WorkIntelligenceStore {
       refreshRequests: (kind) => {
         if (kind === "synthesis") this.reportSynthesis.recoverStaleReportSynthesisRequests();
         else this.metadataBackfillService.recoverStaleRequests();
+      },
+      catchUp: (kind) => {
+        if (kind === "knowledge") catchUpStaleness(this.db, this.readOnly);
+        else if (kind === "knowledge_page") this.knowledgePageList.catchUp();
       },
       knowledgeInDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
       knowledgeInDoubtOf: (projectId, id) => this.knowledgeDoubt.inDoubtOf(projectId, id),
@@ -1048,6 +1056,7 @@ export class WorkIntelligenceStore {
       appliedKnowledgeIdsBySessions: (sessionIds) => this.knowledgeService.appliedKnowledgeIdsBySessions(sessionIds),
       getKnowledgeWithTrustMany: (knowledgeIds, scans) => {
         if (knowledgeIds.length === 0) return new Map();
+        catchUpStaleness(this.db, this.readOnly);
         const rows = this.db
           .prepare(
             `SELECT ${knowledgeColumns("k")}, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
@@ -1651,6 +1660,10 @@ export class WorkIntelligenceStore {
 
   public getReport(options: ReportReadOptions): ReportQueryResult {
     this.hotspots.catchUp(this.readOnly);
+    return this.readReport(options);
+  }
+
+  private readReport(options: ReportReadOptions): ReportQueryResult {
     return runReadTransaction(this.db, () => {
       const { report, range, risks = [] } = this.reportReader.readReport(options);
       if (report.outcome !== "report") return report;
@@ -1812,6 +1825,7 @@ export class WorkIntelligenceStore {
   }
 
   public getReportSynthesisContext(options: ReportSynthesisContextQuery): ReportSynthesisContextQueryResult {
+    if (options.cursor === undefined) this.hotspots.catchUp(this.readOnly);
     return this.reportSynthesis.getReportSynthesisContext(options);
   }
 
@@ -2072,6 +2086,7 @@ export class WorkIntelligenceStore {
 
   /** The detail the Web reads. The Agent reads build on `sessionRecords`, so they carry no item status. */
   public getSessionDetail(sessionId: string): SessionDetail | undefined {
+    catchUpStaleness(this.db, this.readOnly);
     const detail = this.sessionRecords.getSessionDetail(sessionId);
     if (!detail) return undefined;
     const nextSteps = detail.session.workSummary?.nextSteps ?? [];
@@ -2293,6 +2308,7 @@ export class WorkIntelligenceStore {
     return this.knowledgeSearch.searchCompact(options);
   }
 
+  /** The search that ranked the IDs has caught the paths up. */
   private trackedKnowledgeWithTrust(
     knowledgeIds: string[],
     scans: PendingCompleteness[],
