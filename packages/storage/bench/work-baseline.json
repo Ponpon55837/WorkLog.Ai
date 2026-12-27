@@ -203,6 +203,11 @@
       "reason": "the Session detail answers a status for each next step: one execution when the Session has next steps; new case for it"
     },
     {
+      "to": "b355c3ebbad5608a5eb0c06f20790630",
+      "issue": "#659",
+      "reason": "The hash of the seeded data: the previous version of phase 2 had moved it, and keeping every derived fact once changed the derived tables in it again."
+    },
+    {
       "to": {
         "fixture": "b355c3ebbad5608a5eb0c06f20790630",
         "sessions": 5000
