@@ -37,6 +37,7 @@ const plain = (value: unknown): string =>
   JSON.stringify(value)
     .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu, "id")
     .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/gu, "time")
+    .replace(/\b\d{13}\b/gu, "time")
     .replace(/[0-9a-f]{64}/gu, "hash");
 
 function stored(path: string): string[] {
