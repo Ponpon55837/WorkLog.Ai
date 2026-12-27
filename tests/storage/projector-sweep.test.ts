@@ -8,6 +8,7 @@ import { DatabaseSync, StatementSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isProjectionCurrent, type ProjectionDefinition } from "../../packages/storage/src/projector/projector.js";
+import { PROJECTIONS } from "../../packages/storage/src/projector/projections.js";
 import {
   initialSweepState,
   startSweep,
@@ -105,7 +106,7 @@ const SIGNAL = "SELECT (SELECT data_version FROM pragma_data_version) AS dataVer
 
 describe("sweep: the pure step", () => {
   /** A made-up world: items left to do, a clock and a signal that move only when the test moves them. */
-  function world(items: number[] = []) {
+  function world(items: number[] = [], rebuilds: number[] = []) {
     const w: SweepWorld & { time: number; value: number; items: number[]; looks: number; onLook?: () => void } = {
       time: 0,
       value: 0,
@@ -118,7 +119,7 @@ describe("sweep: the pure step", () => {
         w.looks += 1;
         const found = [...w.items];
         w.onLook?.();
-        return found;
+        return { work: found, rebuilds: w.items.filter((item) => rebuilds.includes(item)) };
       },
       run: () => ({ busy: false, units: 1 }),
     };
@@ -134,7 +135,7 @@ describe("sweep: the pure step", () => {
     const w = world();
     const items = [0];
     let left = 3;
-    w.look = () => (left > 0 ? items : []);
+    w.look = () => ({ work: left > 0 ? items : [], rebuilds: [] });
     w.run = () => {
       left -= 1;
       return { busy: false, units: 1 };
@@ -206,6 +207,104 @@ describe("sweep: the pure step", () => {
     expect([state.hold, state.at - w.time]).toEqual([held, gap]);
     w.inTransaction = () => true;
     expect(step(state, w).at - w.time).toBe(gap);
+  });
+
+  /** Items with a number of slices left each; an item with none left is no work. `ran` is what each tick ran. */
+  function backlogWorld(left: Record<number, number>, rebuilds: number[]) {
+    const w = world([], rebuilds);
+    const ran: number[] = [];
+    const work = () =>
+      Object.keys(left)
+        .map(Number)
+        .filter((item) => left[item]! > 0);
+    w.look = () => ({ work: work(), rebuilds: work().filter((item) => rebuilds.includes(item)) });
+    w.run = (item) => {
+      ran.push(item);
+      left[item]! -= 1;
+      return { busy: false, units: 1 };
+    };
+    /** The tick each item ran last in, counted from 1. */
+    const finished = () => Object.keys(left).map((item) => ran.lastIndexOf(Number(item)) + 1);
+    const drainWorld = () => {
+      let state = initialSweepState(0);
+      for (let i = 0; i < 100 && state.pending; i += 1) state = step(state, w);
+    };
+    return { w, ran, finished, drain: drainWorld };
+  }
+
+  it("rebuilds are done one after another: none is finished later than by taking turns, the first far earlier", () => {
+    const { ran, finished, drain: drainWorld } = backlogWorld({ 1: 3, 4: 3, 7: 3 }, [1, 4, 7]);
+    drainWorld();
+    expect(ran).toEqual([1, 1, 1, 4, 4, 4, 7, 7, 7]);
+    // Taking turns they were finished at ticks 7, 8 and 9.
+    expect(finished()).toEqual([3, 6, 9]);
+  });
+
+  it("other work keeps its turn all through the rebuilds", () => {
+    const { ran, drain: drainWorld } = backlogWorld({ 0: 3, 1: 3, 4: 2, 6: 3 }, [1, 4]);
+    drainWorld();
+    expect(ran).toEqual([0, 1, 6, 0, 1, 6, 0, 1, 4, 6, 4]);
+  });
+
+  it("a rebuild that fails stands aside for the next one and is taken up again after it", () => {
+    const { w, ran, drain: drainWorld } = backlogWorld({ 1: 1, 4: 2, 7: 2 }, [1, 4, 7]);
+    const run = w.run;
+    let failing = true;
+    w.run = (item) => {
+      if (item !== 1 || !failing) return run(item);
+      failing = false;
+      throw Object.assign(new Error("disk"), { errcode: 10 });
+    };
+    drainWorld();
+    expect(ran).toEqual([4, 4, 7, 7, 1]);
+  });
+
+  it("every rebuild failing slows to T only after each of them had its attempt", () => {
+    const w = world([1, 4], [1, 4]);
+    const tried: number[] = [];
+    w.run = (item) => {
+      tried.push(item);
+      throw Object.assign(new Error("disk"), { errcode: 10 });
+    };
+    let state = step(initialSweepState(0), w);
+    expect([state.fails, state.at]).toEqual([1, 20]);
+    state = step(state, w);
+    expect([state.fails, state.at]).toEqual([2, SWEEP_IDLE_MS]);
+    step(state, w);
+    expect(tried).toEqual([1, 4, 1]);
+  });
+
+  it("another writer in the way, or a failure of other work, does not move the rebuild on", () => {
+    const w = world([0, 1, 4], [1, 4]);
+    const tried: number[] = [];
+    w.run = (item) => {
+      tried.push(item);
+      if (item === 0) throw Object.assign(new Error("disk"), { errcode: 10 });
+      return { busy: true };
+    };
+    let state = initialSweepState(0);
+    for (let i = 0; i < 4; i += 1) state = step(state, w);
+    expect(tried).toEqual([0, 1, 0, 1]);
+  });
+
+  it("a writer that never stops leaves the rebuilds their share, so they end", () => {
+    const { w, ran, finished } = backlogWorld({ 0: 1_000, 1: 3, 4: 3 }, [1, 4]);
+    let state = initialSweepState(0);
+    for (let i = 0; i < 12; i += 1) {
+      w.value += 1;
+      state = step(state, w);
+    }
+    expect(ran.filter((item) => item !== 0)).toEqual([1, 1, 1, 4, 4, 4]);
+    expect(finished().slice(1)).toEqual([6, 11]);
+  });
+
+  it("the product builds the search index first, then the shortest first", () => {
+    expect(PROJECTIONS.map(({ name }) => name)).toEqual([
+      "search",
+      "knowledge_page_state",
+      "session_text",
+      "session_paths",
+    ]);
   });
 
   it("another process upgraded the schema: stop", () => {
@@ -301,6 +400,54 @@ describe("sweep over a database", () => {
     pass(3 * SWEEP_IDLE_MS);
     expect(done(db)).toBe(true);
     expect(isProjectionCurrent(db, broken)).toBe(false);
+  });
+
+  it("a projection is not begun before the ones ahead of it are built", () => {
+    const { db, path } = file();
+    backlog(db, 3);
+    addGroup(db, "g", "one");
+    for (let i = 0; i < 3; i += 1) addItem(db, `grouped${i}`, "g");
+    clock();
+    // One owner to a slice, so a build takes several.
+    const slow: ProjectionDefinition = {
+      ...F,
+      derive: (source, owner) => {
+        vi.setSystemTime(Date.now() + 100);
+        return F.derive(source, owner);
+      },
+    };
+    sweep(open(path), [slow, S]);
+    const begun = () => all(db, "SELECT 1 FROM projection_state WHERE name = ?", S.name).length > 0;
+    let slices = 0;
+    while (!begun()) {
+      vi.advanceTimersToNextTimer();
+      slices += 1;
+    }
+    expect(slices).toBeGreaterThan(2);
+    expect(isProjectionCurrent(db, slow)).toBe(true);
+  });
+
+  it("a walk of an input group is other work: it holds no rebuild back", () => {
+    const { db, path } = file();
+    backlog(db, 2);
+    addGroup(db, "g", "one");
+    for (let i = 0; i < 4; i += 1) addItem(db, `grouped${i}`, "g");
+    clock();
+    // One owner to a slice, so the walk takes several.
+    const slow: ProjectionDefinition = {
+      ...S,
+      derive: (source, owner) => {
+        vi.setSystemTime(Date.now() + 100);
+        return S.derive(source, owner);
+      },
+    };
+    const stop = sweep(db, [slow]);
+    while (!isProjectionCurrent(db, slow)) vi.advanceTimersToNextTimer();
+    stop();
+    run(db, "UPDATE toy_groups SET label = 'two' WHERE id = 'g'");
+    sweep(open(path), [slow, F]);
+    while (!isProjectionCurrent(db, F)) vi.advanceTimersToNextTimer();
+    expect(all(db, "SELECT 1 FROM projection_walks WHERE name = ?", slow.name)).toHaveLength(1);
   });
 
   it("fairness: a slice cut short by its time budget still reaches the row at place k within 2 * ceil((k + 1) / B)", () => {
