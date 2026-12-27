@@ -21,6 +21,12 @@ export interface RequestQueue {
   readonly only?: string;
 }
 
+/** The stalled requests of a queue as `r`: its one value is the cutoff, now − timeout. */
+const stalledSql = ({ from, only }: RequestQueue): string =>
+  `SELECT r.id FROM ${from} WHERE r.status = 'processing' AND r.started_at < ?${only ? ` AND ${only}` : ""}`;
+
+const cutoffAt = (now: number): string => new Date(now - PROCESSING_TIMEOUT_MS).toISOString();
+
 /**
  *   stalled(r) ⟺ processing(r) ∧ now − started_at(r) > timeout
  *   started_at(r) = max(claim, every read of its context and every write into it by the Agent)
@@ -30,14 +36,10 @@ export interface RequestQueue {
  * marking. A write that decides by a request's status, and the read of a context, ask inside the transaction that
  * writes: there the lock is held, so nothing is passed over.
  */
-export function failStalledRequests(
-  db: DatabaseSync,
-  { table, from, failureReason, only }: RequestQueue,
-  now = Date.now(),
-): void {
-  const cutoff = new Date(now - PROCESSING_TIMEOUT_MS).toISOString();
-  const stalled = `SELECT r.id FROM ${from}
-    WHERE r.status = 'processing' AND r.started_at < ?${only ? ` AND ${only}` : ""}`;
+export function failStalledRequests(db: DatabaseSync, queue: RequestQueue, now = Date.now()): void {
+  const { table, failureReason } = queue;
+  const cutoff = cutoffAt(now);
+  const stalled = stalledSql(queue);
   if (!db.prepare(`${stalled} LIMIT 1`).get(cutoff)) return;
   const fail = `UPDATE ${table} SET status = 'failed', failure_reason = ?, completed_at = NULL WHERE id IN (${stalled})`;
   runReadUpkeep(() =>
@@ -56,9 +58,13 @@ export function markActive(db: DatabaseSync, { table }: RequestQueue, requestId:
 
 /**
  * The context of a request, all of one snapshot. The Agent takes the request first: a stalled one fails, `claim` starts
- * one it may start, and a processing one is marked active. `read` answers undefined for a request that must be taken
- * before it can be read: only then is the lock waited for, and the taking and the answer are one transaction. A
- * processing request answers the same while another writer holds the lock, and its mark is left to the next read.
+ * one it may start, and a processing one is marked active.
+ *
+ *   answered without the lock ⟺ ¬stalled(r) ∧ read() ≠ undefined, both of one snapshot
+ *
+ * `read` answers undefined for a request that must be taken before it can be read. Only for that one and a stalled one
+ * is the lock waited for, and the taking and the answer are one transaction. A processing request that has not stalled
+ * answers the same while another writer holds the lock, and its mark is left to the next read.
  */
 export function readContext<Answer, Identity extends object>(
   db: DatabaseSync,
@@ -81,5 +87,7 @@ export function readContext<Answer, Identity extends object>(
   const row = db.prepare(`SELECT status FROM ${queue.table} WHERE id = ?`).get(requestId);
   if (row?.status === "processing")
     runReadUpkeep(() => withoutBusyWait(db, () => writeFor(db, scope, UNDER_LOCK, take)));
-  return readFor(db, scope, read) ?? writeFor(db, scope, UNDER_LOCK, taken);
+  const unlessStalled = (): Answer | undefined =>
+    db.prepare(`${stalledSql(queue)} AND r.id = ?`).get(cutoffAt(Date.now()), requestId) ? undefined : read();
+  return readFor(db, scope, unlessStalled) ?? writeFor(db, scope, UNDER_LOCK, taken);
 }
