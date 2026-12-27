@@ -37,6 +37,8 @@ export interface AttentionScope {
   readonly failed?: ReadonlySet<AttentionKind>;
   /** The undecided forks in scope, from a caller that holds those of this snapshot. */
   readonly forks?: readonly UndecidedFork[];
+  /** The counts already taken in this scope, from a caller that holds those of this snapshot. */
+  readonly counts?: AttentionCounts;
 }
 
 /** The source of one kind could not be read; the others can. */
@@ -83,6 +85,8 @@ export interface AttentionCount {
   readonly count: number;
 }
 
+export type AttentionCounts = Map<AttentionKind, readonly AttentionCount[]>;
+
 /** Whether a reminder is left out of the list its group is placed by. */
 export type LeavesOut = (row: AttentionRow) => boolean;
 
@@ -128,8 +132,9 @@ function countsByProject(
 /** One per snapshot: it is made, asked and let go inside one transaction. */
 export class AttentionSources {
   public readonly kinds: readonly AttentionKind[];
+  /** What `counts` found so far. */
+  public readonly counted: AttentionCounts;
   private readonly parts = new Map<AttentionKind, KindParts>();
-  private readonly counted = new Map<AttentionKind, readonly AttentionCount[]>();
   private forksFound?: ReadonlyMap<string, UndecidedFork>;
 
   public constructor(
@@ -138,6 +143,7 @@ export class AttentionSources {
     private readonly scope: AttentionScope,
   ) {
     this.kinds = (scope.kind ? [scope.kind] : ATTENTION_KINDS).filter((kind) => !scope.failed?.has(kind));
+    this.counted = scope.counts ?? new Map();
   }
 
   /** The undecided forks in scope, by the item that was replaced. */

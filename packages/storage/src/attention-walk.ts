@@ -26,7 +26,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { isSeen, SEEN_PREFIX, sourceRevisionOf, tellingRecords, type ReminderFacts } from "./attention-facts.js";
 import { AttentionGroups, entryOf } from "./attention-groups.js";
 import { attentionItemId, AttentionItems } from "./attention-items.js";
-import { AttentionSources, KindReadError, type AttentionScope } from "./attention-sources.js";
+import { AttentionSources, KindReadError, type AttentionCounts, type AttentionScope } from "./attention-sources.js";
 import { orderedRowsSql, PUT_AWAY_ROWS, startOf, type AttentionRow, type WalkKey } from "./attention-streams.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import type { KnowledgeDoubtReader } from "./knowledge-doubt.js";
@@ -132,22 +132,43 @@ function take<T>(source: Iterator<T>, count: number): T[] {
 const bitsOf = (kinds: ReadonlySet<AttentionKind>) =>
   ATTENTION_KINDS.reduce((bits, kind, index) => (kinds.has(kind) ? bits + 2 ** index : bits), 0);
 
-/** What the walk a cursor belongs to left out. A cursor this list refuses names nothing; reading it says why. */
-function leftOutBy(spec: KeysetSpec<Place>, cursor: string | undefined): AttentionKind[] {
-  if (cursor === undefined) return [];
+/**
+ * What the walk a cursor belongs to left out, and its instant. A cursor this list refuses names nothing; reading it says
+ * why.
+ */
+function walkOf(spec: KeysetSpec<Place>, cursor: string | undefined): { leftOut: AttentionKind[]; asOf?: string } {
+  if (cursor === undefined) return { leftOut: [] };
   const kinds = spec.columns.map((column) => column.kind);
   const decoded = decodeCursor(cursor, { name: spec.name, version: spec.version, kinds });
-  if (typeof decoded === "string") return [];
-  return ATTENTION_KINDS.filter((_, index) => Number(decoded.values.at(-2)) & (2 ** index));
+  if (typeof decoded === "string") return { leftOut: [] };
+  return {
+    leftOut: ATTENTION_KINDS.filter((_, index) => Number(decoded.values.at(-2)) & (2 ** index)),
+    asOf: String(decoded.values.at(-1)),
+  };
 }
 
 function walkKeyOf([priority, at, kind, seq, position]: readonly CursorValue[]): WalkKey {
   return [Number(priority), String(at), Number(kind), Number(seq), Number(position)];
 }
 
+/** Everything put away, and how many records nobody can tell are about it each reminder with a choice has. */
+interface PutAway {
+  readonly rows: ReadonlyMap<string, AttentionRow>;
+  readonly undetermined: ReadonlyMap<string, number>;
+}
+
+/** What is the same for every page of a walk: it follows from the scope, the kinds left out, the revision and the instant. */
+interface WalkConstants {
+  readonly away: PutAway;
+  readonly counts: AttentionCounts;
+}
+
 /** What one attempt at a page is given: the kinds left out, and what the caller already holds of the snapshot. */
 interface Known extends Required<Pick<AttentionScope, "failed">>, Pick<AttentionScope, "forks"> {
   readonly revision: number;
+  /** The instant every snooze of the walk is compared with. */
+  readonly asOf: string;
+  readonly constants?: WalkConstants;
 }
 
 /** One request in one snapshot, without the kinds that failed. */
@@ -162,7 +183,7 @@ class AttentionReading {
   /** A list of one project and one kind is that list as it is. */
   private readonly grouped: boolean;
   /** Everything put away, once asked for. */
-  private away?: ReadonlyMap<string, AttentionRow>;
+  private away?: PutAway;
   /** Of the rows listed, when they are grouped. */
   private groups?: AttentionGroups;
   /** The last place examined, when the page ends there and the list does not. */
@@ -175,7 +196,12 @@ class AttentionReading {
     private readonly known: Known,
     private readonly limits: AttentionLimits,
   ) {
-    this.sources = new AttentionSources(db, (projectId) => doubt.doubted(projectId), { ...query, ...known });
+    this.sources = new AttentionSources(db, (projectId) => doubt.doubted(projectId), {
+      ...query,
+      ...known,
+      counts: known.constants?.counts,
+    });
+    this.away = known.constants?.away;
     this.items = new AttentionItems(db, { doubt, forks: () => this.sources.forks(), pages: pages() });
     this.unread = bitsOf(known.failed);
     this.grouped = query.view !== "suppressed" && !(query.projectId && query.kind);
@@ -183,7 +209,6 @@ class AttentionReading {
 
   public page(): AttentionPage | AttentionCursorRefusal {
     const { view = "visible", projectId, kind, cursor, limit } = this.query;
-    const now = this.limits.now();
     const filter = keysetFilterOf({ view, projectId, kind });
     if (view === "visible" && cursor !== undefined) {
       const place = readKeysetCursor(WAITING, cursor, { filter }, keysetScope(this.db));
@@ -191,15 +216,12 @@ class AttentionReading {
       if (place[REVISION_AT] !== this.known.revision) return { outcome: "invalid_cursor", reason: "data_changed" };
     }
     // Told once for the totals of a first page, whose rows are then tested against it.
-    if (cursor === undefined) this.everythingPutAway(now);
+    if (cursor === undefined) this.everythingPutAway();
     const page = runKeysetRows<Place>(
       this.db,
       view === "visible" ? WAITING : PUT_AWAY,
       { cursor, limit, filter },
-      ({ from, fetchLimit }) => {
-        const asOf = String(from?.at(-1) ?? now);
-        return view === "visible" ? this.visible(from, asOf, fetchLimit) : this.putAway(from, asOf, fetchLimit);
-      },
+      ({ from, fetchLimit }) => (view === "visible" ? this.visible(from, fetchLimit) : this.putAway(from, fetchLimit)),
       undefined,
       () => this.examinedTo,
     );
@@ -207,36 +229,35 @@ class AttentionReading {
     return {
       items: this.entries(page.items.flatMap(({ row }) => row ?? [])),
       completeness: page.completeness,
-      ...this.totals(cursor === undefined ? this.away : undefined),
+      ...this.totals(cursor === undefined ? this.away?.rows : undefined),
     };
   }
 
-  private *visible(
-    from: readonly CursorValue[] | undefined,
-    asOf: string,
-    count: number,
-  ): Generator<Place, void, undefined> {
-    const listed = (row: AttentionRow): Place => ({
-      cursor: [...row.key, this.known.revision, this.unread, asOf],
-      row,
-    });
+  /**
+   * What the next page of this walk need not read again. Nothing while a kind is still being prepared: its rows change
+   * without a write, so they do not follow from the revision.
+   */
+  public constants(): WalkConstants | undefined {
+    if (!this.away || this.sources.kinds.some((kind) => this.sources.pending(kind))) return undefined;
+    return { away: this.away, counts: this.sources.counted };
+  }
+
+  private *visible(from: readonly CursorValue[] | undefined, count: number): Generator<Place, void, undefined> {
+    const { revision, asOf } = this.known;
+    const listed = (row: AttentionRow): Place => ({ cursor: [...row.key, revision, this.unread, asOf], row });
     // A group is placed and counted by its members that are not put away, so all that is has to be known first.
-    if (this.grouped) this.groups = new AttentionGroups(this.sources, this.everythingPutAway(asOf));
+    if (this.grouped) this.groups = new AttentionGroups(this.sources, this.everythingPutAway());
     const source = this.sources.rows(from && walkKeyOf(from), this.groups?.isAway);
     for (const rows of this.examined(source, count, listed)) {
-      const away = this.away ?? this.putAwayAmong(rows, asOf);
+      const away = this.away?.rows ?? this.putAwayAmong(rows);
       yield* rows.filter((row) => !away.has(attentionItemId(row))).map(listed);
     }
   }
 
-  private *putAway(
-    from: readonly CursorValue[] | undefined,
-    asOf: string,
-    count: number,
-  ): Generator<Place, void, undefined> {
-    const placeOf = ({ at, seq }: ChoiceRow): Place => ({ cursor: [at, seq, this.unread, asOf] });
+  private *putAway(from: readonly CursorValue[] | undefined, count: number): Generator<Place, void, undefined> {
+    const placeOf = ({ at, seq }: ChoiceRow): Place => ({ cursor: [at, seq, this.unread, this.known.asOf] });
     for (const choices of this.examined(this.storedChoices(from), count, placeOf)) {
-      const away = this.putAwayAmong(this.rowsOf(choices), asOf);
+      const away = this.putAwayAmong(this.rowsOf(choices));
       yield* choices.flatMap((choice) => {
         const row = away.get(choiceKey(choice));
         return row ? [{ ...placeOf(choice), row }] : [];
@@ -282,20 +303,26 @@ class AttentionReading {
     });
   }
 
-  private everythingPutAway(asOf: string): ReadonlyMap<string, AttentionRow> {
-    if (this.away) return this.away;
-    const standing = [...this.storedChoices()].filter((choice) => stands(choice, asOf));
-    return (this.away = this.putAwayAmong(this.rowsOf(standing), asOf));
+  private everythingPutAway(): ReadonlyMap<string, AttentionRow> {
+    if (!this.away) {
+      const standing = [...this.storedChoices()].filter((choice) => stands(choice, this.known.asOf));
+      const rows = this.putAwayAmong(this.rowsOf(standing));
+      const undetermined = [...this.facts].flatMap(([id, facts]) =>
+        facts.undetermined ? [[id, facts.undetermined] as const] : [],
+      );
+      this.away = { rows, undetermined: new Map(undetermined) };
+    }
+    return this.away.rows;
   }
 
-  /** Those of `rows` that are put away at `asOf`, by item id. */
-  private putAwayAmong(rows: readonly AttentionRow[], asOf: string): Map<string, AttentionRow> {
+  /** Those of `rows` that are put away at the instant of the walk, by item id. */
+  private putAwayAmong(rows: readonly AttentionRow[]): Map<string, AttentionRow> {
     this.readChoices(rows);
     // What a reminder is about is read only for one with a choice to compare.
     const chosen = rows.flatMap((row) => {
       const id = attentionItemId(row);
       const choice = this.choices.get(id);
-      return choice && stands(choice, asOf) && choice.source_revision.startsWith(SEEN_PREFIX)
+      return choice && stands(choice, this.known.asOf) && choice.source_revision.startsWith(SEEN_PREFIX)
         ? [{ id, row, seen: choice.source_revision }]
         : [];
     });
@@ -343,7 +370,7 @@ class AttentionReading {
     const away = this.query.view === "suppressed";
     const answered = [...shown.values()].map((item): AttentionItem => {
       const choice = this.choices.get(item.id);
-      const undetermined = this.facts.get(item.id)?.undetermined;
+      const undetermined = this.away?.undetermined.get(item.id) ?? this.facts.get(item.id)?.undetermined;
       return {
         ...item,
         sourceRevision: sourceRevisionOf(item.id, states.get(item.id) ?? null),
@@ -385,6 +412,8 @@ class AttentionReading {
 
 export class AttentionWalk {
   private readonly forks: DataRevisionCache<UndecidedFork[]>;
+  /** Of the walk read last. */
+  private last?: { readonly of: string; readonly constants: WalkConstants };
 
   public constructor(
     private readonly db: DatabaseSync,
@@ -399,20 +428,27 @@ export class AttentionWalk {
    * out and the page taken again.
    */
   public page(query: AttentionQuery, unread: Iterable<AttentionKind> = []): AttentionPage | AttentionCursorRefusal {
-    const failed = new Set([...unread, ...leftOutBy(query.view === "suppressed" ? PUT_AWAY : WAITING, query.cursor)]);
+    const { leftOut, asOf = this.limits.now() } = walkOf(
+      query.view === "suppressed" ? PUT_AWAY : WAITING,
+      query.cursor,
+    );
+    const failed = new Set([...unread, ...leftOut]);
     const kept = this.keptForks(query);
+    // A revision read inside a transaction of the caller can be taken back, and then be that of other data.
+    const committed = !this.db.isTransaction;
     return runReadTransaction(this.db, () => {
       const revision = currentDataRevision(this.db);
       const forks = kept?.revision === revision ? kept.forks : undefined;
       for (;;) {
+        const of = JSON.stringify([revision, query.projectId, query.kind, bitsOf(failed), asOf]);
+        const constants = committed && this.last?.of === of ? this.last.constants : undefined;
+        const known: Known = { failed, forks, revision, asOf, constants };
         try {
-          return new AttentionReading(
-            this.db,
-            this.dependencies,
-            query,
-            { failed, forks, revision },
-            this.limits,
-          ).page();
+          const reading = new AttentionReading(this.db, this.dependencies, query, known, this.limits);
+          const page = reading.page();
+          const same = committed ? reading.constants() : undefined;
+          if (same) this.last = { of, constants: same };
+          return page;
         } catch (error) {
           if (!(error instanceof KindReadError) || failed.has(error.kind)) throw error;
           failed.add(error.kind);

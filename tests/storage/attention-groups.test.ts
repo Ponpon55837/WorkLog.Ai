@@ -1,10 +1,12 @@
 // #659: the waiting list has a row per kind, reason and project, so one project with many reminders hides nothing.
 import { describe, expect, it } from "vitest";
 import { isAttentionItemGroup, type AttentionItem, type AttentionQuery } from "../../packages/core/src/index.js";
-import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { attentionPage, nextAttentionCursor, shownReminders } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { withholdStaleness } from "../helpers/staleness-pending.js";
 
 type Project = ReturnType<Fixture["project"]>;
 interface Work {
@@ -12,12 +14,14 @@ interface Work {
   nextSteps?: string[];
   contradicted?: string[];
   missing?: boolean;
+  files?: string[];
 }
 
 let day = 0;
 
 function finalize(store: WorkIntelligenceStore, { root }: Project, work: Work = {}): string {
-  const at = new Date(Date.UTC(2026, 0, 1) + (day += 1) * 60_000).toISOString();
+  // Work on files comes after every rule, which is of the time the test runs at.
+  const at = new Date(Date.UTC(work.files ? 2030 : 2026, 0, 1) + (day += 1) * 60_000).toISOString();
   const saved = store.finalizeSession({
     projectRoot: root,
     idempotencyKey: `fictional-${day}`,
@@ -35,7 +39,7 @@ function finalize(store: WorkIntelligenceStore, { root }: Project, work: Work = 
       nextSteps: work.nextSteps ?? [],
     },
     contradictedKnowledgeIds: work.contradicted ?? [],
-    ...(work.missing ? {} : { changedFiles: [], verification: { status: "passed" as const } }),
+    ...(work.missing ? {} : { changedFiles: work.files ?? [], verification: { status: "passed" as const } }),
   });
   if (saved.outcome !== "finalized") throw new Error(saved.outcome);
   return saved.session.id;
@@ -46,13 +50,14 @@ function decide(store: WorkIntelligenceStore, project: Project, count: number): 
   for (let left = count; left > 0; left -= 20) finalize(store, project, { decisions: Math.min(left, 20) });
 }
 
-function record(store: WorkIntelligenceStore, { root }: Project, key: string): string {
+function record(store: WorkIntelligenceStore, { root }: Project, key: string, appliesTo?: string[]): string {
   const saved = store.recordKnowledge({
     projectRoot: root,
     idempotencyKey: key,
     kind: "gotcha",
     title: `Rule ${key}`,
     body: `Fictional rule ${key}.`,
+    appliesTo,
   });
   if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
   return saved.knowledge.id;
@@ -220,6 +225,53 @@ describe("the rows of the waiting list (#659)", () => {
     const group = onlyGroup(store, query);
     expect(group.count).toBe(3);
     expect(group.preview[0]!.sourceId).toBe(first!.sourceId);
+  });
+
+  it("reads what is put away and every count once for a walk, whose pages are those of a store that holds nothing", () => {
+    const { store, project, db } = fixture({ onDisk: true });
+    const [busy, last] = [project("busy"), project("last")];
+    finalize(store, last, { decisions: 2 });
+    decide(store, busy, 100);
+    buildProjections(store);
+    const listed = attentionPage(store, { projectId: busy.id, kind: "decision", limit: 50 }).items;
+    for (const item of shownReminders(listed)) choose(store, item);
+    const { file } = db.prepare("PRAGMA database_list").get() as { file: string };
+    const query = { limit: 1, cursor: nextAttentionCursor(attentionPage(store, { limit: 1 }))! };
+    const other = new WorkIntelligenceStore(file);
+    try {
+      const read = (from: WorkIntelligenceStore) =>
+        withReadProbe(from.databaseHandle, () => attentionPage(from, query));
+      const [held, fresh] = [read(store), read(other)];
+
+      expect(held.value).toEqual(fresh.value);
+      expect(held.value.items).toMatchObject([{ projectId: last.id, count: 2 }]);
+      // The 50 put away are read as choices, as rows and by what they are about.
+      expect(fresh.totals.rows).toBeGreaterThan(150);
+      expect(held.totals.rows).toBeLessThan(fresh.totals.rows / 2);
+    } finally {
+      other.close();
+    }
+  });
+
+  it("reads them again for each page while a kind is still being prepared, which changes without a write", () => {
+    const { store, project, db } = fixture();
+    const [own, other] = [project("own"), project("other")];
+    const rules = ["a", "b"].map((key) => record(store, own, key, ["src/own.ts"]));
+    finalize(store, own, { contradicted: rules, files: ["src/own.ts"] });
+    buildProjections(store);
+    for (const item of onlyGroup(store, { projectId: own.id }).preview) choose(store, item);
+    finalize(store, own, { files: ["src/own.ts"] });
+    finalize(store, other, { contradicted: [record(store, other, "c")], files: ["src/other.ts"], decisions: 1 });
+    buildProjections(store);
+
+    // Until it can be told what changed, the rules stay put away.
+    const restore = withholdStaleness(db);
+    const first = attentionPage(store, { limit: 1 });
+    expect(first).toMatchObject({ items: [{ projectId: other.id }], suppressedCount: rules.length });
+    restore();
+
+    const second = attentionPage(store, { limit: 1, cursor: nextAttentionCursor(first)! });
+    expect(second.items).toMatchObject([{ projectId: own.id, count: rules.length }]);
   });
 
   describe("something written between two pages", () => {
