@@ -383,6 +383,12 @@ describe("result and (fixture) say the same thing on every run", () => {
     );
   });
 
+  it("does not see the temporary directory where it is stored in lower case, the form paths are compared in", () => {
+    const hashOf = (directory: string) =>
+      resultHash({ root_path: `${directory.toLowerCase()}/ppp` }, [[directory, "<fixture>"]]);
+    expect(hashOf("/tmp/wi-Ab1")).toBe(hashOf("/tmp/wi-xY2"));
+  });
+
   it("sees an answer that changed: another item, another order of events, another value, a missing cursor", () => {
     const base = {
       items: [
