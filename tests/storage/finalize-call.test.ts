@@ -15,7 +15,7 @@ import {
   splitCall,
   statementsSince,
 } from "../../packages/storage/bench/lib/finalize-call.mjs";
-import { workGrowth } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { liveViolations, readKnownViolations, workGrowth } from "../../packages/storage/bench/lib/work-gates.mjs";
 import {
   KNOWLEDGE_IN_DOUBT_CREATED_AT,
   TEMPLATE_COMPLETED_AT,
@@ -332,9 +332,11 @@ describe("the whole call by statement", () => {
   });
 
   it("gives every listed statement a known growth violation with a phase, and the rest of the call none", () => {
-    const known = JSON.parse(
-      readFileSync(new URL("../../packages/storage/bench/scale-known-violations.json", import.meta.url), "utf8"),
-    ) as Record<string, Array<{ gate: string; phase: number }>>;
+    const known = liveViolations(
+      readKnownViolations(
+        readFileSync(new URL("../../packages/storage/bench/scale-known-violations.json", import.meta.url), "utf8"),
+      ),
+    );
     const callEntries = Object.keys(known).filter((name) => name.startsWith("finalizeSession (call)"));
     expect(callEntries.sort()).toEqual(
       Object.keys(CALL_STATEMENTS)
