@@ -195,18 +195,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     reason: "A character budget for Agent context, reported as `existingKnowledgeOmitted`.",
   },
   {
-    id: "attention.pages",
-    file: "packages/storage/src/knowledge-page-reminders.ts",
-    constant: "newest 200 Knowledge pages (attentionPages)",
-    expression: "k.updated_at DESC, k.id DESC LIMIT 200",
-    limit: 200,
-    signal: "legacy-flag",
-    resumable: false,
-    removedIn: 3,
-    reason:
-      "Bounds only what is worked out from a page (a source to check, new Sessions): beyond it the source is `partial` and has no cursor. A page with a stored update request is listed wherever it stands, read through its partial index (#654).",
-  },
-  {
     id: "cleanup.completedAfterRequest",
     file: "packages/storage/src/outstanding-cleanup-service.ts",
     constant: "COMPLETED_AFTER_REQUEST_LIMIT",

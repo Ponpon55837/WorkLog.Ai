@@ -111,17 +111,6 @@ export class KnowledgeDoubtReader {
     });
   }
 
-  /** One Knowledge: no item when it is not in doubt, or when `pending` says that cannot be told. */
-  public inDoubtOf(projectId: string, id: string): { item?: InDoubtKnowledge; pending?: PendingCompleteness } {
-    return this.read(projectId, (state) => {
-      const item = this.rows([id], state).find((found) => found.projectId === projectId);
-      return {
-        ...(item?.review || item?.newestChange ? { item } : {}),
-        ...(item && item.appliesTo.length > 0 ? pendingOf(state) : {}),
-      };
-    });
-  }
-
   /** The active Knowledge among `ids`, for a caller whose transaction has the snapshot, after its own try to catch up. */
   public itemsOf(ids: readonly string[]): InDoubtKnowledge[] {
     return ids.length === 0 ? [] : readStalenessAsKept(this.db, "tracked", (state) => this.rows(ids, state));

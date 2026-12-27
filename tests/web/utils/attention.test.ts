@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { AttentionItem } from "../../../packages/core/src/index.js";
 import {
   attentionGroupRoute,
-  attentionSourceRoute,
   attentionRoute,
   groupAttentionItems,
   isWaitingForAgent,
@@ -100,15 +99,14 @@ describe("attention routes", () => {
   });
 });
 
-describe("attentionSourceRoute", () => {
+describe("attentionGroupRoute", () => {
   it("points each kind at its own list and keeps the project", () => {
-    expect(attentionSourceRoute("decision", "p1")).toEqual({
-      name: "knowledge",
-      params: { tab: "decisions" },
-      query: { project: "p1" },
-    });
-    expect(attentionSourceRoute("outstanding", "p1")).toMatchObject({ query: { itemProject: "p1" } });
-    expect(attentionSourceRoute("synthesis")).toEqual({ name: "reports", query: {} });
+    const routeOf = (kind: "decision" | "knowledge" | "knowledge_page") =>
+      attentionGroupRoute({ id: `${kind}:p1`, kind, projectId: "p1", items: [] });
+    const route = (tab: string) => ({ name: "knowledge", params: { tab }, query: { project: "p1" } });
+    expect(routeOf("decision")).toEqual(route("decisions"));
+    expect(routeOf("knowledge")).toEqual(route("list"));
+    expect(routeOf("knowledge_page")).toEqual(route("pages"));
   });
 });
 

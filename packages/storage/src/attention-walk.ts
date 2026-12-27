@@ -31,7 +31,7 @@ import { byIdList } from "./query/single-candidate.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 /** The rows one request may examine: a page can end there, even empty, and goes on after the last row examined. */
-export const ATTENTION_EXAMINE_LIMIT = 5_000;
+const ATTENTION_EXAMINE_LIMIT = 5_000;
 
 export interface AttentionWalkDependencies {
   doubt: KnowledgeDoubtReader;
