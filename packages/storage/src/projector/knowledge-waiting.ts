@@ -102,8 +102,8 @@ export interface Subject {
   readonly matches: AppliesToMatcher;
 }
 
-/** What the latest change is found by. */
-const COMPARED_COLUMNS = ["walk_seq", "project", "own_walk_seq", "context", "patterns_json"];
+/** What the latest change is found by, less the project: a Knowledge never moves, and no `walk_seq` is given twice. */
+const COMPARED_COLUMNS = ["own_walk_seq", "context", "patterns_json"];
 /** The columns `toSubject` reads, of the row as `w` and its project as `p` (`PROJECT_OF_ROW`). */
 export const PATTERN_ROW_SQL = `w.walk_seq, w.knowledge_id, w.project, w.own_walk_seq, w.patterns_json, w.baseline_at,
   p.id AS project_id, p.name AS project_name, p.root_path`;
@@ -131,10 +131,6 @@ function contextHash({ name, rootPath }: PathContext): Uint8Array<ArrayBuffer> {
 export function comparableFile(spelling: string, context: PathContext): string {
   const exact = pathExact(spelling);
   return exact === undefined ? "" : comparable(exact, context);
-}
-
-function isNewer(change: Change, than: Change | undefined): boolean {
-  return !than || change.at > than.at || (change.at === than.at && change.seq > than.seq);
 }
 
 function heldOf(row: HeldRow): Held {
@@ -438,7 +434,7 @@ export function afterSessionPaths(
       const { seq, ownSeq, held, baseline } = subject;
       const before = [held.latest, held.previous].find((each) => each?.seq === change.seq);
       // Gone back in time, another Session may be before it: `lostBy` finds the old place gone.
-      if (ownSeq === change.seq || (before && isNewer(before, change))) continue;
+      if (ownSeq === change.seq || (before && before.at > change.at)) continue;
       placed.set(seq, withChange(held, change, baseline));
     }
     store(prepare, placed);

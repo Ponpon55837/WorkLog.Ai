@@ -313,7 +313,7 @@ function followPages(prepare: PrepareOnce, removed: readonly StateRow[], added: 
 
 /**
  * R moved from r to r′: the pages with r − 3 < seen ≤ r′ − 3 start to wait for new work, those with r′ − 3 < seen ≤ r − 3
- * stop, unless they wait for another reason. Cost: the pages in the range between the two bounds.
+ * stop, unless they wait for another reason: `reason` is that of the row, so it alone tells. Cost: the pages in the range between the two bounds.
  */
 function followReadable(
   prepare: PrepareOnce,
@@ -328,7 +328,7 @@ function followReadable(
   const { changes } = prepare(
     `UPDATE knowledge_page_state SET reason = ? WHERE walk_seq IN (
        SELECT p.walk_seq FROM ${throughIndex("idx_knowledge_page_state_seen", "p")}
-       WHERE p.project = ? AND p.seen > ? AND p.seen <= ? AND p.stale = 0 AND p.requested_at IS NULL AND p.reason IS ?)`,
+       WHERE p.project = ? AND p.seen > ? AND p.seen <= ? AND p.reason IS ?)`,
   ).run(to, project, Math.min(was, is), Math.max(was, is), from);
   count(prepare, project, 0, more ? Number(changes) : -Number(changes));
 }
