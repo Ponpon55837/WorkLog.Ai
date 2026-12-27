@@ -577,11 +577,11 @@ Agent 不知道現在幾點，所以時間欄位一律不可以估計，系統�
 
 ## `work_link_sessions`
 
-連結兩筆 tracked Session（`sessionId`、`relatedSessionId`、`relation`、`linked`）。`relation: "continues"` 表示 `sessionId` 接續 `relatedSessionId` 的工作（例如實作接續規劃）；`related` 是一般關聯。同一對 Session 只有一個關聯，新的 relation 會取代舊的；`linked: false` 移除。finalize 時也可以直接帶 `parentSessionId`（這筆接續的 Session）與 `relatedSessionIds`；無法建立的關聯（不存在、非 tracked、自己連自己）會列在回條的 `unresolved`（`list: "link"`），不影響 Session 保存。使用者已用 `linked: false` 移除的關聯，finalize 再帶同一個 Session 也不會恢復，代碼是 `removed_by_person`；只有再呼叫 `work_link_sessions` 才會重新連結。
+連結兩筆 tracked Session（`sessionId`、`relatedSessionId`、`relation`、`linked`）。`relation: "continues"` 表示 `sessionId` 接續 `relatedSessionId` 的工作（例如實作接續規劃）；`related` 是一般關聯。同一對 Session 只有一個關聯，帶了 `relation` 就取代舊的；不帶 `relation` 時保留這一對原有的關聯（關係、方向與來源都不變，從哪一邊呼叫都一樣），沒有關聯時才建立 `related`（已移除的關聯算沒有）；`linked: false` 移除。finalize 時也可以直接帶 `parentSessionId`（這筆接續的 Session）與 `relatedSessionIds`；無法建立的關聯（不存在、非 tracked、自己連自己）會列在回條的 `unresolved`（`list: "link"`），不影響 Session 保存。使用者已用 `linked: false` 移除的關聯，finalize 再帶同一個 Session 也不會恢復，代碼是 `removed_by_person`；只有再呼叫 `work_link_sessions` 才會重新連結。
 
 關聯會出現在 `work_get_session` 的 `links`（內嵌分頁 `{ items, completeness? }`，依這台電腦收到關聯的順序排序（1.8 之前的關聯依記錄的建立時間），每頁最多判斷 50 筆，指向未追蹤專案的關聯不列出，所以一頁可能少於 50 筆或是空的；空的頁帶 cursor 代表「繼續讀」，不是結束；整段讀取期間一直有效的關聯只會出現一次；從該 Session 看是 `continues`／`continued_by`／`related`，已作廢的會標 `voided`。`completeness` 帶 cursor 時，以 `work_get_session({ sessionId, linksCursor })` 取下一頁，回傳 `{ outcome: "session_links_page", sessionId, items, completeness? }`；`linksCursor` 不能和 `view`、`select`、`knownRevision`、`includeRawSnapshots` 一起傳，換了 Session 的 cursor 回 `invalid_cursor`）與圖譜的 `session_link` 連線（分頁取回時，只要一端在該頁就會送出這條連線，另一端的 Session 節點可能在其他頁；合併各頁後即可畫出）。只在使用者或記錄本身能確認關係時才連結。
 
-回條不列出關聯，也不帶 Session：只有 `links`（目前的關聯數）與 `duplicate`；一頁讀不完時另帶 `linksPartial: true`，表示實際更多。關聯內容用 `work_get_session` 的 `links` 讀取。沒有建立時回 `invalid_link` 與 `code`：`same_session`（兩個 id 相同）、`related_not_found`（找不到 `relatedSessionId`，附 `idRule`）、`related_not_tracked`（該 Session 的專案不在記錄中）。`sessionId` 找不到時回 `not_found` 與 `idRule`，不回顯送出的 id。
+回條不列出關聯，也不帶 Session：只有 `relation`（這一對現在存成的關聯，從 `sessionId` 看是 `continues`、`continued_by`（對方接續這一筆）或 `related`；移除後不帶）、`links`（目前的關聯數）與 `duplicate`（這次沒有改變任何內容）；一頁讀不完時另帶 `linksPartial: true`，表示實際更多。關聯內容用 `work_get_session` 的 `links` 讀取。沒有建立時回 `invalid_link` 與 `code`：`same_session`（兩個 id 相同）、`related_not_found`（找不到 `relatedSessionId`，附 `idRule`）、`related_not_tracked`（該 Session 的專案不在記錄中）。`sessionId` 找不到時回 `not_found` 與 `idRule`，不回顯送出的 id。
 
 ```json
 { "sessionId": "implementation-session-id", "relatedSessionId": "planning-session-id", "relation": "continues" }
