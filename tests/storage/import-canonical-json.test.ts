@@ -9,8 +9,9 @@ import {
   type ProjectDataExport,
   type ProjectDataRow,
 } from "../../packages/core/src/index.js";
+import { ProjectDataTransferError } from "../../packages/storage/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
+import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 
 // #659: every JSON column is stored as `canon(v) = JSON.stringify(JSON.parse(v))`, so SQLite and `JSON.parse` read one
@@ -130,6 +131,20 @@ describe.each(IMPORT_PATHS)("an import stores JSON in one spelling (%s)", (path)
         verification,
       ).toBe(listed);
     }
+  });
+
+  it("does not take a __proto__ key for the version", () => {
+    const { schemaVersion, ...rest } = world;
+    const text = JSON.stringify({ bundle: rest }).replace(
+      '"bundle":{',
+      `"bundle":{"__proto__":{"schemaVersion":${schemaVersion}},`,
+    );
+    const bundle = (JSON.parse(text) as { bundle: ProjectDataExport }).bundle;
+    const store = open();
+    expect(() => store.importProjectData(importInputThrough(path, bundle))).toThrow(
+      expect.objectContaining({ constructor: ProjectDataTransferError, code: "invalid_input" }),
+    );
+    expect(store.listProjects()).toEqual([]);
   });
 });
 
