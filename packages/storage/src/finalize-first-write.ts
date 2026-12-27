@@ -111,7 +111,8 @@ const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(i
 
 /**
  * Where each field of a finalize answer comes from. `"now"`: the record, the project or the folder named, as this call
- * finds them. `"writing_call"`: only the call that writes says it, and nothing of it is kept. A function: what the call that wrote did, from its request and the entry it kept,
+ * finds them. `"writing_call"`: said from `written`, which only the call that writes has; nothing of it is kept.
+ * A function: what the call that wrote did, from its request and the entry it kept,
  *
  *   first(k).f = ANSWER[f](q, e_k, r),   again(k, t).f = ANSWER[f](q', e_k, r_t),   print(q') = print(q)
  *
@@ -192,10 +193,12 @@ export function firstWriteAnswer(
   request: Request,
   entry: FinalizeLogEntry,
   record: WorkSessionRecord,
+  written: Partial<FinalizedSessionResult> = {},
 ): Partial<FinalizedSessionResult> {
   return Object.fromEntries(
     Object.entries(ANSWER).flatMap(([field, answer]) => {
-      const value = typeof answer === "function" ? answer(request, entry, record) : undefined;
+      const own = answer === "writing_call" ? written[field as keyof Fields] : undefined;
+      const value = typeof answer === "function" ? answer(request, entry, record) : own;
       return value === undefined ? [] : [[field, value]];
     }),
   );
