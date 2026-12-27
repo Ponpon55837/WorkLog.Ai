@@ -13,7 +13,6 @@ import {
   importedChangedFilesProvenanceSchema,
   importedChangedFilesSchema,
   importedConventionWithdrawalSchema,
-  importedEventDetailsSchema,
   importedKnowledgePageSectionsSchema,
   importedKnowledgeReviewSchema,
   importedKnowledgeSnapshotSchema,
@@ -33,6 +32,11 @@ interface ColumnShape {
 /** A column whose shape `createProjectDataRowChecker` checks on the file's row; masking never changes its value. */
 type CheckedWithRow = "row checker";
 
+/** A column whose readers take any JSON value. */
+type AnyJson = "any JSON";
+
+type Shape = ColumnShape | CheckedWithRow | AnyJson;
+
 type JsonColumn<Table extends ProjectDataTable> = Extract<
   (typeof PROJECT_DATA_EXPORT_COLUMNS)[Table][number],
   `${string}_json`
@@ -41,7 +45,7 @@ type JsonColumn<Table extends ProjectDataTable> = Extract<
 /** Every exported JSON column has an entry, so a column added without one does not compile. */
 type ImportedJsonShapes = {
   readonly [Table in ProjectDataTable as [JsonColumn<Table>] extends [never] ? never : Table]: {
-    readonly [Column in JsonColumn<Table>]: ColumnShape | CheckedWithRow;
+    readonly [Column in JsonColumn<Table>]: Shape;
   };
 };
 
@@ -67,11 +71,11 @@ const OPTIONAL_VERIFICATION: ColumnShape = {
   schema: importedVerificationSchema.nullable(),
   expected: VERIFICATION_EXPECTED,
 };
-const SNAPSHOT_EXPECTED =
-  "不是有效的知識內容：必須是物件，title、body 若有就是文字，tags、references、appliesTo 若有就是文字清單。";
+const SNAPSHOT_EXPECTED = "不是有效的知識內容：必須是物件。";
 const PAGE_SECTIONS: ColumnShape = {
   schema: importedKnowledgePageSectionsSchema,
-  expected: "不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 是文字清單。",
+  expected:
+    "不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 若有就是文字清單。",
 };
 const REPORT_BLOCKS: ColumnShape = {
   schema: importedReportBlocksSchema,
@@ -85,15 +89,16 @@ const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
     changed_files_json: { schema: importedChangedFilesSchema, expected: "必須是清單。" },
     changed_files_provenance_json: {
       schema: importedChangedFilesProvenanceSchema,
-      expected: "不是有效的檔案來源：必須是清單，每筆有文字的 path，sources 是文字清單，references 若有也是。",
+      expected: "不是有效的檔案來源：必須是清單，每筆有文字的 path，sources 是文字清單，references 若有就是清單。",
     },
     changed_file_changes_json: {
       schema: importedChangedFileChangesSchema,
-      expected: "不是有效的檔案變更：必須是清單，每筆有文字的 path 和 status，previousPath 若有就是文字。",
+      expected: "不是有效的檔案變更：必須是清單，每筆有文字的 path，previousPath 若有就是文字。",
     },
     verification_json: OPTIONAL_VERIFICATION,
   },
-  work_events: { details_json: { schema: importedEventDetailsSchema, expected: "必須是物件或清單。" } },
+  // No reader looks for more than a field of it, and a value without one has none.
+  work_events: { details_json: "any JSON" },
   session_verification_updates: { previous_json: OPTIONAL_VERIFICATION, resulting_json: VERIFICATION },
   session_work_summary_updates: {
     work_summary_json: UPDATE_LOG_CELL,
@@ -106,11 +111,11 @@ const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
     applies_to_json: APPLIES_TO,
     review_json: {
       schema: importedKnowledgeReviewSchema,
-      expected: "不是有效的待確認紀錄：必須是物件，有文字的 reason 和 at，sessionId 若有就是文字。",
+      expected: "不是有效的待確認紀錄：必須是物件，at、sessionId 若有就是文字。",
     },
     convention_withdrawal_json: {
       schema: importedConventionWithdrawalSchema,
-      expected: "不是有效的慣例撤回紀錄：必須是物件，有文字的 at、by 和 reason。",
+      expected: "不是有效的慣例撤回紀錄：必須是物件，at 是時間，by 和 reason 是文字。",
     },
   },
   knowledge_pages: { sections_json: PAGE_SECTIONS },
@@ -147,25 +152,23 @@ const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
   agent_review_requests: {
     completion_pages_json: {
       schema: importedAgentReviewPagesSchema,
-      expected: "不是有效的知識頁清單：每筆有文字的 slug 和 title，reasons 是文字清單。",
+      expected: "不是有效的知識頁清單：每筆有文字的 slug 和 title，reasons 是清單。",
     },
   },
   agent_review_submissions: {
     results_json: {
       schema: importedAgentReviewResultsSchema,
-      expected: "不是有效的審查結果：必須是清單，每筆有文字的 itemKind、itemId 和 outcome。",
+      expected: "不是有效的審查結果：必須是清單，每筆有文字的 itemKind 和 itemId。",
     },
   },
 };
 
 /** The same table by column, built once: the check runs for every row of a file. */
 const TABLE_SHAPES = new Map(
-  Object.entries(IMPORTED_JSON_SHAPES).map(
-    ([table, columns]: [string, Record<string, ColumnShape | CheckedWithRow>]) => [
-      table,
-      Object.entries(columns).flatMap(([column, shape]) => (shape === "row checker" ? [] : [{ column, ...shape }])),
-    ],
-  ),
+  Object.entries(IMPORTED_JSON_SHAPES).map(([table, columns]: [string, Record<string, Shape>]) => [
+    table,
+    Object.entries(columns).flatMap(([column, shape]) => (typeof shape === "string" ? [] : [{ column, ...shape }])),
+  ]),
 );
 
 function hasShape(value: string, { schema }: ColumnShape): boolean {
