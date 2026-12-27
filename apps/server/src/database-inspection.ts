@@ -80,6 +80,18 @@ function countForeignKeyViolations(database: ReadOnlySqliteDatabase): number {
   }
 }
 
+/** What reading the whole file finds: whether SQLite calls it sound, and the rows that break a foreign key, if any. */
+function checkWholeFile(
+  database: ReadOnlySqliteDatabase,
+): Pick<ReadOnlyDatabaseInspection, "integrity" | "foreignKeyViolations"> {
+  const checks = database.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check?: unknown }>;
+  const foreignKeyViolations = countForeignKeyViolations(database);
+  return {
+    integrity: checks.length > 0 && checks.every((row) => row.integrity_check === "ok") ? "ok" : "failed",
+    ...(foreignKeyViolations > 0 ? { foreignKeyViolations } : {}),
+  };
+}
+
 export async function inspectDatabaseReadOnlyMetadata(
   databasePath: string,
   options: { checkIntegrity?: boolean } = {},
@@ -140,19 +152,12 @@ export async function inspectDatabaseReadOnlyMetadata(
       ?.freelist_count;
     const reclaimableBytes = Number(pageSize ?? 0) * Number(freePages ?? 0);
 
-    let integrity: ReadOnlyDatabaseInspection["integrity"];
-    let foreignKeyViolations = 0;
-    if (options.checkIntegrity) {
-      const checks = database.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check?: unknown }>;
-      integrity = checks.length > 0 && checks.every((row) => row.integrity_check === "ok") ? "ok" : "failed";
-      foreignKeyViolations = countForeignKeyViolations(database);
-    }
+    const checked = options.checkIntegrity ? checkWholeFile(database) : {};
 
     return {
-      state: integrity === "failed" ? "unhealthy" : "ok",
+      state: checked.integrity === "failed" ? "unhealthy" : "ok",
       bytes,
-      ...(integrity ? { integrity } : {}),
-      ...(foreignKeyViolations > 0 ? { foreignKeyViolations } : {}),
+      ...checked,
       schemaVersion,
       ...(maintenanceTable ? { maintenance: maintenance ?? null } : {}),
       ...(Number.isSafeInteger(reclaimableBytes) && reclaimableBytes >= 0 ? { reclaimableBytes } : {}),
