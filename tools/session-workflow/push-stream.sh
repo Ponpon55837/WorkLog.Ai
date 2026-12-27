@@ -24,7 +24,10 @@ for i in 1 2 3; do
 # v5 (12-26): a batch branch's push skips tier L (only the integration branch or a [scale-l] title runs it), and the
 # approval table needs those numbers, so it is dispatched here.
 if [ -n "${ok:-}" ]; then
-  case $br in claude/backend-redesign-1.8-*)
+  # v6 (12-26): the push runs tier L itself when the head commit's title holds [scale-l] (scale-bench-l.yml, job switch);
+  # dispatching it again ran two 70-minute jobs side by side, and one was cut off at its time limit.
+  title=$(git -C "$wt" log -1 --format=%s "$sha")
+  case $br:$title in *"[scale-l]"*) echo "push-stream: the push itself runs tier L" ;; claude/backend-redesign-1.8-*)
     gh api -X POST repos/Ponpon55837/WorkLog.Ai/actions/workflows/scale-bench-l.yml/dispatches -f "ref=$br" && echo "push-stream: tier L dispatched on $br" || { echo "push-stream: pushed, but tier L was NOT dispatched" >&2; exit 7; };;
   esac
   exit 0

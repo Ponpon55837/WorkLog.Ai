@@ -7,6 +7,7 @@
 #   pass <=> clean worktree, every group exits 0, and files run = files asked for (one that did not load is not a pass)
 S=$(cd "$(dirname "$0")" && pwd); wt=$(cd "$1" && pwd) || exit 2; shift; cd "$wt" || exit 2
 [ $# -gt 0 ] || { echo "vt: 沒有指定測試檔"; exit 2; }
+mapfile -t uniq < <(printf '%s\n' "$@" | sort -u); set -- "${uniq[@]}"   # 12-27: overlapping globs named 4 files twice and an all-green run read as FAIL
 [ -z "$(git status --porcelain)" ] || { echo "vt: 工作目錄不乾淨，結果不能算在這個提交上"; exit 2; }
 # 12-26: four large runs at once on 4 cores turned 15 tests red by their time limits; alone the first of them passed whole.
 #   |files| > 20 => one at a time (each run already uses every core). A small run does not wait.

@@ -18,8 +18,10 @@ P=$(git rev-parse --show-toplevel)/node_modules/.bin/prettier
 T=$(git rev-parse --show-toplevel); export P T
 one() { git show "$1:$2" | "$P" --check --ignore-path "$T/.prettierignore.$1" --stdin-filepath "$2" >/dev/null 2>&1 || { [ $? = 2 ] || echo "${1:0:8} $2"; }; }; export -f one
 trap 'rm -f "$T"/.prettierignore.[0-9a-f]*' EXIT
-for c in $(git rev-list "$base..$sha"); do git show "$c:.prettierignore" > "$T/.prettierignore.$c"; done
-fmtbad=$(for c in $(git rev-list --reverse "$base..$sha"); do git diff-tree --no-commit-id --name-only -r -z --diff-filter=AM "$c" | sed -z "s/^/$c\n/"; done | tr '\n' '\0' | xargs -0 -n2 -P4 bash -c 'one "$1" "$2"' _)
+# v13 (12-27): the same commits check-range.sh asks about, each against its first parent: what a merge brings in is judged by
+# the merge's own tree. One commit in the middle of 102 had a file its successor formatted; its history cannot be rewritten.
+for c in $(git rev-list --first-parent "$base..$sha"); do git show "$c:.prettierignore" > "$T/.prettierignore.$c"; done
+fmtbad=$(for c in $(git rev-list --first-parent --reverse "$base..$sha"); do git diff-tree --name-only -r -z --diff-filter=AM "$c^1" "$c" | sed -z "s/^/$c\n/"; done | tr '\n' '\0' | xargs -0 -n2 -P4 bash -c 'one "$1" "$2"' _)
 [ -z "$fmtbad" ] || { echo -e "merge-ff: these commits are not formatted:\n$fmtbad"; exit 9; }
 # v5 (12-21, user: re-gate by change impact, but prove it by program): every commit brought in needs a passing gate
 # record for its (tree, parent tree), and the tip a head-full record, in S/gates/ledger.jsonl (S/gates/check-range.sh).
