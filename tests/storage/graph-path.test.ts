@@ -60,14 +60,24 @@ function deadLinks(f: Fixture, from: string, count: number, prefix: string) {
   f.db.exec("COMMIT");
 }
 
-/** `count` Sessions of a project that list `files`: one through the product, the others copied from it as rows. */
-function manySessions(f: Fixture, owner: { id: string; root: string }, key: string, count: number, files: string[]) {
+/**
+ * `count` Sessions of a project that list `files`: one of the first day through the product, the others copied from it
+ * as rows of `day`.
+ */
+function manySessions(
+  f: Fixture,
+  owner: { id: string; root: string },
+  key: string,
+  count: number,
+  files: string[],
+  day = 2,
+) {
   const first = f.finalize(owner, key, { completedAt: at(1), files });
   const add = copyRows(f.db, "sessions", f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(first) as never);
   f.db.exec("BEGIN");
   for (let index = 1; index < count; index += 1) {
     const id = `${key}-${String(index).padStart(5, "0")}`;
-    add({ id, idempotency_key: id, external_session_id: null, completed_at: at(2) });
+    add({ id, idempotency_key: id, external_session_id: null, completed_at: at(day) });
   }
   f.db.exec("COMMIT");
   return first;
@@ -510,6 +520,46 @@ describe("graph path search", () => {
           completeness: { state: "complete" },
         });
       }
+    });
+
+    it("is read from the smaller end though neither end fits the meter, whichever end is asked from", () => {
+      const f = fixture();
+      const owner = f.project("both-large");
+      // Newest first, only the smaller file reaches the shared Sessions within the meter.
+      manySessions(f, owner, "large", 1_100, ["src/large.ts"], 5);
+      manySessions(f, owner, "shared", 300, ["src/large.ts", "src/small.ts"], 4);
+      manySessions(f, owner, "small", 1_050, ["src/small.ts"], 3);
+      for (const ends of bothWays(`file:${owner.id}:src/large.ts`, `file:${owner.id}:src/small.ts`)) {
+        const reason = "300 筆 Session 同時修改了這兩個檔案";
+        expect(ask(f, { ...ends, includeDerived: true })).toMatchObject({
+          found: true,
+          steps: [{ reason }],
+          completeness: { state: "complete" },
+        });
+      }
+    });
+
+    it("gives both directions one answer at every meter and size, for only the smaller end is read", () => {
+      const random = mulberry32(659);
+      const outcomes = { found: 0, none: 0 };
+      for (let world = 0; world < 20; world += 1) {
+        const f = fixture();
+        const owner = f.project("sizes");
+        const [large, shared, small] = [60, 12, 40].map((most) => 3 + Math.floor(random() * most));
+        manySessions(f, owner, "large", large! + small!, ["src/large.ts"], 5);
+        manySessions(f, owner, "shared", shared!, ["src/large.ts", "src/small.ts"], 2 + Math.floor(random() * 4));
+        manySessions(f, owner, "small", small!, ["src/small.ts"], 3);
+        for (let question = 0; question < 10; question += 1) {
+          const budget = { maxEdges: 1 + Math.floor(random() * (small! + shared! - 1)) };
+          const [there, back] = bothWays(`file:${owner.id}:src/large.ts`, `file:${owner.id}:src/small.ts`).map((ends) =>
+            searchWith(f, budget, { ...ends, includeDerived: true }),
+          );
+          const { steps, ...answer } = there!;
+          expect(back).toMatchObject({ ...answer, steps: steps.map(({ reason }) => ({ reason })) });
+          outcomes[there!.found ? "found" : "none"] += 1;
+        }
+      }
+      expect(Math.min(...Object.values(outcomes))).toBeGreaterThan(20);
     });
 
     it("stays within the meter between two files 10,000 Sessions changed, and says what it did not prove", () => {
