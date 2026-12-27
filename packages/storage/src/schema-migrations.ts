@@ -2949,12 +2949,12 @@ const MIGRATIONS: SchemaMigration[] = [
     // (`DERIVED_TABLES`): no row is filled in here, the path projection builds it from the facts.
     sql: `CREATE TABLE knowledge_applies (
         knowledge_id TEXT NOT NULL,
-        project_id TEXT NOT NULL,
+        project INTEGER NOT NULL,
         status TEXT NOT NULL,
         key_hash INTEGER NOT NULL,
         PRIMARY KEY (knowledge_id, key_hash)
       ) WITHOUT ROWID;
-      CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project_id);`,
+      CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project);`,
   },
 ];
 

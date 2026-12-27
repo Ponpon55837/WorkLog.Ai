@@ -12,6 +12,7 @@ import { throughIndex } from "../database-schema.js";
 import { projectionReadState, type ProjectionReadState } from "../projector/read-gate.js";
 import { SESSION_PATHS } from "../projector/session-paths.js";
 import type { PathContext } from "../search-text.js";
+import { PROJECT_NUMBER_SQL } from "./single-candidate.js";
 import { windowHit } from "./scan-window.js";
 
 export interface AppliesToCandidateRow {
@@ -62,7 +63,7 @@ export class AppliesToCandidates {
          FROM (SELECT DISTINCT a.knowledge_id AS id
                FROM json_each(?) wanted CROSS JOIN ${throughIndex("idx_knowledge_applies_key", "a")}
                  ON a.key_hash = wanted.value AND a.status IN (${this.statuses.map(() => "?").join(", ")})
-                   ${given.length > 0 ? "AND a.project_id = ?" : ""}) candidate
+                   ${given.length > 0 ? `AND a.project = ${PROJECT_NUMBER_SQL}` : ""}) candidate
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = candidate.id ${join}
          WHERE ${where}
          ORDER BY k.updated_at DESC, k.walk_seq DESC`,

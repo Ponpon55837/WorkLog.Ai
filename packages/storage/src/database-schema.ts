@@ -332,7 +332,7 @@ export const NAMED_READ_INDEXES = {
   // The Knowledge whose appliesTo may cover a path (migration 81); the primary key it carries holds the Knowledge id.
   idx_knowledge_applies_key: {
     table: "knowledge_applies",
-    sql: "CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project_id)",
+    sql: "CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project)",
   },
   idx_knowledge_project_status_updated_walk: {
     table: "knowledge",
