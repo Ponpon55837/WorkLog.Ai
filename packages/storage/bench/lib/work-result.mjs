@@ -74,14 +74,15 @@ export function compressTimestamps(text) {
 }
 
 /**
- * Random directories replaced by their placeholders.
+ * Random directories replaced by their placeholders, also as a path is stored to compare it: in lower case.
  * @param {string} text
  * @param {ReadonlyArray<readonly [string, string]>} placeholders
  * @returns {string}
  */
 function replacePaths(text, placeholders) {
   let replaced = text;
-  for (const [directory, placeholder] of placeholders) replaced = replaced.replaceAll(directory, placeholder);
+  for (const [directory, placeholder] of placeholders)
+    for (const spelling of [directory, directory.toLowerCase()]) replaced = replaced.replaceAll(spelling, placeholder);
   return replaced;
 }
 
