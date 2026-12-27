@@ -1179,7 +1179,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_agent_review_context", {
     title: "Get Agent review context",
     description:
-      "Start processing an Agent review request (the newest open one of projectRoot, or requestId) and return one page of its snapshot items, filled up to the answer's size (about 24,000 characters), so its item count varies: decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state and overlaps. The first page (no cursor) also carries existingKnowledge (titles grouped by status and kind, at most 12,000 characters). Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once. A completeness that names the candidates.overlap window means the overlaps compared only the newest 1,000 records. truncated fields need work_get_session. " +
+      "Start processing an Agent review request (the newest open one of projectRoot, or requestId) and return one page of its snapshot items, as many as fit an answer (about 24,000 characters); when the database is busy, call once again as is: decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state and overlaps. The first page (no cursor) also carries existingKnowledge (titles grouped by status and kind, at most 12,000 characters). Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once. A completeness that names the candidates.overlap window means the overlaps compared only the newest 1,000 records. truncated fields need work_get_session. " +
       agentReviewContract(language),
     inputShape: agentReviewContextQuerySchemaBase.shape,
     schema: agentReviewContextQuerySchema,
@@ -1713,7 +1713,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_knowledge_candidate_context", {
     title: "Get Knowledge candidate context",
     description:
-      "Start processing a Knowledge candidate request (the newest open one of projectRoot, or requestId) and return its source Sessions within one answer (about 24,000 characters): each Session's stored item counts (sections), as much of workSummary (decisions, then outcomes, then nextSteps) as its share holds, or the start of its summary when all three are empty, and hasHandoff. A Session marked truncated is incomplete: read it in full with work_get_session (view handoff, also for scope and verification) before proposing candidates from it. unlistedSessionCount and unavailableSessionCount (voided) count the sources not shown. Plus existingKnowledge: titles grouped by status (active, archived, rejected, proposed) and kind, covering the project's Knowledge, rejected candidates and candidates still proposed from earlier requests, so proposals neither repeat nor revive them. Failed or interrupted requests can be processed again. " +
+      "Start processing a Knowledge candidate request (the newest open one of projectRoot, or requestId) and return its source Sessions within one answer (about 24,000 characters): each Session's stored item counts (sections), as much of workSummary (decisions, then outcomes, then nextSteps) as its share holds, or the start of its summary when all three are empty, and hasHandoff. A Session marked truncated is incomplete: read it in full with work_get_session (view handoff, also for scope and verification) before proposing candidates from it. unlistedSessionCount and unavailableSessionCount (voided) count the sources not shown. Plus existingKnowledge: titles by status (active, archived, rejected, proposed) and kind, with rejected candidates and those still proposed from earlier requests, so proposals neither repeat nor revive them. Failed or interrupted requests can be processed again; when the database is busy, call once again as is. " +
       implementationDetail,
     inputShape: knowledgeCandidateContextQuerySchemaBase.shape,
     schema: knowledgeCandidateContextQuerySchema,
@@ -2131,7 +2131,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_apply_metadata_backfill", {
     title: "Apply session metadata backfill",
     description:
-      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, with the context's requestId; it completes once no gap is left. Updates are policy-gated and create no Session; duplicate sessionIds are returned as failures after the first occurrence is processed. Receipt: code → 0-based places in updates (project_changed: resend). " +
+      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, with the context's requestId; it completes once no gap is left. Updates are policy-gated and create no Session; duplicate sessionIds are returned as failures after the first occurrence is processed. Receipt: code → 0-based places in updates (project_changed: resend). outcome skipped: the whole batch, nothing written. " +
       implementationDetail +
       " " +
       metadataBackfillContract,
