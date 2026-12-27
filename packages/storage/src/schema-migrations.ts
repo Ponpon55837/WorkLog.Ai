@@ -3153,6 +3153,9 @@ const MIGRATIONS: SchemaMigration[] = [
           WHEN 'passed' THEN CASE WHEN json_array_length(verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
           WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
           ELSE 'not_supplied' END <> 'in_progress';
+      -- The triggers of sessions ask by it whether a page has a position at or after a Session (REACHED_BY_A_PAGE).
+      CREATE INDEX idx_knowledge_pages_position
+        ON knowledge_pages(project_id, covered_through_completed_at, covered_through_session_id);
       CREATE INDEX idx_knowledge_pages_project_walk ON knowledge_pages(project_id, walk_seq, id);
       CREATE TABLE knowledge_page_state (
         walk_seq INTEGER PRIMARY KEY,
