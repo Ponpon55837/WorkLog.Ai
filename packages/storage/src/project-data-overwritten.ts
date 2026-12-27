@@ -3,7 +3,7 @@ import { privateStretchesOf, type ProjectDataRow } from "@work-intelligence/core
 import { importedForm } from "./project-data-stored-lists.js";
 import { byIdList, idListJson, SESSION_EVENTS_FROM } from "./query/single-candidate.js";
 import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "./secret-redaction.js";
-import { insertEvent, serverFact } from "./server-facts.js";
+import { HISTORY_EVENT_SQL, insertEvent, serverFact } from "./server-facts.js";
 import { storedShape } from "./stored-json-shapes.js";
 
 type Details = Record<string, unknown>;
@@ -120,8 +120,7 @@ function heldInNotes(db: DatabaseSync, sessionIds: Iterable<string>): Set<string
   const notes = db
     .prepare(
       `SELECT e.session_id, e.details_json FROM ${byIdList("idx_events_session_occurred", "e")} ON e.session_id = ids.value
-       WHERE e.origin IS NOT NULL AND json_valid(e.details_json)
-         AND json_extract(e.details_json, '$.field') IN (SELECT value FROM json_each(?))`,
+       WHERE ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.field') IN (SELECT value FROM json_each(?))`,
     )
     .iterate(idListJson(sessionIds), NOTED_FIELDS) as Iterable<{ session_id: string; details_json: string }>;
   for (const note of notes) {
@@ -148,8 +147,8 @@ export function hideInImportNotes(db: DatabaseSync, ids: Iterable<string>): void
   const notes = db
     .prepare(
       `SELECT e.id, e.details_json AS details, s.title FROM ${SESSION_EVENTS_FROM}
-       WHERE e.origin IS NOT NULL AND json_valid(e.details_json)
-         AND json_extract(e.details_json, '$.field') = 'title' AND json_extract(e.details_json, '$.source') = 'import'`,
+       WHERE ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.field') = 'title'
+         AND json_extract(e.details_json, '$.source') = 'import'`,
     )
     .all(idListJson(ids)) as Array<{ id: string; details: string; title: string }>;
   const update = db.prepare("UPDATE work_events SET details_json = ? WHERE id = ?");

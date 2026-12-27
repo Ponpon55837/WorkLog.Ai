@@ -499,7 +499,7 @@ import {
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
-import { deleteEventsExceptServerFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
+import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
@@ -3147,12 +3147,8 @@ export class WorkIntelligenceStore {
           ...(preservesSegmentBase ? [SEGMENT_BASE_FIELD] : []),
           // Where the work began is said once and kept: completing the record does not rewrite it.
           START_SOURCE_FIELD,
-          // So is what an earlier completion or correction replaced.
-          "git",
-          EVIDENCE_SUMMARY_FIELD,
         ];
-        // Only a fact the server wrote is kept: an event of the same field that an Agent sent is replaced like the rest.
-        deleteEventsExceptServerFacts(this.db, sessionId, keptEventFields);
+        deleteReplacedEvents(this.db, sessionId, keptEventFields);
         if (completes(rewritten.verification, sanitizedVerification?.value)) {
           // G as the record held it before the update above.
           const held = {
