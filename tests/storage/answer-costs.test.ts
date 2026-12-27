@@ -307,6 +307,7 @@ describe("scale-answer-costs.json", () => {
       ["graph (first page)", "growth"],
       ["graph (path search)", "rows"],
       ["fileHistory (hot file)", "growth"],
+      ["fileHistory (hot file)", "rows"],
       ["hotspots (date range)", "growth"],
       ["hotspots (date range)", "rows"],
       ["sessions.list (query)", "growth"],

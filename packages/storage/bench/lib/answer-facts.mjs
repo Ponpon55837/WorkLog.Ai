@@ -75,14 +75,38 @@ export function fileSessionsFacts(db, { projectId, path }) {
 }
 
 /**
+ * The rules a file's history chooses from: the active Knowledge of the project whose `appliesTo` covers the file, those
+ * that only name a file of the same name elsewhere, and the parts of the path each rule is sought by. A rule of the
+ * synthetic data has one entry, a path or a folder with everything under it.
+ * @param {DatabaseSync} db
+ * @param {{ projectId: string, path: string }} file
+ * @returns {AnswerFacts}
+ */
+function ruleFacts(db, { projectId, path }) {
+  const parts = path.toLowerCase().split("/");
+  const rules = `SELECT COUNT(DISTINCT k.id) FROM knowledge k, json_each(k.applies_to_json) entry
+                  WHERE k.project_id = ? AND k.status = 'active' AND `;
+  const covers = "lower(?) GLOB lower(entry.value)";
+  const applicableRules = countOf(db, rules + covers, projectId, path);
+  const named = countOf(
+    db,
+    `${rules}(${covers} OR lower('/' || entry.value) GLOB '*/' || ?)`,
+    projectId,
+    path,
+    parts[parts.length - 1],
+  );
+  return { applicableRules, sameNameRules: named - applicableRules, pathParts: new Set(parts).size };
+}
+
+/**
  * What the history of one file counts: its live Sessions, how they were verified, those without a decision, those that
- * changed many files, their pending items, and how the Sessions wrote the path.
+ * changed many files, their pending items, how the Sessions wrote the path, and the rules it chooses from.
  * @param {DatabaseSync} db
  * @param {{ projectId: string, path: string }} file
  * @returns {AnswerFacts}
  */
 export function fileHistoryFacts(db, { projectId, path }) {
-  return /** @type {AnswerFacts} */ (
+  const sessions = /** @type {AnswerFacts} */ (
     /** @type {unknown} */ (
       db
         .prepare(
@@ -99,6 +123,7 @@ export function fileHistoryFacts(db, { projectId, path }) {
         .get(projectId, path)
     )
   );
+  return { ...sessions, ...ruleFacts(db, { projectId, path }) };
 }
 
 /**
