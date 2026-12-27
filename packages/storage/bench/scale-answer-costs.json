@@ -466,9 +466,7 @@
       },
       {
         "statement": "feedback of the ranked Knowledge",
-        "match": [
-          "AS confirmed FROM json_each("
-        ],
+        "match": ["AS confirmed FROM json_each("],
         "perRow": [
           {
             "fact": "knowledge",
