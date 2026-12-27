@@ -899,13 +899,14 @@ export class AgentReviewService {
 
   private open(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult {
     catchUpStaleness(this.db);
-    const answered = this.answeredBefore(projectId, idempotencyKey);
-    if (answered) return answered;
-    const snapshotNow = readAhead(this.db, () => this.snapshot(projectId));
+    const read = () => this.snapshot(projectId);
+    // Read only for a call that seems to open one. The answer itself is given under the lock, where a stalled request
+    // has been marked.
+    const snapshotNow = this.answeredBefore(projectId, idempotencyKey) ? read : readAhead(this.db, read);
     return runImmediateTransaction(this.db, (): CreateAgentReviewRequestResult => {
       this.recoverStale();
-      const concurrent = this.answeredBefore(projectId, idempotencyKey);
-      if (concurrent) return concurrent;
+      const answered = this.answeredBefore(projectId, idempotencyKey);
+      if (answered) return answered;
       const snapshot = snapshotNow();
       if (snapshot.items.length === 0) {
         if (snapshot.unchecked) return { outcome: "agent_review_unchecked", projectId, unchecked: snapshot.unchecked };
