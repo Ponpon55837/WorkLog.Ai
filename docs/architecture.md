@@ -137,7 +137,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 
 沒有列入登錄表的上限有三類：
 
-- 純顯示上限（`context-recall-service.ts` 的 `RECENT_DECISION_LIMIT`、`report-service.ts` 的 `REPORT_PENDING_DECISION_LIMIT`）只決定一個區塊最多顯示幾筆，已在 `tests/storage/fixtures/query-contract-allowlist.json` 標明並附理由；其餘每一個查詢上限都必須對應登錄表的一列，由 `tests/storage/window-registry.test.ts` 交叉檢查。
+- 純顯示上限（`context-recall-service.ts` 的 `RECENT_DECISION_LIMIT`、`report-service.ts` 的 `REPORT_PENDING_DECISION_LIMIT`）只決定一個區塊最多顯示幾筆，已在 `tests/storage/fixtures/` 的 `not-read-window-constants.json`（前者）與 `query-contract-allowlist.json`（後者）標明；其餘每一個查詢上限都必須對應登錄表的一列，由 `tests/storage/window-registry.test.ts` 交叉檢查。
 - 寫入端上限（例如 `MAX_PARSED_CHANGED_FILES` 200、`MAX_STORED_APPLIES_TO_ENTRIES` 100、`MAX_MENTIONS` 50）限制的是輸入，不是讀取。
 
 ### 讀取計量（meter）：三種形式

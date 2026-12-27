@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
-import { SESSION_NOT_IN_PROGRESS_SQL } from "../../packages/storage/src/session-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { ledgerKeyProblems } from "../helpers/ledger-key.js";
 import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
@@ -648,83 +647,13 @@ const normalized = (sql: string) => sql.replace(/\s+/g, " ").trim();
 /** The ledger key of one statement of one read. */
 const statementKey = (read: string, sql: string) => `${read} | ${sql}`;
 
-/** The columns a Session row maps, as every read of Sessions names them (#659 U1, projection). */
-const SESSION_COLUMNS_SQL =
-  "s.id, s.project_id, s.external_session_id, s.idempotency_key, s.title, s.summary, s.work_summary_json, s.status, s.execution_status, s.completed_at, s.created_at, s.commit_sha, s.git_branch, s.checkout, s.changed_files_json, s.changed_files_provenance_json, s.changed_file_changes_json, s.verification_json, s.voided_at, s.void_reason, s.started_at, s.updated_at, s.changed_files_confirmed, s.redaction_count, s.agent_client, s.agent_model";
-
-/** The cross-project Session walks, by normalized text. */
-const WALK = {
-  /** The Session list's page: a limit and an offset. */
-  LIST_PAGE: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND s.project_id IN
-    (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY
-    s.completed_at DESC, s.walk_seq DESC LIMIT ? OFFSET ?`,
-  ),
-  /** The Session list's cursor page. */
-  LIST_CURSOR: normalized(
-    `SELECT s.id, s.project_id, s.external_session_id, s.idempotency_key, s.title, s.summary,
-    s.work_summary_json, s.status, s.execution_status, s.completed_at, s.created_at, s.commit_sha, s.git_branch, s.checkout,
-    s.changed_files_json, s.changed_files_provenance_json, s.changed_file_changes_json, s.verification_json,
-    s.voided_at, s.void_reason, s.started_at, s.updated_at, s.changed_files_confirmed, s.redaction_count,
-    s.agent_client, s.agent_model, s.walk_seq FROM sessions s INDEXED BY idx_sessions_completed WHERE
-    s.voided_at IS NULL AND s.project_id IN (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE
-    p.status = 'tracked') ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ?`,
-  ),
-  /** The newest Sessions (the dashboard, a context without a project root). */
-  RECENT_SESSIONS: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND s.project_id IN
-    (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY
-    s.completed_at DESC, s.walk_seq DESC LIMIT ?`,
-  ),
-  /** The newest recorded decisions of a context without a project root. */
-  RECENT_DECISIONS: normalized(
-    `SELECT s.id, s.title, s.completed_at, json_extract(s.work_summary_json, '$.decisions') AS decisions_json
-    FROM sessions s INDEXED BY idx_sessions_completed WHERE s.project_id IN (SELECT p.id FROM projects p INDEXED
-    BY idx_projects_status_id WHERE p.status = 'tracked') AND s.voided_at IS NULL AND
-    json_valid(s.work_summary_json) AND json_type(s.work_summary_json, '$.decisions') = 'array' AND
-    json_array_length(s.work_summary_json, '$.decisions') > 0 ORDER BY s.completed_at DESC, s.walk_seq DESC
-    LIMIT 12`,
-  ),
-  /** A report's Sessions started in its period. */
-  REPORT_STARTED: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL} AND s.completed_at >= ? AND s.started_at >= ? AND s.started_at < ? AND s.project_id IN (SELECT
-    p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY s.completed_at
-    DESC, s.walk_seq DESC LIMIT ?`,
-  ),
-  /** A report's evidence page: Sessions completed in its period. */
-  REPORT_COMPLETED: normalized(
-    `SELECT ${SESSION_COLUMNS_SQL} FROM sessions s INDEXED BY idx_sessions_completed WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL} AND s.completed_at >= ? AND s.completed_at < ? AND s.project_id IN (SELECT p.id FROM projects
-    p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked') ORDER BY s.completed_at DESC, s.walk_seq
-    DESC LIMIT ?`,
-  ),
-};
-
 /**
- * The statements that do not meet E1 yet, each named by its read and its normalized text: a cross-project Session walk
- * follows `idx_sessions_completed` in time order over every project and drops the rows of the projects out of scope,
- * so each row outside the scope adds work (7 to 70 VM steps a row). Phase 3's list projection reads the scope's range
- * of one index instead (#659, phase-3 inputs E1-E4). The ledger is by statement: every other statement of a listed
- * read is still held to E1. It only shrinks: an entry whose statement meets E1 fails the last test and is removed. E2
- * compares a read's whole added work, which these walks meet, so no entry names it.
+ * The statements that do not meet E1 yet, each named by its read and its normalized text. None is left: the cross-project
+ * Session walks read the scope's range of one index. The ledger is by statement: every other statement of a listed read
+ * is still held to E1. It only shrinks: an entry whose statement meets E1 fails the last test and is removed. E2 compares
+ * a read's whole added work, so no entry names it.
  */
-const PHASE_3: ReadonlyArray<{ read: string; sql: string; issue: "#659"; reason: string }> = (
-  [
-    ["listSessionsPage (all projects)", WALK.LIST_PAGE],
-    ["listSessionsPage (all projects, page 20)", WALK.LIST_PAGE],
-    ["listSessionsByCursor (all projects)", WALK.LIST_CURSOR],
-    ["getDashboardSummary", WALK.RECENT_SESSIONS],
-    ["getContext (FTS and recent decisions) (prefix excluded)", WALK.RECENT_SESSIONS],
-    ["getContext (FTS and recent decisions) (prefix excluded)", WALK.RECENT_DECISIONS],
-    ["getReport (decisions, events, evidence) (first page)", WALK.REPORT_STARTED],
-    ["getReport (decisions, events, evidence) (deep page)", WALK.REPORT_COMPLETED],
-    ["getReport (decisions, events, evidence) (no hit)", WALK.REPORT_STARTED],
-  ] as const
-).map(([read, sql]) => ({
-  read,
-  sql,
-  issue: "#659",
-  reason: "Phase 3: a cross-project Session walk reads every project's Sessions by completion time.",
-}));
+const PHASE_3: ReadonlyArray<{ read: string; sql: string; issue: "#659"; reason: string }> = [];
 
 /** The listed statements by key. */
 const listed = new Set(PHASE_3.map(({ read, sql }) => statementKey(read, sql)));

@@ -66,6 +66,11 @@
             },
             "issue": "#659",
             "reason": "executions -> 1 at 400 on Node 26.14.0. The ceiling was checked one-sided before the ledger format, so a stale higher value was never compared from below; the two-sided check found it. Measured by tests/storage/read-budgets.test.ts (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "No growth is left: 1 statement and 127 VM steps at 40 Sessions and at 400, on Node 26.15.1. The page reads the range of its filter in one index instead of walking every Session. Measured by tests/storage/read-budgets.test.ts"
           }
         ]
       }
@@ -99,6 +104,11 @@
             },
             "issue": "#659",
             "reason": "executions -> 1 at 400 on Node 26.14.0. The ceiling was checked one-sided before the ledger format, so a stale higher value was never compared from below; the two-sided check found it. Measured by tests/storage/read-budgets.test.ts (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "No growth is left: 1 statement and 191 VM steps at 40 Sessions and at 400, on Node 26.15.1. The page reads the range of its filter in one index instead of walking every Session. Measured by tests/storage/read-budgets.test.ts"
           }
         ]
       }
