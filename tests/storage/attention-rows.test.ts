@@ -197,6 +197,27 @@ describe("the first rows of the waiting list", () => {
 });
 
 describe("what a Knowledge reminder is compared by", () => {
+  it("is told apart by the Session: of two put away, only the one with a later Session it was not seen with is back", () => {
+    const world = new AttentionWorld(db, truth, 7);
+    const project = world.project();
+    const change = (minute: number, file: string) =>
+      world.session(project, { at: instant(minute), decisions: 0, items: 0, missing: false, files: [file] });
+    const rules = ["src/a.ts", "src/b.ts"].map((path) => {
+      const id = world.knowledge(project);
+      db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(JSON.stringify([path]), id);
+      return id;
+    });
+    change(20, "src/a.ts");
+    change(20, "src/b.ts");
+    settleAttention(db);
+    for (const row of truth.rows()) putAway(world, row);
+    const waiting = () => shownReminders(read(world, { rows: 50 }).items).map(({ sourceId }) => sourceId);
+    expect(read(world, { rows: 50 })).toMatchObject({ total: 0, suppressedCount: 2 });
+    change(20, "src/b.ts");
+    settleAttention(db);
+    expect(waiting()).toEqual([rules[1]]);
+  });
+
   it(`names every later Session once, over ${HISTORIES} random histories`, { timeout: 115_000 }, () => {
     let named = 0;
     for (let seed = SEED; seed < SEED + HISTORIES; seed += 1) {
