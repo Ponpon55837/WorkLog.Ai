@@ -154,7 +154,7 @@ describe("report presentation REST boundary", () => {
     expect(await failure.json()).toEqual({ error: "Internal server error.", code: "internal_error" });
   });
   it.each([
-    ["report_summaries", "highlights_json", '[{"title":"","detail":"D","sourceSessionIds":[]}]', "id"],
+    ["report_summaries", "highlights_json", '[{"title":1,"detail":"D","sourceSessionIds":[]}]', "id"],
     ["report_summaries", "source_session_ids_json", "{", "id"],
     ["report_presentations", "state_json", '{"pinned":["no such section"]}', "summary_id"],
   ])("answers that a report whose %s.%s it cannot read is there and unreadable", async (table, column, json, key) => {

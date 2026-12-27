@@ -137,14 +137,15 @@ describe("redaction across write, export, import and db:redact", () => {
     expect(redactDatabase({ databasePath }).redactions.total).toBe(0);
   });
 
-  it("imports details written by hand or by another tool with only the masked string changed, on both import paths", () => {
+  it("stores details written by hand or by another tool as JSON.stringify writes them, masked, on both import paths", () => {
     const { store, projectId, root } = createSource();
     const bundle = store.exportProjectData({ type: "project", projectId });
     const event = bundle.tables.work_events.find((row) => String(row.details_json ?? "").includes("password"))!;
-    const foreign =
-      '{ "n": 9007199254740993, "f": 1e400, "a": 1.10, "d":"x", "d":"y",\n  "password":"Hunter2abcd", "password":"z", "\\u0041":"keep" }';
-    event.details_json = foreign;
-    const expected = foreign.replace('"Hunter2abcd"', '"[REDACTED:environment_secret]"');
+    // The first "password" is read by no parser: it is dropped with its value, and the one read is masked.
+    event.details_json =
+      '{ "n": 9007199254740993, "f": 1e400, "a": 1.10, "d":"x", "d":"y",\n  "password":"Shadowed1abcd", "password":"Hunter2abcd", "\\u0041":"keep" }';
+    const expected =
+      '{"n":9007199254740992,"f":null,"a":1.1,"d":"y","password":"[REDACTED:environment_secret]","A":"keep"}';
 
     const whole = new WorkIntelligenceStore(":memory:");
     stores.push(whole);
