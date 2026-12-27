@@ -4,7 +4,7 @@ import { importedForm } from "./project-data-stored-lists.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { byIdList, idListJson, SESSION_EVENTS_FROM } from "./query/single-candidate.js";
 import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "./secret-redaction.js";
-import { HISTORY_EVENT_SQL, insertEvent, serverFact } from "./server-facts.js";
+import { HISTORY_EVENT_SQL, insertServerFacts, serverFact, type ServerFact } from "./server-facts.js";
 import { storedShape } from "./stored-json-shapes.js";
 
 type Details = Record<string, unknown>;
@@ -190,13 +190,15 @@ export function noteReplacedValues(db: DatabaseSync, before: ReadonlyMap<string,
     db,
     replaced.map(({ was }) => String(was.id)),
   );
+  const notes: Array<{ sessionId: string; fact: ServerFact }> = [];
   for (const pair of replaced) {
     const sessionId = String(pair.was.id);
     for (const value of NOTED_VALUES) {
       if (!differs(pair, value.columns)) continue;
       const details = maskedDetails({ field: value.field, ...value.details(pair), source: "import" });
       if (held.has(heldKey(sessionId, value.field, value.held(details)[0]))) continue;
-      insertEvent(db, sessionId, serverFact({ type: "note", summary: value.summary, details, occurredAt: at }), at);
+      notes.push({ sessionId, fact: serverFact({ type: "note", summary: value.summary, details }) });
     }
   }
+  insertServerFacts(db, notes, at);
 }
