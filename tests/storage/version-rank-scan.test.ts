@@ -83,8 +83,7 @@ const LEDGER: Record<string, Classification[]> = {
   "metadata-backfill-service.ts metadata_backfill_requests status": [
     advances("cancel backfill"),
     now("read backfill"),
-    now("apply backfill"),
-    now("apply backfill"),
+    now("read backfill", "apply backfill"),
   ],
   "outstanding-cleanup-service.ts outstanding_items status": [advances("submit cleanup")],
   "outstanding-cleanup-service.ts outstanding_cleanup_requests status": [now("cancel cleanup"), now("submit cleanup")],
