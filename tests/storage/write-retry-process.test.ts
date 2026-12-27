@@ -72,9 +72,10 @@ describe.each(["record a rule", "save an editor's edits", "delete a Session"])(
       const killedAt = async (step: number) => {
         const path = base.copy();
         const worker = sandbox.spawnIpc(WORKER, [path, call.method, JSON.stringify(call.args), String(step)]);
+        await worker.waitFor("held");
         worker.markKilled();
+        worker.child.kill("SIGKILL");
         await worker.exited;
-        expect(worker.child.signalCode, worker.stderr()).toBe("SIGKILL");
 
         const store = base.openAt(path);
         const at = `killed after step ${step} of ${watched.steps.join(" | ")}`;
@@ -90,6 +91,7 @@ describe.each(["record a rule", "save an editor's edits", "delete a Session"])(
           else expect(await base.calls.send(store), at).toMatchObject(again);
         }
         expect(factsWithoutIdsAndTimes(store), at).toEqual(onceFacts);
+        expect(store.databaseHandle.prepare("PRAGMA integrity_check").get(), at).toEqual({ integrity_check: "ok" });
         expectCaughtUpProjections(store);
       };
       for (let run = 0; run < RUNS; run += PARALLEL)

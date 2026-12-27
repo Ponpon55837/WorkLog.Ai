@@ -22,8 +22,14 @@ function proposed(world: World) {
   return { source, candidateId: candidates[0]!.id };
 }
 
+type Judged = AgentReviewVerdict extends infer Each
+  ? Each extends AgentReviewVerdict
+    ? Omit<Each, "reason">
+    : never
+  : never;
+
 /** An Agent review whose one verdict is applied. */
-export function reviewed(world: World, verdict: Omit<AgentReviewVerdict, "reason">) {
+export function reviewed(world: World, verdict: Judged) {
   const { request } = expectOutcome(
     world.store.requestAgentReview({ projectRoot: world.root, idempotencyKey: "review" }),
     "agent_review_request",
@@ -46,7 +52,7 @@ export function confirmedByReview(world: World) {
   session(world, "doubter", 2, { contradictedKnowledgeIds: [knowledgeId] });
   const requestId = reviewed(world, { itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm" });
   const listed = expectOutcome(
-    world.store.listAgentReviewedKnowledge({ projectId: world.projectId }),
+    world.store.listAgentReviewedKnowledge({ projectRoot: world.root }),
     "agent_reviewed_knowledge",
   );
   return { knowledgeId, requestId, revision: listed.items[0]!.knowledgeRevision };
