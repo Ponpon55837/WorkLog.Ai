@@ -25,6 +25,23 @@ export const FIXTURE_EPOCH_MS = Date.parse("2026-12-01T00:00:00.000Z");
 /** Where the project roots live. One build at a time: the builder creates it and fails when it exists. */
 export const FIXTURE_ROOT = join(process.platform === "win32" ? tmpdir() : "/tmp", "wi-upgrade-fixture");
 
+/**
+ * The index columns of a schema 46 file that copy a stored time (`TimeColumnCopy`): a fact of that file, so it is listed
+ * here. The current build's `TIME_COLUMN_COPIES` names its own tables, which the old file does not have.
+ */
+export const SCHEMA_46_TIME_COPIES = ["search_chunks", "search_paths"].flatMap((table) =>
+  [
+    { value: "session", source: { table: "sessions", column: "completed_at", key: "id" } },
+    { value: "knowledge", source: { table: "knowledge", column: "updated_at", key: "id" } },
+  ].map(({ value, source }) => ({
+    table,
+    column: "doc_date",
+    key: "doc_id",
+    docType: { column: "doc_type", value },
+    source,
+  })),
+);
+
 /** Replaces this process's clock and random sources; `restart(epochMs)` starts both over. */
 export function pinFixtureInputs() {
   const require = createRequire(import.meta.url);
