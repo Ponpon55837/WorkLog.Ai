@@ -62,10 +62,11 @@ async function startSelfTestServer(): Promise<void> {
 
 async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
   const storeAccess = new McpStoreAccess(
-    (atStart) => {
+    databasePath,
+    (opening) => {
       const store = new WorkIntelligenceStore(databasePath, {
         backup: backupOptionsFromEnvironment(databasePath),
-        deferUpgrade: atStart,
+        ...opening,
       });
       store.startProjectionSweep();
       return store;

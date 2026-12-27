@@ -10,7 +10,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { readChangeRevisions } from "./change-revisions.js";
 import { pause, runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 
-/** How often, and how far apart, the WAL is tried again after a VACUUM. */
+/** How often, and how far apart, the WAL is tried again. */
 const WAL_RETRIES = 10;
 const WAL_RETRY_MS = 50;
 
@@ -25,6 +25,15 @@ function emptyWal(db: DatabaseSync): boolean {
   } catch {
     return false;
   }
+}
+
+/** `emptyWal`, tried again: a writer that waited for the database holds the WAL for a moment. */
+function emptyWalInTime(db: DatabaseSync): boolean {
+  for (let retry = 0; !emptyWal(db); retry += 1) {
+    if (retry === WAL_RETRIES) return false;
+    pause(WAL_RETRY_MS);
+  }
+  return true;
 }
 
 /** False for a file before migration 88, which only a maintenance command that does not upgrade writes to. */
@@ -59,29 +68,24 @@ export function clearFileRewriteDebt(db: DatabaseSync, revision = Number.MAX_SAF
 
 /**
  * Rewrites the database file after a committed deletion or masking, so that what it removed is not left in the file or
- * its `-wal`. VACUUM waits for another writer as the connection does. A writer that waited for the VACUUM often goes
- * first and holds the WAL for a moment, so emptying it is tried a few times; a reader that stays keeps it. True only
- * when both finished, and then the debt is cleared; a failure is an answer, never thrown. O(size of the file), with up to
+ * its `-wal`. VACUUM waits for another writer as the connection does. True only when it and the emptying of the WAL
+ * after it finished, and then the debt is cleared; a failure is an answer, never thrown. O(size of the file), with up to
  * twice that in free disk space.
+ *
+ * The WAL is emptied first or nothing is rewritten: a reader that stays keeps every frame, so each try would add a copy
+ * of the whole file to the WAL, and a VACUUM that fills the disk leaves no room to give those pages back.
  */
 export function rewriteFile(db: DatabaseSync): boolean {
   const { dataRevision } = readChangeRevisions(db);
-  // First, while there is room: a VACUUM that fills the disk leaves none for the main file to grow by the pages still in
-  // the WAL, so the WAL could not be emptied and would keep the whole disk.
-  emptyWal(db);
-  let vacuumed = true;
+  if (!emptyWalInTime(db)) return false;
   try {
     db.exec("VACUUM");
   } catch {
-    vacuumed = false;
+    // The WAL it filled gives its space back.
+    emptyWal(db);
+    return false;
   }
-  // Also after a failed VACUUM: the WAL it filled gives its space back.
-  let emptied = emptyWal(db);
-  for (let retry = 0; vacuumed && !emptied && retry < WAL_RETRIES; retry += 1) {
-    pause(WAL_RETRY_MS);
-    emptied = emptyWal(db);
-  }
-  if (!emptied || !vacuumed) return false;
+  if (!emptyWalInTime(db)) return false;
   try {
     clearFileRewriteDebt(db, dataRevision);
   } catch {

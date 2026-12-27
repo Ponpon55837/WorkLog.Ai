@@ -5,11 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "../../packages/shared/src/index.js";
 import { NAME_LOCK_MARK } from "../../packages/shared/src/database-path.js";
 import { announceLongWrite } from "../../packages/storage/src/database-open.js";
-import {
-  initializeWorkIntelligenceDatabase,
-  SAVE_WAIT_MS,
-  withWaitDeadline,
-} from "../../packages/storage/src/index.js";
+import { initializeWorkIntelligenceDatabase, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { BarrierSandbox, inspectDatabase } from "../helpers/old-writer-barrier.js";
@@ -99,7 +95,7 @@ describe("waiting for another process's upgrade", () => {
     expect(inspectDatabase(databasePath)).toMatchObject(UPGRADED);
   });
 
-  it("gives another's upgrade the time 750,000 records take, and a tool call's upgrade what the call has left", () => {
+  it("gives another's upgrade the time 750,000 records take, and an open that says how long only that", () => {
     const own = oldDatabase();
     vi.mocked(announceLongWrite).mockClear();
     upgrade(own.databasePath, own.backupDirectory);
@@ -107,10 +103,66 @@ describe("waiting for another process's upgrade", () => {
 
     const called = oldDatabase();
     vi.mocked(announceLongWrite).mockClear();
-    withWaitDeadline(SAVE_WAIT_MS, () => upgrade(called.databasePath, called.backupDirectory));
-    const [[, waitMs]] = vi.mocked(announceLongWrite).mock.calls as [[string, number]];
-    expect(waitMs).toBeLessThanOrEqual(45_000);
-    expect(waitMs).toBeGreaterThan(40_000);
+    const backup = { directory: called.backupDirectory };
+    const store = new WorkIntelligenceStore(called.databasePath, { backup, lockTimeoutMs: 5_000 });
+    expect(vi.mocked(announceLongWrite).mock.calls).toEqual([[called.databasePath, 5_000]]);
+    store.close();
+  });
+
+  it.each([0, 1_000])(
+    "opens a locked file for %i ms per lock, and the opened store waits 5 s again",
+    (lockTimeoutMs) => {
+      const { databasePath, backupDirectory } = oldDatabase();
+      const open = () =>
+        new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory }, lockTimeoutMs });
+      const holder = new DatabaseSync(databasePath);
+      holder.exec("BEGIN IMMEDIATE");
+      const started = performance.now();
+      expect(open).toThrow(expect.objectContaining({ code: "DATABASE_BUSY" }));
+      expect(performance.now() - started).toBeGreaterThanOrEqual(lockTimeoutMs * 0.9);
+      expect(performance.now() - started).toBeLessThan(lockTimeoutMs + 2_000);
+      holder.exec("ROLLBACK");
+      holder.close();
+      const store = open();
+      expect(store.databaseHandle.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5_000 });
+      store.close();
+    },
+  );
+
+  it("reads the file again after the wait: another's finished upgrade leaves nothing to refuse", () => {
+    const { databasePath, backupDirectory } = oldDatabase();
+    const real = vi.mocked(announceLongWrite).getMockImplementation()!;
+    vi.mocked(announceLongWrite).mockImplementationOnce((path, waitMs) => {
+      upgrade(databasePath, backupDirectory);
+      return real(path, waitMs);
+    });
+    const db = new DatabaseSync(databasePath);
+    // A disk without room refuses an upgrade, and a file that needs none is not asked about.
+    const disk = { free: () => 0, volume: () => "one", temporaryDirectory: () => databasePath };
+    try {
+      initializeWorkIntelligenceDatabase(db, databasePath, { directory: backupDirectory }, { disk });
+    } finally {
+      db.close();
+    }
+    expect(inspectDatabase(databasePath)).toMatchObject(UPGRADED);
+  });
+
+  it("does not begin an upgrade unannounced when the file was busy at the first look", () => {
+    const { databasePath, backupDirectory } = oldDatabase();
+    const { highestMigration } = inspectDatabase(databasePath);
+    const db = new DatabaseSync(databasePath);
+    const prepare = vi.spyOn(db, "prepare").mockImplementationOnce(() => {
+      throw Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR", errcode: 5 });
+    });
+    try {
+      expect(() => initializeWorkIntelligenceDatabase(db, databasePath, { directory: backupDirectory })).toThrow(
+        expect.objectContaining({ code: "DATABASE_BUSY" }),
+      );
+    } finally {
+      prepare.mockRestore();
+      db.close();
+    }
+    expect(inspectDatabase(databasePath)).toMatchObject({ highestMigration });
   });
 
   it("announces a repair that no schema version is pending for, and nothing on a current database", () => {

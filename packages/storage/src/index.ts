@@ -95,6 +95,7 @@ export {
   assertDatabaseSchemaVersion,
   assertNodeSqliteSupported,
   DatabaseInitializationError,
+  DEFAULT_BUSY_TIMEOUT_MS,
   type DatabaseInitializationErrorCode,
   type DatabaseConnectionOptions,
   openDatabaseConnection,
@@ -102,7 +103,7 @@ export {
   WAL_SIZE_LIMIT_BYTES,
   type WriteLock,
 } from "./database-connection.js";
-export { initializeWorkIntelligenceDatabase } from "./database-initialization.js";
+export { DATABASE_UNAVAILABLE_CODES, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 export { createDatabaseFile } from "./database-file-permissions.js";
 export {
   DATABASE_SCHEMA_CHANGED_CODE,
@@ -116,9 +117,10 @@ export {
   databaseUnavailableMessage,
   databaseUnavailableReason,
   isDatabaseBusyError,
+  LongWriteInProgressError,
 } from "./sqlite-errors.js";
 export type { DatabaseUnavailableReason } from "./sqlite-errors.js";
-export { SAVE_WAIT_MS, withWaitDeadline } from "./long-write.js";
+export { outwaitLongWrite, SAVE_WAIT_MS } from "./long-write.js";
 export { canonicalizeProjectRoot, isPathWithinProject } from "@work-intelligence/project-policy";
 export { ProjectDeletionError, type ProjectDeletionErrorCode } from "./project-deletion-service.js";
 export { SessionDeletionError, type SessionDeletionErrorCode } from "./session-deletion-service.js";

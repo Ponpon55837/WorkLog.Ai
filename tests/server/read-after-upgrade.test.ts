@@ -5,14 +5,20 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiRoutes } from "../../apps/server/src/routes/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
-import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { DEFAULT_BUSY_TIMEOUT_MS, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { ANSWERS_WITHIN_MS, holdLongWrite, leaveUpkeep, watchWriteLocks } from "../helpers/held-by-long-write.js";
 import { upgradeUnderneath } from "../helpers/upgrade-underneath.js";
 
 /** Routes whose answer needs no table, or tells the state of the file itself: they answer as before. */
 const ANSWERS_ITSELF = ["/api/health", "/api/system/status", "/api/backups"];
 /** An open stream, whose first answer comes before any read. */
 const STREAM = "/api/events";
+/**
+ * Takes its request to work on, a write that a GET does and nothing can put off: under a lock it is refused after the
+ * wait of its connection.
+ */
+const CLAIM = "/api/reports/synthesis-requests/:requestId/context";
 /** What a route needs to get past its input check, where the ids in the path are not enough. */
 const QUERIES = (root: string): Readonly<Record<string, Record<string, string>>> => ({
   "/api/search": { q: "alpha" },
@@ -66,7 +72,7 @@ async function fixture() {
     const answer = await fetch(`http://127.0.0.1:${port}${path}?${query}`);
     return { status: answer.status, body: await answer.text() };
   };
-  return { databasePath, get };
+  return { databasePath, store, root, get };
 }
 
 const patterns = apiRoutes
@@ -94,5 +100,29 @@ describe("a REST read after another process upgraded the file", () => {
     const before = await get("/api/sessions");
     upgradeUnderneath(databasePath, false);
     expect(await get("/api/sessions")).toEqual(before);
+  });
+});
+
+describe("a REST read while another process writes for long", () => {
+  it("waits for no lock on any route, the index rows and stalled requests it writes in passing included", async () => {
+    const { databasePath, store, root, get } = await fixture();
+    leaveUpkeep(store, root);
+    const waits = watchWriteLocks(store.databaseHandle);
+    const holder = holdLongWrite(databasePath);
+    try {
+      for (const pattern of patterns.filter((each) => each !== CLAIM)) {
+        const started = performance.now();
+        const { status } = await get(pattern);
+        expect(status, pattern).not.toBe(503);
+        expect(performance.now() - started, pattern).toBeLessThan(ANSWERS_WITHIN_MS);
+      }
+      expect(waits.length).toBeGreaterThan(0);
+      expect(new Set(waits)).toEqual(new Set([0]));
+      const started = performance.now();
+      expect((await get(CLAIM)).status).toBe(503);
+      expect(performance.now() - started).toBeLessThan(DEFAULT_BUSY_TIMEOUT_MS + ANSWERS_WITHIN_MS);
+    } finally {
+      holder.release();
+    }
   });
 });
