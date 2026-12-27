@@ -67,7 +67,7 @@ import {
   resolveStoredOverlaps,
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
-import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, takeRequest, type RequestQueue } from "./stalled-requests.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -651,22 +651,18 @@ export class KnowledgeCandidateService {
     if (!OPEN_STATUSES.includes(request.status)) {
       return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
     }
-    // Compare and set: another process may have closed the request since it was read above.
-    const claim = (): KnowledgeCandidateContextResult | undefined =>
-      runImmediateTransaction(this.db, () => {
-        const claimed = this.db
+    const claim = (): void => {
+      runImmediateTransaction(this.db, () =>
+        this.db
           .prepare(
             `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL
              WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
           )
-          .run(nowIso(), request.id);
-        if (Number(claimed.changes) > 0) return undefined;
-        const current = this.getRequest(request.id);
-        if (current) return { outcome: "request_not_open", request: toContextRequest(current), reason: CLOSED_REASON };
-        const { requestId, ...missing } = requestNotFound(request.id);
-        return { ...missing, ...answerId("requestId", requestId) };
-      });
-    const refused = writeFor(this.db, asked, claim);
+          .run(nowIso(), request.id),
+      );
+    };
+    // Another process may have closed the request since it was read above, so it is asked again after the claim.
+    const refused = takeRequest(this.db, CANDIDATE_REQUESTS, request, asked, claim) ?? this.closedRefusal(request.id);
     if (refused) return refused;
     const { sessions, unlisted, unavailable } = this.sourceSessions(request.sourceSessionIds);
     const known = loadExistingKnowledge(this.db, request.projectId);
@@ -1142,6 +1138,15 @@ export class KnowledgeCandidateService {
   private getCandidate(id: string): KnowledgeCandidate | undefined {
     const row = this.db.prepare(`${CANDIDATE_SELECT} WHERE c.id = ?`).get(id) as CandidateRow | undefined;
     return row ? toCandidate(row) : undefined;
+  }
+
+  /** The context read's refusal of a request that is gone or closed. */
+  private closedRefusal(requestId: string): KnowledgeCandidateContextResult | undefined {
+    const current = this.getRequest(requestId);
+    if (current && OPEN_STATUSES.includes(current.status)) return undefined;
+    if (current) return { outcome: "request_not_open", request: toContextRequest(current), reason: CLOSED_REASON };
+    const { requestId: id, ...missing } = requestNotFound(requestId);
+    return { ...missing, ...answerId("requestId", id) };
   }
 
   private recoverStale(): void {

@@ -106,6 +106,9 @@ const LEDGER: Record<string, Classification[]> = {
     now("read report"),
     now("save report"),
   ],
+  "stalled-requests.ts ${table} started_at": [
+    exempt("when the Agent last acted on a request in process: no import takes such a request"),
+  ],
   "stalled-requests.ts ${table} status": [STALE],
   "schema-migrations.ts ${table} walk_seq": [UPGRADE],
   "schema-migrations.ts ${table} $": [UPGRADE],

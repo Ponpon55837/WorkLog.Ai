@@ -37,7 +37,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
-import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, markActive, markRead, type RequestQueue } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
@@ -714,17 +714,25 @@ export class MetadataBackfillService {
    * A read moves a pending request to processing, so it times out even with nothing to fill. A read from the start
    * completes it when no source keeps a gap (`SOURCE_GAP_SQL`); a cursor page completes nothing.
    */
+  /**
+   * `whatIsLeft`: the read of the items a batch left open. A failed request still takes its writes, so that read is not
+   * refused for it.
+   */
   public getMetadataBackfillContext(
     options: MetadataBackfillRequestContextQuery,
+    whatIsLeft = false,
   ): MetadataBackfillRequestContextQueryResult {
     failStalledRequests(this.db, BACKFILL_REQUESTS);
     const request = this.requestForContext(options.requestId);
     if ("outcome" in request) return request;
-    if (request.status === "cancelled") {
+    if (request.status === "cancelled" || (request.status === "failed" && !whatIsLeft)) {
       return {
         outcome: "metadata_backfill_request_not_ready",
         request,
-        reason: "這筆 metadata 回補請求已取消；請由使用者重新建立請求後再處理。",
+        reason:
+          request.status === "cancelled"
+            ? "這筆 metadata 回補請求已取消；請由使用者重新建立請求後再處理。"
+            : (request.failureReason ?? BACKFILL_REQUESTS.failureReason),
       };
     }
     return this.contextPage(request, options);
@@ -798,6 +806,7 @@ export class MetadataBackfillService {
         request.status = "processing";
         request.startedAt = startedAt;
       }
+      markActive(this.db, BACKFILL_REQUESTS, request.id);
     }
     const updated: WorkSessionRecord[] = [];
     const skipped: MetadataBackfillSkipped[] = [];
@@ -864,14 +873,14 @@ export class MetadataBackfillService {
     let remainingItems: MetadataBackfillItem[] | undefined;
     if (request) {
       // Every open gap of the request, page after page; the first page, from the start, completes a request with none.
-      let context = this.getMetadataBackfillContext({ requestId: request.id });
+      let context = this.getMetadataBackfillContext({ requestId: request.id }, true);
       if (context.outcome === "metadata_backfill_context") {
         request = context.request;
         remainingItems = [...context.items];
         while (context.outcome === "metadata_backfill_context" && context.completeness.state === "partial") {
           const cursor = "nextCursor" in context.completeness ? context.completeness.nextCursor : undefined;
           if (cursor === undefined) break;
-          context = this.getMetadataBackfillContext({ requestId: request.id, cursor });
+          context = this.getMetadataBackfillContext({ requestId: request.id, cursor }, true);
           if (context.outcome === "metadata_backfill_context") remainingItems.push(...context.items);
         }
       }
@@ -982,6 +991,8 @@ export class MetadataBackfillService {
       );
       request.status = "processing";
       request.startedAt = now;
+    } else if (request.status === "processing") {
+      markRead(this.db, BACKFILL_REQUESTS, request.id);
     }
     // A page lists only what can be filled now, so an empty one does not complete: a paused project's gap is still open.
     if (request.status === "processing" && nothingListed) {

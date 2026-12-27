@@ -393,7 +393,7 @@ Schema 33 只新增可為空的欄位與索引，不改寫既有資料列。`kno
 
 既有 SQLite 檔案若仍有歷史 `commit_required` 欄位，Work Intelligence 啟動時會以 idempotent migration 移除；公開 Session contract 與新寫入流程不使用此欄位。Git commit 仍是可選的獨立流程。
 
-Processing 中的 report synthesis 與 metadata backfill 請求超過 30 分鐘會標記為 `failed`，保留原始資料並允許後續 Agent／UI 重新處理。更新 Session metadata、verification 與 summary 時，Session 與 Project timestamp 會一起原子更新。
+四種 Agent 請求（報告提煉、metadata 回補、知識候選、Agent 審查）處理中而 Agent 超過 30 分鐘沒有動作會標記為 `failed`：最後動作是認領、每一次讀它的 context 與每一次寫進它，讀取不等寫入鎖（拿不到就留給下一次讀取）。失敗的報告提煉與 metadata 回補不再交出 context，知識候選與 Agent 審查可由下一次讀取續做；原始資料都保留。更新 Session metadata、verification 與 summary 時，Session 與 Project timestamp 會一起原子更新。
 
 Metadata 回補請求的範圍是單一專案或「全部專案」，每個範圍最多一筆進行中（pending 或 processing）；completed、failed、cancelled 是終止狀態，之後同一批缺口可以再建立新請求。建立在一個 `BEGIN IMMEDIATE` transaction 內依序處理：呼叫端給的 `idempotencyKey` 已存在時回那一筆（不論狀態；範圍不同回 `idempotency_conflict`）、範圍內有進行中的請求時回最新那一筆、否則以隨機 key 新建（沒有缺口則不建立）。讀取 context 一律把 pending 推進為 processing，所以沒有可處理項目的請求也會逾時。完成的條件只有一個：來源中未作廢、仍有缺口的 Session 為 0 筆，不套用專案是否暫停的過濾；它在從頭讀取或套用 updates 時判定。pending 請求沒有逾時，要等 Agent 讀取或使用者取消。
 

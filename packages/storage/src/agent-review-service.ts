@@ -81,7 +81,7 @@ import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
-import { failStalledRequests, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, markActive, takeRequest, type RequestQueue } from "./stalled-requests.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
@@ -669,7 +669,7 @@ export class AgentReviewService {
           .run(nowIso(), requestRow.id),
       );
     };
-    const moved = writeFor(this.db, asked, claim);
+    const moved = takeRequest(this.db, AGENT_REVIEW_REQUESTS, requestRow, asked, claim);
     if (moved) return moved;
     const request = this.request(requestRow.id)!;
     return this.contextPage(request, input);
@@ -700,7 +700,10 @@ export class AgentReviewService {
       const concurrent = this.replay(current.id, input.idempotencyKey, hash);
       if (concurrent) return concurrent;
       if (!isOpen(current.status)) return { outcome: "rejected", reason: "request_not_open", requestId: current.id };
-      const applied = this.apply(current, rootPath, input, normalized, hash, pending());
+      // Before the mark, which raises `data_revision` and would have the rows read again under the lock.
+      const rows = pending();
+      markActive(this.db, AGENT_REVIEW_REQUESTS, current.id);
+      const applied = this.apply(current, rootPath, input, normalized, hash, rows);
       return applied ? { applied } : { outcome: "rejected", reason: "staleness_pending", requestId: current.id };
     });
     if (!("applied" in outcome)) return outcome;
