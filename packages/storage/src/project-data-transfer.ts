@@ -1109,8 +1109,8 @@ function sessionContentDiffers(db: DatabaseSync, row: ProjectDataRow): boolean {
 }
 
 /**
- * The local row is redacted with the same rules and its lists compacted first, as an import stores them, so text masked
- * only by newer rules, or a list spelled with other whitespace, is not a difference.
+ * The local row is redacted with the same rules and its JSON respelled first, as an import stores them, so text masked
+ * only by newer rules, or JSON spelled another way, is not a difference.
  */
 function equalRows(
   table: ProjectDataTable,
