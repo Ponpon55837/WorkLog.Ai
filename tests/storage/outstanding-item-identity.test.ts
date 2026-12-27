@@ -230,7 +230,7 @@ describe("continuedOutstandingItems in the finalize receipt", () => {
     expect(result.continuedOutstandingItems).toBeUndefined();
   });
 
-  it("omits the field without links, caps at 10 with an omitted count, and skips the duplicate replay", () => {
+  it("omits the field without links, caps at 10 with an omitted count, and says it again on a duplicate replay", () => {
     const fixture = createProject("Continued cap fixture");
     const noLinks = finalize(fixture, "cap-none", []);
     expect(noLinks.continuedOutstandingItems).toBeUndefined();
@@ -244,7 +244,7 @@ describe("continuedOutstandingItems in the finalize receipt", () => {
     expect(child.continuedOutstandingItems?.items).toHaveLength(10);
     const replay = finalize(fixture, "cap-child", [], LATE, { parentSessionId: parent.id });
     expect(replay.duplicate).toBe(true);
-    expect(replay.continuedOutstandingItems).toBeUndefined();
+    expect(replay.continuedOutstandingItems).toEqual(child.continuedOutstandingItems);
   });
 });
 
