@@ -84,6 +84,24 @@ export interface KnowledgeFeedbackResult {
   counts?: KnowledgeFeedbackCounts;
 }
 
+const ALREADY_CORRECTED =
+  "this Session already corrected this report once, so it cannot be changed back; nothing was written.";
+const REPLACED = "the Session's earlier opposite report was withdrawn; this one counts.";
+
+const FEEDBACK_REFUSALS: Readonly<Record<KnowledgeFeedbackWarningCode, string>> = {
+  applied_not_found: "Knowledge was not found in this project.",
+  contradicted_not_found: "Knowledge was not found in this project.",
+  in_both_lists: "listed as both applied and contradicted; kept as contradicted.",
+  applied_already_corrected: ALREADY_CORRECTED,
+  contradicted_already_corrected: ALREADY_CORRECTED,
+  applied_replaced_contradiction: REPLACED,
+  contradicted_replaced_application: REPLACED,
+};
+
+export function feedbackWarningText(id: string, code: KnowledgeFeedbackWarningCode): string {
+  return `${id}: ${FEEDBACK_REFUSALS[code]}`;
+}
+
 export interface WithdrawnConfirmation {
   withdrawn: boolean;
 }
@@ -384,8 +402,8 @@ export class KnowledgeService {
   ): KnowledgeFeedbackResult {
     const warnings: string[] = [];
     const warningItems: KnowledgeFeedbackResult["warningItems"] = [];
-    const warn = (id: string, code: KnowledgeFeedbackWarningCode, sentence: string) => {
-      warnings.push(`${id}: ${sentence}`);
+    const warn = (id: string, code: KnowledgeFeedbackWarningCode) => {
+      warnings.push(feedbackWarningText(id, code));
       warningItems.push({ id, code });
     };
     const contradicted = new Set(input.contradictedKnowledgeIds ?? []);
@@ -393,7 +411,7 @@ export class KnowledgeService {
       ...[...new Set(input.appliedKnowledgeIds ?? [])]
         .filter((id) => {
           if (contradicted.has(id)) {
-            warn(id, "in_both_lists", "listed as both applied and contradicted; kept as contradicted.");
+            warn(id, "in_both_lists");
             return false;
           }
           return true;
@@ -418,7 +436,7 @@ export class KnowledgeService {
       const row = rowsById.get(id);
       const kind = applied ? "applied" : "contradicted";
       if (!row) {
-        warn(id, `${kind}_not_found`, "Knowledge was not found in this project.");
+        warn(id, `${kind}_not_found`);
         continue;
       }
       const auditId = randomUUID();
@@ -432,21 +450,13 @@ export class KnowledgeService {
         now: nowIso(),
       });
       if (said === "used") {
-        warn(
-          id,
-          `${kind}_already_corrected`,
-          "this Session already corrected this report once, so it cannot be changed back; nothing was written.",
-        );
+        warn(id, `${kind}_already_corrected`);
         continue;
       }
       counts[kind] += 1;
       if (said === "repeated") continue;
       if (said === "corrected") {
-        warn(
-          id,
-          applied ? "applied_replaced_contradiction" : "contradicted_replaced_application",
-          "the Session's earlier opposite report was withdrawn; this one counts.",
-        );
+        warn(id, applied ? "applied_replaced_contradiction" : "contradicted_replaced_application");
       }
       const before = toKnowledge(row);
       const after = toKnowledge(knowledgeRowById(this.db, id)!);

@@ -46,7 +46,7 @@ import type {
   VoidTargetType,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import { readSessionLinks } from "./session-links.js";
+import { LINK_REFUSALS, readSessionLinks } from "./session-links.js";
 import { deleteLocalFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
@@ -88,7 +88,7 @@ import {
   createProjectPathResolver,
   type ProjectPathResolver,
 } from "@work-intelligence/project-policy";
-import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-timestamps.js";
+import { segmentLengthWarnings, startedAfterCompletedWarning, timeWarningText } from "./work-timestamps.js";
 import { runImmediateTransaction as runImmediateSqlTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
@@ -200,6 +200,8 @@ export type RecordFolder = { readonly decision: PolicyDecision; readonly folder?
 
 /** Why two Sessions cannot be linked: the code, and the sentence that says it. */
 export type LinkProblem = { readonly code: InvalidLinkCode; readonly reason: string };
+
+const linkRefusal = (code: InvalidLinkCode): LinkProblem => ({ code, reason: LINK_REFUSALS[code] });
 
 export interface SessionRecordDependencies {
   checkProjectById(projectId: string): PolicyDecision;
@@ -513,18 +515,15 @@ export class SessionRecordService {
 
   public linkProblem(sessionId: string, relatedSessionId: string): LinkProblem | undefined {
     if (sessionId === relatedSessionId) {
-      return { code: "same_session", reason: "A Session cannot be linked to itself." };
+      return linkRefusal("same_session");
     }
     const related = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(relatedSessionId) as
       { project_id: string } | undefined;
     if (!related) {
-      return { code: "related_not_found", reason: "The related Session does not exist." };
+      return linkRefusal("related_not_found");
     }
     if (!this.dependencies.checkProjectById(related.project_id).allowed) {
-      return {
-        code: "related_not_tracked",
-        reason: "The related Session belongs to a project that is not tracked.",
-      };
+      return linkRefusal("related_not_tracked");
     }
     return undefined;
   }
@@ -758,12 +757,12 @@ export class SessionRecordService {
         } else {
           timestampWarnings.push({
             code: "started_after_completed",
-            message: startedAfterCompletedWarning(input.startedAt, nextCompletedAt),
+            message: timeWarningText(startedAfterCompletedWarning(input.startedAt, nextCompletedAt)),
           });
         }
       }
-      for (const message of segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt)) {
-        timestampWarnings.push({ code: "long_segment", message });
+      for (const warning of segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt)) {
+        timestampWarnings.push({ code: "long_segment", message: timeWarningText(warning) });
       }
       // What Git showed is that of the checkout the record named when it was read; a record that names another one now
       // is stored as if Git could not be read. The labels are compared, so nothing of the disk is read here: what told

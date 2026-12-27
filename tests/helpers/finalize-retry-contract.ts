@@ -33,8 +33,6 @@ export type OpenEntry = (databasePath: string) => Promise<Entry>;
 const FIRST = Date.UTC(2031, 0, 1);
 const AGAIN = FIRST + 60_000;
 const QUEUE = "record_changes";
-/** What only the call that wrote can say; everything else of its answer comes back when it is sent again. */
-const SAID_ONCE = new Set(["startedAtSource", "knowledgeFeedback", "knowledgePagesAcknowledged"]);
 
 /** Every table of the facts and the bookkeeping, and the change queue unless a sweep may have drained it. */
 export function factsOf(store: WorkIntelligenceStore, { queue = true } = {}): DatabaseFingerprint {
@@ -76,16 +74,11 @@ function answered(reply: Reply): Record<string, unknown> {
   return reply.answer;
 }
 
-function withoutSaidOnce(answer: Record<string, unknown>): Record<string, unknown> {
-  const kept = (value: object) => Object.fromEntries(Object.entries(value).filter(([key]) => !SAID_ONCE.has(key)));
-  return { ...kept(answer), session: kept(answer.session as object) };
-}
-
 /** The same request sent once more to a store that holds it. */
 async function expectReplay(entry: Entry, input: FinalizeSessionInput, first: Record<string, unknown>): Promise<void> {
   const before = factsOf(entry.store);
   const answer = answered(await sendAt(entry, AGAIN + 60_000, input));
-  expect(answer).toEqual({ ...withoutSaidOnce(first), duplicate: true });
+  expect(answer).toEqual({ ...first, duplicate: true });
   expect(factsOf(entry.store)).toEqual(before);
 }
 

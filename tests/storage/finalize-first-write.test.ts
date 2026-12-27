@@ -1,0 +1,349 @@
+/*
+ * A finalize sent again says what the call that wrote did, whatever happened to the database since:
+ *
+ *   for every field f that says what was written or left out:   again(k, t).f = first(k).f   for every later t
+ *   and the call sent again writes nothing
+ *
+ * What the first call could not find is made elsewhere and imported afterwards, so it is there when the call is repeated.
+ */
+import type { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vitest";
+import type { FinalizedSessionResult, FinalizeSessionInput } from "../../packages/core/src/index.js";
+import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { fingerprintConnection } from "../helpers/database-fingerprint.js";
+import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
+
+const KEY = "fictional-first";
+const GONE = "00000000-0000-4000-8000-0000000000aa";
+
+/** The fields that say what the call that wrote did; the rest of an answer is as of now. */
+const FIRST_WRITE = [
+  "startedAtSource",
+  "redactions",
+  "gitOmitted",
+  "changedFileChangesSource",
+  "baselineChangedFiles",
+  "linkWarnings",
+  "knowledgeWarnings",
+  "knowledgeFeedback",
+  "timestampWarnings",
+  "privateTagWarnings",
+  "knowledgePagesAcknowledged",
+  "resolvedOutstandingItemIds",
+  "supersededOutstandingItemIds",
+  "outstandingItemWarnings",
+  "nextStepsRewrite",
+] as const satisfies ReadonlyArray<keyof FinalizedSessionResult>;
+
+type Owner = { id: string; root: string };
+type Change = Partial<FinalizeSessionInput>;
+
+const work = (nextSteps: string[] = []) => ({
+  outcomes: ["Fictional outcome"],
+  scope: [],
+  decisions: [],
+  verification: [],
+  nextSteps,
+});
+
+const request = ({ root }: Owner, change: Change = {}): FinalizeSessionInput => ({
+  projectRoot: root,
+  idempotencyKey: KEY,
+  title: "Fictional title",
+  summary: "Fictional work done.",
+  workSummary: work(),
+  changedFiles: ["src/a.ts"],
+  verification: { status: "passed" },
+  ...change,
+});
+
+function send(store: WorkIntelligenceStore, input: FinalizeSessionInput): FinalizedSessionResult {
+  const result = store.finalizeSession(input);
+  if (result.outcome !== "finalized") throw new Error(`Expected finalize, got ${result.outcome}.`);
+  return result;
+}
+
+const said = (answer: FinalizedSessionResult) => Object.fromEntries(FIRST_WRITE.map((field) => [field, answer[field]]));
+
+const cellOf = (db: DatabaseSync, key = KEY) =>
+  (db.prepare("SELECT request_fingerprint AS f FROM sessions WHERE idempotency_key = ?").get(key) as { f: string }).f;
+
+const itemsOf = (f: Fixture, owner: Owner) => {
+  const listed = f.store.listOutstandingItems({ projectRoot: owner.root });
+  if (!("items" in listed)) throw new Error("Could not list the items.");
+  return listed.items.map((item) => item.id);
+};
+
+function rule(f: Fixture, owner: Owner, name: string): string {
+  const result = f.store.recordKnowledge({
+    projectRoot: owner.root,
+    idempotencyKey: name,
+    kind: "gotcha",
+    title: `Rule ${name}`,
+    body: `Fictional rule ${name}.`,
+    appliesTo: [`src/${name}.ts`],
+  });
+  if (result.outcome !== "knowledge_recorded") throw new Error(result.outcome);
+  return result.knowledge.id;
+}
+
+/** This database, with one pending item, and another one whose Session, item and rule can be brought in later. */
+function world() {
+  const here = fixture({ onDisk: true });
+  const owner = here.project("here");
+  here.finalize(owner, "seed", { completedAt: at(1), files: ["src/a.ts"], nextSteps: ["Water the trees"] });
+  const [item] = itemsOf(here, owner);
+
+  const there = fixture();
+  const elsewhere = there.project("there");
+  const session = there.finalize(elsewhere, "late", {
+    completedAt: at(2),
+    files: ["src/b.ts"],
+    nextSteps: ["Mend the gate"],
+  });
+  const [lateItem] = itemsOf(there, elsewhere);
+  const lateRule = rule(there, elsewhere, "late-rule");
+  const arrive = () => {
+    const bundle = there.store.exportProjectData({ type: "project", projectId: elsewhere.id });
+    here.store.importProjectData({ bundle, remap: [{ from: elsewhere.root, to: owner.root }] } as never);
+    expect(here.store.getSessionById(session)).toBeDefined();
+  };
+  return { here, owner, item: item!, late: { session, item: lateItem!, rule: lateRule }, arrive };
+}
+
+/** Sends again and holds the whole of it: the same first write, and not one row of any table changed. */
+function expectSaidAgain(f: Fixture, input: FinalizeSessionInput, first: FinalizedSessionResult) {
+  const before = fingerprintConnection(f.db);
+  const again = send(f.store, input);
+  expect(again.duplicate).toBe(true);
+  expect(again).not.toHaveProperty("firstWriteUnknown");
+  expect(said(again)).toEqual(said(first));
+  expect(fingerprintConnection(f.db)).toEqual(before);
+  return again;
+}
+
+describe("a finalize sent again after what it could not find has arrived", () => {
+  it("still says only A was closed when B has been added and closed since", () => {
+    const { here, owner, item, late, arrive } = world();
+    const input = request(owner, { resolvedOutstandingItemIds: [item, late.item] });
+    const first = send(here.store, input);
+    expect(first.resolvedOutstandingItemIds).toEqual([item]);
+    expect(first.outstandingItemWarnings).toMatchObject({
+      unresolvedIds: [late.item],
+      reasons: [{ id: late.item, list: "resolved", code: "not_found" }],
+    });
+
+    arrive();
+    const closer = send(
+      here.store,
+      request(owner, { idempotencyKey: "closer", resolvedOutstandingItemIds: [late.item] }),
+    );
+    expect(closer.resolvedOutstandingItemIds).toEqual([late.item]);
+
+    expectSaidAgain(here, input, first);
+  });
+
+  it("still says the superseded item was not found", () => {
+    const { here, owner, item, late, arrive } = world();
+    const input = request(owner, {
+      supersededOutstandingItemIds: [late.item, item],
+      workSummary: work(["Paint the fence"]),
+    });
+    const first = send(here.store, input);
+    expect(first.supersededOutstandingItemIds).toEqual([item]);
+    expect(first.outstandingItemWarnings).toMatchObject({ unresolvedIds: [], unsupersededIds: [late.item] });
+    arrive();
+    expectSaidAgain(here, input, first);
+  });
+
+  it("still says the linked work did not exist", () => {
+    const { here, owner, late, arrive } = world();
+    const input = request(owner, { parentSessionId: late.session, relatedSessionIds: [GONE] });
+    const first = send(here.store, input);
+    expect(first.linkWarnings).toEqual([
+      `${late.session}: The related Session does not exist.`,
+      `${GONE}: The related Session does not exist.`,
+    ]);
+    arrive();
+    const again = expectSaidAgain(here, input, first);
+    expect(here.store.getSessionDetail(again.session.id)?.links.items).toEqual([]);
+  });
+
+  it("still says the rule was not recorded", () => {
+    const { here, owner, late, arrive } = world();
+    const known = rule(here, owner, "known");
+    const input = request(owner, { appliedKnowledgeIds: [known, late.rule], contradictedKnowledgeIds: [GONE] });
+    const first = send(here.store, input);
+    expect(first.knowledgeFeedback).toEqual({ applied: 1, contradicted: 0 });
+    expect(first.knowledgeWarnings).toHaveLength(2);
+    arrive();
+    expectSaidAgain(here, input, first);
+  });
+});
+
+describe("a finalize sent again after its record was changed", () => {
+  it("still says the time was not applied, once a time was set", () => {
+    const { here, owner } = world();
+    const input = request(owner, { startedAt: "2999-01-01T00:00:00.000Z" });
+    const first = send(here.store, input);
+    expect(first.timestampWarnings).toEqual([expect.stringContaining("was not applied")]);
+    here.store.updateSessionMetadata({ sessionId: first.session.id, startedAt: at(19) } as never);
+    const again = expectSaidAgain(here, input, first);
+    expect(again.session.startedAt).toBe(at(19));
+  });
+
+  it("still says how far back its times were when it was written, once they were corrected", () => {
+    const { here, owner } = world();
+    const input = request(owner, { startedAt: at(1), completedAt: at(20) });
+    const first = send(here.store, input);
+    expect(first.timestampWarnings).toHaveLength(2);
+    here.store.updateSessionMetadata({ sessionId: first.session.id, startedAt: at(19) } as never);
+    expectSaidAgain(here, input, first);
+  });
+
+  it("still says what was masked and which tag was left open, once the text was replaced", () => {
+    const { here, owner } = world();
+    const input = request(owner, {
+      summary: "Fictional <private>orchard plan</private> then <private> left open.",
+      events: [{ type: "note", summary: "Fictional note", details: { "zephyr <private> key": "a <private> tag" } }],
+    });
+    const first = send(here.store, input);
+    expect(first.redactions!.total).toBeGreaterThan(0);
+    expect(first.privateTagWarnings).toMatchObject({ fields: ["summary", "events[0].details"], unclosed: 2 });
+    here.store.updateSessionSummary({
+      sessionId: first.session.id,
+      idempotencyKey: "plain",
+      summary: "Fictional plain text.",
+    } as never);
+    const again = expectSaidAgain(here, input, first);
+    expect(again.session.summary).toBe("Fictional plain text.");
+  });
+
+  it("answers what is pending as it is now, apart from what the first call did", () => {
+    const { here, owner, item } = world();
+    const input = request(owner, { workSummary: undefined, changedFiles: undefined });
+    const first = send(here.store, input);
+    expect(first.changedFilesFollowUp).toBeDefined();
+    here.store.updateSessionMetadata({ sessionId: first.session.id, changedFiles: ["src/a.ts"] } as never);
+    send(here.store, request(owner, { idempotencyKey: "closer", resolvedOutstandingItemIds: [item] }));
+    const again = expectSaidAgain(here, input, first);
+    expect(again.changedFilesFollowUp).toBeUndefined();
+    expect(again.resolvedOutstandingItemIds).toEqual([]);
+  });
+
+  it("says what the completion of a start record closed, however the items stand now", () => {
+    const { here, owner } = world();
+    send(
+      here.store,
+      request(owner, {
+        verification: { status: "in_progress" },
+        workSummary: work(["Water the pears", "Paint the shed"]),
+      }),
+    );
+    const input = request(owner, { workSummary: work(["Paint the shed"]) });
+    const first = send(here.store, input);
+    expect(first.nextStepsRewrite?.notNeededIds).toHaveLength(1);
+    expectSaidAgain(here, input, first);
+  });
+});
+
+describe("what is kept of the first write", () => {
+  it("is codes, counts and places: no word of the request, and no id it named that is not its own", () => {
+    const { here, owner, item, late } = world();
+    const [secret, tagged] = ["quincelantern", "zephyrquill"];
+    const input = request(owner, {
+      title: `Title ${secret}`,
+      summary: `Summary ${secret} <private>${tagged}</private> <private> open ${secret}.`,
+      events: [
+        { type: "note", summary: `Note ${secret}`, details: { [`${secret} <private>`]: `<private> ${secret}` } },
+      ],
+      startedAt: at(1),
+      completedAt: at(20),
+      parentSessionId: late.session,
+      relatedSessionIds: [GONE],
+      appliedKnowledgeIds: [late.rule],
+      resolvedOutstandingItemIds: [item, late.item],
+    });
+    send(here.store, input);
+    const cell = cellOf(here.db);
+    for (const absent of [secret, tagged, "orchard", "exist", item, late.item, late.session, late.rule, GONE]) {
+      expect(cell).not.toContain(absent);
+    }
+    const { fingerprint, ...facts } = JSON.parse(cell) as Record<string, unknown>;
+    expect(fingerprint).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(facts).toMatchObject({
+      first: {
+        links: [
+          [0, "related_not_found"],
+          [1, "related_not_found"],
+        ],
+        knowledge: { applied: [0] },
+        resolved: [[1, "not_found"]],
+      },
+    });
+  });
+
+  it("answers as before when what it named was deleted for good", () => {
+    const { here, owner, late, arrive } = world();
+    arrive();
+    const input = request(owner, {
+      relatedSessionIds: [late.session],
+      resolvedOutstandingItemIds: [late.item],
+      supersededOutstandingItemIds: [GONE],
+      workSummary: work(["Paint the fence"]),
+    });
+    const first = send(here.store, input);
+    expect(first.resolvedOutstandingItemIds).toEqual([late.item]);
+    here.store.setSessionVoid({ sessionId: late.session, voided: true, reason: "Fictional reason" } as never);
+    here.store.deleteSession(late.session);
+    expect(here.store.getSessionById(late.session)).toBeUndefined();
+    expectSaidAgain(here, input, first);
+  });
+});
+
+describe("a record whose first write is not known here", () => {
+  /** The bare print the version before this one kept. */
+  const asEarlierVersion = (db: DatabaseSync, key = KEY) => {
+    const { fingerprint } = JSON.parse(cellOf(db, key)) as { fingerprint: string };
+    db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE idempotency_key = ?").run(fingerprint, key);
+  };
+
+  it("says so instead of saying nothing was left out", () => {
+    const { here, owner, item, late } = world();
+    const input = request(owner, { resolvedOutstandingItemIds: [item, late.item] });
+    send(here.store, input);
+    asEarlierVersion(here.db);
+    const before = fingerprintConnection(here.db);
+    const again = send(here.store, input);
+    expect(again).toMatchObject({ duplicate: true, firstWriteUnknown: true });
+    for (const field of FIRST_WRITE) expect(again).not.toHaveProperty(field);
+    expect(fingerprintConnection(here.db)).toEqual(before);
+  });
+
+  it("knows it from the call that completes a start record of the earlier version", () => {
+    const { here, owner, late } = world();
+    send(here.store, request(owner, { verification: { status: "in_progress" } }));
+    asEarlierVersion(here.db);
+    const input = request(owner, { relatedSessionIds: [late.session] });
+    const first = send(here.store, input);
+    expect(first).toMatchObject({ duplicate: false, linkWarnings: [expect.stringContaining(late.session)] });
+    expectSaidAgain(here, input, first);
+  });
+
+  it("is refused as unconfirmed in a database it was imported into, and still told in its own", () => {
+    const { here, owner, late } = world();
+    const input = request(owner, { relatedSessionIds: [late.session] });
+    const first = send(here.store, input);
+    const bundle = here.store.exportProjectData({ type: "project", projectId: owner.id });
+    expect(JSON.stringify(bundle)).not.toContain("wiUpdateLog");
+    const target = fixture();
+    const there = target.project("copy");
+    target.store.importProjectData({ bundle, remap: [{ from: owner.root, to: there.root }] } as never);
+    expect(target.store.finalizeSession({ ...input, projectRoot: there.root })).toMatchObject({
+      outcome: "idempotency_conflict",
+      cause: "unconfirmed",
+    });
+    here.store.importProjectData({ bundle, strategy: "newer-wins" } as never);
+    expectSaidAgain(here, input, first);
+  });
+});

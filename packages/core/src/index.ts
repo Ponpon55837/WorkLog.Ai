@@ -2417,6 +2417,11 @@ export interface PrivateTagWarnings {
 export interface FinalizedSessionResult {
   outcome: "finalized";
   duplicate: boolean;
+  /**
+   * On a repeat of a call an earlier version stored: what that call left out was not kept, so none of the fields that
+   * say it are here. Their absence is not "none".
+   */
+  firstWriteUnknown?: true;
   session: WorkSessionRecord;
   /** Which kind of checkout the request named: the registered folder's own, a linked worktree, or none Git recognises. */
   position?: "main" | "linked" | "none";
@@ -2424,7 +2429,7 @@ export interface FinalizedSessionResult {
   elsewhere?: true;
   /** The request named a folder that is not registered: the project is the one that follows its repository's worktrees. */
   attributed?: true;
-  /** Why no Git facts were stored when the request sent none (never on a replay, never when facts were stored). */
+  /** Why the write stored no Git facts when the request sent none (never when facts were stored). */
   gitOmitted?: "backfill" | "multiple_worktrees" | "unreadable";
   startedAtSource?: "reported" | "events" | "server_observed";
   redactions?: RedactionSummary;

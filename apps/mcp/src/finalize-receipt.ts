@@ -68,8 +68,9 @@ const OID: Leaf = { width: 66 };
  * can only be written when its line exists.
  */
 const NEXT_ACTIONS = {
-  complete_start_record: "start record saved; finalize again with the same idempotencyKey to complete it",
-  started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence; never estimate",
+  first_write_unknown: "an older version's save: what it left out is unknown, not none; compare work_get_session",
+  complete_start_record: "start record saved; finalize again, same key, to complete it",
+  started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence",
   verification_missing:
     "work_update_session_metadata { sessionId, verification } with the confirmed result, or not_run",
   changed_files_unconfirmed:
@@ -86,18 +87,20 @@ const NEXT_ACTIONS = {
 } as const;
 type NextCode = keyof typeof NEXT_ACTIONS;
 const NEXT_CODES = Object.keys(NEXT_ACTIONS) as NextCode[];
+/** The widest `next`: a result has one gaps hint at most, so the shorter of its two codes adds nothing. */
+const WIDEST_NEXT = NEXT_CODES.filter((code) => code !== "gaps_without_next_steps");
 
 /** What each non-zero `counts` key says, for the same table; the detail is one read away. */
 const COUNT_MEANINGS = {
   redacted: "values masked",
   notNeeded: "own pending items closed as not_needed",
-  linkWarnings: "links not written; compare the Session's links in work_get_session",
+  linkWarnings: "links not written; compare links in work_get_session",
   knowledgeWarnings: "Knowledge ids not recorded; compare in work_get_session",
-  timestampWarnings: "times not applied; compare startedAt and completedAt in work_get_session",
-  changeStatusMissing: "changed files without a status; see change_status_missing",
+  timestampWarnings: "times not applied or unusual; compare in work_get_session",
+  changeStatusMissing: "changed files without a status now; see change_status_missing",
   serverObservedChanges: "statuses the server added from Git",
   baselineExcluded: "baseline paths left out",
-  baselineReattributed: "baseline paths kept because you edited them again",
+  baselineReattributed: "baseline paths kept: edited again",
   privateTagsUnclosed: "opening <private> tags saved as text (private-content guide)",
   privateTagsStray: "closing <private> tags as text",
 } as const;
@@ -129,9 +132,9 @@ export const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED.causes) as GitOmittedCo
 /** A rejected request wrote nothing: what to change before sending it again with the same idempotencyKey. */
 const REJECTION_ACTIONS = {
   both_lists: "an id is in both outstanding-item lists: keep it in one",
-  superseded_without_next_steps: "superseded ids need workSummary.nextSteps: write them or drop the ids",
-  knowledge_applied_and_contradicted: "an id is in both Knowledge lists (applied, contradicted): keep it in one",
-  started_after_completed: "startedAt is after completedAt: fix or omit it",
+  superseded_without_next_steps: "write workSummary.nextSteps or drop the superseded ids",
+  knowledge_applied_and_contradicted: "an id is in both Knowledge lists: keep it in one",
+  started_after_completed: "fix or omit startedAt",
   commit_ambiguous: COMMIT_ACTION,
   commit_not_found: COMMIT_ACTION,
   commit_unresolvable: COMMIT_ACTION,
@@ -206,7 +209,7 @@ const FINALIZED = {
     commitSha: OID,
     voidedAt: INSTANT,
   },
-  next: subsetOf(...NEXT_CODES),
+  next: subsetOf(...WIDEST_NEXT),
   counts: Object.fromEntries(COUNT_KEYS.map((key) => [key, COUNT])) as Record<CountKey, Leaf>,
   server: SERVER,
   // Lists: the skeleton of each is part of the fixed bound, the items are not.
@@ -303,7 +306,7 @@ export const FINALIZE_RECEIPT_GUIDE = [
   `Receipt \`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
   ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
   "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
-  "A `rejected` code (nothing was written; fix, then resend with the same idempotencyKey):",
+  "A `rejected` code (fix, then resend with the same idempotencyKey):",
   ...[...new Set(REJECTION_CODES.map((code) => REJECTION_ACTIONS[code]))].map(
     (action) => `- ${REJECTION_CODES.filter((code) => REJECTION_ACTIONS[code] === action).join(", ")}: ${action}`,
   ),
@@ -423,7 +426,7 @@ function finalizedReceipt(
   }
   // Where the record's Git facts were observed, as a kind: the name of a worktree is one read away (work_get_session).
   receipt.put("position", result.position);
-  receipt.put("gitOmitted", result.duplicate ? undefined : result.gitOmitted);
+  receipt.put("gitOmitted", result.gitOmitted);
   const stored = session.checkout;
   receipt.put("session.checkout", stored === undefined ? "unknown" : stored === "main" ? "main" : "linked");
   if (result.elsewhere) receipt.put("session.elsewhere", true);
@@ -439,6 +442,7 @@ function finalizedReceipt(
   receipt.put("session.voidedAt", instant(session.voided?.at));
 
   const next: NextCode[] = [];
+  if (result.firstWriteUnknown) next.push("first_write_unknown");
   // Only a start record sent is one the Agent still has to complete: a completion sent again to a record someone set back
   // to in progress is answered as it stands.
   if (inProgress && !input.completedAt && input.verification?.status === "in_progress") {

@@ -1,5 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-import { COMPLETE, type Page, type SessionLinkDirection, type SessionLinkRecord } from "@work-intelligence/core";
+import {
+  COMPLETE,
+  type InvalidLinkCode,
+  type Page,
+  type SessionLinkDirection,
+  type SessionLinkRecord,
+} from "@work-intelligence/core";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
   clampLimit,
@@ -18,6 +24,14 @@ import { runReadTransaction } from "./sqlite-transaction.js";
  * continue another (`other_query`): a link to a Session of a tracked project is listed, a voided one flagged.
  */
 const DETAIL_MODE = "detail";
+
+/** Why a link was not written, as the sentence of each code; only a finalize meets a link a person removed. */
+export const LINK_REFUSALS: Readonly<Record<InvalidLinkCode | "removed_by_person", string>> = {
+  same_session: "A Session cannot be linked to itself.",
+  related_not_found: "The related Session does not exist.",
+  related_not_tracked: "The related Session belongs to a project that is not tracked.",
+  removed_by_person: "The link was removed by a person and was not restored.",
+};
 
 function relationSeenFrom(row: LinkCandidate): SessionLinkDirection {
   if (row.direction === 0) return row.relation;
