@@ -293,6 +293,32 @@ describe("an item the start record superseded and the completion names again", (
   });
 });
 
+describe("counts and lists a request can inflate", () => {
+  it("says again what was masked in a diagram", () => {
+    const { here, owner } = world();
+    const nodes = [{ id: "shed", label: "Shed <private>orchard plan</private>" }];
+    const source = JSON.stringify({ version: 1, nodes, edges: [] });
+    const diagrams = [{ kind: "architecture" as const, formatVersion: 1 as const, title: "Fictional", source }];
+    const input = request(owner, { diagrams });
+    const first = send(here.store, input);
+    expect(first.redactions!.total).toBeGreaterThan(0);
+    expectSaidAgain(here, input, first);
+  });
+
+  it("counts a Knowledge id named twice once, and lists an item named twice once", () => {
+    const { here, owner, item } = world();
+    const known = rule(here, owner, "known");
+    const input = request(owner, {
+      appliedKnowledgeIds: [known, known],
+      resolvedOutstandingItemIds: [item, item],
+    });
+    const first = send(here.store, input);
+    expect(first.knowledgeFeedback).toEqual({ applied: 1, contradicted: 0 });
+    expect(first.resolvedOutstandingItemIds).toEqual([item]);
+    expectSaidAgain(here, input, first);
+  });
+});
+
 describe("what is kept of the first write", () => {
   it("is codes, counts and places: no word of the request, and no id it named that is not its own", () => {
     const { here, owner, item, late } = world();
