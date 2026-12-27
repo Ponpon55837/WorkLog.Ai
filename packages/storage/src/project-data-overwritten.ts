@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { privateStretchesOf, type ProjectDataRow } from "@work-intelligence/core";
 import { importedForm } from "./project-data-stored-lists.js";
+import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { byIdList, idListJson, SESSION_EVENTS_FROM } from "./query/single-candidate.js";
 import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "./secret-redaction.js";
 import { HISTORY_EVENT_SQL, insertEvent, serverFact } from "./server-facts.js";
@@ -71,7 +72,13 @@ const VALUE_OF_FIELD = new Map(NOTED_VALUES.map((value) => [value.field, value])
 const NOTED_FIELDS = JSON.stringify([...VALUE_OF_FIELD.keys()]);
 const NOTED_COLUMNS = NOTED_VALUES.flatMap((value) => value.columns);
 
-const SESSIONS_SQL = `SELECT s.id, s.checkout, ${NOTED_COLUMNS.map((column) => `s.${column}`).join(", ")}
+/** The completion time of a start record is only when it was written, so such a record has none to tell. */
+const valueOf = (column: string) =>
+  column === "completed_at"
+    ? `CASE WHEN ${sessionNotInProgressSql("s.")} THEN s.completed_at END AS completed_at`
+    : `s.${column}`;
+
+const SESSIONS_SQL = `SELECT s.id, s.checkout, ${NOTED_COLUMNS.map(valueOf).join(", ")}
   FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`;
 
 const readSessions = (db: DatabaseSync, ids: Iterable<string>) =>
