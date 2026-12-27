@@ -10,7 +10,7 @@
  */
 import { ATTENTION_KINDS, type AttentionKind, type AttentionReason } from "@work-intelligence/core";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
-import { MISSING_DETAILS_SQL, OPEN_DECISION_SQL } from "./open-sessions-schema.js";
+import { MISSING_DETAILS_SQL, OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
 import { answersReportRequestSql } from "./report-versions.js";
 import { byIdList, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 

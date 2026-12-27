@@ -1,4 +1,4 @@
-import { ATTENTION_INDEXES } from "./open-sessions-schema.js";
+import { ATTENTION_INDEXES } from "./query/attention-index-sql.js";
 import {
   LENGTH_CLASS_SQL,
   LONG_SESSION_SQL,
