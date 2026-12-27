@@ -150,6 +150,24 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     CREATE TRIGGER trg_stamp_report_synthesis_requests_alone BEFORE UPDATE OF walk_seq ON report_synthesis_requests
       BEGIN SELECT 1; END;`);
     db.exec(stampedTableSql(db, { table: "report_synthesis_requests", stamps: ["walk_seq"], previous: ["walk_seq"] }));
+    db.exec(
+      stampedTableSql(db, {
+        table: "projects",
+        stamps: [],
+        previous: ["walk_seq"],
+        changes: MIGRATION_76_CHANGES.projects,
+      }),
+    );
+    // With no stamp the generator leaves the other update triggers as they are, and theirs name it.
+    const grants = db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_projects_grant_%'")
+      .all() as Array<{ name: string; sql: string }>;
+    const withoutStamp = (sql: string) =>
+      sql.replace(/WHEN NEW\.walk_seq IS OLD\.walk_seq AND \(([\s\S]*)\) BEGIN/, "WHEN $1 BEGIN");
+    db.exec(`${grants.map(({ name }) => `DROP TRIGGER ${name};`).join("\n")}
+    DROP INDEX ux_projects_walk_seq;
+    ALTER TABLE projects DROP COLUMN walk_seq;
+    ${grants.map(({ sql }) => `${withoutStamp(sql)};`).join("\n")}`);
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

@@ -2845,7 +2845,8 @@ const MIGRATIONS: SchemaMigration[] = [
     // Both are derived (`DERIVED_TABLES`): no row is filled in here, the projection builds from the facts. Neither has a
     // DELETE trigger or is referenced, so a reset empties them. The narrow index is exactly the rows `path_stats` counts.
     // `sessions.content_seq` is local: existing rows keep 0, and `report_synthesis_requests.read_revision`, the counter
-    // when the Agent started to read, stays NULL (not known) for existing requests.
+    // when the Agent started to read, stays NULL (not known) for existing requests. `projects.walk_seq` is the short name
+    // a derived row keeps of its project: from the one counter, so no other project has or gets it.
     before: (db) => {
       db.exec("ALTER TABLE report_synthesis_requests ADD COLUMN read_revision INTEGER;");
       db.exec(MIGRATION_77_SEARCH_TRIGGERS_SQL);
@@ -2859,6 +2860,13 @@ const MIGRATIONS: SchemaMigration[] = [
     })}
       CREATE INDEX idx_sessions_walk_place ON sessions(walk_seq, voided_at, project_id, completed_at, id);
       ${stampedTableSql(db, { table: "report_synthesis_requests", stamps: ["walk_seq"], previous: ["walk_seq"] })}
+      ${stampedTableSql(db, {
+        table: "projects",
+        stamps: ["walk_seq"],
+        previous: [],
+        order: "id",
+        changes: MIGRATION_76_CHANGES.projects,
+      })}
       CREATE TABLE session_paths (
         session_id TEXT NOT NULL,
         project_id TEXT NOT NULL,
