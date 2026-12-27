@@ -2,11 +2,16 @@
  * Every write operation the MCP server registers, against another process and against failing statements. The list is
  * the server's own: an operation with no entry here fails the first test.
  */
+import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { cancelOpen, diagramInput, reportOf, type Call, type WriteEntry } from "./write-world.js";
+import type { BarrierSandbox } from "./old-writer-barrier.js";
+import { cancelOpen, diagramInput, reportOf, type Answer, type Call, type WriteEntry } from "./write-world.js";
+
+const SERVER_ENTRY = fileURLToPath(new URL("./old-writer-barrier-mcp-entry.ts", import.meta.url));
 
 const cancelled: WriteEntry["given"] = (w) => cancelOpen(w.user, w.ids);
 
@@ -188,6 +193,20 @@ async function connect(store: WorkIntelligenceStore): Promise<Client> {
   return client;
 }
 
+/** A server that is a process of its own, on the database at `path`. */
+export async function connectProcess(sandbox: BarrierSandbox, path: string): Promise<Client> {
+  const client = new Client({ name: "test-client", version: "1.0.0" });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: ["--import", sandbox.loaderUrl, SERVER_ENTRY],
+      env: sandbox.environment({ WORK_INTELLIGENCE_DB: path }) as Record<string, string>,
+      stderr: "ignore",
+    }),
+  );
+  return client;
+}
+
 /** An entry is named by its operation, and by what it is asked of where one input does not show both. */
 export const operationOf = (name: string): string => name.split(" ")[0]!;
 
@@ -215,24 +234,29 @@ async function readDispatchers(): Promise<ReadonlyMap<string, string>> {
 const dispatchers = await readDispatchers();
 export const REGISTERED_WRITES: readonly string[] = [...dispatchers.keys()].sort();
 
+/** Sends the entry's input as an Agent does. */
+export async function send(client: Client, name: string, input: object): Promise<Answer> {
+  const operation = operationOf(name);
+  const result = await client.callTool({
+    name: dispatchers.get(operation)!,
+    arguments: { operation, arguments: input },
+  });
+  const [content] = result.content as Array<{ text: string }>;
+  let body: unknown = content!.text;
+  try {
+    body = JSON.parse(content!.text);
+  } catch {
+    // An error the server does not name is plain text.
+  }
+  return { failed: result.isError === true, body };
+}
+
 export const callOf =
   (name: string): Call =>
   async (w, entry) => {
-    const operation = operationOf(name);
     const client = await connect(w.store);
     try {
-      const result = await client.callTool({
-        name: dispatchers.get(operation)!,
-        arguments: { operation, arguments: entry.input(w) },
-      });
-      const [content] = result.content as Array<{ text: string }>;
-      let body: unknown = content!.text;
-      try {
-        body = JSON.parse(content!.text);
-      } catch {
-        // An error the server does not name is plain text.
-      }
-      return { failed: result.isError === true, body };
+      return await send(client, name, entry.input(w));
     } finally {
       await client.close();
     }

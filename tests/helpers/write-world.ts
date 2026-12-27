@@ -57,7 +57,8 @@ export interface Answer {
 }
 export type Call = (w: WriteWorld, entry: WriteEntry) => Promise<Answer>;
 
-const DERIVED =
+/** Tables made from the others, which any read may catch up, and logs of the calls themselves. */
+export const DERIVED =
   /^(search_|session_text|projection_|record_changes|change_revisions|path_stats|session_paths|graph_files|knowledge_waiting|knowledge_applies|knowledge_page_(state|sources|projects|waiting|counts)|agent_read_audit|database_maintenance_runs|project_deletion_audit|schema_migrations)/u;
 
 const DIAGRAM = JSON.stringify({
