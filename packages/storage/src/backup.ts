@@ -1277,14 +1277,6 @@ function holdFileExclusively(db: DatabaseSync): void {
   db.exec("ROLLBACK");
 }
 
-function sameChangeRevisions(left: ChangeRevisions, right: ChangeRevisions): boolean {
-  return (
-    left.databaseId === right.databaseId &&
-    left.dataRevision === right.dataRevision &&
-    left.auditRevision === right.auditRevision
-  );
-}
-
 /** Checked after migration and remap, because the snapshot check ran before them. */
 function assertRestoredCopyHealthy(db: DatabaseSync): void {
   let healthy: boolean;
