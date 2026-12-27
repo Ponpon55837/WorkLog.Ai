@@ -182,7 +182,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect({ fixed, structuredExtra, item }).toMatchInlineSnapshot(`
       {
         "fixed": {
-          "finalized": 1713,
+          "finalized": 1691,
           "idempotency_conflict": 360,
           "private_selection_rejected": 365,
           "rejected": 261,

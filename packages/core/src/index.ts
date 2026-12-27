@@ -2417,11 +2417,6 @@ export interface PrivateTagWarnings {
 export interface FinalizedSessionResult {
   outcome: "finalized";
   duplicate: boolean;
-  /**
-   * On a repeat of a call an earlier version stored: what that call left out was not kept, so none of the fields that
-   * say it are here. Their absence is not "none".
-   */
-  firstWriteUnknown?: true;
   session: WorkSessionRecord;
   /** Which kind of checkout the request named: the registered folder's own, a linked worktree, or none Git recognises. */
   position?: "main" | "linked" | "none";

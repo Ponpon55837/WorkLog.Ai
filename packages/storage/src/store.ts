@@ -2910,7 +2910,7 @@ export class WorkIntelligenceStore {
           session: existing,
           ...placement(existing.checkout),
           ...(decision.member ? { attributed: true as const } : {}),
-          ...firstWriteAnswer(input, stored?.entry, existing),
+          ...firstWriteAnswer(input, stored!.entry!, existing),
           verificationFollowUp: getVerificationFollowUp(existing),
           ...(this.hasConfirmedChangedFilesForSession(existing.id)
             ? {}
@@ -3802,16 +3802,12 @@ export class WorkIntelligenceStore {
    * Completes the entry the Session's row was written with, once the outcomes of its lists are known, and gives it back
    * as a repeat will read it. A save with nothing more to say writes nothing here.
    */
-  private keepFirstWrite(
-    sessionId: string,
-    written: FinalizeLogEntry,
-    entry: FinalizeLogEntry,
-  ): FinalizeLogEntry | undefined {
+  private keepFirstWrite(sessionId: string, written: FinalizeLogEntry, entry: FinalizeLogEntry): FinalizeLogEntry {
     const cell = finalizeCellOf(entry);
     if (cell !== finalizeCellOf(written)) {
       this.db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(cell, sessionId);
     }
-    return readFinalizeCell(cell).entry;
+    return readFinalizeCell(cell).entry!;
   }
 
   /** What the request of a handoff file is to the record already imported from it. */

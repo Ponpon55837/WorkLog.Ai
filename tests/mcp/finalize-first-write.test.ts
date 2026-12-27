@@ -8,8 +8,7 @@ import { FINALIZE_RECEIPT_BUDGET } from "../../apps/mcp/src/finalize-receipt.js"
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 
-// The receipt of a finalize sent again: what the first call wrote and left out is repeated, the rest is as of now, and
-// a first write an earlier version kept nothing of is said to be unknown.
+// The receipt of a finalize sent again: what the first call wrote and left out is repeated, the rest is as of now.
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -91,20 +90,5 @@ describe("the receipt of a finalize sent again", () => {
     expect(await finalize("minimal")).toEqual({ ...first, duplicate: true });
     expect(first).not.toHaveProperty("unresolved");
     expect(first).not.toHaveProperty("counts");
-  });
-
-  it("says the first write is unknown when an earlier version kept only its print", async () => {
-    const { store, finalize, item } = await connect();
-    await finalize("whole", everyRefusal(item));
-    const cell = store.databaseHandle
-      .prepare("SELECT request_fingerprint AS f FROM sessions WHERE idempotency_key = 'whole'")
-      .get() as { f: string };
-    store.databaseHandle
-      .prepare("UPDATE sessions SET request_fingerprint = ? WHERE idempotency_key = 'whole'")
-      .run((JSON.parse(cell.f) as { fingerprint: string }).fingerprint);
-    const again = await finalize("whole", everyRefusal(item));
-    expect(again).toMatchObject({ duplicate: true, next: expect.arrayContaining(["first_write_unknown"]) });
-    expect(again).not.toHaveProperty("unresolved");
-    expect(again).not.toHaveProperty("counts");
   });
 });
