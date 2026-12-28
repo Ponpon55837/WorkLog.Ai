@@ -1,13 +1,16 @@
 import type {
   FinalizedSessionResult,
-  FinalizeLinkRefusalCode,
+  FinalizeLinkRefusal,
   OutstandingItemRejectionCode,
+  SessionLinkDirection,
 } from "@work-intelligence/core";
 import { readUpdateLogEntry, updateLogEntryOf, type UpdateLogEntry } from "./session-text-writes.js";
 import type { TimeWarning } from "./work-timestamps.js";
 
-/** A link not written: its place in `requestedLinks` and why. */
-export type RefusedLink = readonly [position: number, code: FinalizeLinkRefusalCode];
+/** A link not written: its place in `requestedLinks`, why, and the relation the pair has instead. */
+export type RefusedLink =
+  | readonly [position: number, code: Exclude<FinalizeLinkRefusal["code"], "linked_otherwise">]
+  | readonly [position: number, code: "linked_otherwise", relation: SessionLinkDirection];
 /** An outstanding item left as it was: its place in the request's list, why, and the cleanup request that holds it. */
 export type RefusedItem = readonly [position: number, code: OutstandingItemRejectionCode | null, requestId?: string];
 
@@ -37,6 +40,14 @@ export interface FirstWrite {
   superseded?: readonly RefusedItem[];
   supersededNow?: readonly number[];
   notNeeded?: readonly string[];
+}
+
+export function refusedLink(position: number, refusal: FinalizeLinkRefusal): RefusedLink {
+  return refusal.code === "linked_otherwise" ? [position, refusal.code, refusal.relation] : [position, refusal.code];
+}
+
+export function linkRefusalOf(kept: RefusedLink): FinalizeLinkRefusal {
+  return kept[1] === "linked_otherwise" ? { code: kept[1], relation: kept[2] } : { code: kept[1] };
 }
 
 /** The update log's entry (`UpdateLogEntry`), with the parts only a finalize has. */

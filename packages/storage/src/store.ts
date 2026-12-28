@@ -148,6 +148,7 @@ import type {
   AllowedDecision,
   PolicyDecision,
   ProjectIdSkippedResult,
+  FinalizeLinkRefusal,
   FinalizeSessionInput,
   FinalizeSessionResult,
   GrantedProject,
@@ -289,8 +290,22 @@ import {
   type ExportOptions,
 } from "./backup.js";
 import { segmentLengthWarnings, startedAfterCompletedWarning, suppliedCompletedAtWarnings } from "./work-timestamps.js";
-import { finalizeCellOf, readFinalizeCell, type FinalizeLogEntry, type RefusedLink } from "./finalize-log-entry.js";
-import { firstWriteAnswer, leftOut, linksToWrite, listFacts, type LeftOutNow } from "./finalize-first-write.js";
+import {
+  finalizeCellOf,
+  readFinalizeCell,
+  refusedLink,
+  type FinalizeLogEntry,
+  type RefusedLink,
+} from "./finalize-log-entry.js";
+import {
+  firstWriteAnswer,
+  leftOut,
+  linksToWrite,
+  listFacts,
+  type LeftOutNow,
+  type RequestedLink,
+} from "./finalize-first-write.js";
+import { linkRefusal } from "./session-links.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import {
   HandoffImportService,
@@ -513,7 +528,7 @@ import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
-import { isLiveLink, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { readPairLink } from "./session-link-merge.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
@@ -3309,11 +3324,15 @@ export class WorkIntelligenceStore {
       );
 
       const links = linksToWrite(input).flatMap(({ id, relation, position }): RefusedLink[] => {
-        const problem = this.linkProblem(sessionId, id);
-        if (problem) return [[position, problem.code]];
-        // The pair's row stays as it is, so what a person decided does, a removal too.
-        const kept = this.sessionRecords.linkFromFinalize(sessionId, { id, relation }, createdAt);
-        return isLiveLink(kept) ? [] : [[position, "removed_by_person"]];
+        const refusal =
+          this.linkProblem(sessionId, id) ??
+          // The pair's row stays as it is, so what a person decided does, a removal too.
+          linkRefusal(
+            this.sessionRecords.linkFromFinalize(sessionId, { id, relation }, createdAt),
+            sessionId,
+            relation,
+          );
+        return refusal ? [refusedLink(position, refusal)] : [];
       });
 
       const knowledgeFeedback = this.applyKnowledgeFeedback(project.id, sessionId, completedAt, input);
@@ -3800,26 +3819,30 @@ export class WorkIntelligenceStore {
       hasNextSteps: true,
       later: { actorSessionId: record.id, actorCompletedAt: record.completedAt },
     });
-    const linked = new Set(links.length > 0 ? this.namedAndLinked(record.id, input) : []);
-    const blocked = new Map(
-      links.flatMap(({ id }) => {
-        if (linked.has(id)) return [];
-        const code =
-          this.linkProblem(record.id, id)?.code ??
-          (readPairLink(this.db, record.id, id) ? ("removed_by_person" as const) : undefined);
-        return code ? [[id, code] as const] : [];
-      }),
-    );
     return {
       items,
       hasNextSteps: (record.workSummary?.nextSteps.length ?? 0) > 0,
-      links: { done: linked, blocked },
+      links: this.linksLeftOutNow(record.id, links),
       knowledge: this.knowledgeService.namedKnowledge(
         record.projectId,
         record.id,
         knowledge.map(({ id }) => id),
       ),
     };
+  }
+
+  private linksLeftOutNow(sessionId: string, links: ReadonlyArray<Pick<RequestedLink, "id" | "relation">>) {
+    const done = new Set<string>();
+    const blocked = new Map<string, FinalizeLinkRefusal>();
+    for (const { id, relation } of links) {
+      const kept = readPairLink(this.db, sessionId, id);
+      const standing = kept && linkRefusal(kept, sessionId, relation);
+      const problem = this.linkProblem(sessionId, id);
+      if (kept && !standing) done.add(id);
+      else if (problem) blocked.set(id, { code: problem.code });
+      else if (standing) blocked.set(id, standing);
+    }
+    return { done, blocked };
   }
 
   /**

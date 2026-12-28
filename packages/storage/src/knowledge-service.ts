@@ -92,7 +92,7 @@ export interface KnowledgeFeedbackResult {
 /** How Knowledge ids a Session named stand: reported by it since (withdrawn or not), or not in its project. */
 export interface NamedKnowledge {
   readonly done: ReadonlySet<string>;
-  readonly blocked: ReadonlyMap<string, "not_found">;
+  readonly blocked: ReadonlyMap<string, { readonly code: "not_found" }>;
 }
 
 export interface WithdrawnConfirmation {
@@ -585,7 +585,7 @@ export class KnowledgeService {
     const found = new Set(rows.map(({ id }) => id));
     return {
       done: new Set(rows.filter(({ reported }) => reported === 1).map(({ id }) => id)),
-      blocked: new Map(ids.filter((id) => !found.has(id)).map((id) => [id, "not_found"])),
+      blocked: new Map(ids.filter((id) => !found.has(id)).map((id) => [id, { code: "not_found" }])),
     };
   }
 

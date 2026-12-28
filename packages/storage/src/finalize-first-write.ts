@@ -1,7 +1,7 @@
 import type {
   FinalizedSessionResult,
   FinalizeItemReason,
-  FinalizeLinkRefusalCode,
+  FinalizeLinkRefusal,
   FinalizeReferenceReason,
   FinalizeSessionInput,
   OutstandingItemList,
@@ -9,7 +9,14 @@ import type {
   SessionLinkRelation,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import type { FinalizeLogEntry, FirstWrite, RefusedItem, RefusedLink, ReportPlaces } from "./finalize-log-entry.js";
+import {
+  linkRefusalOf,
+  type FinalizeLogEntry,
+  type FirstWrite,
+  type RefusedItem,
+  type RefusedLink,
+  type ReportPlaces,
+} from "./finalize-log-entry.js";
 import type { KnowledgeFeedbackResult, NamedKnowledge } from "./knowledge-service.js";
 import {
   finalizeItemWarnings,
@@ -87,10 +94,10 @@ export interface LeftOutNow {
   /** What stands in the way of an item left out; an item nothing stands against has no row. */
   readonly items: readonly OutstandingItemRejectionReason[];
   readonly hasNextSteps: boolean;
-  /** `done`: a live link joins them to the Session. */
+  /** `done`: the pair has the link the request asks for. */
   readonly links: {
     readonly done: ReadonlySet<string>;
-    readonly blocked: ReadonlyMap<string, FinalizeLinkRefusalCode>;
+    readonly blocked: ReadonlyMap<string, FinalizeLinkRefusal>;
   };
   readonly knowledge: NamedKnowledge;
 }
@@ -164,7 +171,7 @@ function refusedReasons(request: Request, list: OutstandingItemList, refused: re
 export function leftOut(request: Request, kept: FirstWrite | undefined, record: WorkSessionRecord) {
   const first = record.voided ? undefined : kept;
   const requested = requestedLinks(request);
-  const links = new Map<string, RequestedLink & { code: FinalizeLinkRefusalCode }>();
+  const links = new Map<string, RequestedLink & { code: FinalizeLinkRefusal["code"] }>();
   for (const [position, code] of first?.links ?? []) {
     const link = requested[position]!;
     if (!links.has(link.id)) links.set(link.id, { ...link, code });
@@ -180,12 +187,14 @@ export function leftOut(request: Request, kept: FirstWrite | undefined, record: 
 
 /** For the call that writes: everything left out stands as it was just found, so nothing is read again. */
 function asKept(request: Request, first: FirstWrite | undefined, record: WorkSessionRecord): LeftOutNow {
-  const { resolved, superseded, links, knowledge } = leftOut(request, first, record);
+  const { resolved, superseded, knowledge } = leftOut(request, first, record);
+  const requested = requestedLinks(request);
+  const refusals = (first?.links ?? []).map((kept) => [requested[kept[0]]!.id, linkRefusalOf(kept)] as const);
   return {
     items: [...resolved.reasons, ...superseded.reasons],
     hasNextSteps: true,
-    links: { done: new Set(), blocked: new Map(links.map(({ id, code }) => [id, code])) },
-    knowledge: { done: new Set(), blocked: new Map(knowledge.map(({ id }) => [id, "not_found"])) },
+    links: { done: new Set(), blocked: new Map(refusals) },
+    knowledge: { done: new Set(), blocked: new Map(knowledge.map(({ id }) => [id, { code: "not_found" }])) },
   };
 }
 
@@ -212,13 +221,13 @@ function stillLeftOut(list: OutstandingItemList, refused: ReturnType<typeof refu
 }
 
 /** The links or Knowledge ids still to be told: { x ∈ refused | ¬done(x) }, reason = blocked(x) ?? not_saved. */
-function referencesLeftOut<List extends FinalizeReferenceReason["list"], Code extends string>(
+function referencesLeftOut<List extends FinalizeReferenceReason["list"], Refusal extends { readonly code: string }>(
   refused: ReadonlyArray<{ readonly id: string; readonly list: List }>,
-  now: { readonly done: ReadonlySet<string>; readonly blocked: ReadonlyMap<string, Code> },
+  now: { readonly done: ReadonlySet<string>; readonly blocked: ReadonlyMap<string, Refusal> },
 ) {
   return refused
     .filter(({ id }) => !now.done.has(id))
-    .map(({ id, list }) => ({ id, list, code: now.blocked.get(id) ?? ("not_saved" as const) }));
+    .map(({ id, list }) => ({ id, list, ...(now.blocked.get(id) ?? { code: "not_saved" as const }) }));
 }
 
 const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(ids ?? [])];

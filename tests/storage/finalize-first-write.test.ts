@@ -788,6 +788,25 @@ describe("a Session named as the parent and as related", () => {
     expect(here.store.finalizeSession(trimmed).outcome).toBe("idempotency_conflict");
   });
 
+  it("tells the relation the pair has now when a person links it another way, and nothing once it is as asked", () => {
+    const { here, owner, parent } = parented();
+    const start = { verification: { status: "in_progress" }, relatedSessionIds: [parent] } as const;
+    const { session } = send(here.store, request(owner, start as never));
+    const input = request(owner, { parentSessionId: parent });
+    const first = send(here.store, input);
+    const told = { id: parent, list: "parentSessionId", code: "linked_otherwise" } as const;
+    expect(first.referenceWarnings).toEqual([{ ...told, relation: "related" }]);
+    expectSaidAgain(here, input, first);
+
+    const pair = { sessionId: session.id, relatedSessionId: parent };
+    here.store.linkSessions({ sessionId: parent, relatedSessionId: session.id, relation: "continues", linked: true });
+    expectSaidAgain(here, input, first, { referenceWarnings: [{ ...told, relation: "continued_by" }] });
+    here.store.linkSessions({ ...pair, linked: false }, "web");
+    expectSaidAgain(here, input, first, { referenceWarnings: [{ ...told, code: "removed_by_person" }] });
+    here.store.linkSessions({ ...pair, relation: "continues", linked: true });
+    expectSaidAgain(here, input, first, { referenceWarnings: undefined });
+  });
+
   it("is not linked again after a person unlinked it", () => {
     const { here, owner, parent, relationsOf } = parented();
     const start = { verification: { status: "in_progress" }, parentSessionId: parent } as const;

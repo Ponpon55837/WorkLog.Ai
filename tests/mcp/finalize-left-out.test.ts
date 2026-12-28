@@ -148,7 +148,7 @@ describe("an entry of each list, for every code", () => {
   const ITEMS = { placed: ["not_found", "other_project"], named: ITEM_CODES };
   const LINKS = {
     placed: ["related_not_found", "related_not_tracked"],
-    named: ["same_session", "removed_by_person", "not_saved"],
+    named: ["same_session", "removed_by_person", "linked_otherwise", "not_saved"],
   };
   const KNOWLEDGE = { placed: ["not_found"], named: ["already_corrected", "not_saved"] };
   const TABLE = {
@@ -176,7 +176,8 @@ describe("an entry of each list, for every code", () => {
   it.each(cases)("$list $code", ({ list, code, placed }) => {
     const id = UUID(7);
     const requestId = code === "held_by_cleanup" ? { requestId: UUID(8) } : {};
-    const reason = { id, list, code, ...requestId };
+    const standing = code === "linked_otherwise" ? { relation: "continued_by" } : {};
+    const reason = { id, list, code, ...requestId, ...standing };
     const item = TABLE[list] === ITEMS;
     const result = {
       outcome: "finalized",
@@ -199,7 +200,7 @@ describe("an entry of each list, for every code", () => {
     const place = single ? {} : { index: 1 };
     const call = code === "not_saved" ? SAVED_BY[list] : {};
     expect(receipt.unresolved).toEqual({
-      items: [placed ? { list, code, ...place } : { id, list, code, ...requestId, ...call }],
+      items: [placed ? { list, code, ...place } : { id, list, code, ...requestId, ...standing, ...call }],
     });
     expect(JSON.stringify(receipt).includes(id)).toBe(!placed);
   });
@@ -289,6 +290,35 @@ describe("the call an entry or the guide names for a code", () => {
     expect(await link({ sessionId, relatedSessionId: other })).toMatchObject({ outcome: "session_link_updated" });
     expect(entries(await finalize(input))).toEqual([
       { id: sessionId, list: "relatedSessionIds", code: "same_session" },
+    ]);
+  });
+
+  it("linked_otherwise: names the relation the pair has, and nothing is changed until it is asked for", async () => {
+    const { store, project, request, source, finalize, link, read } = await connect();
+    const here = project("here");
+    const [parent, later] = [source(here, "parent", []).id, source(here, "later", []).id];
+    const start = await finalize(request(here.root, "k", { verification: { status: "in_progress" } }));
+    const sessionId = start.session.id;
+    store.linkSessions({ sessionId, relatedSessionId: parent, relation: "related", linked: true }, "web");
+    store.linkSessions({ sessionId: later, relatedSessionId: sessionId, relation: "continues", linked: true }, "web");
+    const links = (await read("work_get_session", { sessionId })).links;
+
+    const input = request(here.root, "k", { parentSessionId: parent, relatedSessionIds: [later] });
+    const first = await finalize(input);
+    expect(entries(first)).toEqual([
+      { id: parent, list: "parentSessionId", code: "linked_otherwise", relation: "related" },
+      { id: later, list: "relatedSessionIds", code: "linked_otherwise", relation: "continued_by" },
+    ]);
+    expect((await finalize(input)).unresolved).toEqual(first.unresolved);
+    expect((await read("work_get_session", { sessionId })).links).toEqual(links);
+
+    // The user asks for one of them after all.
+    expect(await link({ sessionId, relatedSessionId: parent, relation: "continues" })).toMatchObject({
+      outcome: "session_link_updated",
+      relation: "continues",
+    });
+    expect(entries(await finalize(input))).toEqual([
+      { id: later, list: "relatedSessionIds", code: "linked_otherwise", relation: "continued_by" },
     ]);
   });
 
@@ -474,7 +504,7 @@ describe("whatever others do between two calls", () => {
           store.updateProject(paused.id, { status: "tracked" });
           if (chance(0.5)) return "not_saved";
           store.linkSessions({ sessionId: apart, relatedSessionId: sessionId, relation: "related", linked: true });
-          return undefined;
+          return parent === "apart" ? "linked_otherwise" : undefined;
         },
       },
       {

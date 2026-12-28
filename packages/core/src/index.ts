@@ -514,20 +514,22 @@ export interface OutstandingItemRejectionReason {
 export type FinalizeItemReason =
   OutstandingItemRejectionReason | { id: string; list: OutstandingItemList; code: "not_saved"; requestId?: never };
 
-/** Why a finalize did not write a link it was asked for. */
-export type FinalizeLinkRefusalCode = InvalidLinkCode | "removed_by_person";
+/**
+ * Why a finalize did not write a link it was asked for. A finalize fills only a pair that has no link yet, so a pair that
+ * has one of another relation stays as it is: `relation` is that one, seen from the Session.
+ */
+export type FinalizeLinkRefusal =
+  | { code: InvalidLinkCode | "removed_by_person"; relation?: never }
+  | { code: "linked_otherwise"; relation: SessionLinkDirection };
 
 /**
  * A link or a Knowledge id a finalize named that the Session still does not hold, by the argument it came in and what
  * stands in its way now (`not_saved`: nothing).
  */
 export type FinalizeReferenceReason =
-  | {
-      id: string;
-      list: "parentSessionId" | "relatedSessionIds";
-      code: FinalizeLinkRefusalCode | "not_saved";
-      requestId?: never;
-    }
+  | ({ id: string; list: "parentSessionId" | "relatedSessionIds"; requestId?: never } & (
+      FinalizeLinkRefusal | { code: "not_saved"; relation?: never }
+    ))
   | {
       id: string;
       list: "appliedKnowledgeIds" | "contradictedKnowledgeIds";

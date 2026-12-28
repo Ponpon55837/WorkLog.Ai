@@ -1,11 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   COMPLETE,
+  type FinalizeLinkRefusal,
   type InvalidLinkCode,
   type LinkSessionsInput,
   type Page,
   type SessionLinkDirection,
   type SessionLinkRecord,
+  type SessionLinkRelation,
   type VerificationUpdateSource,
 } from "@work-intelligence/core";
 import type { CursorValue } from "./query/cursor-codec.js";
@@ -57,6 +59,17 @@ function detailItem(row: LinkCandidate): SessionLinkRecord | undefined {
 export function pairRelation(link: LinkRow | undefined, sessionId: string): SessionLinkDirection | undefined {
   if (!link || !isLiveLink(link)) return undefined;
   return relationSeenFrom({ direction: link.session_id === sessionId ? 0 : 1, relation: link.relation });
+}
+
+/** What stands between the pair's row and the link a finalize names; undefined when they say the same. */
+export function linkRefusal(
+  kept: LinkRow,
+  sessionId: string,
+  asked: SessionLinkRelation,
+): FinalizeLinkRefusal | undefined {
+  const relation = pairRelation(kept, sessionId);
+  if (relation === undefined) return { code: "removed_by_person" };
+  return relation === asked ? undefined : { code: "linked_otherwise", relation };
 }
 
 /** What `input` writes over the pair's stored link; undefined when the pair already stands as asked. */
