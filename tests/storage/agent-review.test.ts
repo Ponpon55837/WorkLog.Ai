@@ -513,8 +513,7 @@ describe("Agent review context", () => {
     const [context] = pages;
     const kept = context!.existingKnowledge?.active?.decision ?? [];
     expect(kept.length).toBeGreaterThan(0);
-    expect(context!.existingKnowledgeOmitted).toBeGreaterThan(0);
-    expect(kept.length + (context!.existingKnowledgeOmitted ?? 0)).toBe(230);
+    expect(context!.existingKnowledgeOmitted).toEqual({ active: 230 - kept.length });
     expect(context!.existingKnowledge?.archived?.decision).toHaveLength(20);
     expect(kept.every((title) => title.length <= 120)).toBe(true);
     expect(JSON.stringify(context!.existingKnowledge).length).toBeLessThanOrEqual(12_000);

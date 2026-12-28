@@ -11,6 +11,7 @@ import type {
   KnowledgeCandidateBacklog,
   KnowledgeCandidateBacklogCounts,
   ExistingKnowledge,
+  ExistingKnowledgeOmitted,
   KnowledgeCandidateContext,
   KnowledgeCandidateInput,
   KnowledgeCandidateListInput,
@@ -101,6 +102,13 @@ const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = [
   "rejected",
   "proposed",
 ];
+/** The widest `existingKnowledgeOmitted`, for the room an answer keeps free for it. */
+export const WIDEST_KNOWLEDGE_OMITTED: ExistingKnowledgeOmitted = {
+  active: WIDEST_INTEGER,
+  archived: WIDEST_INTEGER,
+  rejected: WIDEST_INTEGER,
+  proposed: WIDEST_INTEGER,
+};
 /** The sections a Session shows, in the order its share is filled. */
 const CONTEXT_SECTIONS = ["decisions", "outcomes", "nextSteps"] as const satisfies readonly KnowledgeCandidateSection[];
 const SUMMARY_PREVIEW_LIMIT = 240;
@@ -167,6 +175,12 @@ interface ExistingKnowledgeEntry {
   status: ExistingKnowledgeStatus;
   kind: KnowledgeKind;
   title: string;
+}
+
+/** Titles read, and by status how many the read left out. */
+interface KnownTitles {
+  entries: ExistingKnowledgeEntry[];
+  omitted: ExistingKnowledgeOmitted;
 }
 
 export type CandidateRow = {
@@ -419,10 +433,7 @@ function fitSession(session: KnowledgeCandidateSourceSession, room: number): Kno
   return fitted;
 }
 
-export function loadExistingKnowledge(
-  db: DatabaseSync,
-  projectId: string,
-): { entries: ExistingKnowledgeEntry[]; omitted: number } {
+export function loadExistingKnowledge(db: DatabaseSync, projectId: string): KnownTitles {
   const groups = [
     { status: "active", ...loadTitles(db, projectId, KNOWLEDGE_TITLES, "active", EXISTING_KNOWLEDGE_LIMITS.active) },
     {
@@ -442,7 +453,7 @@ export function loadExistingKnowledge(
     entries: groups.flatMap(({ status, rows }) =>
       rows.map((row) => toEntry(status === "active" && forks.has(row.id) ? "forked" : status, row)),
     ),
-    omitted: groups.reduce((sum, { omitted }) => sum + omitted, 0),
+    omitted: Object.fromEntries(groups.map(({ status, omitted }) => [status, omitted])),
   };
 }
 
@@ -489,17 +500,28 @@ function existingKnowledgeWeight(entry: ExistingKnowledgeEntry): number {
 
 /**
  * The grouped titles within `characters` (the candidate handoff's `EXISTING_KNOWLEDGE_CHAR_CAP` unless given), strongest
- * duplicate guards first, and how many were left out.
+ * duplicate guards first, and by status how many were left out, there or here.
  */
 export function capExistingKnowledge(
-  entries: readonly ExistingKnowledgeEntry[],
-  omitted: number,
+  { entries, omitted }: KnownTitles,
   characters: number = EXISTING_KNOWLEDGE_CHAR_CAP,
-): { existingKnowledge: ExistingKnowledge; omitted: number } {
+): Pick<KnowledgeCandidateContext, "existingKnowledge" | "existingKnowledgeOmitted"> {
   const prepared = prepareExistingKnowledge(entries);
   let remaining = characters - JSON.stringify(reserveExistingKnowledge(prepared)).length;
-  const kept = prepared.filter((entry) => (remaining -= existingKnowledgeWeight(entry)) >= 0);
-  return { existingKnowledge: groupExistingKnowledge(kept), omitted: omitted + prepared.length - kept.length };
+  const kept: ExistingKnowledgeEntry[] = [];
+  const left = { ...omitted };
+  for (const entry of prepared) {
+    if ((remaining -= existingKnowledgeWeight(entry)) >= 0) kept.push(entry);
+    else {
+      const status = entry.status === "forked" ? "active" : entry.status;
+      left[status] = (left[status] ?? 0) + 1;
+    }
+  }
+  const counted = Object.entries(left).filter(([, count]) => count > 0);
+  return {
+    existingKnowledge: groupExistingKnowledge(kept),
+    ...(counted.length > 0 ? { existingKnowledgeOmitted: Object.fromEntries(counted) } : {}),
+  };
 }
 
 function toEntry(status: ExistingKnowledgeStatus, row: TitleRow): ExistingKnowledgeEntry {
@@ -534,10 +556,7 @@ function loadTitles(
   return { rows, omitted: count - rows.length };
 }
 
-function loadProposedKnowledge(
-  db: DatabaseSync,
-  projectId: string,
-): { entries: ExistingKnowledgeEntry[]; omitted: number } {
+function loadProposedKnowledge(db: DatabaseSync, projectId: string): KnownTitles {
   const { rows, omitted } = loadTitles(
     db,
     projectId,
@@ -545,7 +564,7 @@ function loadProposedKnowledge(
     "proposed",
     EXISTING_KNOWLEDGE_LIMITS.proposed,
   );
-  return { entries: rows.map((row) => toEntry("proposed", row)), omitted };
+  return { entries: rows.map((row) => toEntry("proposed", row)), omitted: { proposed: omitted } };
 }
 
 const REQUEST_COLUMNS = `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name`;
@@ -680,7 +699,7 @@ export class KnowledgeCandidateService {
     const answered = toContextRequest(claimed.request);
     const answerWith = (
       listed: KnowledgeCandidateSourceSession[],
-      { existingKnowledge, omitted }: ReturnType<typeof capExistingKnowledge>,
+      titles: ReturnType<typeof capExistingKnowledge>,
     ): KnowledgeCandidateContext => ({
       outcome: "knowledge_candidate_context",
       request: answered,
@@ -689,17 +708,15 @@ export class KnowledgeCandidateService {
       ...(unavailable > 0 ? { unavailableSessionCount: unavailable } : {}),
       omittedWorkSummarySections: ["scope", "verification"],
       sessionReadWith: "work_get_session",
-      existingKnowledge,
-      ...(omitted !== 0 ? { existingKnowledgeOmitted: omitted } : {}),
+      ...titles,
     });
     const widestBare = Math.max(0, ...sessions.map((session) => itemWeight(bareSession(session))));
     const titles = capExistingKnowledge(
-      [...known.entries, ...proposed.entries],
-      known.omitted + proposed.omitted,
+      { entries: [...known.entries, ...proposed.entries], omitted: { ...known.omitted, ...proposed.omitted } },
       Math.min(
         EXISTING_KNOWLEDGE_CHAR_CAP,
         capacity -
-          frameLength(answerWith([], { existingKnowledge: {}, omitted: WIDEST_INTEGER })) -
+          frameLength(answerWith([], { existingKnowledge: {}, existingKnowledgeOmitted: WIDEST_KNOWLEDGE_OMITTED })) -
           sessions.length * widestBare,
       ),
     );

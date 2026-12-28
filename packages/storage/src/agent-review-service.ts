@@ -5,7 +5,6 @@ import {
   AGENT_ANSWER_CHARACTERS,
   SERVER_STATUS_RESERVE,
   KEYSET_CURSOR_SHAPES,
-  WIDEST_INTEGER,
   addedLength,
   answerFrameLength,
   clipToJsonWidth,
@@ -39,6 +38,7 @@ import type {
   AgentReviewVerdictResult,
   AgentReviewedKnowledge,
   AgentReviewedKnowledgeListResult,
+  ExistingKnowledgeOmitted,
   AgentReviewedKnowledgeQuery,
   CancelAgentReviewRequestResult,
   CreateAgentReviewRequestInput,
@@ -66,6 +66,7 @@ import {
   CANDIDATE_SELECT,
   capExistingKnowledge,
   loadExistingKnowledge,
+  WIDEST_KNOWLEDGE_OMITTED,
   toCandidate,
   type CandidateRow,
   sourceBlocksAcceptance,
@@ -322,6 +323,11 @@ const CONTEXT_HINT =
   "逐項核對 open 項目後用 work_submit_agent_review_verdicts 提交 verdict：決策與候選用 sourceSessionId 對照 sessions 的來源 Session，Knowledge 要讀現在的程式碼或" +
   " laterSessions 的工作記錄，不可只因檔案改過就封存。理由要具體，證據不足的項目不提交，留給使用者。" +
   "已有結果、stale 或已被審查的項目不需處理。verdict 直接生效，使用者之後可以推翻。";
+
+function omittedTitles(omitted: ExistingKnowledgeOmitted = {}): number {
+  return Object.values(omitted).reduce((sum, count) => sum + count, 0);
+}
+
 /**
  * The requests `from` reads (alias `r`), with their project's name by its key. Joined to `projects` without names, the
  * statistics chose which side drove.
@@ -1145,7 +1151,7 @@ export class AgentReviewService {
     // R, the same on every page: what a row (an item and the excerpt it cites) has beside a frame without titles.
     const room =
       answer.capacity -
-      frameWidth(framed({ existingKnowledgeOmitted: WIDEST_INTEGER })) -
+      frameWidth(framed({ existingKnowledgeOmitted: WIDEST_KNOWLEDGE_OMITTED })) -
       addedLength({ existingKnowledge: {} }) -
       1;
     const excerptWidth = ({ sessionIds }: BuiltItem) =>
@@ -1172,9 +1178,10 @@ export class AgentReviewService {
       const [first] = built.values();
       if (first) titles = Math.min(titles, room - serializedLength(first.item) - excerptWidth(first));
     }
-    const capped = existing && capExistingKnowledge(existing.entries, existing.omitted, titles);
-    const known = capped ? { existingKnowledge: capped.existingKnowledge } : undefined;
-    const omitted = capped && capped.omitted > 0 ? { existingKnowledgeOmitted: capped.omitted } : {};
+    const { existingKnowledge, ...omitted }: Partial<ReturnType<typeof capExistingKnowledge>> = existing
+      ? capExistingKnowledge(existing, titles)
+      : {};
+    const known = existingKnowledge && { existingKnowledge };
     const frame = framed({ ...known, ...omitted });
     const weigh = (row: Pick<ItemRow, "position">): number => {
       if (!built.has(row.position)) build(row.position);
@@ -1212,7 +1219,7 @@ export class AgentReviewService {
       items,
       sessions: pageSessions,
       truncated:
-        (capped !== undefined && capped.omitted > existing!.omitted) ||
+        omittedTitles(omitted.existingKnowledgeOmitted) > omittedTitles(existing?.omitted) ||
         taken.some((entry) => entry.cut) ||
         items.some(
           (item) => item.textTruncated || item.titleTruncated || item.bodyTruncated || item.rationaleTruncated,

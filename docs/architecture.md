@@ -122,7 +122,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `context.supplementLinks` | `context-recall-service.ts` `CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE` | 2 | completeness | 否 | 保留 |
 | `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |
 | `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
-| `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 4，階段 1 加標記 |
+| `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 保留 |
 | `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | completeness | 是 | 保留 |
 | `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
 | `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
@@ -136,7 +136,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 - **現行停止訊號**：視窗被打到時，呼叫端現在會看到什麼。「舊旗標」是各路徑原有的欄位（`truncated`、`coverage.partial`、`omitted`、`existingKnowledgeOmitted` 等）；「無」表示視窗被打到時結果沒有任何標示。
 - **可續讀**：呼叫端能否從視窗之後繼續讀。目前只有改用游標的圖譜與知識頁的「之後的 Session」可以。
 - **階段 1 加標記**：視窗在階段 1 先加上 `completeness: partial`，讓「找不到」不再被誤讀成「不存在」；視窗本身在後續階段才移除。
-- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles`、`context.supplementLinks` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
+- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles`、`candidates.existingTitleLists`、`context.supplementLinks` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
 
 沒有列入登錄表的上限有三類：
 

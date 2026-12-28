@@ -3353,6 +3353,9 @@ export type ExistingKnowledge = Partial<
   Record<"active" | "forked" | "archived" | "rejected" | "proposed", Partial<Record<KnowledgeKind, string[]>>>
 >;
 
+/** How many titles `existingKnowledge` leaves out, by status, only where some are; those on a fork count as active. */
+export type ExistingKnowledgeOmitted = Partial<Record<Exclude<keyof ExistingKnowledge, "forked">, number>>;
+
 /** A candidate request as its context gives it: sources counted, an id too wide for an answer marked, names cut. */
 export type KnowledgeCandidateContextRequest = Omit<
   CountedSources<KnowledgeCandidateRequest>,
@@ -3380,7 +3383,7 @@ export interface KnowledgeCandidateContext {
   omittedWorkSummarySections: Array<"scope" | "verification">;
   sessionReadWith: "work_get_session";
   existingKnowledge: ExistingKnowledge;
-  existingKnowledgeOmitted?: number;
+  existingKnowledgeOmitted?: ExistingKnowledgeOmitted;
 }
 
 export interface KnowledgeCandidateOverlap {
@@ -4660,7 +4663,7 @@ export interface AgentReviewContext {
   sessions: AgentReviewSessionContext[];
   /** On the first page only (a read without a cursor). */
   existingKnowledge?: ExistingKnowledge;
-  existingKnowledgeOmitted?: number;
+  existingKnowledgeOmitted?: ExistingKnowledgeOmitted;
   truncated: boolean;
   hint: string;
   /**

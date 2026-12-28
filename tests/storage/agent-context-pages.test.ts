@@ -218,9 +218,9 @@ describe("the Agent review context, by cursor", () => {
       expect(kept.length, `${characters}`).toBeGreaterThan(0);
       expect(kept, `${characters}`).toEqual(titles(whole[0]!).slice(0, kept.length));
       expect(JSON.stringify(pages[0]!.existingKnowledge).length).toBeLessThanOrEqual(Math.floor(characters / 2));
-      expect((pages[0]!.existingKnowledgeOmitted ?? 0) - (whole[0]!.existingKnowledgeOmitted ?? 0)).toBe(
-        titles(whole[0]!).length - kept.length,
-      );
+      const omitted = ({ existingKnowledgeOmitted: left }: ReviewPage) =>
+        Object.values(left ?? {}).reduce((sum, count) => sum + count, 0);
+      expect(omitted(pages[0]!) - omitted(whole[0]!)).toBe(titles(whole[0]!).length - kept.length);
       expect(pages.slice(1).every((page) => page.existingKnowledge === undefined)).toBe(true);
       expect(pages.at(-1)!.completeness).toEqual({ state: "complete" });
     }

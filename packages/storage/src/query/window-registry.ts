@@ -199,7 +199,8 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     signal: "legacy-flag",
     resumable: false,
     removedIn: "kept",
-    reason: "A character budget for Agent context, reported as `existingKnowledgeOmitted`.",
+    reason:
+      "A character budget for Agent context; the exact numbers left out are in `existingKnowledgeOmitted`, by status.",
   },
   {
     id: "cleanup.completedAfterRequest",
@@ -224,10 +225,9 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     ],
     signal: "legacy-flag",
     resumable: false,
-    removedIn: 4,
-    markerIn: 1,
+    removedIn: "kept",
     reason:
-      "Title lists of existing Knowledge shown to the Agent, per state; a cut is said by `existingKnowledgeOmitted`, the exact number left out (#551). The rest cannot be read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A quota per status, so no status uses up the room of another in a hint against repeating a title (#551). `existingKnowledgeOmitted` has the exact number left out by status; active and archived ones are read on with work_search_knowledge, and every candidate is compared with all of them, rejected and proposed ones included, when it is submitted.",
   },
   {
     id: "page.contextSessions",
