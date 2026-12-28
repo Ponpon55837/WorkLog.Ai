@@ -11,6 +11,7 @@ import {
   type ProjectDataImportStrategy,
 } from "../../packages/core/src/index.js";
 import { openStatusSql } from "../../packages/storage/src/request-statuses.js";
+import { ProjectDataTransferError } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { randomFrom } from "../helpers/random-text.js";
@@ -91,6 +92,8 @@ const openIn = (db: DatabaseSync, table: (typeof REQUEST_TABLES)[number]) =>
   idsOf(db, `SELECT id FROM ${table} WHERE status IN ${openStatusSql(table)} ORDER BY id`);
 const workable = (db: DatabaseSync) => REQUEST_TABLES.flatMap((table) => openIn(db, table));
 
+const auditsOf = (db: DatabaseSync) => db.prepare("SELECT id FROM knowledge_audit").all();
+
 /** The rows whose merge does not depend on the strategy: requests and what is done in them. */
 const MERGED_ALIKE = /^(agent_review|outstanding_cleanup|knowledge_candidate_requests)/;
 
@@ -126,7 +129,7 @@ function history(seed: number) {
     open(join(folder, index === 0 ? "home.sqlite" : "empty.sqlite"), join(place, `${index}.sqlite`)),
   );
   const files: ProjectDataExport[] = [];
-  /** Every item any computer ever listed, with the pull request it named then, and the ones a report closed. */
+  /** Every item any computer ever listed, with the pull request it names, and the ones a report closed. */
   const items = new Map<string, number>();
   const closed = new Set<number>();
   const path: string[] = [`seed ${seed}`];
@@ -147,8 +150,11 @@ function history(seed: number) {
     return project;
   };
   const listItems = (at: Computer) => {
-    for (const { id, text } of at.db.prepare("SELECT id, text FROM outstanding_items").all())
-      items.set(String(id), Number(/#(\d+)/.exec(String(text))![1]));
+    for (const { id, text } of at.db.prepare("SELECT id, text FROM outstanding_items").all()) {
+      const named = Number(/#(\d+)/.exec(String(text))![1]);
+      expect(items.get(String(id)) ?? named, told()).toBe(named);
+      items.set(String(id), named);
+    }
   };
   const nextStep = () => `Wait for PR #${100 + random(4)} and check the fictional gate again.`;
   const finish = (at: Computer, root: string, key: string, extra: object = {}) => {
@@ -257,10 +263,15 @@ function history(seed: number) {
     link(at) {
       const sessions = at.db.prepare("SELECT id FROM sessions").all();
       if (sessions.length === 0) return;
-      const [sessionId, relatedSessionId] = [pick(sessions), pick(sessions)].map((row) => String(row.id));
+      const pairs = at.db.prepare("SELECT session_id, related_session_id FROM session_links").all();
+      // Mostly a pair that has a link, which the files then hold in several versions.
+      const [sessionId, relatedSessionId] =
+        pairs.length > 0 && random(4) > 0
+          ? Object.values(pick(pairs)).map(String)
+          : [pick(sessions), pick(sessions)].map(({ id }) => String(id));
       if (sessionId === relatedSessionId) return;
       const pair = { sessionId: sessionId!, relatedSessionId: relatedSessionId! };
-      const linked = random(3) > 0;
+      const linked = random(2) === 0;
       at.store.linkSessions(linked ? { ...pair, linked, relation: "related" } : { ...pair, linked }, "web");
       tell(at, linked ? "link" : "unlink");
     },
@@ -299,6 +310,7 @@ function history(seed: number) {
       expect(empty.store.previewProjectDataImport({ bundle: structuredClone(file) }).conflictDetails, told()).toEqual(
         [],
       );
+      importWithoutARow(empty, file);
     },
     bring(at) {
       if (files.length === 0) return actions.send!(at);
@@ -314,6 +326,21 @@ function history(seed: number) {
     },
   };
 
+  /** A file that lost one row is imported without what the row held up, and nothing here points to a row that is not. */
+  function importWithoutARow({ store, db }: Computer, file: ProjectDataExport) {
+    const damaged = structuredClone(file);
+    const table = pick(PROJECT_DATA_CARRIED_TABLES.filter((name) => damaged.tables[name].length > 0));
+    const [lost] = damaged.tables[table].splice(random(damaged.tables[table].length), 1);
+    const step = `${told()} without ${table} ${String(lost!.id)}`;
+    // A Session's own list and its rows must agree, so such a file is refused whole.
+    try {
+      store.importProjectData({ bundle: damaged, strategy: "merge" });
+    } catch (error) {
+      expect(error, step).toBeInstanceOf(ProjectDataTransferError);
+    }
+    expect(db.prepare("PRAGMA foreign_key_check").all(), step).toEqual([]);
+  }
+
   function importInto(
     at: Computer,
     file: ProjectDataExport,
@@ -323,6 +350,12 @@ function history(seed: number) {
     const before = workable(at.db);
     at.store.importProjectData({ bundle: structuredClone(file), strategy, takeBack });
     for (const [id, projectId] of at.gone) if (projectId && takeBack.includes(projectId)) at.gone.delete(id);
+    const back = file.tables.sessions.filter(({ project_id: id }) => takeBack.includes(String(id)));
+    const here = new Set(idsOf(at.db, "SELECT id FROM sessions"));
+    expect(
+      back.filter(({ id }) => !here.has(String(id)) && !at.gone.has(String(id))),
+      told(),
+    ).toEqual([]);
     expect(
       workable(at.db).filter((id) => !before.includes(id)),
       told(),
@@ -376,21 +409,24 @@ function history(seed: number) {
     holds();
   }
 
-  for (const strategy of STRATEGIES) {
-    const at = pick(computers);
-    at.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    vi.setSystemTime((now += TICK));
-    const audits = new Set([
-      ...files.flatMap(({ tables }) => tables.knowledge_audit.map(({ id }) => String(id))),
-      ...idsOf(at.db, "SELECT id FROM knowledge_audit"),
-    ]);
-    const results = [files, [...files].reverse()].map((order, index) => {
-      const copy = open(at.path, join(place, `order-${strategy}-${index}.sqlite`));
-      for (const file of order) importInto(copy, file, strategy);
-      return contents(copy, strategy, (id) => audits.has(id));
-    });
-    path.push(`all files into ${computers.indexOf(at)} by ${strategy}`);
-    expect(results[1], told()).toEqual(results[0]);
+  const audits = new Set(
+    [...files.map(({ tables }) => tables.knowledge_audit), ...computers.map(({ db }) => auditsOf(db))]
+      .flat()
+      .map(({ id }) => String(id)),
+  );
+  const target = pick(computers);
+  target.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  for (const [name, from] of Object.entries({ used: target.path, new: join(folder, "empty.sqlite") })) {
+    for (const strategy of STRATEGIES) {
+      vi.setSystemTime((now += TICK));
+      const results = [files, [...files].reverse()].map((order, index) => {
+        const copy = open(from, join(place, `${name}-${strategy}-${index}.sqlite`));
+        for (const file of order) importInto(copy, file, strategy);
+        return contents(copy, strategy, (id) => audits.has(id));
+      });
+      path.push(`all files into a ${name} computer by ${strategy}`);
+      expect(results[1], told()).toEqual(results[0]);
+    }
   }
   closeStores();
   rmSync(place, { recursive: true, force: true });
