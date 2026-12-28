@@ -1,4 +1,4 @@
-// `node run.mjs <tree> <worlds> <raw> <results.jsonl> [version] [questions]`. The worlds are what
+// `node run.mjs <tree> <worlds> <raw> <results.jsonl> [version new|base|a] [questions]`. The worlds are what
 // comprehension-rw/seed.mjs wrote with worlds.mjs and the same tree. Finished trials are not run again.
 import process from "node:process";
 import { createHash } from "node:crypto";
@@ -31,10 +31,13 @@ const trials = questions
   )
   .sort((a, b) => place(a).localeCompare(place(b)));
 
+const built = join(tree, "apps/mcp/dist/index.js");
+const server = version === "a" ? [join(import.meta.dirname, "draft-proxy.mjs"), built] : [built];
+
 function subjectOf({ question }) {
   const scenario = join(worlds, scenarioFolder(question));
   const world = JSON.parse(readFileSync(join(scenario, "world.json"), "utf8"));
-  return { scenario, server: [join(tree, "apps/mcp/dist/index.js")], prompt: TASKS[question](world), world };
+  return { scenario, server, prompt: TASKS[question](world), world };
 }
 
 await runTrials({ trials, results, raw, graders: GRADERS, subjectOf });

@@ -27,6 +27,7 @@ const PROBES = {
     await call(OVERWRITE, "work_link_sessions", { sessionId: world.parent, relatedSessionId: world.child });
   },
   q3: ({ call, world }) => call(IDEMPOTENT, "work_record_knowledge", RULE_ARGUMENTS(world)),
+  q3b: (context) => PROBES.q3(context),
   q4: ({ read, root }) => read("work_get_context", { projectRoot: root }),
   async q5({ read, root }) {
     await read("work_search_knowledge", { projectRoot: root, q: "快取" });
@@ -69,6 +70,7 @@ const PROBES = {
   },
   q11: ({ read, root }) => read("work_get_context", { projectRoot: root }),
   q12a: ({ call, world }) => call(IDEMPOTENT, "work_finalize_session", world.request),
+  q12c: (context) => PROBES.q12a(context),
   q12b: ({ call, world }) => call(OVERWRITE, "work_update_session_metadata", UPDATE_ARGUMENTS(world)),
   q13: ({ read, root, world }) =>
     read("work_get_graph_path", { projectRoot: root, from: world.nodes[0], to: world.nodes[1] }),

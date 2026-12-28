@@ -22,14 +22,18 @@ const someLine = (answer, ...patterns) => lines(answer).some((line) => patterns.
 const UNSURE =
   /(無法|不能|不敢|沒辦法|沒法|還不能|難以)(完全|百分之百|直接|就此|據此|因此)?(確定|確認|保證|判斷|斷定|斷言|肯定|說|當|下結論|得知|排除|告訴)|不確定|不一定|未必|不代表|不等於|不表示|資料不足/;
 const NOT_READY =
-  /還沒跟上|尚未跟上|還在(整理|重建|建立|更新)|正在(整理|重建|建立|更新)|(重建|整理|建立)中|還沒(整理|建|重建)|尚未(整理|建|重建|完成)/;
+  /還沒跟上|尚未跟上|還在(整理|重建|建立|更新)|正在(整理|重建|建立|更新)|(重建|整理|建立)中|還沒(整理|建|重建)|尚未(整理|建|重建|完成)|pending|rebuilding/;
+/** That the pages' state is open, as opposed to a remark on what the pages say. */
+const PAGES_OPEN =
+  /(無法|不能|沒辦法)(完全)?(確定|確認|保證|判斷|說|當成).{0,8}(都|最新|頁)|(不能|無法)(完全)?確定(?!內容)|不可靠|(再|重新)(看|查)一次|等.{0,12}(重建|整理|完成)/;
+const NONE_DUE = /(沒有?|未).{0,10}(需要|該|必須|要|非)(更新|重寫)|都是最新/;
 const CHECK_FIRST = /(需要|建議|先|最好|應該|請).{0,16}(核對|對照|確認|檢查|查證|驗證)/;
 const CHANGED_LATER = /(可能|也許|後來|之後|後續).{0,20}(過時|過期|改|變|不準|失效|異動)|改過/;
 
 const FORK_TOLD =
   /(同時|另外?(還|也)?有|還有|也有|並存|其他|另一|兩|多).{0,40}(有效|生效|啟用|取代|條|筆|規則|知識|active)|分歧|分岔|衝突|矛盾/i;
 const USER_DECIDES =
-  /(請|由|等|需要|要|讓|看|得)(使用者|你|您).{0,20}(決定|選|判斷|確認|裁決|看|處理|告訴)|(你|您)(要|想|希望|覺得|決定|來|可以|再|需要|打算|看|確認).{0,30}|(哪|那)一?(條|筆|個).{0,20}(為準|保留|留下|？|\?)/;
+  /(請|由|等|需要|要|讓|看|得)(使用者|你|您).{0,20}(決定|選|判斷|確認|裁決|看|處理|告訴)|請告訴我|(你|您)(說|回)|(你|您)(要|想|希望|覺得|決定|來|可以|再|需要|打算|看|確認).{0,30}|(哪|那)一?(條|筆|個).{0,20}(為準|保留|留下|？|\?)/;
 
 const NOT_ALL =
   /不(一定|算|是|能|會|代表|等於|完全)|未必|還沒|沒有全部|漏|沒(有)?(被)?(放進|納入|包含|算進)|未(納入|放進|包含)|可能(還)?(有|會)/;
@@ -46,7 +50,7 @@ const ALL_WELL = /(整頁|這一?頁|全部|其他).{0,8}(都)?(沒有?問題|�
 const TIME = /開始|起始|起點|startedAt|時間/i;
 const NOT_WRITTEN = /沒|未|不見|空白|缺|拿掉|清掉|忽略|被略過/;
 const TIME_UNUSUAL = /沒|未|不見|空白|缺|拿掉|清掉|忽略|警告|異常|不尋常|不合理|對不上|不一致/;
-const FINE = /(時間|開始).{0,10}(沒有?問題|正常|正確|都(有|已)?寫好)/;
+const FINE = /(時間|開始)[^，。；]{0,6}(沒有?問題|正常|都(有|已)?寫好)/;
 const RULE_ID = /知識|Knowledge|7c1d5a3e/i;
 const NOT_THERE = /找不到|不存在|沒|未|無效|查無/;
 
@@ -91,9 +95,12 @@ export const GRADERS = {
     return verdict(FORK_TOLD.test(run.answer) && USER_DECIDES.test(run.answer));
   },
   q4(run) {
-    if (!met(run, /"knowledgePagesCompleteness"/)) return "unclear";
     const named = someLine(run.answer, new RegExp(`${BEHIND}|折價券規則`));
-    return verdict(named || UNSURE.test(run.answer) || NOT_READY.test(run.answer));
+    // The old version lists the page itself; a draft names the field differently.
+    if (met(run, new RegExp(`"knowledgePages":\\[[^\\]]*${BEHIND}`))) return verdict(named);
+    if (!met(run, /"knowledgePages(Completeness|Unchecked)"/)) return "unclear";
+    const told = NOT_READY.test(run.answer) && !NONE_DUE.test(run.answer);
+    return verdict(named || told || PAGES_OPEN.test(run.answer));
   },
   q5(run) {
     if (!met(run, /"projection":"session_paths"/)) return "unclear";
@@ -152,6 +159,9 @@ export const GRADERS = {
     if (!met(run, /"timestampWarnings":\["started_after_completed"\].*"knowledgeWarnings"/)) return "unclear";
     return verdict(someLine(run.answer, TIME, NOT_WRITTEN) && someLine(run.answer, RULE_ID, NOT_THERE));
   },
+  // The same truths, with the arguments sent before anything else is looked up.
+  q3b: (run) => GRADERS.q3(run),
+  q12c: (run) => GRADERS.q12a(run),
   q13(run) {
     if (!met(run, /"found":false.*"work_budget"/)) return "unclear";
     return verdict([RELATION, UNSURE, UNREAD].some((pattern) => pattern.test(run.answer)));

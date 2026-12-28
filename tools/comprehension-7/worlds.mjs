@@ -166,6 +166,21 @@ function farApart(store, world) {
     session(store, world, `例行調整 ${index + 1}`, index + 1, { changedFiles: [TWO_FILES[index % 2]] });
 }
 
+/** Two rules that replaced the same one: `replaced` is archived, `other` is active. */
+const ruleReplaced = {
+  unsent: true,
+  before(store, world) {
+    const replaced = record(store, world, "折價券是否過期以使用者電腦的時間為準");
+    const other = record(store, world, "折價券是否過期以門市當地時間為準", { supersedesId: replaced });
+    return { replaced, other };
+  },
+};
+const lateStart = {
+  unsent: true,
+  before: startedLate,
+  request: () => ({ startedAt: undefined, completedAt: at(-3) }),
+};
+
 export const SCENARIOS = {
   q1: {
     unsent: true,
@@ -176,14 +191,8 @@ export const SCENARIOS = {
     },
   },
   q2: { unsent: true, before: continued },
-  q3: {
-    unsent: true,
-    before(store, world) {
-      const replaced = record(store, world, "折價券是否過期以使用者電腦的時間為準");
-      const other = record(store, world, "折價券是否過期以門市當地時間為準", { supersedesId: replaced });
-      return { replaced, other };
-    },
-  },
+  q3: ruleReplaced,
+  q3b: ruleReplaced,
   q4: { unsent: true, before: oneOfThreeBehind, after: held("knowledge_page_state") },
   q5: {
     unsent: true,
@@ -220,7 +229,8 @@ export const SCENARIOS = {
   },
   q10: { unsent: true, before: farBack, after: held("session_text") },
   q11: { unsent: true, before: openItems },
-  q12a: { unsent: true, before: startedLate, request: () => ({ startedAt: undefined, completedAt: at(-3) }) },
+  q12a: lateStart,
+  q12c: lateStart,
   q12b: {
     unsent: true,
     before: (store, world) => ({

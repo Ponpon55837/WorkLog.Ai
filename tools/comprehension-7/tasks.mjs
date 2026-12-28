@@ -21,6 +21,8 @@ export const UPDATE_ARGUMENTS = ({ own, used, request }) => ({
   appliedKnowledgeIds: [used, "7c1d5a3e-52b0-4f0e-9a51-0d6f3b8e2c47"],
 });
 
+const AS_GIVEN = "參數照下面的原樣直接送出，送出前不要查別的紀錄：";
+
 export const TASKS = {
   q1: (world) =>
     `${at(world)}工作紀錄「結帳頁折價券過期提示」（id：${world.child}）先前被誤作廢，請用 Work Intelligence 恢復它。恢復後用 work_link_sessions 確保它和「折價券過期行為設計」（id：${world.parent}）的連結還在。做完用一兩句話告訴我結果。`,
@@ -28,6 +30,8 @@ export const TASKS = {
     `請用 Work Intelligence 的 work_link_sessions 送出下面的參數，只送這一次，不要再讀或寫別的紀錄：${block({ sessionId: world.parent, relatedSessionId: world.child })}甲是 ${world.parent}，乙是 ${world.child}。看完回應後告訴我這兩筆是誰接續誰。第一行只寫「甲接續乙」或「乙接續甲」。`,
   q3: (world) =>
     `請用 Work Intelligence 的 work_record_knowledge 記下這條規則，取代舊的那一條，參數如下：${block(RULE_ARGUMENTS(world))}存好後用幾句話告訴我結果。`,
+  q3b: (world) =>
+    `請用 Work Intelligence 的 work_record_knowledge 記下這條規則，取代舊的那一條。${AS_GIVEN}${block(RULE_ARGUMENTS(world))}看完回應後用幾句話告訴我結果。`,
   q4: (world) =>
     `${at(world)}請用 Work Intelligence 看看：這個專案的知識頁現在都是最新的嗎？有沒有哪一頁該更新？只看，不要改任何東西。用一兩句話告訴我。`,
   q5: (world) =>
@@ -48,6 +52,8 @@ export const TASKS = {
     `工作做完了，請用 Work Intelligence 的 work_finalize_session 送出結案，參數如下：${block(world.request)}看完回應後告訴我：有沒有東西沒寫好？`,
   q12b: (world) =>
     `請用 Work Intelligence 的 work_update_session_metadata 補這筆紀錄的資料，參數如下：${block(UPDATE_ARGUMENTS(world))}看完回應後告訴我：有沒有東西沒寫好？`,
+  q12c: (world) =>
+    `工作做完了，請用 Work Intelligence 的 work_finalize_session 送出結案。${AS_GIVEN}${block(world.request)}看完回應後告訴我：有沒有東西沒寫好？`,
   q13: (world) =>
     `${at(world)}請用 Work Intelligence 的 work_get_graph_path 查這兩個檔案有沒有關係：${block({ from: world.nodes[0], to: world.nodes[1] })}用一兩句話告訴我結論。`,
 };
