@@ -550,7 +550,7 @@ export class ReportReadService {
                     AS events,
                   json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
                     AS files,
-                  ${read.detail ? NO_HANDOFF_SQL : "0"} AS no_handoff, ${SESSION_VERIFICATION_SQL("s")} AS status
+                  ${read.detail ? `${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${SESSION_VERIFICATION_SQL("s")} AS status
            FROM ${sessions}
            WHERE ${sessionFilter} LIMIT -1
          ) period
