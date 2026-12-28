@@ -30,8 +30,8 @@ function randomFrom(seed: number): () => number {
 }
 
 /** `built`: the indexes are brought up to date before each read, as the sweep of a server does. */
-function setup(built = true) {
-  const opened = new WorkIntelligenceStore(":memory:");
+function setup(built = true, file = ":memory:") {
+  const opened = new WorkIntelligenceStore(file);
   const store = built ? builtBeforeReads(opened) : opened;
   stores.push(store);
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -218,6 +218,51 @@ describe("Knowledge pages a context has no room for", () => {
     const context = contextOf(store, root);
     expect(context.knowledgePages.length).toBeLessThan(3);
     expectEveryPageOnce(context, written);
+  });
+
+  it("counts from the snapshot it shows from, when another connection saves a page during the read", () => {
+    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-left-out-file-"));
+    dirs.push(directory);
+    const file = join(directory, "db.sqlite");
+    const reading = setup(true, file);
+    const { root, written } = project(reading, "Heron", [
+      filled("architecture"),
+      filled("pitfalls"),
+      filled("in-progress"),
+      filled("coupon-rules"),
+    ]);
+    const writing = new WorkIntelligenceStore(file);
+    stores.push(writing);
+    const late = { projectRoot: root, slug: "rate-rules" };
+    writing.requestKnowledgePageUpdate({ ...late, title: "Rates", question: "What rates?" });
+    const read = writing.getKnowledgePageContext(late);
+    if (read.outcome !== "knowledge_page_context") throw new Error(read.outcome);
+    const [source] = writing.listSessions({ limit: 1 });
+    const save = () =>
+      writing.saveKnowledgePage({
+        ...late,
+        idempotencyKey: "late",
+        reviewToken: read.reviewToken,
+        sections: [{ heading: "Notes", content: "Saved in between.", sourceSessionIds: [source!.id] }],
+      }).outcome;
+
+    const db = (reading as unknown as { db: DatabaseSync }).db;
+    const prepare = db.prepare.bind(db);
+    const saved: string[] = [];
+    const spy = vi.spyOn(db, "prepare").mockImplementation((sql, ...rest) => {
+      // The pages shown have been read, the ones left out not yet.
+      if (saved.length === 0 && sql.includes("k.id NOT IN (SELECT value FROM json_each(?))")) saved.push(save());
+      return prepare(sql, ...rest);
+    });
+    const during = contextOf(reading, root);
+    spy.mockRestore();
+
+    expect(saved).toEqual(["knowledge_page_saved"]);
+    expectEveryPageOnce(during, written);
+    const after = contextOf(reading, root);
+    expectEveryPageOnce(after, [...written, { slug: "rate-rules", stale: false }]);
+    // Asking again with nothing written in between answers the same.
+    expect(contextOf(reading, root).omitted).toEqual(after.omitted);
   });
 
   it("reads no text of a page left out, and nothing more when every page has room", () => {
