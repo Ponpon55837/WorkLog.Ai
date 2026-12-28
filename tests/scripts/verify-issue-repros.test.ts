@@ -3,11 +3,21 @@
 // the closing step of a phase (docs/testing.md), run by hand, so nothing else executes them. The refusal comes before
 // anything is built, so it is judged here on a manifest and a ledger the test writes itself: with none open the real
 // command goes on to build the base version, which is no smoke test, and the repository's own manifest may have none.
-import { cpSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { phaseEnded } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { spawnBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
 
@@ -116,5 +126,42 @@ describe("equivalence/run.mjs --phase-end", () => {
     expect(linked.status).toBe(1);
     expect(linked.stdout).toBe("  alpha: ledger entry is still pending\n");
     expect(linked.stderr).toBe("Phase 1 cannot end: 1 ledger entries are still pending.\n");
+  });
+});
+
+// The two commands above are run by hand, so a phase could end (CURRENT_PHASE) with nobody having run them.
+describe("the phase in progress", () => {
+  interface Reproduction {
+    file: string;
+    phase: number;
+    status?: string;
+  }
+  const outlived = (reproductions: Reproduction[], current?: number) =>
+    reproductions
+      .filter(({ phase, status }) => status === "open" && phaseEnded(phase, current) !== undefined)
+      .map(({ file }) => file);
+  const read = (path: string) => JSON.parse(readFileSync(join(repository, path), "utf8")) as unknown;
+
+  it("leaves no reproduction of an ended phase open", () => {
+    const reproductions = read("tests/redesign/issue-repros.json") as Reproduction[];
+    expect(outlived(reproductions)).toEqual([]);
+    expect(
+      outlived(
+        [
+          { file: "a", phase: 3, status: "open" },
+          { file: "b", phase: 3 },
+        ],
+        4,
+      ),
+    ).toEqual(["a"]);
+  });
+
+  it("leaves no pending difference of an ended phase", () => {
+    const ledger = read("packages/storage/bench/equivalence/expected-differences.json") as Record<
+      string,
+      { phase?: number; pending?: boolean }
+    >;
+    const pending = Object.entries(ledger).filter(([, { phase, pending: left }]) => left && phaseEnded(phase!));
+    expect(pending.map(([name]) => name)).toEqual([]);
   });
 });

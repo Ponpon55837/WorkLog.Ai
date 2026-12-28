@@ -57,7 +57,7 @@ export type ReviewedKnowledgePage =
  * `idx_agent_review_items_project_kind_decided (project_id, item_kind, decided_at DESC, walk_seq DESC)` in key order and the
  * pages are merged.
  *
- * Cost (a known limit, removed in Phase 3, where the list and the total read one source keyed by item): the walk
+ * Cost (a known limit: one source keyed by item, for the list and the total, would remove it): the walk
  * visits every decision in the page's time range and keeps the effective ones, so a page costs its size plus the
  * superseded decisions inside its range, per project (about 40 VM steps each, 44 on a cursor page). The count reads
  * every applied, not overturned decision, superseded ones included, and drops those the effective seek rejects (about
