@@ -21,6 +21,7 @@ export async function connect(tree, configDir, database) {
     (await client.callTool({ name, arguments: { operation, arguments: args } })).content[0].text;
   return {
     finalize: (args) => call("work_write_idempotent", "work_finalize_session", args),
+    call,
     read: (operation, args) => call("work_read", operation, args),
     close: () => client.close(),
   };

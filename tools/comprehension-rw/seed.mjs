@@ -8,13 +8,14 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { scenarioFolder } from "../comprehension-p3/grade.mjs";
 import { connect } from "./client.mjs";
+import { storageOf } from "./store.mjs";
 import { requestOf } from "./worlds.mjs";
 
 const [tree, out, scenarios = join(import.meta.dirname, "worlds.mjs")] = process.argv
   .slice(2)
   .map((path) => resolve(path));
 const { SCENARIOS } = await import(pathToFileURL(scenarios));
-const { WorkIntelligenceStore } = await import(join(tree, "packages/storage/dist/index.js"));
+const { withStore, buildIndexes } = await storageOf(tree);
 const GIT = ["-c", "user.name=seed", "-c", "user.email=seed@example.invalid"];
 
 function repository(root) {
@@ -26,15 +27,6 @@ function repository(root) {
     ["commit", "-qm", "seed"],
   ])
     execFileSync("git", [...GIT, ...command], { cwd: root });
-}
-
-function withStore(dir, action) {
-  const store = new WorkIntelligenceStore(join(dir, "seed.sqlite"));
-  try {
-    return action(store);
-  } finally {
-    store.close();
-  }
 }
 
 function project(store, name, root) {
@@ -53,20 +45,21 @@ for (const [name, scenario] of Object.entries(SCENARIOS)) {
   const dir = join(out, scenarioFolder(name));
   rmSync(dir, { recursive: true, force: true });
   const root = join(dir, "cedar-shop");
+  const database = join(dir, "seed.sqlite");
   mkdirSync(dir, { recursive: true });
-  const world = { dir, root, project, expect };
-  const facts = withStore(dir, (store) => {
+  const world = { dir, root, project, expect, buildIndexes };
+  const facts = withStore(database, (store) => {
     world.projectId = project(store, "Cedar Shop", root).id;
     return scenario.before?.(store, world) ?? {};
   });
   const request = requestOf(root, scenario.request?.(facts));
   let first;
   if (!scenario.unsent) {
-    const client = await connect(tree, dir, join(dir, "seed.sqlite"));
+    const client = await connect(tree, dir, database);
     first = await client.finalize(request);
     await client.close();
   }
-  withStore(dir, (store) => scenario.after?.(store, world, facts));
+  withStore(database, (store) => scenario.after?.(store, world, facts));
   writeFileSync(join(dir, "world.json"), JSON.stringify({ request, first, ...facts }, null, 1));
   console.log(name, dir, first ?? "(not sent)");
 }
