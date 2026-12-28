@@ -275,6 +275,37 @@ describe("what a run reaches and asks again", () => {
     expect(observed.reached).toEqual(["Store.byTitle", "Store.count", "Store.walk"].map(keyOf).sort());
   });
 
+  it("names each site of one text whose statement is kept between calls", () => {
+    const { observed, keyOf } = seen(
+      ({ store }) => {
+        store.db.exec("BEGIN");
+        store.titles();
+        store.titlesAgain();
+        store.db.exec("COMMIT");
+      },
+      `import type { DatabaseSync, StatementSync } from "node:sqlite";
+let kept: { prepare: unknown; statements: Map<string, StatementSync> } | undefined;
+function prepared(db: DatabaseSync, sql: string): StatementSync {
+  if (kept?.prepare !== db.prepare) kept = { prepare: db.prepare, statements: new Map() };
+  const statement = kept.statements.get(sql) ?? db.prepare(sql);
+  kept.statements.set(sql, statement);
+  return statement;
+}
+export class Store {
+  constructor(readonly db: DatabaseSync) {}
+  titles() {
+    return prepared(this.db, "SELECT title FROM notes").all();
+  }
+  titlesAgain() {
+    return prepared(this.db, "SELECT title FROM notes").all();
+  }
+}
+`,
+    );
+    expect(observed.stray).toEqual([]);
+    expect(observed.reached).toEqual(["Store.titles", "Store.titlesAgain"].map(keyOf).sort());
+  });
+
   it("is red when a scenario is gone: the sites only it reached are named", () => {
     const whole = seen(({ store }) => [store.byTitle("a"), store.walk()]);
     const less = seen(({ store }) => store.byTitle("a"));

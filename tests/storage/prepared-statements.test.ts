@@ -71,6 +71,15 @@ describe("statements kept between calls", () => {
     db.exec("DROP TABLE numbers");
   });
 
+  it("compiles in the call that asks for rows, not at the first of them", () => {
+    const { db } = database();
+    const spy = vi.spyOn(db, "prepare");
+    const rows = rowsOf<{ value: number }>(db, NUMBERS, []);
+    expect(spy).toHaveBeenCalledOnce();
+    spy.mockRestore();
+    expect(values(rows)).toEqual([1, 2, 3]);
+  });
+
   it("gives up the text used longest ago when there are too many", () => {
     const { db } = database();
     keepStatements(db);

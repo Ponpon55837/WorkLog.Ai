@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { DataRevisionCache } from "../../packages/storage/src/data-revision-cache.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -182,6 +183,22 @@ describe("inside a transaction", () => {
       expect(read()).toBe("Project 0,Project 1");
     });
     expect(runReadTransaction(db, read)).toBe("Meadow,Project 1");
+  });
+
+  it("reads the revision once for all caches of a snapshot, and anew for the next", () => {
+    const { db, read } = names();
+    const others = new DataRevisionCache<number>(db);
+    const revisionReads = () =>
+      withReadProbe(db, () =>
+        runReadTransaction(db, () => {
+          read();
+          others.get("n", () => 1);
+        }),
+      ).totals.bySql;
+    for (const bySql of [revisionReads(), revisionReads()])
+      expect(
+        [...bySql].filter(([sql]) => sql.includes("data_revision")).map(([, { executions }]) => executions),
+      ).toEqual([1]);
   });
 
   it("neither serves nor keeps a value once the connection wrote in the transaction", () => {

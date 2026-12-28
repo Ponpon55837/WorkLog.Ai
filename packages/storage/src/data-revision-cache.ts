@@ -6,6 +6,9 @@ const MAX_CACHED_KEYS = 64;
 
 const databaseIds = new WeakMap<DatabaseSync, string>();
 
+/** The revision of each read snapshot, which every cache read in it goes by. */
+const snapshotRevisions = new WeakMap<object, string>();
+
 /**
  * @internal test-only. The statement that reads the identity. One source: `readConnectionDatabaseId` runs it, and the
  * cold check of the work baseline (`bench/lib/work-baseline.mjs`, `coldDifferences`; the bench imports it from the
@@ -104,7 +107,12 @@ export class DataRevisionCache<T> {
 
   /** What the values are keyed by, and `undefined` where none may be kept: in a transaction that is no read snapshot. */
   public currentRevision(): string | undefined {
-    return this.db.isTransaction && !readSnapshot(this.db) ? undefined : this.readRevisionKey();
+    if (!this.db.isTransaction) return this.readRevisionKey();
+    const snapshot = readSnapshot(this.db);
+    if (!snapshot) return undefined;
+    const revisionKey = snapshotRevisions.get(snapshot) ?? this.readRevisionKey();
+    if (revisionKey !== undefined) snapshotRevisions.set(snapshot, revisionKey);
+    return revisionKey;
   }
 
   private readRevisionKey(): string | undefined {

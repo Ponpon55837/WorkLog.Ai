@@ -69,14 +69,25 @@ export function prepared(db: DatabaseSync, sql: string): StatementSync {
   return statement;
 }
 
-/** The rows of `sql` one at a time. While they are read the statement is no one else's. */
-export function* rowsOf<Row>(
+/**
+ * The rows of `sql` one at a time. While they are read the statement is no one else's. It is taken by the call, not by
+ * the first row, so the caller that asks is the one seen compiling it.
+ */
+export function rowsOf<Row>(
   db: DatabaseSync,
   sql: string,
   parameters: readonly SQLInputValue[],
 ): Generator<Row, void, undefined> {
   const free = freeStatements(db);
-  const statement = take(db, free, sql);
+  return rowsFrom(free, sql, take(db, free, sql), parameters);
+}
+
+function* rowsFrom<Row>(
+  free: KeptStatements["free"] | undefined,
+  sql: string,
+  statement: StatementSync,
+  parameters: readonly SQLInputValue[],
+): Generator<Row, void, undefined> {
   try {
     yield* statement.iterate(...parameters) as Iterable<Row>;
   } finally {
