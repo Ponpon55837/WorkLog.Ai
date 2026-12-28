@@ -92,8 +92,9 @@ describe("the lease sits where the backend looks, whatever TEMP the Agent passes
   it("still counts a process of 1.6.59 that keeps its lease in the system temp directory", () => {
     const root = fixture();
     // The old location: <tmpdir>/work-intelligence/mcp-runtime/<hash of the JavaScript realpath of the root>.
-    const legacyPath =
-      process.platform === "win32" ? realpathSync(root).replace(/\\/g, "/").toLowerCase() : realpathSync(root);
+    const javascriptRealpath = realpathSync;
+    const real = javascriptRealpath(root);
+    const legacyPath = process.platform === "win32" ? real.replace(/\\/g, "/").toLowerCase() : real;
     const legacyScope = createHash("sha256").update(legacyPath).digest("hex").slice(0, 24);
     const legacyDirectory = join(tmpdir(), "work-intelligence", "mcp-runtime", legacyScope);
     mkdirSync(legacyDirectory, { recursive: true, mode: 0o700 });

@@ -34,7 +34,7 @@ const REAL_APPDATA = process.env.APPDATA;
 // import.meta.dirname, not a URL from import.meta.url, which the web suite's browser-like environment rewrites.
 const CHECKOUT_DATA = join(import.meta.dirname, "..", "..", "data");
 
-const root = realpathSync(mkdtempSync(join(os.tmpdir(), "wi-test-isolation-")));
+const root = realpathSync.native(mkdtempSync(join(os.tmpdir(), "wi-test-isolation-")));
 const home = join(root, "home");
 const databasePath = join(root, "data", "work-intelligence.sqlite");
 

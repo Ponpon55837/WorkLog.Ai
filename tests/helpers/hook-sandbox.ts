@@ -35,7 +35,7 @@ export interface HookSandbox {
 }
 
 export function hookSandbox(): HookSandbox {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "wi-hook-sandbox-")));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-hook-sandbox-")));
   const temporary = join(base, "tmp");
   const project = join(base, "project");
   for (const directory of [temporary, join(project, "src")]) mkdirSync(directory, { recursive: true });

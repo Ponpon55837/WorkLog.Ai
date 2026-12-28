@@ -37,7 +37,7 @@ interface Fixture {
 }
 
 function createFixture(): Fixture {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "usage-home-")));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "usage-home-")));
   roots.push(home);
   const projectRoot = join(home, "work", "demo-app");
   mkdirSync(projectRoot, { recursive: true });
@@ -107,7 +107,7 @@ interface MonorepoFixture {
 }
 
 function createMonorepoFixture(): MonorepoFixture {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "usage-mono-")));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "usage-mono-")));
   roots.push(home);
   const mono = join(home, "work", "mono-repo");
   const claudeProjectsDir = join(home, ".claude", "projects");

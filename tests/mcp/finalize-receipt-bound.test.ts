@@ -510,7 +510,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
 
 describe("the real MCP exit", () => {
   async function connect() {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-receipt-exit-")));
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-receipt-exit-")));
     const store = new WorkIntelligenceStore(":memory:");
     const project = store.addProject("Synthetic Receipt", root);
     store.updateProject(project.id, { status: "tracked" });

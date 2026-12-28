@@ -354,7 +354,9 @@ export function writeStatistics(path, sql) {
       expect(writeStatistics(path, sql), sql).toBe(0);
       // The guard names the file by location(), the path SQLite opened with its links resolved (macOS's /var is
       // /private/var), so the expected name goes through the same resolution.
-      expect(takeGuardFindings(), sql).toEqual([`Product code closed ${realpathSync(path)} with 1 sqlite_stat1 rows`]);
+      expect(takeGuardFindings(), sql).toEqual([
+        `Product code closed ${realpathSync.native(path)} with 1 sqlite_stat1 rows`,
+      ]);
     }
   });
 });
