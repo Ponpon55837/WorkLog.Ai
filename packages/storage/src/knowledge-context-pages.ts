@@ -47,7 +47,6 @@ export interface KnowledgePageText {
   needsReview: boolean;
 }
 
-type PageTextRow = Pick<PageRow, (typeof TEXT_COLUMNS)[number]>;
 type PageKey = Pick<PageRow, "id" | "project_id">;
 /** What tells whether a source of a page changed while the kept state is behind. */
 type PageSourceRow = Pick<PageRow, "id" | "project_id" | "sections_json" | "sourced_through" | "source_marks_json">;

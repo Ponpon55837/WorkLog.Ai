@@ -142,8 +142,8 @@ function watchReads(store: WorkIntelligenceStore) {
   vi.spyOn(db, "prepare").mockImplementation((sql) => {
     const statement = prepare(sql);
     const all = statement.all.bind(statement);
-    statement.all = (...parameters) => {
-      const rows = all(...parameters);
+    statement.all = (...parameters: unknown[]) => {
+      const rows = (all as (...args: unknown[]) => ReturnType<typeof all>)(...parameters);
       seen.statements.push(sql);
       for (const row of rows) if ("sections_json" in row) seen.textsOf.add(String(row.slug));
       return rows;
