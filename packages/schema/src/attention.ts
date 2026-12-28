@@ -1,4 +1,4 @@
-import { ATTENTION_KINDS } from "@work-intelligence/core";
+import { ATTENTION_KINDS, ATTENTION_ROW_LIMIT } from "@work-intelligence/core";
 import { z } from "zod";
 import { cursorSchema } from "./cursor.js";
 
@@ -7,10 +7,15 @@ export const attentionQuerySchema = z
     projectId: z.string().min(1).max(300).optional(),
     kind: z.enum(ATTENTION_KINDS).optional(),
     view: z.enum(["visible", "suppressed"]).optional(),
+    rows: z.coerce.number().int().min(1).max(ATTENTION_ROW_LIMIT).optional(),
     cursor: cursorSchema.optional(),
     limit: z.coerce.number().int().min(1).max(50).optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ rows, cursor, limit }) => rows === undefined || (cursor === undefined && limit === undefined), {
+    message: "rows goes with neither cursor nor limit.",
+    path: ["rows"],
+  });
 
 export const updateAttentionPreferenceSchema = z
   .object({

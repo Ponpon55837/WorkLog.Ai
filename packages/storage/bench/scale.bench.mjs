@@ -17,6 +17,8 @@ import {
   measureAnswer,
   measureControlShapes,
 } from "./lib/answer-shapes.mjs";
+import { observeCallSites } from "./lib/call-site-observer.mjs";
+import { observationProblems, readCallSiteLists } from "./lib/call-site-lists.mjs";
 import {
   CALL_SAMPLE,
   callSample,
@@ -64,7 +66,7 @@ if (checkMode && !tiers.includes("S")) throw new Error("--check needs tier S bes
 if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
   throw new Error("--runs must be an integer of at least 3.");
 
-const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe } = await import(
+const { budgetRows, budgetViolation, vmStepsAvailable, withReadProbe, WorkIntelligenceStore } = await import(
   pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
 );
 const { DERIVED_TABLES } = await import(
@@ -567,9 +569,17 @@ function measureFinalize(context, settle) {
       const references = prepareFinalizeReferences(context.store, big.root, index);
       settle(context.store);
       current = { transactions: [], called: performance.now() };
-      const { value: result, totals } = withReadProbe(database, (work) => {
+      const {
+        value: { result, sitesOf },
+        totals,
+      } = withReadProbe(database, (work) => {
         current.work = work;
-        return context.store.finalizeSession(finalizeInput(big.root, index, references));
+        const { sitesOf, detach } = context.callSites.attach(database);
+        try {
+          return { result: context.store.finalizeSession(finalizeInput(big.root, index, references)), sitesOf };
+        } finally {
+          detach();
+        }
       });
       const returned = performance.now();
       if (result.outcome !== "finalized" || result.duplicate)
@@ -596,6 +606,7 @@ function measureFinalize(context, settle) {
         walFrames: transaction.frames,
         checkpointed: transaction.checkpointed,
         call: { result, bySql: statementsSince(totals.bySql, transaction.statements), references },
+        sitesOf,
       });
       current = undefined;
     }
@@ -604,7 +615,10 @@ function measureFinalize(context, settle) {
     database.exec = originalExec;
   }
   const measured = records.slice(1);
-  const { result, bySql, references } = callSample(measured).call;
+  const {
+    call: { result, bySql, references },
+    sitesOf,
+  } = callSample(measured);
   // The reminders after the commit all ran with something to say; work moved past the return (a deferred task, a
   // worker) is invisible to the probe, and shows here as a reminder missing.
   const missingReminders = [
@@ -621,7 +635,7 @@ function measureFinalize(context, settle) {
   const reviewProblems = reviewDataState(database, references, result);
   if (reviewProblems.length > 0)
     throw new Error(`The measured finalize's review data state: ${reviewProblems.join(" ")}`);
-  const split = splitCall(bySql);
+  const split = splitCall(bySql, sitesOf);
   if (split.missing.length > 0)
     throw new Error(
       `The whole call ran none of the listed statement(s) ${split.missing.join(", ")}; update CALL_STATEMENTS (lib/finalize-call.mjs) and their known violations.`,
@@ -647,7 +661,7 @@ function measureFinalize(context, settle) {
     samples: measured.map((record) =>
       Object.fromEntries(
         Object.entries(record)
-          .filter(([name]) => name !== "call")
+          .filter(([name]) => name !== "call" && name !== "sitesOf")
           .map(([name, value]) => [name, name.endsWith("Ms") ? round(value) : value]),
       ),
     ),
@@ -717,8 +731,11 @@ function evaluate(results) {
   const registered = readRegisteredStorage();
   for (const tier of tiers) outcome.failures.push(...derivedStorageProblems(tier, results[tier].derived, registered));
   outcome.failures.push(...answers.failures, ...jobTierProblems(process.env.GITHUB_JOB, tiers));
-  if (!caseFilter)
+  if (!caseFilter) {
     for (const tier of tiers) outcome.failures.push(...caseSetProblems(tier, results[tier].cases, expected));
+    if (tiers.includes("S"))
+      outcome.failures.push(...observationProblems("scale", results.S.callSites, readCallSiteLists()));
+  }
   outcome.failures.push(...acceptanceProblems(owed, outcome.verdicts));
   return { ...outcome, owed: owed.length, answers };
 }
@@ -808,6 +825,9 @@ async function measureTier(tier) {
       );
     const request = store.requestKnowledgeCandidates(generated.refs.projects[0].root);
     if (request.outcome !== "knowledge_candidate_request") throw new Error("Could not open a candidate request.");
+    // The scan needs the TypeScript compiler, which a copy of this directory runs without.
+    const { scanCallSites } = await import("./lib/call-sites.mjs");
+    const callSites = observeCallSites({ scan: scanCallSites(), entries: WorkIntelligenceStore });
     const context = {
       store,
       refs: generated.refs,
@@ -815,7 +835,8 @@ async function measureTier(tier) {
       stats: generated.stats,
       costs: readAnswerCosts(engine()).costs,
       answers: {},
-      probe: (run) => withReadProbe(store.databaseHandle, () => run()),
+      callSites,
+      probe: (run) => withReadProbe(store.databaseHandle, () => callSites.watchNow(store.databaseHandle, run)),
     };
     // The path tables are the sweep's to build; a read measured before that would answer from nothing.
     const settle = await projectionSettler(repositoryRoot);
@@ -843,6 +864,7 @@ async function measureTier(tier) {
       answers: context.answers,
       derived,
       finalize,
+      callSites: callSites.observed(),
     };
     printTable(tier, summary);
     return summary;

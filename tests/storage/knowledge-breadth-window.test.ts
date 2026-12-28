@@ -11,11 +11,10 @@ import {
 import {
   breadthTouched,
   breadthWindowOf,
-  breadthWindows,
   isBroadAppliesTo,
   scanAppliesToBreadth,
   touchedInWindow,
-  type BreadthWindows,
+  BreadthWindows,
 } from "../../packages/storage/src/knowledge-breadth.js";
 import { subjectOf } from "../../packages/storage/src/projector/knowledge-waiting.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
@@ -128,7 +127,7 @@ function world() {
     insert.run(...columns.map((column) => row[column]!));
   };
   const project = { id, name: "Meadow", root_path: store.directory };
-  const windows = breadthWindows(db);
+  const windows = new BreadthWindows(db);
   const scan = (...rule: string[]) => {
     const answer = scanAppliesToBreadth(db, id, { name: project.name, rootPath: project.root_path }, rule, windows);
     expect(answer).toEqual(truth(db, project, rule));
@@ -308,7 +307,7 @@ describe("a window kept for the next read", () => {
     add([`${directory}/src/x.ts`]);
     add(["docs/a.md"]);
     add(["docs/a.md"], { project_id: other.id });
-    const windows = breadthWindows(db);
+    const windows = new BreadthWindows(db);
     // `x.*` covers a file of the root only, and which file that is follows from the name and the root.
     const shareOf = (id: string, name: string, rootPath: string) =>
       scanAppliesToBreadth(db, id, { name, rootPath }, ["x.*"], windows).breadth!.share;
@@ -322,7 +321,7 @@ describe("a window kept for the next read", () => {
   it("is shared by the reads of one call in a write transaction, and by nothing after it", () => {
     const { db, project, add } = world();
     const scope = new ReadScope();
-    const windows = breadthWindows(db, scope);
+    const windows = new BreadthWindows(db, scope);
     const context = { name: project.name, rootPath: project.root_path };
     const sessions = () => scanAppliesToBreadth(db, project.id, context, ["a.ts"], windows).breadth?.sessions;
     const windowsRead = (read: () => unknown) =>
@@ -352,7 +351,7 @@ describe("a window kept for the next read", () => {
     const answers = { counted: 0, none: 0, anew: 0 };
     for (let walk = 0; walk < 400; walk += 1) {
       const limit = 20 + next(4_000);
-      const windows = breadthWindows(db);
+      const windows = new BreadthWindows(db);
       for (let read = 0; read < 6; read += 1) {
         // Anchors are searched for one by one up to 30, and by segment above; the reads ask for some of the same ones.
         const size = [1, 2, 4, 20, 45][next(5)]!;
@@ -362,12 +361,12 @@ describe("a window kept for the next read", () => {
           id: `r${i}`,
         }));
         // The process keeps compiled patterns, which every later read is charged less for: so compile them all first.
-        breadthTouched(breadthWindows(db), db, project.id, subjects);
+        breadthTouched(new BreadthWindows(db), db, project.id, subjects);
         const budgets: AppliesToBudget[] = [];
         setAppliesToBudgetProbe(budgets);
         const kept = breadthTouched(windows, db, project.id, subjects, limit);
         setAppliesToBudgetProbe(undefined);
-        const cold = breadthTouched(breadthWindows(db), db, project.id, subjects, limit);
+        const cold = breadthTouched(new BreadthWindows(db), db, project.id, subjects, limit);
         expect(kept?.touched, `walk ${walk}, read ${read}`).toEqual(cold?.touched);
         if (kept) answers.counted += 1;
         else answers.none += 1;
@@ -387,7 +386,7 @@ describe("over random histories", () => {
       const next = randomFrom(seed);
       const windows = new WeakMap<DatabaseSync, BreadthWindows>();
       const history = new WaitingHistory(seed, undefined, ({ db }) => {
-        if (!windows.has(db)) windows.set(db, breadthWindows(db));
+        if (!windows.has(db)) windows.set(db, new BreadthWindows(db));
         for (const project of db.prepare("SELECT id, name, root_path FROM projects").all() as unknown as Project[]) {
           const rule = [rules[next(rules.length)]!, rules[next(rules.length)]!];
           const answer = scanAppliesToBreadth(

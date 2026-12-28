@@ -2,7 +2,7 @@ import { statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { announceLongWrite } from "../../packages/storage/src/database-open.js";
+import { announceLongWrite, DEFAULT_BUSY_TIMEOUT_MS } from "../../packages/storage/src/database-open.js";
 import { clearFileRewriteDebt, oweFileRewrite, rewriteFile } from "../../packages/storage/src/file-rewrite.js";
 import { maintainDatabase, redactDatabase, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
@@ -115,6 +115,28 @@ describe("the rewrite a permanent deletion owes", () => {
     expect(store.owesFileRewrite()).toBe(true);
   });
 
+  it("waits for a reader that ends as long as a connection waits, and no longer for one that stays", () => {
+    const { made, store, project, session } = doomed();
+    const reader = new DatabaseSync(made.databasePath, { readOnly: true });
+    reader.exec("BEGIN");
+    reader.prepare("SELECT COUNT(*) FROM projects").get();
+    store.setSessionVoid({ sessionId: session, voided: true, reason: "Recorded as a test." });
+    const started = performance.now();
+    expect(store.deleteSession(session)).toMatchObject({ fileRewritten: false });
+    expect(performance.now() - started).toBeGreaterThan(DEFAULT_BUSY_TIMEOUT_MS);
+    expect(performance.now() - started).toBeLessThan(DEFAULT_BUSY_TIMEOUT_MS + 2_000);
+
+    const prepare = DatabaseSync.prototype.prepare;
+    const endsAt = performance.now() + 2_000;
+    vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (this: DatabaseSync, sql) {
+      if (sql.includes("wal_checkpoint") && reader.isOpen && performance.now() > endsAt) reader.close();
+      return prepare.call(this, sql);
+    });
+    expect(store.deleteProject(project.id, "apiary")).toMatchObject({ fileRewritten: true });
+    expect(reader.isOpen).toBe(false);
+    expect(made.markerInFile()).toBe(false);
+  });
+
   it("does not wait for another's long write, and does nothing when nothing is owed", () => {
     const { made, store, project } = doomed();
     const statements = vi.spyOn(DatabaseSync.prototype, "exec");
@@ -168,7 +190,7 @@ describe("the rewrite a permanent deletion owes", () => {
     expect(walBytes()).toBe(0);
     expect(store.owesFileRewrite()).toBe(false);
     expect(made.markerInFile()).toBe(false);
-  }, 20_000);
+  }, 60_000);
 
   it("is not in a backup, which is a rewrite itself", () => {
     const { made, store, project } = doomed();

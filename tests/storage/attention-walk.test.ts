@@ -22,6 +22,7 @@ import {
   settleAttention,
   type TrueEntry,
 } from "../helpers/attention-world.js";
+import { withholdStaleness } from "../helpers/staleness-pending.js";
 import { expectOpenSessions } from "../helpers/open-sessions.js";
 import { nextAttentionCursor, shownReminders } from "../helpers/attention-pages.js";
 
@@ -285,6 +286,35 @@ describe("the waiting list read page by page", () => {
         pageOf(walk, other);
         expect(pageOf(walk, query)).toEqual(pageOf(walkAt(world), query));
       }
+  });
+
+  it("uses nothing it kept once a kind is prepared again, though nothing was written", () => {
+    const world = new AttentionWorld(db, truth, 18);
+    const project = world.project();
+    for (let i = 0; i < 3; i += 1) world.knowledge(project);
+    db.exec(`UPDATE knowledge SET applies_to_json = '["src/a.ts"]'`);
+    for (const minute of [10, 11])
+      world.session(project, { at: instant(minute), decisions: 1, items: 1, missing: false, files: ["src/a.ts"] });
+    settleAttention(db);
+    const hidden = truth.rows().find(({ reason }) => reason === "stale")!;
+    world.choose(hidden, "hidden", instant(900), 0, seenRevisionOf(hidden.facts));
+    settleAttention(db);
+    const walk = walkAt(world);
+    const query = { limit: 1 };
+    const first = pageOf(walk, query);
+    expect(first).toMatchObject({ total: 5, suppressedCount: 1 });
+
+    const restore = withholdStaleness(db);
+    try {
+      const again = pageOf(walk, query);
+      expect(again).toEqual(pageOf(walkAt(world), query));
+      expect(again).toMatchObject({ total: 3, suppressedCount: 0 });
+      const cursor = nextAttentionCursor(first);
+      expect(pageOf(walk, { ...query, cursor })).toEqual(pageOf(walkAt(world), { ...query, cursor }));
+    } finally {
+      restore();
+    }
+    expect(pageOf(walk, query)).toEqual(first);
   });
 
   it("goes on past everything that is put away, page by page, and lists what is behind it", () => {

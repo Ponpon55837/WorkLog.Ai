@@ -313,7 +313,7 @@ describe("what a permanent deletion owes the full-text indexes", () => {
     // Before the VACUUM, after it, and once more.
     answers = [0, 1, 0];
     expect(store.deleteSession(first)).toMatchObject({ fileRewritten: true });
-    answers = Array<number>(100).fill(1);
+    answers = Array<number>(1_000).fill(1);
     expect(store.deleteSession(second)).toMatchObject({ fileRewritten: false });
   });
 });

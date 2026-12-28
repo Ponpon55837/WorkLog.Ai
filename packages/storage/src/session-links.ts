@@ -2,9 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   COMPLETE,
   type InvalidLinkCode,
+  type LinkSessionsInput,
   type Page,
   type SessionLinkDirection,
   type SessionLinkRecord,
+  type SessionLinkRelation,
 } from "@work-intelligence/core";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
@@ -19,6 +21,14 @@ import { SESSION_LINKS_BY_WALK } from "./query/keyset-specs.js";
 import { LINK_CANDIDATE_METER, linkCandidates, readBounded, type LinkCandidate } from "./query/link-candidates.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
+/** A stored link between two Sessions, in either direction, live or removed. */
+export type PairLink = {
+  id: string;
+  session_id: string;
+  relation: SessionLinkRelation;
+  removed_at: string | null;
+};
+
 /**
  * The read mode of a Session's links page, named in the cursor's filter so a cursor of one eligibility rule cannot
  * continue another (`other_query`): a link to a Session of a tracked project is listed, a voided one flagged.
@@ -32,7 +42,7 @@ export const LINK_REFUSALS: Readonly<Record<InvalidLinkCode, string>> = {
   related_not_tracked: "The related Session belongs to a project that is not tracked.",
 };
 
-function relationSeenFrom(row: LinkCandidate): SessionLinkDirection {
+function relationSeenFrom(row: Pick<LinkCandidate, "direction" | "relation">): SessionLinkDirection {
   if (row.direction === 0) return row.relation;
   return row.relation === "related" ? "related" : "continued_by";
 }
@@ -47,6 +57,20 @@ function detailItem(row: LinkCandidate): SessionLinkRecord | undefined {
     relation: relationSeenFrom(row),
     ...(row.voided_at ? { voided: true } : {}),
   };
+}
+
+/** Whether the live links of the pair already are what `input` asks for. With no relation, any link of the pair is. */
+export function answersLinkRequest(live: readonly PairLink[], input: LinkSessionsInput): boolean {
+  if (!input.linked) return live.length === 0;
+  if (input.relation === undefined) return live.length > 0;
+  return live.length === 1 && live[0]!.session_id === input.sessionId && live[0]!.relation === input.relation;
+}
+
+/** The pair's live link seen from `sessionId`, its own direction first; undefined when the pair has none. */
+export function pairRelation(live: readonly PairLink[], sessionId: string): SessionLinkDirection | undefined {
+  const own = live.find((link) => link.session_id === sessionId);
+  const link = own ?? live[0];
+  return link && relationSeenFrom({ direction: own ? 0 : 1, relation: link.relation });
 }
 
 /**

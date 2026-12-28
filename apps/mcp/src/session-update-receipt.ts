@@ -389,6 +389,7 @@ const LINK_SHAPES = {
   session_link_updated: {
     outcome: oneOf("session_link_updated"),
     duplicate: BOOL,
+    relation: oneOf("continues", "continued_by", "related"),
     links: COUNT,
     linksPartial: TRUE,
     server: SERVER,
@@ -403,7 +404,7 @@ const LINK_SHAPES = {
   skipped: SKIPPED,
 } as const satisfies Record<LinkResult["outcome"], Shape>;
 
-/** How many links the Session has now; the links and the Session are read with work_get_session. */
+/** The pair's link as stored and how many links the Session has; the links are read with work_get_session. */
 export function toSessionLinkReceipt(result: LinkResult, around: ReceiptSurroundings): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
@@ -418,6 +419,7 @@ export function toSessionLinkReceipt(result: LinkResult, around: ReceiptSurround
   const receipt = new Receipt(LINK_SHAPES.session_link_updated);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
+  if (result.relation) receipt.put("relation", result.relation);
   // The store reads one page of links; a Session with more has at least this many.
   receipt.put("links", count(result.links.items.length));
   if (result.links.completeness.state !== "complete") receipt.put("linksPartial", true);

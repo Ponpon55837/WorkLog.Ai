@@ -100,7 +100,7 @@ function hiddenPage() {
   };
   hide();
   expect(item()).toBeUndefined();
-  return { store, finalize, item, hide, markAll, position: tied[0]!, after: tied[1]! };
+  return { store, projectRoot, finalize, item, hide, markAll, position: tied[0]!, after: tied[1]! };
 }
 
 describe("the attention revision of a Knowledge page", () => {
@@ -134,5 +134,30 @@ describe("the attention revision of a Knowledge page", () => {
     for (let index = 0; index < 3; index += 1) finalize(PAST);
 
     expect(item()).toMatchObject({ reason: "new_data", count: 3 });
+  });
+
+  it("is of each page's own position when several are of one instant, or of one Session", () => {
+    const { store, projectRoot, position, after } = hiddenPage();
+    const place = store.databaseHandle.prepare(
+      "UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ? WHERE slug = ?",
+    );
+    const pageIds = store.databaseHandle.prepare("SELECT id, slug FROM knowledge_pages");
+    const waiting = { whole: 3, first: 4, again: 4, last: 3, past: 5 };
+    for (const slug of Object.keys(waiting))
+      store.requestKnowledgePageUpdate({ projectRoot, slug, title: slug, question: "Synthetic?" });
+    place.run(TIED, null, "whole");
+    place.run(TIED, position, "first");
+    place.run(TIED, position, "again");
+    place.run(TIED, after, "last");
+    place.run(PAST, null, "past");
+
+    const idOf = new Map(pageIds.all().map(({ id, slug }) => [slug as string, id as string]));
+    const revisions = store["knowledgePages"].remindersById().revisionsOf([...idOf.values()]);
+
+    for (const [slug, count] of Object.entries(waiting)) {
+      const id = idOf.get(slug)!;
+      expect(revisions.get(id), slug).toEqual(store["knowledgePages"].remindersById().revisionsOf([id]).get(id));
+      expect(revisions.get(id), slug).toContainEqual([count, expect.any(Number)]);
+    }
   });
 });

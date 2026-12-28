@@ -8,10 +8,10 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { readChangeRevisions } from "./change-revisions.js";
+import { DEFAULT_BUSY_TIMEOUT_MS } from "./database-open.js";
 import { pause, runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 
-/** How often, and how far apart, the WAL is tried again. */
-const WAL_RETRIES = 10;
+/** How far apart the WAL is tried again. */
 const WAL_RETRY_MS = 50;
 
 /**
@@ -27,10 +27,14 @@ function emptyWal(db: DatabaseSync): boolean {
   }
 }
 
-/** `emptyWal`, tried again: a writer that waited for the database holds the WAL for a moment. */
+/**
+ * `emptyWal`, tried again for as long as a connection waits for a writer. Between the tries nothing is held, so what
+ * holds the WAL up can end.
+ */
 function emptyWalInTime(db: DatabaseSync): boolean {
-  for (let retry = 0; !emptyWal(db); retry += 1) {
-    if (retry === WAL_RETRIES) return false;
+  const deadline = performance.now() + DEFAULT_BUSY_TIMEOUT_MS;
+  while (!emptyWal(db)) {
+    if (performance.now() >= deadline) return false;
     pause(WAL_RETRY_MS);
   }
   return true;

@@ -19,6 +19,14 @@ export async function invalidateActiveQueries(): Promise<void> {
   if (failed) throw failed.state.value.error;
 }
 
+async function retryFailedQueries(): Promise<void> {
+  const pinia = getActivePinia();
+  if (pinia)
+    await useQueryCache(pinia)
+      .invalidateQueries({ status: "error" })
+      .catch(() => undefined);
+}
+
 export function invalidateAgentReadQueries(): void {
   const pinia = getActivePinia();
   if (pinia) {
@@ -59,6 +67,8 @@ export function startAppRefreshEvents(): () => void {
   let stopped = false;
   /** The stream has failed since it was last open: events may have been missed, and the failure was already told. */
   let interrupted = false;
+  /** Of an interruption: nothing was asked again for it yet. */
+  let missed = false;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   const { client } = useApi();
   const { isApiOffline } = useApiConnection();
@@ -68,21 +78,27 @@ export function startAppRefreshEvents(): () => void {
   }
 
   const stopWatchingConnection = watch(isApiOffline, (isOffline, wasOffline) => {
-    if (wasOffline && !isOffline && document.visibilityState === "visible") {
-      void invalidate();
-    }
+    if (!wasOffline || isOffline || document.visibilityState !== "visible") return;
+    // One read that never reaches the API turns this on and off by itself. Asking everything again each time would
+    // start the next turn, so past the one catch-up of an interruption only the reads that failed are asked.
+    void (missed ? invalidate() : retryFailedQueries());
+    missed = false;
   });
 
   function onOpen(): void {
     // Coming back from offline already asks everything again, through the watcher above.
     const asksAgain = isApiOffline.value;
+    missed = interrupted && asksAgain;
     updateApiConnection(true);
     if (interrupted && !asksAgain) invalidate();
     interrupted = false;
   }
 
   function onError(): void {
-    if (!interrupted) updateApiConnection(false);
+    if (!interrupted) {
+      updateApiConnection(false);
+      missed = true;
+    }
     interrupted = true;
     // The browser reconnects a dropped stream by itself, but never one that was answered with an error.
     if (source?.readyState !== EventSource.CLOSED) return;
@@ -114,6 +130,7 @@ export function startAppRefreshEvents(): () => void {
     source?.close();
     source = undefined;
     interrupted = false;
+    missed = false;
   }
 
   function onVisibilityChange(): void {

@@ -253,6 +253,18 @@ export const READ_PATHS_COVERAGE = {
   "exportProjectData (all projects)": { gap: "exportProjectData over all projects" },
   "previewProjectDataImport (all projects)": { gap: "previewProjectDataImport over all projects" },
   "importProjectData (all projects, already present)": { write: true },
+  "daily: Session edits": { write: true },
+  "daily: evidence and diagrams": { write: true },
+  "daily: Knowledge kept": { write: true },
+  "daily: Knowledge candidates": { write: true },
+  "daily: Agent review": { write: true },
+  "daily: next steps and their cleanup": { write: true },
+  "daily: Knowledge page saved": { write: true },
+  "daily: report written": { write: true },
+  "daily: metadata backfill": { write: true },
+  "daily: reminder hidden and shown again": { write: true },
+  "daily: Session continued and read by an Agent": { write: true },
+  "daily: projects and Sessions around a Session": { write: true },
 };
 
 /**

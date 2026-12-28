@@ -79,3 +79,25 @@ describe.each(["project", "all"] as const)("open backfill requests of one scope 
     expect(open(db)).toEqual({ n: 1 });
   });
 });
+
+describe.each(IMPORT_PATHS)("a report request an Agent has taken, in a file (%s path)", (path) => {
+  it("is not carried, and the result counts it", () => {
+    const { store } = setup("project");
+    const projectId = store.listProjects()[0]!.id;
+    const created = store.createReportSynthesisRequest({ projectId, period: "week" });
+    if (created.outcome !== "report_synthesis_request") throw new Error(`Got ${created.outcome}.`);
+    store.getReportSynthesisContext({ requestId: created.request.id });
+    const bundle = store.exportProjectData({ type: "all" });
+    expect(bundle.tables.report_synthesis_requests).toMatchObject([{ status: "processing" }]);
+    const target = new WorkIntelligenceStore(":memory:");
+    stores.push(target);
+
+    expect(importThrough(path, target, bundle)).toMatchObject({
+      outcome: "project_data_imported",
+      openRequestsNotCarried: { report_synthesis_requests: 1 },
+    });
+    expect(
+      (target as unknown as { db: DatabaseSync }).db.prepare("SELECT * FROM report_synthesis_requests").all(),
+    ).toEqual([]);
+  });
+});

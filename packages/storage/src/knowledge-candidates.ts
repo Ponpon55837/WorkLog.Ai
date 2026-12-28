@@ -68,13 +68,20 @@ import {
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
 import { prepared } from "./prepared-statements.js";
-import { failStalledRequests, readContext, type RequestQueue } from "./stalled-requests.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
+import { failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
-import { forFolder, UNDER_LOCK, writeFor, type OneProject } from "./observation-stamp.js";
+import {
+  forFolder,
+  UNDER_LOCK,
+  writeAdmitted,
+  writeFor,
+  type Admission,
+  type OneProject,
+} from "./observation-stamp.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -96,13 +103,7 @@ const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = [
 /** The sections a Session shows, in the order its share is filled. */
 const CONTEXT_SECTIONS = ["decisions", "outcomes", "nextSteps"] as const satisfies readonly KnowledgeCandidateSection[];
 const SUMMARY_PREVIEW_LIMIT = 240;
-const CANDIDATE_REQUESTS: RequestQueue = {
-  table: "knowledge_candidate_requests",
-  from: throughIndex("idx_knowledge_candidate_requests_processing", "r"),
-  failureReason: "Knowledge 候選整理超過 30 分鐘仍未完成，可重新處理。",
-};
-const OPEN_STATUSES: readonly KnowledgeCandidateRequestStatus[] = ["pending", "processing", "failed"];
-const OPEN_STATUSES_SQL = `(${OPEN_STATUSES.map((status) => `'${status}'`).join(", ")})`;
+const OPEN_SQL = openStatusSql("knowledge_candidate_requests");
 const CLOSED_REASON = "This request is already completed or cancelled.";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -306,6 +307,12 @@ function skippedCandidates(
 
 function skipped(decision: PolicyDecision): KnowledgeCandidateSkippedResult {
   return refusal(decision, { projectRoot: decision.canonicalRoot });
+}
+
+/** A candidate to decide, and the folder of the project that takes its Knowledge. */
+interface OpenedCandidate {
+  readonly candidate: KnowledgeCandidate;
+  readonly projectRoot: string;
 }
 
 function requestNotFound(requestId: string) {
@@ -552,7 +559,7 @@ const PROJECT_REQUESTS_SQL = `${REQUEST_COLUMNS} FROM ${throughIndex("idx_knowle
  * (`OP_SeekScan`). Cost: a seek per status and project, and the open requests.
  */
 function trackedOpenRequestsSql(given: boolean): string {
-  return `${REQUEST_COLUMNS} FROM json_each('["pending","processing","failed"]') open_status
+  return `${REQUEST_COLUMNS} FROM json_each('${JSON.stringify(OPEN_STATUSES.knowledge_candidate_requests)}') open_status
     CROSS JOIN ${perTrackedProject("idx_knowledge_candidate_requests_project", "r", given)}
       AND r.status = open_status.value`;
 }
@@ -709,7 +716,8 @@ export class KnowledgeCandidateService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    if (!OPEN_STATUSES.includes(request.status)) return this.closedAnswer(request, input.candidates);
+    if (!OPEN_STATUSES.knowledge_candidate_requests.includes(request.status))
+      return this.closedAnswer(request, input.candidates);
     const sources = new Set(request.sourceSessionIds);
     const outside = input.candidates.flatMap(({ sourceSessionId }, index) =>
       sources.has(sourceSessionId) ? [] : [{ sourceSessionId, index }],
@@ -741,7 +749,7 @@ export class KnowledgeCandidateService {
         .prepare(
           `UPDATE knowledge_candidate_requests
            SET status = 'completed', completed_at = ?, candidate_count = ?, failure_reason = NULL
-           WHERE id = ? AND status IN ${OPEN_STATUSES_SQL} RETURNING id`,
+           WHERE id = ? AND status IN ${OPEN_SQL} RETURNING id`,
         )
         .get(createdAt, kept.length, request.id);
       if (!completed) {
@@ -851,7 +859,15 @@ export class KnowledgeCandidateService {
 
   /** The status read and the writes it allows are one transaction: a candidate is decided once. */
   public decide(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {
-    return runImmediateTransaction(this.db, () => this.decideInTransaction(input));
+    const { candidateId } = input;
+    const admit = (): Admission<OpenedCandidate, DecideKnowledgeCandidateResult> => {
+      const candidate = this.getCandidate(candidateId);
+      if (!candidate) return { refused: { outcome: "not_found", candidateId } };
+      const decision = this.dependencies.checkProjectById(candidate.projectId);
+      if (!decision.allowed) return { refused: skipped(decision) };
+      return { found: { candidate, projectRoot: decision.project.rootPath } };
+    };
+    return writeAdmitted(this.db, admit, UNDER_LOCK, (opened) => this.decideInTransaction(input, opened));
   }
 
   public openRequests(projectId?: string, limit = 5): KnowledgeCandidateRequest[] {
@@ -885,15 +901,10 @@ export class KnowledgeCandidateService {
     return counts.highValueSessions < CONTEXT_BACKLOG_MIN_HIGH_VALUE ? undefined : { projectId, ...counts };
   }
 
-  private decideInTransaction(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {
-    const candidate = this.getCandidate(input.candidateId);
-    if (!candidate) {
-      return { outcome: "not_found", candidateId: input.candidateId };
-    }
-    const decision = this.dependencies.checkProjectById(candidate.projectId);
-    if (!decision.allowed || !decision.project) {
-      return skipped(decision);
-    }
+  private decideInTransaction(
+    input: DecideKnowledgeCandidateInput,
+    { candidate, projectRoot }: OpenedCandidate,
+  ): DecideKnowledgeCandidateResult {
     if (candidate.status !== "proposed") {
       return { outcome: "already_decided", candidate };
     }
@@ -911,7 +922,7 @@ export class KnowledgeCandidateService {
     }
     const edits = input.edits ?? {};
     const recorded = this.dependencies.recordKnowledge({
-      projectRoot: decision.project.rootPath,
+      projectRoot,
       idempotencyKey: `knowledge-candidate-${candidate.id}`,
       kind: edits.kind ?? candidate.kind,
       title: edits.title?.trim() || candidate.title,
@@ -1041,7 +1052,7 @@ export class KnowledgeCandidateService {
   private openRequestOf(projectId: string): RequestRow | undefined {
     return this.db
       .prepare(
-        `${PROJECT_REQUESTS_SQL} AND r.status IN ('pending', 'processing', 'failed')
+        `${PROJECT_REQUESTS_SQL} AND r.status IN ${OPEN_SQL}
          ORDER BY r.requested_at DESC LIMIT 1`,
       )
       .get(projectId) as RequestRow | undefined;
@@ -1061,7 +1072,7 @@ export class KnowledgeCandidateService {
       const row = this.db
         .prepare(
           `SELECT MAX(requested_at) AS last_requested_at,
-                  COALESCE(MAX(status IN ('pending', 'processing', 'failed')), 0) AS has_open
+                  COALESCE(MAX(status IN ${OPEN_SQL}), 0) AS has_open
            FROM ${throughIndex("idx_knowledge_candidate_requests_project", "r")} WHERE r.project_id = ?`,
         )
         .get(projectId) as { last_requested_at: string | null; has_open: number };
@@ -1096,7 +1107,7 @@ export class KnowledgeCandidateService {
     this.db
       .prepare(
         `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL
-         WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
+         WHERE id = ? AND status IN ${OPEN_SQL}`,
       )
       .run(now, requestId);
   }
@@ -1109,7 +1120,7 @@ export class KnowledgeCandidateService {
       return { ...missing, ...answerId("requestId", id) };
     }
     if (request.status !== "processing") {
-      if (OPEN_STATUSES.includes(request.status)) return undefined;
+      if (OPEN_STATUSES.knowledge_candidate_requests.includes(request.status)) return undefined;
       return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
     }
     return {
