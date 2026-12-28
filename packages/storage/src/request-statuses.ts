@@ -5,7 +5,7 @@ import {
   openRequestStatuses,
   requestStatuses,
   type RequestTable,
-} from "@work-intelligence/core";
+} from "@work-intelligence/core/request-statuses";
 
 /** The partial indexes in database-schema.ts repeat them as literals, which a test compares. */
 export const OPEN_STATUSES: Record<RequestTable, readonly string[]> = {

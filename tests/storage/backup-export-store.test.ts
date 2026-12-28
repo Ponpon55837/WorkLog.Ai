@@ -340,6 +340,11 @@ describe("BackupExportStore", () => {
     expect(() => new BackupExportStore(databasePath, { expectedSchemaVersion: LATEST_SCHEMA_VERSION + 1 })).toThrow();
   });
 
+  it("takes the request statuses from their single-file entry of core", () => {
+    const { packages } = runtimeGraph(join(storageSource, "request-statuses.ts"));
+    expect([...packages]).toEqual(["@work-intelligence/core/request-statuses"]);
+  });
+
   it("keeps the schema package and zod out of its static import graph", () => {
     const { files, packages } = runtimeGraph(join(storageSource, "backup-export.ts"));
     expect([...packages].filter((name) => name === "zod" || name.startsWith("@work-intelligence/schema"))).toEqual([]);

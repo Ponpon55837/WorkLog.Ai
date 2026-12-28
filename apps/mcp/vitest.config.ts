@@ -18,6 +18,10 @@ export const mcpAliases = [
     replacement: fileURLToPath(new URL("../../packages/core/src/instant.ts", import.meta.url)),
   },
   {
+    find: "@work-intelligence/core/request-statuses",
+    replacement: fileURLToPath(new URL("../../packages/core/src/request-statuses.ts", import.meta.url)),
+  },
+  {
     find: "@work-intelligence/core/whole-characters",
     replacement: fileURLToPath(new URL("../../packages/core/src/whole-characters.ts", import.meta.url)),
   },

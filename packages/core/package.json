@@ -19,6 +19,10 @@
       "types": "./dist/instant.d.ts",
       "import": "./dist/instant.js"
     },
+    "./request-statuses": {
+      "types": "./dist/request-statuses.d.ts",
+      "import": "./dist/request-statuses.js"
+    },
     "./whole-characters": {
       "types": "./dist/whole-characters.d.ts",
       "import": "./dist/whole-characters.js"
