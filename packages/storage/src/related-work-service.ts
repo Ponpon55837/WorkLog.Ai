@@ -77,19 +77,26 @@ const LEADING_SPACE: readonly KeyRange[] = [
   ["\ufeff", "\uff00"],
 ];
 
+/** What `pathExact` drops from the end of a path, so what the cut of a line or white space can leave there. */
+const DROPPED_ENDS = ["", "/", "/."];
+
 /**
- * Ranges of `path_key` that hold every spelling `normalizePath` reads as `file`, and few others: below the root, the
- * project's name or neither, then nothing or what it cuts from the end (a slash, white space, `#L5`, `:12`).
+ * Ranges of `path_key` that hold every spelling `normalizePath` reads as `file`, and few others. Such a key starts with
+ * white space or is S D E:
+ *   S = `file` below the root, the project's name or neither
+ *   D = one of `DROPPED_ENDS`, as a stored key holds no `//` and no `.` segment to make it longer
+ *   E = nothing, or what starts with white space, `#` or `:`, the only characters `normalizePath` cuts from
  */
 function spellingRanges(file: string, { name, rootPath }: PathContext): KeyRange[] {
   const spellings = [file, `${name}/${file}`, `${rootPath}/${file}`];
   const bases = new Set(spellings.map(pathExact).filter((exact) => exact !== undefined));
-  const cutAfter = (base: string): KeyRange[] => [
-    [base, `${base}$`],
-    [`${base}:`, `${base};`],
-    [`${base}\x80`, `${base}\u{10ffff}`],
+  const uncut = [...bases].map(pathKey).flatMap((base) => DROPPED_ENDS.map((end) => base + end));
+  const cutAfter = (start: string): KeyRange[] => [
+    [start, `${start}$`],
+    [`${start}:`, `${start};`],
+    [`${start}\x80`, `${start}\u{10ffff}`],
   ];
-  return [...LEADING_SPACE, ...[...bases].map(pathKey).flatMap((base) => [...cutAfter(base), ...cutAfter(`${base}/`)])];
+  return [...LEADING_SPACE, ...uncut.flatMap(cutAfter)];
 }
 
 export class RelatedWorkService {

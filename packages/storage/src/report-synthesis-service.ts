@@ -56,7 +56,15 @@ import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
-import { failStalledRequests, readContext, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
+import {
+  type AsMarked,
+  asMarkedAt,
+  failStalledRequests,
+  readContext,
+  SYNTHESIS_REQUESTS,
+  TOLD_STATUS_SQL,
+} from "./stalled-requests.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 import { redactFields } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
@@ -394,11 +402,6 @@ export class ReportSynthesisService {
     private readonly store: ReportSynthesisStoreReader,
   ) {}
 
-  /** Marks requests whose Agent went silent as failed (also before the attention list reads the table). */
-  public recoverStaleReportSynthesisRequests(): void {
-    failStalledRequests(this.db, SYNTHESIS_REQUESTS);
-  }
-
   /** A list's project scope refused (unregistered, or not tracked for reports), or undefined when it may be read. */
   private skippedScope(projectId: string | undefined): SkippedReportResult | undefined {
     const scope = this.writeScope(projectId);
@@ -422,7 +425,7 @@ export class ReportSynthesisService {
     const scope = this.requestScope(requestId);
     if ("outcome" in scope) return scope;
     return writeFor(this.db, scope, UNDER_LOCK, () => {
-      this.recoverStaleReportSynthesisRequests();
+      failStalledRequests(this.db, SYNTHESIS_REQUESTS);
       const row = this.readRequest(requestId);
       return row ? write(row) : { outcome: "not_found" as const, requestId };
     });
@@ -562,17 +565,19 @@ export class ReportSynthesisService {
     return this.db.prepare(SUMMARY_BY_ID).get(summaryId) as ReportSummaryRow | undefined;
   }
 
-  /** A group's open request (pending or processing), else its latest, by (requested_at, id). */
-  private latestRequestOf(group: ReportGroup): ReportSynthesisRequestRow | undefined {
-    return this.db
+  /** A group's open request (pending or processing), else its latest, by (requested_at, id), in the caller's snapshot. */
+  private latestRequestOf(group: ReportGroup, marked: AsMarked): ReportSynthesisRequestRow | undefined {
+    const latest = this.db
       .prepare(
         `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
          FROM ${throughIndex("idx_report_synthesis_requests_scope", "r")}
          WHERE ${reportGroupParametersSql("r")}
-         ORDER BY r.status IN ${openStatusSql("report_synthesis_requests")} DESC, r.requested_at DESC, r.id DESC
+         ORDER BY ${TOLD_STATUS_SQL} IN ${openStatusSql("report_synthesis_requests")} DESC,
+           r.requested_at DESC, r.id DESC
          LIMIT 1`,
       )
-      .get(...reportGroupParameters(group)) as ReportSynthesisRequestRow | undefined;
+      .get(...reportGroupParameters(group), idListJson(marked.stalled)) as ReportSynthesisRequestRow | undefined;
+    return latest && marked.row(latest);
   }
 
   /** The current version of each group, keyed by the group's columns. */
@@ -651,7 +656,7 @@ export class ReportSynthesisService {
     return {
       outcome: "report_synthesis_request",
       duplicate: true,
-      request: toReportSynthesisRequest(existingRow),
+      request: toReportSynthesisRequest(asMarkedAt(this.db, SYNTHESIS_REQUESTS).row(existingRow)),
     };
   }
 
@@ -667,7 +672,7 @@ export class ReportSynthesisService {
     input: CreateReportSynthesisRequestInput,
   ): CreateReportSynthesisRequestResult | Refusal<Identity> {
     // Before the replay, which writes nothing and so tells a request as it is stored.
-    this.recoverStaleReportSynthesisRequests();
+    failStalledRequests(this.db, SYNTHESIS_REQUESTS);
     const projectId = input.projectId || null;
     const timeZone = readingZone(input.timeZone);
     const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
@@ -694,7 +699,7 @@ export class ReportSynthesisService {
 
   /** The newest requests with their source Session IDs (a first page of the list, without a budget), for the Web. */
   public listReportSynthesisRequests(options: ReportSynthesisRequestQuery = {}): ReportSynthesisRequestListQueryResult {
-    this.recoverStaleReportSynthesisRequests();
+    failStalledRequests(this.db, SYNTHESIS_REQUESTS, { projectId: options.projectId });
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
     const page = readRequestPage<ReportSynthesisRequestRow>(
@@ -713,7 +718,7 @@ export class ReportSynthesisService {
    * one per status, and `limit` rows.
    */
   public listOpenReportSynthesisRequests(projectId: string | undefined, limit: number): ReportSynthesisRequest[] {
-    this.recoverStaleReportSynthesisRequests();
+    failStalledRequests(this.db, SYNTHESIS_REQUESTS);
     const page = readRequestPage<ReportSynthesisRequestRow>(
       this.db,
       "report_synthesis_requests",
@@ -740,7 +745,7 @@ export class ReportSynthesisService {
   public listReportSynthesisRequestsByCursor(
     options: ReportSynthesisRequestCursorQuery = {},
   ): ReportSynthesisRequestCursorResult {
-    this.recoverStaleReportSynthesisRequests();
+    failStalledRequests(this.db, SYNTHESIS_REQUESTS, { projectId: options.projectId });
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
     const answer = options.budget;
@@ -775,7 +780,7 @@ export class ReportSynthesisService {
    * label decides it. Not-recorded (calendar-less) versions and requests stand in when the viewer's group has none.
    */
   public getReportSynthesisState(query: ReportSynthesisStateQuery): ReportSynthesisStateQueryResult {
-    this.recoverStaleReportSynthesisRequests();
+    failStalledRequests(this.db, SYNTHESIS_REQUESTS, { projectId: query.projectId });
     if (query.projectId) {
       const decision = this.store.checkProjectById(query.projectId);
       if (!decision.allowed || !decision.project) {
@@ -813,7 +818,10 @@ export class ReportSynthesisService {
     }
     const shownKey = heads.has(calendarKey) ? calendarKey : heads.has(null) ? null : undefined;
     const shown = shownKey === undefined ? undefined : heads.get(shownKey);
-    const request = this.latestRequestOf(viewer) ?? this.latestRequestOf(legacy);
+    const request = runReadTransaction(this.db, () => {
+      const marked = asMarkedAt(this.db, SYNTHESIS_REQUESTS, { projectId: query.projectId });
+      return this.latestRequestOf(viewer, marked) ?? this.latestRequestOf(legacy, marked);
+    });
     return {
       outcome: "report_synthesis_state",
       calendarKey,
@@ -828,8 +836,11 @@ export class ReportSynthesisService {
   }
 
   public getReportSynthesisRequest(requestId: string): ReportSynthesisRequestLookupResult {
-    this.recoverStaleReportSynthesisRequests();
-    const row = this.readRequest(requestId);
+    failStalledRequests(this.db, SYNTHESIS_REQUESTS);
+    const row = runReadTransaction(this.db, () => {
+      const stored = this.readRequest(requestId);
+      return stored && asMarkedAt(this.db, SYNTHESIS_REQUESTS).row(stored);
+    });
     if (!row) return { outcome: "not_found", requestId };
     const skipped = this.skippedScope(row.project_id ?? undefined);
     if (skipped) return skipped;

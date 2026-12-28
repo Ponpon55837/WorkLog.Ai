@@ -336,6 +336,7 @@ import { ReportReadService, type ReportReadOptions } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { REPORT_HOTSPOT_TEXT } from "./report-summary-text.js";
 import { reportInLanguage } from "./report-wording.js";
+import { BACKFILL_REQUESTS, failStalledRequests, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
 import {
   SessionRepository,
@@ -1087,9 +1088,8 @@ export class WorkIntelligenceStore {
     this.policyGate = new ProjectPolicyGate(this);
     this.attention = new AttentionService(this.db, {
       checkProjectById: (id) => this.checkProjectById(id),
-      refreshRequests: (kind) => {
-        if (kind === "synthesis") this.reportSynthesis.recoverStaleReportSynthesisRequests();
-        else this.metadataBackfillService.recoverStaleRequests();
+      refreshRequests: (kind, projectId) => {
+        failStalledRequests(this.db, kind === "synthesis" ? SYNTHESIS_REQUESTS : BACKFILL_REQUESTS, { projectId });
       },
       readOnly: this.readOnly,
       doubt: this.knowledgeDoubt,
