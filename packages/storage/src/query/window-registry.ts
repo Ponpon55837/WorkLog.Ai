@@ -47,11 +47,13 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/knowledge-page-service.ts",
     constant: "LATE_CANDIDATE_LIMIT",
     limit: 200,
-    signal: "legacy-flag",
+    signal: "exact",
+    boundedBy:
+      "It bounds the late Sessions one read examines, of which it lists at most 60: `notListed.waiting` counts every one left from the kept state, and the token claims only what was listed.",
     resumable: true,
-    removedIn: 4,
+    removedIn: "kept",
     reason:
-      "The Sessions finished after a page was written, 200 a review; a cut is said by `truncated`, and `coveredThrough` claims only what was read, so the next review reads on. There is no total. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A page size: the read after a save or a mark starts where the last one stopped, so every late Session is listed exactly once (201 in four reads).",
   },
   {
     id: "knowledge.appliesTo.match",
@@ -232,11 +234,11 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/knowledge-page-service.ts",
     constant: "CONTEXT_SESSION_LIMIT",
     limit: 60,
-    signal: "legacy-flag",
-    resumable: false,
-    removedIn: 4,
+    signal: "completeness",
+    resumable: true,
+    removedIn: "kept",
     reason:
-      "LIMIT + 1 on the page-context Session reads; a cut is flagged as truncation (#620). There is no total, and the older Sessions cannot be read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A page size. A page never written reads on with `completeness.nextCursor`; a written page has no cursor, and its next read after a save or a mark lists what was left (61 new in two reads). `notListed` counts what was left. In `unresumable`, `examined` is the number of Sessions listed, fewer than the limit when the 12,000 characters ran out first (#620).",
   },
   {
     id: "report.inProgress",

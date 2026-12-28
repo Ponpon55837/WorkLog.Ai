@@ -3538,8 +3538,14 @@ export interface KnowledgePageRecord {
   readFrom?: "start" | "unknown" | { completedAt: string; sessionId: string };
 }
 
-/** Sessions a read left out on purpose; a count appears only when there are any. */
+/** Sessions a read left out; a count appears only when there are any, and each is exact. */
 export interface KnowledgePageNotListed {
+  /** New and late Sessions that did not fit. They stay new, so the read after a save or a mark lists them. */
+  waiting?: number;
+  /** Cited sources that need a check and did not fit. */
+  changedSources?: number;
+  /** Older than those the read for a requested rewrite of a written page shows. */
+  older?: number;
   /** Passed by the review progress and left out: no file or link with a source, and every section has sources to judge by. */
   confirmedUnrelated?: number;
   /** The same, where a cited Session has no file list, so whether they relate is not established. */
@@ -3703,7 +3709,7 @@ export interface KnowledgePageContext {
   sessions: Array<KnowledgePageContextSession | KnowledgePageContextSessionStub>;
   omittedSessionFields: Array<"summary" | "workSummary.scope" | "workSummary.verification">;
   sessionReadWith: "work_get_session";
-  truncated: boolean;
+  completeness: Completeness;
   reviewToken: string;
   size?: KnowledgePageSize;
   splitSuggestion?: KnowledgePageSplitSuggestion;
@@ -3753,7 +3759,7 @@ export interface KnowledgePageReviewContext {
   checkedThroughCandidate?: string;
   omittedSessionFields: KnowledgePageContext["omittedSessionFields"];
   sessionReadWith: "work_get_session";
-  truncated: boolean;
+  completeness: Completeness;
   reviewToken: string;
   readFullWith: string;
   emptyPageHint?: string;

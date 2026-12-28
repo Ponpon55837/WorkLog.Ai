@@ -260,7 +260,7 @@ describe("Knowledge page maintenance", () => {
     // Fewer than the 60-Session cap, so the budget alone caused the cut.
     expect(read.sessions.length).toBeGreaterThan(0);
     expect(read.sessions.length).toBeLessThan(total);
-    expect(read.truncated).toBe(true);
+    expect(read.completeness.state).toBe("partial");
     const shown = read.sessions.map((session) => session.id);
     expect(shown).toEqual(ids.slice(0, shown.length));
 

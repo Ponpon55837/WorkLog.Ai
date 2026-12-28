@@ -624,7 +624,7 @@ describe("a cited Session whose files changed after the page last listed it", ()
     page.save({ sections: content("First.") });
     for (const id of changed) page.files(id, HARBOR);
 
-    expect(page.read().truncated).toBe(true);
+    expect(page.read().completeness.state).toBe("partial");
     expect(new Set(page.named())).toEqual(new Set(changed));
   });
 });

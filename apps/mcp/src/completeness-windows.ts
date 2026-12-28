@@ -24,6 +24,8 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "Every pending item was ranked, but some source Sessions store too long a list of changed files to compare: their items were ranked without paths, and total may miss them. List every pending item with work_list_outstanding_items.",
   "report.sessions":
     "Only the newest 200 Sessions of the period are listed; counts still cover the period. Use a shorter period, or work_list_sessions with from, to and a cursor.",
+  "page.contextSessions":
+    "A Knowledge page read had no room for more Sessions. notListed counts them; its notes say how to read on.",
   "voidImpact.reports": "No MCP answer has it; only the web preview before a Session void.",
   "knowledgePages.search": "No MCP answer has it; only the web command menu.",
   "thread.walk": "No MCP answer has it; only the web's threads.",

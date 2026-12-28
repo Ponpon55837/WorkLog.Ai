@@ -102,11 +102,12 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 唯一不讀的是大於讀入上限 `MAX_STORED_APPLIES_TO_JSON_BYTES` 的列：匯入把每一列遮蔽、緊湊化，重複到遮蔽不再改變（不動點，實測最多三輪才穩定，上限 8 輪，沒有穩定的列整份拒絕），再對這個要存下的值檢查：每個值不超過 2,000,000 字元、報告排版設定（`report_presentations.state_json`）通過它的格式檢查、appliesTo 的結構上限（100 項、每項 4,096 字元；在這個上限內的緊湊清單一定低於讀入上限），所以匯入存下的每一列匯出後都能再匯入，也都讀得進來（遮蔽讓值變長，所以這些檢查放在遮蔽之後；檔案原值上的 2,000,000 字元檢查仍保留，它是遮蔽輸入的資源界線）；寫入的清單最多 30 項 × 1,000 字元，實測遮蔽最多把一項變長 4.11 倍（約 49 萬筆模糊測試，沒有證明），約為讀入上限的三分之一；只有手改的資料庫或舊版匯入的列會超過。匯入的拒絕界線必須不小於任何版本、任何寫入路徑能存下的最大值（例外：2,000,000 字元、200,000 列、100 層巢狀這三條資源界線不符合這條規則，產品自己寫出的資料可能匯不回來，是已知限制，階段 3 的未結重現 `tests/redesign/open/issue-659-write-bounds.test.ts` 登記，1.8.0 前必須關閉；寫入端 appliesTo 的 V2 同樣必須在 1.8.0 前關閉，要等 #675 的 `fit` 合入後做）：Session 的變更檔清單沒有存放上限（metadata 的 merge 累加沒有總數），所以匯入只把它緊湊化、不另設上限；過時判定、相關未結項與 finalize 提示對大於讀入上限的清單不讀，分別以 unchecked、partial、未決表示，其他讀取仍整欄讀入（階段 2 的 `session_paths` 處理）。寫入時的 appliesTo 檢查在遮蔽之前，所以寫入上限內的項目可能存成超過 4,096 字元，匯出後不能再匯入（已知限制，`tests/redesign/open/issue-659-applies-to-write-redaction.test.ts`）；它記在 `projection_skips`（`oversized`），讀取路徑的回應因此是 `pending`（`skipped`），finalize 的 `knowledgeToReview` 標為截斷。過時判定與 Web 列表不經過讀入上限，仍會讀這種列。Agent 審查的 `unchecked` 因此只剩比對預算用完一種原因。
 
 <!-- window-registry:start -->
+
 | 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
 | --- | --- | ---: | --- | --- | --- |
 | `attention.list` | `attention-walk.ts` `ATTENTION_EXAMINE_LIMIT` | 5,000 | 精確 | 是 | 保留 |
 | `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 4 |
-| `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 4 |
+| `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 精確 | 是 | 保留 |
 | `knowledge.appliesTo.match` | `applies-to-match.ts` `APPLIES_TO_MATCH_UNIT_LIMIT` | 20,000,000 | completeness | 否 | 保留 |
 | `outstanding.changedFiles` | `applies-to-match.ts` `MAX_STORED_CHANGED_FILES_JSON_BYTES` | 1,200,602 | completeness | 否 | 保留 |
 | `candidates.overlap` | `knowledge-candidate-overlap.ts` `OVERLAP_BYTE_BUDGET` | 134,217,728 | completeness | 否 | 保留 |
@@ -122,11 +123,12 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `candidates.existingTitles` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_CHAR_CAP` | 12,000 | 舊旗標 | 否 | 保留 |
 | `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
 | `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 4，階段 1 加標記 |
-| `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | 舊旗標 | 否 | 階段 4 |
+| `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | completeness | 是 | 保留 |
 | `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
 | `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
 | `knowledgePages.search` | `knowledge-page-search.ts` `PAGE_SEARCH_WORK_BUDGET` | 12,000,000 | completeness | 否 | 保留 |
+
 <!-- window-registry:end -->
 
 欄位說明：
