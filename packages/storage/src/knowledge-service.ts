@@ -85,6 +85,7 @@ import {
   REPORT_TOTALS_SQL,
   type ReportTotals,
 } from "./knowledge-feedback.js";
+import { DataRevisionCache } from "./data-revision-cache.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
@@ -401,6 +402,11 @@ function evidenceOf(
 
 export class KnowledgeService {
   private readonly breadthWindows: BreadthWindows;
+  /**
+   * What `newestChanges` gave for a list of ids. Its rows are derived of the project data alone, so once nothing of
+   * their projects is pending they are a function of the data revision; until then the answer is not kept.
+   */
+  private readonly newestChanges: DataRevisionCache<ReadonlyMap<string, KnowledgeStaleness>>;
 
   public constructor(
     private readonly db: DatabaseSync,
@@ -409,6 +415,7 @@ export class KnowledgeService {
     private readonly readOnly = false,
   ) {
     this.breadthWindows = breadthWindows(db);
+    this.newestChanges = new DataRevisionCache(db);
   }
 
   public applyKnowledgeFeedback(
@@ -557,19 +564,19 @@ export class KnowledgeService {
     });
   }
 
-  private staleOf(items: readonly KnowledgeRecord[], scans: PendingCompleteness[]): Map<string, KnowledgeStaleness> {
+  private staleOf(
+    items: readonly KnowledgeRecord[],
+    scans: PendingCompleteness[],
+  ): ReadonlyMap<string, KnowledgeStaleness> {
     const compared = items.filter((item) => item.appliesTo.length > 0);
     if (compared.length === 0) return new Map();
     const projects = [...new Set(compared.map((item) => item.projectId))];
     return readStaleness(this.db, projects, ({ pending, told }) => {
       if (pending) scans.push(pending);
-      return told
-        ? newestChanges(
-            this.db,
-            compared.map(({ id }) => id),
-            this.breadthWindows,
-          )
-        : new Map();
+      if (!told) return new Map();
+      const ids = compared.map(({ id }) => id);
+      const read = () => newestChanges(this.db, ids, this.breadthWindows);
+      return pending ? read() : this.newestChanges.get(JSON.stringify(ids), read);
     });
   }
 

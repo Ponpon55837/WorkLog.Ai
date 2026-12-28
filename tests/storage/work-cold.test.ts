@@ -104,7 +104,7 @@ function finalizeMore(
 }
 
 /**
- * The six `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
+ * The seven `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
  * that changes the value it holds (a row whose write left the value alone would prove nothing about a stale answer).
  */
 const CACHES = [
@@ -164,6 +164,12 @@ const CACHES = [
   {
     cache: "KnowledgeService.breadthWindows",
     field: "breadthWindows",
+    read: (store: WorkIntelligenceStore, root: string) => store.searchKnowledge({ projectRoot: root, limit: 20 }),
+    write: (store: WorkIntelligenceStore, root: string) => finalizeMore(store, root, "w"),
+  },
+  {
+    cache: "KnowledgeService.newestChanges",
+    field: "newestChanges",
     read: (store: WorkIntelligenceStore, root: string) => store.searchKnowledge({ projectRoot: root, limit: 20 }),
     write: (store: WorkIntelligenceStore, root: string) => finalizeMore(store, root, "w"),
   },
@@ -255,7 +261,7 @@ async function watchCaches(caches: Map<string, DataRevisionCache<unknown>>, run:
 }
 
 describe("each DataRevisionCache computes once per revision and key, and serves what a recompute would", () => {
-  it("finds exactly the six caches the rows below name, so a seventh needs its own row", () => {
+  it("finds exactly the seven caches the rows below name, so an eighth needs its own row", () => {
     const { open } = seeded();
     expect([...cachesOf(open()).keys()].sort()).toEqual(CACHES.map((row) => row.field).sort());
   });

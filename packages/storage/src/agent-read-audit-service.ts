@@ -11,6 +11,7 @@ import type {
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { createPageInfo } from "./pagination.js";
+import { prepared } from "./prepared-statements.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { redactCallerName, storedCallerNames } from "./secret-redaction.js";
@@ -278,33 +279,33 @@ export class AgentReadAuditService {
       const auditId = randomUUID();
       this.withoutLockWait(() =>
         runImmediateTransaction(this.db, () => {
-          this.db
-            .prepare(
-              `INSERT INTO agent_read_audit
+          prepared(
+            this.db,
+            `INSERT INTO agent_read_audit
              (id, created_at, tool, agent_client, connection_id, project_id, outcome, returned_count,
               session_ids_json, knowledge_ids_json, omitted_session_count, omitted_knowledge_count,
               duration_ms, error_code, response_chars)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .run(
-              auditId,
-              input.now ?? nowIso(),
-              sliceWholeCharacters(input.tool, 0, 100),
-              redactCallerName(input.agentClient)?.value ?? null,
-              input.connectionId ? sliceWholeCharacters(input.connectionId, 0, 100) : null,
-              projectId ?? null,
-              outcome,
-              extraction.sessionIds.length + extraction.knowledgeIds.length,
-              JSON.stringify(sessionIds),
-              JSON.stringify(knowledgeIds),
-              extraction.sessionIds.length - sessionIds.length,
-              extraction.knowledgeIds.length - knowledgeIds.length,
-              normalizeDuration(input.durationMs),
-              storedCode ?? null,
-              normalizeResponseChars(input.responseChars),
-            );
+          ).run(
+            auditId,
+            input.now ?? nowIso(),
+            sliceWholeCharacters(input.tool, 0, 100),
+            redactCallerName(input.agentClient)?.value ?? null,
+            input.connectionId ? sliceWholeCharacters(input.connectionId, 0, 100) : null,
+            projectId ?? null,
+            outcome,
+            extraction.sessionIds.length + extraction.knowledgeIds.length,
+            JSON.stringify(sessionIds),
+            JSON.stringify(knowledgeIds),
+            extraction.sessionIds.length - sessionIds.length,
+            extraction.knowledgeIds.length - knowledgeIds.length,
+            normalizeDuration(input.durationMs),
+            storedCode ?? null,
+            normalizeResponseChars(input.responseChars),
+          );
           if (sessionIds.length + knowledgeIds.length > 0) {
-            const insertRecord = this.db.prepare(
+            const insertRecord = prepared(
+              this.db,
               "INSERT OR IGNORE INTO agent_read_audit_records (audit_id, record_type, record_id) VALUES (?, ?, ?)",
             );
             for (const id of sessionIds) insertRecord.run(auditId, "session", id);

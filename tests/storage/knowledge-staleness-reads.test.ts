@@ -295,6 +295,28 @@ describe("a reader of what later work says", () => {
     } else expect(partial).toBe(true);
   });
 
+  it("keeps nothing told without a Session that was passed over, whose rows can come at the same data revision", () => {
+    const w = world();
+    const revision = () => all(w.db, "SELECT data_revision FROM change_revisions");
+    const { derive } = SESSION_PATHS;
+    const passing = vi.spyOn(SESSION_PATHS, "derive").mockImplementation((db, owner) => {
+      if (owner.id === w.later.id) throw new Error("Cannot be read.");
+      return derive(db, owner);
+    });
+    const rebuild = () => {
+      runImmediateTransaction(w.db, () => resetProjection(w.db, SESSION_PATHS));
+      buildProjections(w.store);
+    };
+    rebuild();
+    const before = revision();
+    const list = () => READERS.list!(w.store, w);
+    expect(list()).toMatchObject({ flagged: false, completeness: { reason: "skipped" } });
+    passing.mockRestore();
+    rebuild();
+    expect(revision()).toEqual(before);
+    expect(list()).toEqual({ flagged: true, completeness: undefined });
+  });
+
   it("tells them in an app that only reads, once they are built", () => {
     const w = world();
     const reading = readOnly(w.directory);

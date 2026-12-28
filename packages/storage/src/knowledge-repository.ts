@@ -395,14 +395,13 @@ export class KnowledgeRepository {
       1,
       () =>
         (
-          this.db
-            .prepare(
-              `SELECT k.id
+          prepared(
+            this.db,
+            `SELECT k.id
              FROM ${source.from}
              WHERE ${where}
              ORDER BY k.updated_at DESC, k.walk_seq DESC`,
-            )
-            .all(...source.parameters, ...parameters) as Array<{ id: string }>
+          ).all(...source.parameters, ...parameters) as Array<{ id: string }>
         ).map((row) => row.id),
       KNOWLEDGE_SEARCH_ROW_BYTES,
     );
@@ -411,15 +410,14 @@ export class KnowledgeRepository {
     const rows =
       pageIds.length === 0
         ? []
-        : (this.db
-            .prepare(
-              `SELECT ${columns}
+        : (prepared(
+            this.db,
+            `SELECT ${columns}
                FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
                CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")}
                  ON tracked_project.id = k.project_id
                ORDER BY ids.key`,
-            )
-            .all(idListJson(pageIds)) as Row[]);
+          ).all(idListJson(pageIds)) as Row[]);
     const truncated = listSearchOverBoundWarning(scan);
     return { rows, pageInfo, warnings: truncated ? [truncated] : [], skippedRecords: scan.overBound };
   }
