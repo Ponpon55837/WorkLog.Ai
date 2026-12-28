@@ -20,7 +20,7 @@
       "why": "The list walks by cursor and says whether more follows; the base build paged by number (4e29767c7).",
       "digests": {
         "W": "fe19f4a09ee28c78f576a53faf5fed54a0636c20b8895c51e175d0c4d1464c5d",
-        "S": "f6106b02dacf00bad00faba080dac97b7d44a554181df7a004ca68f04c0c3854"
+        "S": "e1dcb662a5b7b39009474e53b5c2c91886e46dedbe82a51478d06cd99bc4765a"
       }
     },
     "[].groups[].available": {
@@ -99,7 +99,7 @@
       "tiers": ["M"],
       "issue": "#659",
       "why": "The two builds answer this case with a different number of calls here (the base build listed only the newest 200 decisions of a project and left the contradicted Knowledge out), so the calls do not line up and nothing below is compared. The ledger's truth checks every row (waiting-truth.mjs).",
-      "digests": { "M": "4cfed62c8a20cd6b034d53b72e9412320d21621de8485eecc5a1651dbee15bf3" }
+      "digests": { "M": "2f9164069aa80e94483ceec595d96f541f8ed90db52121e898189d58db07ea9d" }
     }
   },
   "candidates.pending": {
@@ -2308,7 +2308,7 @@
       "why": "The two builds answer this case with a different number of calls here (the base build listed single reminders by page, this build one row for each kind, reason and project), so the calls do not line up and nothing below is compared. The ledger's truth checks every row (waiting-truth.mjs).",
       "digests": {
         "S": "c762c632fe2c70daa006e8c706a8fe57b99b3dbd8588996dd0ee02a8b332c9a0",
-        "M": "26bc080195f68013fb8c5017eadeb36122e1b59765785fcc879cd41d80cc4d50"
+        "M": "a44afe8bad5c0ca5ca74d52d4090c4a7486ba57bb7fb8df2e9ae5533f1e9be94"
       }
     }
   },
