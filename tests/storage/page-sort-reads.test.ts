@@ -50,7 +50,7 @@ describe("page reads in index order", () => {
     expect(listed.items.map((item) => item.text)).toEqual(["Step 29a", "Step 29b", "Step 28a", "Step 28b", "Step 27a"]);
     const ids = () => f.store.listOutstandingItemIds({ projectId: owner.id, limit: 5 });
     expect(sortedRowsOf(f, ids)).toBe(0);
-    // Across projects no index orders the items by their Session, so that page still sorts its matches (Phase 3).
+    // Across projects no index orders the items by their Session, so that page still sorts its matches.
     const across = () => f.store.listOutstandingItems({ status: "pending", page: 1, pageSize: 5 });
     expect(withReadProbe(f.db, across).totals.sortedRows).toBe(90 - 5);
   });

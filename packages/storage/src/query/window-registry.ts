@@ -17,7 +17,7 @@ export interface WindowEntry {
   readonly also?: readonly { readonly constant: string; readonly limit: number; readonly expression?: string }[];
 }
 
-/** Every fixed window that cuts a read to "the newest N". Phase 3 ends with this list empty except for entries kept with a reason. */
+/** Every fixed window that cuts a read to "the newest N". The last phase ends with this list empty except for entries kept with a reason. */
 export const WINDOW_REGISTRY: readonly WindowEntry[] = [
   {
     id: "attention.list",
@@ -38,7 +38,9 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     limit: 200,
     signal: "legacy-flag",
     resumable: false,
-    removedIn: 3,
+    removedIn: 4,
+    reason:
+      "A report lists its newest 200 Sessions of a period; a cut is said by `completeness` (window) and `sessionTruncation`. The totals count the whole period, so they are exact. The rest of the list cannot be read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
   },
   {
     id: "page.lateSessions",
@@ -47,7 +49,9 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     limit: 200,
     signal: "legacy-flag",
     resumable: true,
-    removedIn: 3,
+    removedIn: 4,
+    reason:
+      "The Sessions finished after a page was written, 200 a review; a cut is said by `truncated`, and `coveredThrough` claims only what was read, so the next review reads on. There is no total. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
   },
   {
     id: "knowledge.appliesTo.match",
@@ -79,10 +83,10 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     limit: 1000,
     signal: "completeness",
     resumable: false,
-    removedIn: 3,
+    removedIn: 4,
     markerIn: 1,
     reason:
-      "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `completeness` partial on the submit result, its replay and the Agent review context (#551).",
+      "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `completeness` partial on the submit result, its replay and the Agent review context (#551). There is no total and no way to read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
   },
   {
     id: "sessions.list.tests",
@@ -127,7 +131,9 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     limit: 200,
     signal: "legacy-flag",
     resumable: false,
-    removedIn: 3,
+    removedIn: 4,
+    reason:
+      "How many of the newest 200 Sessions an appliesTo covers. A write that asks says a cut by `appliesToBreadth.truncated`. The mark of a Knowledge that covers too much (knowledge-staleness.ts) does not: its Session counts are of the newest 200 and nothing says so. There is no exact total and no way to read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
   },
   {
     id: "agentReview.snapshot",
@@ -217,10 +223,10 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     ],
     signal: "legacy-flag",
     resumable: false,
-    removedIn: 3,
+    removedIn: 4,
     markerIn: 1,
     reason:
-      "Title lists of existing Knowledge shown to the Agent, per state; the cut is reported as `existingKnowledgeOmitted` and gets a completeness marker in Phase 1 (#551).",
+      "Title lists of existing Knowledge shown to the Agent, per state; a cut is said by `existingKnowledgeOmitted`, the exact number left out (#551). The rest cannot be read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
   },
   {
     id: "page.contextSessions",
@@ -229,8 +235,9 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     limit: 60,
     signal: "legacy-flag",
     resumable: false,
-    removedIn: 3,
-    reason: "LIMIT + 1 on the page-context Session reads; the cut is flagged as truncation (#620).",
+    removedIn: 4,
+    reason:
+      "LIMIT + 1 on the page-context Session reads; a cut is flagged as truncation (#620). There is no total, and the older Sessions cannot be read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
   },
   {
     id: "report.inProgress",

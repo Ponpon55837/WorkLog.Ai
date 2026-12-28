@@ -2833,5 +2833,113 @@
         "reason": "A row per other Session with a pending item, with its title, its summary and its files, which the items are compared by: 34 steps are its seek and its columns."
       }
     ]
+  },
+  "read budget: agentReads.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list of one project shows an exact total, and an exact total visits what it counts."
+      },
+      "aggregated": {
+        "issue": "#659",
+        "reason": "The exact number of the project's recorded reads is a COUNT over them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "exact total of one project's reads",
+        "match": ["SELECT COUNT(*) AS count FROM agent_read_audit a", "p.id = ?"],
+        "perRow": [
+          {
+            "fact": "projectAudits",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 28,
+        "reason": "The list of one project shows an exact number of its recorded reads: an index row each. The scale case asks for every project, which is another statement. The numbers are settled by the read-budget fixture at 40, 100 and 400 Sessions (13, 33 and 133 reads of the project)."
+      }
+    ]
+  },
+  "read budget: knowledge.list": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list says of each Knowledge it shows when it was last confirmed and how often, so it reads what was said of those."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "The Knowledge of the page, a row each."
+      }
+    },
+    "statements": [
+      {
+        "statement": "Knowledge of the page",
+        "match": ["AS last_confirmation"],
+        "perRow": [
+          {
+            "fact": "listedKnowledge",
+            "steps": 48,
+            "counted": "rows"
+          },
+          {
+            "fact": "personConfirmations",
+            "steps": 22
+          }
+        ],
+        "fixedSteps": 33,
+        "reason": "A row per Knowledge of the page with its columns (48 steps), and every confirmation a person gave one of them, for the time of the last (22 steps: the index row, its kind and its time compared). For Knowledge only people confirmed; a Session's report also seeks the Session. The numbers are settled by the read-budget fixture at 40, 100 and 400 Sessions, each with pages of 5, 10 and 20."
+      },
+      {
+        "statement": "reports of the listed Knowledge",
+        "match": ["AS totals FROM json_each(?) AS ids"],
+        "perRow": [
+          {
+            "fact": "listedKnowledge",
+            "steps": 4
+          },
+          {
+            "fact": "personConfirmations",
+            "steps": 16
+          }
+        ],
+        "fixedSteps": 35,
+        "reason": "Every confirmation a person gave a Knowledge of the page is counted (16 steps: the index row, its state and the two kinds it is counted by), after a seek per Knowledge for whether anyone reported on it. For Knowledge only people confirmed. Settled by the same shapes as the page."
+      }
+    ]
+  },
+  "read budget: knowledge.history": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The history says when the Knowledge was last confirmed and how often, so it reads everything that was said of it."
+      }
+    },
+    "statements": [
+      {
+        "statement": "the Knowledge",
+        "match": ["AS last_confirmation"],
+        "perRow": [
+          {
+            "fact": "personConfirmations",
+            "steps": 22
+          }
+        ],
+        "fixedSteps": 73,
+        "reason": "The Knowledge with every confirmation a person gave it, for the time of the last (22 steps: the index row, its kind and its time compared). For Knowledge only people confirmed; a Session's report also seeks the Session. The numbers are settled by the read-budget fixture at 40, 100 and 400 Sessions, each with pages of 5, 10 and 20."
+      },
+      {
+        "statement": "reports after the page",
+        "match": ["@knowledgeId", "AS older"],
+        "perRow": [
+          {
+            "fact": "laterConfirmations",
+            "steps": 16
+          }
+        ],
+        "fixedSteps": 57,
+        "reason": "The history shows how often the Knowledge was confirmed, so the confirmations the page does not list are counted in the database (16 steps: the index row, its state and the two kinds it is counted by). For Knowledge only people confirmed. Settled by the same shapes as the Knowledge."
+      }
+    ]
   }
 }

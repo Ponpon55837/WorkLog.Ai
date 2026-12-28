@@ -309,8 +309,8 @@ describe("timeline link rows (review F3)", () => {
       return withReadProbe(f.db, () => f.store.getTimeline({ ...RANGE, limit: 20 })).totals;
     };
     // Two tracked projects, four sources each; fixed: the database id and the first page's total rows. The totals'
-    // exact counts read every Session of the range (`aggregatedRows`, the known `timeline (month)` entry, Phase 3
-    // counters); they do not depend on the links.
+    // exact counts read every Session of the range (`aggregatedRows`, the formula
+    // of `timeline (month)` in scale-answer-costs.json); they do not depend on the links.
     const bound = 2 * 20 + 2 * 4 + 12;
     const few = rowsAt(10);
     const many = rowsAt(1_000);
