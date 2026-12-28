@@ -453,11 +453,8 @@ export class OutstandingCleanupService {
    * lower end); the whole context O(N + pages).
    */
   public context(input: OutstandingCleanupContextQuery): OutstandingCleanupContextResult {
-    const resolved = this.resolveContextRequest(input);
-    if ("outcome" in resolved) return resolved;
-    const request = resolved;
-    const denied = this.denied(request.project_id);
-    if (denied) return denied;
+    const request = this.openContext(input);
+    if ("outcome" in request) return request;
     const scope = { databaseId: readConnectionDatabaseId(this.db) };
     const itemQuery = { filter: { requestId: request.id } };
     let from: readonly CursorValue[] | undefined;
@@ -986,6 +983,13 @@ export class OutstandingCleanupService {
       .prepare(`${listed.select} WHERE r.project_id = ? ${listed.terms}`)
       .get(decision.project.id, "pending") as RequestRow | undefined;
     return open ?? { outcome: "no_open_request", projectId: decision.project.id };
+  }
+
+  /** The request a context read may page through, or what the read answers instead. */
+  private openContext(input: OutstandingCleanupContextQuery): RequestRow | OutstandingCleanupContextResult {
+    const resolved = this.resolveContextRequest(input);
+    if ("outcome" in resolved) return resolved;
+    return this.denied(resolved.project_id) ?? resolved;
   }
 
   private request(id: string): RequestRow | undefined {
