@@ -460,12 +460,15 @@ describe("a request an Agent took half an hour ago and left", () => {
     expect(send(name, left(name))).toMatchObject({ duplicate: true, request: { status: "failed" } });
   });
 
-  it.each(names)("is told as it is stored while nothing can be written: %s", (name) => {
+  // What a request is told as goes by the clock, not by who holds the lock: the row stays as it is until a call can write.
+  it.each(names)("is told as failed while nothing can be written, and stays as it is stored: %s", (name) => {
     const w = left(name);
+    const before = stored(w);
     expect(UNWRITABLE.busy(w.store.databaseHandle, () => send(name, w))).toMatchObject({
       duplicate: true,
-      request: { status: "processing" },
+      request: { status: "failed" },
     });
+    expect(stored(w)).toBe(before);
   });
 
   // A failed review can still be answered, so it stays the one a new key is given; a failed backfill cannot.
