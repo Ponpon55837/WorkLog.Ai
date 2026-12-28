@@ -24,6 +24,7 @@
   "packages/storage/src/project-data-transfer.ts": "Previewing and running a project import.",
   "packages/storage/src/project-deletion-service.ts": "Permanent deletion of a project.",
   "packages/storage/src/request-merge.ts": "Merging open requests in a project import.",
+  "packages/storage/src/request-status-migration.ts": "One upgrade step: adds a status to the CHECK of three request tables.",
   "packages/storage/src/schema-migrations.ts": "Upgrading the schema.",
   "packages/storage/src/session-deletion-service.ts": "Permanent deletion of a Session.",
   "packages/storage/src/stored-time-hashes.ts": "One upgrade step: recognises the times older versions stored.",
