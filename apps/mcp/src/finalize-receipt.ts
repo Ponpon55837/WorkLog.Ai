@@ -181,7 +181,7 @@ const ITEM_ACTIONS = {
     "a cleanup request holds it (requestId): answer via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
   not_earlier: LEAVE_IT,
 } as const satisfies Record<BlockedCode<"resolvedOutstandingItemIds">, string>;
-const LEAVE_LINK = "a person unlinked it, or it has another `relation`: leave it unless the user asks";
+const LEAVE_LINK = "leave it; if the user asks, work_link_sessions changes it";
 const LINK_ACTIONS = {
   same_session: NOTHING_TO_DO,
   related_not_found: "find it with work_list_sessions, then work_link_sessions",
