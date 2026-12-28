@@ -60,6 +60,7 @@ import {
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
+import { FIELD_TARGETS } from "./project-data-fields.js";
 import type { Placement } from "./outstanding-item-membership.js";
 import {
   applyItemSets,
@@ -1253,51 +1254,33 @@ type ParentOwners = {
   sessionOf: Record<SessionOwnedTable, Map<string, string>>;
 };
 
-/**
- * A child must sit in the same project as each parent it cites. `crossProject` marks the one column the product lets
- * point into another project (session_links.related_session_id): it is checked for existence, not ownership.
- */
-const PARENT_REFERENCES: ReadonlyArray<{
-  table: ProjectDataTable;
-  column: string;
-  parent: OwnedParentTable;
-  crossProject?: true;
-}> = [
-  ...(
-    [
-      "work_events",
-      "raw_snapshots",
-      "evidence",
-      "void_audit",
-      "session_verification_updates",
-      "session_links",
-      "knowledge",
-      "session_decisions",
-      "session_diagrams",
-      "knowledge_feedback",
-      "knowledge_candidates",
-      "session_summary_updates",
-      "session_work_summary_updates",
-    ] as const
-  ).map((table) => ({ table, column: "session_id", parent: "sessions" as const })),
-  { table: "session_links", column: "related_session_id", parent: "sessions", crossProject: true },
-  { table: "knowledge", column: "last_confirmed_session_id", parent: "sessions" },
-  { table: "knowledge", column: "supersedes_id", parent: "knowledge" },
-  { table: "session_decisions", column: "knowledge_id", parent: "knowledge" },
-  { table: "knowledge_audit", column: "knowledge_id", parent: "knowledge" },
-  { table: "knowledge_feedback", column: "knowledge_id", parent: "knowledge" },
-  { table: "knowledge_candidates", column: "knowledge_id", parent: "knowledge" },
-  { table: "knowledge_page_versions", column: "page_id", parent: "knowledge_pages" },
-  { table: "knowledge_candidates", column: "request_id", parent: "knowledge_candidate_requests" },
-  { table: "session_decisions", column: "review_request_id", parent: "agent_review_requests" },
-  { table: "knowledge_candidates", column: "review_request_id", parent: "agent_review_requests" },
-  { table: "agent_review_submissions", column: "request_id", parent: "agent_review_requests" },
-  { table: "agent_review_request_items", column: "request_id", parent: "agent_review_requests" },
-  { table: "agent_review_request_items", column: "knowledge_id", parent: "knowledge" },
-  { table: "agent_review_request_items", column: "source_session_id", parent: "sessions" },
-  { table: "report_summaries", column: "request_id", parent: "report_synthesis_requests" },
-  { table: "report_presentations", column: "summary_id", parent: "report_summaries" },
-];
+const OWNED_PARENT_TABLES: ReadonlySet<ProjectDataTable> = new Set<OwnedParentTable>([
+  "sessions",
+  "evidence",
+  "knowledge",
+  "knowledge_pages",
+  "knowledge_candidate_requests",
+  "agent_review_requests",
+  "report_synthesis_requests",
+  "report_summaries",
+]);
+/** Checked by `dependencyIssue`, which names the reason: the cleanup tables' Session, and a page's position. */
+const OWN_PROJECT_CHECK: ReadonlySet<string> = new Set([
+  "knowledge_pages.checked_through_session_id",
+  "outstanding_items.source_session_id",
+  "outstanding_cleanup_request_items.source_session_id",
+  "outstanding_cleanup_proposal_evidence.session_id",
+]);
+/** The one column the product lets point into another project: checked for existence, not ownership. */
+const CROSS_PROJECT_COLUMN = "session_links.related_session_id";
+
+/** A child must sit in the same project as each parent it cites, by the field table. */
+const PARENT_REFERENCES = FIELD_TARGETS.flatMap(({ table, column, target }) => {
+  const name = `${table}.${column}`;
+  return OWNED_PARENT_TABLES.has(target) && !OWN_PROJECT_CHECK.has(name) && name !== CROSS_PROJECT_COLUMN
+    ? [{ table, column, parent: target as OwnedParentTable }]
+    : [];
+});
 
 const PROJECTLESS_TABLES: readonly ProjectDataTable[] = [
   "work_events",
@@ -1331,7 +1314,7 @@ function collectParentOwners(
   for (const parent of Object.keys(owners.effective) as OwnedParentTable[]) {
     const cited = new Set<string>();
     for (const reference of PARENT_REFERENCES) {
-      if (reference.parent !== parent || reference.crossProject) continue;
+      if (reference.parent !== parent) continue;
       for (const row of tables[reference.table]) {
         const value = row[reference.column];
         if (typeof value === "string") cited.add(value);
@@ -1423,7 +1406,7 @@ function parentOwnerIssue(table: ProjectDataTable, row: ProjectDataRow, owners: 
     if (owner !== undefined && row.source_session_id !== owner) return REVIEW_SESSION_MISMATCH_REASON;
   }
   for (const reference of PARENT_REFERENCES) {
-    if (reference.table !== table || reference.crossProject) continue;
+    if (reference.table !== table) continue;
     const issue = check(reference.parent, row[reference.column]);
     if (issue) return issue;
   }

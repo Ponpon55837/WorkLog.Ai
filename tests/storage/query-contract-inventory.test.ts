@@ -19,6 +19,7 @@ const allowlist = JSON.parse(
 const SESSION_LINK_FILES = [
   "database-schema.ts", // index definitions
   "project-data-export.ts", // the export copies the table
+  "project-data-fields.ts", // classifies the table's columns
   "project-data-transfer.ts", // the import writes the table
   "project-deletion-service.ts", // counts and deletes the rows of a project
   "query/link-candidates.ts",
