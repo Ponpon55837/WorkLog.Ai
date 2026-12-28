@@ -554,7 +554,10 @@ const DELETION_RECORD_SQL = `
     SELECT DISTINCT 'sessions', session_id FROM session_deletion_audit WHERE session_id NOT IN (SELECT id FROM sessions)
     UNION ALL
     SELECT DISTINCT 'knowledge_pages', page_id FROM knowledge_page_deletion_audit
-      WHERE page_id NOT IN (SELECT id FROM knowledge_pages);
+      WHERE page_id NOT IN (SELECT id FROM knowledge_pages)
+    UNION ALL
+    SELECT DISTINCT 'projects', project_id FROM project_deletion_audit
+      WHERE project_id NOT IN (SELECT id FROM projects);
   ${RECORDED_TABLES.map(
     (table) => `CREATE TRIGGER trg_deleted_${table} AFTER DELETE ON ${table} BEGIN
     INSERT INTO deletion_record (tbl, id, with_project)
