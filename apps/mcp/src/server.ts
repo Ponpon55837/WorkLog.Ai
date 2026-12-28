@@ -682,6 +682,11 @@ function withServerRestartStatus(result: unknown, server: McpRestartStatus): unk
   return result && typeof result === "object" && !Array.isArray(result) ? { ...result, server } : { result, server };
 }
 
+/** An older server is refused a write, so a write is worth the whole check; a read only tells of the new build. */
+function buildCheckFor({ readOnlyHint }: ToolAnnotations): McpBuildCheck {
+  return readOnlyHint ? "marks" : "full";
+}
+
 function isRestartRequiredError(error: unknown): boolean {
   return Boolean(
     error &&
@@ -834,7 +839,7 @@ export function createWorkIntelligenceMcpServer(
         const startedAt = performance.now();
         let audited = false;
         try {
-          const restartStatus = getRestartStatus(readOnly ? "marks" : "full");
+          const restartStatus = getRestartStatus(buildCheckFor(definition.annotations));
           if (!readOnly && restartStatus.restartRequired) {
             return {
               isError: true,
