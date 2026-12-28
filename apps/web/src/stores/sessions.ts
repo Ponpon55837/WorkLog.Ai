@@ -359,7 +359,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   const agentOptions = computed(() => agentsQuery.data.value ?? []);
   const selectedDetail = computed(() => detailQuery.data.value ?? null);
   /** The selected Session's links: the page its detail embeds, then the pages loaded after it. */
-  const selectedLinks = computed(() => [...(selectedDetail.value?.links.items ?? []), ...linkPages.more.value]);
+  const selectedLinks = linkPages.items;
   const linksHaveMore = linkPages.hasMore;
   const linksCheckedNothing = linkPages.checkedNothing;
   const linksLoading = linkPages.loading;

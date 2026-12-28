@@ -96,7 +96,7 @@ export const useAttentionStore = defineStore("attention", () => {
     return requestedAt;
   });
   /** The rows shown: a reminder, or a group of them. */
-  const entries = computed(() => [...(result.value?.items ?? []), ...later.more.value]);
+  const entries = later.items;
   const shownCount = computed(() => remindersIn(entries.value));
   /** A kind any page read could not read is missing from the list, however complete the first page found it. */
   const groups = computed(() => {

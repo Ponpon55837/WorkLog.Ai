@@ -14,8 +14,8 @@ export interface CursorPages<Item, Page extends CursorPage<Item> = CursorPage<It
   first: Ref<Page | undefined>;
   /** The pages after the first, in order. */
   pages: Ref<Page[]>;
-  /** Their items. */
-  more: ComputedRef<Item[]>;
+  /** The items of `first` and `pages`: what the list shows. A newer first page joins them with the pages read after it. */
+  items: ComputedRef<Item[]>;
   hasMore: ComputedRef<boolean>;
   /** The last page read (the first page, before any "load more") listed no rows and has a cursor: the rows the server checked held nothing to list, and the same "load more" continues. */
   checkedNothing: ComputedRef<boolean>;
@@ -70,14 +70,13 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
       return options.loadPage(requested.value, signal);
     },
   });
-  const more = computed(() => pages.value.flatMap(({ items }) => items));
+  const items = computed(() => [...(first.value?.items ?? []), ...pages.value.flatMap((page) => page.items)]);
   const hasMore = computed(() => Boolean(cursor.value) || (newer.value !== undefined && pageError.value !== ""));
   const checkedNothing = computed(
     () => Boolean(cursor.value) && !newer.value && (pages.value.at(-1) ?? first.value)?.items.length === 0,
   );
   const loading = computed(() => loadingMore.value);
   const error = computed(() => pageError.value);
-  const shownCount = () => (first.value?.items.length ?? 0) + more.value.length;
 
   /** The page after `sent`, or nothing when it failed or what asked for it is gone; the failure is the list's error. */
   async function readPage(sent: string, started: number): Promise<Page | undefined> {
@@ -141,7 +140,7 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
     if (loadingMore.value || !hasMore.value) return;
     loadingMore.value = true;
     if (newer.value) {
-      target = Math.max(target, shownCount() + 1);
+      target = Math.max(target, items.value.length + 1);
       return reading ?? startReading(newer.value);
     }
     const started = generation;
@@ -164,7 +163,7 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
       pageError.value = "";
       if (keeps && head) {
         // A page asked for and not yet read is one more than is shown.
-        if (!newer.value) target = shownCount() + (loadingMore.value ? 1 : 0);
+        if (!newer.value) target = items.value.length + (loadingMore.value ? 1 : 0);
         newer.value = head;
         void startReading(head);
         return;
@@ -176,5 +175,5 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
     { immediate: true },
   );
 
-  return { first, pages, more, hasMore, checkedNothing, loading, error, loadMore, settled: async () => reading };
+  return { first, pages, items, hasMore, checkedNothing, loading, error, loadMore, settled: async () => reading };
 }

@@ -80,7 +80,7 @@ export const useThreadsStore = defineStore("threads", () => {
     failureMessage: () => t("threads.couldNotLoadList"),
   });
 
-  const threads = computed(() => [...(listQuery.data.value?.items ?? []), ...listPages.more.value]);
+  const threads = listPages.items;
   const linkedThread = computed({
     get: () => (chosen.value ? openedId.value : ""),
     set: (sessionId: string) => {

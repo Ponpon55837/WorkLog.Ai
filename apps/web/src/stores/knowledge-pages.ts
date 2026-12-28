@@ -91,7 +91,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   });
   const newDataCount = computed(() => pages.value.filter((page) => page.status === "has_new_data").length);
   const openPage = computed(() => pages.value.find((page) => page.id === readingPageId.value) ?? null);
-  const versions = computed(() => [...(firstVersionPage.value?.items ?? []), ...olderVersions.more.value]);
+  const versions = olderVersions.items;
   const currentVersionId = computed(
     () => versions.value.find((version) => version.version === openPage.value?.version)?.id,
   );

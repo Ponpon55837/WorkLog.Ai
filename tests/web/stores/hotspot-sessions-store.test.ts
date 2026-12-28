@@ -160,4 +160,28 @@ describe("hotspot Sessions store", () => {
     await vi.waitFor(() => expect(store.error).toBe("此專案已暫停記錄。"));
     expect(store.sessions).toEqual([]);
   });
+
+  it("shows a new first page only with the pages after it, so no Session is listed twice meanwhile", async () => {
+    pages = { "": [listed(["b", "c"], more("c1"))], c1: [listed(["d"])] };
+    const store = useHotspotSessionsStore();
+    store.open(target);
+    await vi.waitFor(() => expect(store.sessions).toHaveLength(2));
+    await store.loadMore();
+    const ids = () => store.sessions.map((item) => item.id);
+    expect(ids()).toEqual(["b", "c", "d"]);
+
+    // A Session was added at the top: what ended the first page now starts the next one.
+    pages = { "": [listed(["a", "b"], more("c2"))], c2: [listed(["c", "d"])] };
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    harness.setResponder(async (request) => {
+      if (request.url.searchParams.get("cursor")) await held;
+      return responder(request);
+    });
+    store.reload();
+    await vi.waitFor(() => expect(harness.count(PATH)).toBe(4));
+    expect(ids()).toEqual(["b", "c", "d"]);
+    release();
+    await vi.waitFor(() => expect(ids()).toEqual(["a", "b", "c", "d"]));
+  });
 });

@@ -365,11 +365,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   });
   /** The history could not be read, which says nothing about whether the record exists. */
   const knowledgeHistoryUnread = computed(() => Boolean(historyQuery.error.value));
-  const candidates = computed<KnowledgeCandidate[]>(() =>
-    candidatesQuery.data.value?.outcome === "knowledge_candidates"
-      ? [...candidatesQuery.data.value.items, ...candidatePages.more.value]
-      : [],
-  );
+  const candidates = candidatePages.items;
   /** Every pending candidate the list holds, beyond the pages loaded so far. */
   const candidateTotal = computed(() =>
     candidatesQuery.data.value?.outcome === "knowledge_candidates" ? (candidatesQuery.data.value.total ?? 0) : 0,

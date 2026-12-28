@@ -80,15 +80,12 @@ export const useTimelineStore = defineStore("timeline", () => {
   const timeline = computed<TimelinePage | null>(() => {
     const first = firstPage.value;
     if (!first) return null;
-    const more = laterPages.more.value;
+    const rows = laterPages.items.value;
     return {
       ...first,
-      sessions: [...first.sessions, ...more.flatMap((item) => (item.kind === "session" ? [item.row] : []))],
-      knowledgeEvents: [
-        ...first.knowledgeEvents,
-        ...more.flatMap((item) => (item.kind === "knowledgeEvent" ? [item.row] : [])),
-      ],
-      links: [...first.links, ...more.flatMap((item) => (item.kind === "link" ? [item.row] : []))],
+      sessions: rows.flatMap((item) => (item.kind === "session" ? [item.row] : [])),
+      knowledgeEvents: rows.flatMap((item) => (item.kind === "knowledgeEvent" ? [item.row] : [])),
+      links: rows.flatMap((item) => (item.kind === "link" ? [item.row] : [])),
     };
   });
   const timelineHasMore = computed(() => laterPages.hasMore.value);
