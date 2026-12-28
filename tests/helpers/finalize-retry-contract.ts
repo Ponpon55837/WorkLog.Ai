@@ -153,7 +153,9 @@ export function describeFinalizeRetries(name: string, open: OpenEntry): void {
   });
   afterAll(() => base.remove());
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    // A finalize catches its projections up for a limited time and says so when that runs out, so on a real clock a slow
+    // machine gives two equal calls two answers.
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
   });
   afterEach(async () => {
     vi.useRealTimers();
