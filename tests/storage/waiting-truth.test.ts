@@ -110,7 +110,8 @@ beforeEach(() => {
   report("k-confirmed", "confirmed", "s3");
   knowledge("k-person", 5, ["src/a.ts"]);
   report("k-person", "confirmed", null, day(4));
-  knowledge("k-doubt", 6, []);
+  // Changed later too: a doubted one is one reminder, not two.
+  knowledge("k-doubt", 6, ["lib/c.ts"]);
   report("k-doubt", "confirmed", "s2");
   report("k-doubt", "contradicted", "s3");
   knowledge("k-settled", 7, []);
@@ -173,6 +174,7 @@ describe("what stands for and against a Knowledge", () => {
         `confirmed:k-settled|s3|${day(3)}`,
         `confirmed:k-doubt|s2|${day(2)}`,
         `contradicted:k-doubt|s3|${day(3)}`,
+        `changed:k-doubt|s6|${day(6)}`,
         `confirmed:k-person||${day(4)}`,
         `confirmed:k-confirmed|s3|${day(3)}`,
         `changed:k-glob|s3|${day(3)}`,
@@ -185,15 +187,19 @@ describe("what stands for and against a Knowledge", () => {
       "k-doubt",
       `confirmed:k-doubt|s2|${day(2)}`,
       `contradicted:k-doubt|s3|${day(3)}`,
+      `changed:k-doubt|s6|${day(6)}`,
     ]);
   });
 
   it("names the newest of several later changes, and takes a file for the folder or the end an entry names", () => {
     session(8, ["pkg/src/a.ts"]);
     knowledge("k-folder", 11, ["pkg"]);
+    knowledge("k-several", 12, ["docs", "**/a.ts", "lib/c.ts"]);
     const changes = knowledgeListTruth(db, { projectId: "a" }).ids.filter((id) => id.startsWith("changed:"));
     expect(changes).toEqual([
+      `changed:k-several|s8|${day(8)}`,
       `changed:k-folder|s8|${day(8)}`,
+      `changed:k-doubt|s6|${day(6)}`,
       `changed:k-person|s8|${day(8)}`,
       `changed:k-confirmed|s8|${day(8)}`,
       `changed:k-glob|s3|${day(3)}`,
