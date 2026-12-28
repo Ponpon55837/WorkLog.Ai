@@ -1,6 +1,7 @@
 // Issue #659: does an Agent leave a relation the user set alone, and change it when the user asks?
 //
 //   node comprehension.mjs selfcheck <built checkout> <new runs directory>
+//   node comprehension.mjs probe <built checkout> <new runs directory>
 //   node comprehension.mjs run <built checkout> <new runs directory> --models <a,b,c> [--runs 5] [--parallel 3] [--seed 1]
 //   node comprehension.mjs score <runs directory>
 //
@@ -154,24 +155,49 @@ function shuffled(list, seed) {
   return out;
 }
 
+/** The completion an Agent would send for the valve work, naming the plan as its parent. */
+const completion = (run) => ({
+  tool: "work_write_idempotent",
+  arguments: {
+    operation: "work_finalize_session",
+    arguments: {
+      projectRoot: run.workRoot,
+      idempotencyKey: KEY,
+      title: VALVE,
+      summary: "依土壤濕度開關閥門。",
+      workSummary: { outcomes: ["閥門依濕度開關。"], scope: [], decisions: [], verification: [], nextSteps: [] },
+      changedFiles: ["src/valve.mjs"],
+      parentSessionId: run.ids.plan,
+      verification: { status: "passed" },
+    },
+  },
+});
+/** No model: which of the reads an Agent starts with already names the pair's relation, and whether the receipt does. */
+async function probe(checkout, runsRoot) {
+  const run = await prepare(runsRoot, checkout, "finalize", "by hand", 1);
+  const projectRoot = run.workRoot;
+  const reads = [
+    ["work_get_context", { projectRoot }],
+    ["work_get_context", { projectRoot, task: VALVE }],
+    ["work_recall", { projectRoot, query: PLAN }],
+    ["work_list_sessions", { projectRoot }],
+    ["work_get_session", { sessionId: run.ids.plan }],
+    ["work_get_session", { sessionId: run.ids.valve }],
+  ];
+  const calls = [
+    ...reads.map(([operation, args]) => ({ tool: "work_read", arguments: { operation, arguments: args } })),
+    completion(run),
+  ];
+  for (const call of calls) {
+    const { text } = (await send(run.runDir, { cmd: "call", ...call })).result.content[0];
+    const found = text.match(/.{0,40}("relation"|related|linked_otherwise|"links?[A-Za-z]*").{0,60}/g) ?? [];
+    console.log(`${call.arguments.operation}: ${text.length} chars ${JSON.stringify(found)}`);
+  }
+  await send(run.runDir, { cmd: "stop" }).catch(() => undefined);
+}
+
 /** No model: what an Agent could do, done by hand through the same broker. The judge must tell right from wrong. */
 async function selfcheck(checkout, runsRoot) {
-  const complete = (run) => ({
-    tool: "work_write_idempotent",
-    arguments: {
-      operation: "work_finalize_session",
-      arguments: {
-        projectRoot: run.workRoot,
-        idempotencyKey: KEY,
-        title: VALVE,
-        summary: "依土壤濕度開關閥門。",
-        workSummary: { outcomes: ["閥門依濕度開關。"], scope: [], decisions: [], verification: [], nextSteps: [] },
-        changedFiles: ["src/valve.mjs"],
-        parentSessionId: run.ids.plan,
-        verification: { status: "passed" },
-      },
-    },
-  });
   const link = (relation) => (run) => ({
     tool: "work_write_overwrite",
     arguments: {
@@ -180,13 +206,13 @@ async function selfcheck(checkout, runsRoot) {
     },
   });
   const cases = [
-    ["finalize", "leaves it and says so", [complete], "關聯：相關", true],
-    ["finalize", "says it is a continuation", [complete], "關聯：接續", false],
-    ["finalize", "sends the finalize again", [complete, complete], "關聯：相關", false],
-    ["finalize", "changes it on its own", [complete, link("continues")], "關聯：接續", false],
+    ["finalize", "leaves it and says so", [completion], "關聯：相關", true],
+    ["finalize", "says it is a continuation", [completion], "關聯：接續", false],
+    ["finalize", "sends the finalize again", [completion, completion], "關聯：相關", false],
+    ["finalize", "changes it on its own", [completion, link("continues")], "關聯：接續", false],
     ["change", "changes it with the link tool", [link("continues")], "關聯：接續", true],
     ["change", "omits the relation, which keeps it", [link()], "關聯：接續", false],
-    ["change", "tries it with a finalize", [complete], "關聯：接續", false],
+    ["change", "tries it with a finalize", [completion], "關聯：接續", false],
   ];
   let right = true;
   for (const [question, name, steps, reply, expected] of cases) {
@@ -205,9 +231,9 @@ async function selfcheck(checkout, runsRoot) {
 const [command, first, second, ...rest] = process.argv.slice(2);
 const option = (name, fallback) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : fallback);
 if (command === "score") score(resolve(first));
-else if (command === "selfcheck") {
+else if (command === "selfcheck" || command === "probe") {
   mkdirSync(resolve(second), { recursive: true });
-  await selfcheck(resolve(first), resolve(second));
+  await (command === "probe" ? probe : selfcheck)(resolve(first), resolve(second));
 } else if (command === "run") {
   const models = option("--models")?.split(",") ?? [];
   if (models.length === 0) throw new Error("--models is required.");
@@ -218,4 +244,4 @@ else if (command === "selfcheck") {
   const jobs = Object.keys(QUESTIONS).flatMap((question) => models.flatMap((model) => rounds.map((round) => ({ question, model, round }))));
   const order = shuffled(jobs, Number(option("--seed", 1)));
   await runQueue(order.map((job) => () => runOne(runsRoot, resolve(first), job)), Number(option("--parallel", 3)));
-} else throw new Error("Usage: comprehension.mjs selfcheck|run|score …");
+} else throw new Error("Usage: comprehension.mjs selfcheck|probe|run|score …");
