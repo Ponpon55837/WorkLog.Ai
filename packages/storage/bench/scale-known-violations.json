@@ -1070,6 +1070,13 @@
             },
             "issue": "#659",
             "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
+          },
+          {
+            "to": {
+              "vmSteps": 65642
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the range as parts of the time line, take the verification state from the completion index and count days from it, in place of testing each Session of the project. The page still reads every Session of the range up to the 2,000 window and one count a day and project, which the tiers have more of"
           }
         ],
         "L": [
@@ -1093,6 +1100,13 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "to": {
+              "vmSteps": 142493
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the range as parts of the time line, take the verification state from the completion index and count days from it, in place of testing each Session of the project. The page still reads every Session of the range up to the 2,000 window and one count a day and project, which the tiers have more of"
           }
         ]
       }
@@ -1186,6 +1200,13 @@
           },
           "issue": "#654",
           "reason": "Recomputed on read over a 200-source window per kind"
+        },
+        {
+          "to": {
+            "onlyAt": "L"
+          },
+          "issue": "#659",
+          "reason": "Passes at M since the walk replaced the window of 200 sources (69a97c6c6), partly because S itself reads the positions of ten pages (59,124 of its 116,036 steps), which M does not need. At L it seeks once for each of 50 tracked projects and kinds, where S has 10"
         }
       ],
       "at": {
@@ -1226,6 +1247,14 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): executions at M 235 -> 233, executions at L 257 -> 255 (earlier phase 2 commits moved it and left the ledger behind)."
+          },
+          {
+            "to": {
+              "executions": 91,
+              "vmSteps": 134873
+            },
+            "issue": "#659",
+            "reason": "Passes at M since the walk replaced the window of 200 sources (69a97c6c6), partly because S itself reads the positions of ten pages (59,124 of its 116,036 steps), which M does not need. At L it seeks once for each of 50 tracked projects and kinds, where S has 10"
           }
         ],
         "L": [
@@ -1266,6 +1295,14 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): executions at M 235 -> 233, executions at L 257 -> 255 (earlier phase 2 commits moved it and left the ledger behind)."
+          },
+          {
+            "to": {
+              "executions": 86,
+              "vmSteps": 498221
+            },
+            "issue": "#659",
+            "reason": "Passes at M since the walk replaced the window of 200 sources (69a97c6c6), partly because S itself reads the positions of ten pages (59,124 of its 116,036 steps), which M does not need. At L it seeks once for each of 50 tracked projects and kinds, where S has 10"
           }
         ]
       }
@@ -1303,6 +1340,13 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 12,688 -> 12,686, rows at L 20,936 -> 20,934 (earlier phase 2 commits moved it and left the ledger behind)."
+          },
+          {
+            "to": {
+              "rows": 700
+            },
+            "issue": "#659",
+            "reason": "e78cd1c0a, 4e29767c7 and 69a97c6c6 walk what waits page by page in the order of the list, where a window of 200 sources a kind was built in full first, and the pages come from their kept state (42da476b4). At L the walk still seeks once for each tracked project and kind, 50 projects where S has 10, and counts what waits exactly"
           }
         ],
         "L": [
@@ -1326,6 +1370,13 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 12,688 -> 12,686, rows at L 20,936 -> 20,934 (earlier phase 2 commits moved it and left the ledger behind)."
+          },
+          {
+            "to": {
+              "rows": 1169
+            },
+            "issue": "#659",
+            "reason": "e78cd1c0a, 4e29767c7 and 69a97c6c6 walk what waits page by page in the order of the list, where a window of 200 sources a kind was built in full first, and the pages come from their kept state (42da476b4). At L the walk still seeks once for each tracked project and kind, 50 projects where S has 10, and counts what waits exactly"
           }
         ]
       }
@@ -1349,6 +1400,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "42da476b4 counts the waiting pages from the kept state of each project, one row, so no count reads every page any more"
           }
         ],
         "L": [
@@ -1358,6 +1414,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "42da476b4 counts the waiting pages from the kept state of each project, one row, so no count reads every page any more"
           }
         ]
       }
@@ -1492,6 +1553,14 @@
             },
             "issue": "#659",
             "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+          },
+          {
+            "to": {
+              "executions": 7,
+              "vmSteps": 25189
+            },
+            "issue": "#659",
+            "reason": "The state of every Knowledge page is kept as it is written (380650ed3, 42da476b4, migration 85) and a list reads one row a page of it, where each page walked its later Sessions and their sources. What is left is the exact counts of what waits, one index entry a page of the project"
           }
         ],
         "L": [
@@ -1524,6 +1593,14 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts; a page's arrival range starts at the reviewed revision"
+          },
+          {
+            "to": {
+              "executions": 7,
+              "vmSteps": 119957
+            },
+            "issue": "#659",
+            "reason": "The state of every Knowledge page is kept as it is written (380650ed3, 42da476b4, migration 85) and a list reads one row a page of it, where each page walked its later Sessions and their sources. What is left is the exact counts of what waits, one index entry a page of the project"
           }
         ]
       }
@@ -1554,6 +1631,13 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "to": {
+              "rows": 902
+            },
+            "issue": "#659",
+            "reason": "The state of every Knowledge page is kept as it is written (380650ed3, 42da476b4, migration 85) and a list reads one row a page of it, where each page walked its later Sessions and their sources. What is left is the exact counts of what waits, one index entry a page of the project"
           }
         ],
         "L": [
@@ -1570,6 +1654,13 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "to": {
+              "rows": 4259
+            },
+            "issue": "#659",
+            "reason": "The state of every Knowledge page is kept as it is written (380650ed3, 42da476b4, migration 85) and a list reads one row a page of it, where each page walked its later Sessions and their sources. What is left is the exact counts of what waits, one index entry a page of the project"
           }
         ]
       }
@@ -1679,6 +1770,11 @@
             },
             "issue": "#659",
             "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "6ea10486d and 380650ed3: the context of a page reads its kept state and the Sessions it is given, no longer the window of late Sessions, so its steps are the same at every tier"
           }
         ],
         "L": [
@@ -1703,6 +1799,11 @@
             },
             "issue": "#659",
             "reason": "the search index is a projection of the facts; a page's arrival range starts at the reviewed revision"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "6ea10486d and 380650ed3: the context of a page reads its kept state and the Sessions it is given, no longer the window of late Sessions, so its steps are the same at every tier"
           }
         ]
       }
@@ -1733,6 +1834,11 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "6ea10486d and 380650ed3: the context of a page reads its kept state and the Sessions it is given, no longer the window of late Sessions, so its rows are the same at every tier"
           }
         ],
         "L": [
@@ -1749,6 +1855,11 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "6ea10486d and 380650ed3: the context of a page reads its kept state and the Sessions it is given, no longer the window of late Sessions, so its rows are the same at every tier"
           }
         ]
       }
@@ -1838,6 +1949,14 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 3,943,709 -> 3,966,878, vmSteps at L 89,027,570 -> 89,182,320 (earlier phase 2 commits moved it and left the ledger behind). Moved by keeping every derived fact once: executions at M 215 -> 216, executions at L 535 -> 536, vmSteps at M 3,966,878 -> 4,133,627, vmSteps at L 89,182,320 -> 89,508,577 (a ranked text takes 13 more steps to find its document from its number, and one more statement reads the first Session of a text many Sessions share)."
+          },
+          {
+            "to": {
+              "executions": 145,
+              "vmSteps": 550754
+            },
+            "issue": "#659",
+            "reason": "The page work is gone from the context: 42da476b4 and 6ea10486d read each page's kept state, 176358017 rules late Sessions out by a suffix minimum. ef0493cb0 lists each word's hits once as one row, and 1860bb1ce reads the breadth window of 200 Sessions once. What is left grows with the hits of the task's words and the related pending items, all of which are ranked (76940d774)"
           }
         ],
         "L": [
@@ -1912,6 +2031,14 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 3,943,709 -> 3,966,878, vmSteps at L 89,027,570 -> 89,182,320 (earlier phase 2 commits moved it and left the ledger behind). Moved by keeping every derived fact once: executions at M 215 -> 216, executions at L 535 -> 536, vmSteps at M 3,966,878 -> 4,133,627, vmSteps at L 89,182,320 -> 89,508,577 (a ranked text takes 13 more steps to find its document from its number, and one more statement reads the first Session of a text many Sessions share)."
+          },
+          {
+            "to": {
+              "executions": 145,
+              "vmSteps": 2190993
+            },
+            "issue": "#659",
+            "reason": "The page work is gone from the context: 42da476b4 and 6ea10486d read each page's kept state, 176358017 rules late Sessions out by a suffix minimum. ef0493cb0 lists each word's hits once as one row, and 1860bb1ce reads the breadth window of 200 Sessions once. What is left grows with the hits of the task's words and the related pending items, all of which are ranked (76940d774)"
           }
         ]
       }
@@ -1963,6 +2090,13 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 24,267 -> 24,166, rows at L 111,380 -> 113,797 (the applicable rules are those of any age, not only the newest 2,000). Moved by keeping every derived fact once: rows at M 24,166 -> 24,187, rows at L 113,797 -> 113,818 (an excerpt is cut from the record itself, one row per record)."
+          },
+          {
+            "to": {
+              "rows": 6189
+            },
+            "issue": "#659",
+            "reason": "The page work is gone from the context: 42da476b4 and 6ea10486d read each page's kept state, 176358017 rules late Sessions out by a suffix minimum. ef0493cb0 lists each word's hits once as one row, and 1860bb1ce reads the breadth window of 200 Sessions once. What is left grows with the hits of the task's words and the related pending items, all of which are ranked (76940d774)"
           }
         ],
         "L": [
@@ -2007,6 +2141,13 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 24,267 -> 24,166, rows at L 111,380 -> 113,797 (the applicable rules are those of any age, not only the newest 2,000). Moved by keeping every derived fact once: rows at M 24,166 -> 24,187, rows at L 113,797 -> 113,818 (an excerpt is cut from the record itself, one row per record)."
+          },
+          {
+            "to": {
+              "rows": 29794
+            },
+            "issue": "#659",
+            "reason": "The page work is gone from the context: 42da476b4 and 6ea10486d read each page's kept state, 176358017 rules late Sessions out by a suffix minimum. ef0493cb0 lists each word's hits once as one row, and 1860bb1ce reads the breadth window of 200 Sessions once. What is left grows with the hits of the task's words and the related pending items, all of which are ranked (76940d774)"
           }
         ]
       }
@@ -2406,6 +2547,14 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 7,944,631 -> 7,944,552, vmSteps at L 36,439,222 -> 36,438,971 (earlier phase 2 commits moved it and left the ledger behind). Moved by keeping every derived fact once: vmSteps at M 7,944,552 -> 8,052,171, vmSteps at L 36,438,971 -> 36,975,472 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session)."
+          },
+          {
+            "to": {
+              "executions": 20,
+              "vmSteps": 6433742
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
           }
         ],
         "L": [
@@ -2451,6 +2600,14 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps at M 7,944,631 -> 7,944,552, vmSteps at L 36,439,222 -> 36,438,971 (earlier phase 2 commits moved it and left the ledger behind). Moved by keeping every derived fact once: vmSteps at M 7,944,552 -> 8,052,171, vmSteps at L 36,438,971 -> 36,975,472 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session)."
+          },
+          {
+            "to": {
+              "executions": 20,
+              "vmSteps": 28898017
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
           }
         ]
       }
@@ -2488,6 +2645,13 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 67,337 -> 67,321, rows at L 196,432 -> 196,387 (earlier phase 2 commits moved it and left the ledger behind)."
+          },
+          {
+            "to": {
+              "rows": 61525
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
           }
         ],
         "L": [
@@ -2511,6 +2675,13 @@
             },
             "issue": "#659",
             "reason": "Moved by the previous version of phase 2 (fe076f58f): rows at M 67,337 -> 67,321, rows at L 196,432 -> 196,387 (earlier phase 2 commits moved it and left the ledger behind)."
+          },
+          {
+            "to": {
+              "rows": 172679
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
           }
         ]
       }
@@ -2541,6 +2712,13 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "to": {
+              "aggregatedRows": 10346
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
           }
         ],
         "L": [
@@ -2557,6 +2735,13 @@
             },
             "issue": "#659",
             "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+          },
+          {
+            "to": {
+              "aggregatedRows": 51644
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the year from the completion index, and 311491c05 reads each Session, event and Agent decision once and derives every section from them, in place of a COUNT a section: 104,512 counted rows became 10,346 at M. The report still reads every Session of its year once, which is what it reports on"
           }
         ]
       }
@@ -2597,6 +2782,13 @@
             },
             "issue": "#659",
             "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes and VM steps per row (measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1)"
+          },
+          {
+            "to": {
+              "vmSteps": 111645
+            },
+            "issue": "#659",
+            "reason": "debcee8f4 counts the Knowledge in doubt and the overturned items of every project in one statement, where their ids, rows and whole records were read. It still grows: the pending decisions and the stale Knowledge of each project are counted from index entries, 43,687 steps at S, 111,559 at M and 438,958 at L; a kept count per project would end it"
           }
         ],
         "L": [
@@ -2621,6 +2813,13 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "to": {
+              "vmSteps": 438958
+            },
+            "issue": "#659",
+            "reason": "debcee8f4 counts the Knowledge in doubt and the overturned items of every project in one statement, where their ids, rows and whole records were read. It still grows: the pending decisions and the stale Knowledge of each project are counted from index entries, 43,687 steps at S, 111,559 at M and 438,958 at L; a kept count per project would end it"
           }
         ]
       }
@@ -2644,6 +2843,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 62
+            },
+            "issue": "#659",
+            "reason": "debcee8f4 counts the Knowledge in doubt and the overturned items of every project in one statement, where their ids, rows and whole records were read. It still grows: the pending decisions and the stale Knowledge of each project are counted from index entries, 43,687 steps at S, 111,559 at M and 438,958 at L; a kept count per project would end it"
           }
         ],
         "L": [
@@ -2653,6 +2859,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 130
+            },
+            "issue": "#659",
+            "reason": "debcee8f4 counts the Knowledge in doubt and the overturned items of every project in one statement, where their ids, rows and whole records were read. It still grows: the pending decisions and the stale Knowledge of each project are counted from index entries, 43,687 steps at S, 111,559 at M and 438,958 at L; a kept count per project would end it"
           }
         ]
       }
@@ -2762,6 +2975,13 @@
           },
           "issue": "#659",
           "reason": "An Agent filter over every project walks idx_sessions_completed until a page matches; a rare or absent Agent reads the whole index. Without the hint the planner sorts every live Session instead (measured worse for a common Agent). Needs an (agent_client, completed_at, id) index or the Phase 3 list projection."
+        },
+        {
+          "to": {
+            "onlyAt": "L"
+          },
+          "issue": "#659",
+          "reason": "dc0faac8c merges one index range a tracked project and Agent, so an Agent without a Session costs one seek a project (31 steps) and reads no Session. L has 50 projects where S has 10, which is all that grows: 346, 656 and 1,586 steps"
         }
       ],
       "at": {
@@ -2780,6 +3000,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "vmSteps": 656
+            },
+            "issue": "#659",
+            "reason": "dc0faac8c merges one index range a tracked project and Agent, so an Agent without a Session costs one seek a project (31 steps) and reads no Session. L has 50 projects where S has 10, which is all that grows: 346, 656 and 1,586 steps"
           }
         ],
         "L": [
@@ -2797,6 +3024,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "vmSteps": 1586
+            },
+            "issue": "#659",
+            "reason": "dc0faac8c merges one index range a tracked project and Agent, so an Agent without a Session costs one seek a project (31 steps) and reads no Session. L has 50 projects where S has 10, which is all that grows: 346, 656 and 1,586 steps"
           }
         ]
       }
@@ -2909,6 +3143,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 14950
+            },
+            "issue": "#659",
+            "reason": "4982a190e puts the verification state into the completion index, so the exact total reads no Session row; the 800 skipped rows cost the same at every tier. The total still counts every live Session of the project"
           }
         ],
         "L": [
@@ -2989,6 +3230,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format; the recorded moves before it do not reach it (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 61942
+            },
+            "issue": "#659",
+            "reason": "dc0faac8c merges one index range a tracked project in display order, a seek a project and one a row (918 steps before, 2,772 now, for the page of 20 at M). In exchange no row of an untracked project or a voided Session is read, which one walk over all projects did without a bound. The growth is still the exact total over every tracked project"
           }
         ],
         "L": [
@@ -3070,6 +3318,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "vmSteps": 7215
+            },
+            "issue": "#659",
+            "reason": "018c525cf counts the reads as a sum of index ranges, one for each tracked project and one for no project, in place of testing the project of every row. The exact total still counts one index entry a read"
           }
         ],
         "L": [
@@ -3087,6 +3342,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "vmSteps": 16695
+            },
+            "issue": "#659",
+            "reason": "018c525cf counts the reads as a sum of index ranges, one for each tracked project and one for no project, in place of testing the project of every row. The exact total still counts one index entry a read"
           }
         ]
       }
@@ -3152,6 +3414,14 @@
             },
             "issue": "#659",
             "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes and VM steps per row (measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1)"
+          },
+          {
+            "to": {
+              "executions": 9,
+              "vmSteps": 4325
+            },
+            "issue": "#659",
+            "reason": "Two reads were added: each kept result the list uses is read after one keyed row says that it is current (de6d0de84), and the revision by four steps. a8093fa3a took the read of the whole project list out (20 rows at M). The rest is the same exact total, one index entry for each Knowledge of the status"
           }
         ],
         "L": [
@@ -3162,6 +3432,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 9
+            },
+            "issue": "#659",
+            "reason": "Two reads were added: each kept result the list uses is read after one keyed row says that it is current (de6d0de84), and the revision by four steps. a8093fa3a took the read of the whole project list out (20 rows at M). The rest is the same exact total, one index entry for each Knowledge of the status"
           }
         ]
       }
@@ -3186,6 +3463,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "de6d0de84 reads the stored newest change of each listed Knowledge, one row each, in place of the newest focused Sessions"
           }
         ],
         "L": [
@@ -3195,6 +3477,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "de6d0de84 reads the stored newest change of each listed Knowledge, one row each, in place of the newest focused Sessions"
           }
         ]
       }
@@ -3266,6 +3553,13 @@
             },
             "issue": "#659",
             "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
+          },
+          {
+            "to": {
+              "vmSteps": 294465
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the year as parts of the time line and take states and day counts from the completion index. What is left are the exact range totals, which count every Session of the year in the index"
           }
         ],
         "L": [
@@ -3289,6 +3583,13 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "to": {
+              "vmSteps": 1021054
+            },
+            "issue": "#659",
+            "reason": "875a72bbe and 4982a190e read the year as parts of the time line and take states and day counts from the completion index. What is left are the exact range totals, which count every Session of the year in the index"
           }
         ]
       }
@@ -3347,6 +3648,14 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 43,
+              "vmSteps": 17168
+            },
+            "issue": "#659",
+            "reason": "Nine reads were added, at the same number at every tier. 1be57710d walks once from the listed rules to those that replaced them (2,731 steps at M), so that a rule two others replaced says so; e6200457f, 0dfd42827 and 70e2df729 ask in the snapshot whether the request has stalled and take it in one transaction, so a request another Agent holds is no longer read as free; the kept results are read after one keyed row each. The growth is still the count of the project's Knowledge of one status"
           }
         ],
         "L": [
@@ -3357,6 +3666,14 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "executions": 43,
+              "vmSteps": 29168
+            },
+            "issue": "#659",
+            "reason": "Nine reads were added, at the same number at every tier. 1be57710d walks once from the listed rules to those that replaced them (2,731 steps at M), so that a rule two others replaced says so; e6200457f, 0dfd42827 and 70e2df729 ask in the snapshot whether the request has stalled and take it in one transaction, so a request another Agent holds is no longer read as free; the kept results are read after one keyed row each. The growth is still the count of the project's Knowledge of one status"
           }
         ]
       }
@@ -3472,6 +3789,14 @@
             },
             "issue": "#659",
             "reason": "the Session detail reads a status for each next step (#627): one execution and the Session's own pending items, the same at every tier"
+          },
+          {
+            "to": {
+              "rows": 112,
+              "bytes": 17063
+            },
+            "issue": "#659",
+            "reason": "Two reads were added for what the detail says: each kept result it uses is read after one keyed row says that it is current (39 and 46 steps), and the revision the connection is at (4 steps), so 14 executions became 17 at every tier. The confirmation and doubt of the Session's Knowledge are computed from its reports (f94e3a483), which costs 126 steps and three rows. In exchange a void, a withdrawal or a kept state that is behind no longer shows an old answer. None of it grows with the data; the growth is still the events and files of the wide Session"
           }
         ],
         "L": [
@@ -3540,6 +3865,14 @@
             },
             "issue": "#659",
             "reason": "the Session detail reads a status for each next step (#627): one execution and the Session's own pending items, the same at every tier"
+          },
+          {
+            "to": {
+              "rows": 1012,
+              "bytes": 112245
+            },
+            "issue": "#659",
+            "reason": "Two reads were added for what the detail says: each kept result it uses is read after one keyed row says that it is current (39 and 46 steps), and the revision the connection is at (4 steps), so 14 executions became 17 at every tier. The confirmation and doubt of the Session's Knowledge are computed from its reports (f94e3a483), which costs 126 steps and three rows. In exchange a void, a withdrawal or a kept state that is behind no longer shows an old answer. None of it grows with the data; the growth is still the events and files of the wide Session"
           }
         ]
       }
@@ -3578,6 +3911,14 @@
             },
             "issue": "#659",
             "reason": "the Session detail reads a status for each next step (#627): one execution and the Session's own pending items, the same at every tier"
+          },
+          {
+            "to": {
+              "executions": 17,
+              "vmSteps": 1727
+            },
+            "issue": "#659",
+            "reason": "Two reads were added for what the detail says: each kept result it uses is read after one keyed row says that it is current (39 and 46 steps), and the revision the connection is at (4 steps), so 14 executions became 17 at every tier. The confirmation and doubt of the Session's Knowledge are computed from its reports (f94e3a483), which costs 126 steps and three rows. In exchange a void, a withdrawal or a kept state that is behind no longer shows an old answer. None of it grows with the data; the growth is still the events and files of the wide Session"
           }
         ],
         "L": [
@@ -3602,6 +3943,13 @@
             },
             "issue": "#659",
             "reason": "the Session detail reads a status for each next step (#627): one execution and the Session's own pending items, the same at every tier"
+          },
+          {
+            "to": {
+              "executions": 17
+            },
+            "issue": "#659",
+            "reason": "Two reads were added for what the detail says: each kept result it uses is read after one keyed row says that it is current (39 and 46 steps), and the revision the connection is at (4 steps), so 14 executions became 17 at every tier. The confirmation and doubt of the Session's Knowledge are computed from its reports (f94e3a483), which costs 126 steps and three rows. In exchange a void, a withdrawal or a kept state that is behind no longer shows an old answer. None of it grows with the data; the growth is still the events and files of the wide Session"
           }
         ]
       }
@@ -3890,6 +4238,11 @@
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "Both sides of the merge of phase 2 into phase 3 wrote here: phase 2 lowered the value, phase 3 took the statement out of the finalize (de6d0de84, 63f9f2975: the Knowledge to review comes from the changes stored as they are written). The statement is gone, so the entry stays retired"
           }
         ],
         "L": [
@@ -3912,6 +4265,11 @@
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "Both sides of the merge of phase 2 into phase 3 wrote here: phase 2 lowered the value, phase 3 took the statement out of the finalize (de6d0de84, 63f9f2975: the Knowledge to review comes from the changes stored as they are written). The statement is gone, so the entry stays retired"
           }
         ]
       }
@@ -3947,6 +4305,11 @@
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "Both sides of the merge of phase 2 into phase 3 wrote here: phase 2 lowered the value, phase 3 took the statement out of the finalize (de6d0de84, 63f9f2975: the Knowledge to review comes from the changes stored as they are written). The statement is gone, so the entry stays retired"
           }
         ],
         "L": [
@@ -3968,6 +4331,11 @@
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "Both sides of the merge of phase 2 into phase 3 wrote here: phase 2 lowered the value, phase 3 took the statement out of the finalize (de6d0de84, 63f9f2975: the Knowledge to review comes from the changes stored as they are written). The statement is gone, so the entry stays retired"
           }
         ]
       }
@@ -4021,6 +4389,11 @@
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "Both sides of the merge of phase 2 into phase 3 wrote here: phase 2 lowered the value, phase 3 took the statement out of the finalize (de6d0de84, 63f9f2975: the Knowledge to review comes from the changes stored as they are written). The statement is gone, so the entry stays retired"
           }
         ]
       }
@@ -4070,6 +4443,11 @@
             "retired": true,
             "issue": "#659",
             "reason": "finalize reads the stored changes after a rule (knowledge_waiting, migration 84), so this statement is no longer in the call"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "Both sides of the merge of phase 2 into phase 3 wrote here: phase 2 lowered the value, phase 3 took the statement out of the finalize (de6d0de84, 63f9f2975: the Knowledge to review comes from the changes stored as they are written). The statement is gone, so the entry stays retired"
           }
         ]
       }
@@ -4117,6 +4495,13 @@
             },
             "issue": "#659",
             "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+          },
+          {
+            "to": {
+              "vmSteps": 12885
+            },
+            "issue": "#659",
+            "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items"
           }
         ],
         "L": [
@@ -4141,6 +4526,13 @@
             },
             "issue": "#659",
             "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+          },
+          {
+            "to": {
+              "vmSteps": 64085
+            },
+            "issue": "#659",
+            "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items"
           }
         ]
       }
@@ -4171,6 +4563,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 1607
+            },
+            "issue": "#659",
+            "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items"
           }
         ],
         "L": [
@@ -4187,6 +4586,13 @@
             },
             "issue": "#659",
             "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+          },
+          {
+            "to": {
+              "rows": 8007
+            },
+            "issue": "#659",
+            "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items"
           }
         ]
       }
@@ -4220,6 +4626,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 54647
+            },
+            "issue": "#659",
+            "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items. This statement now carries the Sessions' titles, summaries and files, which the read of the items joined for each item before: 34 steps a row in place of 12, and 67,532 steps for both at M in place of 99,536"
           }
         ],
         "L": [
@@ -4230,6 +4643,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "vmSteps": 272247
+            },
+            "issue": "#659",
+            "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items. This statement now carries the Sessions' titles, summaries and files, which the read of the items joined for each item before: 34 steps a row in place of 12, and 67,532 steps for both at M in place of 99,536"
           }
         ]
       }
@@ -4260,6 +4680,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 1606
+            },
+            "issue": "#659",
+            "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items. This statement now carries the Sessions' titles, summaries and files, which the read of the items joined for each item before: 34 steps a row in place of 12, and 67,532 steps for both at M in place of 99,536"
           }
         ],
         "L": [
@@ -4269,6 +4696,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 8006
+            },
+            "issue": "#659",
+            "reason": "76940d774 ranks every pending item in scope, where an older, better match beyond the newest 2,000 was never suggested. The items are read without their Sessions, one narrow row each, which is why M is cheaper; L reads all 8,007 in place of 2,000, and the suggestion is still one pass over the project's pending items. This statement now carries the Sessions' titles, summaries and files, which the read of the items joined for each item before: 34 steps a row in place of 12, and 67,532 steps for both at M in place of 99,536"
           }
         ]
       }
@@ -4294,6 +4728,11 @@
             },
             "issue": "#659",
             "reason": "The first ceiling of a control case added in phase 2."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "ef0493cb0 and 2bea7925e: a query of one word weighs nothing, so neither the chunks nor its matches are counted. A query of several words still counts both, which the recall case holds"
           }
         ],
         "L": [
@@ -4303,6 +4742,11 @@
             },
             "issue": "#659",
             "reason": "The first ceiling of a control case added in phase 2."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "ef0493cb0 and 2bea7925e: a query of one word weighs nothing, so neither the chunks nor its matches are counted. A query of several words still counts both, which the recall case holds"
           }
         ]
       }
@@ -4328,6 +4772,11 @@
             },
             "issue": "#659",
             "reason": "The first ceiling of a control case added in phase 2."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "ef0493cb0 and 2bea7925e: a query of one word weighs nothing, so neither the chunks nor its matches are counted. A query of several words still counts both, which the recall case holds"
           }
         ],
         "L": [
@@ -4337,6 +4786,222 @@
             },
             "issue": "#659",
             "reason": "The first ceiling of a control case added in phase 2."
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "ef0493cb0 and 2bea7925e: a query of one word weighs nothing, so neither the chunks nor its matches are counted. A query of several words still counts both, which the recall case holds"
+          }
+        ]
+      }
+    }
+  ],
+  "knowledge.history": [
+    {
+      "gate": "budget",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "rows": 2132,
+              "bytes": 241367
+            },
+            "issue": "#659",
+            "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 2132,
+              "bytes": 870889
+            },
+            "issue": "#659",
+            "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+          }
+        ]
+      }
+    },
+    {
+      "gate": "growth",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "executions": 17,
+              "vmSteps": 737107
+            },
+            "issue": "#659",
+            "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 17,
+              "vmSteps": 3217976
+            },
+            "issue": "#659",
+            "reason": "Opening one Knowledge counts exactly, without a work limit, the later Sessions that changed what it covers (de6d0de84, 0b2fa6aab): the index compares every row in SQL. Phase 2 loaded the files of every later Session into the process and compared them there (cold at M: 4,026 rows, 2.7 MB and 192 ms, against 2,132 rows, 0.24 MB and 71 ms now), then kept the answer until the next write; its recorded cost was of that kept answer. The trade: a first opening is cheaper and nothing is held in memory, and a second opening without a write in between is counted again. A list does not pay this: it shows the stored newest change"
+          }
+        ]
+      }
+    }
+  ],
+  "finalizeSession (call): Knowledge that covers the changed files": [
+    {
+      "gate": "growth",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 17223
+            },
+            "issue": "#659",
+            "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 79975
+            },
+            "issue": "#659",
+            "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+          }
+        ]
+      }
+    },
+    {
+      "gate": "rows",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "rows": 490
+            },
+            "issue": "#659",
+            "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "rows": 2451
+            },
+            "issue": "#659",
+            "reason": "The Knowledge a finalize affects is found through the path index and stored as changed at once (de6d0de84, 63f9f2975), so that no later read compares rules with Sessions. The statement grows with its answer: 52 Knowledge at S, 201 at M and its rows 124, 490 and 2,451, 32 steps a row at every tier; the same rows as the read it replaces"
+          }
+        ]
+      }
+    }
+  ],
+  "finalizeSession (call): latest change of that Knowledge": [
+    {
+      "gate": "growth",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3
+          },
+          "issue": "#659",
+          "reason": "63f9f2975 writes the newest change of every Knowledge the saved files match with one UPDATE, where one was run for each. It grows with those Knowledge, about 51 steps for each that matches, and is what a read afterwards no longer computes"
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 24910
+            },
+            "issue": "#659",
+            "reason": "63f9f2975 writes the newest change of every Knowledge the saved files match with one UPDATE, where one was run for each. It grows with those Knowledge, about 51 steps for each that matches, and is what a read afterwards no longer computes"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 1,
+              "vmSteps": 125566
+            },
+            "issue": "#659",
+            "reason": "63f9f2975 writes the newest change of every Knowledge the saved files match with one UPDATE, where one was run for each. It grows with those Knowledge, about 51 steps for each that matches, and is what a read afterwards no longer computes"
+          }
+        ]
+      }
+    }
+  ],
+  "sessions.cursor (all projects, voided only)": [
+    {
+      "gate": "growth",
+      "excuse": [
+        {
+          "to": {
+            "phase": 3,
+            "onlyAt": "L"
+          },
+          "issue": "#659",
+          "reason": "dc0faac8c merges one index range a tracked project, so the first page costs one seek a project, 33 steps: 10 projects at S, 20 at M and 50 at L give 2,646, 3,036 and 3,982 steps. The number of Sessions does not matter: before, a page walked the live Sessions between the voided ones without a bound"
+        }
+      ],
+      "at": {
+        "M": [
+          {
+            "to": {
+              "executions": 2,
+              "vmSteps": 3036
+            },
+            "issue": "#659",
+            "reason": "dc0faac8c merges one index range a tracked project, so the first page costs one seek a project, 33 steps: 10 projects at S, 20 at M and 50 at L give 2,646, 3,036 and 3,982 steps. The number of Sessions does not matter: before, a page walked the live Sessions between the voided ones without a bound"
+          }
+        ],
+        "L": [
+          {
+            "to": {
+              "executions": 2,
+              "vmSteps": 3982
+            },
+            "issue": "#659",
+            "reason": "dc0faac8c merges one index range a tracked project, so the first page costs one seek a project, 33 steps: 10 projects at S, 20 at M and 50 at L give 2,646, 3,036 and 3,982 steps. The number of Sessions does not matter: before, a page walked the live Sessions between the voided ones without a bound"
           }
         ]
       }

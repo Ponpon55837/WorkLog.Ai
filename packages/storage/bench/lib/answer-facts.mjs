@@ -17,8 +17,6 @@ const BROAD_CHANGE_FILES = 20;
 const LISTED_FILE_PREVIEW = 5;
 /** The path search reads at most 1,000 relations, so no end is counted past this. */
 const PATH_SEARCH_END = 1_001;
-/** How far the path search first counts two ends whose sizes it has to count. */
-const PATH_SEARCH_FIRST_COUNT = 16;
 const WEEK_SECONDS = 604_800;
 
 /**
@@ -93,41 +91,23 @@ export function fileSessionsFacts(db, { projectId, path }) {
 }
 
 /**
- * What the path from a project to one of its files counts: the Sessions of the file, and those of the project as far as
- * they say which end is the lighter. With W the Sessions of the file and P those of the project,
- *   weighedSessions = min(W + 1, P, 1,001)        when the number W is kept, or below 16
- *   weighedSessions = 16 + min(W + 1, P, 1,001)   in two counts otherwise
- * The number is kept of a file nearly every Session spells in small letters and few Sessions of many files changed. For a
- * file of at most 1,000 Sessions: the search ends at its budget past them.
+ * What the path from a project to one of its files reads: the Sessions of the file, and the candidates of the project (its
+ * live Sessions and active Knowledge) as far as they say which end is the lighter: one past the rows of the file's end.
+ * For a file of at most 1,000 Sessions: the search ends at its budget past them.
  * @param {DatabaseSync} db
  * @param {{ projectId: string, path: string }} file
  * @returns {AnswerFacts}
  */
 export function graphPathFacts(db, file) {
   const facts = fileSessionsFacts(db, file);
-  if (facts.sessions === 0) return { ...facts, weighings: 0, weighedSessions: 0 };
-  const { live, narrow, broad } = /** @type {AnswerFacts} */ (
-    /** @type {unknown} */ (
-      db
-        .prepare(
-          `SELECT COUNT(*) AS live, COUNT(*) FILTER (WHERE lists AND NOT many) AS narrow,
-                  COUNT(*) FILTER (WHERE lists AND many) AS broad
-             FROM (SELECT json_array_length(s.changed_files_json) > ${BROAD_CHANGE_FILES} AS many,
-                          EXISTS (SELECT 1 FROM json_each(s.changed_files_json) file
-                                   WHERE lower(file.value) = lower(?2)) AS lists
-                     FROM sessions s WHERE s.project_id = ?1 AND s.voided_at IS NULL)`,
-        )
-        .get(file.projectId, file.path)
-    )
+  if (facts.sessions === 0) return { ...facts, weighedCandidates: 0 };
+  const candidates = countOf(
+    db,
+    `SELECT (SELECT COUNT(*) FROM sessions WHERE project_id = ?1 AND voided_at IS NULL)
+          + (SELECT COUNT(*) FROM knowledge WHERE project_id = ?1 AND status = 'active')`,
+    file.projectId,
   );
-  const isKept =
-    file.path === file.path.toLowerCase() &&
-    facts.otherSpellings <= Math.floor(Math.min(narrow, PATH_SEARCH_END) / 32) &&
-    broad < PATH_SEARCH_FIRST_COUNT;
-  const enough = Math.min(facts.sessions + 1, live, PATH_SEARCH_END);
-  return isKept || facts.sessions < PATH_SEARCH_FIRST_COUNT
-    ? { ...facts, weighings: 1, weighedSessions: enough }
-    : { ...facts, weighings: 2, weighedSessions: PATH_SEARCH_FIRST_COUNT + enough };
+  return { ...facts, weighedCandidates: Math.min(facts.sessions + 1, candidates, PATH_SEARCH_END) };
 }
 
 /**
@@ -411,8 +391,6 @@ export function recallFacts(db, { words }) {
   return {
     sessionTexts: sessionTexts.length,
     knowledgeTexts: knowledgeTexts.length,
-    wordMatches,
-    words: words.length,
     listedMatches: listed ? wordMatches : 0,
     listedWords: listed ? words.length : 0,
     knowledge: knowledge.length,
@@ -421,8 +399,8 @@ export function recallFacts(db, { words }) {
 }
 
 /**
- * The feedback of a list of Knowledge: what still counts, what a person withdrew, and how many Knowledge have any that
- * counts.
+ * The feedback of a list of Knowledge by who gave it: a Session, live or voided, or a person; what a person withdrew; and
+ * how many Knowledge have any. A contradiction of a voided Session, few in this data, counts as a contradiction.
  * @param {DatabaseSync} db
  * @param {string[]} ids
  * @returns {AnswerFacts}
@@ -432,11 +410,18 @@ function feedbackFacts(db, ids) {
     /** @type {unknown} */ (
       db
         .prepare(
-          `SELECT COUNT(*) FILTER (WHERE reversed_at IS NULL) AS feedback,
-                  COUNT(*) FILTER (WHERE reversed_at IS NULL AND kind = 'contradicted') AS contradictions,
-                  COUNT(*) FILTER (WHERE reversed_at IS NOT NULL) AS withdrawnFeedback,
-                  COUNT(DISTINCT knowledge_id) FILTER (WHERE reversed_at IS NULL) AS knowledgeWithFeedback
-             FROM knowledge_feedback WHERE knowledge_id IN (SELECT value FROM json_each(?))`,
+          `WITH report AS (
+             SELECT f.knowledge_id, f.reversed_at IS NOT NULL AS withdrawn, f.kind = 'contradicted' AS against,
+                    f.session_id IS NULL AS person, s.voided_at IS NOT NULL AS voided
+               FROM knowledge_feedback f LEFT JOIN sessions s ON s.id = f.session_id
+              WHERE f.knowledge_id IN (SELECT value FROM json_each(?)))
+           SELECT COUNT(*) FILTER (WHERE NOT withdrawn AND NOT against AND NOT person AND NOT voided) AS sessionConfirmations,
+                  COUNT(*) FILTER (WHERE NOT withdrawn AND NOT against AND person) AS personConfirmations,
+                  COUNT(*) FILTER (WHERE NOT withdrawn AND NOT against AND voided) AS voidedConfirmations,
+                  COUNT(*) FILTER (WHERE NOT withdrawn AND against) AS contradictions,
+                  COUNT(*) FILTER (WHERE withdrawn) AS withdrawnFeedback,
+                  COUNT(DISTINCT knowledge_id) AS knowledgeWithFeedback
+             FROM report`,
         )
         .get(JSON.stringify(ids))
     )

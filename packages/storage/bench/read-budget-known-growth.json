@@ -174,6 +174,11 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "retired": true,
+            "issue": "#659",
+            "reason": "The path is under the growth limit: 578 -> 938 VM steps from 40 to 400 Sessions, 3 statements at both. The total is a sum of index ranges, one per tracked project (018c525cf), so a counted entry takes one step (67 -> 427) where each was checked against the tracked projects before (209 -> 2,009). It still counts every entry, which the scale bench keeps listed. Measured by tests/storage/read-budgets.test.ts on Node 26.15.1"
           }
         ]
       }

@@ -89,15 +89,11 @@
     "gates": {
       "growth": {
         "issue": "#659",
-        "reason": "The search reads each Session that changed the file, and counts the project's Sessions to one past them to see which end is the lighter."
+        "reason": "The search reads each Session that changed the file, and as many of the project's candidates and one more, to see which end is the lighter."
       },
       "rows": {
         "issue": "#649",
-        "reason": "A file's neighbours in the graph are the Sessions that changed it, so the search reads each of them."
-      },
-      "aggregated": {
-        "issue": "#659",
-        "reason": "The project's Sessions are counted to one past the file's, no further than the budget of the search."
+        "reason": "A file's neighbours in the graph are the Sessions that changed it, so the search reads each of them, and a row for each candidate of the project it weighs against them."
       }
     },
     "statements": [
@@ -107,7 +103,7 @@
         "perRow": [
           {
             "fact": "sessions",
-            "steps": 40,
+            "steps": 37,
             "counted": "rows"
           },
           {
@@ -119,19 +115,21 @@
             "steps": 6
           }
         ],
-        "fixedSteps": 45,
+        "fixedSteps": 35,
         "reason": "An index row per Session of the file and the Session's own row, to leave out a voided one. The Sessions of many files are a list of their own, merged with the rest by time; a Session of another spelling is passed over in the index."
       },
       {
-        "statement": "Sessions of the project",
-        "match": ["SELECT COUNT(*) AS n FROM (SELECT 1 FROM sessions"],
-        "executions": "weighings",
+        "statement": "candidates of the project",
+        "match": ["SELECT 1 FROM sessions s INDEXED BY idx_sessions_project_voided_completed", "UNION ALL"],
         "perRow": [
-          { "fact": "weighedSessions", "steps": 8, "counted": "aggregatedRows" },
-          { "fact": "weighings", "steps": 18, "counted": "rows" }
+          {
+            "fact": "weighedCandidates",
+            "steps": 5,
+            "counted": "rows"
+          }
         ],
-        "fixedSteps": 0,
-        "reason": "An index row per Session counted, to one past the file's own: that settles which end of the search is the lighter. A file whose number is not kept is first counted to 16, and the project with it."
+        "fixedSteps": 9,
+        "reason": "An index row per candidate, a Session and then a Knowledge, to one past the rows the file's end takes: that settles which end of the search is the lighter."
       }
     ]
   },
@@ -424,7 +422,7 @@
       },
       "rows": {
         "issue": "#659",
-        "reason": "The scored texts and the matches of each word come back as rows, to be merged by their owner."
+        "reason": "The scored texts come back as rows, to be merged by their owner; the matches of each word come back as one list."
       }
     },
     "statements": [
@@ -448,40 +446,22 @@
       },
       {
         "statement": "matches of a word",
-        "match": ["SELECT rowid AS id FROM search_fts WHERE"],
+        "match": ["json_group_array(id) AS ids FROM (SELECT rowid AS id FROM search_fts WHERE"],
         "executions": "listedWords",
         "perRow": [
           {
             "fact": "listedMatches",
-            "steps": 3,
-            "counted": "rows"
-          },
-          {
-            "fact": "listedWords",
-            "steps": 9
-          }
-        ],
-        "fixedSteps": 0,
-        "reason": "Run once per word when there are several, to say which text holds which: a row per match. The work inside the full-text index is no VM step."
-      },
-      {
-        "statement": "number of matches of a word",
-        "match": ["SELECT COUNT(*) AS count FROM search_fts WHERE"],
-        "executions": "words",
-        "perRow": [
-          {
-            "fact": "wordMatches",
-            "steps": 2,
+            "steps": 8,
             "counted": "aggregatedRows"
           },
           {
-            "fact": "words",
-            "steps": 12,
+            "fact": "listedWords",
+            "steps": 18,
             "counted": "rows"
           }
         ],
         "fixedSteps": 0,
-        "reason": "Run once per word, for the word's weight: a row per match. The work inside the full-text index is no VM step."
+        "reason": "Run once per word when there are several, for the word's weight and to say which text holds which: one row per word, with the list of its matches as one text. The work inside the full-text index is no VM step."
       },
       {
         "statement": "feedback of the ranked Knowledge",
@@ -489,28 +469,36 @@
         "perRow": [
           {
             "fact": "knowledge",
-            "steps": 8
+            "steps": 7
           },
           {
-            "fact": "feedback",
-            "steps": 25
+            "fact": "sessionConfirmations",
+            "steps": 72
+          },
+          {
+            "fact": "personConfirmations",
+            "steps": 40
           },
           {
             "fact": "contradictions",
-            "steps": 1
+            "steps": 109
+          },
+          {
+            "fact": "voidedConfirmations",
+            "steps": 50
           },
           {
             "fact": "withdrawnFeedback",
-            "steps": 5
+            "steps": 35
           },
           {
             "fact": "knowledgeWithFeedback",
-            "steps": 16,
+            "steps": 0,
             "counted": "rows"
           }
         ],
-        "fixedSteps": 30,
-        "reason": "A seek per ranked Knowledge, a row per feedback of it, withdrawn or not, and a group per Knowledge with feedback that counts. A contradiction takes one step more than a confirmation."
+        "fixedSteps": 14,
+        "reason": "A seek per ranked Knowledge, and the reports of those that have any, withdrawn or not: a confirmation by a Session (and that Session's row), one by a person, a contradiction, which is held against the confirmations, a report of a voided Session. The row per Knowledge with a report is counted here and costs no step of its own."
       }
     ]
   },

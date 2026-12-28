@@ -214,6 +214,13 @@
       },
       "issue": "#659",
       "reason": "The hash of the seeded data: the previous version of phase 2 had moved it, and keeping every derived fact once changed the derived tables in it again."
+    },
+    {
+      "to": {
+        "fixture": "4827a4d2c28435bd42e28af8a0638381"
+      },
+      "issue": "#659",
+      "reason": "The seed gives a Knowledge page the position its write has (4fa386676) in place of a set one, adds a feedback state each reader computes (f94e3a483), and hashes the data alike in every temporary directory (5b133580e, a5f29d519)"
     }
   ],
   "getContext (large report source request)": [
@@ -343,6 +350,17 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 58 -> 55, rows 7,595 -> 7,592, bytes 933,036 -> 932,996 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 67,
+        "rows": 2803,
+        "bytes": 465491,
+        "vmSteps": 678341,
+        "appliesToUnits": 80037
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−2,495 rows, −142,331 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+2 statements, −2,299 rows, −34,298 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+4 statements, +24 rows, +1,853 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+1 statement, −21 rows, +257 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+5 statements, +5 rows, +216 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+269 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +34 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−2 statements, −1 row, −64 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "report fixed-source context page": [
@@ -469,6 +487,24 @@
       },
       "issue": "#659",
       "reason": "The stored schema gained the content order of a Session and the read order of a report"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock any more, so its three lock measures end here; the next event of this log lists what is left of the case"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "rows": 55,
+        "bytes": 97225,
+        "vmSteps": 3769,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "630e5e38d6b738aadd8d6f0239f47942"
+      },
+      "issue": "#659",
+      "reason": "The statements that check, list or build the schema meet the tables and indexes of migrations 81 to 87, among them the 17 foreign-key indexes of 50912769c that end full scans in a deletion (+3 statements, +3 rows, +17 steps); 311491c05 reads each Session, event and Agent decision of a period once and derives every section of the report from them, in place of one aggregate a section (−3 statements, −3 rows, −15 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+2 statements, +2 rows, +24 steps); 875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (+130 steps); 1b7d2435f names the projects and reads the evidence of a report once a snapshot (−96 steps); a finalize looks once whether the page state is behind before it names a page (7e0e519ef) (−1 statement, −1 row, −28 steps); a report context whose request needs no mark is read without the write lock (70e2df729, 0dfd42827)"
     }
   ],
   "report Agent context budget": [
@@ -608,6 +644,24 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 805,338 -> 805,346, lockVmSteps 805,338 -> 805,346. Moved by keeping every derived fact once: vmSteps 805,346 -> 818,412, lockVmSteps 805,346 -> 818,412, bytes 385,278 -> 384,823 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock any more, so its three lock measures end here; the next event of this log lists what is left of the case"
+    },
+    {
+      "to": {
+        "executions": 32,
+        "rows": 926,
+        "bytes": 304220,
+        "vmSteps": 587224,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "86819019af37ee193be437adc96a9710"
+      },
+      "issue": "#659",
+      "reason": "875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (−160,117 steps); 311491c05 reads each Session, event and Agent decision of a period once and derives every section of the report from them, in place of one aggregate a section (−6 statements, −1,876 rows, −71,640 steps); 1b7d2435f names the projects and reads the evidence of a report once a snapshot (−8 statements, −425 rows, −7,021 steps); 854e59541 counts a report's hotspots from the path rows of its finished Sessions, because the stored counts include Sessions in progress, which the report says it leaves out (+7,531 steps); the statements that check, list or build the schema meet the tables and indexes of migrations 81 to 87, among them the 17 foreign-key indexes of 50912769c that end full scans in a deletion (+3 statements, +3 rows, +17 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+2 statements, +2 rows, +24 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+1 statement, +1 row, +50 steps); a finalize looks once whether the page state is behind before it names a page (7e0e519ef) (−1 statement, −1 row, −28 steps); a report context whose request needs no mark is read without the write lock (70e2df729, 0dfd42827)"
     }
   ],
   "report Agent context later page": [
@@ -733,6 +787,24 @@
       },
       "issue": "#659",
       "reason": "The stored schema gained the content order of a Session and the read order of a report"
+    },
+    {
+      "retired": true,
+      "issue": "#659",
+      "reason": "The read takes no write lock any more, so its three lock measures end here; the next event of this log lists what is left of the case"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "rows": 55,
+        "bytes": 97221,
+        "vmSteps": 3769,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "2be9c92972d0e42ea5f8891d2cb1186f"
+      },
+      "issue": "#659",
+      "reason": "The statements that check, list or build the schema meet the tables and indexes of migrations 81 to 87, among them the 17 foreign-key indexes of 50912769c that end full scans in a deletion (+3 statements, +3 rows, +17 steps); 311491c05 reads each Session, event and Agent decision of a period once and derives every section of the report from them, in place of one aggregate a section (−3 statements, −3 rows, −15 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+2 statements, +2 rows, +24 steps); 875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (+130 steps); 1b7d2435f names the projects and reads the evidence of a report once a snapshot (−96 steps); a finalize looks once whether the page state is behind before it names a page (7e0e519ef) (−1 statement, −1 row, −28 steps); a report context whose request needs no mark is read without the write lock (70e2df729, 0dfd42827)"
     }
   ],
   "getAttention (suppressed preferences)": [
@@ -792,6 +864,17 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "rows": 393,
+        "bytes": 23658,
+        "vmSteps": 25307,
+        "result": "c553d52d518d041686cace52dfeddf4a"
+      },
+      "issue": "#659",
+      "reason": "E78cd1c0a, 30b271c6b and 69a97c6c6 walk what waits for a person page by page in the order of the list and count it exactly, in place of building every reminder of each source and cutting the result (+11 statements, +392 rows, +16,495 steps); 8deae40d3 reads the choices, the overturned counts and the standing of a reminder list once (−4 statements, −4 rows, −243 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row, +8 steps); the answer differs: the answer says where the list goes on and counts what is put away only as put away (4e29767c7), with 50 reminders a page"
     }
   ],
   "exportReportPresentation (snapshot and Markdown)": [
@@ -1040,6 +1123,18 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 32 -> 29, rows 5,599 -> 5,596, bytes 544,703 -> 544,663 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 62,
+        "rows": 462,
+        "bytes": 35860,
+        "vmSteps": 224348,
+        "appliesToUnits": 0,
+        "result": "0830850d22c163c06699ac0a8b981fe4"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−7 statements, −2,530 rows, −143,494 steps); 176358017 rules a page's late Sessions out by the smallest write order after its cursor, and 91c40505e finds the requested pages in an index (−4 rows, −120,836 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+6 statements, +6 rows, +75,149 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, −2,502 rows, −38,112 steps); 5aaac0f45 reads the gap between equal page positions once a list (−2 statements, −2 rows, −50,098 steps); e78cd1c0a, 30b271c6b and 69a97c6c6 walk what waits for a person page by page in the order of the list and count it exactly, in place of building every reminder of each source and cutting the result (+34 statements, −100 rows, +17,518 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+435 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−2 statements, −2 rows, −93 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+2 statements, +2 rows, +85 steps); 8deae40d3 reads the choices, the overturned counts and the standing of a reminder list once (−1 statement, −1 row, −49 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+2 statements, +4 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (−1 statement, −1 row, −19 steps); 1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +27 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: the answer says where the list goes on and counts what is put away only as put away (4e29767c7), with 50 reminders a page"
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -1132,6 +1227,18 @@
       },
       "issue": "#659",
       "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
+    },
+    {
+      "to": {
+        "executions": 19,
+        "rows": 113,
+        "bytes": 16423,
+        "vmSteps": 13148,
+        "appliesToUnits": 0,
+        "result": "355d345fe4d417a701d9d1dbe7f5c34e"
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, −5,000 rows, −53,295 steps); e78cd1c0a, 30b271c6b and 69a97c6c6 walk what waits for a person page by page in the order of the list and count it exactly, in place of building every reminder of each source and cutting the result (+6 statements, −1,155 rows, −60,701 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+12,607 steps); a page of the list holds 50 reminders where it held 20 (a7e8fdb05), so more rows are read and shown (+60 rows, +6,168 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−751 steps); debcee8f4 counts the overturned and doubted Knowledge of every project in one statement, in place of reading its ids, its rows and its whole records (+330 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (−2 statements, −2 rows, −34 steps); 1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +28 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row, −9 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: the answer says where the list goes on and counts what is put away only as put away (4e29767c7), with 50 reminders a page"
     }
   ],
   "getSessionDetail (200 architecture nodes)": [
@@ -1223,6 +1330,15 @@
       },
       "issue": "#659",
       "reason": "the Session detail answers a status for each next step: one execution when the Session has next steps; new case for it"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "rows": 5,
+        "bytes": 24204
+      },
+      "issue": "#659",
+      "reason": "A kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+1 statement, +1 row, +39 steps)"
     }
   ],
   "getSessionDetailForAgent (full + revision, 200 nodes)": [
@@ -1320,6 +1436,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "bytes": 24502
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, +1 row, +39 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−1 statement, −1 row, −19 steps); 4e66ba3d1 builds an Agent's Session detail from the one detail read of its snapshot in place of reading the record, its links and its updates again (−38 steps)"
     }
   ],
   "getSessionDetailForAgent (unchanged knownRevision, 200 nodes)": [
@@ -1417,6 +1540,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "bytes": 24502
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, +1 row, +39 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−1 statement, −1 row, −19 steps); 4e66ba3d1 builds an Agent's Session detail from the one detail read of its snapshot in place of reading the record, its links and its updates again (−38 steps)"
     }
   ],
   "getSessionProjection (completion, 200 nodes omitted)": [
@@ -1514,6 +1644,14 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "executions": 15,
+        "bytes": 24705
+      },
+      "issue": "#659",
+      "reason": "The waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−2 statements, −1 row, −89 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, +1 row, +39 steps); 4e66ba3d1 builds an Agent's Session detail from the one detail read of its snapshot in place of reading the record, its links and its updates again (−1 statement, −15 steps)"
     }
   ],
   "getSessionProjection (handoff, 200 nodes omitted)": [
@@ -1611,6 +1749,14 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "executions": 16,
+        "bytes": 24719
+      },
+      "issue": "#659",
+      "reason": "The waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−2 statements, −1 row, −89 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, +1 row, +39 steps); 4e66ba3d1 builds an Agent's Session detail from the one detail read of its snapshot in place of reading the record, its links and its updates again (−1 statement, −15 steps)"
     }
   ],
   "getSessionProjection (selected native source)": [
@@ -1708,6 +1854,15 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "executions": 15,
+        "rows": 8,
+        "bytes": 24676
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, +1 row, +39 steps); 4e66ba3d1 builds an Agent's Session detail from the one detail read of its snapshot in place of reading the record, its links and its updates again (−1 statement, −1 row, −26 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−1 statement, −1 row, −19 steps)"
     }
   ],
   "listSessionsPage (default)": [
@@ -1752,6 +1907,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "vmSteps": 17159
+      },
+      "issue": "#659",
+      "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+1,413 steps)"
     }
   ],
   "listSessionsPage (page 50)": [
@@ -1796,6 +1958,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "vmSteps": 76939
+      },
+      "issue": "#659",
+      "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+56,293 steps); a page by number passes the 980 rows before it in the merge of the projects, one seek a row where one index over all projects took one step, while the first page and every page by cursor stop at their own rows"
     }
   ],
   "listSessionsPage (date range)": [
@@ -1840,6 +2009,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "vmSteps": 3511
+      },
+      "issue": "#659",
+      "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+1,457 steps)"
     }
   ],
   "listSessionsPage (project + range)": [
@@ -1884,6 +2060,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "vmSteps": 1504
+      },
+      "issue": "#659",
+      "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+165 steps)"
     }
   ],
   "listSessionsPage (query)": [
@@ -2008,6 +2191,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "vmSteps": 12097
+      },
+      "issue": "#659",
+      "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+805 steps)"
     }
   ],
   "listSessionsForAgent (commitSha prefix)": [
@@ -2159,6 +2349,16 @@
       },
       "issue": "#659",
       "reason": "Moved by keeping every derived fact once: bytes 113,364 -> 113,091 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
+    },
+    {
+      "to": {
+        "executions": 21,
+        "rows": 369,
+        "bytes": 76722,
+        "vmSteps": 103464
+      },
+      "issue": "#659",
+      "reason": "875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (−37,631 steps); 311491c05 reads each Session, event and Agent decision of a period once and derives every section of the report from them, in place of one aggregate a section (−3 statements, −99 rows, −19,955 steps); 1b7d2435f names the projects and reads the evidence of a report once a snapshot (−3 statements, −195 rows, −2,627 steps); 854e59541 counts a report's hotspots from the path rows of its finished Sessions, because the stored counts include Sessions in progress, which the report says it leaves out (+415 steps)"
     }
   ],
   "getReport (in-progress verification)": [
@@ -2242,6 +2442,16 @@
       },
       "issue": "#659",
       "reason": "Moved by keeping every derived fact once: bytes 59,404 -> 59,131 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
+    },
+    {
+      "to": {
+        "executions": 22,
+        "rows": 207,
+        "bytes": 41185,
+        "vmSteps": 56540
+      },
+      "issue": "#659",
+      "reason": "311491c05 reads each Session, event and Agent decision of a period once and derives every section of the report from them, in place of one aggregate a section (−3 statements, −49 rows, −14,818 steps); 875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (−15,204 steps); 1b7d2435f names the projects and reads the evidence of a report once a snapshot (−5 statements, −99 rows, −1,329 steps); 854e59541 counts a report's hotspots from the path rows of its finished Sessions, because the stored counts include Sessions in progress, which the report says it leaves out (+223 steps)"
     }
   ],
   "getReport month": [
@@ -2317,6 +2527,16 @@
       },
       "issue": "#659",
       "reason": "Moved by keeping every derived fact once: bytes 242,516 -> 242,061 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
+    },
+    {
+      "to": {
+        "executions": 21,
+        "rows": 632,
+        "bytes": 165647,
+        "vmSteps": 217610
+      },
+      "issue": "#659",
+      "reason": "875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (−68,852 steps); 311491c05 reads each Session, event and Agent decision of a period once and derives every section of the report from them, in place of one aggregate a section (−3 statements, −429 rows, −42,314 steps); 1b7d2435f names the projects and reads the evidence of a report once a snapshot (−3 statements, −405 rows, −5,462 steps); 854e59541 counts a report's hotspots from the path rows of its finished Sessions, because the stored counts include Sessions in progress, which the report says it leaves out (+1,755 steps)"
     }
   ],
   "getReport year": [
@@ -2386,6 +2606,16 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): vmSteps 1,494,448 -> 1,494,461. Moved by keeping every derived fact once: vmSteps 1,494,461 -> 1,520,246, bytes 347,549 -> 347,094 (a hotspot of a period turns the project number back into the project: one more step per change and four per Session, and its rows hold short numbers instead of text)."
+    },
+    {
+      "to": {
+        "executions": 21,
+        "rows": 960,
+        "bytes": 267760,
+        "vmSteps": 968962
+      },
+      "issue": "#659",
+      "reason": "875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (−344,260 steps); 311491c05 reads each Session, event and Agent decision of a period once and derives every section of the report from them, in place of one aggregate a section (−3 statements, −3,745 rows, −216,599 steps); 854e59541 counts a report's hotspots from the path rows of its finished Sessions, because the stored counts include Sessions in progress, which the report says it leaves out (+15,011 steps); 1b7d2435f names the projects and reads the evidence of a report once a snapshot (−3 statements, −403 rows, −5,436 steps)"
     }
   ],
   "getContext": [
@@ -2510,6 +2740,18 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 54 -> 51, rows 6,025 -> 6,022, bytes 593,814 -> 593,774 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 61,
+        "rows": 1202,
+        "bytes": 112168,
+        "vmSteps": 763050,
+        "appliesToUnits": 80037,
+        "result": "4b688351c4fa8650eebc431fe09eeb89"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−8 statements, −2,533 rows, −143,556 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+2 statements, −2,299 rows, −34,298 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+6 statements, +10 rows, −2,866 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+5 statements, +376 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+258 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+2 statements, +2 rows, +86 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +26 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: the pending column no longer repeats the items listed under the recent Sessions (6609caa3c)"
     }
   ],
   "metadata follow-up counts": [
@@ -2639,6 +2881,21 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 75,380 -> 120,561, rows 96,100 -> 161,820, bytes 13,454,895 -> 16,015,832, vmSteps 2,446,110 -> 4,256,868, changes 35,975 -> 108,381, lockExecutions 75,231 -> 120,341, lockVmSteps 2,439,188 -> 4,254,093, lockTransactions 40 -> 60 (the paths, the applicable rules and the text index became projections, each built from the records). Moved by keeping every derived fact once: executions 120,561 -> 115,551, rows 161,820 -> 116,100, bytes 16,015,832 -> 7,983,588, vmSteps 4,256,868 -> 3,307,970, changes 108,381 -> 91,451, lockExecutions 120,341 -> 115,331, lockVmSteps 4,254,093 -> 3,305,180 (the derived rows are shorter and fewer, so the first build writes less than before)."
+    },
+    {
+      "to": {
+        "executions": 115842,
+        "rows": 121386,
+        "bytes": 8630214,
+        "vmSteps": 3691766,
+        "changes": 91559,
+        "ftsSegments": 4,
+        "lockTransactions": 88,
+        "lockExecutions": 115525,
+        "lockVmSteps": 3522811
+      },
+      "issue": "#659",
+      "reason": "380650ed3 keeps the state of every page as it is written: a read after many writes also catches that projection up, slice by slice in short transactions of its own, and in exchange no list walks the project's Sessions to find what waits (+293 statements, +10,288 rows, +323,705 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+5,000 statements, +80,116 steps); a86109424 reads a record's project in the statement that reads the record (−5,000 statements, −5,000 rows, −20,000 steps); ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−2 statements, −2 rows, −20 steps); the segments the full-text index is left in follow the order in which its rows were written (01576ac60)"
     }
   ],
   "requestKnowledgeCandidates selection": [
@@ -2706,6 +2963,19 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): lockExecutions 6 -> 7 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 9,
+        "rows": 2508,
+        "bytes": 341350,
+        "vmSteps": 290985,
+        "ftsSegments": 7,
+        "lockExecutions": 8,
+        "lockVmSteps": 290964
+      },
+      "issue": "#659",
+      "reason": "F94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+5,956 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+1 statement, +1 row, +15 steps); the segments the full-text index is left in follow the order in which its rows were written (01576ac60)"
     }
   ],
   "getContext with knowledge backlog (cold token)": [
@@ -2851,6 +3121,22 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 58 -> 55, rows 7,596 -> 7,593, bytes 933,108 -> 933,068 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 84,
+        "rows": 2823,
+        "bytes": 466044,
+        "vmSteps": 688076,
+        "changes": 1,
+        "appliesToUnits": 80037,
+        "ftsSegments": 7,
+        "lockTransactions": 1,
+        "lockExecutions": 13,
+        "lockVmSteps": 10349
+      },
+      "issue": "#659",
+      "reason": "380650ed3 keeps the state of every page as it is written: a read after many writes also catches that projection up, slice by slice in short transactions of its own, and in exchange no list walks the project's Sessions to find what waits (+22 statements, −2,474 rows, −64,053 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−2 statements, +1 row, −67,640 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+2 statements, −2,299 rows, −34,298 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+4 statements, +24 rows, +1,853 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+1 statement, −21 rows, +702 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+269 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +34 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−2 statements, −1 row, −64 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +8 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the segments the full-text index is left in follow the order in which its rows were written (01576ac60)"
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -2988,6 +3274,17 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 58 -> 55, rows 7,596 -> 7,593, bytes 933,108 -> 933,068 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 67,
+        "rows": 2803,
+        "bytes": 465491,
+        "vmSteps": 677650,
+        "appliesToUnits": 80037
+      },
+      "issue": "#659",
+      "reason": "380650ed3 keeps the state of every page as it is written: a read after many writes also catches that projection up, slice by slice in short transactions of its own, and in exchange no list walks the project's Sessions to find what waits (+5 statements, −2,494 rows, −74,479 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−2 statements, +1 row, −67,640 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+2 statements, −2,299 rows, −34,298 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+4 statements, +24 rows, +1,853 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+1 statement, −21 rows, +702 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+269 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +34 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−2 statements, −1 row, −64 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +8 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "getContext (project with pages)": [
@@ -3117,6 +3414,17 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 58 -> 55, rows 7,595 -> 7,592, bytes 933,036 -> 932,996 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 67,
+        "rows": 2803,
+        "bytes": 465491,
+        "vmSteps": 678341,
+        "appliesToUnits": 80037
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−2,495 rows, −142,331 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+2 statements, −2,299 rows, −34,298 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+4 statements, +24 rows, +1,853 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+1 statement, −21 rows, +257 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+5 statements, +5 rows, +216 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+269 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +34 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−2 statements, −1 row, −64 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "getContext (related pending items)": [
@@ -3326,6 +3634,18 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): rows 27,960 -> 27,940, bytes 1,993,572 -> 1,988,392, vmSteps 1,184,281 -> 1,184,020, appliesToUnits 6,567,860 -> 6,539,399. Moved by keeping every derived fact once: rows 27,940 -> 27,964, bytes 1,988,392 -> 1,779,551, vmSteps 1,184,020 -> 1,244,329 (a ranked text takes 13 more steps to find its document from its number, an excerpt is cut from the record itself (one row per shown hit), and the index no longer stores the text, so fewer bytes are read)."
+    },
+    {
+      "to": {
+        "executions": 172,
+        "rows": 9070,
+        "bytes": 1267965,
+        "vmSteps": 1109237,
+        "appliesToUnits": 84567,
+        "result": "f7d8e55dcd9bf86178aa40581fcfc16b"
+      },
+      "issue": "#659",
+      "reason": "Ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−3 statements, −14,116 rows, +42,345 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−2,493 rows, −142,361 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+6 statements, −2,092 rows, −29,771 steps); 1860bb1ce reads the window of a project's newest 200 Sessions once for all the lists of one context (−1 statement, −201 rows, −4,272 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+1 statement, +5 rows, −3,590 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+4 statements, +24 rows, +1,853 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+5 statements, +5 rows, +243 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+1 statement, −21 rows, +257 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−6 statements, −6 rows, −104 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+341 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+3 statements, +3 rows, +8 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +34 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: a page that matched but had no room now says so instead of being called not relevant (be6db6774)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -3505,6 +3825,17 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): bytes 2,205,436 -> 2,205,567, vmSteps 1,186,336 -> 1,186,961, rows 16,054 -> 16,053. Moved by keeping every derived fact once: bytes 2,205,567 -> 1,966,967, vmSteps 1,186,961 -> 1,263,258 (a ranked text takes 13 more steps to find its document from its number, an excerpt is cut from the record itself (one row per shown hit), and the index no longer stores the text, so fewer bytes are read)."
+    },
+    {
+      "to": {
+        "executions": 142,
+        "rows": 11277,
+        "bytes": 1530419,
+        "vmSteps": 1146276,
+        "appliesToUnits": 119781
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−4 statements, −2,496 rows, −142,403 steps); ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (+60,018 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+7 statements, −2,082 rows, −29,420 steps); 1860bb1ce reads the window of a project's newest 200 Sessions once for all the lists of one context (−1 statement, −201 rows, −4,272 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+1 statement, −3,765 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+4 statements, +24 rows, +1,853 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+671 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+1 statement, −21 rows, +257 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−6 statements, −6 rows, −104 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+4 statements, +4 rows, +197 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+3 statements, +3 rows, +8 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +34 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+1 statement, +1 row, +5 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -3733,6 +4064,17 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): executions 134 -> 131, rows 24,827 -> 24,824, bytes 1,970,527 -> 1,970,380, vmSteps 1,168,100 -> 1,168,156. Moved by keeping every derived fact once: executions 131 -> 132, rows 24,824 -> 24,844, bytes 1,970,380 -> 1,721,870, vmSteps 1,168,156 -> 1,232,803 (a ranked text takes 13 more steps to find its document from its number, an excerpt is cut from the record itself (one row per shown hit), and the index no longer stores the text, so fewer bytes are read)."
+    },
+    {
+      "to": {
+        "executions": 136,
+        "rows": 9007,
+        "bytes": 1216046,
+        "vmSteps": 1092196,
+        "appliesToUnits": 80037
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−4 statements, −2,496 rows, −142,517 steps); ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−3 statements, −11,430 rows, +34,281 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+2 statements, −2,299 rows, −34,300 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+2 statements, +387 rows, −523 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+4 statements, +24 rows, +1,853 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+1 statement, −21 rows, +257 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+4 statements, +4 rows, +177 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−5 statements, −5 rows, −92 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+269 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +34 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -3930,6 +4272,17 @@
       },
       "issue": "#659",
       "reason": "The case without its lock counts. Moved by the previous version of phase 2 (fe076f58f): rows 24,888 -> 24,887, bytes 1,981,267 -> 1,981,184, vmSteps 1,169,455 -> 1,170,213. Moved by keeping every derived fact once: rows 24,887 -> 24,907, bytes 1,981,184 -> 1,732,674, vmSteps 1,170,213 -> 1,235,376 (a ranked text takes 13 more steps to find its document from its number, an excerpt is cut from the record itself (one row per shown hit), and the index no longer stores the text, so fewer bytes are read)."
+    },
+    {
+      "to": {
+        "executions": 152,
+        "rows": 9083,
+        "bytes": 1231307,
+        "vmSteps": 1095650,
+        "appliesToUnits": 121604
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−4 statements, −2,496 rows, −142,428 steps); ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−3 statements, −11,430 rows, +34,281 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+6 statements, −2,086 rows, −29,554 steps); 1860bb1ce reads the window of a project's newest 200 Sessions once for all the lists of one context (−1 statement, −201 rows, −4,272 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+2 statements, +387 rows, −523 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+4 statements, +24 rows, +1,853 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+597 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+1 statement, −21 rows, +257 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−6 statements, −6 rows, −104 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+4 statements, +4 rows, +188 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+3 statements, +3 rows, +8 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +34 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -4142,6 +4495,19 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): changes 10 -> 9 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 24,
+        "rows": 777,
+        "bytes": 97445,
+        "vmSteps": 17033,
+        "changes": 11,
+        "lockVmSteps": 2115,
+        "result": "e6692b911669c661b18ef29f53ec2d8a"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−4 statements, −2,505 rows, −142,924 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (−5,011 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+2 statements, +383 rows, −663 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−9 statements, −7 rows, −309 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+6 statements, +5 rows, +253 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+1 statement, +1 row, +12 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−1 statement, −1 row, −8 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+6 steps); the page state of the project is marked in the same write (380650ed3); the answer differs: the maintenance hint sends the Agent to the list of waiting pages in place of counting each page's new Sessions (471a8a451)"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -4316,6 +4682,21 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 34 -> 138, rows 5,815 -> 5,890, bytes 609,673 -> 612,100, vmSteps 249,049 -> 254,159, changes 10 -> 72, lockExecutions 12 -> 109, lockVmSteps 1,740 -> 6,376, lockTransactions 1 -> 2, appliesToUnits 3,921,688 -> 3,920,485 (the review waits for the path projection). Moved by keeping every derived fact once: executions 138 -> 141, rows 5,890 -> 5,880, bytes 612,100 -> 611,691, vmSteps 254,159 -> 254,679, changes 72 -> 54, lockExecutions 109 -> 112, lockVmSteps 6,376 -> 6,763 (one more statement tells whether the applicable rules are caught up, and the paths are not stored a second time)."
+    },
+    {
+      "to": {
+        "executions": 148,
+        "rows": 966,
+        "bytes": 128484,
+        "vmSteps": 29039,
+        "changes": 76,
+        "appliesToUnits": 764,
+        "lockExecutions": 125,
+        "lockVmSteps": 12087,
+        "result": "29600f4fab12fbdf8a7919a6c9412004"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−6 statements, −2,507 rows, −142,940 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+11 statements, −2,444 rows, −74,628 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (−5,015 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+1 statement, +5 rows, −3,590 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−9 statements, −7 rows, −297 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+6 statements, +5 rows, +265 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+1 statement, +21 rows, +354 steps); the statements that check, list or build the schema meet the tables and indexes of migrations 81 to 87, among them the 17 foreign-key indexes of 50912769c that end full scans in a deletion (+1 statement, +13 rows, +386 steps); the paths of a Session are counted by the path key all readers share (f46374f86) (−1 row, −334 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+2 statements, +2 rows, +24 steps); 1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +40 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−1 statement, −1 row, −8 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the page state of the project is marked in the same write (380650ed3); the answer differs: the maintenance hint sends the Agent to the list of waiting pages in place of counting each page's new Sessions (471a8a451)"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -4355,6 +4736,17 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 7,
+        "rows": 14,
+        "bytes": 14618,
+        "vmSteps": 447,
+        "result": "d6b6d5fc442085b81458af5b42d98a35"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−6 statements, −2,532 rows, −143,703 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (−5,076 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+2 statements, +2 rows, +85 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−1 statement, −1 row, −8 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+8 steps); the answer differs: the seeded pages keep the read position their write gave them, because sources are checked by write order (4fa386676)"
     }
   ],
   "finalizeSession (knowledge page reminder)": [
@@ -4519,6 +4911,19 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): changes 10 -> 9 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 24,
+        "rows": 781,
+        "bytes": 97772,
+        "vmSteps": 17173,
+        "changes": 11,
+        "lockVmSteps": 2115,
+        "result": "9bcad8a7a339c8b7b47410df3810cea4"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−4 statements, −2,509 rows, −143,152 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (−5,019 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+2 statements, +387 rows, −523 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−9 statements, −7 rows, −309 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+6 statements, +5 rows, +253 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+1 statement, +1 row, +12 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−1 statement, −1 row, −8 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+6 steps); the page state of the project is marked in the same write (380650ed3); the answer differs: the maintenance hint sends the Agent to the list of waiting pages in place of counting each page's new Sessions (471a8a451)"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -4683,6 +5088,20 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): changes 10 -> 9 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 25,
+        "rows": 782,
+        "bytes": 97788,
+        "vmSteps": 17201,
+        "changes": 11,
+        "lockExecutions": 11,
+        "lockVmSteps": 2115,
+        "result": "bcd0d5bb989e8665d9a7780cc8f485fe"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−4 statements, −2,511 rows, −143,266 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (−5,023 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+2 statements, +387 rows, −523 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−9 statements, −7 rows, −309 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+6 statements, +5 rows, +253 steps); a finalize looks once whether the page state is behind before it names a page (7e0e519ef) (+1 statement, +1 row, +28 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+1 statement, +1 row, +12 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−1 statement, −1 row, −8 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+6 steps); the page state of the project is marked in the same write (380650ed3); the answer differs: the maintenance hint sends the Agent to the list of waiting pages in place of counting each page's new Sessions (471a8a451)"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -4789,6 +5208,17 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 15,
+        "rows": 132,
+        "bytes": 31308,
+        "vmSteps": 4172,
+        "result": "68e189072c5901472eb71405e047da08"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−1 statement, −2,509 rows, −87,866 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (−5,271 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+2 statements, +2 rows, +85 steps); the answer differs: the seeded pages keep the read position their write gave them, because sources are checked by write order (4fa386676)"
     }
   ],
   "getKnowledgePageContext (review-only)": [
@@ -4849,6 +5279,17 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 17,
+        "rows": 193,
+        "bytes": 36241,
+        "vmSteps": 5001,
+        "result": "0c9e74c17acf1673a4cfeb4edb064c14"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−1 statement, −2,509 rows, −87,866 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (−5,396 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−2 statements, −62 rows, −1,962 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+2 statements, +2 rows, +85 steps); the answer differs: the seeded pages keep the read position their write gave them, because sources are checked by write order (4fa386676)"
     }
   ],
   "getKnowledgePageContext (not_found diagnostics)": [
@@ -4901,6 +5342,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 5,
+        "rows": 6,
+        "bytes": 441
+      },
+      "issue": "#659",
+      "reason": "A kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+1 statement, +1 row, +39 steps)"
     }
   ],
   "listSessionDecisions (pending)": [
@@ -5193,6 +5643,16 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 114,644 -> 114,400, vmSteps 34,121 -> 34,198, rows 803 -> 802. Moved by keeping every derived fact once: executions 68 -> 69, bytes 114,400 -> 115,389, vmSteps 34,198 -> 42,260 (one statement finds the first document with the same raw text, a ranked text takes 13 more steps to find its document from its number, and an excerpt reads the matched column of the record instead of a stored copy)."
+    },
+    {
+      "to": {
+        "executions": 67,
+        "rows": 800,
+        "bytes": 115373,
+        "vmSteps": 40810
+      },
+      "issue": "#659",
+      "reason": "Ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−2 statements, −2 rows, −1,450 steps)"
     }
   ],
   "recall (month range)": [
@@ -5241,6 +5701,16 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 120,568 -> 120,324, vmSteps 83,137 -> 83,238, rows 8,965 -> 8,964. Moved by keeping every derived fact once: executions 26 -> 27, bytes 120,324 -> 120,489, vmSteps 83,238 -> 91,452 (one statement finds the first document with the same raw text, a ranked text takes 13 more steps to find its document from its number, and an excerpt reads the matched column of the record instead of a stored copy)."
+    },
+    {
+      "to": {
+        "executions": 25,
+        "rows": 394,
+        "bytes": 128521,
+        "vmSteps": 117156
+      },
+      "issue": "#659",
+      "reason": "Ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−2 statements, −8,570 rows, +25,704 steps)"
     }
   ],
   "recall (synonym expansion)": [
@@ -5365,6 +5835,16 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 834,765 -> 834,658, vmSteps 205,240 -> 205,300. Moved by keeping every derived fact once: executions 82 -> 83, rows 11,316 -> 11,346, bytes 834,658 -> 705,091, vmSteps 205,300 -> 240,157 (one statement finds the first document with the same raw text, a ranked text takes 13 more steps to find its document from its number, and an excerpt reads the matched column of the record instead of a stored copy)."
+    },
+    {
+      "to": {
+        "rows": 3450,
+        "bytes": 391409,
+        "vmSteps": 224372,
+        "appliesToUnits": 97151
+      },
+      "issue": "#659",
+      "reason": "Ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−3 statements, −5,628 rows, +16,875 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+3 statements, −2,269 rows, −33,287 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+444 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−1 statement, +192 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +8 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "recall (paths, appliesTo)": [
@@ -5458,6 +5938,17 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 33 -> 36, bytes 685,437 -> 685,120, vmSteps 107,286 -> 107,976, rows 5,172 -> 5,173, appliesToUnits 6,418,798 -> 6,417,096. Moved by keeping every derived fact once: executions 36 -> 37, bytes 685,120 -> 685,748, vmSteps 107,976 -> 124,618 (one statement finds the first document with the same raw text, a ranked text takes 13 more steps to find its document from its number, and an excerpt reads the matched column of the record instead of a stored copy)."
+    },
+    {
+      "to": {
+        "executions": 40,
+        "rows": 2885,
+        "bytes": 362040,
+        "vmSteps": 90723,
+        "appliesToUnits": 110618
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+2 statements, −2,289 rows, −34,059 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +8 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+94 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (+80 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -5952,6 +6443,17 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 316 -> 321, bytes 2,371,852 -> 2,371,768, vmSteps 3,818,811 -> 3,873,292, rows 32,835 -> 32,853, appliesToUnits 12,951,561 -> 12,950,035, lockTransactions 4 -> 2, lockExecutions 45 -> 41. Moved by keeping every derived fact once: executions 321 -> 323, bytes 2,371,768 -> 2,212,084, vmSteps 3,873,292 -> 3,295,917 (it joins several recall and context reads, and which of them moved it was not taken apart)."
+    },
+    {
+      "to": {
+        "executions": 333,
+        "rows": 8925,
+        "bytes": 1386513,
+        "vmSteps": 3164200,
+        "appliesToUnits": 129501
+      },
+      "issue": "#659",
+      "reason": "Ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−4 statements, −17,140 rows, +51,408 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−3 statements, −2,504 rows, −142,759 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+5 statements, −4,551 rows, −67,296 steps); the statements that check, list or build the schema meet the tables and indexes of migrations 81 to 87, among them the 17 foreign-key indexes of 50912769c that end full scans in a deletion (+3 statements, +77 rows, +28,998 steps); 1860bb1ce reads the window of a project's newest 200 Sessions once for all the lists of one context (−1 statement, −201 rows, −4,374 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+2 statements, +387 rows, −523 steps); dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+5 statements, +3 rows, +2,134 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+597 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+5 statements, +6 rows, +239 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−6 statements, −6 rows, −104 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+3 statements, +3 rows, +8 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+3 statements, +34 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); a finalize looks once whether the page state is behind before it names a page (7e0e519ef) (−1 statement, −11 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -6009,6 +6511,18 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 14,
+        "rows": 290,
+        "bytes": 25517,
+        "vmSteps": 7473,
+        "appliesToUnits": 94612,
+        "result": "01b31c63db3f59a59ac5b1fc3954b0be"
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+3 statements, −2,269 rows, −33,317 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+438 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−1 statement, +182 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +8 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: a listed Knowledge names its newest change with the paths, in place of the first of several with a count, which opening it gives exactly (de6d0de84)"
     }
   ],
   "searchKnowledgeForAgent (relaxed fallback)": [
@@ -6104,6 +6618,17 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 636,368 -> 636,051, vmSteps 300,669 -> 301,165, executions 34 -> 37, rows 38,215 -> 38,216, appliesToUnits 6,347,821 -> 6,346,271. Moved by keeping every derived fact once: bytes 636,051 -> 634,357, vmSteps 301,165 -> 317,125 (a ranked text takes 13 more steps to find its document from its number, and the index no longer stores the text, so fewer bytes are read)."
+    },
+    {
+      "to": {
+        "executions": 34,
+        "rows": 336,
+        "bytes": 343382,
+        "vmSteps": 389869,
+        "appliesToUnits": 107635
+      },
+      "issue": "#659",
+      "reason": "Ef0493cb0 and 2bea7925e count neither the chunks nor the hits for a query of one word, and list each word's hits once for a query of several, with 8a6cb9613 counting that list where the probe sees it (−6 statements, −35,592 rows, +106,764 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+2 statements, −2,289 rows, −34,107 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +8 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "matchingProjects (unregistered subfolder)": [
@@ -6448,6 +6973,16 @@
       },
       "issue": "#659",
       "reason": "One read of at most 16 index rows tells that a file's size is kept, so a file of many renames away from it is not read whole. The answer is the same."
+    },
+    {
+      "to": {
+        "executions": 16,
+        "rows": 122,
+        "bytes": 7382,
+        "vmSteps": 2764
+      },
+      "issue": "#659",
+      "reason": "9867c9869 counts a path from path_stats and stops a count at the budget that is left, and 776ae3f51 reads each Session of a path once (+1 statement, +1 row, −9,049 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−5 statements, −6 rows, −775 steps); debcee8f4 counts the Knowledge in doubt inside the statement that lists it, and the title of a deleted Session's reports is read with its current version (e5c62bad4) (+1 statement, +57 rows, +294 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (+1 statement, +1 row, +26 steps)"
     }
   ],
   "getTimeline (month)": [
@@ -6495,6 +7030,14 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "bytes": 64510,
+        "vmSteps": 50363
+      },
+      "issue": "#659",
+      "reason": "875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (−34,153 steps)"
     }
   ],
   "getTimeline (year)": [
@@ -6542,6 +7085,14 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "bytes": 89706,
+        "vmSteps": 215077
+      },
+      "issue": "#659",
+      "reason": "875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (−57,279 steps)"
     }
   ],
   "getActivity (year)": [
@@ -6728,6 +7279,14 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): bytes 8,851 -> 8,655, vmSteps 31,327 -> 31,443, executions 20 -> 21, rows 77 -> 76, appliesToUnits 35,144 -> 33,290. Moved by keeping every derived fact once: bytes 8,655 -> 8,889, vmSteps 31,443 -> 35,910 (a Session of the file is found from its number, and the row brings back the spelling)."
+    },
+    {
+      "to": {
+        "executions": 22,
+        "appliesToUnits": 33670
+      },
+      "issue": "#659",
+      "reason": "1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +76 steps); 1d6b3e36d compares a glob in layers, so the units of the pairs change and the comparison ends on another pair of the same budget"
     }
   ],
   "appliesTo glob (star-heavy pattern, 500-char paths)": [
@@ -6758,6 +7317,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "appliesToUnits": 19999868
+      },
+      "issue": "#659",
+      "reason": "1d6b3e36d compares a glob in layers, so the units of the pairs change and the comparison ends on another pair of the same budget"
     }
   ],
   "appliesTo scan (near-miss literal runs, 2,000 rows x 30 x 20 paths)": [
@@ -6773,6 +7339,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "appliesToUnits": 19999403
+      },
+      "issue": "#659",
+      "reason": "1d6b3e36d compares a glob in layers, so the units of the pairs change and the comparison ends on another pair of the same budget"
     }
   ],
   "appliesTo stored entries (2 MB entry, distinct 1,000-char entries)": [
@@ -6817,6 +7390,14 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 3,
+        "vmSteps": 16346
+      },
+      "issue": "#659",
+      "reason": "Migration 87 (50912769c) indexes the foreign keys a deletion follows, and the planner now looks a Knowledge's candidate up in that index at three steps a row more; without it a deletion scanned the table and held the write lock for minutes (+1,500 steps); 1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +292 steps)"
     }
   ],
   "agentReview (500 pending decisions: snapshot, first context page)": [
@@ -6941,6 +7522,17 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): lockExecutions 523 -> 524 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 582,
+        "rows": 904,
+        "bytes": 154339,
+        "vmSteps": 318743,
+        "lockExecutions": 557
+      },
+      "issue": "#659",
+      "reason": "271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+8 statements, +3 rows, +21,740 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+3 statements, +64 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +16 steps); debcee8f4 counts the Knowledge in doubt inside the statement that lists it, and the title of a deleted Session's reports is read with its current version (e5c62bad4) (−1 statement, −1 row, −31 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+1 statement, +1 row, +5 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+1 statement, +10 steps)"
     }
   ],
   "agentReview (200 possibly stale Knowledge: snapshot, first context page)": [
@@ -7088,6 +7680,20 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): lockExecutions 228 -> 229 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 310,
+        "rows": 2232,
+        "bytes": 220019,
+        "vmSteps": 175431,
+        "appliesToUnits": 189822,
+        "ftsSegments": 2,
+        "lockExecutions": 280,
+        "lockVmSteps": 135259
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+310 statements, +2,576 rows, +38,549 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−252 statements, −200 rows, −18,239 steps); 1860bb1ce reads the window of a project's newest 200 Sessions once for all the lists of one context (−4 statements, −800 rows, −16,872 steps); 9dd386a66 reads only the paths that hold an anchor of a rule, tested as text in SQL, in place of comparing every newest path with every rule (−679 rows, +12,853 steps); 271ad2fda and 164c1227f tell a request that has stalled as failed in the answer itself, by one indexed read of the open requests and a merge, where a stalled one was shown as in progress until something wrote (+8 statements, +3 rows, +8,833 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+9,086 steps); 1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +1,831 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−10 statements, −10 rows, −460 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (−9 statements, −9 rows, −351 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−11 statements, −11 rows, −132 steps); debcee8f4 counts the Knowledge in doubt inside the statement that lists it, and the title of a deleted Session's reports is read with its current version (e5c62bad4) (−1 statement, −1 row, −629 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−8 statements, −8 rows, −194 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+1 statement, +1 row, −72 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the segments the full-text index is left in follow the order in which its rows were written (01576ac60)"
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [
@@ -7103,6 +7709,14 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "rows": 10,
+        "bytes": 732
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+3 statements, +143 steps); debcee8f4 counts the Knowledge in doubt inside the statement that lists it, and the title of a deleted Session's reports is read with its current version (e5c62bad4) (−2 statements, −1 row, −142 steps); debcee8f4 counts the overturned and doubted Knowledge of every project in one statement, in place of reading its ids, its rows and its whole records (+125 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−1 statement, −1 row, −21 steps)"
     }
   ],
   "listAgentReviewPending (200 possibly stale Knowledge: one trust batch)": [
@@ -7149,6 +7763,17 @@
       },
       "issue": "#659",
       "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
+    },
+    {
+      "to": {
+        "executions": 3,
+        "rows": 4,
+        "bytes": 200,
+        "vmSteps": 3133,
+        "appliesToUnits": 0
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−2 statements, −400 rows, −19,670 steps); debcee8f4 counts the overturned and doubted Knowledge of every project in one statement, in place of reading its ids, its rows and its whole records (−1 statement, −199 rows, −14,276 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+8,414 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, −199 rows, +277 steps); debcee8f4 counts the Knowledge in doubt inside the statement that lists it, and the title of a deleted Session's reports is read with its current version (e5c62bad4) (−2 statements, −1 row, −642 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−2 statements, −2 rows, −42 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (−1 statement, −1 row, −19 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "listAgentReviewedKnowledge (200 standing verdicts)": [
@@ -7208,6 +7833,18 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 13,
+        "rows": 1007,
+        "bytes": 174830,
+        "vmSteps": 49046,
+        "appliesToUnits": 174500,
+        "result": "affcb2662869ca6bbc5eceb5ac7d354a"
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+201 statements, +201 rows, +9,263 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−199 statements, −182 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+4,398 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +8 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: the revision of a Knowledge names what stands against it, so a verdict is bound to it (0f97c0e90), and a listed one names its newest change without a count"
     }
   ],
   "searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)": [
@@ -7265,6 +7902,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "bytes": 1516526,
+        "appliesToUnits": 0
+      },
+      "issue": "#659",
+      "reason": "F94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+1,048 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, +2 rows, +458 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (−1 statement, −1 row, −19 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (+1 statement, +18 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row, +4 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)": [
@@ -7324,6 +7970,13 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "vmSteps": 3215
+      },
+      "issue": "#659",
+      "reason": "F94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+505 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+101 steps)"
     }
   ],
   "knowledgeToReview (200 candidates, 5,000 later Sessions)": [
@@ -7363,6 +8016,17 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 2 -> 5, rows 203 -> 204, bytes 28,842 -> 28,645, appliesToUnits 167,355 -> 165,817 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 4,
+        "rows": 3,
+        "bytes": 72,
+        "vmSteps": 149,
+        "appliesToUnits": 0
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (−2 statements, −401 rows, −155,014 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+1 statement, +200 rows, +3,212 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "unreportedKnowledge (5,000 reads x 50 Knowledge, one client)": [
@@ -7378,6 +8042,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 2
+      },
+      "issue": "#659",
+      "reason": "1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +58 steps)"
     }
   ],
   "scanAppliesToBreadth (write-time, newest 200 of 5,000 Sessions)": [
@@ -7400,6 +8071,17 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 2,
+        "rows": 202,
+        "bytes": 412223,
+        "vmSteps": 4259,
+        "appliesToUnits": 1919021
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (−603 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row, +21 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files)": [
@@ -7450,6 +8132,17 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "rows": 9,
+        "bytes": 1158,
+        "vmSteps": 2355,
+        "appliesToUnits": 0
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, −5,003 rows, −73,790 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (−1 statement, −1 row, −19 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (+1 statement, +18 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row, +4 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66)"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)": [
@@ -7500,6 +8193,18 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 14,
+        "rows": 213,
+        "bytes": 413764,
+        "vmSteps": 19660,
+        "appliesToUnits": 1892684,
+        "result": "48779fe427d3501fef393da2cc679185"
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+2 statements, +3 rows, −6,043 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +8 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: a listed Knowledge names its newest change without a count, which opening it gives exactly (de6d0de84)"
     }
   ],
   "searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth, after a write)": [
@@ -7571,6 +8276,18 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "rows": 28,
+        "bytes": 6940,
+        "vmSteps": 2074,
+        "appliesToUnits": 0,
+        "result": "7186a43a5fe7e3ba99c1e7f72f18b062"
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, −1,999 rows, −63,815 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+438 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (−1 statement, −1 row, −19 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (+1 statement, +18 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row, +4 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: a list no longer counts the Sessions with too many files, which opening the Knowledge counts exactly (de6d0de84)"
     }
   ],
   "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": [
@@ -7621,6 +8338,18 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "rows": 28,
+        "bytes": 5570,
+        "vmSteps": 1533,
+        "appliesToUnits": 0,
+        "result": "430c9ca68ce88699c12d82393ff36919"
+      },
+      "issue": "#659",
+      "reason": "F94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+438 steps); de6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, −9 rows, −135 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (−1 statement, −1 row, −19 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (+1 statement, +18 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+1 statement, +1 row, +4 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: a list no longer counts the Sessions with too many files, which opening the Knowledge counts exactly (de6d0de84)"
     }
   ],
   "summarizeAgentReads (5,000 rows)": [
@@ -7769,6 +8498,15 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 21 -> 23, bytes 2,617 -> 2,657 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "rows": 19,
+        "bytes": 2391,
+        "vmSteps": 746
+      },
+      "issue": "#659",
+      "reason": "1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +121 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−1 statement, −1 row, −19 steps)"
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, first page)": [
@@ -7810,6 +8548,14 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): executions 616 -> 618, bytes 108,443 -> 108,483 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "executions": 619,
+        "vmSteps": 30491
+      },
+      "issue": "#659",
+      "reason": "1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +2,713 steps)"
     }
   ],
   "getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)": [
@@ -7834,6 +8580,14 @@
       },
       "issue": "#659",
       "reason": "G17 (#659 U1): a connection reads its database identity at most once (invariant I_id, not looked up again in a transaction), so a case that binds a cursor reads one statement, one row and 32 bytes (8 VM steps, inside the band) less than the value that read it once per call or per transaction."
+    },
+    {
+      "to": {
+        "executions": 202,
+        "vmSteps": 14894
+      },
+      "issue": "#659",
+      "reason": "1be57710d walks from each listed rule to those that replaced it, so that every reader is told when two rules replaced the same one (+1 statement, +2,731 steps)"
     }
   ],
   "getKnowledgePageContext (review, cursor near newest)": [
@@ -7886,6 +8640,15 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "rows": 89,
+        "bytes": 14334,
+        "vmSteps": 2324
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−2 statements, −30 rows, −748 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+2 statements, +2 rows, +85 steps); c43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (−165 steps)"
     }
   ],
   "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out)": [
@@ -7908,6 +8671,13 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "appliesToUnits": 19998126
+      },
+      "issue": "#659",
+      "reason": "1d6b3e36d compares a glob in layers, so the units of the pairs change and the comparison ends on another pair of the same budget"
     }
   ],
   "getOutstandingCleanupContext (first page)": [
@@ -8896,6 +9666,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "vmSteps": 7613
+      },
+      "issue": "#659",
+      "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+4,245 steps)"
     }
   ],
   "getHotspotSessions (busiest file, second page)": [
@@ -8949,6 +9726,13 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    },
+    {
+      "to": {
+        "vmSteps": 30285
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+1 statement, −3,989 rows, −30,926 steps); 875a72bbe and 4982a190e read a period's Sessions as ranges of the time line and count states and active time from the completion index, in place of testing every Session of the project (+4,009 rows, −23,371 steps); 8ea886c0b counts a list by verification state from the completion index and reads only the rows of the page (−1 statement, −20 rows, −651 steps)"
     }
   ],
   "searchKnowledge (possibly stale only)": [
@@ -8964,6 +9748,17 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    },
+    {
+      "to": {
+        "rows": 312,
+        "bytes": 26079,
+        "vmSteps": 8215,
+        "appliesToUnits": 94612,
+        "result": "01b31c63db3f59a59ac5b1fc3954b0be"
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+7 statements, −2,247 rows, −32,190 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−2 statements, −22 rows, −1,907 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+907 steps); debcee8f4 counts the Knowledge in doubt inside the statement that lists it, and the title of a deleted Session's reports is read with its current version (e5c62bad4) (−1 statement, −1 row, −96 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (−1 statement, −1 row, −39 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (−1 statement, −1 row, −22 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: a listed Knowledge names its newest change with the paths, in place of the first of several with a count, which opening it gives exactly (de6d0de84)"
     }
   ],
   "searchKnowledge (no feedback yet)": [
@@ -8979,6 +9774,18 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    },
+    {
+      "to": {
+        "executions": 13,
+        "rows": 289,
+        "bytes": 25255,
+        "vmSteps": 7989,
+        "appliesToUnits": 94612,
+        "result": "01b31c63db3f59a59ac5b1fc3954b0be"
+      },
+      "issue": "#659",
+      "reason": "De6d0de84 stores the changes that wait for each Knowledge as they are written and reads those rows, in place of matching the project's Sessions with the rules on every call (+3 statements, −2,269 rows, −33,317 steps); f94e3a483 computes a Knowledge's confirmation and doubt from its reports when it is read, so its rows carry report columns in place of stored copies that a void, a withdrawal or an import left wrong (+438 steps); 42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−1 statement, +182 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (+2 statements, +2 rows, +8 steps); a8093fa3a reads only the asked project where the list of every tracked project was read before (−1 statement, −2 rows, −32 steps); 69619d1af and 380650ed3 record the page state of the project a write belongs to, and read the project by its key once a context (−1 statement, −1 row, −12 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the answer differs: a listed Knowledge names its newest change with the paths, in place of the first of several with a count, which opening it gives exactly (de6d0de84)"
     }
   ],
   "listThreads (first page)": [
@@ -8994,6 +9801,13 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    },
+    {
+      "to": {
+        "vmSteps": 25391
+      },
+      "issue": "#659",
+      "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+963 steps)"
     }
   ],
   "getThread (30 Sessions)": [
@@ -9009,6 +9823,13 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    },
+    {
+      "to": {
+        "vmSteps": 4940
+      },
+      "issue": "#659",
+      "reason": "C43b7a9ee and 5f53b8839 test the state of a Session with the one expression every reader uses, on the order of its content, which also reads text that is not strict JSON as not supplied instead of failing (+279 steps)"
     }
   ],
   "listThreadOwed (30 Sessions)": [
@@ -9024,6 +9845,13 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    },
+    {
+      "to": {
+        "vmSteps": 4940
+      },
+      "issue": "#659",
+      "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+279 steps)"
     }
   ],
   "listThreadSegment (30 Sessions)": [
@@ -9039,6 +9867,13 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    },
+    {
+      "to": {
+        "vmSteps": 4940
+      },
+      "issue": "#659",
+      "reason": "Dc0faac8c reads Sessions in display order from one index range a project and merges them, which costs a seek for each candidate row and reads no row of another project, an unchosen Agent or a voided record (+279 steps)"
     }
   ],
   "compareBackup (5,000 Sessions)": [
@@ -9062,6 +9897,14 @@
       },
       "issue": "#659",
       "reason": "Moved by the previous version of phase 2 (fe076f58f): rows 10,180 -> 10,186, bytes 504,150 -> 504,198 (earlier phase 2 commits moved it and left the ledger behind; keeping every derived fact once did not change it)."
+    },
+    {
+      "to": {
+        "rows": 10202,
+        "bytes": 504326
+      },
+      "issue": "#659",
+      "reason": "The statements that check, list or build the schema meet the tables and indexes of migrations 81 to 87, among them the 17 foreign-key indexes of 50912769c that end full scans in a deletion (+16 rows, +45 steps)"
     }
   ],
   "getSessionDetail (next steps)": [
@@ -9077,6 +9920,15 @@
       },
       "issue": "#659",
       "reason": "the Session detail answers a status for each next step: one execution when the Session has next steps; new case for it"
+    },
+    {
+      "to": {
+        "executions": 13,
+        "rows": 7,
+        "bytes": 1379
+      },
+      "issue": "#659",
+      "reason": "A kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+1 statement, +1 row, +39 steps)"
     }
   ],
   "finalizeSession (changed files, no Knowledge waiting)": [
@@ -9096,6 +9948,295 @@
       },
       "issue": "#659",
       "reason": "New case: a finalize with changed files while no Knowledge waits for the path projection reads only the Sessions' part of it."
+    },
+    {
+      "to": {
+        "executions": 132,
+        "rows": 865,
+        "bytes": 124540,
+        "vmSteps": 27899,
+        "changes": 74,
+        "appliesToUnits": 0,
+        "lockTransactions": 2,
+        "lockExecutions": 110,
+        "lockVmSteps": 11072,
+        "result": "692831b1a5d7bdd4f9d8c997ce41496f"
+      },
+      "issue": "#659",
+      "reason": "42da476b4 and 6ea10486d read what waits for a Knowledge page from the state migration 85 keeps, in place of walking the project's Sessions, links and voids for every page (−3 statements, −2,894 rows, −153,006 steps); the finalize brings the path rows of its own files up to date in a short transaction right after its commit (de6d0de84, 63f9f2975), one row of session_paths and one of path_stats a file, so that the Knowledge it affects comes from stored rows and the next read finds nothing to catch up (+100 statements, +57 rows, +8,033 steps); 76940d774 ranks every pending item in scope in one pass, where only the newest 2,000 were looked at and an older, better match was never suggested (+2 statements, +387 rows, +1,006 steps); the waste-repeats commits (c0bd2c6df, ddb375ee4, d09bcb451, 77c09ed74) ask each question once a snapshot and select only the columns that are used (−9 statements, −7 rows, −309 steps); a kept result is only read after its projection says that it is current (de6d0de84, 42da476b4), one keyed row a check, without which a call could answer from rows that are behind (+6 statements, +5 rows, +253 steps); the paths of a Session are counted by the path key all readers share (f46374f86) (−340 steps); the project of a request is checked by its key in the transaction that reads or writes for it (0d2ee8c0c, eff5a23a7) and no longer again by its readers (+1 statement, +1 row, +12 steps); f31f644b7 lets a value kept by the data revision serve a read snapshot, which reads the revision by two single-row statements a use and spares the snapshot its computation (−1 statement, −1 row, −8 steps); rules are compared with changed files when a change is written (de6d0de84), and a read compares only the files of the newest 200 Sessions that hold an anchor of the rule (1860bb1ce, 9dd386a66); the page state of the project is marked in the same write (380650ed3); the answer differs: the maintenance hint sends the Agent to the list of waiting pages in place of counting each page's new Sessions (471a8a451)"
+    }
+  ],
+  "listKnowledgePagesByCursor (all projects)": [
+    {
+      "to": {
+        "executions": 4,
+        "rows": 7,
+        "bytes": 700,
+        "vmSteps": 273,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "48c7b7b646b5ca692a26d21cc4476700"
+      },
+      "issue": "#659",
+      "reason": "New case: the Knowledge pages listed by cursor, last saved first (d1964ad81). A page of the list is one range of an index over the kept state"
+    }
+  ],
+  "getKnowledgePageContext (never written, read on)": [
+    {
+      "to": {
+        "executions": 29,
+        "rows": 263,
+        "bytes": 52633,
+        "vmSteps": 11391,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "28ab6569551f722f269579e475303c34"
+      },
+      "issue": "#659",
+      "reason": "New case: the next page of the sources of a Knowledge page that was never written (dfe53747e), which an Agent could not reach before"
+    }
+  ],
+  "daily: Session edits": [
+    {
+      "to": {
+        "executions": 363,
+        "rows": 262,
+        "bytes": 37248,
+        "vmSteps": 60884,
+        "changes": 302,
+        "appliesToUnits": 0,
+        "ftsSegments": 2,
+        "lockTransactions": 16,
+        "lockExecutions": 268,
+        "lockVmSteps": 57563,
+        "result": "251ffad368ab02fbf84bae2badb7acd2"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: a Session is saved, linked, corrected, reviewed and voided and restored (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: evidence and diagrams": [
+    {
+      "to": {
+        "executions": 90,
+        "rows": 64,
+        "bytes": 11965,
+        "vmSteps": 15484,
+        "changes": 80,
+        "appliesToUnits": 0,
+        "ftsSegments": 4,
+        "lockTransactions": 7,
+        "lockExecutions": 58,
+        "lockVmSteps": 14563,
+        "result": "a76c1b973c7536e8a6632ca927a00364"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: evidence and a diagram are attached, voided and restored (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: Knowledge kept": [
+    {
+      "to": {
+        "executions": 470,
+        "rows": 519,
+        "bytes": 43912,
+        "vmSteps": 35686,
+        "changes": 165,
+        "appliesToUnits": 2795,
+        "ftsSegments": 7,
+        "lockTransactions": 19,
+        "lockExecutions": 323,
+        "lockVmSteps": 30615,
+        "result": "737834ed0d704f0f0fdcc612b97d7c3c"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: Knowledge is recorded, replaced twice, applied, confirmed, archived and opened (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: Knowledge candidates": [
+    {
+      "to": {
+        "executions": 153,
+        "rows": 164,
+        "bytes": 21835,
+        "vmSteps": 15052,
+        "changes": 49,
+        "appliesToUnits": 0,
+        "ftsSegments": 10,
+        "lockTransactions": 9,
+        "lockExecutions": 98,
+        "lockVmSteps": 12145,
+        "result": "f9d6e75ac9099b78d1803ede958f377d"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: a candidate request is read, answered, accepted and rejected (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: Agent review": [
+    {
+      "to": {
+        "executions": 264,
+        "rows": 256,
+        "bytes": 21872,
+        "vmSteps": 18699,
+        "changes": 66,
+        "appliesToUnits": 1194,
+        "ftsSegments": 12,
+        "lockTransactions": 9,
+        "lockExecutions": 160,
+        "lockVmSteps": 14638,
+        "result": "2c5ef941eef70a0c597b58b829163089"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: an Agent review is requested, submitted, listed and overturned (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: next steps and their cleanup": [
+    {
+      "to": {
+        "executions": 187,
+        "rows": 170,
+        "bytes": 37653,
+        "vmSteps": 24953,
+        "changes": 132,
+        "appliesToUnits": 0,
+        "ftsSegments": 14,
+        "lockTransactions": 9,
+        "lockExecutions": 109,
+        "lockVmSteps": 20156,
+        "result": "7a8709448e91d0a6227c687e2cce5f25"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: next steps are recorded and their cleanup is requested and proposed (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: Knowledge page saved": [
+    {
+      "to": {
+        "executions": 846,
+        "rows": 1202,
+        "bytes": 91909,
+        "vmSteps": 59110,
+        "changes": 233,
+        "appliesToUnits": 0,
+        "ftsSegments": 2,
+        "lockTransactions": 32,
+        "lockExecutions": 607,
+        "lockVmSteps": 50826,
+        "result": "13d52a2a1e5738d721a4b24f159e5732"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: a Knowledge page is saved in versions, read back and checked after a void and a restore (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: context of more Knowledge pages than it shows": [
+    {
+      "to": {
+        "executions": 57,
+        "rows": 47,
+        "bytes": 30849,
+        "vmSteps": 3196,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "00b15bee7b3dde3c9a1d72916f8ff71d"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: a context whose text has no room for every page names the ones it leaves out (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: report written": [
+    {
+      "to": {
+        "executions": 180,
+        "rows": 261,
+        "bytes": 49796,
+        "vmSteps": 19484,
+        "changes": 37,
+        "appliesToUnits": 0,
+        "ftsSegments": 5,
+        "lockTransactions": 9,
+        "lockExecutions": 100,
+        "lockVmSteps": 17304,
+        "result": "4d2c3022975bf03714e946ad6ad6dd18"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: a report is requested, written, read, checked against a void and deleted (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: metadata backfill": [
+    {
+      "to": {
+        "executions": 147,
+        "rows": 159,
+        "bytes": 58467,
+        "vmSteps": 33224,
+        "changes": 53,
+        "appliesToUnits": 0,
+        "ftsSegments": 7,
+        "lockTransactions": 6,
+        "lockExecutions": 94,
+        "lockVmSteps": 27475,
+        "result": "e6d2ee01a0f6e7e5ffa6beeef828f454"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: missing metadata is previewed and filled in (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: reminder hidden and shown again": [
+    {
+      "to": {
+        "executions": 101,
+        "rows": 98,
+        "bytes": 8411,
+        "vmSteps": 6498,
+        "changes": 22,
+        "appliesToUnits": 0,
+        "ftsSegments": 9,
+        "lockTransactions": 5,
+        "lockExecutions": 52,
+        "lockVmSteps": 4367,
+        "result": "0f956fddc233af347f25620d1fe19c50"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: a reminder is put away and brought back (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: Session continued and read by an Agent": [
+    {
+      "to": {
+        "executions": 256,
+        "rows": 215,
+        "bytes": 25893,
+        "vmSteps": 19318,
+        "changes": 77,
+        "appliesToUnits": 0,
+        "ftsSegments": 11,
+        "lockTransactions": 9,
+        "lockExecutions": 125,
+        "lockVmSteps": 14564,
+        "result": "86aa45d17034eb86dc78e30a9a4e19d7"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: a Session is continued and read by an Agent, and the read is recorded (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
+    }
+  ],
+  "daily: projects and Sessions around a Session": [
+    {
+      "to": {
+        "executions": 549,
+        "rows": 689,
+        "bytes": 83408,
+        "vmSteps": 35075,
+        "changes": 158,
+        "appliesToUnits": 0,
+        "ftsSegments": 14,
+        "lockTransactions": 8,
+        "lockExecutions": 393,
+        "lockVmSteps": 14843,
+        "result": "d4bf797ff738a12bb36cec5593a01632"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the reads around them: projects and the Sessions around a Session are read, linked and deleted (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
     }
   ]
 }

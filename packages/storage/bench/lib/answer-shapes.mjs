@@ -280,6 +280,10 @@ function controlShapes(store, refs, controls) {
     ],
     recall: [
       { shape: "other words", ...recall(store, "billing sync") },
+      { shape: "words of contradicted Knowledge", ...recall(store, "report pipeline") },
+      { shape: "words with reports of voided Sessions", ...recall(store, "search ranking") },
+      { shape: "words with reports of both kinds", ...recall(store, "export format") },
+      { shape: "words few reports are about", ...recall(store, "queue worker") },
       { shape: "three words", ...recall(store, "graph billing rule") },
       { shape: "Knowledge only", ...recall(store, "rule") },
       { shape: "a judged Knowledge", ...recall(store, JUDGED_WORD) },

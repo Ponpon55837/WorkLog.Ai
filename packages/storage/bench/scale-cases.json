@@ -143,6 +143,12 @@
     "name": "finalizeSession (call)"
   },
   {
+    "name": "finalizeSession (call): Knowledge that covers the changed files"
+  },
+  {
+    "name": "finalizeSession (call): latest change of that Knowledge"
+  },
+  {
     "name": "finalizeSession (call): related pending items"
   },
   {
