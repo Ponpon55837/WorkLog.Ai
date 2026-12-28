@@ -143,6 +143,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Rewriting a next step to name another pull request or issue no longer keeps the old item's ID, so a late “done” for the old number cannot close the new one; the old item becomes not needed and a new item is added (#607). / 把未結項改成另一個 PR 或 Issue 編號時，不再沿用舊項目的 ID，晚到的舊編號結案不會關掉新項目；舊項目標為「不再需要」，另建新項目（#607）。
 - A context asked with a task no longer says a Knowledge page it matched but had no room for is not relevant; it gives the budget as the reason (#659). / 帶任務讀開工脈絡時，命中但放不下的知識頁不再說「本次不相關」，改成預算限制。
 - While the state of the Knowledge pages is being rebuilt, a finished review no longer counts a page as checked: it is shown as being prepared, and an empty list is not said to mean that no page was affected (#659). / 知識頁狀態重建中時，已完成的審查不再把頁面算成已檢查，改顯示「整理中」；清單是空的也不會說這次審查沒有影響任何知識頁。
 - A Session named both as the parent and among the related Sessions of one finalize is now linked once, as the parent; before, the plain link overwrote it. Links already stored as `related` are not changed, since a mistake cannot be told apart from a choice (#659). / 同一次存檔把同一個工作列為父工作又列在相關工作時，現在只連一次、算父工作；之前會被一般關聯蓋掉。已經存成 `related` 的舊關聯不改，因為分不出是錯誤還是使用者的意思。

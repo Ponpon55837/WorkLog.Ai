@@ -112,6 +112,23 @@ describe("rewording keeps outstanding item identity", () => {
     expect(items(fixture.store, fixture.projectId, "not_needed")).toEqual([]);
   });
 
+  it("does not carry an id over to another pull request, so a late resolution closes nothing else", () => {
+    const fixture = createProject("Renumbered pull request fixture");
+    const session = finalize(fixture, "pr-a", ["等 GitHub PR #123 合併後再驗證上線流程"]).session;
+    const oldId = items(fixture.store, fixture.projectId)[0]!.id;
+
+    const update = editNextSteps(fixture.store, session.id, "pr-a-1", ["等 GitHub PR #124 合併後再驗證上線流程"]);
+    expect(update.outstandingItems).toEqual({ created: 1, retained: 0, reworded: 0, closed: 1 });
+    const next = items(fixture.store, fixture.projectId)[0]!;
+    expect(next.id).not.toBe(oldId);
+
+    finalize(fixture, "pr-b", [], LATE, { resolvedOutstandingItemIds: [oldId] });
+    expect(items(fixture.store, fixture.projectId).map((item) => item.id)).toEqual([next.id]);
+    finalize(fixture, "pr-c", [], LATE, { resolvedOutstandingItemIds: [next.id] });
+    expect(items(fixture.store, fixture.projectId)).toEqual([]);
+    expect(items(fixture.store, fixture.projectId, "completed").map((item) => item.id)).toEqual([next.id]);
+  });
+
   it("closes unrelated replacements and creates a new item", () => {
     const fixture = createProject("Replacement fixture");
     const session = finalize(fixture, "replace-a", ["Windows 尚未驗證"]).session;
