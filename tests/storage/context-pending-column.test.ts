@@ -148,35 +148,39 @@ function random(seed: number) {
 }
 
 describe("context pending column", () => {
-  it("holds over random histories, in one project and across them, with and without a task", () => {
-    const seen = { trimmedSessions: 0, popped: 0 };
-    for (let seed = 1; seed <= 40; seed += 1) {
-      const next = random(seed);
-      const made = world();
-      const projects = [made.addProject("first"), made.addProject("second")];
-      const long = next(2) === 0;
-      for (let index = next(24); index >= 0; index -= 1) {
-        const session = made.session(projects[next(3) === 0 ? 1 : 0]!, next(7), {
-          title: `${WORDS[next(WORDS.length)]} ${WORDS[next(WORDS.length)]}`,
-          summaryRepeat: long ? 40 : 1,
-          stepRepeat: long ? 30 : 1,
-        });
-        if (session.open.length > 0 && next(5) === 0) made.complete(session, session.open[next(session.open.length)]!);
-        if (next(9) === 0) made.setVoided(session, true);
-      }
-      if (next(5) === 0) made.pause(projects[1]!);
-      for (const project of [projects[0]!, undefined]) {
-        for (const task of [undefined, TASK]) {
-          const context = readContext(made.store, project?.root, task);
-          expectColumn(context, openTags(made.sessions, project));
-          if (context.omitted?.some((omission) => omission.section === "recentSessions")) seen.trimmedSessions += 1;
-          if (poppedByBudget(context)) seen.popped += 1;
+  it.each([1, 11, 21, 31])(
+    "holds over ten random histories from %i on, with and without a project and a task",
+    (first) => {
+      const seen = { trimmedSessions: 0, popped: 0 };
+      for (let seed = first; seed < first + 10; seed += 1) {
+        const next = random(seed);
+        const made = world();
+        const projects = [made.addProject("first"), made.addProject("second")];
+        const long = next(2) === 0;
+        for (let index = next(24); index >= 0; index -= 1) {
+          const session = made.session(projects[next(3) === 0 ? 1 : 0]!, next(7), {
+            title: `${WORDS[next(WORDS.length)]} ${WORDS[next(WORDS.length)]}`,
+            summaryRepeat: long ? 40 : 1,
+            stepRepeat: long ? 30 : 1,
+          });
+          if (session.open.length > 0 && next(5) === 0)
+            made.complete(session, session.open[next(session.open.length)]!);
+          if (next(9) === 0) made.setVoided(session, true);
+        }
+        if (next(5) === 0) made.pause(projects[1]!);
+        for (const project of [projects[0]!, undefined]) {
+          for (const task of [undefined, TASK]) {
+            const context = readContext(made.store, project?.root, task);
+            expectColumn(context, openTags(made.sessions, project));
+            if (context.omitted?.some((omission) => omission.section === "recentSessions")) seen.trimmedSessions += 1;
+            if (poppedByBudget(context)) seen.popped += 1;
+          }
         }
       }
-    }
-    expect(seen.trimmedSessions).toBeGreaterThan(0);
-    expect(seen.popped).toBeGreaterThan(0);
-  });
+      expect(seen.trimmedSessions).toBeGreaterThan(0);
+      expect(seen.popped).toBeGreaterThan(0);
+    },
+  );
 
   it("repeats nothing after 300 Sessions of which none is closed", () => {
     const made = world();

@@ -21,7 +21,7 @@ import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { refusal } from "./policy-helper.js";
 import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
-import { openStatusSql } from "./request-merge.js";
+import { openStatusSql } from "./request-statuses.js";
 
 export interface SessionDecisionDraft {
   text: string;

@@ -6,6 +6,8 @@ import { finalize } from "./long-write.js";
 
 /** Longer than any answer takes that waits for no lock, and shorter than the 5 s a connection waits for one. */
 export const ANSWERS_WITHIN_MS = 1_000;
+/** The same where every wait would be the whole 5 s: a slow machine takes over a second for a route that waits for none. */
+export const NO_LOCK_WAITED_MS = 4_000;
 
 /** Leaves the work that reads do in passing: index rows to write, and a request that stalled. */
 export function leaveUpkeep(store: WorkIntelligenceStore, projectRoot: string): void {

@@ -10,6 +10,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { pagesHeld, pagesTruth } from "../helpers/knowledge-page-truth.js";
 import { listViolations } from "../helpers/list-invariant.js";
+import { copySample } from "../helpers/sample-copy.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant, stampedTables } from "../helpers/stamp-invariant.js";
 
@@ -489,9 +490,10 @@ describe("upgrading committed samples", () => {
 
   it("counts what waits for a page of a 1.7.36 file (schema 46) as the records say, through every write after the upgrade", () => {
     const fixture = fixtures.find(({ schemaVersion: version }) => version === 46)!;
-    const store = openStore(copyFixture(fixture));
+    const { databasePath, directory, roots } = copySample(join(fixtureDirectory, fixture.file));
+    const store = openStore({ databasePath, backupDirectory: join(directory, "backups") });
     const db = store.databaseHandle;
-    const projectRoot = "/synthetic/alpha";
+    const projectRoot = roots.get("/synthetic/alpha")!;
     const page = { projectRoot, slug: "architecture" };
     const check = (wrote: string) => {
       const { pages } = pagesTruth(db);

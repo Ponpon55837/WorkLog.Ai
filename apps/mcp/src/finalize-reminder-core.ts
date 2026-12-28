@@ -3,10 +3,9 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from "n
 import { tmpdir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readInstant } from "@work-intelligence/core";
+import { readInstant } from "@work-intelligence/core/instant";
 import { truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import { openAttached } from "@work-intelligence/storage/database-open";
-import { followedCheckout } from "@work-intelligence/storage/followed-checkout";
 import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { databasePathFor } from "./database-location.js";
 import { readRegularTextFile } from "./regular-file-read.js";
@@ -331,19 +330,22 @@ export function findTrackedRoot(
 export interface ReminderDeps {
   readTranscript: (path: string) => string;
   /** The registered roots of tracked projects, and the checkout `cwd` is in when a followed project takes it. */
-  trackedRoots: (cwd?: string) => string[];
+  trackedRoots: (cwd?: string) => Promise<string[]>;
   realpath: (path: string) => string;
   markOnce: (key: string) => boolean;
 }
 
 /** Null whenever the check itself fails: the hook stays silent when it cannot tell. */
-export function unsavedWorkFor(input: StopHookInput, deps: Omit<ReminderDeps, "markOnce">): UnsavedWork | null {
+export async function unsavedWorkFor(
+  input: StopHookInput,
+  deps: Omit<ReminderDeps, "markOnce">,
+): Promise<UnsavedWork | null> {
   if (!input.cwd || !input.transcript_path || !input.session_id) {
     return null;
   }
   try {
     const cwd = deps.realpath(input.cwd);
-    const roots = deps.trackedRoots(cwd);
+    const roots = await deps.trackedRoots(cwd);
     if (!findTrackedRoot(cwd, roots)) {
       return null;
     }
@@ -360,18 +362,18 @@ export function unsavedWorkFor(input: StopHookInput, deps: Omit<ReminderDeps, "m
   }
 }
 
-export function reminderFor(input: StopHookInput, deps: ReminderDeps): string | null {
+export async function reminderFor(input: StopHookInput, deps: ReminderDeps): Promise<string | null> {
   if (input.stop_hook_active) {
     return null;
   }
-  const work = unsavedWorkFor(input, deps);
+  const work = await unsavedWorkFor(input, deps);
   if (!work) {
     return null;
   }
   return deps.markOnce(`${input.session_id}:${work.lastFinalize}`) ? reminderWithStart(work.segmentStartedAt) : null;
 }
 
-export function preToolUseDenial(input: StopHookInput, deps: ReminderDeps): string | null {
+export async function preToolUseDenial(input: StopHookInput, deps: ReminderDeps): Promise<string | null> {
   const name = input.tool_name;
   if (
     !name ||
@@ -388,7 +390,7 @@ export function preToolUseDenial(input: StopHookInput, deps: ReminderDeps): stri
   }
   try {
     const cwd = deps.realpath(input.cwd);
-    if (!findTrackedRoot(cwd, deps.trackedRoots(cwd))) {
+    if (!findTrackedRoot(cwd, await deps.trackedRoots(cwd))) {
       return null;
     }
     const { lastFinalize, segmentStartedAt } = summarizeTranscript(deps.readTranscript(input.transcript_path));
@@ -427,7 +429,7 @@ export function compactedSessionReminder(segmentStartedAt: string | undefined, f
   return boundedText(REMINDER_TEXT.compacted[language]({ startHint: startHint(language, segmentStartedAt), changed }));
 }
 
-export function responseForClaudeHook(raw: string, deps: ReminderDeps): string | null {
+export async function responseForClaudeHook(raw: string, deps: ReminderDeps): Promise<string | null> {
   let input: StopHookInput;
   try {
     const value = JSON.parse(raw) as unknown;
@@ -437,7 +439,7 @@ export function responseForClaudeHook(raw: string, deps: ReminderDeps): string |
     return null;
   }
   if (input.hook_event_name === "PreToolUse") {
-    const permissionDecisionReason = preToolUseDenial(input, deps);
+    const permissionDecisionReason = await preToolUseDenial(input, deps);
     return permissionDecisionReason
       ? JSON.stringify({
           hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason },
@@ -446,12 +448,12 @@ export function responseForClaudeHook(raw: string, deps: ReminderDeps): string |
   }
   if (input.hook_event_name === "PreCompact") {
     // Plain stdout becomes summary instructions. Never block: that would skip or fail the compaction.
-    const work = unsavedWorkFor(input, deps);
+    const work = await unsavedWorkFor(input, deps);
     return work ? compactionSummaryInstructions(work) : null;
   }
   if (input.hook_event_name === "SessionStart") {
     if (input.source !== "compact") return null;
-    const work = unsavedWorkFor(input, deps);
+    const work = await unsavedWorkFor(input, deps);
     if (!work) return null;
     const additionalContext = compactedSessionReminder(work.segmentStartedAt, work.files);
     return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } });
@@ -459,7 +461,7 @@ export function responseForClaudeHook(raw: string, deps: ReminderDeps): string |
   if (input.hook_event_name !== undefined && input.hook_event_name !== "Stop") {
     return null;
   }
-  const reason = reminderFor(input, deps);
+  const reason = await reminderFor(input, deps);
   // Newer Claude Code reads hookSpecificOutput; older versions read the top-level fields.
   return reason
     ? JSON.stringify({
@@ -474,7 +476,7 @@ export function databasePath(): string {
   return databasePathFor(resolve(dirname(fileURLToPath(import.meta.url)), "../../.."));
 }
 
-export function readTrackedRoots(cwd?: string): string[] {
+export async function readTrackedRoots(cwd?: string): Promise<string[]> {
   const path = databasePath();
   if (!existsSync(path)) {
     return [];
@@ -486,8 +488,11 @@ export function readTrackedRoots(cwd?: string): string[] {
         root_path: string;
       }>
     ).map((row) => row.root_path);
-    // A worktree is under no registered root: whether it records into a project is the policy gate's answer.
-    const followed = cwd === undefined || findTrackedRoot(cwd, roots) ? undefined : followedCheckout(db, cwd);
+    if (cwd === undefined || findTrackedRoot(cwd, roots)) return roots;
+    // A worktree is under no registered root: whether it records into a project is the policy gate's answer. The gate is
+    // loaded only then, and asked on the same connection.
+    const { followedCheckout } = await import("@work-intelligence/storage/followed-checkout");
+    const followed = followedCheckout(db, cwd);
     return followed === undefined ? roots : [...roots, followed];
   } finally {
     db.close();
@@ -530,7 +535,7 @@ export async function runFinalizeReminderProcess(): Promise<void> {
   }
   let response: string | null = null;
   try {
-    response = responseForClaudeHook(raw, defaultDeps);
+    response = await responseForClaudeHook(raw, defaultDeps);
   } catch {
     // A reminder is best-effort: never block the Agent or a compaction because the check itself failed.
   }

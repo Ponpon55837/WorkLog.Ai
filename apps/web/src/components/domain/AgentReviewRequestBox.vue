@@ -5,6 +5,7 @@ import { storeToRefs } from "pinia";
 import { Bot } from "lucide-vue-next";
 import type { AgentReviewPendingProject, AgentReviewRequest, ProjectRecord } from "@work-intelligence/core";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
+import PendingNotice from "./PendingNotice.vue";
 import ProjectFilterMenu from "./ProjectFilterMenu.vue";
 import StatusLabel from "./StatusLabel.vue";
 import UiBox from "../ui/UiBox.vue";
@@ -82,6 +83,11 @@ const pageRows = computed(() => {
 const doneCount = computed(
   () => pageRows.value?.filter((page) => page.state === "updated" || page.state === "checked").length ?? 0,
 );
+
+const pagesPending = computed(() => {
+  const completeness = latestCompletedRequest.value?.knowledgePagesCompleteness;
+  return completeness?.state === "pending" ? completeness.reason : undefined;
+});
 
 async function ask(targetProjectId: string): Promise<void> {
   creatingProjectId.value = targetProjectId;
@@ -259,10 +265,15 @@ function totalsText(request: AgentReviewRequest): string {
           t("knowledge.agentReviewPagesProgress", { done: doneCount, total: pageRows.length })
         }}</span>
       </div>
-      <p v-if="pageRows.length === 0" class="agent-review-request__line">
+      <PendingNotice v-if="pagesPending" :reason="pagesPending" />
+      <p v-else-if="pageRows.length === 0" class="agent-review-request__line">
         {{ t("knowledge.agentReviewPagesNone") }}
       </p>
-      <ul v-else class="agent-review-request__page-list" :aria-label="t('knowledge.agentReviewPagesList')">
+      <ul
+        v-if="pageRows.length > 0"
+        class="agent-review-request__page-list"
+        :aria-label="t('knowledge.agentReviewPagesList')"
+      >
         <li
           v-for="page in pageRows"
           :key="page.slug"

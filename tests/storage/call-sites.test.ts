@@ -366,6 +366,29 @@ export class Store {
     ]);
   });
 
+  it("lets the connection's change count be asked again, by that one text; any question to a table is red", () => {
+    const asks = (sql: string) =>
+      seen(
+        ({ store, database }) => {
+          database.exec("BEGIN");
+          store.twice("a");
+          database.exec("COMMIT");
+        },
+        edited(
+          "    return [this.byTitle(title), this.byTitle(title)];",
+          `    const ask = () => this.db.prepare("${sql}").all();\n    return [ask(), ask()];`,
+        ),
+      ).observed.sameSnapshot;
+    expect(asks("SELECT total_changes() AS changes")).toBe(0);
+    for (const sql of [
+      "SELECT id FROM notes",
+      "SELECT 1 FROM notes LIMIT 1",
+      "SELECT total_changes() AS changes FROM notes",
+      "SELECT total_changes() AS changes, (SELECT max(id) FROM notes) AS last",
+    ])
+      expect(asks(sql)).toBe(1);
+  });
+
   it("takes a read before and one after a write for two questions, in one transaction too", () => {
     const { observed } = seen(({ store, database }) => {
       store.rename("a", "b");

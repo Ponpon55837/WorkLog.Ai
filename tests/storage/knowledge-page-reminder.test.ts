@@ -134,6 +134,65 @@ describe("the reminder of a finalize and the startup context's list of pages", (
     expect(opened.listed()).toEqual(waits ? [SLUG] : []);
   });
 
+  it.each([
+    { name: "current, and no page waits", waits: false, behind: false, prepare: () => {} },
+    {
+      name: "current, and a page waits",
+      waits: true,
+      behind: false,
+      prepare: ({ root, store, listed }: World) => {
+        store.requestKnowledgePageUpdate({ projectRoot: root, slug: SLUG });
+        listed();
+      },
+    },
+    {
+      name: "behind by the page of another project, and no page waits",
+      waits: false,
+      behind: true,
+      prepare: ({ store }: World) => {
+        const other = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-other-page-")));
+        cleanups.push(() => rmSync(other, { recursive: true, force: true }));
+        store.updateProject(store.addProject("Fictional Meadow", other).id, { status: "tracked" });
+        store.requestKnowledgePageUpdate({ projectRoot: other, slug: SLUG });
+      },
+    },
+    {
+      name: "behind, and a page waits",
+      waits: true,
+      behind: true,
+      prepare: ({ store, source }: World) =>
+        void store.setSessionVoid({ sessionId: source, voided: true, reason: "x" }),
+    },
+  ])("take the write lock again only where the page state is behind: $name", ({ waits, behind, prepare }) => {
+    const opened = world();
+    prepare(opened);
+    const { value, totals } = withReadProbe(opened.db, () => opened.finalize("asked"));
+    expect(value.knowledgePageMaintenanceHint).toBe(waits ? PAGE_WAITS_HINT : undefined);
+    expect(totals.writeLock!.transactions > 1).toBe(behind);
+  });
+
+  it("takes the write lock once in a project without a page, however far behind the page state is", () => {
+    const { store, db, source } = world();
+    store.setSessionVoid({ sessionId: source, voided: true, reason: "x" });
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-no-page-")));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const bare = store.addProject("Fictional Meadow", root);
+    store.updateProject(bare.id, { status: "tracked" });
+    const { value, totals } = withReadProbe(db, () =>
+      store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: "bare",
+        title: "Session bare",
+        summary: "Synthetic bare.",
+        changedFiles: [PATH],
+        verification: { status: "passed" },
+      }),
+    );
+    expect(value).toMatchObject({ outcome: "finalized", session: { projectId: bare.id } });
+    expect(value).not.toHaveProperty("knowledgePageMaintenanceHint");
+    expect(totals.writeLock?.transactions).toBe(1);
+  });
+
   it("costs a new Session the same whatever number of pages the project has", () => {
     const costOf = (pages: number) => {
       const { store, db, finalize } = world();

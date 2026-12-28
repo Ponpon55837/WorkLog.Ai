@@ -413,7 +413,7 @@ describe("the cost of the count", () => {
   it.each([
     ["of their own", Infinity],
     ["they share", 1],
-  ])("does not follow the history before the baseline, the paths under hashes %s", { timeout: 60_000 }, (_, count) => {
+  ])("does not follow the history before the baseline, the paths under hashes %s", (_, count) => {
     hashes.count = count;
     const w = world();
     const rule = w.rule(["src/**"], "About src/a.ts.");

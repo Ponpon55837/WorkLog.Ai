@@ -2,6 +2,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "../../packages/shared/src/index.js";
 import { NAME_LOCK_MARK } from "../../packages/shared/src/database-path.js";
 import { announceLongWrite } from "../../packages/storage/src/database-open.js";
@@ -168,7 +169,7 @@ describe("waiting for another process's upgrade", () => {
   it("announces a repair that no schema version is pending for, and nothing on a current database", () => {
     const { sandbox, databasePath, backupDirectory } = oldDatabase();
     upgrade(databasePath, backupDirectory);
-    const root = join(sandbox.root, "orchard");
+    const root = canonicalizeProjectRoot(join(sandbox.root, "orchard"));
     const rootPath = (): unknown => {
       const db = new DatabaseSync(databasePath);
       const row = db.prepare("SELECT root_path FROM projects").get();

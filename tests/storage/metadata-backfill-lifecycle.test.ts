@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -220,7 +220,6 @@ describe("metadata backfill request cancelled while it is being read", () => {
   /** A read that another process cancels the request of after its look at the row and ahead of its first write. */
   function readWhileCancelling(f: Fixture, requestId: string) {
     const other = new WorkIntelligenceStore(f.db.location()!);
-    onTestFinished(() => other.close());
     let cancelled = false;
     const exec = f.db.exec.bind(f.db);
     f.db.exec = (sql) => {
@@ -230,7 +229,11 @@ describe("metadata backfill request cancelled while it is being read", () => {
       }
       exec(sql);
     };
-    f.store.getMetadataBackfillContext({ requestId });
+    try {
+      f.store.getMetadataBackfillContext({ requestId });
+    } finally {
+      other.close();
+    }
     expect(cancelled).toBe(true);
   }
 

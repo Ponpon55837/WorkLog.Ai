@@ -162,7 +162,7 @@ Root `pnpm build` 在任何 runtime dist 清理前建立排他的進行標記，
 
 ## SQLite 多程序壓力測試（DT-07）
 
-`pnpm test:sqlite-stress`（不在 `pnpm test` 內；`WI_SQLITE_STRESS_SECONDS` 設負載秒數，預設 45，`WI_SQLITE_STRESS_SEED` 重用種子）。三個平台與打包 smoke 跑同一份 `tests/stress/`。角色：4 個寫入行程（0、1 同時跑投影掃動，2、3 像命令列一樣不跑）、1 個只跑掃動的 `sweeper`、2 個讀取行程、1 個 checkpoint 行程、快照行程、1 個 `api`（掃動之外每 20 ms 有一個列表請求到期）、1 個 `observer`（只讀佇列與檢查點）、1 個 `churner`（不跑掃動；刪除 Session，並每三輪用一個交易改 600 個 Session，超過掃動一片的 500）；寫入行程與 `sweeper` 會被 SIGKILL 後重開。掃動的清單是產品的 `PROJECTIONS` 加一個測試投影（`tests/stress/stress-projection.ts`：每個 Session 一列，`seen` 是 derive 讀到的佇列 revision；聚合是每專案列數）。測試投影在建立任何 Session 前先追平，所以負載期間沒有 walk。
+`pnpm test:sqlite-stress`（不在 `pnpm test` 內；`WI_SQLITE_STRESS_SECONDS` 設負載秒數，預設 45，`WI_SQLITE_STRESS_SEED` 重用種子）。三個平台與打包 smoke 跑同一份 `tests/stress/`。角色：4 個寫入行程（0、1 同時跑投影掃動，2、3 像命令列一樣不跑）、1 個只跑掃動的 `sweeper`、2 個讀取行程、1 個 checkpoint 行程（輪流跑四種模式；和產品的 `emptyWalInTime` 一樣從不等待，被占住就放手、每 50 ms 再試，最多 5 秒，因為會等讀者的 checkpoint 等待時占著寫入鎖，門檻量到的會是它）、快照行程、1 個 `api`（掃動之外每 20 ms 有一個列表請求到期）、1 個 `observer`（只讀佇列與檢查點）、1 個 `churner`（不跑掃動；刪除 Session，並每三輪用一個交易改 600 個 Session，超過掃動一片的 500）；寫入行程與 `sweeper` 會被 SIGKILL 後重開。掃動的清單是產品的 `PROJECTIONS` 加一個測試投影（`tests/stress/stress-projection.ts`：每個 Session 一列，`seen` 是 derive 讀到的佇列 revision；聚合是每專案列數）。測試投影在建立任何 Session 前先追平，所以負載期間沒有 walk。
 
 c 是測試投影的 `last_revision`，rev(e) 是 e 的佇列列 revision。每個完成的快照、每次 SIGKILL 之後、最終檔，在一個讀交易裡各用一句 SQL 檢查（檢查到的 `rev ≤ c` Session 總數必須大於 0）：
 
@@ -460,7 +460,7 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 兩條規則讓新的白工變紅。工具在 `packages/storage/bench/`，名單在 `bench/call-sites/`。
 
 - **規則一**：`Sites(原始碼) − Measured ⊆ PointRead ∪ Maintenance ∪ Ledger`。每個把 SQL 交給 SQLite 的呼叫處，不是有情境量它，就要登記原因。
-- **規則二**：`repeats(要求) = Σ(n − 1)`，問題 =（句子、參數、快照、這個要求到目前的寫入次數），只算讀取。大於 0 的呼叫處都要登記。
+- **規則二**：`repeats(要求) = Σ(n − 1)`，問題 =（句子、參數、快照、這個要求到目前的寫入次數），只算讀取。大於 0 的呼叫處都要登記。只有 `SELECT total_changes() AS changes` 這一句（逐字相同）不算：它讀連線的計數，不讀任何資料表，用來判斷留著的結果還能不能用。
 
 名單只能變短：`ledger.json` 與 `repeats.json` 各寫著自己的大小（`most`），多一筆就要連 `most` 一起改，diff 看得到。
 
@@ -610,7 +610,7 @@ node packages/storage/bench/scale-compare.mjs <before> <after> [--phase=<n>]
 - **staged**：在 `node:sqlite` 上掛探針，記錄每個語句的階段、時間與查詢計畫，報告每一段的時間、持鎖時間（`BEGIN IMMEDIATE` 到 `COMMIT`）、提交後的 WAL 大小、每個 migration 記錄完成時的 WAL 大小（`walBytesAfterMigration`；還在頁面快取、沒寫進 WAL 的頁不算），以及每一段整表掃描了哪些表幾次（計畫中的 `SCAN`、建索引、刪欄重寫、備份的複製與檢查；觸發器內的語句不在計畫中，不計）。
 - **desktop**：每種寫法再用新的冷複本跑一次，方式和 App 相同：以 IPC 啟動這個建置的真正桌面子行程（`apps/server/dist/desktop-child.js`），預檢、`start`，等 `database-opened` 與 `ready`，再經 HTTP 做第一次一般搜尋（`/api/search`）。報告行程啟動到 `ready`（升級成本）、第一次搜尋與緊接的第二次搜尋（兩者的差是第一次讀取付的重建成本）、行程啟動到第一次搜尋結束（使用者的總等待），以及 `ready` 時和搜尋後搜尋投影是否仍未建好（`search`，1 表示未建好；第一次搜尋等它建好才送）。最後把同一個檔案的搜尋索引整個重建，再做同一個搜尋，結果必須和第一次搜尋相同，不同就失敗。
 
-搜尋索引複製文件的時間（`doc_date`，宣告在 core 的 `TIME_COLUMN_COPIES`）。產生變體時，舊檔自己的複本（schema 46 的 `search_chunks`、`search_paths`，列在 `lib/upgrade-fixture.mjs` 的 `SCHEMA_46_TIME_COPIES`，不隨這一版的宣告改變）跟著來源的新寫法（`indexCopiesRespelled`；1.7 的索引在下一次讀取時就是這樣），升級時 migration 57 以暫時 trigger 把複本一起改寫。plain 量法升級後接著量第一次搜尋（`firstSearchMs`）與標記筆數（`dirtyAfterUpgrade`）。在 Linux 上，plain 量法另有一個子行程每 2 ms 讀一次升級行程的 `/proc/<pid>/fd`，記下同時開著、已刪除名稱的檔案（SQLite 的暫存檔：statement journal 與排序檔）總大小的峰值與檔案數（`temporaryFilePeakBytes`、`temporaryFilePeakFiles`），旁邊是升級前檢查替暫存資料夾算的量（`temporaryBytesCounted`，最大 b-tree 的兩倍）；峰值應該小於算的量（B32 第 5 輪 MF-C）。每種寫法在改寫時間之後、升級之前，由 base 建置寫入保存雜湊的資料（`addHashHolders`，B32 第 6 輪 S-g）：每個專案第一頁的 Attention 項目都隱藏（Session 資料延後）、一個開著的整理請求與它的快照、一個開著的 Agent 審查請求，所以每個雜湊都是對檔案現有寫法算的，和 1.7 一樣。報告的 `hashHolders` 是三種資料的筆數（Attention 偏好、整理快照列、審查項目），`hashesCurrentAfterUpgrade` 是 plain 升級後仍是最新的筆數，任何一種少了就失敗；`hashReadMs` 是在升級後的檔案上讀一次這些雜湊的時間。每種寫法另有一個 digest 子行程：升級、同步待更新文件後，對 `search_documents`、`search_paths`、`search_path_refs` 與 FTS 字彙（`fts5vocab`）取 SHA，再重建搜尋投影後重取，兩者不同就失敗；它也報告複本與來源不同的列數（每個 `TIME_COLUMN_COPIES` 一個數字，必須都是 0）。
+搜尋索引複製文件的時間（`doc_date`，宣告在 core 的 `TIME_COLUMN_COPIES`）。產生變體時，舊檔自己的複本（schema 46 的 `search_chunks`、`search_paths`，列在 `lib/upgrade-fixture.mjs` 的 `SCHEMA_46_TIME_COPIES`，不隨這一版的宣告改變）跟著來源的新寫法（`indexCopiesRespelled`；1.7 的索引在下一次讀取時就是這樣），升級時 migration 57 以暫時 trigger 把複本一起改寫。plain 量法升級後接著量第一次搜尋（`firstSearchMs`）與標記筆數（`dirtyAfterUpgrade`）。在 Linux 上，plain 量法另有一個子行程每 2 ms 讀一次升級行程的 `/proc/<pid>/fd`，記下同時開著、已刪除名稱的檔案（SQLite 的暫存檔：statement journal 與排序檔）總大小的峰值與檔案數（`temporaryFilePeakBytes`、`temporaryFilePeakFiles`），旁邊是升級前檢查替暫存資料夾算的量（`temporaryBytesCounted`，最大 b-tree 的兩倍）；峰值應該小於算的量（B32 第 5 輪 MF-C）。每種寫法在改寫時間之後、升級之前，由 base 建置寫入保存雜湊的資料（`addHashHolders`，B32 第 6 輪 S-g）：每個專案一個開著的整理請求與它的快照、一個開著的 Agent 審查請求，所以每個雜湊都是對檔案現有寫法算的，和 1.7 一樣。報告的 `hashHolders` 是兩種資料（整理快照列、審查項目）升級前的筆數 `held`，以及其中升級後應仍最新的筆數 `carried`：快照列全部，審查項目則扣掉「有後續 Session 改到涵蓋範圍的 Knowledge」（1.7 的雜湊存後續 Session 的數量，現在逐一存每個 Session，兩者只有在沒有後續時相同，這些項目會變成 stale）。`hashesCurrentAfterUpgrade` 是 plain 升級後仍是最新的筆數，任何一種不等於 `carried` 就失敗；`hashReadMs` 是在升級後的檔案上讀一次這些雜湊的時間。每種寫法另有一個 digest 子行程：升級、同步待更新文件後，對 `search_documents`、`search_paths`、`search_path_refs` 與 FTS 字彙（`fts5vocab`）取 SHA，再重建搜尋投影後重取，兩者不同就失敗；它也報告複本與來源不同的列數（每個 `TIME_COLUMN_COPIES` 一個數字，必須都是 0）。
 
 ```bash
 pnpm build

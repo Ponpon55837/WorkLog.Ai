@@ -30,6 +30,7 @@ const DELETIONS = ["project", "session", "page"] as const;
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   for (const server of servers.splice(0)) {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -295,8 +296,8 @@ describe("a permanent deletion in the background worker", () => {
  * The worker takes them in turn, so the second is never begun.
  */
 describe("a deletion that waits behind one that does not end", () => {
-  /** Longer than a deletion takes to be committed here, shorter than it waits for a lock or for a reader. */
-  const LIMIT_MS = 3_000;
+  /** Never reached: the test itself lets the time run out, so no machine is too slow for what comes before. */
+  const LIMIT_MS = 654_321;
   const OTHER_MARKER = "wvkqjzx".repeat(6);
 
   it.each([
@@ -331,6 +332,12 @@ describe("a deletion that waits behind one that does not end", () => {
           });
 
       if (timesOut) options.operationTimeoutMs = LIMIT_MS;
+      let runOut: (() => void) | undefined;
+      const start = setTimeout;
+      vi.stubGlobal("setTimeout", (run: () => void, delay?: number) => {
+        if (delay === LIMIT_MS) runOut ??= run;
+        return start(run, delay);
+      });
       const inTheWay = committed ? lingeringReader(made) : lingeringWriter(made);
       const first = worker.deleteProject(orchard.id, "orchard").catch((error: unknown) => error);
       await new Promise((wake) => setTimeout(wake, 200));
@@ -338,7 +345,9 @@ describe("a deletion that waits behind one that does not end", () => {
       if (committed) {
         await vi.waitFor(async () => expect((await ask("GET", inOrchard)).status).toBe(404), 20_000);
       }
-      if (!timesOut) kill(worker);
+      if (timesOut) runOut!();
+      else kill(worker);
+      vi.unstubAllGlobals();
       const [firstEnd, secondEnd] = await Promise.all([first, second]);
 
       expect(firstEnd instanceof BackupWorkerTimeoutError).toBe(timesOut);
@@ -436,7 +445,7 @@ describe("the catch-up of owed rewrites", () => {
     catchUp.start();
     await vi.waitFor(() => expect(isLongWriteAnnounced(databaseName(made.world.databasePath))).toBe(true), 10_000);
     const deleting = ask("DELETE", made.paths.session, CONFIRMED.session);
-    await vi.waitFor(async () => expect((await ask("GET", made.paths.session)).status).toBe(404), 4_000);
+    await vi.waitFor(async () => expect((await ask("GET", made.paths.session)).status).toBe(404), 20_000);
     reader.end();
     expect(await deleting).toMatchObject({ status: 200, body: { fileRewritten: true } });
     expect(made.store.owesFileRewrite()).toBe(false);

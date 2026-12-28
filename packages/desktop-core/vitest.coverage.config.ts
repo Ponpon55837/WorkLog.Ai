@@ -20,6 +20,7 @@ export default mergeConfig(
         "@work-intelligence/shared/mcp-contract-fingerprint": sharedSource("mcp-contract-fingerprint"),
         "@work-intelligence/shared/port-failure": sharedSource("port-failure"),
         "@work-intelligence/shared/windows-system-tool": sharedSource("windows-system-tool"),
+        "@work-intelligence/schema/git-facts": fileURLToPath(new URL("../schema/src/git-facts.ts", import.meta.url)),
         "@work-intelligence/schema": fileURLToPath(new URL("../schema/src/index.ts", import.meta.url)),
       },
     },

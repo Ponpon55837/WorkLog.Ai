@@ -77,7 +77,8 @@ export function compressTimestamps(text) {
 }
 
 /**
- * Random directories replaced by their placeholders, also as a path is stored to compare it: in lower case.
+ * Random directories replaced by their placeholders, also as a path is stored to compare it: in lower case. The text is
+ * JSON, where the separator of Windows is written twice.
  * @param {string} text
  * @param {ReadonlyArray<readonly [string, string]>} placeholders
  * @returns {string}
@@ -85,7 +86,8 @@ export function compressTimestamps(text) {
 function replacePaths(text, placeholders) {
   let replaced = text;
   for (const [directory, placeholder] of placeholders)
-    for (const spelling of [directory, directory.toLowerCase()]) replaced = replaced.replaceAll(spelling, placeholder);
+    for (const spelling of [directory, directory.toLowerCase()])
+      replaced = replaced.replaceAll(JSON.stringify(spelling).slice(1, -1), placeholder);
   return replaced;
 }
 

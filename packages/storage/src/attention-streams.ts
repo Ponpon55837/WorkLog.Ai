@@ -11,7 +11,7 @@
 import { ATTENTION_KINDS, type AttentionKind, type AttentionReason } from "@work-intelligence/core";
 import { byRowid, throughIndex, type KeyedTable, type NamedReadIndex } from "./database-schema.js";
 import { MISSING_DETAILS_SQL, OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
-import { answersReportRequestSql } from "./report-versions.js";
+import { answeredReportRequestSql } from "./report-versions.js";
 import { byIdList, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 
 /** [priority, time, kind, walk_seq, position] */
@@ -99,12 +99,12 @@ function requestStream(
 ): AttentionStream {
   const synthesis = kind === "synthesis";
   // A report request is shown unless a later one answers it; a backfill request unless it is not the latest of its scope.
-  const later = synthesis
-    ? `${throughIndex("idx_report_synthesis_requests_scope", "b")} WHERE ${answersReportRequestSql("b", "t")}`
-    : `${throughIndex("idx_metadata_backfill_requests_scope", "b")}
+  const answered = synthesis
+    ? answeredReportRequestSql("t")
+    : `EXISTS (SELECT 1 FROM ${throughIndex("idx_metadata_backfill_requests_scope", "b")}
         WHERE b.project_id IS t.project_id AND b.status IN ('pending', 'processing', 'completed', 'failed', 'cancelled')
           AND b.scope_type = t.scope_type AND b.requested_at >= t.requested_at
-          AND (b.requested_at > t.requested_at OR b.id > t.id)`;
+          AND (b.requested_at > t.requested_at OR b.id > t.id))`;
   return {
     kind,
     reason,
@@ -117,7 +117,7 @@ function requestStream(
     clock: "text",
     where: (row) => `${row}status = '${reason}'`,
     unscoped: true,
-    holds: `NOT EXISTS (SELECT 1 FROM ${later})
+    holds: `NOT ${answered}
       AND NOT EXISTS (SELECT 1 FROM json_each(t.source_session_ids_json) j
         WHERE (SELECT s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
             AND (t.project_id IS NULL OR s.project_id = t.project_id)

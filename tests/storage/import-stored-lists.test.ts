@@ -558,13 +558,14 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
   });
 
-  it("M-1 (round 7): refuses on the first import a value that redaction lengthens past 2,000,000 characters", () => {
-    // Red team round 6 counterexample one: 1,998,000 characters are within the file's bound, redaction makes them
-    // 8,214,000, and the old import stored them and then refused its own export. A non-empty database stays as it was.
-    const value = 'cookie:="'.repeat(222_000);
-    expect(value).toHaveLength(1_998_000);
-    const { bundle } = source();
-    for (const path of IMPORT_PATHS) {
+  it.each(IMPORT_PATHS)(
+    "M-1 (round 7): refuses on the first import a value that redaction lengthens past 2,000,000 characters (%s)",
+    (path) => {
+      // Red team round 6 counterexample one: 1,998,000 characters are within the file's bound, redaction makes them
+      // 8,214,000, and the old import stored them and then refused its own export. A non-empty database stays as it was.
+      const value = 'cookie:="'.repeat(222_000);
+      expect(value).toHaveLength(1_998_000);
+      const { bundle } = source();
       const { store, db } = open();
       importThrough(path, store, bundle);
       const revision = store.getChangeToken().dataRevision;
@@ -572,14 +573,14 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
         (db.prepare("SELECT COUNT(*) AS n FROM project_data_import_audits").get() as { n: number }).n;
       const auditsBefore = audits();
       const changed = withValue(withValue(bundle, "sessions", "summary", value), "sessions", "title", "Changed title");
-      expect(() => importThrough(path, store, changed), path).toThrow(
+      expect(() => importThrough(path, store, changed)).toThrow(
         /tables\.sessions\[0\]\.summary 超過每個值 2,000,000 字元/,
       );
-      expect(store.getChangeToken().dataRevision, path).toBe(revision);
-      expect(audits(), path).toBe(auditsBefore);
-      expect(storedText(db, "sessions", "title"), path).toBe("Synthetic lease change");
-    }
-  });
+      expect(store.getChangeToken().dataRevision).toBe(revision);
+      expect(audits()).toBe(auditsBefore);
+      expect(storedText(db, "sessions", "title")).toBe("Synthetic lease change");
+    },
+  );
 
   it("M-1 (round 7): refuses on the first import a report presentation that redaction makes invalid", () => {
     // Red team round 6 counterexample two: a 297-character override title (the state allows 300) with a credential URL

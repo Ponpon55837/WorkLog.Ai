@@ -180,7 +180,8 @@ function marksOf({ id, lastConfirmedAt, lastConfirmedSessionId, review, possibly
  * The lists a context cuts to its byte budget beside the ranked ones, each a section of its own that carries what the
  * answer says the budget popped: the omission's count less the records another list already shows. A page's omission
  * counts paragraphs, so it proves a pop only by the page's name; the pending page's count also holds the items never
- * read, so its pops are the ids it lists or counts. Every total is what is shown plus what is said to be left out.
+ * read, so its pops are the ids it lists or counts. The written pages' omission, in this build, also holds the ones there
+ * was no room to read, so it only bounds the pops: each page must be named or counted. Every total is what is shown plus what is said to be left out.
  */
 function budgetedLists(result) {
   const omissionOf = (section) => (result.omitted ?? []).find((omission) => omission.section === section) ?? {};
@@ -200,18 +201,25 @@ function budgetedLists(result) {
   );
   const popped = Object.fromEntries(
     Object.keys(lists)
-      .filter((section) => section !== "relevant.knowledgePages")
+      .filter((section) => section !== "relevant.knowledgePages" && section !== "knowledgePages")
       .map((section) => {
         const { count = 0, duplicates = 0, ids = [], moreIds = 0 } = omissionOf(section);
         return [section, section === "pendingOutstandingItems" ? ids.length + moreIds : count - duplicates];
       }),
   );
   const pages = (omissionOf("relevant.knowledgePages").ids ?? []).map((slug) => `relevant.knowledgePages:${slug}`);
+  const written = omissionOf("knowledgePages");
   return {
     ids: listed.map(([, id]) => id),
     sections: listed.map(([section]) => section),
     popped,
-    omitted: { "relevant.knowledgePages": { named: pages, more: 0 } },
+    omitted: {
+      "relevant.knowledgePages": { named: pages, more: 0 },
+      knowledgePages: {
+        named: (written.ids ?? []).map((slug) => `knowledgePages:${slug}`),
+        more: written.moreIds ?? 0,
+      },
+    },
     facts: {
       pendingItemsAccounted: lists.pendingOutstandingItems.length + result.pendingOutstandingItemsOmitted,
       relevantItemsAccounted: outstanding.items.length + outstanding.omitted,

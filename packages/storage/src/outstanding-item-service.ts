@@ -673,7 +673,7 @@ export class OutstandingItemService {
     }
     return runReadTransaction(this.db, () => {
       const { picks, total, completeness } = relatedPendingAnswer(this.db, input);
-      const rows = prepared(this.db, baseSelect("")).all(idListJson(picks.map(({ id }) => id))) as OutstandingItemRow[];
+      const rows = this.rowsOfItems(picks.map(({ id }) => id));
       const byId = new Map(rows.map((row) => [row.id, row]));
       return {
         items: picks.map(({ id, possiblyDone, possibleDuplicateOf }) => ({
@@ -714,7 +714,7 @@ export class OutstandingItemService {
     }
     const admit = () => this.admitItems(itemIds);
     return writeAdmitted(this.db, admit, UNDER_LOCK, (): BatchUpdateOutstandingItemStatusResult => {
-      const rows = prepared(this.db, baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[];
+      const rows = this.rowsOfItems(itemIds);
       const byId = new Map(rows.map((row) => [row.id, row]));
       const invalidItemIds = itemIds.filter((id) => !byId.has(id));
       if (invalidItemIds.length) return { outcome: "rejected", reason: "invalid_items", invalidItemIds };
@@ -735,12 +735,7 @@ export class OutstandingItemService {
         updatedItemIds.push(id);
       }
       // Re-read so closedBy reflects the events just appended.
-      const fresh = new Map(
-        (prepared(this.db, baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[]).map((row) => [
-          row.id,
-          row,
-        ]),
-      );
+      const fresh = new Map(this.rowsOfItems(itemIds).map((row) => [row.id, row]));
       return {
         outcome: "outstanding_items_updated",
         items: itemIds.map((id) => toOutstandingItem(fresh.get(id) ?? byId.get(id)!)),
@@ -1227,7 +1222,11 @@ export class OutstandingItemService {
     return { resolvedIds, unresolvedIds: requestedIds.filter((id) => !resolved.has(id)) };
   }
 
+  private rowsOfItems(itemIds: readonly string[]): OutstandingItemRow[] {
+    return prepared(this.db, baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[];
+  }
+
   private getRow(itemId: string): OutstandingItemRow | undefined {
-    return prepared(this.db, baseSelect("")).get(idListJson([itemId])) as OutstandingItemRow | undefined;
+    return this.rowsOfItems([itemId])[0];
   }
 }

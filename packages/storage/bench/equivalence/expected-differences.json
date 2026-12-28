@@ -439,13 +439,13 @@
   "getContext (no focus)": {
     "allowed": ["old_dropped", "old_extra", "budget_moved"],
     "issue": "#659, #737",
-    "why": "The pages that wait for new work: the base build listed every one, this build the first ten, those not saved for longest first, and counts the rest (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516). Truth (waiting-truth.mjs): exactly those ten in that order, and shown + morePagesWaiting = the pages with three or more later Sessions; the others are old_extra. An unfinished item already shown under its Session is not repeated in the column beside them, so the column's five hold one more (6609caa3c, #737): the one more is old_dropped, and none the base build showed is missing. The room the page list gives back holds more of the recent lists, by exactly the number the base build said its budget popped (budget_moved).",
+    "why": "The pages that wait for new work: the base build listed every one, this build the first ten, those not saved for longest first, and counts the rest (docs/mcp-tools.md, pendingRequests.knowledgePages; 8677de516). Truth (waiting-truth.mjs): exactly those ten in that order, and shown + morePagesWaiting = the pages with three or more later Sessions; the others are old_extra. An unfinished item already shown under its Session is not repeated in the column beside them, so the column's five hold one more (6609caa3c, #737): the one more is old_dropped, and none the base build showed is missing. The room the page list gives back holds more of the recent lists, by exactly the number the base build said its budget popped (budget_moved). At S that is one row fewer than the page list gave back: saying which written pages were left out takes its room (be6db6774).",
     "exact": {
       "W": {},
       "S": {
         "old_dropped": 1,
         "old_extra": 11,
-        "budget_moved": 6
+        "budget_moved": 5
       },
       "M": {
         "old_dropped": 1,

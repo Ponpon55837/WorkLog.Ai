@@ -3,7 +3,7 @@ import type { ProjectDataTable } from "@work-intelligence/core";
 import { AgentReviewService } from "./agent-review-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
-import { OPEN_STATUSES } from "./request-merge.js";
+import { OPEN_STATUSES } from "./request-statuses.js";
 import type { StoredTimeHashCarrier } from "./schema-migrations.js";
 
 /*

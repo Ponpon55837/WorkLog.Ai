@@ -83,14 +83,27 @@ function sourceIdsOf(
   );
 }
 
+/** A written page the text had no room for. */
+export interface LeftOutKnowledgePage {
+  slug: string;
+  needsReview: boolean;
+}
+
+export interface KnowledgePageDigests {
+  pages: KnowledgePageDigest[];
+  leftOut: readonly LeftOutKnowledgePage[];
+}
+
 /**
- * `pages` in the order they are shown, written ones only. No page is taken once the text is full, and `recordsOf` gives
- * the records of those shown, in their order.
+ * `pages` in the order they are shown, written ones only. No page is taken once the text is full; `recordsOf` gives the
+ * records of those shown, in their order, and `leftOutOf`, asked only then, the pages that are not among them.
+ * Written pages = shown ⊎ left out.
  */
 export function digestKnowledgePages(
   pages: Iterable<PageBodyRow>,
   recordsOf: (shown: readonly PageBodyRow[]) => readonly KnowledgePageRecord[],
-): KnowledgePageDigest[] {
+  leftOutOf: (shown: readonly PageBodyRow[]) => readonly LeftOutKnowledgePage[],
+): KnowledgePageDigests {
   const shown: Array<{ page: PageBodyRow; content: string; truncated: boolean }> = [];
   let remaining = DIGEST_TOTAL_CHARS;
   for (const page of pages) {
@@ -102,10 +115,12 @@ export function digestKnowledgePages(
     remaining -= text.length;
     if (remaining <= 0) break;
   }
-  const records = recordsOf(shown.map(({ page }) => page));
+  const rows = shown.map(({ page }) => page);
+  const records = recordsOf(rows);
+  const leftOut = remaining <= 0 ? leftOutOf(rows) : [];
   const sourceIds = sourceIdsOf(records);
   let remainingReviewSources = DIGEST_REVIEW_SOURCE_LIMIT;
-  return records.map((page, index) => {
+  const digests = records.map((page, index): KnowledgePageDigest => {
     const { content, truncated } = shown[index]!;
     const reviewSections = page.needsReview
       ? limitKnowledgePageReviewSections(page.reviewSections ?? [], remainingReviewSources)
@@ -123,4 +138,5 @@ export function digestKnowledgePages(
       ...(page.needsReview ? { needsReview: true, reviewSections } : {}),
     };
   });
+  return { pages: digests, leftOut };
 }

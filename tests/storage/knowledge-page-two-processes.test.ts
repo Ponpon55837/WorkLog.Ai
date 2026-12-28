@@ -149,6 +149,8 @@ describe("the state of the Knowledge pages with two processes", () => {
       read();
       if (Date.now() > until) throw new Error("The other process imported nothing.");
     }
+    // A commit is seen before its write lock is given back, and a slice does not wait for the lock.
+    await other.ended();
     settle(world.db, KNOWLEDGE_PAGE_STATE, 7);
     read();
     reader.close();

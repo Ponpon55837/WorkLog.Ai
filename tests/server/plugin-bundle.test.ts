@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -7,14 +7,20 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
+import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { bundleGroups } from "../../scripts/build-plugin.mjs";
+// @ts-expect-error the bundler options live in a plain .mjs script with no declaration file
+import { bundleOptions } from "../../scripts/build-plugin.mjs";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { hookSandbox } from "../helpers/hook-sandbox.js";
 import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.js";
 
@@ -37,6 +43,15 @@ const SKILL_GUIDES = readdirSync(join(repositoryRoot, ".agents/skills/work-intel
   .sort()
   .map((name) => `references/${name}`);
 const REPORT_WRITING_FILES = ["SKILL.md", "references/en.md", "references/zh-TW.md"];
+/**
+ * A hook is a new process for every message, so what it loads is what it costs: the gate and the database read. What
+ * only a folder under no registered root needs (followed-checkout and what it reaches) is loaded then.
+ */
+const NOT_FOR_A_HOOK =
+  /node_modules\/|packages\/schema\/|packages\/core\/src\/index\.ts|packages\/project-policy\/|packages\/storage\/src\/(?:store|[^/]*-service|followed-checkout|checkout-location|observation-stamp|project-repository|database-schema)\.ts/;
+const HOOK_CEILING_BYTES = 65_000;
+/** Every Agent session starts its own MCP server, and compiling the bundle is most of that start. */
+const MCP_CEILING_BYTES = 4_450_000;
 let output: string;
 
 function testTemporaryRoot(): string {
@@ -107,6 +122,64 @@ function zipEntry(zip: Buffer, name: string): Buffer {
   const compressedSize = zip.readUInt32LE(headerAt + 18);
   const dataAt = nameAt + zip.readUInt16LE(headerAt + 26) + zip.readUInt16LE(headerAt + 28);
   return inflateRawSync(zip.subarray(dataAt, dataAt + compressedSize));
+}
+
+/** The source modules a process has loaded once the entry's shell has imported its main: every static import from there. */
+async function loadedAtStart(entry: string): Promise<{ modules: string[]; builtins: string[]; bytes: number }> {
+  const options = bundleOptions as Record<string, unknown>;
+  // Built with the entries it ships beside: what they use of a shared module lands in this entry's chunks too.
+  const groups = bundleGroups(["index", "finalize-reminder", "codex-finalize-reminder"]);
+  const group = groups.find((entries) => entries.includes(entry))!;
+  const { metafile } = await build({
+    ...options,
+    absWorkingDir: repositoryRoot,
+    entryPoints: group.map((name) => `apps/mcp/src/${name}.ts`),
+    outdir: join(repositoryRoot, "virtual"),
+    write: false,
+    metafile: true,
+    logLevel: "silent",
+  });
+  const outputs = metafile.outputs;
+  const shell = Object.keys(outputs).find((path) => outputs[path]?.entryPoint === `apps/mcp/src/${entry}.ts`)!;
+  const loaded = new Set<string>();
+  const waiting = [shell];
+  while (waiting.length > 0) {
+    const path = waiting.pop()!;
+    if (loaded.has(path)) continue;
+    loaded.add(path);
+    for (const next of outputs[path]!.imports) {
+      if (!next.external && (next.kind === "import-statement" || path === shell)) waiting.push(next.path);
+    }
+  }
+  const chunks = [...loaded].map((path) => outputs[path]!);
+  return {
+    modules: chunks.flatMap((chunk) => Object.keys(chunk.inputs)),
+    builtins: chunks.flatMap((chunk) => chunk.imports.filter((next) => next.external).map((next) => next.path)),
+    bytes: chunks.reduce((sum, chunk) => sum + chunk.bytes, 0),
+  };
+}
+
+/** A followed linked worktree of a tracked project, with an edit in it: the one place a hook loads more to answer. */
+async function followedWorktree(base: string) {
+  const project = join(base, "project");
+  const worktree = join(base, "worktree");
+  mkdirSync(project);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args]);
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("worktree", "add", "-q", worktree);
+  const database = join(base, "hooks.sqlite");
+  const store = new WorkIntelligenceStore(database);
+  const added = store.addProject("Followed", project);
+  store.updateProject(added.id, { status: "tracked" });
+  await store.setProjectFollowWorktrees(added.id, true);
+  store.close();
+  const transcript = join(base, "transcript.jsonl");
+  const edit = { type: "tool_use", name: "Edit", input: { file_path: join(worktree, "a.ts") } };
+  writeFileSync(transcript, `${JSON.stringify({ type: "assistant", message: { content: [edit] } })}\n`);
+  const event = { session_id: "s", cwd: worktree, transcript_path: transcript, hook_event_name: "Stop" };
+  return { database, input: JSON.stringify(event) };
 }
 
 function copyPlugin(home: string): string {
@@ -290,5 +363,73 @@ describe("pnpm build:plugin", () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  }, 60_000);
+});
+
+describe("what a started entry has loaded", () => {
+  it.each(["finalize-reminder", "codex-finalize-reminder"])(
+    "%s loads only what reading the registered roots takes",
+    async (entry) => {
+      const { modules, builtins, bytes } = await loadedAtStart(entry);
+      expect(modules).toContain("packages/storage/src/database-open.ts");
+      expect(modules.filter((module) => NOT_FOR_A_HOOK.test(module) && !module.endsWith("/git-facts.ts"))).toEqual([]);
+      expect(builtins).not.toContain("node:child_process");
+      expect(bytes).toBeLessThan(HOOK_CEILING_BYTES);
+    },
+    60_000,
+  );
+
+  it("the hooks answer in a followed worktree, loading what that takes from the built files", async () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-followed-")));
+    try {
+      const { database, input } = await followedWorktree(base);
+      const temporary = join(base, "tmp");
+      mkdirSync(temporary);
+      const env = environmentFor(base, {
+        WORK_INTELLIGENCE_DB: database,
+        TMPDIR: temporary,
+        TMP: temporary,
+        TEMP: temporary,
+      });
+      const script = join(output, "work-intelligence/server/apps/mcp/dist/finalize-reminder.js");
+      const run = spawnSync(process.execPath, [script], { input, env, encoding: "utf8", timeout: PROCESS_TIMEOUT_MS });
+      expect(JSON.parse(run.stdout || "null")).toMatchObject({ decision: "block" });
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it.each(["finalize-reminder.js", "codex-finalize-reminder.js"])(
+    "%s asks the system its language only when it has something to say",
+    (file) => {
+      const sandbox = hookSandbox();
+      try {
+        const env = sandbox.environment();
+        rmSync(join(env.WORK_INTELLIGENCE_CONFIG_DIR!, "display-language.json"));
+        const probe = join(env.HOME!, "count-intl.mjs");
+        writeFileSync(
+          probe,
+          `const Real = Intl.DateTimeFormat;
+Intl.DateTimeFormat = function (...args) { process.stderr.write("asked\\n"); return Reflect.construct(Real, args); };\n`,
+        );
+        env.NODE_OPTIONS = `--import=${pathToFileURL(probe).href}`;
+        const script = join(output, "work-intelligence/server/apps/mcp/dist", file);
+        const spoken = sandbox.run(script, { env });
+        expect(spoken.stdout).toContain('"block"');
+        expect(spoken.stderr).toContain("asked");
+        // The same Stop again: the reminder was given, so this one says nothing.
+        const silent = sandbox.run(script, { env });
+        expect([silent.status, silent.stdout, silent.stderr]).toEqual([0, "", ""]);
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    60_000,
+  );
+
+  it("the MCP server stays under its ceiling", async () => {
+    const { modules, bytes } = await loadedAtStart("index");
+    expect(modules).toContain("apps/mcp/src/server.ts");
+    expect(bytes).toBeLessThan(MCP_CEILING_BYTES);
   }, 60_000);
 });

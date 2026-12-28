@@ -1,5 +1,4 @@
-import { renameSync } from "node:fs";
-import { rename } from "node:fs/promises";
+import { promises, renameSync } from "node:fs";
 
 /** Errors a Windows file lock raises while an antivirus scanner or the search indexer briefly holds a file. */
 const RETRYABLE_CODES: ReadonlySet<string> = new Set(["EBUSY", "EPERM", "EACCES"]);
@@ -32,7 +31,7 @@ export interface RenameRetryOptions {
 
 export async function renameWithRetry(from: string, to: string, options: RenameRetryOptions = {}): Promise<void> {
   const {
-    rename: move = rename,
+    rename: move = promises.rename,
     sleep = (milliseconds) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)),
     delays = RETRY_DELAYS_MS,
   } = options;

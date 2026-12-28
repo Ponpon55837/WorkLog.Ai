@@ -180,8 +180,14 @@ export function templateRow(database, sql, ...parameters) {
  * The rows that hold a hash over stored time text (B32 round 6, S-g), written through `store` on a file the base build
  * opens: per tracked project, an open cleanup request with its snapshot and an open Agent review request. Written after
  * a variant's respelling, each hash is over the spelling the file holds, as 1.7 took it, so migration 57 has every one of
- * them to carry. Returns the rows per holder, in the order of the storage's `STORED_TIME_HASHES`: cleanup snapshot rows,
- * review items.
+ * them to read. Returns the rows per holder, in the order of the storage's `STORED_TIME_HASHES` (cleanup snapshot rows,
+ * review items): `held`, and of those `carried`, the ones still current after the upgrade.
+ *
+ *   carried(snapshot row) always;  carried(review item) <=> not (kind = knowledge and later > 0)
+ *
+ * `later` is how many Sessions changed what the Knowledge covers. 1.7 hashed that number, this build each of those
+ * Sessions, and the two agree on none only. A request takes a Knowledge that is contradicted or has `later > 0`, so one
+ * that is not contradicted has it.
  */
 export function addHashHolders(store, database) {
   const projects = database.prepare("SELECT id, root_path FROM projects WHERE status = 'tracked' ORDER BY id").all();
@@ -190,12 +196,16 @@ export function addHashHolders(store, database) {
     store.requestAgentReview({ projectRoot: project.root_path, idempotencyKey: `holder-review-${project.id}` });
   }
   const count = (sql) => database.prepare(sql).get().n;
-  return [
-    count(`SELECT count(*) AS n FROM outstanding_cleanup_request_items ci JOIN outstanding_cleanup_requests r
-      ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review')`),
-    count(`SELECT count(*) AS n FROM agent_review_request_items i JOIN agent_review_requests r
-      ON r.id = i.request_id AND r.status IN ('pending', 'processing', 'failed') WHERE i.outcome IS NULL`),
-  ];
+  const snapshotRows = count(`SELECT count(*) AS n FROM outstanding_cleanup_request_items ci
+    JOIN outstanding_cleanup_requests r ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review')`);
+  const reviewItems = `SELECT count(*) AS n FROM agent_review_request_items i JOIN agent_review_requests r
+    ON r.id = i.request_id AND r.status IN ('pending', 'processing', 'failed') WHERE i.outcome IS NULL`;
+  const forLaterWork = `i.item_kind = 'knowledge'
+    AND (SELECT review_json FROM knowledge WHERE id = i.item_id) IS NULL`;
+  return {
+    held: [snapshotRows, count(reviewItems)],
+    carried: [snapshotRows, count(`${reviewItems} AND NOT (${forLaterWork})`)],
+  };
 }
 
 /**
@@ -235,6 +245,30 @@ export async function listTheirOwnRows({ store, databasePath, repositoryRoot }) 
  * generator names (`knowledge<n>`, `page<n>`, `pageSlug<n>`).
  * @typedef {{ projects: Array<{ id: string, root: string, name: string }>, hotPath: string, coldPath: string, coldProjectIndex: number, sessionIds?: string[], newestSessionIds?: string[], wideSessionId?: string, [named: string]: unknown }} ScaleRefs
  */
+
+/**
+ * One date of a project, asked for in two calendars: every request of the first failed, and then as many of the second
+ * were completed. Only the last failed one waits, and to find that no later one answers it must not read the second
+ * calendar's requests once for each of the first's: one statement does it, so the attention case's `vmSteps` are what
+ * shows it, not its executions or rows. A build whose requests carry no calendar (the equivalence base) cannot be asked
+ * for two, so its file gets none of them.
+ */
+function addRequestsOfTwoCalendars(database, projectId, count) {
+  const calendars = database.prepare(
+    "SELECT 1 FROM pragma_table_info('report_synthesis_requests') WHERE name = 'calendar_key'",
+  );
+  if (!calendars.get()) return;
+  const add = database.prepare(
+    `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, project_id, period, range_from, range_to,
+       status, requested_at, completed_at, source_session_ids_json, calendar_json, calendar_key)
+     VALUES (?1, ?1, 'project', ?2, 'day', ?3, ?3, ?4, ?5, ?5, '[]', '{}', ?6)`,
+  );
+  for (const [calendar, status] of ["failed", "completed"].entries())
+    for (let request = 0; request < count; request += 1) {
+      const at = new Date(START_MS + (calendar * count + request) * 1_000).toISOString();
+      add.run(`rsr-2-${calendar}-${request}`, projectId, at.slice(0, 10), status, at, `synthetic-${calendar}`);
+    }
+}
 
 /**
  * @param {{ tier: string, directory: string, repositoryRoot: string, log?: (message: string) => void }} options
@@ -607,6 +641,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
       addSynthesisRequest.run(`rsr-1-${request}`, `rsr-1-${request}`, projects[1].id, day, day, at, at);
       addBackfillRequest.run(`mbr-1-${request}`, `mbr-1-${request}`, projects[1].id, at, at);
     }
+    addRequestsOfTwoCalendars(database, projects[2].id, spec.agentRequests);
     const linkTemplate = {
       id: "",
       session_id: "",

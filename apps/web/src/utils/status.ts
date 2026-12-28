@@ -345,6 +345,7 @@ export const agentReviewPageStateVisual: Record<AgentReviewPageState, StatusVisu
   checked: visual("done", Check, "status.agentReviewPageChecked"),
   pending: visual("attention", Clock3, "status.agentReviewPagePending"),
   unchanged: visual("neutral", CircleMinus, "status.agentReviewPageUnchanged"),
+  unconfirmed: visual("neutral", CircleDashed, "status.agentReviewPageUnconfirmed"),
 };
 
 export const outstandingCleanupRequestVisual: Record<OutstandingCleanupRequestStatus, StatusVisual> = {

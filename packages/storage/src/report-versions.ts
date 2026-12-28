@@ -9,6 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { throughIndex } from "./database-schema.js";
 import { compareSqlText } from "./sql-text-order.js";
 
 /** The columns a version's group is made of, on a request, a summary and a record alike. Every comparison is `IS`. */
@@ -39,16 +40,27 @@ export function reportGroupParameters(group: ReportGroup): Array<string | null> 
 }
 
 /**
- * SQL: request `later` answers request `earlier` (aliases) — the same project, period and dates, `earlier` has no
- * calendar or the same calendar as `later`, and `later` was made after it in (requested_at, id) order.
+ * SQL: a request later than `request` (alias) in (requested_at, id) order answers it: one of its group or, when it has
+ * no calendar, one of any calendar of its project, period and dates. Its own group is one seek. The other calendars are
+ * asked only for the newest request without one: each key is found from the one before it and asked with one seek, so no
+ * request of another calendar is passed over.
  */
-export function answersReportRequestSql(later: string, earlier: string): string {
-  const columns = REPORT_GROUP_COLUMNS.filter((column) => column !== "calendar_key");
-  return [
-    ...columns.map((column) => `${later}.${column} IS ${earlier}.${column}`),
-    `(${earlier}.calendar_key IS NULL OR ${later}.calendar_key IS ${earlier}.calendar_key)`,
-    `(${later}.requested_at > ${earlier}.requested_at OR (${later}.requested_at = ${earlier}.requested_at AND ${later}.id > ${earlier}.id))`,
-  ].join(" AND ");
+export function answeredReportRequestSql(request: string): string {
+  const index = "idx_report_synthesis_requests_scope";
+  const scope = (alias: string) =>
+    REPORT_GROUP_COLUMNS.filter((column) => column !== "calendar_key")
+      .map((column) => `${alias}.${column} IS ${request}.${column}`)
+      .join(" AND ");
+  const later = (alias: string) => `(${alias}.requested_at, ${alias}.id) > (${request}.requested_at, ${request}.id)`;
+  const nextKey = (after: string) => `(SELECT n.calendar_key FROM ${throughIndex(index, "n")}
+    WHERE ${scope("n")} AND n.calendar_key ${after} ORDER BY n.calendar_key LIMIT 1)`;
+  return `(EXISTS (SELECT 1 FROM ${throughIndex(index, "b")}
+      WHERE ${sameReportGroupSql("b", request)} AND ${later("b")})
+    OR ${request}.calendar_key IS NULL AND EXISTS (
+      WITH RECURSIVE calendars(key) AS (
+        SELECT ${nextKey(">= ''")} UNION ALL SELECT ${nextKey("> calendars.key")} FROM calendars WHERE key IS NOT NULL)
+      SELECT 1 FROM calendars CROSS JOIN ${throughIndex(index, "b")}
+      WHERE ${scope("b")} AND b.calendar_key = calendars.key AND ${later("b")}))`;
 }
 
 /** The key of a stored calendar text: the group column a request and its versions carry. */

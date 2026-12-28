@@ -145,7 +145,7 @@ describe("finalize receipt invariants", () => {
     }
   });
 
-  it("counts a finalized receipt whose id is left out as finalized in both reminder hooks", () => {
+  it("counts a finalized receipt whose id is left out as finalized in both reminder hooks", async () => {
     const { pick, chance } = seeded(11);
     const { input, result } = randomResult(pick, chance);
     result.session.id = "w".repeat(91);
@@ -155,7 +155,7 @@ describe("finalize receipt invariants", () => {
     expect(isFinalizedPayload(text)).toBe(true);
 
     const removed: string[] = [];
-    trackPostToolUse(
+    await trackPostToolUse(
       {
         session_id: "codex-wide",
         cwd: "/tracked",
@@ -167,12 +167,12 @@ describe("finalize receipt invariants", () => {
         },
       } as never,
       {
-        isTrackedWorkspace: () => true,
+        isTrackedWorkspace: async () => true,
         markerPaths: () => ({ dirty: "dirty", reminded: "reminded", segment: "segment", preDenied: "preDenied" }),
         removeMarker: (path: string) => removed.push(path),
         markerExists: () => true,
         createMarker: () => true,
-        hasTrackedFiles: () => true,
+        hasTrackedFiles: async () => true,
       } as never,
     );
     expect(removed.sort()).toEqual(["dirty", "preDenied", "reminded", "segment"]);

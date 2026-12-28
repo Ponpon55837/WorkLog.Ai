@@ -1,14 +1,9 @@
 /** The written Knowledge pages a start-of-work context shows or searches. */
 import type { DatabaseSync } from "node:sqlite";
-import {
-  KNOWLEDGE_PAGE_DEFAULTS,
-  type KnowledgePageDigest,
-  type KnowledgePageRecord,
-  type KnowledgePageSection,
-} from "@work-intelligence/core";
+import { KNOWLEDGE_PAGE_DEFAULTS, type KnowledgePageRecord, type KnowledgePageSection } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { keptCounts } from "./knowledge-page-counts.js";
-import { digestKnowledgePages } from "./knowledge-page-digest.js";
+import { digestKnowledgePages, type KnowledgePageDigests, type LeftOutKnowledgePage } from "./knowledge-page-digest.js";
 import {
   PAGE_BODY_COLUMNS,
   PAGE_COLUMNS,
@@ -59,7 +54,9 @@ export interface KnowledgePageText {
   needsReview: boolean;
 }
 
-type PageTextRow = Pick<PageRow, (typeof TEXT_COLUMNS)[number]>;
+type PageKey = Pick<PageRow, "id" | "project_id">;
+/** What tells whether a source of a page changed while the kept state is behind. */
+type PageSourceRow = Pick<PageRow, "id" | "project_id" | "sections_json" | "sourced_through" | "source_marks_json">;
 
 /** The pages of `projectIds`: by project, the default pages in their order, then the others by their creation. */
 export function readPagesInOrder<Column extends keyof PageRow>(
@@ -86,13 +83,24 @@ export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow
     .all(idListJson(ids)) as PageRow[];
 }
 
-/** Which of `rows` have a source to check: from the kept state, or from the sources while it is behind. */
-function pagesToReview(db: DatabaseSync, rows: readonly PageTextRow[]): (row: PageTextRow) => boolean {
+/**
+ * Which of `rows` have a source to check: from the kept state, or from the sources while it is behind, which `sourcesOf`
+ * gives.
+ */
+function pagesToReview<Row extends PageKey>(
+  db: DatabaseSync,
+  rows: readonly Row[],
+  sourcesOf: (rows: readonly Row[]) => readonly PageSourceRow[],
+): (row: Row) => boolean {
   const kept = keptCounts(db, rows);
   if (kept) return (row) => kept.get(row.id)?.stale === true;
-  const sections = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
-  const cited = readCitedSources(db, rows, sections);
-  return (row) => reviewSectionsOf(row, sections.get(row.id)!, cited).length > 0;
+  const sources = sourcesOf(rows);
+  const sections = new Map(sources.map((row) => [row.id, parseStoredSections(row.sections_json)]));
+  const cited = readCitedSources(db, sources, sections);
+  const stale = new Set(
+    sources.filter((row) => reviewSectionsOf(row, sections.get(row.id)!, cited).length > 0).map(({ id }) => id),
+  );
+  return (row) => stale.has(row.id);
 }
 
 export class KnowledgeContextPages {
@@ -102,11 +110,19 @@ export class KnowledgeContextPages {
     private readonly pages: { catchUp(): void; records(rows: readonly PageBodyRow[]): KnowledgePageRecord[] },
   ) {}
 
-  /** The first pages of a project as far as their text fits. Cost: the text of the default pages, and the pages shown. */
-  public digests(projectId: string): KnowledgePageDigest[] {
+  /**
+   * The first pages of a project as far as their text fits, and which did not. Cost: the text of the default pages and
+   * the pages shown; when the text is full, also the slugs of the others, through the project's index, and whether each
+   * has a source to check (their text is read only while the kept state is behind).
+   */
+  public digests(projectId: string): KnowledgePageDigests {
     this.pages.catchUp();
     return runReadTransaction(this.db, () =>
-      digestKnowledgePages(this.inTurn(projectId), (shown) => this.pages.records(shown)),
+      digestKnowledgePages(
+        this.inTurn(projectId),
+        (shown) => this.pages.records(shown),
+        (shown) => this.leftOut(projectId, shown),
+      ),
     );
   }
 
@@ -132,6 +148,25 @@ export class KnowledgeContextPages {
     } while (rows.length === DIGEST_BATCH);
   }
 
+  /** The written pages of a project that are not among `shown`, in the order `inTurn` gives them. */
+  private leftOut(projectId: string, shown: readonly PageBodyRow[]): LeftOutKnowledgePage[] {
+    const rows = prepared(
+      this.db,
+      `SELECT k.id, k.project_id, k.slug FROM ${throughIndex("idx_knowledge_pages_project_walk", "k")}
+       WHERE k.project_id = ? AND k.version > 0 AND k.id NOT IN (SELECT value FROM json_each(?))
+       ORDER BY k.walk_seq`,
+    ).all(projectId, idListJson(shown.map(({ id }) => id))) as Array<PageKey & { slug: string }>;
+    if (rows.length === 0) return [];
+    rows.sort((left, right) => defaultPlace(left.slug) - defaultPlace(right.slug));
+    const needsReview = pagesToReview(this.db, rows, (behind) =>
+      readPagesById(
+        this.db,
+        behind.map(({ id }) => id),
+      ),
+    );
+    return rows.map((row) => ({ slug: row.slug, needsReview: needsReview(row) }));
+  }
+
   /** The written pages of a project, or of every tracked one, in the order they are listed. Once per context. */
   public texts(projectId?: string): KnowledgePageText[] {
     const shared = this.readScope.mapOf<KnowledgePageText[]>(PAGE_TEXTS);
@@ -144,7 +179,7 @@ export class KnowledgeContextPages {
         ? [projectId]
         : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map(({ id }) => id);
       const rows = readPagesInOrder(this.db, projectIds, TEXT_COLUMNS).filter((row) => row.version > 0);
-      const needsReview = pagesToReview(this.db, rows);
+      const needsReview = pagesToReview(this.db, rows, (behind) => behind);
       return rows.map((row) => ({
         id: row.id,
         projectId: row.project_id,

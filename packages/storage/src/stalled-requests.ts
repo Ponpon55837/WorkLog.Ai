@@ -7,7 +7,7 @@ import type { Refusal } from "./policy-helper.js";
 import { prepared } from "./prepared-statements.js";
 import { TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { type GaveUp, runReadUpkeep } from "./read-upkeep.js";
-import { openStatusSql } from "./request-merge.js";
+import { openStatusSql } from "./request-statuses.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;

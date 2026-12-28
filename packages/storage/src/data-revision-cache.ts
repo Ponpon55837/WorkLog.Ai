@@ -6,8 +6,8 @@ const MAX_CACHED_KEYS = 64;
 
 const databaseIds = new WeakMap<DatabaseSync, string>();
 
-/** The revision of each read snapshot, which every cache read in it goes by. */
-const snapshotRevisions = new WeakMap<object, string>();
+/** The revision each read snapshot is of, asked for once: nothing read under it can change. */
+const snapshotRevisions = new WeakMap<object, string | undefined>();
 
 /**
  * @internal test-only. The statement that reads the identity. One source: `readConnectionDatabaseId` runs it, and the
@@ -59,9 +59,7 @@ export class DataRevisionCache<T> {
 
   public get(key: string, compute: () => T, cacheable: (value: T) => boolean = () => true): T {
     const revisionKey = this.currentRevision();
-    if (revisionKey === undefined) {
-      return compute();
-    }
+    if (revisionKey === undefined) return this.unkept(key, compute);
     if (revisionKey !== this.revisionKey) {
       this.values.clear();
       this.revisionKey = revisionKey;
@@ -110,9 +108,13 @@ export class DataRevisionCache<T> {
     if (!this.db.isTransaction) return this.readRevisionKey();
     const snapshot = readSnapshot(this.db);
     if (!snapshot) return undefined;
-    const revisionKey = snapshotRevisions.get(snapshot) ?? this.readRevisionKey();
-    if (revisionKey !== undefined) snapshotRevisions.set(snapshot, revisionKey);
-    return revisionKey;
+    if (!snapshotRevisions.has(snapshot)) snapshotRevisions.set(snapshot, this.readRevisionKey());
+    return snapshotRevisions.get(snapshot);
+  }
+
+  /** The value where none may be kept by revision. */
+  protected unkept(_key: string, compute: () => T): T {
+    return compute();
   }
 
   private readRevisionKey(): string | undefined {

@@ -280,9 +280,9 @@ export function registerToolContractsResource(
   server: McpServer,
   operations: readonly AgentToolContractOperation[],
 ): void {
-  const index = buildToolContractIndex(operations);
-  const contracts = new Map(operations.map((operation) => [operation.name, buildOperationContract(operation)]));
-  const operationNames = [...contracts.keys()];
+  // Converting every schema to JSON Schema costs tens of milliseconds, so it waits for a read of these resources.
+  const byName = new Map(operations.map((operation) => [operation.name, operation]));
+  const operationNames = [...byName.keys()];
 
   server.registerResource(
     "tool-contracts",
@@ -293,7 +293,9 @@ export function registerToolContractsResource(
         "Operation ids with titles; read an operation's full contract at tool-contracts/<operation> before first use.",
       mimeType: "text/markdown",
     },
-    async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: index }] }),
+    async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: buildToolContractIndex(operations) }],
+    }),
   );
 
   server.registerResource(
@@ -311,9 +313,9 @@ export function registerToolContractsResource(
     },
     async (uri, variables) => {
       const operation = variables.operation;
-      const text = typeof operation === "string" ? contracts.get(operation) : undefined;
-      if (!text) throw new Error("Unknown Work Intelligence operation contract.");
-      return { contents: [{ uri: uri.href, mimeType: "text/markdown", text }] };
+      const contract = typeof operation === "string" ? byName.get(operation) : undefined;
+      if (!contract) throw new Error("Unknown Work Intelligence operation contract.");
+      return { contents: [{ uri: uri.href, mimeType: "text/markdown", text: buildOperationContract(contract) }] };
     },
   );
 }

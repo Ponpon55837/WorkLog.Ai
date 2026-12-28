@@ -16,7 +16,7 @@ import type {
   OutstandingItemRejectionCode,
   WorkSessionRecord,
 } from "../../packages/core/src/index.js";
-import { firstWriteAnswer, type LeftOutNow } from "../../packages/storage/src/finalize-first-write.js";
+import { firstWriteAnswer, leftOut, type LeftOutNow } from "../../packages/storage/src/finalize-first-write.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
@@ -714,5 +714,85 @@ describe("a record with no readable entry", () => {
     });
     here.store.importProjectData({ bundle, strategy: "newer-wins" } as never);
     expectSaidAgain(here, input, first);
+  });
+});
+
+/** A Session in a project of its own, so that the project can be paused while the call is made. */
+function parented() {
+  const { here, owner } = world();
+  const other = here.project("other");
+  const parent = here.finalize(other, "parent", { completedAt: at(1), files: ["src/a.ts"] });
+  const relationsOf = (sessionId: string) =>
+    here.db
+      .prepare("SELECT relation FROM session_links WHERE session_id = ? AND removed_at IS NULL")
+      .all(sessionId)
+      .map((row) => row.relation);
+  return { here, owner, other, parent, relationsOf };
+}
+
+describe("a Session named as the parent and as related", () => {
+  it.each([
+    ["first", [0, 1, 2]],
+    ["in the middle", [1, 0, 2]],
+    ["twice", [0, 1, 0]],
+  ])("is written once, as the parent, with it %s among the related", (_, order) => {
+    const { here, owner, parent, relationsOf } = parented();
+    const ids = [parent, "fictional-a", "fictional-b"];
+    const relatedSessionIds = order.map((index) => ids[index]!);
+    const input = request(owner, { parentSessionId: parent, relatedSessionIds });
+    const first = send(here.store, input);
+    expect(relationsOf(first.session.id)).toEqual(["continues"]);
+    expectSaidAgain(here, input, first);
+  });
+
+  it("ends the same whether it is written at once or by the call that was refused and then made good", () => {
+    const { here, owner, other, parent, relationsOf } = parented();
+    here.store.updateProject(other.id, { status: "paused" });
+    const input = request(owner, { parentSessionId: parent, relatedSessionIds: [parent] });
+    const first = send(here.store, input);
+    expect(first.referenceWarnings).toEqual([{ id: parent, list: "parentSessionId", code: "related_not_tracked" }]);
+    expectSaidAgain(here, input, first);
+    here.store.updateProject(other.id, { status: "tracked" });
+    const sessionId = first.session.id;
+    here.store.linkSessions({ sessionId, relatedSessionId: parent, relation: "continues", linked: true });
+    expect(relationsOf(sessionId)).toEqual(["continues"]);
+    expectSaidAgain(here, input, first, { referenceWarnings: undefined });
+  });
+
+  it("reads a kept entry that refused both namings as one refusal of the parent", () => {
+    const input = { parentSessionId: GONE, relatedSessionIds: [GONE, "fictional-other", GONE] };
+    const kept = {
+      links: [0, 1, 2, 3].map((position) => [position, "related_not_found"] as const),
+    };
+    expect(leftOut(input as never, kept as never, {} as never).links).toEqual([
+      { id: GONE, list: "parentSessionId", relation: "continues", code: "related_not_found" },
+      { id: "fictional-other", list: "relatedSessionIds", relation: "related", code: "related_not_found" },
+    ]);
+  });
+
+  it("is made the parent by the completion of a start record that only related it", () => {
+    const { here, owner, parent, relationsOf } = parented();
+    const start = { verification: { status: "in_progress" }, relatedSessionIds: [parent] } as const;
+    const { session } = send(here.store, request(owner, start as never));
+    expect(relationsOf(session.id)).toEqual(["related"]);
+    send(here.store, request(owner, { parentSessionId: parent, relatedSessionIds: [parent] }));
+    expect(relationsOf(session.id)).toEqual(["continues"]);
+  });
+
+  it("keeps the request as it was sent: the same key without the second naming is another request", () => {
+    const { here, owner, parent } = parented();
+    send(here.store, request(owner, { parentSessionId: parent, relatedSessionIds: [parent] }));
+    const trimmed = request(owner, { parentSessionId: parent, relatedSessionIds: [] });
+    expect(here.store.finalizeSession(trimmed).outcome).toBe("idempotency_conflict");
+  });
+
+  it("is not linked again after a person unlinked it", () => {
+    const { here, owner, parent, relationsOf } = parented();
+    const start = { verification: { status: "in_progress" }, parentSessionId: parent } as const;
+    const { session } = send(here.store, request(owner, start as never));
+    here.store.linkSessions({ sessionId: session.id, relatedSessionId: parent, linked: false }, "web");
+    const done = send(here.store, request(owner, { parentSessionId: parent, relatedSessionIds: [parent] }));
+    expect(done.referenceWarnings).toEqual([{ id: parent, list: "parentSessionId", code: "removed_by_person" }]);
+    expect(relationsOf(session.id)).toEqual([]);
   });
 });

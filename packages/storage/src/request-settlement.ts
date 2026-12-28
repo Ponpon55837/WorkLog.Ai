@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_REQUESTS } from "./outstanding-cleanup-requests.js";
-import { openStatusSql } from "./request-merge.js";
+import { openStatusSql } from "./request-statuses.js";
 
 /** A request that snapshots items and collects one conclusion per item. */
 export type ItemRequestKind = "cleanup" | "review";

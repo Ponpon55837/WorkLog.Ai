@@ -4512,7 +4512,7 @@ export interface AgentReviewRequest {
   openCount: number;
   /** Only the Web list of completed requests carries this; MCP results never do. */
   knowledgePages?: AgentReviewRequestPage[];
-  /** Present while the state of the pages is behind the records: the list may miss a page, and a state may be old. */
+  /** Present while the state of the pages is behind the records: the list may miss a page, and one may be unconfirmed. */
   knowledgePagesCompleteness?: Completeness;
 }
 
@@ -4765,7 +4765,8 @@ export interface AgentReviewKnowledgePage {
   reasons: Array<(typeof AGENT_REVIEW_PAGE_REASONS)[number]>;
 }
 
-export type AgentReviewPageState = "pending" | "updated" | "checked" | "unchanged";
+/** `unconfirmed`: the state of the pages cannot say whether this one still waits. */
+export type AgentReviewPageState = "pending" | "updated" | "checked" | "unchanged" | "unconfirmed";
 
 export interface AgentReviewRequestPage extends AgentReviewKnowledgePage {
   state: AgentReviewPageState;

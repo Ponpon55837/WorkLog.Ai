@@ -182,13 +182,23 @@ export class KnowledgePageList {
 
   /**
    * Whether `waiting` would name a page of the project once the state is caught up: from the rows of the pages where they
-   * are current, so that a new Session leaves the count of the project's Sessions to the next reader that shows it.
+   * are current, so that a new Session leaves the count of the project's Sessions to the next reader that shows it. In a
+   * project without a page none waits, however far behind the state is, so it is not caught up under the write lock.
    */
   public someWaits(projectId: string): boolean {
     const now = runReadTransaction(this.db, () => somePageWaitsNow(this.db, projectId));
     if (now !== undefined) return now;
+    if (!this.hasPage(projectId)) return false;
     this.catchUp();
     return this.waiting(projectId, 1).items.length > 0;
+  }
+
+  private hasPage(projectId: string): boolean {
+    const page = prepared(
+      this.db,
+      `SELECT 1 FROM ${throughIndex("idx_knowledge_pages_project_slug", "k")} WHERE k.project_id = ? LIMIT 1`,
+    ).get(projectId);
+    return page !== undefined;
   }
 
   /** The pages that need an update as the startup context names them. */

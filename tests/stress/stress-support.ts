@@ -9,6 +9,8 @@ export const WRITER_COUNT = 4;
 export const SWEEPING_WRITERS = 2;
 export const CHECKPOINT_MODES = ["PASSIVE", "FULL", "RESTART", "TRUNCATE"] as const;
 export type CheckpointMode = (typeof CHECKPOINT_MODES)[number];
+/** The modes that may have to wait for readers to let go; a PASSIVE one never does. */
+export const RESET_MODES: readonly CheckpointMode[] = CHECKPOINT_MODES.filter((mode) => mode !== "PASSIVE");
 
 export type Role =
   | "writer"
@@ -16,6 +18,7 @@ export type Role =
   | "reader-long"
   | "reader-short"
   | "checkpointer"
+  | "resetter"
   | "snapshotter"
   | "churner"
   | "api"

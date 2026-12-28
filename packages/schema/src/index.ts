@@ -94,15 +94,7 @@ export { usageScanRequestSchema } from "./usage.js";
 export * from "./imported-json.js";
 import { cursorSchema } from "./cursor.js";
 import { COMMIT_PREFIX_MESSAGE, COMMIT_PREFIX_PATTERN, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
-export {
-  COMMIT_PREFIX_SOURCE,
-  isCommitPrefix,
-  isFullOid,
-  isValidBranchName,
-  isWorktreeName,
-  MAX_BRANCH_LENGTH,
-  MAX_WORKTREE_NAME_LENGTH,
-} from "./git-facts.js";
+export { COMMIT_PREFIX_SOURCE, isCommitPrefix, isFullOid, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
 import { NAMED_KEY_LIMIT } from "./unrecognized-keys.js";
 import {
   BACKFILL_CONTEXT_PAGE_LIMIT,

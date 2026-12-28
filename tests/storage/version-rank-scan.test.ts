@@ -48,7 +48,6 @@ const LEDGER: Record<string, Classification[]> = {
   "agent-review-service.ts session_decisions review_status": [advances("overturn decision"), now("submit verdicts")],
   "agent-review-service.ts knowledge_candidates status": [advances("overturn candidate"), now("submit verdicts")],
   "attention-service.ts attention_preferences source_revision": [now("hide pointer", "restore pointer")],
-  "backup.ts ${table} $": [MASKING],
   "database-redaction.ts ${read.table} $": [MASKING],
   "database-redaction.ts ${table} $": [MASKING],
   "database-redaction.ts ${table} text": [MASKING],

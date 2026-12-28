@@ -17,10 +17,10 @@ const FILES = Array.from({ length: 31 }, (_, index) => `src/${index}.ts`);
 const LISTED = FILES.slice(0, 30);
 
 /** Every text the hooks can print: all the codes of the table, each with and without its optional parts. */
-function everyText(): string[] {
+async function everyText(): Promise<string[]> {
   const codex: CodexReminderDeps = {
-    isTrackedWorkspace: () => true,
-    hasTrackedFiles: () => true,
+    isTrackedWorkspace: async () => true,
+    hasTrackedFiles: async () => true,
     markerPaths: () => ({ dirty: "d", reminded: "r", segment: "s", preDenied: "p" }),
     markerExists: () => false,
     createMarker: () => true,
@@ -30,7 +30,7 @@ function everyText(): string[] {
     now: () => new Date(STARTED),
   };
   const prompt = JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "s", cwd: "/w" });
-  const segment = JSON.parse(responseForCodexHook(prompt, codex)!) as {
+  const segment = JSON.parse((await responseForCodexHook(prompt, codex))!) as {
     hookSpecificOutput: { additionalContext: string };
   };
   return [
@@ -58,8 +58,8 @@ afterEach(() => {
 });
 
 describe("the hook texts in each language", () => {
-  it("read in 繁體中文 byte for byte as before", () => {
-    expect(everyText()).toEqual([
+  it("read in 繁體中文 byte for byte as before", async () => {
+    expect(await everyText()).toEqual([
       REMINDER_ZH,
       `${REMINDER_ZH}${START_ZH}`,
       MISSING_ZH,
@@ -72,9 +72,9 @@ describe("the hook texts in each language", () => {
     ]);
   });
 
-  it("read in English without a Chinese character, with the same values", () => {
+  it("read in English without a Chinese character, with the same values", async () => {
     writeDisplayLanguage("en-US");
-    const texts = everyText();
+    const texts = await everyText();
     for (const text of texts) expect(text).not.toMatch(/\p{Script=Han}|[\u3000-\u303f\uff00-\uffef]/u);
     expect(texts[1]).toContain(STARTED);
     expect(texts[4]).toContain("a.ts, b.ts");

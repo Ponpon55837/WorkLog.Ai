@@ -449,11 +449,11 @@
     "[].omitted[]": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot).",
+      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot). A written page the task matched and there was no room for is given the budget as its reason, not that it is not relevant (6365eca80).",
       "digests": {
         "W": "d2e50847aafcf8b7cf540c4c1849b7d6ab7785d42eda4fe594ea438520cbf618",
-        "S": "2d5f06f831b6accf2bd53250412d1b971e8e69361adeb429b8435926fdce6596",
-        "M": "5d9b42d9ddfb14b52f73a91ab55612729e31d47ee1707954444a43e6bbfb40f7"
+        "S": "1f28c0dc49a85f09312414773fa28757c82356db2d1cc3eafebcace433f3ebf3",
+        "M": "62ed1463fb3106d7a70a3760ba7cd31d08830beed4f41c73d07d80bf51db2079"
       }
     },
     "[].pendingOutstandingItemsOmitted": {
@@ -574,11 +574,11 @@
     "[].omitted[]": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
-      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. At S the base build's relevant.supplements note (3 Knowledge found through inferred paths, not text matches, so in no other count) is absent here: what this build's answer already holds leaves no room for it in the 9,800 characters, so the answer no longer says those 3 were left out. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot).",
+      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. At S the base build's relevant.supplements note (3 Knowledge found through inferred paths, not text matches, so in no other count) is absent here: what this build's answer already holds leaves no room for it in the 9,800 characters, so the answer no longer says those 3 were left out. S is measured with a project root of 128 characters, the length every run has now (run.mjs, fixtureRoot). A written page the task matched and there was no room for is given the budget as its reason, not that it is not relevant (6365eca80).",
       "digests": {
         "W": "d2e50847aafcf8b7cf540c4c1849b7d6ab7785d42eda4fe594ea438520cbf618",
-        "S": "29ceda6337969fee92f495599167f188f0afde89b84828974a912baeb3149da1",
-        "M": "0677aa086932eb34dd970049a3d31a9b61acd6cae5e8c8384f53c82bde7f5f04"
+        "S": "5cc731b7ed8bde5c7648609796d72c2d9ce575c3050a4b9af76d8e05755699c4",
+        "M": "3e1e9dd70b000488b044d1a78d529f0ab025872125c3ed6ea18864bebf6f7c24"
       }
     },
     "[].pendingOutstandingItemsOmitted": {
@@ -2323,30 +2323,6 @@
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
     },
-    "[].omitted[].count": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
-      "digests": { "S": "2801a3ab4ef597a535850f5743a069a664583f830e92603c93f4f4596971dc69" }
-    },
-    "[].omitted[].entries[]": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
-      "digests": { "S": "d7237192b18c1b9ea3b3ea00c92627f8ab352901054b479621f3e9c7ef8a9338" }
-    },
-    "[].omitted[].ids[]": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
-      "digests": { "S": "eb91a730373246820f46f4e350095e5b8295291039fb8e1c80e7e66cac93d14f" }
-    },
-    "[].omitted[].moreIds": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
-      "digests": { "S": "8b8724c8bedb8428463d0bf603538f843904e1198c325a9ec5c80891241442b4" }
-    },
     "[].pendingOutstandingItems[].createdAt": {
       "tiers": ["S", "M"],
       "issue": "#737",
@@ -2431,9 +2407,9 @@
     "[].recentKnowledge[]": {
       "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference.",
+      "why": "Follows [].pendingRequests.knowledgePages[]: the shorter list of waiting pages leaves room in the 9,800 characters, so this list keeps more of its rows (8677de516). The ledger's budget_moved checks that one answer's rows are the start of the other's and that the omission counts the difference. At S the note of the pages left out takes the room of one row, which recentKnowledge's own omission counts (be6db6774).",
       "digests": {
-        "S": "4477befcfae4d17dfabc325e900c66760e303a87a243bb57050931b26caa268b",
+        "S": "38a621410fcecc18a753a490718cb34ab1967155f55f58cbefd40545a7ddb0fe",
         "M": "6e5a61496ef8351c99c9c4540bbc9df18456ead37e2cc0982bf8adca69ef4be1"
       }
     },
@@ -2444,10 +2420,13 @@
       "digests": { "M": "404d575e7455d6e66779b940e2c57d3b3a3b39ecc380020e6485a3fafea1c708" }
     },
     "[].omitted[]": {
-      "tiers": ["M"],
+      "tiers": ["S", "M"],
       "issue": "#659",
-      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts.",
-      "digests": { "M": "83d0e793f3a837c524e8c5ad600745e4054f9d33beff7ba4aee99ed2c561a770" }
+      "why": "Follows the lists: what the budget pops of each is less because fewer waiting pages are listed (8677de516), so the counts, ids and hints of the omissions change with them. The ledger's budget_moved checks the counts. The written pages this build has no room to read are counted and named here too (knowledgePages, with the budget as the reason; be6db6774); the base build stopped listing them without saying so.",
+      "digests": {
+        "S": "a598336eb7170150c19c388d241ac825235cc9b0df3c96245370b05e32c9df6c",
+        "M": "7316112f1510e367ea6a941a6b2492068602b53aafacd3e539e1449b25c63776"
+      }
     },
     "[].recentDecisions[]": {
       "tiers": ["M"],

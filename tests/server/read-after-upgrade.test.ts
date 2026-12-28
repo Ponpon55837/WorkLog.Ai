@@ -8,7 +8,7 @@ import { createApiHandler } from "../../apps/server/src/server.js";
 import { DEFAULT_BUSY_TIMEOUT_MS } from "../../packages/storage/src/database-open.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
-import { ANSWERS_WITHIN_MS, holdLongWrite, leaveUpkeep, watchWriteLocks } from "../helpers/held-by-long-write.js";
+import { holdLongWrite, leaveUpkeep, NO_LOCK_WAITED_MS, watchWriteLocks } from "../helpers/held-by-long-write.js";
 import { upgradeUnderneath } from "../helpers/upgrade-underneath.js";
 
 /** Routes whose answer needs no table, or tells the state of the file itself: they answer as before. */
@@ -118,13 +118,14 @@ describe("a REST read while another process writes for long", () => {
         const started = performance.now();
         const { status } = await get(pattern);
         expect(status, pattern).not.toBe(503);
-        expect(performance.now() - started, pattern).toBeLessThan(ANSWERS_WITHIN_MS);
+        expect(performance.now() - started, pattern).toBeLessThan(NO_LOCK_WAITED_MS);
       }
       expect(waits.length).toBeGreaterThan(0);
       expect(new Set(waits)).toEqual(new Set([0]));
-      const started = performance.now();
+      // One wait of its connection, counted, not timed: SQLite adds up the sleeps it asks for, not the time they take.
+      waits.length = 0;
       expect((await get(CLAIM, pending.request.id)).status).toBe(503);
-      expect(performance.now() - started).toBeLessThan(DEFAULT_BUSY_TIMEOUT_MS + ANSWERS_WITHIN_MS);
+      expect(waits.filter((ms) => ms > 0)).toEqual([DEFAULT_BUSY_TIMEOUT_MS]);
     } finally {
       holder.release();
     }
