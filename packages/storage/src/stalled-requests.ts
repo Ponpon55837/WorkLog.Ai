@@ -93,17 +93,13 @@ export function failStalledRequests(db: DatabaseSync, queue: RequestQueue, now =
  * A table's rows as `failStalledRequests` would leave them, without writing, so that for an export
  * export(db, now) = export(mark(db, now), now). Algorithm: one indexed read of the stalled ids, then O(1) per row.
  */
-export function rowsAsMarked(
-  db: DatabaseSync,
-  table: string,
-  now = Date.now(),
-): (row: ProjectDataRow) => ProjectDataRow {
+export function rowsAsMarked(db: DatabaseSync, table: string): (row: ProjectDataRow) => ProjectDataRow {
   const queue = QUEUES.find((candidate) => candidate.table === table);
   if (!queue) return (row) => row;
   const stalled = new Set(
     db
       .prepare(stalledSql(queue))
-      .all(cutoffAt(now))
+      .all(cutoffAt(Date.now()))
       .map((row) => row.id),
   );
   return (row) => (stalled.has(row.id as string) ? { ...row, ...markedFailed(queue) } : row);
