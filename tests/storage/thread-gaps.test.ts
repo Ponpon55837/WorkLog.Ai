@@ -147,9 +147,8 @@ describe("what a thread's latest Session left unverified", () => {
       const specs = Array.from({ length: 2 + next(9) }, (_, index): Spec => {
         const status = ["passed", "passed", "failed", "in_progress", "not_run"][next(5)]!;
         const listed = Array.from({ length: next(4) }, (_, gap) => `Gap ${index}-${gap}`);
-        const canHold = status === "passed" || status === "failed";
         return {
-          verification: next(8) ? gapsOf(status, ...(canHold ? listed : [])) : null,
+          verification: next(8) ? gapsOf(status, ...listed) : null,
           voided: index > 1 && next(4) === 0,
           items: next(3) ? 0 : 1,
         };
@@ -199,8 +198,9 @@ describe("gaps of every stored shape", () => {
     ["a string", { status: "passed", gaps: "Not an array." }, []],
     ["an array with other elements", { status: "passed", gaps: [1, "Read me.", null, "  ", { a: 1 }] }, ["Read me."]],
     ["gaps without a status", { gaps: ["Nobody said."] }, []],
-    ["gaps of a state that cannot carry them", { status: "not_run", gaps: ["Ignored."] }, []],
-    ["gaps of work in progress", { status: "in_progress", gaps: ["Ignored."] }, []],
+    ["gaps of a status no one records", { status: "unheard_of", gaps: ["Of what?"] }, []],
+    ["gaps of a run not started", { status: "not_run", gaps: ["Kept."] }, ["Kept."]],
+    ["gaps of work in progress", { status: "in_progress", gaps: ["Kept."] }, ["Kept."]],
     ["a failure with gaps", { status: "failed", gaps: ["Kept."] }, ["Kept."]],
   ];
 
