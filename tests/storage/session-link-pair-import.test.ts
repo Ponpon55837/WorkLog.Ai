@@ -115,6 +115,22 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
     expect(a.store.getSessionDetail(one)?.links.items).toMatchObject([{ sessionId: two, relation: "continued_by" }]);
   });
 
+  it("lets a change made here win over an imported one that a faster clock dated later", () => {
+    const { a, b, one, two, send } = twoComputers(path);
+    const now = Date.now();
+    vi.setSystemTime(now + 3_600_000);
+    decide(b, one, two, "related");
+    const file = b.store.exportProjectData({ type: "all" });
+    vi.setSystemTime(now);
+    send(b, a, "newer-wins", file);
+
+    decide(a, one, two, "continues");
+    expect(portable(a)).toMatchObject([{ relation: "continues" }]);
+    send(a, b);
+
+    expect(portable(b)).toEqual(portable(a));
+  });
+
   it("takes no newer relation under a merge, and reports it", () => {
     const { a, b, one, two, send } = twoComputers(path);
     decide(a, one, two, "continues");
