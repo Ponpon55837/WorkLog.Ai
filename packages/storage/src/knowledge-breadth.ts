@@ -19,7 +19,6 @@ import { subjectOf, type Subject } from "./projector/knowledge-waiting.js";
 import type { ReadScope } from "./read-scope.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { normalizePath, type PathContext } from "./search-text.js";
-import { readSnapshot } from "./sqlite-transaction.js";
 
 export interface AppliesToBreadthScan {
   breadth?: KnowledgeWriteBreadth;
@@ -67,20 +66,17 @@ const WINDOWS = Symbol("breadth windows");
  */
 export class BreadthWindows extends DataRevisionCache<KeptWindow> {
   public constructor(
-    private readonly connection: DatabaseSync,
+    db: DatabaseSync,
     private readonly scope?: ReadScope,
   ) {
-    super(connection, KEPT_WINDOWS);
+    super(db, KEPT_WINDOWS);
   }
 
-  public override get(key: string, read: () => KeptWindow): KeptWindow {
-    return super.get(key, () => {
-      const writing = this.connection.isTransaction && !readSnapshot(this.connection);
-      const shared = writing ? this.scope?.mapOf<KeptWindow>(WINDOWS) : undefined;
-      const window = shared?.get(key) ?? read();
-      shared?.set(key, window);
-      return window;
-    });
+  protected override unkept(key: string, read: () => KeptWindow): KeptWindow {
+    const shared = this.scope?.mapOf<KeptWindow>(WINDOWS);
+    const window = shared?.get(key) ?? read();
+    shared?.set(key, window);
+    return window;
   }
 }
 

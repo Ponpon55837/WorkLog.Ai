@@ -6,6 +6,9 @@ const MAX_CACHED_KEYS = 64;
 
 const databaseIds = new WeakMap<DatabaseSync, string>();
 
+/** The revision each read snapshot is of, asked for once: nothing read under it can change. */
+const snapshotRevisions = new WeakMap<object, string | undefined>();
+
 /**
  * @internal test-only. The statement that reads the identity. One source: `readConnectionDatabaseId` runs it, and the
  * cold check of the work baseline (`bench/lib/work-baseline.mjs`, `coldDifferences`; the bench imports it from the
@@ -56,9 +59,7 @@ export class DataRevisionCache<T> {
 
   public get(key: string, compute: () => T, cacheable: (value: T) => boolean = () => true): T {
     const revisionKey = this.currentRevision();
-    if (revisionKey === undefined) {
-      return compute();
-    }
+    if (revisionKey === undefined) return this.unkept(key, compute);
     if (revisionKey !== this.revisionKey) {
       this.values.clear();
       this.revisionKey = revisionKey;
@@ -104,7 +105,16 @@ export class DataRevisionCache<T> {
 
   /** What the values are keyed by, and `undefined` where none may be kept: in a transaction that is no read snapshot. */
   public currentRevision(): string | undefined {
-    return this.db.isTransaction && !readSnapshot(this.db) ? undefined : this.readRevisionKey();
+    if (!this.db.isTransaction) return this.readRevisionKey();
+    const snapshot = readSnapshot(this.db);
+    if (!snapshot) return undefined;
+    if (!snapshotRevisions.has(snapshot)) snapshotRevisions.set(snapshot, this.readRevisionKey());
+    return snapshotRevisions.get(snapshot);
+  }
+
+  /** The value where none may be kept by revision. */
+  protected unkept(_key: string, compute: () => T): T {
+    return compute();
   }
 
   private readRevisionKey(): string | undefined {

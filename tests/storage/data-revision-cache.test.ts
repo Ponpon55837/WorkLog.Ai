@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { DataRevisionCache } from "../../packages/storage/src/data-revision-cache.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -182,6 +183,18 @@ describe("inside a transaction", () => {
       expect(read()).toBe("Project 0,Project 1");
     });
     expect(runReadTransaction(db, read)).toBe("Meadow,Project 1");
+  });
+
+  it("asks for the revision once in a read snapshot, however many caches and keys", () => {
+    const { db } = names();
+    const caches = [new DataRevisionCache<number>(db), new DataRevisionCache<number>(db)];
+    const asked = (run: () => void) =>
+      [...withReadProbe(db, run).totals.bySql]
+        .filter(([sql]) => sql.includes("data_revision AS dataRevision"))
+        .map(([, { executions }]) => executions);
+    const readAll = () => caches.forEach((cache) => ["a", "b"].forEach((key) => cache.get(key, () => 1)));
+    expect(asked(() => runReadTransaction(db, readAll))).toEqual([1]);
+    expect(asked(readAll)).toEqual([4]);
   });
 
   it("neither serves nor keeps a value once the connection wrote in the transaction", () => {
