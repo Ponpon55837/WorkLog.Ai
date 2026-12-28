@@ -58,7 +58,7 @@ import {
   isDatabaseInUseError,
   type DatabaseBusyDiagnosisDependencies,
 } from "./database-busy-diagnosis.js";
-import { MAX_PROJECT_IMPORT_BYTES, projectExportTooLargeMessage, PROJECT_IMPORT_TOO_LARGE_MESSAGE } from "./http.js";
+import { MAX_PROJECT_IMPORT_BYTES, projectExportRefusal, PROJECT_IMPORT_TOO_LARGE_MESSAGE } from "./http.js";
 import { createTransferDirectory, removeTransferDirectory, transferRoot } from "./transfer-workspace.js";
 import { runTrackCommand, type TrackCliDependencies } from "./track-cli.js";
 import { defaultUsageScanContext, type UsageScanContext } from "./usage-scan.js";
@@ -284,9 +284,9 @@ function writePortableExport(
   try {
     return { target, bytes: store.writeProjectDataExport({ projectIds }, target, MAX_PROJECT_IMPORT_BYTES).bytes };
   } catch (error) {
-    if (error instanceof ProjectDataTransferError && error.code === "export_too_large") {
-      fail(projectExportTooLargeMessage(error, projectIds.length, language));
-    }
+    const refusal =
+      error instanceof ProjectDataTransferError ? projectExportRefusal(error, projectIds.length, language) : undefined;
+    if (refusal) fail(refusal);
     throw error;
   }
 }

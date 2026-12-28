@@ -17,6 +17,8 @@ import {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { rewrittenItems } from "./outstanding-item-membership.js";
+import { incompleteTables, type IncompleteExportTable } from "./project-data-completeness.js";
+import { countRows, JSON_IDS, rowsOfProjects, type ExportRowSource } from "./project-data-export-rows.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { rowsAsMarked } from "./stalled-requests.js";
@@ -39,7 +41,8 @@ export type ProjectDataTransferErrorCode =
   | "project_not_found"
   | "project_backup_failed"
   | "import_plan_changed"
-  | "export_too_large";
+  | "export_too_large"
+  | "export_incomplete";
 
 export class ProjectDataTransferError extends Error {
   public constructor(
@@ -47,6 +50,8 @@ export class ProjectDataTransferError extends Error {
     message: string,
     /** Which import limit an `export_too_large` export passed. */
     public readonly limit?: "rows" | "bytes" | "value",
+    /** The rows an `export_incomplete` export stopped at. */
+    public readonly incomplete?: IncompleteExportTable[],
   ) {
     // The one source of every import and export refusal: whatever worded the message, it does not follow the file's size.
     super(boundedMessage(message));
@@ -285,38 +290,12 @@ export function sortExportRows(table: ProjectDataTable, rows: ProjectDataRow[]):
   return ordered ? rows : rows.sort((left, right) => compareExportRows(table, left, right));
 }
 
-export interface ExportRowSource {
-  table: ProjectDataTable;
-  where: string;
-  values: ProjectDataValue[];
-}
-
-const JSON_IDS = "(SELECT value FROM json_each(?))";
-const SESSIONS_OF_PROJECTS = `(SELECT id FROM sessions WHERE project_id IN ${JSON_IDS})`;
-
 function orderBy(table: ProjectDataTable): string {
   return table === "outstanding_item_events" ? "created_at, id" : "id";
 }
 
 function sourceSql(source: ExportRowSource, columns: string): string {
   return `SELECT ${columns} FROM ${source.table} WHERE ${source.where} ORDER BY ${orderBy(source.table)}`;
-}
-
-/** The tables without a project of their own: a row is its Session's, and a link is of both its Sessions. */
-const EXPORT_CONDITIONS: Partial<Record<ProjectDataCarriedTable, string>> = {
-  projects: `id IN ${JSON_IDS}`,
-  work_events: `session_id IN ${SESSIONS_OF_PROJECTS}`,
-  session_verification_updates: `session_id IN ${SESSIONS_OF_PROJECTS}`,
-  session_summary_updates: `session_id IN ${SESSIONS_OF_PROJECTS}`,
-  session_work_summary_updates: `session_id IN ${SESSIONS_OF_PROJECTS}`,
-  session_links: `session_id IN ${SESSIONS_OF_PROJECTS} AND related_session_id IN ${SESSIONS_OF_PROJECTS}`,
-};
-
-/** The rows of `table` that belong to the projects: the one condition an export and its preview both read by. */
-export function rowsOfProjects(table: ProjectDataCarriedTable, projectIds: readonly string[]): ExportRowSource {
-  const where = EXPORT_CONDITIONS[table] ?? `project_id IN ${JSON_IDS}`;
-  const ids = JSON.stringify(projectIds);
-  return { table, where, values: table === "session_links" ? [ids, ids] : [ids] };
 }
 
 /**
@@ -340,7 +319,23 @@ export function openProjectDataExport(db: DatabaseSync, scope: ProjectDataExport
   if (missing.length > 0) {
     throw new ProjectDataTransferError("project_not_found", `找不到要匯出的專案：${listedIds(missing)}。`);
   }
+  const incomplete = incompleteTables(db, projectIds);
+  if (incomplete.length > 0) {
+    const tables = incomplete.map(({ table, count }) => `${table} ${count}`).join(", ");
+    throw new ProjectDataTransferError(
+      "export_incomplete",
+      `The export would not hold every row of the projects: ${tables}.`,
+      undefined,
+      incomplete,
+    );
+  }
   return { projectIds };
+}
+
+/** The condition was read once for the rows and is counted once more, so a row lost on the way stops the export. */
+export function assertEveryRow(db: DatabaseSync, source: ExportRowSource, read: number): void {
+  const expected = countRows(db, source);
+  if (read !== expected) throw new Error(`The export read ${read} of the ${expected} rows of ${source.table}.`);
 }
 
 function* exportRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
@@ -418,7 +413,13 @@ function tablesOf(rowsOf: (table: ProjectDataCarriedTable) => ProjectDataRow[]):
 export function readProjectDataRows(db: DatabaseSync, asked: ProjectDataExportScope): ReadProjectData {
   return runReadTransaction(db, () => {
     const scope = openProjectDataExport(db, asked);
-    return { scope, rows: tablesOf((table) => [...fileRows(db, rowsOfProjects(table, scope.projectIds))]) };
+    const rows = tablesOf((table) => {
+      const source = rowsOfProjects(table, scope.projectIds);
+      const read = [...fileRows(db, source)];
+      assertEveryRow(db, source, read.length);
+      return read;
+    });
+    return { scope, rows };
   });
 }
 

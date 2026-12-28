@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
+import { PROJECT_DATA_CARRIED_TABLES } from "../../packages/core/src/index.js";
 import type { ProjectDataExport, ProjectDataImportResult } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -233,7 +233,7 @@ describe("import history", () => {
     const destination = open(path);
     destination.importProjectData({ bundle: sourceBundle(root) });
     const exported = destination.exportProjectData(everyProject(destination));
-    expect(Object.keys(exported.tables).sort()).toEqual([...PROJECT_DATA_TABLES].sort());
+    expect(Object.keys(exported.tables).sort()).toEqual([...PROJECT_DATA_CARRIED_TABLES].sort());
     const db = new DatabaseSync(path, { readOnly: true });
     const { source_digest: digest } = db.prepare("SELECT source_digest FROM project_data_import_audits").get() as {
       source_digest: string;

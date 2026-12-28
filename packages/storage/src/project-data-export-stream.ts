@@ -11,13 +11,14 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import {
   type ArchitectureDiagramRedactor,
+  assertEveryRow,
   ExportMask,
   fileRows,
   openProjectDataExport,
   ProjectDataTransferError,
-  rowsOfProjects,
   runReadTransaction,
 } from "./project-data-export.js";
+import { rowsOfProjects } from "./project-data-export-rows.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -211,10 +212,12 @@ function writeTable(
 ): void {
   writer.write(`${table === "projects" ? "" : ","}${JSON.stringify(table)}:[`);
   let index = 0;
-  for (const row of fileRows(db, rowsOfProjects(table, scope.projectIds))) {
+  const source = rowsOfProjects(table, scope.projectIds);
+  for (const row of fileRows(db, source)) {
     writer.writeRow(`${index === 0 ? "" : ","}${JSON.stringify(mask.row(table, row))}`);
     index += 1;
   }
+  assertEveryRow(db, source, index);
   writer.write("]");
 }
 
@@ -236,8 +239,9 @@ export function writeProjectDataExport(
       // No limit on this side file: its rows and bytes are counted as they are copied to their place.
       sessionSide = new ExportFileWriter(`${target}.sessions`);
       const held: HeldSession[] = [];
-      for (const row of fileRows(db, rowsOfProjects("sessions", scope.projectIds)))
-        held.push(holdSession(sessionSide, mask.row("sessions", row)));
+      const sessions = rowsOfProjects("sessions", scope.projectIds);
+      for (const row of fileRows(db, sessions)) held.push(holdSession(sessionSide, mask.row("sessions", row)));
+      assertEveryRow(db, sessions, held.length);
       sessionSide.close();
       const [prefix, suffix] = exportOutline(scope);
       output.write(`${prefix}{`);

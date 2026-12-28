@@ -155,6 +155,7 @@ const apiErrorMessages: Record<string, string> = translatedRecord({
   knowledge_page_changed: "knowledge.knowledgePageChangedBeforeDeletion",
   convention_limit_reached: "knowledge.conventionLimitReached",
   import_plan_changed: "projects.importPlanChanged",
+  export_incomplete: "projects.couldNotExportProjectData",
   network_error: "common.cannotReachTheLocalApi",
   malformed_response: "common.theApiResponseWasMalformed",
 } satisfies Partial<Record<ApiErrorCode | "network_error" | "malformed_response", MessageKey>>);

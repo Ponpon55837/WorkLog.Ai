@@ -419,7 +419,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
   });
 
-  it("T10: leaves an existing row above the bound alone, refuses its own copy and still exports it", () => {
+  it("T10: leaves an existing row above the bound alone, and neither exports nor imports a copy of it", () => {
     const { bundle, knowledgeId } = source();
     const { store, db } = open();
     importThrough("bundle", store, bundle);
@@ -432,12 +432,13 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     importThrough("bundle", store, unrelated);
     expect(spelling(storedText(db, "knowledge", "applies_to_json"))).toBe(spelling(huge));
     const project = store.listProjects()[0]!;
-    const exported = store.exportProjectData({ projectIds: [project.id] });
-    expect(spelling((exported.tables.knowledge[0] as { applies_to_json: string }).applies_to_json)).toBe(
-      spelling(huge),
+    // The 2,000,000-character value limit stops the export, and a file that has the value is refused whole. No list
+    // within the structural bound is above the byte bound (project-data-stored-lists.test.ts), so a hand edit is the
+    // only source.
+    expect(() => store.exportProjectData({ projectIds: [project.id] })).toThrow(
+      expect.objectContaining({ code: "export_too_large", limit: "value" }),
     );
-    // Its own export is refused and writes nothing: here by the 2,000,000-character value limit. No list within the
-    // structural bound is above the byte bound (project-data-stored-lists.test.ts), so a hand edit is the only source.
+    const exported = withValue(bundle, "knowledge", "applies_to_json", huge);
     for (const path of IMPORT_PATHS) {
       const fresh = open();
       expect(() => importThrough(path, fresh.store, exported), path).toThrow(

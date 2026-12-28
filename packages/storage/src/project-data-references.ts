@@ -22,6 +22,8 @@ export interface ProjectDataReference {
   owner?: true;
   /** A row may outlive its parent, or cite one the file does not carry. */
   optional?: true;
+  /** No index of every row starts with the column, so an export cannot ask which rows cite a parent. */
+  unindexed?: true;
   /** What an import answers when the parent is not here. An optional parent without a text is never asked for. */
   unavailable?: string;
   /** What an import answers when the parent is not in the file, even if it is here. */
@@ -104,6 +106,7 @@ export const PROJECT_DATA_REFERENCES: readonly ProjectDataReference[] = [
     column: "target_id",
     parent: "sessions",
     when: { column: "target_type", value: "session" },
+    unindexed: true,
     unavailable: VOID_TARGET_UNAVAILABLE,
     agree: [sameProject(), { own: "session_id", parent: "id", reason: VOID_SESSION_MISMATCH }],
   },
@@ -112,6 +115,7 @@ export const PROJECT_DATA_REFERENCES: readonly ProjectDataReference[] = [
     column: "target_id",
     parent: "evidence",
     when: { column: "target_type", value: "evidence" },
+    unindexed: true,
     unavailable: VOID_TARGET_UNAVAILABLE,
     agree: [sameProject(), same("session_id", VOID_SESSION_MISMATCH)],
   },
@@ -119,6 +123,7 @@ export const PROJECT_DATA_REFERENCES: readonly ProjectDataReference[] = [
     table: "knowledge",
     column: "last_confirmed_session_id",
     parent: "sessions",
+    unindexed: true,
     unavailable: "Knowledge 的最後確認 Session 發生衝突或不存在。",
     agree: [sameProject()],
   },
@@ -209,6 +214,7 @@ export const PROJECT_DATA_REFERENCES: readonly ProjectDataReference[] = [
     column: "actor_session_id",
     parent: "sessions",
     optional: true,
+    unindexed: true,
     unavailable: ACTOR_SESSION,
     agree: [sameProject(ACTOR_SESSION)],
   },

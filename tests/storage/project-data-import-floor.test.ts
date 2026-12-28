@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   PROJECT_DATA_LOCAL_ONLY_COLUMNS,
+  PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_TABLES,
   type ProjectDataExport,
 } from "../../packages/core/src/index.js";
@@ -41,8 +42,9 @@ function columnsOf(db: DatabaseSync): Map<string, Set<string>> {
   return columns;
 }
 
+/** Rows of the kinds an import takes; the file's reports are left. */
 function counts(tables: Partial<ProjectDataExport["tables"]>): Record<string, number> {
-  return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, tables[table]?.length ?? 0]));
+  return Object.fromEntries(PROJECT_DATA_CARRIED_TABLES.map((table) => [table, tables[table]?.length ?? 0]));
 }
 
 function total(values: Record<string, number | undefined>): number {
@@ -55,7 +57,7 @@ afterEach(() => {
 });
 
 describe("portable import of older exports", () => {
-  it("gives every column and table added after the import floor an import default", () => {
+  it("gives every carried column and table added after the import floor an import default", () => {
     const db = new DatabaseSync(":memory:");
     try {
       initializeWorkIntelligenceDatabase(db, ":memory:");
@@ -73,7 +75,8 @@ describe("portable import of older exports", () => {
           table,
           columns: [...exported].sort(),
         });
-        for (const column of exported) {
+        const carried = (PROJECT_DATA_CARRIED_TABLES as readonly string[]).includes(table);
+        for (const column of carried ? exported : []) {
           if (!floor.get(table)?.has(column) && !Object.hasOwn(projectDataColumnDefaults[table] ?? {}, column)) {
             missing.push(`${table}.${column}`);
           }
@@ -108,6 +111,7 @@ describe("portable import of older exports", () => {
         const result = store.importProjectData(input);
         expect(total(result.conflicts)).toBe(0);
         expect(total(result.additions)).toBe(total(counts(bundle.tables)));
+        expect(result.notCarried).toEqual({ report_synthesis_requests: 1, report_summaries: 1 });
         const stored = store.exportProjectData(everyProject(store));
         expect(counts(stored.tables)).toEqual(counts(bundle.tables));
         for (const evidence of bundle.tables.evidence) {

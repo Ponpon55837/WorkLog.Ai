@@ -58,6 +58,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 | `invalid_project_deletion_confirmation` | 400 | 專案刪除確認內容未通過驗證。 |
 | `project_name_mismatch` | 409 | 專案刪除確認名稱不相符。 |
 | `import_plan_changed` | 409 | 帶了 `expectedPlanDigest` 的可攜式匯入，在套用時重新計算的計畫與使用者確認的預覽不同（另一個匯入先寫入了相同資料、本機相關資料在預覽後被改過、或選項不同）；沒有寫入、沒有建立匯入前快照，暫存檔保留。`error` 為「確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。」重新預覽取得新的 `planDigest` 後再確認。 |
+| `export_incomplete` | 409 | 可攜式匯出前的檢查發現有資料和它所屬的紀錄對不上（上層不在，或兩邊寫的專案不同），檔案會少資料；沒有產生檔案，也沒有改動資料。`details.incomplete` 依資料表列出 `table`、`count` 和最多 20 個 `ids`。請改用整份備份。 |
 | `project_backup_failed` | 503 | 專案刪除前或可攜式匯入前無法建立必要備份；資料沒有變更。 |
 | `project_delete_failed` | 500 | 專案刪除交易失敗，既有備份仍保留。 |
 | `session_not_found` | 404 | Session 永久刪除找不到該 Session。 |

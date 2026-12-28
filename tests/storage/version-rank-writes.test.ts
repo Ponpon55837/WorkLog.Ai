@@ -527,7 +527,7 @@ describe("every public write ranks the rows it changes above what they replace",
     );
   });
 
-  it("requests: report cancellation and retry", () => {
+  it("requests: report and backfill cancellation and retry", () => {
     const fixture = setup();
     const { store, projectId } = fixture;
     const same = { sameInstant: true };
@@ -548,6 +548,17 @@ describe("every public write ranks the rows it changes above what they replace",
       "retry report",
       ["report_synthesis_requests"],
       () => store.retryReportSynthesisRequest(report.id),
+      same,
+    );
+    const backfill = expectOutcome(
+      store.createMetadataBackfillRequest({ projectId }),
+      "metadata_backfill_request",
+    ).request;
+    step(
+      fixture,
+      "cancel backfill",
+      ["metadata_backfill_requests"],
+      () => store.cancelMetadataBackfillRequest(backfill.id),
       same,
     );
   });
@@ -852,7 +863,15 @@ describe("the remaining public writes", () => {
     const sessionId = fixture.finalize([], [], [], { verification: { status: "not_run" } });
     const backfill = expectOutcome(store.createMetadataBackfillRequest({ projectId }), "metadata_backfill_request")
       .request.id;
-    store.getMetadataBackfillContext({ requestId: backfill });
+    step(
+      fixture,
+      "read backfill",
+      ["metadata_backfill_requests"],
+      () => store.getMetadataBackfillContext({ requestId: backfill }),
+      {
+        writesAgain: "each read re-stamps when the Agent last acted",
+      },
+    );
     step(fixture, "apply backfill", ["sessions"], () =>
       expectOutcome(
         store.applyMetadataBackfill({

@@ -18,6 +18,7 @@ import {
   ProjectDataImportSyntaxError,
   ProjectDataTransferError,
   readProjectDataImportFile,
+  type IncompleteExportTable,
   type ValidatedProjectDataImport,
   type WorkIntelligenceStore,
   canonicalizeProjectRoot,
@@ -57,12 +58,26 @@ const EXPORT_TOO_LARGE_TEXT: Record<
   },
 };
 
-/** The one wording of a refused project export, for REST (and so the Web) and the CLI. */
-export function projectExportTooLargeMessage(
+const EXPORT_INCOMPLETE_TEXT: Record<DisplayLanguage, (count: number, tables: string) => string> = {
+  "zh-TW": (count, tables) =>
+    `有 ${count} 筆資料和它所屬的紀錄對不上，匯出的檔案會少資料，所以沒有匯出。請改用整份備份。（${tables}）`,
+  "en-US": (count, tables) =>
+    `${count === 1 ? "1 record does not match the record it belongs" : `${count} records do not match the records they belong`} to, so the exported file would miss data and nothing was exported. Use a full backup. (${tables})`,
+};
+
+function exportIncompleteMessage(incomplete: readonly IncompleteExportTable[], language: DisplayLanguage): string {
+  const count = incomplete.reduce((sum, table) => sum + table.count, 0);
+  return EXPORT_INCOMPLETE_TEXT[language](count, incomplete.map((table) => `${table.table} ${table.count}`).join(", "));
+}
+
+/** The one wording of a refused project export, for REST (and so the Web) and the CLI; none for any other refusal. */
+export function projectExportRefusal(
   error: ProjectDataTransferError,
   projects: number,
   language: DisplayLanguage,
-): string {
+): string | undefined {
+  if (error.code === "export_incomplete") return exportIncompleteMessage(error.incomplete ?? [], language);
+  if (error.code !== "export_too_large") return undefined;
   const text = EXPORT_TOO_LARGE_TEXT[language];
   // The value is in one project, so fewer projects would not help; the error says which value it is.
   if (error.limit === "value") return `${text.value}${text.fullBackup}（${error.message}）`;
@@ -283,9 +298,18 @@ export function sendProjectDataTransferError(
       sendError(
         response,
         413,
-        projectExportTooLargeMessage(error, exported.projects, exported.language),
+        projectExportRefusal(error, exported.projects, exported.language) ?? error.message,
         undefined,
         "payload_too_large",
+      );
+      return true;
+    case "export_incomplete":
+      sendError(
+        response,
+        409,
+        projectExportRefusal(error, exported.projects, exported.language) ?? error.message,
+        { incomplete: error.incomplete },
+        error.code,
       );
       return true;
     case "import_plan_changed":

@@ -12,9 +12,9 @@ import { projectDataTableLabels } from "../../../apps/web/src/utils/labels.js";
 const EXPORT_REFUSAL = "資料超過 200,000 筆，匯出的檔案會無法匯入。請改用整份備份。";
 const IMPORT_REFUSAL = "匯入檔不可超過 256 MiB。";
 
-function refuse(error: string): Response {
-  return new Response(JSON.stringify({ error, code: "payload_too_large" }), {
-    status: 413,
+function refuse(error: string, code = "payload_too_large", status = 413): Response {
+  return new Response(JSON.stringify({ error, code }), {
+    status,
     headers: { "content-type": "application/json" },
   });
 }
@@ -95,6 +95,16 @@ describe("data transfer refusals on the backup page", () => {
 
     expect(html).toContain(EXPORT_REFUSAL);
     expect(html).not.toContain(t("format.theDataExceedsTheSize"));
+  });
+
+  it("shows what the API says about an export that would leave rows out", async () => {
+    const sentence = "有 1 筆資料和它所屬的紀錄對不上。";
+    const html = await renderAfter(
+      (store) => store.exportProjectData({ projectIds: ["project-1"] }),
+      () => refuse(sentence, "export_incomplete", 409),
+    );
+
+    expect(html).toContain(sentence);
   });
 
   it("keeps the import's own sentence for an upload that is too large", async () => {

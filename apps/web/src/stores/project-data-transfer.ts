@@ -23,6 +23,7 @@ import { t } from "../i18n";
 
 const MAX_PROJECT_IMPORT_MIB = 256;
 const MAX_PROJECT_IMPORT_BYTES = MAX_PROJECT_IMPORT_MIB * 1024 * 1024;
+const EXPORT_REFUSALS: ReadonlySet<string> = new Set(["payload_too_large", "export_incomplete"]);
 
 /** The API answers 404 for a staged file that expired (30 minutes) or was already removed. */
 function isStagedImportGone(error: unknown): boolean {
@@ -422,9 +423,9 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       useToast().showToast(t("projects.projectDataExportedTheFile"), "success");
     } catch (error) {
-      // The API says which import limit the export passed and what to do; the generic mapping of the code does not.
+      // The API says what stopped the export and what to do; the generic mapping of the code does not.
       transferError.value =
-        error instanceof ApiError && error.code === "payload_too_large"
+        error instanceof ApiError && EXPORT_REFUSALS.has(error.code)
           ? error.message
           : errorMessage(error, t("projects.couldNotExportProjectData"));
     } finally {

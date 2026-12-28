@@ -82,6 +82,7 @@ export {
   ValidatedProjectDataImport,
   type ProjectDataTransferErrorCode,
 } from "./project-data-transfer.js";
+export type { IncompleteExportTable } from "./project-data-completeness.js";
 export {
   MAX_IMPORT_ROW_BYTES,
   ProjectDataImportSyntaxError,

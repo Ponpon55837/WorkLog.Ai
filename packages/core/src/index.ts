@@ -68,6 +68,7 @@ export const API_ERROR_CODES = [
   "project_name_mismatch",
   "project_backup_failed",
   "import_plan_changed",
+  "export_incomplete",
   "project_delete_failed",
   "session_not_found",
   "session_not_voided",

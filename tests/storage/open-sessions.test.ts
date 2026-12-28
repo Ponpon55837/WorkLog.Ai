@@ -141,10 +141,14 @@ describe("the Sessions with an open decision or item (migration 86)", () => {
     there.importProjectData({ bundle: here.exportProjectData(everyProject(here)), strategy: "newer-wins" });
     there.updateProject(projectId, { status: "tracked" });
     const choices = "SELECT count(*) AS n FROM attention_preferences";
-    for (const store of [here, there]) {
+    // What is hidden stays a choice of this computer.
+    for (const [store, hidden] of [
+      [here, 3],
+      [there, 0],
+    ] as const) {
       const db = store.databaseHandle;
       expect(expectOpenSessions(db, "after the import")).toBe(4);
-      expect(db.prepare(choices).get()).toEqual({ n: 3 });
+      expect(db.prepare(choices).get()).toEqual({ n: hidden });
       store.setSessionVoid({ sessionId: sessionIds[0]!, voided: true, reason: "Fictional." });
       store.deleteSession(sessionIds[0]!);
       expect(expectOpenSessions(db, "after a Session")).toBe(2);

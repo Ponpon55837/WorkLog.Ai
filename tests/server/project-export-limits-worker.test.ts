@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { URL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
-import { projectExportTooLargeMessage } from "../../apps/server/src/http.js";
+import { projectExportRefusal } from "../../apps/server/src/http.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { MAX_PROJECT_DATA_ROWS } from "../../packages/core/src/index.js";
 import { MAX_PROJECT_DATA_ROWS as IMPORT_ROW_LIMIT } from "../../packages/schema/src/index.js";
@@ -98,14 +98,14 @@ describe("project export limits in the background child", () => {
       "The file is larger than 256 MiB, so it could not be imported after export. Use a full backup.",
     ],
   ] as const)("words a %s refusal of %d projects in %s", (limit, projects, language, message) => {
-    expect(
-      projectExportTooLargeMessage(new ProjectDataTransferError("export_too_large", "", limit), projects, language),
-    ).toBe(message);
+    expect(projectExportRefusal(new ProjectDataTransferError("export_too_large", "", limit), projects, language)).toBe(
+      message,
+    );
   });
 
   it("names the one value that is too long, which fewer projects would not leave out", () => {
     const error = new ProjectDataTransferError("export_too_large", "work_events e1 details_json: 2 > 1", "value");
-    expect(projectExportTooLargeMessage(error, 3, "zh-TW")).toBe(
+    expect(projectExportRefusal(error, 3, "zh-TW")).toBe(
       "有一個值超過 2,000,000 個字元，匯出的檔案會無法匯入。請改用整份備份。（work_events e1 details_json: 2 > 1）",
     );
   });
