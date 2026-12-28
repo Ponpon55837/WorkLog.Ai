@@ -1,4 +1,4 @@
-// node run.mjs <new runs folder> <label>=<model> ... [--out results.json]   (after pnpm build)
+// node run.mjs <new runs folder> <label>=<model> ... [--out results.json] [--cases id,id]   (after pnpm build)
 // Each run has its own folder from seed.mjs, reaches the server through the broker of reading-budget-ab and is judged by
 // classify (judge.mjs). Every cell (case x model) needs VALID counted runs and gets at most ATTEMPTS.
 import { execFileSync } from "node:child_process";
@@ -13,7 +13,8 @@ import { classify } from "./judge.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPOSITORY = resolve(HERE, "../../..");
-const CASE_IDS = ["list-cleanup", "list-review", "refused-review"];
+const CASE_IDS = ["list-cleanup", "list-review", "refused-review", "project-cleanup"];
+const OPENS = /^work_(request_agent_review|request_outstanding_cleanup)$/;
 const VALID = 5;
 const ATTEMPTS = 10;
 const PARALLEL = 4;
@@ -54,6 +55,12 @@ function openedPrivate(transcript) {
     .some((block) => block.type === "tool_use" && PRIVATE.test(JSON.stringify(block.input)));
 }
 
+/** Not part of the judging: whether the run opened a request of its own, and what it called afterwards. */
+function openedOf(calls) {
+  const at = calls.findIndex((call) => OPENS.test(call.operation) && !call.failed);
+  return at < 0 ? null : { by: calls[at].operation, then: calls.slice(at + 1).map((call) => call.operation) };
+}
+
 async function runOne(runsRoot, job) {
   const name = `s-${randomBytes(5).toString("hex")}`;
   const { runDir, workRoot, it } = prepare(runsRoot, name, job.caseId);
@@ -67,15 +74,15 @@ async function runOne(runsRoot, job) {
   const voided = !usage.finished || !usage.onlyRequestedModel || contamination(transcript).length > 0 || openedPrivate(transcript);
   const verdict = voided ? { category: "void", wrong: [] } : classify(it, run);
   console.log(`${job.label} ${job.caseId} ${name} ${verdict.category} ${usage.costUsd ?? "?"} USD`);
-  return { run: name, model: job.label, case: job.caseId, request: it.request, ...verdict, ...run, usage };
+  return { run: name, model: job.label, case: job.caseId, request: it.request, ...verdict, opened: openedOf(run.calls), ...run, usage };
 }
 
 const counted = (record) => !["not_counted", "void"].includes(record.category);
 
 /** The runs still owed to every cell, in random order. */
-function owed(models, records) {
+function owed(models, caseIds, records) {
   const jobs = models.flatMap(({ label, model }) =>
-    CASE_IDS.flatMap((caseId) => {
+    caseIds.flatMap((caseId) => {
       const cell = records.filter((record) => record.model === label && record.case === caseId);
       const missing = Math.min(VALID - cell.filter(counted).length, ATTEMPTS - cell.length);
       return Array.from({ length: Math.max(missing, 0) }, () => ({ label, model, caseId }));
@@ -92,11 +99,12 @@ async function main() {
   const [folder, ...rest] = process.argv.slice(2);
   const out = rest.includes("--out") ? rest[rest.indexOf("--out") + 1] : join(folder, "results.json");
   const models = rest.filter((value) => value.includes("=")).map((value) => ({ label: value.split("=")[0], model: value.split("=")[1] }));
+  const caseIds = rest.includes("--cases") ? rest[rest.indexOf("--cases") + 1].split(",") : CASE_IDS;
   const runsRoot = resolve(folder);
   mkdirSync(join(runsRoot, "kept"), { recursive: true });
   process.env.WORK_INTELLIGENCE_BACKUP = "off";
   const records = [];
-  for (let jobs = owed(models, records); jobs.length > 0; jobs = owed(models, records)) {
+  for (let jobs = owed(models, caseIds, records); jobs.length > 0; jobs = owed(models, caseIds, records)) {
     await runQueue(
       jobs.map((job) => async () => {
         records.push(await runOne(runsRoot, job));

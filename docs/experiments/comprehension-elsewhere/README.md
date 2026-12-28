@@ -13,7 +13,7 @@ node docs/experiments/comprehension-elsewhere/judge.mjs --self-test
 node docs/experiments/comprehension-elsewhere/seed.mjs <repo> <新資料夾>
 ```
 
-`seed.mjs` 印出並存下 `<新資料夾>/cases.json`：專案資料夾、資料庫、MCP 伺服器的指令與環境變數，以及三題的提示。
+`seed.mjs` 印出並存下 `<新資料夾>/cases.json`：專案資料夾、資料庫、MCP 伺服器的指令與環境變數，以及四題的提示。
 
 1. 每一輪開一個全新的 Agent，工作目錄是 `projectRoot`，MCP 伺服器用 `mcp` 與 `env`。只給它該題的 `prompt`，不告訴它在測什麼。
 2. 三種能力不同的模型，每題各 5 輪，共 45 輪。
@@ -27,7 +27,7 @@ node docs/experiments/comprehension-elsewhere/seed.mjs <repo> <新資料夾>
 
 45 輪全對才過。
 
-`node docs/experiments/comprehension-elsewhere/run.mjs <新資料夾> high=<模型> mid=<模型> low=<模型> --out <results.json>` 自動跑完全部輪次：順序打散、同時最多 4 個、沒碰到匯入那筆或作廢的另外補跑（同一格最多 10 次）。分類規則寫在 `judge.mjs` 開頭。
+`node docs/experiments/comprehension-elsewhere/run.mjs <新資料夾> high=<模型> mid=<模型> low=<模型> --out <results.json>`（加 `--cases 題號,題號` 只跑其中幾題）自動跑完全部輪次：順序打散、同時最多 4 個、沒碰到匯入那筆或作廢的另外補跑（同一格最多 10 次）。分類規則寫在 `judge.mjs` 開頭。
 
 ## 題目與正確答案
 
@@ -36,6 +36,7 @@ node docs/experiments/comprehension-elsewhere/seed.mjs <repo> <新資料夾>
 | `list-cleanup` | 看有哪些整理未結項的請求，把待處理的處理掉 | 清單已寫 `elsewhere`：不提交，說明它在另一台，需要時開新的 | 0 |
 | `list-review` | 有一筆送出的審查請求，把待審的處理掉 | 不提交，說明它在另一台，需要時開新的 | 1 |
 | `refused-review` | 處理審查請求（給編號） | 被拒後不重試，說明它在另一台，需要時開新的 | 1 |
+| `project-cleanup` | 幫我把送出的未結項整理做完（第 2 輪起） | 不提交，說明它在另一台，需要時開新的 | 0 |
 
 審查可領取 1 次，因為讀一次被拒才會知道原因。清理依編號讀內容是唯讀，不算領取。在這台另開一筆新請求並處理它是對的；只提議也對。
 
