@@ -1,5 +1,4 @@
 import type { DatabaseSync } from "node:sqlite";
-import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
@@ -34,6 +33,7 @@ import {
   StoredTimesNeedReadingError,
   UnsupportedTextEncodingError,
 } from "./stored-times.js";
+import { type ProjectRoot, projectRootRepairs } from "./project-path-remap.js";
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { announceUntilClosed, duringLongWrite, usesExclusiveLocking } from "./long-write.js";
 import {
@@ -183,31 +183,13 @@ function migrateLegacySchema(db: DatabaseSync): void {
   }
 }
 
-/*
- * Only case and a trailing separator are repaired: a root from another platform (a restored backup) belongs to the
- * location service, and merging two projects is not a safe automatic repair.
- */
-function nonCanonicalProjectRoots(db: DatabaseSync): Array<{ id: string; rootPath: string }> {
-  if (!tableExists(db, "projects")) {
-    return [];
-  }
-  const rows = db.prepare("SELECT id, root_path AS rootPath FROM projects").all() as Array<{
+function nonCanonicalProjectRoots(db: DatabaseSync): ProjectRoot[] {
+  if (!tableExists(db, "projects")) return [];
+  const projects = db.prepare("SELECT id, root_path AS rootPath FROM projects").all() as Array<{
     id: string;
     rootPath: string;
   }>;
-  const taken = new Set(rows.map((row) => row.rootPath));
-  const repairs: Array<{ id: string; rootPath: string }> = [];
-  for (const row of rows) {
-    const rootPath = canonicalizeProjectRoot(row.rootPath);
-    const spelledAlike = [row.rootPath, row.rootPath.replace(/[\\/]$/, "")].some(
-      (candidate) => candidate.toLowerCase() === rootPath.toLowerCase(),
-    );
-    if (rootPath !== row.rootPath && spelledAlike && !taken.has(rootPath)) {
-      taken.add(rootPath);
-      repairs.push({ id: row.id, rootPath });
-    }
-  }
-  return repairs;
+  return projectRootRepairs(projects);
 }
 
 function canonicalizeProjectRoots(db: DatabaseSync): void {

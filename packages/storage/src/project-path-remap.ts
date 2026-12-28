@@ -1,7 +1,7 @@
 import type { ProjectPathRemap } from "@work-intelligence/core";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 
-interface ProjectRoot {
+export interface ProjectRoot {
   id: string;
   rootPath: string;
 }
@@ -84,4 +84,21 @@ export function projectRootMoves(
     holders.set(rootPath, from);
   }
   return { moves: moved.map(({ id, rootPath }) => ({ id, rootPath })) };
+}
+
+/**
+ * Repaired(r) ⟺ storedProjectRoot(r) ≠ r and no other project holds it: merging two projects is not a safe automatic
+ * repair, and a root of another platform is its own stored form.
+ */
+export function projectRootRepairs(
+  projects: readonly ProjectRoot[],
+  platform: NodeJS.Platform = process.platform,
+): ProjectRoot[] {
+  const taken = new Set(projects.map((project) => project.rootPath));
+  return projects.flatMap((project) => {
+    const rootPath = storedProjectRoot(project.rootPath, platform);
+    if (taken.has(rootPath)) return [];
+    taken.add(rootPath);
+    return [{ id: project.id, rootPath }];
+  });
 }
