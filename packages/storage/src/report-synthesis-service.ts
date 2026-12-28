@@ -51,11 +51,12 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
+import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
 import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
-import { failStalledRequests, readContext, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, readContext, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
 import { redactFields } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
@@ -67,7 +68,7 @@ import {
   SESSION_TITLE_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { OPEN_REQUEST_STATUSES, readRequestPage, type RequestListScope } from "./request-lists.js";
+import { readRequestPage, type RequestListScope } from "./request-lists.js";
 import { keysetFilterOf } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
 import {
@@ -387,12 +388,6 @@ function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSumma
   };
 }
 
-const SYNTHESIS_REQUESTS: RequestQueue = {
-  table: "report_synthesis_requests",
-  from: throughIndex("idx_report_synthesis_requests_status", "r"),
-  failureReason: "報告提煉超過 30 分鐘仍未完成，已標記為可重試；原始報告與既有摘要未受影響。",
-};
-
 export class ReportSynthesisService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -574,7 +569,7 @@ export class ReportSynthesisService {
         `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
          FROM ${throughIndex("idx_report_synthesis_requests_scope", "r")}
          WHERE ${reportGroupParametersSql("r")}
-         ORDER BY r.status IN ('pending', 'processing') DESC, r.requested_at DESC, r.id DESC
+         ORDER BY r.status IN ${openStatusSql("report_synthesis_requests")} DESC, r.requested_at DESC, r.id DESC
          LIMIT 1`,
       )
       .get(...reportGroupParameters(group)) as ReportSynthesisRequestRow | undefined;
@@ -725,7 +720,7 @@ export class ReportSynthesisService {
       {
         projectId,
         withNoProject: true,
-        statuses: OPEN_REQUEST_STATUSES,
+        statuses: OPEN_STATUSES.report_synthesis_requests,
         checks: [],
         checkParameters: [],
         checkFilter: {},
@@ -957,7 +952,7 @@ export class ReportSynthesisService {
           `UPDATE report_synthesis_requests
          SET status = 'cancelled', failure_reason = ?,
            completed_at = ${advancedAtSql("report_synthesis_requests", "@now")}
-         WHERE id = ? AND status IN ('pending', 'processing')`,
+         WHERE id = ? AND status IN ${openStatusSql("report_synthesis_requests")}`,
         )
         .run({ now: nowIso() }, "使用者取消這次報告提煉；既有摘要與歷史版本保留。", requestId);
       const nextRow = this.db
@@ -1065,7 +1060,7 @@ export class ReportSynthesisService {
       this.db
         .prepare(
           `UPDATE report_synthesis_requests SET status = 'completed', completed_at = ?, failure_reason = NULL
-           WHERE id = ? AND status IN ('pending', 'processing')`,
+           WHERE id = ? AND status IN ${openStatusSql("report_synthesis_requests")}`,
         )
         .run(createdAt, request.id);
       const group = groupOf(

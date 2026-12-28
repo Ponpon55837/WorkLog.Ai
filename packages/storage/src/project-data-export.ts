@@ -17,6 +17,7 @@ import { rewrittenItems } from "./outstanding-item-membership.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { sameReportGroupSql } from "./report-versions.js";
+import { rowsAsMarked } from "./stalled-requests.js";
 import {
   combineRedactionSummaries,
   redactJsonText,
@@ -451,13 +452,14 @@ const EXPORTED_SEEN_REVISION = "0".repeat(64);
 
 /**
  * The rows of one table as a file carries them: a Knowledge page leaves with its position stopped (`exportedPageRow`), a
- * reminder preference without what was seen on this computer.
+ * reminder preference without what was seen on this computer, a stalled request as failed.
  */
 export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
+  const asMarked = rowsAsMarked(db, source.table);
   for (const row of exportRows(db, source))
     if (source.table === "knowledge_pages") yield exportedPageRow(db, row);
     else if (source.table === "attention_preferences") yield { ...row, source_revision: EXPORTED_SEEN_REVISION };
-    else yield row;
+    else yield asMarked(row);
 }
 
 export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {

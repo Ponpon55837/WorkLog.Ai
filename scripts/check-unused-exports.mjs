@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-/** Fails on a new unused export. Tag a test-only helper `@internal test-only`; never edit knip-baseline.json by hand, it only shrinks (`--update`). */
+/** Fails on a new unused export, and on a baseline entry that is no longer unused. Tag a test-only helper `@internal test-only`; never edit knip-baseline.json by hand, it only shrinks (`--update`). */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const baselinePath = join(root, "knip-baseline.json");
@@ -50,7 +50,7 @@ const baseline = new Set(JSON.parse(readFileSync(baselinePath, "utf8")));
 const fresh = [...found].filter((key) => !baseline.has(key)).sort();
 const gone = [...baseline].filter((key) => !found.has(key)).sort();
 if (gone.length > 0) {
-  console.log(
+  console.error(
     `${gone.length} baseline entries are no longer unused; run \`node scripts/check-unused-exports.mjs --update\` to drop them.`,
   );
 }
@@ -59,6 +59,6 @@ if (fresh.length > 0) {
     `${fresh.length} new unused export(s):\n${fresh.map((key) => `  ${key.replace("#", "  ")}`).join("\n")}\n\n` +
       "Remove the export, or tag a helper that only tests use with `@internal test-only` in its comment.",
   );
-  process.exit(1);
 }
+if (gone.length > 0 || fresh.length > 0) process.exit(1);
 console.log(`No new unused exports (${baseline.size} older ones are in knip-baseline.json).`);
