@@ -941,21 +941,24 @@ export class MetadataBackfillService {
     return this.db.prepare(SOURCE_GAP_SQL).get(JSON.stringify(sourceSessionIds)) !== undefined;
   }
 
-  /** Completes a request being processed whose sources all have what they need, in the caller's write transaction. */
-  private completeFilled(requestId: string): void {
+  /**
+   * Completes a request being processed whose sources all have what they need, in the caller's write transaction; the
+   * request when it stays as it is.
+   */
+  private completeFilled(requestId: string): MetadataBackfillRequest | undefined {
     const request = toMetadataBackfillRequest(this.requestById(requestId)!);
-    if (request.status !== "processing" || this.hasGap(request)) return;
+    if (request.status !== "processing" || this.hasGap(request)) return request;
     this.db
       .prepare(
         "UPDATE metadata_backfill_requests SET status = 'completed', completed_at = ?, failure_reason = NULL WHERE id = ?",
       )
       .run(nowIso(), requestId);
+    return undefined;
   }
 
   /** The request after a batch, completed when nothing is left, and every gap it still has, page after page. */
   private leftOf(requestId: string): { request: MetadataBackfillRequest; remainingItems: MetadataBackfillItem[] } {
-    this.completeFilled(requestId);
-    const request = toMetadataBackfillRequest(this.requestById(requestId)!);
+    const request = this.completeFilled(requestId) ?? toMetadataBackfillRequest(this.requestById(requestId)!);
     const remainingItems: MetadataBackfillItem[] = [];
     let cursor: string | undefined;
     do {

@@ -1,14 +1,11 @@
 {
-  "most": 21,
+  "most": 20,
   "scale": {
     "recall": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
     }
   },
   "work": {
-    "applyMetadataBackfill": {
-      "packages/storage/src/metadata-backfill-service.ts#MetadataBackfillService.readRequest:fcb6a183e3": 1
-    },
     "evaluateRecallQuestions()": {
       "packages/storage/src/projector/maintenance.ts#readProjectionStatus:a9f9255369": 1
     },
