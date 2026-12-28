@@ -214,11 +214,18 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
   sweepTransferDirectories(transferRoot(databasePath));
   let apiHandler: ReturnType<typeof createApiHandler>;
   let server: ReturnType<typeof createServer>;
+  let deletionCatchUp: DeletionCatchUp;
   try {
+    deletionCatchUp = new DeletionCatchUp(
+      store,
+      new BackupWorkerClient(databasePath, storeOptions.backup, LATEST_SCHEMA_VERSION),
+    );
     backupWorker =
       databasePath === ":memory:"
         ? undefined
-        : new BackupWorkerClient(databasePath, storeOptions.backup, LATEST_SCHEMA_VERSION);
+        : new BackupWorkerClient(databasePath, storeOptions.backup, LATEST_SCHEMA_VERSION, {
+            deletions: deletionCatchUp,
+          });
     apiHandler = createApiHandler(store, {
       ...(webDirectory ? { webDirectory } : {}),
       ...(backupWorker
@@ -253,10 +260,6 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
     return failedStart(new StartApiError("setup", "the API could not be set up"));
   }
 
-  const deletionCatchUp = new DeletionCatchUp(
-    store,
-    new BackupWorkerClient(databasePath, storeOptions.backup, LATEST_SCHEMA_VERSION),
-  );
   const backupCheckMs = 60 * 60 * 1000;
   const initialBackupDelayMs = 60 * 1000;
   let backupTimer: NodeJS.Timeout | undefined;

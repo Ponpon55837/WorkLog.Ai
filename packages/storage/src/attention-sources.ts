@@ -26,6 +26,7 @@ import type { DoubtedKnowledge } from "./knowledge-doubt.js";
 import { openForks, type UndecidedFork } from "./knowledge-forks.js";
 import { hasKnowledgeWithAppliesTo, readStaleness, type StalenessState } from "./knowledge-staleness.js";
 import { KNOWLEDGE_PAGE_STATE } from "./projector/knowledge-page-state.js";
+import { preparedOnce, type PrepareOnce } from "./prepared-statements.js";
 import { projectionReadState } from "./projector/read-gate.js";
 import { mergedInKeyOrder } from "./query/keyset.js";
 import { idListJson, perTrackedProject } from "./query/single-candidate.js";
@@ -37,8 +38,6 @@ export interface AttentionScope {
   readonly failed?: ReadonlySet<AttentionKind>;
   /** The undecided forks in scope, from a caller that holds those of this snapshot. */
   readonly forks?: readonly UndecidedFork[];
-  /** The counts already taken in this scope, from a caller that holds those of this snapshot. */
-  readonly counts?: AttentionCounts;
 }
 
 /** The source of one kind could not be read; the others can. */
@@ -132,9 +131,10 @@ function countsByProject(
 /** One per snapshot: it is made, asked and let go inside one transaction. */
 export class AttentionSources {
   public readonly kinds: readonly AttentionKind[];
-  /** What `counts` found so far. */
-  public readonly counted: AttentionCounts;
+  /** What `counts` found so far; a caller that holds those of this scope and snapshot puts them here. */
+  public readonly counted: AttentionCounts = new Map();
   private readonly parts = new Map<AttentionKind, KindParts>();
+  private readonly prepareFollowing: PrepareOnce;
   private forksFound?: ReadonlyMap<string, UndecidedFork>;
 
   public constructor(
@@ -142,8 +142,8 @@ export class AttentionSources {
     private readonly doubted: (projectId?: string) => DoubtedKnowledge[],
     private readonly scope: AttentionScope,
   ) {
+    this.prepareFollowing = preparedOnce(db);
     this.kinds = (scope.kind ? [scope.kind] : ATTENTION_KINDS).filter((kind) => !scope.failed?.has(kind));
-    this.counted = scope.counts ?? new Map();
   }
 
   /** The undecided forks in scope, by the item that was replaced. */
@@ -205,11 +205,14 @@ export class AttentionSources {
     });
   }
 
-  /** The rows of `row`'s kind, reason and project after it. Cost: a seek per row taken. */
+  /**
+   * The rows of `row`'s kind, reason and project after it. Cost: a seek per row taken. One call ends the rows of the
+   * call before: a list asks this for each of its groups, and compiling the statement again cost more than the seeks.
+   */
   public *following(row: AttentionRow): Generator<AttentionRow, void, undefined> {
     const { streams, held, without } = this.partsOf(row.kind);
     const stream = streams.find(({ reason }) => reason === row.reason);
-    if (stream) return yield* this.read(stream, without, row.projectId ?? undefined, row.key);
+    if (stream) return yield* this.read(stream, without, row.projectId ?? undefined, row.key, this.prepareFollowing);
     const rows = held.find(({ reason }) => reason === row.reason)?.rows ?? [];
     yield* rows.filter(({ projectId, key }) => projectId === row.projectId && compareWalkKeys(key, row.key) > 0);
   }
@@ -277,14 +280,16 @@ export class AttentionSources {
     without: ReadonlySet<string>,
     projectId: string | undefined,
     after: WalkKey | undefined,
+    prepare: PrepareOnce = (sql) => this.db.prepare(sql),
   ): Generator<AttentionRow, void, undefined> {
     const start = after ? placeAfter(stream, after) : startOf(stream);
     const resumed = after?.[0] === stream.priority ? after : undefined;
     let previous = resumed;
     const source = readingKind(stream.kind, () =>
-      this.db
-        .prepare(streamSql(stream, projectId !== undefined))
-        .iterate(...start, ...(projectId === undefined ? [] : [projectId])),
+      prepare(streamSql(stream, projectId !== undefined)).iterate(
+        ...start,
+        ...(projectId === undefined ? [] : [projectId]),
+      ),
     );
     try {
       for (;;) {

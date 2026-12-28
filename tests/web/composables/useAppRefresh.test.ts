@@ -113,6 +113,123 @@ describe("App refresh SSE events", () => {
   });
 });
 
+describe("one read that cannot reach the API while the others do", () => {
+  /** Two active reads; the project list never reaches the API, the related work always does. */
+  async function startWithUnreachableProjects() {
+    const harness = createStoreHarness(async ({ url }) => {
+      // An answer that takes no time would leave an endless round no place to stop at.
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      if (url.pathname === "/api/projects") throw new TypeError("Fictional network failure");
+      return { outcome: "related_work", sessionId: "s1", coverage: { partial: false } };
+    });
+    cleanup = harness.cleanup;
+    vi.stubGlobal("EventSource", EventSourceMock as unknown as typeof EventSource);
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    stopRefreshEvents = startAppRefreshEvents();
+    useRelatedWorkStore().setSource("s1");
+    await useProjectsStore()
+      .loadProjects()
+      .catch(() => undefined);
+    return harness;
+  }
+
+  it.each([
+    ["open", () => EventSourceMock.instance!.open()],
+    ["given up", () => EventSourceMock.instance!.refuse()],
+  ])("does not ask everything again without end while the stream is %s", async (_state, enter) => {
+    const harness = await startWithUnreachableProjects();
+    enter();
+    harness.calls.length = 0;
+    EventSourceMock.instance!.emit("changed");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Once for the change, once more for an outage of the stream, and the unreachable one for each of the two.
+    expect(harness.calls.length).toBeLessThanOrEqual(6);
+    expect(useProjectsStore().initialDataFailed).toBe(true);
+    expect(useRelatedWorkStore().data?.sessionId).toBe("s1");
+  });
+
+  it("is asked again, alone, by the next answer that arrives", async () => {
+    const harness = await startWithUnreachableProjects();
+    EventSourceMock.instance!.open();
+    await nextTick();
+    harness.setResponder(() => []);
+    harness.calls.length = 0;
+    updateApiConnection(false);
+    await nextTick();
+    updateApiConnection(true);
+    await vi.waitFor(() => expect(harness.count("/api/projects")).toBe(1));
+    expect(harness.calls).toHaveLength(1);
+  });
+});
+
+describe("an outage of the whole API during which the data changed", () => {
+  async function startBeforeOutage() {
+    const api = { down: false, changed: false };
+    const harness = createStoreHarness(() => {
+      if (api.down) throw new TypeError("Fictional network failure");
+      return { outcome: "related_work", sessionId: "s1", coverage: { partial: api.changed } };
+    });
+    cleanup = harness.cleanup;
+    vi.stubGlobal("EventSource", EventSourceMock as unknown as typeof EventSource);
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    stopRefreshEvents = startAppRefreshEvents();
+    EventSourceMock.instance!.open();
+    const related = useRelatedWorkStore();
+    related.setSource("s1");
+    await vi.waitFor(() => expect(related.data?.coverage.partial).toBe(false));
+    harness.calls.length = 0;
+    return { api, harness, related };
+  }
+
+  it("shows the changed data once the stream is back, asked for once", async () => {
+    const { api, harness, related } = await startBeforeOutage();
+    Object.assign(api, { down: true, changed: true });
+    EventSourceMock.instance!.emit("error");
+    await nextTick();
+    expect(harness.calls).toHaveLength(0);
+    api.down = false;
+    EventSourceMock.instance!.open();
+    await vi.waitFor(() => expect(related.data?.coverage.partial).toBe(true));
+    expect(harness.calls).toHaveLength(1);
+  });
+
+  it("shows the changed data when a read failed in the outage and another answer ends it first", async () => {
+    const { api, related } = await startBeforeOutage();
+    Object.assign(api, { down: true, changed: true });
+    await invalidateActiveQueries().catch(() => undefined);
+    EventSourceMock.instance!.emit("error");
+    await nextTick();
+    api.down = false;
+    updateApiConnection(true);
+    await vi.waitFor(() => expect(related.data?.coverage.partial).toBe(true));
+  });
+
+  it.each(["before the page was hidden", "while the page was hidden"])(
+    "shows the changed data to a page shown again after an outage that began %s",
+    async (began) => {
+      const { api, related } = await startBeforeOutage();
+      if (began === "before the page was hidden") EventSourceMock.instance!.emit("error");
+      await nextTick();
+      setVisibility("hidden");
+      api.changed = true;
+      updateApiConnection(true);
+      await nextTick();
+      expect(related.data?.coverage.partial).toBe(false);
+      setVisibility("visible");
+      EventSourceMock.instance!.open();
+      await vi.waitFor(() => expect(related.data?.coverage.partial).toBe(true));
+    },
+  );
+});
+
 describe("an event stream the browser has given up", () => {
   it("is opened again after the wait the server asks for, and every active query is asked once", async () => {
     vi.useFakeTimers();
@@ -146,6 +263,21 @@ describe("an event stream the browser has given up", () => {
     EventSourceMock.instance!.open();
     await nextTick();
     expect(invalidateQueries).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks everything on a reconnect that ends a second offline notice of the same outage", async () => {
+    vi.useFakeTimers();
+    const invalidateQueries = startRefreshEventsHarness();
+    EventSourceMock.instance!.refuse();
+    for (const online of [true, false]) {
+      await nextTick();
+      updateApiConnection(online);
+    }
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    invalidateQueries.mockClear();
+    EventSourceMock.instance!.open();
+    await nextTick();
+    expect(invalidateQueries.mock.calls).toEqual([[]]);
   });
 
   it("says the API is offline at the first failure and not again at the retries", async () => {

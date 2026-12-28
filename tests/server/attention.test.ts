@@ -74,6 +74,17 @@ describe("attention REST boundary", () => {
     const skipped = await fetch(`${baseUrl}/api/attention?projectId=${project.id}`);
     expect(await skipped.json()).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
   });
+  it("lists the first rows asked for, a number no list reaches included, and refuses them beside a page", async () => {
+    const { baseUrl, store } = await setup();
+    const read = vi.spyOn(store, "getAttention");
+    for (const query of ["rows=0", "rows=10001", "rows=1.5", "rows=5&limit=5", "rows=5&cursor=fictional"])
+      expect((await fetch(`${baseUrl}/api/attention?${query}`)).status).toBe(400);
+    expect(read).not.toHaveBeenCalled();
+    const all = await (await fetch(`${baseUrl}/api/attention?rows=10000`)).json();
+    expect(all).toMatchObject({ outcome: "attention", total: 1, items: [{ kind: "decision" }] });
+    expect(await (await fetch(`${baseUrl}/api/attention`)).json()).toEqual(all);
+  });
+
   it("keeps the shared origin boundary and masks unexpected aggregate errors", async () => {
     const { baseUrl, store } = await setup();
     const rejected = await fetch(`${baseUrl}/api/attention`, { headers: { origin: "https://untrusted.example" } });

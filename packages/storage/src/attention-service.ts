@@ -18,7 +18,7 @@ import { refusal } from "./policy-helper.js";
 import { KNOWLEDGE_PAGE_STATE } from "./projector/knowledge-page-state.js";
 import { catchUpForRead } from "./projector/read-gate.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { admission, UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
 
 const REQUEST_KINDS = ["synthesis", "backfill"] as const;
 
@@ -58,9 +58,9 @@ export class AttentionService {
 
   public updatePreference(input: UpdateAttentionPreference): AttentionPreferenceResult {
     this.catchUp();
-    return runImmediateTransaction(this.db, () => {
-      const decision = this.dependencies.checkProjectById(input.projectId);
-      if (!decision.allowed) return refusal(decision, { projectId: input.projectId });
+    const { projectId } = input;
+    const admit = () => admission(this.dependencies.checkProjectById(projectId), { projectId });
+    return writeAdmitted(this.db, admit, UNDER_LOCK, (): AttentionPreferenceResult => {
       const facts = this.factsAsShown(input);
       const stored = this.db
         .prepare("SELECT revision FROM attention_preferences WHERE project_id=? AND kind=? AND source_id=?")

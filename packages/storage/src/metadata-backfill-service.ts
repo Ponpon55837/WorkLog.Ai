@@ -33,10 +33,11 @@ import type {
 import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
-import { failStalledRequests, markActive, readContext, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { parseJson } from "./stored-json.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
@@ -44,13 +45,12 @@ import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
 import { keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
-import { OPEN_REQUEST_STATUSES, readRequestPage, type RequestListScope } from "./request-lists.js";
+import { readRequestPage, type RequestListScope } from "./request-lists.js";
 import {
   perTrackedProject,
   PROJECT_COLUMN_SQL,
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_IDS_SQL,
-  TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
 import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
@@ -273,13 +273,6 @@ function toMetadataBackfillItem(
   };
 }
 
-const BACKFILL_REQUESTS: RequestQueue = {
-  table: "metadata_backfill_requests",
-  from: throughIndex("idx_metadata_backfill_requests_status", "r"),
-  failureReason: "Metadata 回補超過 30 分鐘仍未完成，已標記為可重試；原有 Session 資料未被清除。",
-  only: `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`,
-};
-
 export class MetadataBackfillService {
   private readonly followUpCounts: DataRevisionCache<MetadataBackfillScan>;
 
@@ -446,38 +439,58 @@ export class MetadataBackfillService {
     };
   }
 
+  /** The request this key opened before, or a conflict when it is another scope's; undefined for a new key. */
+  private requestOfKey(
+    idempotencyKey: string,
+    projectId: string | null,
+  ): CreateMetadataBackfillRequestResult | undefined {
+    const named = this.readRequest(
+      "sqlite_autoindex_metadata_backfill_requests_2",
+      "r.idempotency_key = ?",
+      idempotencyKey,
+    );
+    if (!named) return undefined;
+    // A key names a request of one scope; another scope's request is neither returned nor treated as a duplicate.
+    if (named.project_id !== projectId) {
+      return {
+        outcome: "idempotency_conflict",
+        idempotencyKey: named.idempotency_key,
+        reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
+      };
+    }
+    return { outcome: "metadata_backfill_request", duplicate: true, request: toMetadataBackfillRequest(named) };
+  }
+
   public createMetadataBackfillRequest(input: CreateMetadataBackfillRequestInput): CreateMetadataBackfillRequestResult {
     const scope = this.writeScope(input.projectId);
     if ("outcome" in scope) return scope;
+    return this.createRequestFor(scope, input.idempotencyKey);
+  }
+
+  /** A request for a scope the caller has decided. */
+  public createRequestFor<Identity extends object>(
+    scope: WriteScope<Identity>,
+    key: string | undefined,
+  ): CreateMetadataBackfillRequestResult | Refusal<Identity> {
     const project = "decision" in scope ? scope.decision.project : undefined;
-    return writeFor(this.db, scope, UNDER_LOCK, (): CreateMetadataBackfillRequestResult => {
-      failStalledRequests(this.db, BACKFILL_REQUESTS);
+    const projectId = project?.id ?? null;
+    const givenKey = key?.trim();
+    // Before the replay, which writes nothing and so tells a request as it is stored.
+    const gaveUp = failStalledRequests(this.db, BACKFILL_REQUESTS);
+    const replay = () => (givenKey ? this.requestOfKey(givenKey, projectId) : undefined);
+    // A resent key, then the scope's open request, then a new one, under one write lock: one open request per scope.
+    return writeFor(this.db, scope, replay, (): CreateMetadataBackfillRequestResult => {
+      // A stalled request is not open: one that another writer kept from being failed above is failed here.
+      if (gaveUp) failStalledRequests(this.db, BACKFILL_REQUESTS);
       const preview = this.previewMetadataBackfill({ projectRoot: project?.rootPath, limit: 500 });
       if (preview.outcome !== "backfill_preview") {
         return preview;
       }
       const sourceSessionIds = preview.items.map((item) => item.sessionId);
       const scopeType = project ? "project" : "all";
-      const projectId = project?.id ?? null;
-      const givenKey = input.idempotencyKey?.trim();
-      // A resent key, then the scope's open request, then a new one, under one write lock: one open request per scope.
-      const named = givenKey
-        ? this.readRequest("sqlite_autoindex_metadata_backfill_requests_2", "r.idempotency_key = ?", givenKey)
-        : undefined;
-      if (named) {
-        // A key names a request of one scope; another scope's request is neither returned nor treated as a duplicate.
-        if (named.project_id !== projectId) {
-          return {
-            outcome: "idempotency_conflict",
-            idempotencyKey: named.idempotency_key,
-            reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
-          };
-        }
-        return { outcome: "metadata_backfill_request", duplicate: true, request: toMetadataBackfillRequest(named) };
-      }
       const open = this.readRequest(
         "idx_metadata_backfill_requests_scope",
-        "r.project_id IS ? AND r.status IN ('pending', 'processing') ORDER BY r.requested_at DESC, r.walk_seq DESC",
+        `r.project_id IS ? AND r.status IN ${openStatusSql("metadata_backfill_requests")} ORDER BY r.requested_at DESC, r.walk_seq DESC`,
         projectId,
       );
       if (open) {
@@ -547,7 +560,7 @@ export class MetadataBackfillService {
       {
         projectId,
         withNoProject: true,
-        statuses: OPEN_REQUEST_STATUSES,
+        statuses: OPEN_STATUSES.metadata_backfill_requests,
         checks: [],
         checkParameters: [],
         checkFilter: {},
@@ -660,7 +673,7 @@ export class MetadataBackfillService {
           `UPDATE metadata_backfill_requests
          SET status = 'cancelled', failure_reason = ?,
            completed_at = ${advancedAtSql("metadata_backfill_requests", "@now")}
-         WHERE id = ? AND status IN ('pending', 'processing')`,
+         WHERE id = ? AND status IN ${openStatusSql("metadata_backfill_requests")}`,
         )
         .run({ now: nowIso() }, "使用者取消這次 metadata 回補；Session 原有資料保留。", requestId);
       return {

@@ -1305,7 +1305,7 @@ export const setDiagramVoidInputSchema = setDiagramVoidInputSchemaBase.superRefi
 export const linkSessionsInputSchema = z.object({
   sessionId: z.string().trim().min(1).max(200),
   relatedSessionId: z.string().trim().min(1).max(200),
-  relation: z.enum(["continues", "related"]).default("related"),
+  relation: z.enum(["continues", "related"]).optional(),
   linked: z.boolean().default(true),
 });
 

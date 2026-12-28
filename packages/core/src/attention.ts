@@ -21,12 +21,21 @@ export type GroupedAttentionKind = (typeof GROUPED_ATTENTION_KINDS)[number];
 /** How many members a group row holds. */
 export const ATTENTION_GROUP_PREVIEW = 3;
 
+/** The most rows one answer lists: it only refuses what no reader means. */
+export const ATTENTION_ROW_LIMIT = 10_000;
+
 export interface AttentionQuery {
   projectId?: string;
   kind?: AttentionKind;
   view?: "visible" | "suppressed";
+  /**
+   * The first so many rows of the list as one snapshot has it: 1 to `ATTENTION_ROW_LIMIT`, and 50 for a request that
+   * names no `cursor` or `limit` either. It goes with neither.
+   */
+  rows?: number;
   /** `completeness.nextCursor` of the page before. */
   cursor?: string;
+  /** The rows of one page, which can end before it is full. */
   limit?: number;
 }
 

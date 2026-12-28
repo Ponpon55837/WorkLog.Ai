@@ -38,9 +38,22 @@ export function splitEntries(chunks: Uint8Array): Buffer[] {
   );
 }
 
+/** The entry at a position of a stored value, empty where it has none. */
+export function entryAt(chunks: Uint8Array, position: number): Uint8Array {
+  return chunks.subarray(position * ENTRY_BYTES, (position + 1) * ENTRY_BYTES);
+}
+
 /** What the first byte of an entry says of a document of this type. */
 export function chunkKind(type: DocType, byte: number): ChunkKind {
   const column = byte & ~VERIFICATION;
   const { field, weight } = SEARCH_INDEXED_COLUMNS[type][column]!;
   return { column, field, weight, verification: field === "verificationGaps" || (byte & VERIFICATION) !== 0 };
+}
+
+/** The position of the first entry of one of these fields in a stored value, -1 when it has none. */
+export function firstEntryOf(type: DocType, chunks: Uint8Array, ...fields: ChunkField[]): number {
+  for (let at = 0; at < chunks.length; at += ENTRY_BYTES) {
+    if (fields.includes(chunkKind(type, chunks[at]!).field)) return at / ENTRY_BYTES;
+  }
+  return -1;
 }

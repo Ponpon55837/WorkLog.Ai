@@ -13,6 +13,8 @@ import { DatabaseSync } from "node:sqlite";
 import { backdateKnowledgeCreation, copier, sectionsCheckedAtSave, templateRow } from "./lib/synthetic-scale.mjs";
 import { historyProblem } from "./lib/ledger-history.mjs";
 import { workClock } from "./lib/work-gates.mjs";
+import { observeCallSites } from "./lib/call-site-observer.mjs";
+import { observationProblems, readCallSiteLists } from "./lib/call-site-lists.mjs";
 import { projectionSettler } from "./lib/settle-projections.mjs";
 import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
 import {
@@ -1751,6 +1753,15 @@ try {
     if (result.completeness.state !== "complete") throw new Error("Hotspots were measured on an index not current.");
     return result;
   };
+  const dailyRoot = join(root, "daily");
+  mkdirSync(dailyRoot);
+  // It needs the built packages, which a copy of this directory does not have when it only asks for its history.
+  const { dailyCases } = await import("./lib/daily-cases.mjs");
+  const daily = dailyCases({
+    open: () => openStore(join(root, "daily.sqlite")),
+    projectRoot: dailyRoot,
+    settle: settleProjections,
+  });
   let memberQuery;
   let memberCursor;
   const cases = {
@@ -2385,7 +2396,7 @@ try {
         throw new Error("The finalize with no Knowledge waiting must return related items and no Knowledge to review.");
       return result;
     },
-    // The last case: the page it asks for would change what the cases before it read.
+    // The last case of these stores: the page it asks for would change what the cases before it read.
     "getKnowledgePageContext (never written, read on)": () => {
       const page = { projectRoot: betaRoot, slug: "architecture" };
       const first = benchStore.getKnowledgePageContext(page);
@@ -2393,6 +2404,7 @@ try {
       if (!next.sessions?.length) throw new Error(`The read on must return older Sessions, not ${next.outcome}.`);
       return next;
     },
+    ...daily.cases,
   };
 
   const projectDataBundle = benchStore.exportProjectData({ type: "all" });
@@ -2561,6 +2573,7 @@ try {
   const settleCaseStores = () => caseStores.forEach(settleProjections);
   const beforeEachRun = {
     ...Object.fromEntries(Object.keys(cases).map((name) => [name, settleCaseStores])),
+    ...Object.fromEntries(Object.keys(daily.cases).map((name) => [name, daily.before])),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
     "requestKnowledgeCandidates selection": resetBacklogRequests,
     "getContext with knowledge backlog (cold token)": () => {
@@ -2587,6 +2600,7 @@ try {
   // documents clears them. `--verify-cold` does
   // not compare them from a new instance (their cold value is still measured).
   const consumesItsData = new Set([
+    ...Object.keys(daily.cases),
     "finalizeSession (related pending reminder)",
     "finalizeSession (changed files, Knowledge review)",
     "finalizeSession (changed files, no Knowledge waiting)",
@@ -2657,10 +2671,21 @@ try {
     ];
     const fixture = fixtureHash(root, placeholders, contextHash);
     console.log(`(fixture) ${fixture}`);
+    const sitesPath = valueOf("sites");
+    // The scan needs the TypeScript compiler, which a copy of this directory runs without.
+    const callSites =
+      (checkMode || sitesPath) && repositoryRoot === benchRoot
+        ? observeCallSites({
+            scan: (await import("./lib/call-sites.mjs")).scanCallSites(),
+            entries: WorkIntelligenceStore,
+          })
+        : undefined;
     const caseOptions = (name, run) => ({
       run,
       before: beforeEachRun[name],
-      probe: withProcessReadProbe,
+      probe: callSites
+        ? (measuredRun) => withProcessReadProbe(() => callSites.watch(DatabaseSync.prototype, measuredRun))
+        : withProcessReadProbe,
       connectionMark,
       setAppliesToBudgetProbe,
       clearAppliesToCaches,
@@ -2703,6 +2728,13 @@ try {
       for (const [name, executions, connections] of identityReads)
         console.log(`  identity ${executions} of ${connections} new connection(s): ${name}`);
       if (differing.length > 0) process.exitCode = 1;
+    }
+    if (callSites && sitesPath) writeFileSync(sitesPath, `${JSON.stringify(callSites.observed(), null, 2)}\n`);
+    if (callSites && checkMode && !benchmarkCaseFilter) {
+      const problems = observationProblems("work", callSites.observed(), readCallSiteLists());
+      for (const problem of problems) console.error(`FAIL ${problem}`);
+      if (problems.length > 0) process.exitCode = 1;
+      else console.log("Call-site check passed.");
     }
     const emitPath = valueOf("emit");
     if (emitPath) writeFileSync(emitPath, `${JSON.stringify({ fixture, cases: measured }, null, 2)}\n`);

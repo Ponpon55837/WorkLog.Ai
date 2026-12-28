@@ -227,27 +227,21 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
 
 /**
  * The statements of the call that grow with the data, each its own scale case `finalizeSession (call): <name>` with a
- * known violation, by normalized text (whitespace runs to one space, the read probe's key) and compared whole: a
- * statement is in a case only when its text equals one listed here, so another statement that starts the same way is
- * not. Every other statement of the call outside the transaction is the case `finalizeSession (call)`, which is listed
- * nowhere and holds the growth rule. The transaction is not in any of them: the write gate holds it to the same work at
- * every tier, and inside the growth rule's factor its fixed work would hide that much growth of the rest (red team
- * statfree 2, L-1).
+ * known violation, by the call site that runs it (lib/call-sites.mjs). Every other statement of the call outside the
+ * transaction is the case `finalizeSession (call)`, which is listed nowhere and holds the growth rule. The transaction is
+ * not in any of them: the write gate holds it to the same work at every tier, and inside the growth rule's factor its
+ * fixed work would hide that much growth of the rest (red team statfree 2, L-1).
  */
 export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
   // The path projection's catch-up before the Knowledge hint: every Knowledge one of the changed files matches, for the
   // Session is the latest change of each. Its cost is the matches; the hint then reads only the Knowledge newly in doubt.
-  "Knowledge that covers the changed files":
-    "SELECT w.walk_seq, w.knowledge_id, w.project, w.own_walk_seq, w.patterns_json, w.baseline_at, p.id AS project_id, p.name AS project_name, p.root_path, w.latest_at, w.latest_walk_seq, w.previous_at, w.previous_walk_seq FROM (SELECT DISTINCT a.knowledge_id AS id FROM json_each(?) AS wanted CROSS JOIN knowledge_applies a INDEXED BY idx_knowledge_applies_key ON a.key_hash = wanted.value AND a.status IN (?, ?) AND a.project = ?) AS candidate CROSS JOIN knowledge_waiting w INDEXED BY sqlite_autoindex_knowledge_waiting_1 ON w.knowledge_id = candidate.id CROSS JOIN projects p INDEXED BY ux_projects_walk_seq ON p.walk_seq = w.project",
+  "Knowledge that covers the changed files": "packages/storage/src/projector/knowledge-waiting.ts#matching:0ee17a0585",
   // The same Knowledge, each given this Session as its latest change.
-  "latest change of that Knowledge":
-    "UPDATE knowledge_waiting AS w SET latest_at = json_extract(held.value, '$[1]'), latest_walk_seq = json_extract(held.value, '$[2]'), previous_at = json_extract(held.value, '$[3]'), previous_walk_seq = json_extract(held.value, '$[4]') FROM json_each(?) AS held WHERE w.walk_seq = json_extract(held.value, '$[0]') AND (w.latest_at IS NOT json_extract(held.value, '$[1]') OR w.latest_walk_seq IS NOT json_extract(held.value, '$[2]') OR w.previous_at IS NOT json_extract(held.value, '$[3]') OR w.previous_walk_seq IS NOT json_extract(held.value, '$[4]'))",
+  "latest change of that Knowledge": "packages/storage/src/projector/knowledge-waiting.ts#store:b398c98cba",
   // OutstandingItemService's related pending items (#659): every pending item of the project, scored in JS.
-  "related pending items":
-    "SELECT i.id, i.source_session_id, i.position, i.text FROM (SELECT p.id AS value FROM (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked' AND p.id = ?) p ORDER BY p.id LIMIT -1) tracked CROSS JOIN outstanding_items i INDEXED BY idx_outstanding_items_project_status_walk ON i.project_id = tracked.value WHERE i.status = 'pending'",
+  "related pending items": "packages/storage/src/related-pending.ts#readItems:d8adc3b2c5",
   // The title, summary and changed files of each source Session with pending items, read once.
-  "related pending items' Session files":
-    "SELECT s.id, s.completed_at, s.title AS title, substr(s.summary, 1, 2000) AS summary, CASE WHEN octet_length(s.changed_files_json) <= 1200602 THEN s.changed_files_json END AS files FROM (SELECT DISTINCT i.project_id, i.source_session_id FROM (SELECT p.id AS value FROM (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked' AND p.id = ?) p ORDER BY p.id LIMIT -1) tracked CROSS JOIN outstanding_items i INDEXED BY idx_outstanding_items_project_status ON i.project_id = tracked.value WHERE i.status = 'pending' AND i.source_session_id <> ?) source CROSS JOIN sessions s INDEXED BY idx_sessions_id_project ON s.id = source.source_session_id AND s.project_id = +source.project_id WHERE s.voided_at IS NULL",
+  "related pending items' Session files": "packages/storage/src/related-pending.ts#readSources:dd83e61a94",
 });
 
 const COUNTERS = ["executions", "rows", "sortedRows", "aggregatedRows", "bytes", "ms", "vmSteps"];
@@ -306,23 +300,29 @@ function workOf(name, statements) {
 
 /**
  * The call's per-statement totals outside its transaction (`bySql`, keyed by normalized text; `statementsSince`) as
- * scale cases: one per listed statement, then the rest. `missing` names the listed statements the call did not run:
- * their text changed or the read is gone, and the list must follow.
+ * scale cases: one per listed statement, then the rest. A text belongs to a listed site only when no other site ran it,
+ * for the probe counts by text. `missing` names the listed statements whose site ran none: its query changed or is gone,
+ * and the list must follow.
  * @param {ReadonlyMap<string, StatementTotals>} bySql
+ * @param {(text: string) => string[]} sitesOf the call sites that ran a text
  * @param {Record<string, string>} [listed]
  * @returns {{ cases: CallCase[], missing: string[] }}
  */
-export function splitCall(bySql, listed = CALL_STATEMENTS) {
-  const texts = new Map(Object.entries(listed).map(([name, sql]) => [sql, name]));
-  /** @type {CallCase[]} */
-  const cases = [];
-  /** @type {string[]} */
-  const missing = [];
-  for (const [name, sql] of Object.entries(listed)) {
-    const totals = bySql.get(sql);
-    if (!totals || totals.executions === 0) missing.push(name);
-    else cases.push(workOf(`finalizeSession (call): ${name}`, [totals]));
-  }
-  const rest = [...bySql].filter(([sql]) => !texts.has(sql)).map(([, totals]) => totals);
-  return { cases: [workOf("finalizeSession (call)", rest), ...cases], missing };
+export function splitCall(bySql, sitesOf, listed = CALL_STATEMENTS) {
+  const names = new Map(Object.entries(listed).map(([name, site]) => [site, name]));
+  const byName = Map.groupBy(bySql, ([text]) => {
+    const [site, ...others] = sitesOf(text);
+    return others.length === 0 ? names.get(site) : undefined;
+  });
+  const worked = (/** @type {string | undefined} */ name) => (byName.get(name) ?? []).map(([, totals]) => totals);
+  const [missing, ran] = [true, false].map((none) =>
+    Object.keys(listed).filter((name) => (worked(name).length === 0) === none),
+  );
+  return {
+    cases: [
+      workOf("finalizeSession (call)", worked(undefined)),
+      ...ran.map((name) => workOf(`finalizeSession (call): ${name}`, worked(name))),
+    ],
+    missing,
+  };
 }

@@ -1,8 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataTable } from "@work-intelligence/core";
-import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
+import { AgentReviewService } from "./agent-review-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
+import { OPEN_STATUSES } from "./request-merge.js";
 import type { StoredTimeHashCarrier } from "./schema-migrations.js";
 
 /*
@@ -64,7 +65,7 @@ const AGENT_REVIEW_ITEMS: HashHolder = {
   holds: (db) =>
     db
       .prepare("SELECT 1 FROM agent_review_requests WHERE status IN (SELECT value FROM json_each(?)) LIMIT 1")
-      .get(JSON.stringify(OPEN_STATUS_LIST)) !== undefined,
+      .get(JSON.stringify(OPEN_STATUSES.agent_review_requests)) !== undefined,
   read: (db) => reviewReader(db).openItemFingerprints(),
   write(db, key, value) {
     db.prepare("UPDATE agent_review_request_items SET fingerprint = ? WHERE id = ?").run(value, key);

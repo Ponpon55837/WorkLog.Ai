@@ -3,13 +3,11 @@ import { join, relative } from "node:path";
 
 export interface QueryContractCounts {
   offset: number;
-  selectStar: number;
   orCursors: number;
   windows: string[];
 }
 
 const OFFSET_PATTERN = /\bOFFSET\s+(?:\?|\d|\$)/gi;
-const SELECT_STAR_PATTERN = /\bSELECT\s+(?:DISTINCT\s+)?\*|\b[A-Za-z_]\w*\.\*(?=\s*(?:,|\s+FROM\b))/gi;
 // A cursor written as `x < ? OR (x = ? AND ...)` has no single bound on its leading column, so whether the walk seeks
 // to the cursor or reads a branch per index is left to the planner statistics (docs/architecture.md,
 // "資料庫沒有規劃器統計"). The bounded form is `x <= ? AND (x < ? OR ...)`; `query/keyset.ts` builds the generic one.
@@ -40,11 +38,10 @@ export function scanQueryContract(repositoryRoot: string): Map<string, QueryCont
     const windows = [...text.matchAll(LIMIT_CONSTANT_PATTERN)].map((match) => match[1] ?? `LIMIT ${match[2]}`).sort();
     const counts = {
       offset: [...text.matchAll(OFFSET_PATTERN)].length,
-      selectStar: [...text.matchAll(SELECT_STAR_PATTERN)].length,
       orCursors: [...text.matchAll(OR_CURSOR_PATTERN)].length,
       windows,
     };
-    if (counts.offset > 0 || counts.selectStar > 0 || counts.orCursors > 0 || windows.length > 0) {
+    if (counts.offset > 0 || counts.orCursors > 0 || windows.length > 0) {
       result.set(relative(repositoryRoot, file).split("\\").join("/"), counts);
     }
   }

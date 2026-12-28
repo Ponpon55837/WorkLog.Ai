@@ -609,10 +609,6 @@ export function appliesToStrength(pattern: string, path: string, budget?: Applie
 
 export type AppliesToStrengthMatcher = (path: string, budget?: AppliesToBudget) => number;
 
-export function compileAppliesToStrength(pattern: string, budget?: AppliesToBudget): AppliesToStrengthMatcher {
-  return compileAppliesToStrengthEntry(pattern, budget).strength;
-}
-
 export interface CompiledAppliesToStrength {
   strength: AppliesToStrengthMatcher;
   never: boolean;

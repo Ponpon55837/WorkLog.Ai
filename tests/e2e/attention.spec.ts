@@ -244,7 +244,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
         await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision`)
       ).json()) as AttentionPage;
       expect(source).toMatchObject({ total: 39, suppressedCount: 1 });
-      expect(source.items.length).toBe(20);
+      expect(source.items.length).toBe(39);
       await anyView.click();
       await page.getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true }).click();
       await expect(page).toHaveURL(/attentionView=suppressed/);

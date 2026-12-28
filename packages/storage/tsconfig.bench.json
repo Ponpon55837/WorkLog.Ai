@@ -42,6 +42,12 @@
     "bench/lib/synthetic-scale.mjs",
     "bench/lib/wal-limit.mjs",
     "bench/lib/work-result.mjs",
+    "bench/call-sites.mjs",
+    "bench/lib/call-sites.mjs",
+    "bench/lib/call-site-lists.mjs",
+    "bench/lib/call-site-observer.mjs",
+    "bench/lib/daily-cases.mjs",
+    "bench/lib/point-reads.mjs",
     "../../scripts/check-work-baseline.mjs"
   ]
 }
