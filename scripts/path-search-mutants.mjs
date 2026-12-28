@@ -11,11 +11,18 @@ import { URL, fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const source = (file) => join(repositoryRoot, "packages", "storage", "src", file);
-const testFiles = ["tests/storage/graph-path.test.ts", "tests/redesign/fixed/review-f2-shortest-path.test.ts"];
+const testFiles = [
+  "tests/storage/graph-path.test.ts",
+  "tests/storage/graph-file-entries.test.ts",
+  "tests/storage/end-weight.test.ts",
+  "tests/redesign/fixed/review-f2-shortest-path.test.ts",
+];
 /** Under the default time limit the largest case fails without a mutant, so every mutant would count as caught. */
 const STORAGE_TESTS = ["--root", ".", "--config", "packages/storage/vitest.config.ts"];
 const DIFFERENTIAL = "under small budgets is complete and equal to the reference, or partial with no path";
 const SEARCH = "graph-path-search.ts";
+const WEIGHT = join("query", "end-weight.ts");
+const COUNTS = join("projector", "graph-file-counts.ts");
 
 const MUTANTS = [
   {
@@ -31,22 +38,76 @@ const MUTANTS = [
     replace: 'for (const { next: node, edge } of read.state === "ended" ? read.items : []) {',
   },
   {
-    name: "a project is weighed by all its Sessions",
-    file: SEARCH,
-    find: ".get(projectId, Math.min(enough, this.uncovered))",
-    replace: ".get(projectId, -1)",
+    name: "an end beyond the budget is still counted to its last row",
+    file: WEIGHT,
+    find: "return (this.isWhole ? this.rows : this.partsRead) > most;",
+    replace: "return this.isWhole && this.rows > most;",
   },
   {
-    name: "the other end is counted only as far as the first",
-    file: SEARCH,
-    find: "Math.min(cap, size + 1)",
-    replace: "Math.min(cap, Math.max(1, size))",
+    name: "the heavier end is counted first",
+    file: WEIGHT,
+    find: "b.counted < a.counted ? [b, a] : [a, b]",
+    replace: "b.counted > a.counted ? [b, a] : [a, b]",
   },
   {
-    name: "the side cheaper to count does not go first",
+    name: "one end is counted whole before the other",
+    file: WEIGHT,
+    find: "const [light, heavy] = b.counted < a.counted ? [b, a] : [a, b];",
+    replace: "const [light, heavy] = a.isWhole && b.counted < a.counted ? [b, a] : [a, b];",
+  },
+  {
+    name: "a count level with a whole end is taken for more",
+    file: WEIGHT,
+    find: "light.counted < heavy.counted ? undefined : heavy",
+    replace: "light.counted <= heavy.counted ? undefined : heavy",
+  },
+  {
+    name: "counting stops as soon as one end is beyond the budget",
+    file: WEIGHT,
+    find: "if (a.isBeyond(most) && b.isBeyond(most)) return undefined;",
+    replace: "if (a.isBeyond(most) || b.isBeyond(most)) return undefined;",
+  },
+  {
+    name: "what is kept does not decide between two ends beyond the budget",
+    file: WEIGHT,
+    find: "Math.max(this.sizes.kept(current), this.counted - this.before)",
+    replace: "this.counted - this.before",
+  },
+  {
+    name: "the nodes after the one counted weigh nothing",
+    file: WEIGHT,
+    find: "later.reduce((sum, id) => sum + this.sizes.kept(id), this.before + ofCurrent)",
+    replace: "later.reduce((sum) => sum, this.before + ofCurrent)",
+  },
+  {
+    name: "an end is counted again for every level",
     file: SEARCH,
-    find: "costOfB < costOfA",
-    replace: "false",
+    find: "side.frontier = next;",
+    replace: "side.frontier = next;\n      other.weight = this.weigh(other.frontier);",
+  },
+  {
+    name: "a rename's other end is no row read",
+    file: COUNTS,
+    find: "for (const { changed } of plain.iterate(...sought) as unknown as Iterable<{ changed: number }>)",
+    replace: "for (const { changed } of (plain.all(...sought) as { changed: number }[]).filter((row) => row.changed))",
+  },
+  {
+    name: "a file weighs one Session",
+    file: SEARCH,
+    find: 'if (node?.kind !== "file") return [ONE_RELATION];',
+    replace: "if (node) return [ONE_RELATION];",
+  },
+  {
+    name: "a project weighs one Session",
+    file: SEARCH,
+    find: 'if (node?.kind === "project") return',
+    replace: 'if (node?.kind === "none") return',
+  },
+  {
+    name: "a project's number is read for every use",
+    file: join("query", "graph-files.ts"),
+    find: "this.projects.set(projectId, project);",
+    replace: "void 0;",
   },
   {
     name: "only the first 50 nodes of a level are expanded",
@@ -95,12 +156,6 @@ const MUTANTS = [
     file: SEARCH,
     find: "Math.max(DEFAULT_CO_CHANGE_SESSIONS, count)",
     replace: "DEFAULT_CO_CHANGE_SESSIONS",
-  },
-  {
-    name: "a file weighs one Session",
-    file: SEARCH,
-    find: 'parsed?.kind === "file" ? this.fileEntries.count(',
-    replace: 'parsed?.kind === "none" ? this.fileEntries.count(',
   },
   {
     name: "a voided Session the index still holds is a relation",

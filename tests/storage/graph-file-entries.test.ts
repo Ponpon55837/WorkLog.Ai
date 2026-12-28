@@ -244,4 +244,60 @@ describe("a path between a file of many Sessions and one of few", () => {
         expect(many! - few!).toBeLessThan(10 + more);
     },
   );
+
+  const isUpper = { files: ["README.md"] };
+  const renamedAway = { files: ["src/new.ts"], renamed: ["src/hot.ts", "src/new.ts"] as const };
+  it.runIf(vmStepsAvailable()).each([
+    { name: "two names that are not their keys", many: [isUpper, { files: ["CHANGELOG.md"] }], ends: "CHANGELOG.md" },
+    { name: "a name that is not its key and one that is", many: [isUpper, { files: ["src/b.ts"] }], ends: "src/b.ts" },
+    { name: "a name that is not its key and its project", many: [isUpper], ends: "project" },
+    {
+      name: "a name most Sessions renamed away and its project",
+      many: [renamedAway],
+      from: "src/hot.ts",
+      ends: "project",
+    },
+    { name: "a name in broad changes and its project", many: [{ files: ["README.md", ...BROAD] }], ends: "project" },
+  ])("takes as many steps for 2,400 Sessions as for 1,200, between $name", ({ many, from = "README.md", ends }) => {
+    const [few, more] = [1_200, 2_400].map((count) => {
+      const f = fixture();
+      const owner = f.project("sizes");
+      for (const [index, listed] of many.entries()) addSessions(f, owner, `many${index}`, times(count, listed));
+      addSessions(f, owner, "now", times(5, { files: [from], day: 5 }));
+      const query = {
+        from: `file:${owner.id}:${from}`,
+        to: ends === "project" ? `project:${owner.id}` : `file:${owner.id}:${ends}`,
+      };
+      return withReadProbe(f.db, () => f.store.getGraphPath(query)).totals;
+    });
+    expect(Math.abs(more!.vmSteps! - few!.vmSteps!)).toBeLessThan(10);
+    const numbers = [...more!.bySql].filter(([sql]) => sql.includes("given_project.walk_seq"));
+    expect(numbers.map(([, { executions }]) => executions)).toEqual([1]);
+  });
+
+  it("is read from the end fewer Sessions list, though neither fits the budget and neither name is its key", () => {
+    const f = fixture();
+    const owner = f.project("both-large");
+    // Newest first, only the smaller file reaches the shared Sessions within the budget.
+    addSessions(f, owner, "large", times(1_300, { files: ["README.md"], day: 6 }));
+    addSessions(f, owner, "shared", times(100, { files: ["README.md", "CHANGELOG.md"], day: 4 }));
+    addSessions(f, owner, "small", times(1_050, { files: ["CHANGELOG.md"], day: 3 }));
+    const [from, to] = [`file:${owner.id}:README.md`, `file:${owner.id}:CHANGELOG.md`];
+    for (const ends of [
+      { from, to },
+      { from: to, to: from },
+    ])
+      expect(f.store.getGraphPath({ ...ends, includeDerived: true })).toMatchObject({ found: true, steps: [{}] });
+  });
+
+  it("is read from the other end when that is the smaller, however many renames hide the Sessions of the file", () => {
+    const f = fixture();
+    const [owner, other] = [f.project("renamed"), f.project("other")];
+    // The renames are the newest of its rows, the 60 broad changes that list it the oldest.
+    addSessions(f, owner, "renamed", times(1_100, { ...renamedAway, day: 6 }));
+    addSessions(f, owner, "broad", times(60, { files: ["src/hot.ts", ...BROAD] }));
+    addSessions(f, other, "few", times(19, { files: [] }));
+    const query = { from: `file:${owner.id}:src/hot.ts`, to: `project:${other.id}` };
+    expect(f.store.getGraphPath(query)).toMatchObject({ found: false, completeness: { state: "complete" } });
+  });
 });

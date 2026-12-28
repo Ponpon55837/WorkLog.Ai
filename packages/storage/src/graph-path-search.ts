@@ -15,7 +15,8 @@ import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
-import { isKeyName } from "./projector/graph-file-counts.js";
+import type { EntryPart } from "./projector/graph-file-counts.js";
+import { preparedOnce, type PrepareOnce } from "./projector/projector.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { parseJson } from "./session-record-codecs.js";
 import {
@@ -26,6 +27,7 @@ import {
   sessionsOfBoth,
   sessionsOfFile,
 } from "./query/graph-files.js";
+import { EndWeight, weighsLess } from "./query/end-weight.js";
 import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query/link-candidates.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_COLUMN_SQL } from "./query/single-candidate.js";
@@ -36,11 +38,8 @@ import { refusal } from "./policy-helper.js";
  * the two ends is found by one, so nodes are at most maxEdges + 2).
  */
 const PATH_SEARCH_BUDGET: PathSearchBudget = { maxEdges: 1_000 };
-/**
- * How far two ends whose sizes are not kept are first counted: more than nearly every file has Sessions. A size is kept
- * when fewer rows than that tell it.
- */
-const FIRST_CAP = 16;
+
+const ONE_RELATION: EntryPart = { entries: 1, rows: 1 };
 
 type PathAnswer = Extract<GraphPathResult, { outcome: "graph_path" }>;
 
@@ -74,13 +73,16 @@ interface SearchSide {
    * distance `closed` of this side's start is in `reached` with its exact distance.
    */
   closed: number;
+  /** What reading `frontier` costs, as far as it was counted: the count goes on while the other side is expanded. */
+  weight: EndWeight;
 }
 
-function newSide(start: string): SearchSide {
+function newSide(start: string, weight: EndWeight): SearchSide {
   return {
     reached: new Map([[start, { previous: start, edge: undefined as unknown as GraphEdge, depth: 0 }]]),
     frontier: [start],
     closed: 0,
+    weight,
   };
 }
 
@@ -128,10 +130,6 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
  */
 export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
-  /** What each node a side waited to expand will add, as far as it was counted (`expansionSize`). */
-  private readonly sizes = new Map<string, { size: number; exact: boolean }>();
-  /** Whether a few seeks told the size of a file; the size is in `sizes` then. */
-  private readonly keptSizes = new Map<string, boolean>();
   /** What the path index can say of each project whose files were asked for. */
   private readonly fileIndexes = new Map<string, ProjectionReadState>();
   private readonly projectsInScope = new Map<string, TrackedProjectRow | null>();
@@ -226,9 +224,18 @@ export class GraphPathSearch {
   }
 
   private search(fromId: string, toId: string): PathAnswer {
-    const forward = newSide(fromId);
-    const backward = newSide(toId);
+    const forward = newSide(fromId, this.weigh([fromId]));
+    const backward = newSide(toId, this.weigh([toId]));
     if (fromId === toId) return this.path(forward, backward, fromId, 1);
+    try {
+      return this.meet(forward, backward);
+    } finally {
+      forward.weight.close();
+      backward.weight.close();
+    }
+  }
+
+  private meet(forward: SearchSide, backward: SearchSide): PathAnswer {
     const meter: ReadMeter = { remaining: this.budget.maxEdges };
     const none = (reason: string, completeness: Completeness) => ({
       outcome: "graph_path" as const,
@@ -239,7 +246,7 @@ export class GraphPathSearch {
       completeness,
     });
     while (forward.frontier.length > 0 && backward.frontier.length > 0) {
-      const side = this.costsLess(backward.frontier, forward.frontier) ? backward : forward;
+      const side = weighsLess(backward.weight, forward.weight, this.budget.maxEdges) ? backward : forward;
       const other = side === forward ? backward : forward;
       const next: string[] = [];
       for (const current of side.frontier) {
@@ -274,6 +281,7 @@ export class GraphPathSearch {
       }
       side.closed += 1;
       side.frontier = next;
+      side.weight = this.weigh(next, side.weight.prepare);
     }
     return none("在已記錄的關係中找不到連結這兩個節點的路徑。", COMPLETE);
   }
@@ -307,89 +315,31 @@ export class GraphPathSearch {
    * more Sessions than the meter, so a path costs at most the meter and the smaller file of that one edge.
    */
   private coChanged(a: GraphNode, b: GraphNode): GraphEdge {
-    const [few, many] = this.costsLess([b.id], [a.id]) ? [b, a] : [a, b];
+    const [ofA, ofB] = [this.weigh([a.id]), this.weigh([b.id])];
+    const [few, many] = weighsLess(ofB, ofA, this.budget.maxEdges) ? [b, a] : [a, b];
+    ofA.close();
+    ofB.close();
     const count = sessionsOfBoth(this.db, a.projectId!, [few.label, many.label]);
     return coChangedEdge(a.id, b.id, Math.max(DEFAULT_CO_CHANGE_SESSIONS, count));
   }
 
   /**
-   * Whether reading the nodes `a` costs fewer candidates than reading `b`. The lighter side is expanded next, which the
-   * proof does not depend on: so an end that a few candidates read whole is not kept waiting by a file every Session
-   * changed. With W the full size, W(a) < W(b) is W(a) < min(W(b), W(a) + 1): once one side is counted, the other needs no
-   * more than one entry past it. So the side cheaper to count goes first, and where a few seeks tell its size the other
-   * counts at most W + 1 entries. Otherwise both are counted up to `cap`, which grows until one is below it: with F =
-   * FIRST_CAP, U = `uncovered` and w the lighter side's size, each counts at most
-   *   F             entries where w < F, whatever the heavier one's size
-   *   F + U         where w < U: a step in between would cost two large files a further count
-   *   F + 16/3 · w  past that, `cap` growing by 4
+   * What reading the nodes costs: a project's Sessions, no further than the budget, a file's entries in their lists, and
+   * 1 for a node of another kind, whose relations are few.
    */
-  private costsLess(a: readonly string[], b: readonly string[]): boolean {
-    const [costOfA, costOfB] = [this.costOfWeighing(a), this.costOfWeighing(b)];
-    const [first, other] = costOfB < costOfA ? [b, a] : [a, b];
-    const firstCap = Math.min(costOfA, costOfB) === 0 ? this.uncovered : FIRST_CAP;
-    for (let cap = firstCap; ; cap = Math.max(this.uncovered, cap * 4)) {
-      const size = this.weight(first, cap);
-      const sizeOfOther = this.weight(other, Math.min(cap, size + 1));
-      if (Math.min(size, sizeOfOther) < cap) return first === a ? size < sizeOfOther : sizeOfOther < size;
-    }
-  }
-
-  /**
-   * What telling the size of a side takes, the least first:
-   *   0  a few seeks: nodes of few relations, and at most one file, whose count is kept
-   *   1  a few seeks per file
-   *   2  a row read per Session: a project's, or those of a file whose count is not kept
-   */
-  private costOfWeighing(nodeIds: readonly string[]): 0 | 1 | 2 {
-    const files: string[] = [];
-    for (const id of nodeIds) {
-      const node = parseNodeId(id);
-      if (node?.kind === "project" || (node?.kind === "file" && !isKeyName(node.parts[1]!))) return 2;
-      if (node?.kind === "file") files.push(id);
-    }
-    if (files.length > 1) return 1;
-    return files.every((id) => this.hasKeptSize(id)) ? 0 : 2;
-  }
-
-  private hasKeptSize(fileId: string): boolean {
-    let kept = this.keptSizes.get(fileId);
-    if (kept === undefined) {
-      const [projectId, path] = parseNodeId(fileId)!.parts;
-      const size = this.fileEntries.kept(projectId!, path!, FIRST_CAP, this.uncovered);
-      kept = size !== undefined;
-      this.keptSizes.set(fileId, kept);
-      if (size !== undefined) this.sizes.set(fileId, { size, exact: true });
-    }
-    return kept;
-  }
-
-  /** What reading the nodes will cost, in candidates: exact below `cap`, where the count stops. */
-  private weight(nodeIds: readonly string[], cap: number): number {
-    let sum = 0;
-    for (const id of nodeIds) {
-      sum += this.expansionSize(id, cap - sum);
-      if (sum >= cap) return cap;
-    }
-    return sum;
-  }
-
-  /** `readSize`, remembered: exact below `enough`. */
-  private expansionSize(nodeId: string, enough: number): number {
-    const known = this.sizes.get(nodeId);
-    if (known && (known.exact || known.size >= enough)) return known.size;
-    const size = this.readSize(nodeId, enough);
-    this.sizes.set(nodeId, { size, exact: size < enough });
-    return size;
-  }
-
-  /**
-   * A project's Sessions, a file's entries in their lists, and 1 for a node of another kind, whose relations are few.
-   * Both are counted up to `enough`, a project's no further than the budget.
-   */
-  private readSize(nodeId: string, enough: number): number {
-    const parsed = parseNodeId(nodeId);
-    if (parsed?.kind === "project") return this.projectWeight(parsed.parts[0]!, enough);
-    return parsed?.kind === "file" ? this.fileEntries.count(parsed.parts[0]!, parsed.parts[1]!, enough) : 1;
+  private weigh(nodeIds: readonly string[], prepare = preparedOnce(this.db)): EndWeight {
+    return new EndWeight(nodeIds, prepare, {
+      parts: (id) => {
+        const node = parseNodeId(id);
+        if (node?.kind === "project") return this.projectParts(prepare, node.parts[0]!);
+        if (node?.kind !== "file") return [ONE_RELATION];
+        return this.fileEntries.parts(prepare, node.parts[0]!, node.parts[1]!, this.uncovered);
+      },
+      kept: (id) => {
+        const node = parseNodeId(id);
+        return node?.kind === "file" ? this.fileEntries.kept(node.parts[0]!, node.parts[1]!) : 1;
+      },
+    });
   }
 
   /**
@@ -535,16 +485,12 @@ export class GraphPathSearch {
       : undefined;
   }
 
-  /** A project's live Sessions, counted no further than `enough` or the budget. */
-  private projectWeight(projectId: string, enough: number): number {
-    return (
-      this.db
-        .prepare(
-          `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${LIVE_SESSIONS_OF_PROJECT}
-            WHERE s.project_id = ? AND s.voided_at IS NULL LIMIT ?)`,
-        )
-        .get(projectId, Math.min(enough, this.uncovered)) as { n: number }
-    ).n;
+  /** One relation for each of a project's live Sessions the budget covers, and for one more. */
+  private *projectParts(prepare: PrepareOnce, projectId: string): Generator<EntryPart> {
+    const sessions = prepare(
+      `SELECT 1 FROM ${LIVE_SESSIONS_OF_PROJECT} WHERE s.project_id = ? AND s.voided_at IS NULL LIMIT ?`,
+    );
+    for (const _session of sessions.iterate(projectId, this.uncovered)) yield ONE_RELATION;
   }
 
   /** A Session reached by a relation is a node when it is live and its project is tracked and in scope. */
@@ -686,8 +632,10 @@ export class GraphPathSearch {
 
   private *fileCandidates(id: string, projectId: string, path: string): Generator<Candidate> {
     if (!this.fileIndexReadable(projectId)) return;
+    const asked = this.fileEntries.file(projectId, path);
+    if (!asked) return;
     const together = new Map<string, number>();
-    for (const row of sessionsOfFile(this.db, projectId, path, this.includeDerived)) {
+    for (const row of sessionsOfFile(this.db, asked, this.includeDerived)) {
       if (!row.listed) {
         yield null;
         continue;

@@ -766,7 +766,8 @@ describe("graph path search", () => {
       found: false,
       completeness: { state: "partial", unresumable: { window: "graph.pathSearch", examined: 1_000, limit: 1_000 } },
     });
-    expect(totals.rows).toBeLessThan(1_020);
+    const relations = [...totals.bySql].filter(([sql]) => sql.includes("sp.broad AS broad"));
+    expect(relations.reduce((sum, [, { rows }]) => sum + rows, 0)).toBeLessThan(1_002);
   });
 
   it("finds a project's path to a file in the newest Session within budget at a realistic fan-out (#616)", () => {
@@ -1160,30 +1161,30 @@ describe("graph path search", () => {
     });
 
     /** The Sessions of projects counted to weigh the ends of a search. */
-    const sessionsCounted = (f: Fixture, ends: { from: string; to: string }) => {
+    const sessionsCounted = (f: Fixture, ends: { from: string; to: string }, state = "complete") => {
       const { value, totals } = withReadProbe(f.db, () => ask(f, ends));
-      expect(value).toMatchObject({ completeness: { state: "complete" } });
+      expect(value).toMatchObject({ completeness: { state } });
       return [...totals.bySql]
-        .filter(([sql]) => sql.startsWith("SELECT COUNT(*) AS n FROM (SELECT 1 FROM sessions"))
-        .reduce((sum, [, each]) => sum + each.aggregatedRows, 0);
+        .filter(([sql]) => sql.startsWith("SELECT 1 FROM sessions"))
+        .reduce((sum, [, each]) => sum + each.rows, 0);
     };
 
     it("counts a project's Sessions no further than the meter to weigh it", () => {
-      const counted = (sessions: number, others: number) => {
+      const counted = (sessions: number, others: number, state?: string) => {
         const f = fixture();
         const [large, other] = [f.project("large"), f.project("other")];
         manySessions(f, large, "large", sessions, []);
         manySessions(f, other, "other", others, []);
         settle(f.db, SESSION_PATHS);
         const [from, to] = [`project:${large.id}`, `project:${other.id}`];
-        return [sessionsCounted(f, { from, to }), sessionsCounted(f, { from: to, to: from })];
+        return [sessionsCounted(f, { from, to }, state), sessionsCounted(f, { from: to, to: from }, state)];
       };
-      // The other's one Session, and one more of the large project; asked the other way, the large one up to 16 first.
-      expect(counted(1_500, 1)).toEqual([1 + 2, 16 + 1]);
-      // Both up to 16, then the other's 20 and one more of the large one, which asked first is counted past the meter.
-      const both = counted(1_500, 20);
-      expect(both).toEqual([16 + 16 + 20 + 21, 16 + 16 + 1_001 + 20]);
-      expect(counted(5_000, 20)).toEqual(both);
+      for (const others of [1, 20]) {
+        expect(counted(1_500, others)).toEqual([others + others + 1, others + others + 1]);
+        expect(counted(5_000, others)).toEqual(counted(1_500, others));
+      }
+      // Neither fits the meter: each is counted to one past it.
+      expect(counted(1_500, 1_100, "partial")).toEqual([1_001 + 1_001, 1_001 + 1_001]);
     });
 
     it("counts a project's Sessions to one past a file's, whose own count is kept", () => {
