@@ -7,7 +7,7 @@ for r in lines:
     for l in g('grep','-h','-I','',r,'--','packages','apps').splitlines(): have.add(l.strip())
 done=set(); rows=[]
 for ref in g('for-each-ref','--format=%(refname:short)','refs/remotes/origin/claude').split():
-    if any(x in ref for x in ('proto','mock','ui-audit','ui-plan','windows-truth','reads-past')) or ref in lines: continue
+    if any(x in ref for x in ('proto','mock','ui-audit','ui-plan','windows-truth','reads-past','batch10-on-p4')) or ref in lines: continue
     for h in g('log','--no-merges','--format=%H',ref,'--not',*lines,'--','packages/*/src/*','apps/*/src/*').split():
         if h in done: continue
         done.add(h); s=g('log','-1','--format=%cs %s',h).strip()
@@ -17,4 +17,4 @@ for ref in g('for-each-ref','--format=%(refname:short)','refs/remotes/origin/cla
         if len(m)>=12 and len(m)>=.6*len(add): rows.append((s,len(m),len(add),ref.split('claude/')[1]))
 seen={}
 for s,m,a,r in sorted(rows): seen.setdefault(s,(m,a,r))
-for s,(m,a,r) in seen.items(): print(f"{s[:95]:96}{m}/{a} {r}")
+for s,(m,a,r) in seen.items(): print(f"{s[11:]}\t{m}/{a} {r}")

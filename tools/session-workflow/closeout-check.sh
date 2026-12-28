@@ -24,5 +24,12 @@ for f in redesign/cloud/rep-phase[3-9]-stack-*.md; do n=$(basename "$f" .md); k=
 # 12-28 (the user's four backend questions): a report whose brief carries them is collected only once it answers them.
 for f in redesign/cloud/rep-*.md; do n=$(basename "$f" .md); n=${n#rep-}
   grep -qs '^## 後端四問' redesign/prompt-impl-"$n".md || continue
+  # A line "純網頁：<base sha>..<sha>" in the review is believed only when git shows no backend source in that range.
+  r=$(grep -ohE '^純網頁：[0-9a-f]{40}\.\.[0-9a-f]{40}$' redesign/cloud/review-"$n".md 2>/dev/null | sed 's,^純網頁：,,')
+  [ -n "$r" ] && p=$(git -C full-clone diff --name-only "$r" 2>/dev/null) && [ -n "$p" ] && ! grep -qE '^(packages|apps/(server|mcp|desktop))/' <<< "$p" && continue
   out=$(bash check-backend.sh report "$f") || { echo "$out" | sed "s/^/$n：/"; bad=1; }; done
+# 12-29: ninety-six reviewed commits stood on branches no stack held, and nobody had listed them.
+#   collected work ⊆ (code of the stacks in stack-lines.txt) ∪ (orphan-ok.tsv: subject, why it is not wanted)
+(cd full-clone && python3 ../orphan-commits.py $(cat ../stack-lines.txt)) > .orphans || { echo "漏件核對沒跑成"; bad=1; }
+while IFS=$'\t' read -r subject rest; do [ -z "$subject" ] || cut -f1 orphan-ok.tsv | grep -qxF -- "$subject" || { echo "做完沒疊：$subject（$rest）"; bad=1; }; done < .orphans
 [ $bad = 0 ] && echo "收尾齊全"; exit $bad
