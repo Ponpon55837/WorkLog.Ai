@@ -13,7 +13,13 @@ import UiSplitLayout from "../ui/UiSplitLayout.vue";
 import type { Tone } from "../ui/types";
 import VirtualList from "../VirtualList.vue";
 import SessionRow from "./SessionRow.vue";
-import { buildReportBuckets, buildReportProjectShares, reportBucketMode, reportBucketUnits } from "../../utils/report";
+import {
+  buildReportBuckets,
+  buildReportProjectShares,
+  reportBucketMode,
+  reportBucketUnits,
+  reportScopeId,
+} from "../../utils/report";
 import { t } from "../../i18n";
 
 const props = defineProps<{ report: WorkReport }>();
@@ -97,6 +103,7 @@ function shareSwatch(index: number): string {
         <VirtualList
           v-else
           :items="daySessions"
+          :list-id="reportScopeId(report)"
           :item-key="(item) => item.id"
           :enabled="daySessions.length > 4"
           :estimate-item-height="88"
@@ -151,6 +158,7 @@ function shareSwatch(index: number): string {
           </div>
           <VirtualList
             :items="shares"
+            :list-id="reportScopeId(report)"
             :enabled="true"
             :estimate-item-height="44"
             max-height="min(56vh, 560px)"

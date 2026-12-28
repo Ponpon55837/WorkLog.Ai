@@ -256,6 +256,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     },
   });
 
+  const knowledgeListId = computed(() => JSON.stringify(knowledgeListScope()));
   const knowledgeItems = computed(() =>
     listQuery.data.value?.outcome === "knowledge" ? listQuery.data.value.items : [],
   );
@@ -513,6 +514,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
 
   return {
     knowledgeItems,
+    knowledgeListId,
     knowledgePage,
     knowledgePageSize,
     knowledgePageInfo,

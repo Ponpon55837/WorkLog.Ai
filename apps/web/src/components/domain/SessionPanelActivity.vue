@@ -345,6 +345,7 @@ onMounted(showFocusedEvidence);
     >
       <VirtualList
         :items="detail.knowledge"
+        :list-id="session.id"
         :enabled="detail.knowledge.length > 2"
         :estimate-item-height="160"
         max-height="min(38vh, 360px)"
@@ -369,6 +370,7 @@ onMounted(showFocusedEvidence);
     >
       <VirtualList
         :items="selectedLinks"
+        :list-id="session.id"
         :enabled="selectedLinks.length > 4"
         :estimate-item-height="80"
         max-height="min(38vh, 360px)"

@@ -323,6 +323,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   });
 
   const sessions = computed(() => sessionsQuery.data.value?.items ?? []);
+  const sessionsListId = computed(() => JSON.stringify(sessionListScope()));
   /** Knowledge whose source is each Session of the page, by Session ID (the REST list counts it for its page). */
   const sessionsCreatedKnowledge = computed(() => sessionsQuery.data.value?.createdKnowledge ?? {});
   const sessionsLoading = computed(() => sessionsQuery.isLoading.value);
@@ -647,6 +648,7 @@ export const useSessionsStore = defineStore("sessions", () => {
 
   return {
     sessions,
+    sessionsListId,
     sessionsCreatedKnowledge,
     sessionsLoading,
     sessionsLoaded,
