@@ -13,7 +13,7 @@ node --test tools/comprehension-7/grade.test.mjs
 node tools/comprehension-7/run.mjs <樹> <worlds> <raw> tools/comprehension-7/results.jsonl
 node tools/comprehension-7/run.mjs <舊版樹> <舊版 worlds> <raw> tools/comprehension-7/results.jsonl base <題號>
 node tools/comprehension-p3/summary.mjs tools/comprehension-7/results.jsonl
-node tools/comprehension-7/run.mjs <樹> <worlds> <raw> tools/comprehension-7/results.jsonl a <題號> # 換成草稿的字
+node tools/comprehension-7/run.mjs <樹> <worlds> <raw> tools/comprehension-7/results.jsonl <a|b> <題號> # 換成草稿
 node tools/comprehension-7/index-behind.mjs <樹>
 ```
 
