@@ -366,6 +366,23 @@ describe("the waiting list read page by page", () => {
     expect(measured[1]).toEqual(measured[0]);
   });
 
+  it("lists what is put away of one kind by when it was put away, newest first", () => {
+    const world = new AttentionWorld(db, truth, 18);
+    const query = { projectId: world.project(), kind: "decision", view: "suppressed", limit: 2 } as const;
+    manyDecisions(query.projectId, 5, 1);
+    settleAttention(db);
+    const rows = new Map(truth.rows().map((row) => [row.sourceId, row]));
+    const newestFirst = ["d3", "d1", "d5", "d2", "d4"];
+    for (const [index, id] of newestFirst.toReversed().entries()) {
+      const row = rows.get(id)!;
+      world.choose(row, "hidden", instant(900 + index), 0, seenRevisionOf(row.facts));
+    }
+
+    const { items } = walkAll(walkAt(world), query);
+
+    expect(shownReminders(items).map(({ sourceId }) => sourceId)).toEqual(newestFirst);
+  });
+
   it("lists 4,000 decisions of one millisecond once each, at the same work per page wherever it stands", () => {
     const world = new AttentionWorld(db, truth, 12);
     const query = { projectId: world.project(), kind: "decision" } as const;
