@@ -21,6 +21,10 @@ import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
+import UiCheckbox from "../ui/UiCheckbox.vue";
+import UiFilterChips from "../ui/UiFilterChips.vue";
+import UiSelectionBar from "../ui/UiSelectionBar.vue";
+import UiTextInput from "../ui/UiTextInput.vue";
 import UiCopyButton from "../ui/UiCopyButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -84,26 +88,50 @@ useDiscardImportOnLeave();
 const scrollAfter = 6;
 const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
-const exportScope = ref<"all" | "project">("all");
-const exportProjectId = ref("");
+/** MOCK: what the preview of an export will tell of each project. */
+const MOCK = {
+  "Orchard Web": [214, 58, 5],
+  "Orchard API": [186, 41, 5],
+  "Orchard Mobile": [73, 12, 2],
+  Greenhouse: [95, 20, 3],
+  "Harvest Tools": [48, 9, 1],
+  "Personal Site": [31, 6, 0],
+  "Recipe Box": [22, 4, 0],
+  "Trail Map": [17, 3, 1],
+  "Weather Station": [9, 2, 0],
+} as Record<string, number[]>;
+const picked = ref<string[]>([]);
+const exportSearch = ref("");
+const sortedProjects = computed(() => [...projects.value].sort((a, b) => a.name.localeCompare(b.name)));
+const shownProjects = computed(() =>
+  sortedProjects.value.filter(({ name }) => name.toLowerCase().includes(exportSearch.value.trim().toLowerCase())),
+);
+const pickedProjects = computed(() => sortedProjects.value.filter(({ id }) => picked.value.includes(id)));
+const pickedChips = computed(() => pickedProjects.value.map(({ id, name }) => ({ key: id, label: name })));
+const allPicked = computed({
+  get: () => projects.value.length > 0 && picked.value.length === projects.value.length,
+  set: (all) => (picked.value = all ? projects.value.map(({ id }) => id) : []),
+});
+const sum = (at: number) => pickedProjects.value.reduce((total, { name }) => total + (MOCK[name]?.[at] ?? 0), 0);
+const named = (name: string) => pickedProjects.value.some((project) => project.name === name);
+const missingLink = computed(() => (named("Orchard Web") && !named("Greenhouse") ? "Greenhouse" : undefined));
+function pick(id: string, on: boolean): void {
+  picked.value = on ? [...picked.value, id] : picked.value.filter((one) => one !== id);
+}
+function pickNamed(name: string): void {
+  pick(projects.value.find((project) => project.name === name)!.id, true);
+}
 const fileInput = ref<HTMLInputElement | null>(null);
 const dropzone = ref<HTMLElement | null>(null);
 const chooseButton = ref<InstanceType<typeof UiButton> | null>(null);
 const previewPanel = ref<HTMLElement | null>(null);
 const resultPanel = ref<HTMLElement | null>(null);
 const dragging = ref(false);
-const exportScopeOptions = [
-  { value: "all", label: t("projects.allProjects") },
-  { value: "project", label: t("projects.singleProject") },
-];
 
 const totalBackupBytes = computed(() => backups.value.reduce((total, backup) => total + backup.bytes, 0));
 // The desktop window never shows a command: it points to the App's Data tab instead.
 const desktopManaged = computed(() => systemStatus.value?.desktop?.managed === true);
 const restoreCommand = t("projects.pnpmDbRestoreExportFile");
-const exportProjectOptions = computed(() =>
-  projects.value.map((project) => ({ value: project.id, label: project.name })),
-);
 const importProjectOptions = computed(() => [
   { value: "", label: t("projects.allProjects") },
   ...importProjects.value.map((project) => ({ value: project.id, label: project.name })),
@@ -187,11 +215,6 @@ const autoRemappedSnapshotCount = computed(
 );
 
 function exportPortableData(): Promise<void> {
-  if (exportScope.value === "project") {
-    return exportProjectId.value
-      ? exportProjectData({ type: "project", projectId: exportProjectId.value })
-      : Promise.resolve();
-  }
   return exportProjectData({ type: "all" });
 }
 
@@ -382,28 +405,67 @@ onBeforeUnmount(() => {
         <UiBoxTitle :icon="Download" :title="t('projects.exportProjectDataTitle')" :count="projects.length" />
       </template>
       <UiFlash v-if="transferError" tone="danger">{{ transferError }}</UiFlash>
-      <p class="backup-section__hint backup-section__hint--first">{{ t("projects.jsonExportNotEncrypted") }}</p>
-      <div class="transfer-controls">
-        <UiField :label="t('projects.exportScope')">
-          <UiSelect v-model="exportScope" :options="exportScopeOptions" :label="t('projects.exportScope')" />
-        </UiField>
-        <UiField v-if="exportScope === 'project'" :label="t('projects.exportProjects')">
-          <UiSelect
-            v-model="exportProjectId"
-            :options="exportProjectOptions"
-            :label="t('projects.exportProjects')"
-            :disabled="projects.length === 0"
-          />
-        </UiField>
+      <p class="backup-section__hint backup-section__hint--first">
+        包含所選專案的工作記錄、知識點與知識頁，連同完整歷史。報告可以重新產生，不會包含在內。{{
+          t("projects.jsonExportNotEncrypted")
+        }}
+      </p>
+      <div class="export-pick">
+        <div class="export-pick__search">
+          <UiTextInput v-model="exportSearch" type="search" placeholder="搜尋專案" label="搜尋專案" />
+        </div>
+        <UiSelectionBar
+          v-model="allPicked"
+          label="全選專案"
+          select-text="全選"
+          group-label="已選的專案"
+          :summary="`已選 ${picked.length} / ${projects.length} 個專案`"
+          :count="picked.length"
+          :indeterminate="picked.length > 0 && !allPicked"
+        >
+          <UiButton variant="link" size="sm" @click="picked = []">清除</UiButton>
+        </UiSelectionBar>
+        <ul class="export-pick__list">
+          <li v-for="project in shownProjects" :key="project.id">
+            <label class="export-pick__row">
+              <UiCheckbox
+                :model-value="picked.includes(project.id)"
+                :label="project.name"
+                @update:model-value="pick(project.id, $event)"
+              />
+              <span class="export-pick__name">{{ project.name }}</span>
+              <span class="export-pick__count">{{ MOCK[project.name]?.[0] ?? 0 }} 筆工作記錄</span>
+            </label>
+          </li>
+        </ul>
+      </div>
+      <div v-if="picked.length" class="export-sum" data-testid="export-summary">
+        <strong>{{ allPicked ? `這次會匯出全部 ${projects.length} 個專案` : "這次會匯出" }}</strong>
+        <UiFilterChips v-if="!allPicked" :chips="pickedChips" @remove="pick($event, false)" />
+        <span class="export-sum__counts">{{ sum(0) }} 筆工作記錄、{{ sum(1) }} 條知識、{{ sum(2) }} 個知識頁</span>
+        <UiFlash v-if="missingLink" tone="attention">
+          有 2 個工作關聯連到沒有勾選的「{{ missingLink }}」，這次不會帶。分開匯出成兩個檔也補不回來。<br /><UiButton
+            class="export-sum__add"
+            variant="link"
+            size="sm"
+            @click="pickNamed(missingLink)"
+            >一起勾選「{{ missingLink }}」</UiButton
+          >
+        </UiFlash>
+        <UiFlash v-if="named('Orchard API')" tone="accent">
+          有 1 份報告是你手動改過的，重新產生時不會有你改的內容。要保留請用「匯出整份資料」。
+        </UiFlash>
+      </div>
+      <div class="export-pick__footer">
+        <span v-if="!picked.length" class="backup-section__hint">請先勾選要匯出的專案。</span>
         <UiButton
-          class="transfer-controls__action"
+          variant="primary"
           :icon="Download"
           :loading="portableExporting"
-          :disabled="exportScope === 'project' && !exportProjectId"
+          :disabled="!picked.length"
           @click="exportPortableData"
+          >{{ picked.length ? `匯出 ${picked.length} 個專案` : "匯出" }}</UiButton
         >
-          {{ t("common.exportJson") }}
-        </UiButton>
       </div>
     </UiBox>
 
@@ -729,6 +791,72 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.export-pick {
+  margin-top: var(--space-3);
+  border: 1px solid var(--border-default, var(--border-muted));
+  border-radius: var(--radius-md, 6px);
+  overflow: hidden;
+}
+.export-pick__search {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-muted);
+}
+.export-pick__list {
+  max-height: 280px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.export-pick__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  cursor: pointer;
+}
+.export-pick__row:hover {
+  background: var(--bg-subtle);
+}
+.export-pick__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.export-pick__count,
+.export-sum__counts {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.export-sum :deep(.ui-filter-chips) {
+  padding: 0;
+  border: 0;
+}
+.export-sum :deep(.ui-flash) {
+  margin: 0;
+}
+.export-sum__add {
+  display: inline-flex;
+  justify-self: start;
+  width: auto;
+  padding-inline: 0;
+}
+.export-sum {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.export-pick__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
 .backup-section__actions {
   display: flex;
   align-items: center;
