@@ -85,16 +85,16 @@ export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow
 
 /**
  * Which of `rows` have a source to check: from the kept state, or from the sources while it is behind, which `sourcesOf`
- * gives.
+ * gives. `isCurrent` is `isKept` of their projects, from a caller that has read it.
  */
 function pagesToReview<Row extends PageKey>(
   db: DatabaseSync,
   rows: readonly Row[],
   sourcesOf: (rows: readonly Row[]) => readonly PageSourceRow[],
-  kept?: boolean,
+  isCurrent?: boolean,
 ): (row: Row) => boolean {
-  const counts = keptCounts(db, rows, kept);
-  if (counts) return (row) => counts.get(row.id)?.stale === true;
+  const kept = keptCounts(db, rows, isCurrent);
+  if (kept) return (row) => kept.get(row.id)?.stale === true;
   const sources = sourcesOf(rows);
   const sections = new Map(sources.map((row) => [row.id, parseStoredSections(row.sections_json)]));
   const cited = readCitedSources(db, sources, sections);
@@ -163,16 +163,12 @@ export class KnowledgeContextPages {
     ).all(projectId, idListJson(shown.map(({ id }) => id))) as Array<PageKey & { slug: string }>;
     if (rows.length === 0) return [];
     rows.sort((left, right) => defaultPlace(left.slug) - defaultPlace(right.slug));
-    const needsReview = pagesToReview(
-      this.db,
-      rows,
-      (behind) =>
-        readPagesById(
-          this.db,
-          behind.map(({ id }) => id),
-        ),
-      kept,
-    );
+    const readSources = (behind: readonly PageKey[]) =>
+      readPagesById(
+        this.db,
+        behind.map(({ id }) => id),
+      );
+    const needsReview = pagesToReview(this.db, rows, readSources, kept);
     return rows.map((row) => ({ slug: row.slug, needsReview: needsReview(row) }));
   }
 
