@@ -1,6 +1,6 @@
 // Every query has a scenario or is listed (docs/testing.md, "每一句查詢都有情境"): the lists against the product source,
 // and each way the check must go red, or stay green, on small programs of its own.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,7 +24,8 @@ const { observeCallSites } = load(
   "../../packages/storage/bench/lib/call-site-observer.mjs",
 ) as typeof import("../../packages/storage/bench/lib/call-site-observer.mjs");
 
-const root = mkdtempSync(join(tmpdir(), "wi-call-sites-"));
+// A stack frame names the real path, and the temporary directory of macOS is a link.
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-call-sites-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const FILE = "packages/app/src/store.ts";
