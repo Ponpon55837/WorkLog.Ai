@@ -73,10 +73,10 @@ export class LongWriteWorld {
   }
 
   /** Whether the text of a deleted Session is still in the file or its WAL. */
-  public markerInFile(): boolean {
+  public markerInFile(marker = MARKER): boolean {
     return names(this.sandbox.root)
       .filter((name) => /^work-intelligence\.sqlite(-wal)?$/.test(name))
-      .some((name) => readFileSync(join(this.sandbox.root, name)).includes(MARKER));
+      .some((name) => readFileSync(join(this.sandbox.root, name)).includes(marker));
   }
 
   public async dispose(): Promise<void> {
