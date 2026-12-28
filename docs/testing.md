@@ -455,6 +455,41 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 | 查詢計畫測試 | 各測試自訂 | `expectBoundedPlan`；資料庫沒有規劃器統計（`no-planner-statistics.test.ts`） |
 | vitest 內的毫秒斷言 | 匯入 20 s、報告版本 100 ms、啟動復原 250 ms、內建 runtime 250 ms、星號模式 200 ms、ACL 預熱 30～80 ms 窗口 | 匯入改語句數與 VM steps 每列上限；報告版本先改倍增比，#678 再改成步數等式 `2 × (節點數 + 邊數)` 與 head 讀取的探針斷言；星號模式改預算單位閉式；ACL 預熱改假時鐘；其餘兩個刪除（行為斷言已涵蓋工作） |
 
+## 每一句查詢都有情境
+
+兩條規則讓新的白工變紅。工具在 `packages/storage/bench/`，名單在 `bench/call-sites/`。
+
+- **規則一**：`Sites(原始碼) − Measured ⊆ PointRead ∪ Maintenance ∪ Ledger`。每個把 SQL 交給 SQLite 的呼叫處，不是有情境量它，就要登記原因。
+- **規則二**：`repeats(要求) = Σ(n − 1)`，問題 =（句子、參數、快照、這個要求到目前的寫入次數），只算讀取。大於 0 的呼叫處都要登記。
+
+名單只能變短：`ledger.json` 與 `repeats.json` 各寫著自己的大小（`most`），多一筆就要連 `most` 一起改，diff 看得到。
+
+| 類別 | 誰決定 | 檔案 |
+| --- | --- | --- |
+| 有量（Measured） | 規模基準 S 級或工作量基準執行過它 | `measured.json`（工具寫） |
+| 單列讀取（PointRead） | 在只有 schema 的空資料庫上問 `EXPLAIN QUERY PLAN`，每一步都是整把主鍵或唯一索引的等值；寫入一律不算（計畫不列 INSERT 與 trigger 的工作） | 無，每次重算 |
+| 維護（Maintenance） | 整個模組只在升級、匯入匯出、備份還原、永久刪除、修復時執行 | `maintenance.json`（手寫，每個模組一句理由） |
+| 帳本（Ledger） | 其餘，寫明哪個公開入口會走到 | `ledger.json` |
+
+**呼叫處的鍵**是檔案、函式、句子形狀的雜湊，沒有行號。搬行、換行、大小寫、註解、別名、`IN` 的個數都不改變它；多一個條件或欄位會。句子中間由函式組出的片段只記函式名稱，片段函式裡面的改動看不到（工作量基準會看到）。SQL 來自參數的函式是 wrapper，呼叫處往外一層；新的 wrapper 要登記在 `wrappers.json`。
+
+**要求**是最外層的一次 store 方法呼叫，不是一個 bench 案例。交易裡同一個快照重複問才擋；交易外每一句各有自己的快照，跨快照的重讀只在 `--sites` 的輸出裡報數。不經 store 方法執行的 SQL 歸給 bench 呼叫的那個函式（名稱帶 `()`），一次量測裡的多次呼叫算同一個要求，所以可能多算。
+
+**在哪裡跑**：掃描與名單在 `tests/storage/call-sites.test.ts`；走到哪些處與重複讀在 `test:work` 與 `test:performance:scale` 的 `--check`（帶 `--case` 時不判）。紅字與處理：
+
+- `query without a scenario or an entry`：先加情境，確定是冷門入口才登記帳本。日常的寫入情境在 `lib/daily-cases.mjs`；它們的資料量小，擋得住多出來的查詢，擋不住隨資料成長的工作，後者要規模基準的案例。
+- `asks the same question … again`：把第一次的答案傳下去，不要登記。
+- `no … scenario reaches it any more`、`reached by …, not in measured.json`、`lower the …`：照下面更新名單。
+
+```powershell
+node packages/storage/bench/call-sites.mjs                    # 四類的數目與問題；--list=ledger 等列出一類
+node packages/storage/bench/read-paths.bench.mjs 5000 --work --sites=work-sites.json
+node packages/storage/bench/scale.bench.mjs --tier=S --report=scale.json
+node packages/storage/bench/call-sites.mjs --update --work=work-sites.json --scale=scale.json
+```
+
+`--update` 重寫 `measured.json`，並從帳本與重複清單拿掉不再欠的；它從不往這兩份清單加東西。
+
 ## 規模基準（S／M／L）
 
 `pnpm run test:performance` 只在 5,000 筆 Session、2 個專案上量 p90 延遲。後端重新設計（1.8.0，issue #659）另外用 `packages/storage/bench/scale.bench.mjs` 量三種資料量，每種都由同一個產生器（`packages/storage/bench/lib/synthetic-scale.mjs`）以固定亂數種子建出，只有筆數不同：
@@ -493,7 +528,7 @@ pnpm run test:performance:scale -- --tier=S,L          # 本機約 12 分鐘、�
    **計數列數成長**（`aggregated`，1.8.0 起）：每個案例（有預算的也算）的 `aggregatedRows`（精確 `COUNT(*)` 聚合的列）同樣不得超過 S 的 1.2 倍加 10。兩種工作各有一道門檻、一個已知違規的鍵與一個上限：登記的 `aggregated` 項目只蓋住計數，上限是它記錄的 `aggregatedRows`；頁面仍由 `rows` 門檻與它的上限把關，所以登記一個總數不會讓同一案例的頁面回歸只被回報。
 4. **寫入成本**（#659 Phase 1 D3 起是工作量；之前是 L 級交易 p90 不超過 50 ms）：`finalizeSession` 的寫入交易，從 `BEGIN IMMEDIATE` 到 `COMMIT`，在最大一級寫入的列數（SQLite 的 `total_changes`）與執行的 VM steps（含觸發器）都必須和 S 級完全相同（`lib/work-gates.mjs` 的 `finalizeWorkGrowth`）。公式：列數 `rows(N) = rows(S)`；VM steps `steps(N) = c(輸入) + 0 × depth(N)`。交易讀寫的每個 B-tree 都經一次 seek 或 insert 到達，不論樹多深都是一個 VM step；隨 log(N) 增加的深度只多讀頁面、多寫 WAL frame，不多 VM step，所以任何成長都是掃描。沒有 `StatementSync.stat` 的 Node（26.8 之前）只比列數。bench 檢查每次 finalize 剛好一筆寫入交易，而且同一輸入的每個樣本工作相同（不同就失敗）。報告的 `finalize` 記錄 `rows`、`vmSteps`，以及每個樣本的五段時間（等鎖、交易本體、COMMIT、提交後、整個呼叫）、COMMIT 附加的 WAL frame 數與該次 COMMIT 內是否跑了自動 checkpoint（讀 `-shm` 的 WAL-index header 的 `mxFrame` 與 `nBackfill`）；時間只印出，不判定，所以也不再重量。`scale-compare.mjs` 用工作量基準的容差比較兩份報告同一級的 finalize 工作，不比 p90。
    **輸入**（#659 Phase 1 statfree 任務 C 起）：finalize 的輸入填滿 `finalizeSessionInputSchema` 的每個選填欄位，含 `workSummary`、`git`、`verification`、事件與檔案來源的內層欄位（`lib/finalize-call.mjs` 的 `finalizeInput`）。`tests/storage/finalize-call.test.ts` 逐層走 zod schema，任何一欄沒有值（缺、空字串、空陣列、空物件，或 union 有一種寫法沒用到）就失敗，所以 schema 加欄位時輸入要跟上。輸入引用的列，也就是連結的上一個與相關 Session、要完成、取代與延續的未結項、套用與牴觸的 Knowledge，以及放在沒有 Session 改過的檔案上、會被這次改動列入待複查的 Knowledge，都在該次呼叫之前以 store API 用同一個形狀寫入（`prepareFinalizeReferences`）。待複查的 Knowledge 寫入後只把 `created_at` 改成 `KNOWLEDGE_IN_DOUBT_CREATED_AT`（`lib/synthetic-scale.mjs` 的 `backdateKnowledgeCreation`，早於每個合成專案最舊的 Session，也就是樣板 Session 的 `TEMPLATE_COMPLETED_AT`），和真實檔案一樣是改動之前很久寫的；read-paths 的 `finalizeSession (changed files, Knowledge review)` 用同一個函式。兩個時間各管一件事：複查往回走的起點是 `max(created_at, 最後確認時間)`，所以 `created_at` 早於最舊的 Session 時，往回走的語句讀專案的全部 Session，它在 S、M、L 的成長才量得到；`updated_at` 保留寫入時間，決定這筆 Knowledge 在 `findKnowledgeToReview` 依 `updated_at` 讀的最新 2,000 筆窗口內（真實檔案裡最近改過、還沒確認的 Knowledge 也在窗口內）。兩個都改舊時，L 級的大專案有 5,000 筆 Knowledge，它落到窗口外，提醒是空的。之前剛寫入的 Knowledge 讓往回走只碰到 bench 剛寫的 2 個 Session，成長看不到（statfree 第二輪紅隊 M-1）。bench 每一級都檢查這個資料狀態（`reviewDataState`）：這筆 Knowledge 的 `created_at` 早於大專案最舊 Session 的 `completed_at`，而且量測的呼叫列出了它（所以它在窗口內，往回走也為它執行了）；不成立就失敗。`finalize-call.test.ts` 測這兩項，並各用一個錯誤狀態（`created_at` 等於寫入時間、回傳沒有列出它）確認檢查會失敗。每個樣本因此做同樣的交易工作，也不受 `--runs` 影響。合成資料裡已完成的未結項另有一筆「由後一個 Session 從待辦改成完成」的轉換，和真實檔案一樣。這讓部分索引 `idx_outstanding_item_events_actor` 有內容：一段範圍掃描若剛好走到索引的最後一個鍵，`Next` 直接結束，比後面還有鍵時少 1 個 VM step。只有 bench 自己的轉換時，這 1 步取決於新 Session 的 UUID 排在哪裡。
-   **整個呼叫**（同上起）：從進入 `finalizeSession` 到回傳，含提交後的提醒，依語句拆成規模案例，鍵是讀取探針的正規化 SQL 全文（連續空白換成一個空格），整句相等才算同一條（`splitCall`）。會隨資料成長的語句各自一個案例 `finalizeSession (call): <名稱>`，清單在 `CALL_STATEMENTS`，每條在 `scale-known-violations.json` 有自己的 growth 項目（列數成長的另有 rows 項目），帶階段、`#659` 與 M、L 上限。交易外的其餘語句合成 `finalizeSession (call)`，不登記，必須通過一般的工作成長與列數成長門檻。交易不算在任何一個呼叫案例裡：探針在 `BEGIN IMMEDIATE` 與 `COMMIT` 各記一份逐語句的累計，兩者的差就是交易的工作，整個呼叫減去它才拆成案例（`statementsSince`，每條語句每個計數一次減法）。交易已由寫入門檻在各級精確比對；留在案例裡時，它的定額（約 10,255 步）在成長規則的 1.25 倍裡會讓其餘語句多長約 3,200 步也看不出來（statfree 第二輪紅隊 L-1：在提交後加一條走過專案全部知識頁的語句，S、M 都通過）。`finalize-call.test.ts` 用同一組數字確認：交易外 800 → 2,800 步會失敗，含交易的 10,800 → 12,800 步會通過。清單裡的語句這次沒有執行（SQL 改寫或讀取移除）時 bench 失敗，要求更新清單；登記的語句不再成長時走一般的過期檢查。整個呼叫的工作每個樣本不同（每次 finalize 都多一個位置之後的 Session），所以固定取暖機後的第 1 個樣本（`CALL_SAMPLE`），與 `--runs` 無關。這次呼叫的回傳必須四個提醒都有內容（`knowledgePageMaintenanceHint`、`relatedOutstandingItems`、`continuedOutstandingItems`、`knowledgeToReview`）：探針只看得到這次同步呼叫內的語句，把提醒移到回傳之後（延後執行、worker）時會少欄位，由這項檢查擋下。每次 finalize 多一條固定成本的語句由 `test:work` 的三個 finalize 案例（N=5000，語句數精確）擋，這裡不重複。補登（帶 `completedAt`）不跑 `unreportedKnowledge`，bench 也沒有連線脈絡，所以這段不在量測內。
+   **整個呼叫**（同上起）：從進入 `finalizeSession` 到回傳，含提交後的提醒，依語句拆成規模案例，依執行它的呼叫處（`lib/call-sites.mjs` 的鍵，見「每一句查詢都有情境」）歸類；探針按文字計數，所以同一句文字若有別處也執行，就算進其餘（`splitCall`）。會隨資料成長的語句各自一個案例 `finalizeSession (call): <名稱>`，清單在 `CALL_STATEMENTS`，每條在 `scale-known-violations.json` 有自己的 growth 項目（列數成長的另有 rows 項目），帶階段、`#659` 與 M、L 上限。交易外的其餘語句合成 `finalizeSession (call)`，不登記，必須通過一般的工作成長與列數成長門檻。交易不算在任何一個呼叫案例裡：探針在 `BEGIN IMMEDIATE` 與 `COMMIT` 各記一份逐語句的累計，兩者的差就是交易的工作，整個呼叫減去它才拆成案例（`statementsSince`，每條語句每個計數一次減法）。交易已由寫入門檻在各級精確比對；留在案例裡時，它的定額（約 10,255 步）在成長規則的 1.25 倍裡會讓其餘語句多長約 3,200 步也看不出來（statfree 第二輪紅隊 L-1：在提交後加一條走過專案全部知識頁的語句，S、M 都通過）。`finalize-call.test.ts` 用同一組數字確認：交易外 800 → 2,800 步會失敗，含交易的 10,800 → 12,800 步會通過。清單裡的語句這次沒有執行（SQL 改寫或讀取移除）時 bench 失敗，要求更新清單；登記的語句不再成長時走一般的過期檢查。整個呼叫的工作每個樣本不同（每次 finalize 都多一個位置之後的 Session），所以固定取暖機後的第 1 個樣本（`CALL_SAMPLE`），與 `--runs` 無關。這次呼叫的回傳必須四個提醒都有內容（`knowledgePageMaintenanceHint`、`relatedOutstandingItems`、`continuedOutstandingItems`、`knowledgeToReview`）：探針只看得到這次同步呼叫內的語句，把提醒移到回傳之後（延後執行、worker）時會少欄位，由這項檢查擋下。每次 finalize 多一條固定成本的語句由 `test:work` 的三個 finalize 案例（N=5000，語句數精確）擋，這裡不重複。補登（帶 `completedAt`）不跑 `unreportedKnowledge`，bench 也沒有連線脈絡，所以這段不在量測內。
    **提交後成長的語句**（2026-12-09，本機 Node 26.14.0，S／M／L）：見下表，未結項的兩條也屬階段 3（P2-7 的 `relatedOutstanding`，2026-12-26 由階段 2 改掛）。原本另有三條知識頁的語句（每頁讀一次審查後收到的 Session、讀最早位置之後的 Session、讀專案的知識頁），已不存在：每頁的狀態在寫入時存好（`knowledge_page_state`），提醒只讀那些列。還有兩條 Knowledge 複查的語句：讀專案帶 appliesTo 的 Knowledge，以及從最新的 Session 往回走到它最後確認的時間。這兩條已不存在：每筆 Knowledge 最近一次改動在寫入時存好（`knowledge_waiting`），提示只讀因這個 Session 才可能過時的列，直接點名的湊滿 3 筆就停，成本不隨確認之後的 Session 數成長。寫入這一側是另外兩條：路徑投影先找出涵蓋這次改動檔案的 Knowledge，再把這個 Session 記成它們最近一次的改動，成本是相符的筆數。
 
    | 案例 | S | M | L | 階段 |
