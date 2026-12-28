@@ -16,8 +16,10 @@ import { throughIndex } from "./database-schema.js";
 import { filesHolding, listedFiles, type ListedFiles } from "./listed-files.js";
 import { prepared } from "./prepared-statements.js";
 import { subjectOf, type Subject } from "./projector/knowledge-waiting.js";
+import type { ReadScope } from "./read-scope.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { normalizePath, type PathContext } from "./search-text.js";
+import { readSnapshot } from "./sqlite-transaction.js";
 
 export interface AppliesToBreadthScan {
   breadth?: KnowledgeWriteBreadth;
@@ -58,10 +60,22 @@ export interface KeptWindow {
 }
 
 /** The windows a connection keeps while its data is as it was. */
-export type BreadthWindows = DataRevisionCache<KeptWindow>;
+export type BreadthWindows = Pick<DataRevisionCache<KeptWindow>, "get">;
 
-export function breadthWindows(db: DatabaseSync): BreadthWindows {
-  return new DataRevisionCache(db, KEPT_WINDOWS);
+const WINDOWS = Symbol("breadth windows");
+
+/** In a write transaction, where nothing is kept by revision, the reads of one `scope` share a window. */
+export function breadthWindows(db: DatabaseSync, scope?: ReadScope): BreadthWindows {
+  const kept = new DataRevisionCache<KeptWindow>(db, KEPT_WINDOWS);
+  return {
+    get: (key, read) =>
+      kept.get(key, () => {
+        const shared = db.isTransaction && !readSnapshot(db) ? scope?.mapOf<KeptWindow>(WINDOWS) : undefined;
+        const window = shared?.get(key) ?? read();
+        shared?.set(key, window);
+        return window;
+      }),
+  };
 }
 
 export function appliesToBreadthOf(touching: number, sessions: number): KnowledgeAppliesToBreadth | undefined {

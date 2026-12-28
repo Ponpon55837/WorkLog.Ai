@@ -18,6 +18,9 @@ import {
   type BreadthWindows,
 } from "../../packages/storage/src/knowledge-breadth.js";
 import { subjectOf } from "../../packages/storage/src/projector/knowledge-waiting.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { ReadScope } from "../../packages/storage/src/read-scope.js";
+import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { fileKeyTruth } from "../helpers/file-key-truth.js";
 import { referenceGlobMatches } from "../helpers/glob-reference.js";
 import { WaitingHistory } from "../helpers/knowledge-waiting-world.js";
@@ -314,6 +317,29 @@ describe("a window kept for the next read", () => {
     expect(shareOf(project.id, "Meadow", root)).toBe(0.333);
     expect(shareOf(project.id, "Meadow", `${root}/src`)).toBe(0.667);
     expect(shareOf(other.id, "Meadow", root)).toBe(0);
+  });
+
+  it("is shared by the reads of one call in a write transaction, and by nothing after it", () => {
+    const { db, project, add } = world();
+    const scope = new ReadScope();
+    const windows = breadthWindows(db, scope);
+    const context = { name: project.name, rootPath: project.root_path };
+    const sessions = () => scanAppliesToBreadth(db, project.id, context, ["a.ts"], windows).breadth?.sessions;
+    const windowsRead = (read: () => unknown) =>
+      [...withReadProbe(db, read).totals.bySql]
+        .filter(([sql]) => sql.startsWith("SELECT changed_files_json FROM sessions"))
+        .reduce((sum, [, { executions }]) => sum + executions, 0);
+    add(["a.ts"]);
+    const twice = () => runImmediateTransaction(db, () => [sessions(), sessions()]);
+    expect(windowsRead(() => scope.run(twice))).toBe(1);
+    expect(windowsRead(twice)).toBe(2);
+    scope.run(() => {
+      expect(sessions()).toBe(1);
+      add(["b.ts"]);
+      expect(sessions()).toBe(2);
+    });
+    add(["c.ts"]);
+    expect(scope.run(twice)).toEqual([3, 3]);
   });
 
   it("gives a count exactly where a read that starts anew gives it, whatever the budget and the reads before", () => {
