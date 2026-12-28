@@ -290,7 +290,7 @@ import {
 } from "./backup.js";
 import { segmentLengthWarnings, startedAfterCompletedWarning, suppliedCompletedAtWarnings } from "./work-timestamps.js";
 import { finalizeCellOf, readFinalizeCell, type FinalizeLogEntry, type RefusedLink } from "./finalize-log-entry.js";
-import { firstWriteAnswer, leftOut, listFacts, requestedLinks, type LeftOutNow } from "./finalize-first-write.js";
+import { firstWriteAnswer, leftOut, linksToWrite, listFacts, type LeftOutNow } from "./finalize-first-write.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import {
   HandoffImportService,
@@ -3316,8 +3316,7 @@ export class WorkIntelligenceStore {
         .prepare("UPDATE projects SET last_ingested_at = ?, updated_at = ? WHERE id = ?")
         .run(createdAt, createdAt, project.id);
 
-      const linkedSessionIds = new Set<string>();
-      const links = requestedLinks(input).flatMap(({ id, relation }, position): RefusedLink[] => {
+      const links = linksToWrite(input).flatMap(({ id, relation, position }): RefusedLink[] => {
         const problem = this.linkProblem(sessionId, id);
         if (problem) return [[position, problem.code]];
         // A finalize that reports the same Session again does not undo a person's unlink.
@@ -3325,12 +3324,9 @@ export class WorkIntelligenceStore {
           return [[position, "removed_by_person"]];
         }
         this.writeSessionLink(sessionId, id, relation, "agent", createdAt);
-        linkedSessionIds.add(id);
+        this.sessionRecords.touchSession(id, createdAt);
         return [];
       });
-      for (const linkedSessionId of linkedSessionIds) {
-        this.sessionRecords.touchSession(linkedSessionId, createdAt);
-      }
 
       const knowledgeFeedback = this.applyKnowledgeFeedback(project.id, sessionId, completedAt, input);
       // A start record rewritten in place holds the diagrams of this request, as a new record of it would.
@@ -3799,7 +3795,7 @@ export class WorkIntelligenceStore {
    * Session, either way; in the request's order. The writing call and a repeat of it read L the same way.
    */
   private namedAndLinked(sessionId: string, request: FinalizeSessionInput): string[] {
-    const named = [...new Set(requestedLinks(request).map(({ id }) => id))];
+    const named = linksToWrite(request).map(({ id }) => id);
     if (named.length === 0) return [];
     const linked = pairedLinks(this.db, JSON.stringify([sessionId]), JSON.stringify(named));
     const joined = new Set(linked.map((link) => link.cited_id));
