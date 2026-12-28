@@ -224,7 +224,7 @@ const operationPromise = new Promise((resolve, reject) => {
           reject(new Error("Expected a written backup."));
           return;
         }
-      } else if (path === "/api/export" && body.toString("utf8").includes("scope")) {
+      } else if (path === "/api/export" && body.toString("utf8").includes("projectIds")) {
         const result = JSON.parse(content.toString("utf8"));
         if (!Array.isArray(result.tables?.sessions) || result.tables.sessions.length < sessionCount) {
           reject(new Error("Expected every synthetic Session exported."));
