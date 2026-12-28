@@ -60,6 +60,21 @@ function hashed(value) {
   return createHash("sha256").update(salt).update(value).digest("hex").slice(0, 16);
 }
 
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+/** What a truth answers for, and what an answer says it does not show of it. */
+function validateScope(projection) {
+  for (const name of ["shown", "matched"]) {
+    const sets = projection[name];
+    if (sets !== undefined && !Object.values(sets).every((ids) => ids.every((id) => typeof id === "string")))
+      throw new Error(`Projection ${name} must be lists of string IDs.`);
+  }
+  if (projection.leftOut !== undefined && !Object.values(projection.leftOut).every(isCount))
+    throw new Error("Projection leftOut counts must be non-negative integers.");
+  if (projection.covers !== undefined && !projection.covers.every((section) => typeof section === "string"))
+    throw new Error("Projection covers must be a list of section names.");
+}
+
 function validateProjection(projection) {
   if (!projection || !Array.isArray(projection.ids) || projection.ids.some((id) => typeof id !== "string"))
     throw new Error("A projection needs `ids` as an array of strings.");
@@ -72,7 +87,6 @@ function validateProjection(projection) {
     if (values !== undefined && (values.length !== projection.ids.length || values.some((v) => typeof v !== "string")))
       throw new Error(`Projection ${name} must be one string per id.`);
   }
-  const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
   if (projection.popped !== undefined && !Object.values(projection.popped).every(isCount))
     throw new Error("Projection popped counts must be non-negative integers.");
   if (
@@ -85,15 +99,7 @@ function validateProjection(projection) {
     )
   )
     throw new Error("Projection omissions need string `named` IDs and a non-negative integer `more`.");
-  for (const name of ["shown", "matched"]) {
-    const sets = projection[name];
-    if (sets !== undefined && !Object.values(sets).every((ids) => ids.every((id) => typeof id === "string")))
-      throw new Error(`Projection ${name} must be lists of string IDs.`);
-  }
-  if (projection.leftOut !== undefined && !Object.values(projection.leftOut).every(isCount))
-    throw new Error("Projection leftOut counts must be non-negative integers.");
-  if (projection.covers !== undefined && !projection.covers.every((section) => typeof section === "string"))
-    throw new Error("Projection covers must be a list of section names.");
+  validateScope(projection);
   return {
     ordered: projection.ordered === true,
     covers: projection.covers,
