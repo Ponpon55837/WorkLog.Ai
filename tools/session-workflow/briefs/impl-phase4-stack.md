@@ -12,7 +12,7 @@ Agent 看得到的回應：不變（以各分支為準，衝突時照下表）
 基準：claude/p40-foundation 的 fdc9e21ffccdc6772303aaca1bcd5092b6f2b832（還在跑驗收，之後若再推，統籌會通知）。分支：claude/phase4-stack（從基準開，只推這個）。
 依序各用一個合併提交併入：
 1. claude/phase3-stack-8 的 5c89d443d3042e8f8e267b0774a6028910c1b83f（只有測試）
-2. claude/item-references 的 18ab0fb2b7e9033dce736f90771800e860af8d33（預期 0 衝突）
+2. claude/item-references 的 ca82077fc807c58db86a7cfaf0e3fb3854efb4b6（預期 0 衝突）
 3. claude/export-projects 的 ed9e9d0b11637c834b7c094d0de2ccb22314c2e4（預期 7 檔）
 4. claude/request-elsewhere 的 ed7d593f63a28ad252f8eeb8136185decd9978f7（和第 3 項 19 處）。逐提交找問題時跳過 0d9f78638，那筆混進壞程式，下一筆已還原。
 S/ 開頭的檔案你讀不到，需要的都在本檔。
