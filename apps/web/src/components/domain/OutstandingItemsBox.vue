@@ -474,6 +474,7 @@ onBeforeUnmount(() => {
         :item-key="(item) => item.id"
         :enabled="wide"
         :list-id="listKey"
+        :estimate-item-height="64"
         max-height="100%"
         :label="t('outstanding.openItemsList')"
       >

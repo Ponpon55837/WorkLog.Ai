@@ -435,6 +435,7 @@ onBeforeUnmount(() => {
         :item-key="(item) => item.id"
         :list-id="sessionsListId"
         :enabled="!narrow"
+        :estimate-item-height="64"
         max-height="100%"
         :label="t('sessions.workHistoryList')"
       >

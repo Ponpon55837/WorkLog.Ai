@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
 
 const FRAMES = 10;
-/** How many rows share a day: a row that starts one also holds its heading, which takes it above the estimated height. */
-const SIZES: Record<string, number> = { lower: Infinity, higher: 1, mixed: 3 };
+/** How many rows share a day: a row that starts one also holds its heading, the others are as high as estimated. */
+const SIZES: Record<string, number> = { "as estimated": Infinity, higher: 1, mixed: 3 };
 const COUNTS = [1, 100, 2_000];
 
 type Sight = { row: string; offset: number; total: number };
@@ -164,18 +164,25 @@ test("a new first row shows at the top, and stays out of view once the list is s
   for (const sight of await watchFrames(list)) expectSameSight(sight, before);
 });
 
-test("a wheel turned up into rows never drawn moves the list by just that much @cross-browser", async ({ page }) => {
-  const { list } = await openList(page, range(100), "mixed");
-  await watchFrames(list, 9_000);
-  await list.hover();
-  for (let turn = 0; turn < 8; turn += 1) {
-    const { row } = (await watchFrames(list)).at(-1)!;
-    const rowTop = async () => (await list.locator(`[data-session-id="${row}"]`).boundingBox())!.y;
-    const before = await rowTop();
-    await page.mouse.wheel(0, -200);
-    await expect.poll(async () => Math.abs((await rowTop()) - before - 200), `turn ${turn}`).toBeLessThanOrEqual(2);
-  }
-});
+for (const { from, count, size, target } of [
+  { from: "the middle", count: 300, size: "mixed", target: 9_000 },
+  { from: "the end", count: 100, size: "as estimated", target: 1e9 },
+]) {
+  test(`a wheel turned up from ${from} into rows never drawn moves the list by just that much @cross-browser`, async ({
+    page,
+  }) => {
+    const { list } = await openList(page, range(count), size);
+    await watchFrames(list, target);
+    await list.hover();
+    for (let turn = 0; turn < 8; turn += 1) {
+      const { row } = (await watchFrames(list)).at(-1)!;
+      const rowTop = async () => (await list.locator(`[data-session-id="${row}"]`).boundingBox())!.y;
+      const before = await rowTop();
+      await page.mouse.wheel(0, -200);
+      await expect.poll(async () => Math.abs((await rowTop()) - before - 200), `turn ${turn}`).toBeLessThanOrEqual(2);
+    }
+  });
+}
 
 test("a click lands on the button it started on when the list is read again in between @cross-browser", async ({
   page,
