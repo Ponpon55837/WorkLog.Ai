@@ -219,10 +219,11 @@ export function readFor<Answer, Identity extends object>(
  *   committed ⟹ the answer is made       refused ⟹ nothing is written
  *
  * The one way a write that a project can refuse runs. `replay` comes before every statement that writes: on a full disk
- * the lock is taken and the first of those fails. A stale request is recovered inside `write`, so a call waits for the
- * lock once; a projection is caught up before this call, never inside `write`; what can only be read after the commit is
- * a `supplement`. `admit` is where a write asks the gate itself, or refuses for more than the project (a void Session,
- * a batch of several projects); a write whose project was decided before its transaction goes through `writeFor`.
+ * the lock is taken and the first of those fails. A stale request is recovered before it without waiting, or inside
+ * `write`, so a call waits for the lock once; a projection is caught up before this call, never inside `write`; what can
+ * only be read after the commit is a `supplement`. `admit` is where a write asks the gate itself, or refuses for more
+ * than the project (a void Session, a batch of several projects); a write whose project was decided before its
+ * transaction goes through `writeFor`.
  */
 export function writeAdmitted<Found, Refused, Written>(
   db: DatabaseSync,
