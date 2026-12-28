@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow, SessionLinkRelation, VerificationUpdateSource } from "@work-intelligence/core";
+import type {
+  ProjectDataImportStrategy,
+  ProjectDataRow,
+  SessionLinkRelation,
+  VerificationUpdateSource,
+} from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { isDecidedLink, isLiveLink } from "./query/validity.js";
@@ -154,4 +159,34 @@ export function putLink(db: DatabaseSync, stored: LinkRow | undefined, candidate
   const kept = mergeLink(stored, candidate);
   if (kept !== stored) writeLink(db, kept);
   return kept;
+}
+
+/** A link of an import file, whose rows the schema has checked, with the decision time it may lack. */
+export function linkRowOf(row: ProjectDataRow): LinkRow {
+  return {
+    id: String(row.id),
+    session_id: String(row.session_id),
+    related_session_id: String(row.related_session_id),
+    relation: row.relation === "continues" ? "continues" : "related",
+    source: row.source === "web" ? "web" : "agent",
+    created_at: String(row.created_at),
+    removed_at: typeof row.removed_at === "string" ? row.removed_at : null,
+    changed_at: linkDecidedAt(row),
+  };
+}
+
+/**
+ * What an import does with the file's link of a pair that has a row here: update where max(stored, file) is the file's.
+ * A merge takes no newer content, so there it settles only two writes of one time.
+ */
+export function linkDisposition(
+  stored: LinkRow,
+  file: LinkRow,
+  strategy: ProjectDataImportStrategy,
+): "skip" | "keep" | "update" | "newer" {
+  const alike = (["session_id", "relation"] as const).every((column) => stored[column] === file[column]);
+  const same = alike && isLiveLink(stored) === isLiveLink(file);
+  if (mergeLink(stored, file) === stored) return same ? "skip" : "keep";
+  if (strategy === "newer-wins" || rankOf(stored) === rankOf(file)) return "update";
+  return same ? "skip" : "newer";
 }

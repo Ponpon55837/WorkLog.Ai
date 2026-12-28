@@ -43,6 +43,8 @@ function machines(...names: string[]): Machine[] {
 /** Unique indexes the planner settles without looking the key up, and how. */
 const SETTLED_ELSEWHERE: Readonly<Record<string, string>> = {
   "projects(root_path)": "the caller maps the root",
+  "session_links(session_id,related_session_id)": "holds within the key of the pair",
+  "session_links(<expression>,<expression>)": "a file's link is planned against the row of its pair (planLink)",
   "knowledge_feedback(knowledge_id,occurred_at)": "a person's reports of one time are one report (joinReports)",
   "knowledge_page_versions(page_id,version)": "versions are numbered again by time",
   "outstanding_items(source_session_id,position)": "the list's membership places the rows",

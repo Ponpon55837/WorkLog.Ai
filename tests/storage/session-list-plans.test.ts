@@ -418,6 +418,8 @@ describe("Sessions list query plans", () => {
           } while (cursor);
         },
         idx_projects_status_id: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
+        idx_session_links_pair: (opened) =>
+          opened.linkSessions({ sessionId: cited, relatedSessionId: finalized.session.id, linked: false }),
         idx_session_links_from_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_session_links_to_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_session_active: (opened) => opened.getGraph({ projectId: project.id }),

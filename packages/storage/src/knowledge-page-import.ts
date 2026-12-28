@@ -34,7 +34,7 @@ import {
 } from "./knowledge-page-transfer.js";
 import { throughIndex } from "./database-schema.js";
 import { hydrateRow } from "./project-data-spill.js";
-import { LIVE_LINK_SQL } from "./query/validity.js";
+import { isLiveLink } from "./query/validity.js";
 import { baselineOf, parseMarks, type SectionMark } from "./knowledge-page-source-marks.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { compareSqlText } from "./sql-text-order.js";
@@ -373,34 +373,19 @@ export class PageImport {
     if (this.links) return this.links;
     this.links = new Map();
     for (const { row } of this.sessionLinks) {
-      if ((row.removed_at ?? null) !== null) continue;
+      if (!isLiveLink(row)) continue;
       connect(this.links, String(row.session_id), String(row.related_session_id));
     }
     return this.links;
   }
 
-  /**
-   * The links the plan's rows add and take away. A row links one direction of a pair, so a removed one takes the link
-   * away only when the row of the other direction, planned or stored, is not live either.
-   */
+  /** The links the plan's rows add and take away: a written row is the whole of its pair. */
   private plannedLinks() {
     if (this.linkChanges) return this.linkChanges;
-    const live = new Map<string, Map<string, boolean>>();
-    for (const { row } of this.sessionLinks.filter(isWritten)) {
-      const from = String(row.session_id);
-      const others = live.get(from) ?? new Map<string, boolean>();
-      live.set(from, others.set(String(row.related_session_id), (row.removed_at ?? null) === null));
-    }
-    const stored = this.db.prepare(
-      `SELECT 1 FROM session_links l WHERE l.session_id = ? AND l.related_session_id = ? AND ${LIVE_LINK_SQL("l")}`,
-    );
     const added = new Map<string, Set<string>>();
     const removed = new Map<string, Set<string>>();
-    for (const [from, others] of live) {
-      for (const [to, isLive] of others) {
-        if (isLive) connect(added, from, to);
-        else if (!(live.get(to)?.get(from) ?? stored.get(to, from) !== undefined)) connect(removed, from, to);
-      }
+    for (const { row } of this.sessionLinks.filter(isWritten)) {
+      connect(isLiveLink(row) ? added : removed, String(row.session_id), String(row.related_session_id));
     }
     return (this.linkChanges = { added, removed });
   }

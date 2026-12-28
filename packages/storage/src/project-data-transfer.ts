@@ -75,7 +75,15 @@ import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
-import { isLiveLink } from "./query/validity.js";
+import {
+  linkDecidedAt,
+  linkDisposition,
+  linkPairKey,
+  linkRowOf,
+  readPairLink,
+  settleLinks,
+  writeLink,
+} from "./session-link-merge.js";
 import { importForks } from "./knowledge-forks.js";
 import {
   convertFileReports,
@@ -183,7 +191,6 @@ export const UNIQUE_FIELDS: Partial<Record<ProjectDataTable, readonly (readonly 
     ["request_id", "position"],
   ],
   outstanding_item_events: [["id"]],
-  session_links: [["session_id", "related_session_id"]],
   knowledge_feedback: [["knowledge_id", "session_id", "kind"]],
   session_decisions: [["session_id", "position"]],
   knowledge_pages: [["project_id", "slug"]],
@@ -246,7 +253,6 @@ const IMMUTABLE_PARENT_COLUMNS: Partial<Record<ProjectDataTable, readonly string
   outstanding_cleanup_proposals: ["request_id", "request_item_id"],
   agent_review_submissions: ["request_id"],
   agent_review_request_items: ["request_id", "item_kind", "item_id"],
-  session_links: ["session_id", "related_session_id"],
 };
 const NON_BLOCKING_CONFLICTS: ReadonlySet<ProjectDataImportConflictCategory> = new Set(["content", "newer_content"]);
 const PATH_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> = { raw_snapshots: ["source_path"] };
@@ -265,7 +271,8 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   knowledge_candidates: ["decided_at", "reviewed_by"],
   outstanding_items: ["retired_at"],
   knowledge_feedback: ["reversed_at"],
-  session_links: ["removed_at", "changed_at"],
+  // The whole row: it is merged with the row its pair has here.
+  session_links: projectDataExportTableColumns.session_links,
   // Read before the plan: the calendar is validated and its key computed, and a request without one is converted.
   report_synthesis_requests: ["time_zone", "calendar_json", "calendar_key", "failure_reason"],
   report_summaries: ["calendar_key"],
@@ -276,6 +283,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
 const IMPORT_PLAN_CHANGED_MESSAGE =
   "確認前資料已變動，匯入計畫與你看到的預覽不同，資料沒有變更。請重新檢視預覽後再確認。";
 const CONTENT_DIFFERS_REASON = "相同 ID 的既有資料內容不同。";
+const OTHER_OWNER_REASON = "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。";
 const NEWER_CONTENT_REASON = "匯入資料較新；選擇「較新者優先」即可更新本機資料。";
 /**
  * The same row on two machines need not agree on these: import renumbers page versions, and an audit step number and an
@@ -2137,13 +2145,7 @@ function planKnowledgePage(
     return true;
   }
   if (belongsToAnotherOwner("knowledge_pages", current, row)) {
-    addPlan(
-      "knowledge_pages",
-      row,
-      "conflict",
-      "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。",
-      "dependency",
-    );
+    addPlan("knowledge_pages", row, "conflict", OTHER_OWNER_REASON, "dependency");
     return true;
   }
   if (same) pages.transfers.push(same.transfer);
@@ -2203,11 +2205,12 @@ function fillStateChangedAt(
   }
 }
 
-/** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
+/** The same rules as migrations 47 and 89: a decided candidate, and a decided link, always have a decision time. */
 function fillDecidedAt(table: ProjectDataTable, row: ProjectDataRow): void {
   if (table === "knowledge_candidates" && row.status !== "proposed" && (row.decided_at ?? null) === null) {
     row.decided_at = row.created_at ?? null;
   }
+  if (table === "session_links") row.changed_at = linkDecidedAt(row);
 }
 
 /** Per item kind and ID, its latest overturn in the file. */
@@ -2273,11 +2276,30 @@ function planSameReport(local: ProjectDataRow, row: ProjectDataRow, addPlan: Add
   addPlan("knowledge_feedback", joined, changed ? "update" : "skip");
 }
 
-/** Link and unlink can alternate, so the later change wins (`VERSION_TIME_FIELDS`); at the same time, removed wins. */
-function linkTieOrder(current: ProjectDataRow, row: ProjectDataRow): "keep" | "update" | undefined {
-  if (versionRank("session_links", current) !== versionRank("session_links", row)) return undefined;
-  if (isLiveLink(current) === isLiveLink(row)) return undefined;
-  return isLiveLink(row) ? "keep" : "update";
+/** One row per pair: the larger of the two is kept, whichever ID it has (`compareLinks`). */
+function planLink(
+  stored: ProjectDataRow,
+  row: ProjectDataRow,
+  strategy: ProjectDataImportStrategy,
+  addPlan: AddPlan,
+): void {
+  const [here, file] = [linkRowOf(stored), linkRowOf(row)];
+  if (linkPairKey(here) !== linkPairKey(file)) {
+    addPlan("session_links", row, "conflict", OTHER_OWNER_REASON, "dependency");
+    return;
+  }
+  const disposition = linkDisposition(here, file, strategy);
+  if (disposition === "newer") addPlan("session_links", row, "conflict", NEWER_CONTENT_REASON, "newer_content");
+  else addPlan("session_links", row, disposition);
+}
+
+/** A file's link stands against the row its pair has here, whatever ID that has. O(log n) per link. */
+function addPairLinks(db: DatabaseSync, links: readonly ProjectDataRow[], storedById: Map<string, ProjectDataRow>) {
+  for (const { id, session_id, related_session_id } of links) {
+    if (storedById.has(String(id))) continue;
+    const paired = readPairLink(db, String(session_id), String(related_session_id));
+    if (paired) storedById.set(String(id), paired);
+  }
 }
 
 /** The verdict definition is `DECISION_VERDICT_SQL`: the local row is read through it, the imported row through its twin. */
@@ -2453,7 +2475,7 @@ function planExistingRow(
       return;
     }
     if (belongsToAnotherOwner(table, current, row)) {
-      addPlan(table, row, "conflict", "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。", "dependency");
+      addPlan(table, row, "conflict", OTHER_OWNER_REASON, "dependency");
       return;
     }
     if (existingUniqueRow(db, table, row, String(row.id), releasedIds)) {
@@ -2672,6 +2694,7 @@ function makePlan(
       fillDecidedAt(table, row);
     }
   }
+  selectedBundle.tables.session_links = settleLinks(selectedBundle.tables.session_links.map(linkRowOf));
   const rows = emptyRows();
   const conflictIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, new Set<string>()])) as Record<
     ProjectDataTable,
@@ -2697,6 +2720,7 @@ function makePlan(
       ),
     ]),
   ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
+  addPairLinks(db, selectedBundle.tables.session_links, existingRowsById.session_links);
   const references = requestReferences(db);
   // The citations this plan writes differently from the file, for the digest.
   const chosenCitations: Array<[ProjectDataTable, string, string | null]> = [];
@@ -3185,9 +3209,8 @@ function makePlan(
           continue;
         }
       }
-      const linkTie = current && table === "session_links" ? linkTieOrder(current, row) : undefined;
-      if (linkTie === "keep") {
-        plan(table, row, "keep");
+      if (current && table === "session_links") {
+        planLink(current, row, strategy, addPlan);
         continue;
       }
       if (current) {
@@ -3222,7 +3245,7 @@ function makePlan(
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
           decisionSets.released,
-          (table === "session_decisions" && decisionSets.followUpdateIds.has(id)) || linkTie === "update",
+          table === "session_decisions" && decisionSets.followUpdateIds.has(id),
           importedPageVersions,
           pages,
           columns,
@@ -3245,13 +3268,7 @@ function makePlan(
 
       const unique = existingUniqueRow(db, table, row, undefined, decisionSets.released);
       if (unique) {
-        // One Session applies or contradicts a Knowledge once, whichever computer noted it.
-        const sameFact = table === "session_links" && unique.relation === hydrateRow(row).relation;
-        if (sameFact) {
-          addPlan(table, row, "skip");
-        } else {
-          addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
-        }
+        addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
         continue;
       }
       if (plannedUniqueKeysForRow(table, row).some((key) => plannedUniqueKeys[table].has(key))) {
@@ -3812,7 +3829,9 @@ export class ProjectDataTransferService {
       const updateStatements = new Map<ProjectDataTable, InsertStatement>();
       for (const table of TABLE_ORDER) {
         for (const entry of plan.rows[table]) {
-          if (entry.disposition === "add") {
+          if (table === "session_links") {
+            if (entry.disposition === "add" || entry.disposition === "update") writeLink(this.db, linkRowOf(entry.row));
+          } else if (entry.disposition === "add") {
             let statement = insertStatements.get(table);
             if (!statement) {
               const columns = projectDataExportTableColumns[table];
