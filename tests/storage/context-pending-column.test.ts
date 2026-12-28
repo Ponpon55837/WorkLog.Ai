@@ -149,7 +149,7 @@ function random(seed: number) {
 
 describe("context pending column", () => {
   it.each([1, 11, 21, 31])(
-    "holds over random histories %i to 9 more, with and without a project and a task",
+    "holds over ten random histories from %i on, with and without a project and a task",
     (first) => {
       const seen = { trimmedSessions: 0, popped: 0 };
       for (let seed = first; seed < first + 10; seed += 1) {

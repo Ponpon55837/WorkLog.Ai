@@ -122,7 +122,7 @@ describe("outstanding items' walk (keyset, pages cut by the answer budget)", () 
 
   // Acceptance 2: inserts, deletes, closes, reopens and rewritten Session times between pages.
   it.each([1, 101, 201])(
-    "lists every item pending throughout exactly once over random interleavings %i to 99 more",
+    "lists every item pending throughout exactly once over 100 random interleavings from %i on",
     (first) => {
       const f = fixture();
       let failures = 0;
