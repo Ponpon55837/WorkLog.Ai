@@ -1,4 +1,5 @@
 [
+  "packages/storage/src/attention-sources.ts#AttentionSources.read",
   "packages/storage/src/graph-builder.ts#GraphBuilder.totals.count",
   "packages/storage/src/knowledge-forks.ts#describeForks.read",
   "packages/storage/src/knowledge-forks.ts#readFamilies",

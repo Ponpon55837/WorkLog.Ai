@@ -128,7 +128,7 @@
     "packages/storage/src/knowledge-service.ts#KnowledgeService.namedKnowledge:df0f3753bd": "finalizeSession sent again with other Knowledge ids",
     "packages/storage/src/knowledge-service.ts#KnowledgeService.asksAsCreated:059a6a3855": "recordKnowledge sent again",
     "packages/storage/src/knowledge-service.ts#KnowledgeService.asksAsCreated:4a129ac9d7": "recordKnowledge sent again",
-    "packages/storage/src/knowledge-service.ts#KnowledgeService.updateKnowledge.write:2ae3ebcf35": "updateKnowledge that makes superseded Knowledge active again",
+    "packages/storage/src/knowledge-service.ts#KnowledgeService.successorInForce:2ae3ebcf35": "updateKnowledge that makes superseded Knowledge active again",
     "packages/storage/src/knowledge-service.ts#KnowledgeService.keepKnowledgeFork.write:4a129ac9d7": "keepKnowledgeFork (an import brings a fork)",
     "packages/storage/src/knowledge-service.ts#KnowledgeService.withdrawConfirmation:35799307c8": "overturnAgentReview of a Knowledge verdict",
     "packages/storage/src/knowledge-service.ts#KnowledgeService.withdrawConfirmation:b09086f9c1": "overturnAgentReview of a Knowledge verdict; a write, its triggers unmeasured",
