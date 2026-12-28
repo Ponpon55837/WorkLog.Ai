@@ -1738,7 +1738,6 @@ export interface DashboardSummary {
   trackedProjects: number;
   activeProjects: number;
   finalizedSessions: number;
-  recordedEvents: number;
   recentSessions: WorkSessionRecord[];
 }
 

@@ -7,14 +7,20 @@ import { baselineOf, parseMarks, sourceNeedsCheck, voidReasons } from "./knowled
 import { prepared } from "./prepared-statements.js";
 import { byIdList, ID_PROJECT_MATCH, idProjectListJson } from "./query/single-candidate.js";
 
-type CitedSessionRow = SessionFileColumns & {
+interface CitedSessionRow {
   id: string;
   project_id: string;
   title: string;
   voided_at: string | null;
   /** `content_seq`: the write that last changed what the Session says. */
   changed_revision: number;
-};
+}
+/** What a page's basis reads of a cited Session besides. */
+type CitedFileColumns = Omit<SessionFileColumns, "id">;
+export const CITED_FILE_COLUMNS = ["changed_files_json", "changed_files_confirmed"] as const satisfies ReadonlyArray<
+  keyof CitedFileColumns
+>;
+export type CitedFileSources = CitedSources<CitedSessionRow & CitedFileColumns>;
 
 type CitedSessionVoidEventRow = {
   target_id: string;
@@ -22,18 +28,19 @@ type CitedSessionVoidEventRow = {
   occurred_at: string;
 };
 
-export interface CitedSources {
-  readonly sessions: ReadonlyMap<string, CitedSessionRow>;
+export interface CitedSources<Row extends CitedSessionRow = CitedSessionRow> {
+  readonly sessions: ReadonlyMap<string, Row>;
   readonly voidEvents: ReadonlyMap<string, readonly CitedSessionVoidEventRow[]>;
 }
 
-/** The Sessions the pages cite and what was voided or restored of them, each kind in one read. */
-export function readCitedSources(
+/** The Sessions the pages cite, with `columns` of each, and what was voided or restored of them, each kind in one read. */
+export function readCitedSources<Column extends keyof CitedFileColumns = never>(
   db: DatabaseSync,
   rows: ReadonlyArray<Pick<PageRow, "id" | "project_id">>,
   sectionsByPage: ReadonlyMap<string, readonly StoredKnowledgePageSection[]>,
-): CitedSources {
-  const sessions = new Map<string, CitedSessionRow>();
+  columns: readonly Column[] = [],
+): CitedSources<CitedSessionRow & Pick<CitedFileColumns, Column>> {
+  const sessions = new Map<string, CitedSessionRow & Pick<CitedFileColumns, Column>>();
   const voidEvents = new Map<string, CitedSessionVoidEventRow[]>();
   const citedIds = [...new Set([...sectionsByPage.values()].flatMap(citedSessionIds))];
   if (citedIds.length === 0) return { sessions, voidEvents };
@@ -43,10 +50,9 @@ export function readCitedSources(
   );
   for (const source of prepared(
     db,
-    `SELECT s.id, s.project_id, s.title, s.voided_at, s.changed_files_json, s.changed_files_confirmed,
-              s.content_seq AS changed_revision
+    `SELECT s.id, s.project_id, s.title, s.voided_at, ${columns.map((column) => `s.${column}, `).join("")}s.content_seq AS changed_revision
        FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
-  ).all(citedKeys) as unknown as CitedSessionRow[]) {
+  ).all(citedKeys) as unknown as Array<CitedSessionRow & Pick<CitedFileColumns, Column>>) {
     sessions.set(source.id, source);
   }
   for (const event of prepared(

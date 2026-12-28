@@ -23,7 +23,6 @@ const emptyDashboard: DashboardSummary = {
   trackedProjects: 0,
   activeProjects: 0,
   finalizedSessions: 0,
-  recordedEvents: 0,
   recentSessions: [],
 };
 

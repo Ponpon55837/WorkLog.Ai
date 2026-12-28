@@ -424,7 +424,8 @@ describe("Sessions list query plans", () => {
         idx_evidence_session_live: (opened) => opened.getGraph({ projectId: project.id }),
         idx_knowledge_project_unattached: (opened) => opened.getGraph({ projectId: project.id }),
         idx_sessions_project_voided_walk: (opened) => opened.getGraph({ projectId: project.id }),
-        idx_events_session_occurred: (opened) => opened.getDashboardSummary(),
+        idx_events_session_occurred: (opened) =>
+          opened.getReport({ language: "zh-TW", period: "month", date: "2026-01-02" }),
         idx_snapshots_session_captured: (opened) =>
           opened.getReport({ language: "zh-TW", period: "month", date: "2026-01-02" }),
         idx_session_decisions_pending_project: (opened) =>

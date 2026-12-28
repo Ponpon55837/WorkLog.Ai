@@ -194,6 +194,18 @@
       }
     }
   },
+  "dashboard.summary": {
+    "[].recordedEvents": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "The summary no longer counts every work event: no screen shows the number, and counting it was nine tenths of the read (edade8c11).",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  },
   "exportReportPresentation": {
     "[].content#3": {
       "tiers": ["W"],
