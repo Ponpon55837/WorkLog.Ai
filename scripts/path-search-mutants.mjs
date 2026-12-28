@@ -23,6 +23,7 @@ const DIFFERENTIAL = "under small budgets is complete and equal to the reference
 const SEARCH = "graph-path-search.ts";
 const WEIGHT = join("query", "end-weight.ts");
 const COUNTS = join("projector", "graph-file-counts.ts");
+const FILES = join("query", "graph-files.ts");
 
 const MUTANTS = [
   {
@@ -88,8 +89,8 @@ const MUTANTS = [
   {
     name: "a rename's other end is no row read",
     file: COUNTS,
-    find: "for (const { rows } of plainRows(prepare, file, enough)) yield rows;",
-    replace: "for (const { rows, changed } of plainRows(prepare, file, enough)) yield rows * changed;",
+    find: "yield { rows, entries: () => rows * changed };",
+    replace: "yield { rows: rows * changed, entries: () => rows * changed };",
   },
   {
     name: "a file weighs one Session",
@@ -105,21 +106,39 @@ const MUTANTS = [
   },
   {
     name: "a project's number is read for every use",
-    file: join("query", "graph-files.ts"),
+    file: FILES,
     find: "this.projects.set(projectId, project);",
     replace: "void 0;",
   },
   {
     name: "another spelling's renamed end is no row read",
     file: COUNTS,
-    find: "for (const _row of spelledRows(prepare, file)) yield 1;",
-    replace: "for (const row of spelledRows(prepare, file)) yield row.changed;",
+    find: "yield { rows: 1, entries:",
+    replace: "yield { rows: row.changed, entries:",
   },
   {
     name: "a file weighs the entries that name it, not its rows",
-    file: COUNTS,
-    find: "  for (const { rows } of plainRows(prepare, file, enough)) yield rows;\n  for (const _row of spelledRows(prepare, file)) yield 1;",
-    replace: "  yield entriesOf(prepare, file, enough);",
+    file: FILES,
+    find: "for (const { rows } of this.naming) yield rows;",
+    replace: "for (const { entries } of this.naming) yield entries();",
+  },
+  {
+    name: "the row that told a file is there is not counted",
+    file: FILES,
+    find: "yield* this.read;",
+    replace: "",
+  },
+  {
+    name: "a name written another way does not weigh the plain rows of its spelling",
+    file: FILES,
+    find: "yield* otherRows(this.prepare, this.asked, this.enough);",
+    replace: "",
+  },
+  {
+    name: "an end's rows are read again to weigh it",
+    file: SEARCH,
+    find: "this.rowsOfEnds.set(id, rows);",
+    replace: "rows.close();",
   },
   {
     name: "a longer way to write a key does not weigh the key's rows",
@@ -171,7 +190,7 @@ const MUTANTS = [
   },
   {
     name: "Sessions of many files count as a co-change",
-    file: join("query", "graph-files.ts"),
+    file: FILES,
     find: "coChange && !row.broad",
     replace: "coChange",
   },
@@ -189,19 +208,19 @@ const MUTANTS = [
   },
   {
     name: "a voided Session the index still holds is a relation",
-    file: join("query", "graph-files.ts"),
+    file: FILES,
     find: "s.project_id = $project AND s.voided_at IS NULL THEN",
     replace: "s.project_id = $project THEN",
   },
   {
     name: "a voided Session the index still holds counts in a co-change",
-    file: join("query", "graph-files.ts"),
+    file: FILES,
     find: "AND s.project_id = $project AND s.voided_at IS NULL`",
     replace: "AND s.project_id = $project`",
   },
   {
     name: "a file is weighed by its name as asked, not by its key",
-    file: join("query", "graph-files.ts"),
+    file: FILES,
     find: "const keyHash = pathHash(projectId, pathKey(exact));",
     replace: "const keyHash = pathHash(projectId, path);",
   },

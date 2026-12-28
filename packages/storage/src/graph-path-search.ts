@@ -25,6 +25,7 @@ import {
   sessionFiles,
   sessionsOfBoth,
   sessionsOfFile,
+  type RowsOfFile,
 } from "./query/graph-files.js";
 import { EndWeight, weighsLess } from "./query/end-weight.js";
 import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query/link-candidates.js";
@@ -130,6 +131,8 @@ export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
   /** What the path index can say of each project whose files were asked for. */
   private readonly fileIndexes = new Map<string, ProjectionReadState>();
+  /** The rows of the files the path is asked between, by node, from the check that they exist to their first weighing. */
+  private readonly rowsOfEnds = new Map<string, RowsOfFile>();
   private readonly projectsInScope = new Map<string, TrackedProjectRow | null>();
   private scopeProjectId: string | undefined;
   /** The folder a request by `projectRoot` named; the project node shows it as `projectAsAsked` does. */
@@ -150,6 +153,14 @@ export class GraphPathSearch {
 
   /** In the caller's read transaction, after its try to bring the path index up to date. */
   public run(query: GraphPathQuery): GraphPathResult {
+    try {
+      return this.answer(query);
+    } finally {
+      for (const rows of this.rowsOfEnds.values()) rows.close();
+    }
+  }
+
+  private answer(query: GraphPathQuery): GraphPathResult {
     this.includeDerived = query.includeDerived ?? false;
     const resolved = this.resolveScope(query);
     if ("outcome" in resolved) return resolved;
@@ -332,7 +343,10 @@ export class GraphPathSearch {
         const node = parseNodeId(id);
         if (node?.kind === "project") return this.projectParts(prepare, node.parts[0]!);
         if (node?.kind !== "file") return [1];
-        return this.fileEntries.rows(prepare, node.parts[0]!, node.parts[1]!, this.uncovered);
+        const rows =
+          this.rowsOfEnds.get(id) ?? this.fileEntries.rows(prepare, node.parts[0]!, node.parts[1]!, this.uncovered);
+        this.rowsOfEnds.delete(id);
+        return rows?.parts() ?? [];
       },
       kept: (id) => {
         const node = parseNodeId(id);
@@ -410,7 +424,7 @@ export class GraphPathSearch {
       }
       case "file": {
         const [projectId, path] = parsed.parts as [string, string];
-        return this.fileInScope(projectId, path) ? fileNode(projectId, path) : undefined;
+        return this.fileInScope(id, projectId, path) ? fileNode(projectId, path) : undefined;
       }
       case "knowledge": {
         const row = this.db
@@ -436,10 +450,12 @@ export class GraphPathSearch {
     }
   }
 
-  private fileInScope(projectId: string, path: string): boolean {
-    return (
-      this.inScope(projectId) && this.fileIndexReadable(projectId) && this.fileEntries.count(projectId, path, 1) > 0
-    );
+  private fileInScope(id: string, projectId: string, path: string): boolean {
+    if (!this.inScope(projectId) || !this.fileIndexReadable(projectId)) return false;
+    const rows = this.fileEntries.rows(preparedOnce(this.db), projectId, path, this.uncovered);
+    if (!rows?.isNamed()) return false;
+    this.rowsOfEnds.set(id, rows);
+    return true;
   }
 
   private knowledgeNode(row: KnowledgeNodeRow): GraphNode {

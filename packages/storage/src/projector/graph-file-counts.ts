@@ -106,10 +106,33 @@ function spelledRows(prepare: PrepareOnce, file: CountedFile, besides = -1): Ite
   return spelled.iterate(...rowsSought(file, besides)) as unknown as Iterable<NamedRow & { changed: number }>;
 }
 
-/** The rows of a file, in parts: `sessionsOfFile` returns one Session for each, listed or not. */
-export function* rowsOfFile(prepare: PrepareOnce, file: CountedFile, enough: number): Generator<number> {
+/** Some of a file's rows, and how often the lists they are of name the file so. */
+export interface FileRows {
+  readonly rows: number;
+  /** Not told until asked: a row with more spellings than one keeps them as JSON. */
+  readonly entries: () => number;
+}
+
+/** The rows of a file that can name it so: the plain ones only when `pathExact` writes the name as it is. */
+export function* namingRows(
+  prepare: PrepareOnce,
+  file: CountedFile,
+  enough: number,
+  besides = -1,
+): Generator<FileRows> {
+  if (pathExact(file.name) === file.name) {
+    for (const { rows, changed } of plainRows(prepare, file, enough, besides))
+      yield { rows, entries: () => rows * changed };
+  }
+  for (const row of spelledRows(prepare, file, besides)) {
+    yield { rows: 1, entries: () => (row.changed ? listedNames(row).filter((name) => name === file.name).length : 0) };
+  }
+}
+
+/** The rows of a file `namingRows` leaves out. With them, `sessionsOfFile` returns one Session for each, listed or not. */
+export function* otherRows(prepare: PrepareOnce, file: CountedFile, enough: number): Generator<number> {
+  if (pathExact(file.name) === file.name) return;
   for (const { rows } of plainRows(prepare, file, enough)) yield rows;
-  for (const _row of spelledRows(prepare, file)) yield 1;
 }
 
 /**
@@ -124,14 +147,8 @@ export function entriesOf(
   { besides }: { readonly besides?: number } = {},
 ): number {
   let entries = 0;
-  if (pathExact(file.name) === file.name) {
-    for (const { rows, changed } of plainRows(prepare, file, enough, besides)) {
-      entries += rows * changed;
-      if (entries >= enough) return entries;
-    }
-  }
-  for (const row of spelledRows(prepare, file, besides)) {
-    if (row.changed) entries += listedNames(row).filter((name) => name === file.name).length;
+  for (const part of namingRows(prepare, file, enough, besides)) {
+    entries += part.entries();
     if (entries >= enough) break;
   }
   return entries;

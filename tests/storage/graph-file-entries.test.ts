@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { pathExact, pathKey } from "../../packages/core/src/index.js";
 import { withReadProbe, vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
-import { FileEntries, sessionsOfFile } from "../../packages/storage/src/query/graph-files.js";
+import { FileEntries, type RowsOfFile, sessionsOfFile } from "../../packages/storage/src/query/graph-files.js";
 import { entriesOf } from "../../packages/storage/src/projector/graph-file-counts.js";
 import { preparedOnce } from "../../packages/storage/src/projector/projector.js";
 import { pathHash, SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
@@ -57,6 +57,8 @@ function compare(db: DatabaseSync, enoughs: readonly number[]): number {
   return compared;
 }
 
+const sumOf = (file: RowsOfFile) => [...file.parts()].reduce((sum, rows) => sum + rows, 0);
+
 /** Every name any row was written for, asked of each project: what a file weighs is what reading it returns. */
 function compareWeights(db: DatabaseSync): number {
   const entries = new FileEntries(db);
@@ -74,8 +76,12 @@ function compareWeights(db: DatabaseSync): number {
     for (const name of names) {
       const read = [...sessionsOfFile(db, entries.file(id, name)!, false)].length;
       for (const enough of [1, 40, ALL]) {
-        const weight = [...entries.rows(preparedOnce(db), id, name, enough)].reduce((sum, rows) => sum + rows, 0);
+        const weight = sumOf(entries.rows(preparedOnce(db), id, name, enough)!);
         assert.equal(weight, read, JSON.stringify({ name, enough }));
+        // Asking first whether a row names the file leaves none out of the count, and counts none twice.
+        const asked = entries.rows(preparedOnce(db), id, name, enough)!;
+        assert.equal(asked.isNamed(), entries.count(id, name, 1) > 0, JSON.stringify({ name, enough }));
+        assert.equal(sumOf(asked), read, JSON.stringify({ name, enough }));
         compared += 1;
       }
     }
