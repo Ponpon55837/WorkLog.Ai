@@ -214,7 +214,7 @@ function* recordsInScope(
   for (const { columns, from, order, record, parameters } of SCOPE_READS) {
     const rows = db
       .prepare(`SELECT ${columns}, ${comparedBytesSql(record)} AS bytes FROM ${from} ORDER BY ${order}`)
-      .iterate(...parameters(scope)) as Iterable<unknown> as Iterable<ComparedRow>;
+      .iterate(...parameters(scope)) as Iterable<ComparedRow>;
     for (const row of rows) {
       bytes += row.bytes;
       if (bytes > budget) return bytes;

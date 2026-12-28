@@ -146,6 +146,7 @@ interface ReportPeriodMetrics {
   verification: Record<ReportVerificationStatus, number>;
   passedWithGaps: number;
   projects: Array<{ projectId: string; projectName: string; sessionCount: number; eventCount: number }>;
+  /** With `detail`: the Sessions that name no changed file. */
   noFiles: number;
   /** With `detail`: the Sessions without a raw handoff snapshot. */
   noHandoff: number;
@@ -174,6 +175,10 @@ type ReportProjectMetricsRow = {
 
 /** 1 for a Session `s` without a raw handoff snapshot. */
 const NO_HANDOFF_SQL = `NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)`;
+/** What a period's read adds up only with `detail`, and what stands for it without. */
+const PERIOD_DETAIL_SQL = `SUM(files = 0) AS no_files, SUM(no_handoff) AS no_handoff,
+                json_group_array(json_array(completed_at, events)) AS timeline`;
+const NO_PERIOD_DETAIL_SQL = "0 AS no_files, 0 AS no_handoff, '[]' AS timeline";
 const REPORT_SESSION_LIMIT = 200;
 const REPORT_SESSION_WINDOW_ID = "report.sessions";
 const REPORT_PENDING_DECISION_LIMIT = 20;
@@ -522,8 +527,8 @@ export class ReportReadService {
   /**
    * The counts of a period over every Session of it, not only the listed ones, from one walk: per project, and with
    * `detail` the data risks and each Session's completion and events, so the totals and what is made of them add up the
-   * same reads. Cost: the period's Sessions, their events and one snapshot seek each, and the name of each project once; `LIMIT -1` keeps the inner
-   * read apart, or each expression would run once for every sum that uses it.
+   * same reads. Cost: the period's Sessions, their events and one snapshot seek each, and the name of each project once;
+   * `LIMIT -1` keeps the inner read apart, or each expression would run once for every sum that uses it.
    */
   private getReportPeriodMetrics(
     range: ClosedCalendarRange,
@@ -538,8 +543,7 @@ export class ReportReadService {
                 SUM(files > ${CHANGED_FILES_NORMAL}) AS oversized,
                 SUM(status IN ('passed', 'partial')) AS passed, SUM(status = 'partial') AS passed_with_gaps, SUM(status = 'failed') AS failed,
                 SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied,
-                SUM(files = 0) AS no_files, SUM(no_handoff) AS no_handoff,
-                ${read.detail ? "json_group_array(json_array(completed_at, events))" : "'[]'"} AS timeline
+                ${read.detail ? PERIOD_DETAIL_SQL : NO_PERIOD_DETAIL_SQL}
          FROM (
            SELECT s.project_id, s.completed_at,
                   (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id)
