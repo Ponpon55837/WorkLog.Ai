@@ -24,7 +24,12 @@ import {
 } from "./attention-streams.js";
 import type { DoubtedKnowledge } from "./knowledge-doubt.js";
 import { openForks, type UndecidedFork } from "./knowledge-forks.js";
-import { hasKnowledgeWithAppliesTo, readStaleness, type StalenessState } from "./knowledge-staleness.js";
+import {
+  hasKnowledgeWithAppliesTo,
+  stalenessOnce,
+  type StalenessOnce,
+  type StalenessState,
+} from "./knowledge-staleness.js";
 import { KNOWLEDGE_PAGE_STATE } from "./projector/knowledge-page-state.js";
 import { preparedOnce, type PrepareOnce } from "./projector/projector.js";
 import { projectionReadState } from "./projector/read-gate.js";
@@ -133,9 +138,12 @@ export class AttentionSources {
   public readonly kinds: readonly AttentionKind[];
   /** What `counts` found so far; a caller that holds those of this scope and snapshot puts them here. */
   public readonly counted: AttentionCounts = new Map();
+  /** What later work may be told of every tracked project. */
+  public readonly staleness: StalenessOnce;
   private readonly parts = new Map<AttentionKind, KindParts>();
   private readonly prepareFollowing: PrepareOnce;
   private forksFound?: ReadonlyMap<string, UndecidedFork>;
+  private pagesKept?: boolean;
 
   public constructor(
     private readonly db: DatabaseSync,
@@ -143,6 +151,7 @@ export class AttentionSources {
     private readonly scope: AttentionScope,
   ) {
     this.prepareFollowing = preparedOnce(db);
+    this.staleness = stalenessOnce(db, "tracked");
     this.kinds = (scope.kind ? [scope.kind] : ATTENTION_KINDS).filter((kind) => !scope.failed?.has(kind));
   }
 
@@ -151,6 +160,14 @@ export class AttentionSources {
     return (this.forksFound ??= new Map(
       (this.scope.forks ?? openForks(this.db, this.scope.projectId)).map((fork) => [fork.id, fork]),
     ));
+  }
+
+  /**
+   * Whether the kept state of every page in scope is that of its records, once their list is read. The state of all
+   * projects tells that of one only when nothing is pending.
+   */
+  public keptPages(): boolean | undefined {
+    return this.pagesKept || this.scope.projectId !== undefined ? this.pagesKept : undefined;
   }
 
   /** Whether what is stored of the kind may lack some of what waits. */
@@ -332,7 +349,7 @@ export class AttentionSources {
    */
   private knowledgeParts(streams: readonly AttentionStream[]): KindParts {
     const { projectId } = this.scope;
-    const state = readStaleness(this.db, projectId === undefined ? "tracked" : [projectId], (found) => found);
+    const state = projectId === undefined ? this.staleness() : stalenessOnce(this.db, [projectId])();
     const forks = this.forks();
     const forked = heldRows(
       "knowledge",
@@ -369,6 +386,7 @@ export class AttentionSources {
       projectId === undefined ? "tracked" : [projectId],
     );
     const pending = completeness.state !== "complete";
+    this.pagesKept = !pending;
     if (readable) return { pending, streams, held: [], without: NONE };
     const requested = this.db
       .prepare(

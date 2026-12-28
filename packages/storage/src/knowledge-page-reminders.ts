@@ -61,6 +61,8 @@ export interface PageRecordDetails {
   basis?: Map<string, PageBasis>;
   /** Not filled: of the snapshot, when the caller has read it. */
   revision?: number;
+  /** Not filled: whether the kept state of the pages is that of their records, when the caller has read it. */
+  kept?: boolean;
 }
 
 /** What a page's reminder shows. */
@@ -130,8 +132,11 @@ export class KnowledgePageReminders {
     private readonly pages: ReminderPageReader,
   ) {}
 
-  /** The pages by id: each is read when it is first asked for. `revision` is that of the snapshot, once it is read. */
-  public byId(revision?: number): PageReminders {
+  /**
+   * The pages by id: each is read when it is first asked for. `revision` is that of the snapshot, once it is read, and
+   * `kept` tells whether the kept state of the pages is that of their records, as far as the caller has read it by then.
+   */
+  public byId(revision?: number, kept?: () => boolean | undefined): PageReminders {
     const basis = new Map<string, PageBasis>();
     const late = new Map<string, string[]>();
     const rowsById = new Map<string, PageRow>();
@@ -142,7 +147,8 @@ export class KnowledgePageReminders {
       if (unread.length > 0) {
         const read = readPagesById(this.db, unread);
         for (const row of read) rowsById.set(row.id, row);
-        for (const page of this.pages.records(read, { late, basis, revision })) recordsById.set(page.id, page);
+        for (const page of this.pages.records(read, { late, basis, revision, kept: kept?.() }))
+          recordsById.set(page.id, page);
       }
       return {
         rows: wanted.flatMap((id) => rowsById.get(id) ?? []),

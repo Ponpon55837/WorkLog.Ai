@@ -1242,8 +1242,8 @@ export class KnowledgePageService {
   }
 
   /** For a caller whose transaction has the snapshot. */
-  public remindersById(revision?: number): PageReminders {
-    return this.reminders.byId(revision);
+  public remindersById(...told: Parameters<KnowledgePageReminders["byId"]>): PageReminders {
+    return this.reminders.byId(...told);
   }
 
   public listPages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
@@ -1839,7 +1839,7 @@ export class KnowledgePageService {
     read: ContextRead | undefined,
     out: PageRecordDetails,
   ): Map<string, { newSessionCount: number; lateSessionCount: number }> {
-    const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows);
+    const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows, out.kept);
     if (!read && (out.late || out.basis)) this.fillDetails(rows, basisOf, counts, out);
     return new Map(
       rows.map((row) => {

@@ -57,8 +57,8 @@ const ATTENTION_EXAMINE_LIMIT = 5_000;
 
 export interface AttentionWalkDependencies {
   doubt: KnowledgeDoubtReader;
-  /** The pages by id, read in the transaction it is called in; `revision` is that of its snapshot, once it is read. */
-  pages(revision?: number): PageReminders;
+  /** The pages by id, read in the transaction it is called in, with what that has read of them (`byId`). */
+  pages(revision?: number, kept?: () => boolean | undefined): PageReminders;
   explainFailure(error: unknown): unknown;
 }
 
@@ -210,8 +210,8 @@ interface Known extends Required<Pick<AttentionScope, "failed">>, Pick<Attention
 class AttentionReading {
   private readonly sources: AttentionSources;
   private readonly items: AttentionItems;
-  /** By item id, as the facts. */
-  private readonly choices = new Map<string, Choice>();
+  /** By item id, as the facts; undefined for a reminder read without one. */
+  private readonly choices = new Map<string, Choice | undefined>();
   private readonly facts = new Map<string, ReminderFacts>();
   private readonly digestOf = digestsOfOneRead();
   private readonly extent: Extent;
@@ -221,6 +221,8 @@ class AttentionReading {
   private readonly grouped: boolean;
   /** Everything put away, once asked for. */
   private away?: PutAway;
+  /** Every choice that is not to show, once read. */
+  private stored?: readonly ChoiceRow[];
   /** Of the rows listed, when they are grouped. */
   private groups?: AttentionGroups;
   /** The last place examined, when the page ends there and the list does not. */
@@ -235,7 +237,11 @@ class AttentionReading {
   ) {
     this.extent = extentOf(query, examine);
     this.sources = new AttentionSources(db, (projectId) => doubt.doubted(projectId), { ...query, ...known });
-    this.items = new AttentionItems(db, { doubt, forks: () => this.sources.forks(), pages: pages(known.revision) });
+    this.items = new AttentionItems(db, {
+      doubt,
+      sources: this.sources,
+      pages: pages(known.revision, () => this.sources.keptPages()),
+    });
     this.unread = bitsOf(known.failed);
     this.grouped = query.view !== "suppressed" && !(query.projectId && query.kind);
     if (known.constants && !this.preparing()) this.resume(known.constants);
@@ -301,7 +307,11 @@ class AttentionReading {
 
   private *putAway(from: readonly CursorValue[] | undefined, count: number): Generator<Place, void, undefined> {
     const placeOf = ({ at, seq }: ChoiceRow): Place => ({ cursor: [at, seq, this.unread, this.known.asOf] });
-    for (const choices of this.examined(this.storedChoices(from), count, placeOf)) {
+    for (const choices of this.examined(
+      from || !this.stored ? this.storedChoices(from) : this.stored.values(),
+      count,
+      placeOf,
+    )) {
       const away = this.away?.rows ?? this.putAwayAmong(this.rowsOf(choices));
       yield* choices.flatMap((choice) => {
         const row = away.get(choiceKey(choice));
@@ -350,7 +360,9 @@ class AttentionReading {
 
   private everythingPutAway(): ReadonlyMap<string, AttentionRow> {
     if (!this.away) {
-      const standing = [...this.storedChoices()].filter((choice) => stands(choice, this.known.asOf));
+      this.stored = [...this.storedChoices()];
+      for (const choice of this.stored) this.choices.set(choiceKey(choice), choice);
+      const standing = this.stored.filter((choice) => stands(choice, this.known.asOf));
       const rows = this.putAwayAmong(this.rowsOf(standing));
       const undetermined = [...this.facts].flatMap(([id, facts]) =>
         facts.undetermined ? [[id, facts.undetermined] as const] : [],
@@ -385,8 +397,9 @@ class AttentionReading {
   }
 
   private readChoices(rows: readonly AttentionRow[]): void {
-    const keys = rows.flatMap(({ kind, projectId, sourceId }) => (projectId ? [[kind, projectId, sourceId]] : []));
-    if (keys.length === 0) return;
+    const unread = rows.filter((row) => row.projectId && !this.choices.has(attentionItemId(row)));
+    if (unread.length === 0) return;
+    for (const row of unread) this.choices.set(attentionItemId(row), undefined);
     const found = this.db
       .prepare(
         `SELECT t.project_id, t.source_id${CHOICE_COLUMNS}
@@ -394,7 +407,7 @@ class AttentionReading {
            ON t.project_id = json_extract(ids.value, '$[1]') AND t.kind = json_extract(ids.value, '$[0]')
              AND t.source_id = json_extract(ids.value, '$[2]')`,
       )
-      .all(JSON.stringify(keys)) as Choice[];
+      .all(JSON.stringify(unread.map(({ kind, projectId, sourceId }) => [kind, projectId, sourceId]))) as Choice[];
     for (const choice of found) this.choices.set(choiceKey(choice), choice);
   }
 

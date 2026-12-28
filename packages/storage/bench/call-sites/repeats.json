@@ -1,9 +1,6 @@
 {
-  "most": 36,
+  "most": 30,
   "scale": {
-    "getAttention": {
-      "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
-    },
     "getGraphPath": {
       "packages/storage/src/graph-path-search.ts#GraphPathSearch.session:2b1612c047": 1,
       "packages/storage/src/project-repository.ts#ProjectRepository.getById:b6acedf26e": 1
@@ -26,12 +23,6 @@
       "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 1,
       "packages/storage/src/projector/projector.ts#replaceRows:2a6b78e08d": 1,
       "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 1
-    },
-    "getAttention": {
-      "packages/storage/src/attention-items.ts#Overturnable.counting:5913ee97c3": 1,
-      "packages/storage/src/attention-walk.ts#AttentionReading.readChoices:e689577ed6": 1,
-      "packages/storage/src/attention-walk.ts#AttentionReading.storedChoices:2653e15af0": 1,
-      "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
     },
     "getContext": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
@@ -67,9 +58,6 @@
     },
     "setKnowledgeConvention": {
       "packages/storage/src/projector/projector.ts#replaceRows:2a6b78e08d": 1
-    },
-    "updateAttentionPreference": {
-      "packages/storage/src/attention-items.ts#Overturnable.counting:5913ee97c3": 1
     }
   }
 }

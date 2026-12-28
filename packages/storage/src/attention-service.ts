@@ -121,7 +121,7 @@ export class AttentionService {
     const row = sources.current(kind, [sourceId]).get(sourceId);
     // One that cannot be told yet to wait is not gone: the client reads the list again.
     if (!row) throw new AttentionPreferenceError(sources.pending(kind) ? "conflict" : "not_found");
-    const items = new AttentionItems(this.db, { doubt, pages: pages(), forks: () => sources.forks() });
+    const items = new AttentionItems(this.db, { doubt, sources, pages: pages(undefined, () => sources.keptPages()) });
     const id = attentionItemId(row);
     const facts = items.facts([row]).get(id);
     if (!facts) throw new AttentionPreferenceError("not_found");

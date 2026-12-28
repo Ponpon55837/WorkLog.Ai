@@ -6,12 +6,13 @@ import type { DatabaseSync } from "node:sqlite";
 import type { AttentionItem, AttentionKind } from "@work-intelligence/core";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
 import type { ReminderFacts } from "./attention-facts.js";
-import { readingKind } from "./attention-sources.js";
+import { readingKind, type AttentionSources } from "./attention-sources.js";
 import type { AttentionRow } from "./attention-streams.js";
 import { throughIndex } from "./database-schema.js";
 import type { InDoubtKnowledge, KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import type { UndecidedFork } from "./knowledge-forks.js";
 import type { PageReminders } from "./knowledge-page-reminders.js";
+import type { StalenessOnce } from "./knowledge-staleness.js";
 import { MISSING_DETAILS_SQL } from "./query/attention-index-sql.js";
 import { byIdList, idListJson, idProjectListJson } from "./query/single-candidate.js";
 
@@ -91,6 +92,9 @@ class PointedRecords implements KindReader {
  * reminder is about, so one put away comes back after each.
  */
 class Overturnable implements KindReader {
+  /** By source id. */
+  private readonly overturned = new Map<string, number>();
+
   public constructor(
     private readonly db: DatabaseSync,
     private readonly kind: "decision" | "knowledge",
@@ -114,6 +118,17 @@ class Overturnable implements KindReader {
 
   /** `answers` as they were for what was never overturned. */
   private counting<T>(rows: readonly AttentionRow[], answers: BySource<T>, add: (answer: T, count: number) => T) {
+    this.count(rows.filter(({ sourceId }) => !this.overturned.has(sourceId)));
+    const counted = new Map(answers);
+    for (const [id, answer] of answers) {
+      const count = this.overturned.get(id);
+      if (count) counted.set(id, add(answer, count));
+    }
+    return counted;
+  }
+
+  private count(unread: readonly AttentionRow[]): void {
+    if (unread.length === 0) return;
     const found = this.db
       .prepare(
         `SELECT i.item_id AS id, COUNT(*) AS count
@@ -123,13 +138,12 @@ class Overturnable implements KindReader {
          WHERE i.overturned_at IS NOT NULL
          GROUP BY i.item_id`,
       )
-      .all(idProjectListJson(rows.map((row) => [row.sourceId, row.projectId!])), this.kind) as Array<{
+      .all(idProjectListJson(unread.map((row) => [row.sourceId, row.projectId!])), this.kind) as Array<{
       id: string;
       count: number;
     }>;
-    const counted = new Map(answers);
-    for (const { id, count } of found) if (counted.has(id)) counted.set(id, add(counted.get(id)!, count));
-    return counted;
+    for (const { sourceId } of unread) this.overturned.set(sourceId, 0);
+    for (const { id, count } of found) this.overturned.set(id, count);
   }
 }
 
@@ -210,6 +224,7 @@ class KnowledgeReminders implements KindReader {
 
   public constructor(
     private readonly doubt: KnowledgeDoubtReader,
+    private readonly staleness: StalenessOnce,
     private readonly forks: () => BySource<UndecidedFork>,
   ) {}
 
@@ -251,7 +266,7 @@ class KnowledgeReminders implements KindReader {
     ofItems: (items: InDoubtKnowledge[]) => BySource<T>,
   ): BySource<T> {
     const unread = rows.filter(({ sourceId, reason }) => reason !== "forked" && !this.items.has(sourceId));
-    for (const item of this.doubt.itemsOf(idsOf(unread))) this.items.set(item.id, item);
+    for (const item of this.doubt.itemsOf(idsOf(unread), this.staleness)) this.items.set(item.id, item);
     const found = ofItems(
       rows.flatMap(({ sourceId, reason }) => (reason === "forked" ? [] : (this.items.get(sourceId) ?? []))),
     );
@@ -290,13 +305,18 @@ export class AttentionItems {
 
   public constructor(
     private readonly db: DatabaseSync,
-    readers: { doubt: KnowledgeDoubtReader; forks: () => BySource<UndecidedFork>; pages: PageReminders },
+    readers: { doubt: KnowledgeDoubtReader; sources: AttentionSources; pages: PageReminders },
   ) {
+    const { sources } = readers;
     this.readers = {
       synthesis: new PointedRecords(db, "synthesis"),
       backfill: new PointedRecords(db, "backfill"),
       decision: new Overturnable(db, "decision", new PointedRecords(db, "decision")),
-      knowledge: new Overturnable(db, "knowledge", new KnowledgeReminders(readers.doubt, readers.forks)),
+      knowledge: new Overturnable(
+        db,
+        "knowledge",
+        new KnowledgeReminders(readers.doubt, sources.staleness, () => sources.forks()),
+      ),
       knowledge_page: new PageRecords(readers.pages),
       outstanding: new CountedRecords(db, COUNTED.outstanding),
       metadata: new CountedRecords(db, COUNTED.metadata),

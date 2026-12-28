@@ -18,6 +18,7 @@ import {
   laterSessions,
   readStaleness,
   STALE_SQL,
+  stalenessOnce,
   type StalenessOnce,
   type StalenessState,
 } from "./knowledge-staleness.js";
@@ -143,9 +144,12 @@ export class KnowledgeDoubtReader {
     );
   }
 
-  /** The active Knowledge among `ids`, for a caller whose transaction has the snapshot, after its own try to catch up. */
-  public itemsOf(ids: readonly string[]): InDoubtKnowledge[] {
-    return ids.length === 0 ? [] : readStaleness(this.db, "tracked", (state) => this.rows(ids, state));
+  /**
+   * The active Knowledge among `ids`, for a caller whose transaction has the snapshot, after its own try to catch up.
+   * `staleness` is that of every tracked project.
+   */
+  public itemsOf(ids: readonly string[], staleness = stalenessOnce(this.db, "tracked")): InDoubtKnowledge[] {
+    return ids.length === 0 ? [] : this.rows(ids, staleness());
   }
 
   /** Every Knowledge a contradiction stands against, of one tracked project or of every one. */

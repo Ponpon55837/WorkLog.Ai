@@ -1082,7 +1082,7 @@ export class WorkIntelligenceStore {
       },
       readOnly: this.readOnly,
       doubt: this.knowledgeDoubt,
-      pages: (revision) => this.knowledgePages.remindersById(revision),
+      pages: (revision, kept) => this.knowledgePages.remindersById(revision, kept),
       explainFailure: (error) => this.explainFailure(error),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
