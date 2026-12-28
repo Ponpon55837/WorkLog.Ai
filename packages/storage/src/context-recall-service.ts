@@ -132,6 +132,7 @@ const CONTEXT_RECENT_SESSION_FLOOR = 3;
 const CONTEXT_PAGE_SECTION_LIMIT = 5;
 const CONTEXT_REVIEW_SOURCE_LIMIT = 8;
 const CONTEXT_SOURCE_SESSION_LIMIT = 8;
+const PAGE_BUDGET_REASON = "預算限制：較低優先頁面";
 const CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH = 500;
 const CONTEXT_PAGE_SECTION_CHARS = 500;
 const CONTEXT_EXCERPT_CHARS = 240;
@@ -386,6 +387,9 @@ function countMatched(context: ContextResult): void {
     } else delete omission.moreIds;
   }
 }
+
+/** The pages the focus matched, by the digests made of them: more pages can match than the digests hold. */
+const matchedPagesByDigests = new WeakMap<RelevantKnowledgePageDigest[], ReadonlySet<string>>();
 
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
 /** The pending items of each relevant Session, by Session id. */
@@ -1019,13 +1023,19 @@ export class ContextRecallService {
     context.recentDecisions = rehead(remainingDecisions, decisionHeaders);
 
     const selectedPageIds = new Set((context.relevant.knowledgePages ?? []).map((page) => page.id));
+    const matchedPageIds =
+      context.relevant.knowledgePages && matchedPagesByDigests.get(context.relevant.knowledgePages);
+    const reasonOf = (pageId: string): string => {
+      if (selectedPageIds.has(pageId)) return "已列於 relevant.knowledgePages";
+      return matchedPageIds?.has(pageId) ? PAGE_BUDGET_REASON : "本次不相關";
+    };
     for (const page of this.store.knowledgePageTexts(context.project?.id)) {
       addOmission(
         context,
         "knowledgePages",
         {
           id: page.slug,
-          reason: selectedPageIds.has(page.id) ? "已列於 relevant.knowledgePages" : "本次不相關",
+          reason: reasonOf(page.id),
           ...(page.needsReview ? { needsReview: true } : {}),
         },
         "work_get_knowledge_page_context",
@@ -1191,7 +1201,7 @@ export class ContextRecallService {
         addOmission(
           context,
           "knowledgePages",
-          { id: page.slug, reason: "預算限制：較低優先頁面", ...(page.needsReview ? { needsReview: true } : {}) },
+          { id: page.slug, reason: PAGE_BUDGET_REASON, ...(page.needsReview ? { needsReview: true } : {}) },
           "work_get_knowledge_page_context",
         );
         return true;
@@ -2038,7 +2048,9 @@ export class ContextRecallService {
           : {}),
       });
     }
-    return [...pageDigests.values()];
+    const digests = [...pageDigests.values()];
+    matchedPagesByDigests.set(digests, new Set(matches.map(({ page }) => page.id)));
+    return digests;
   }
 
   private getPendingRequests(projectId?: string): ContextResult["pendingRequests"] {
