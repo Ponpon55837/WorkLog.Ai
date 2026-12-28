@@ -268,7 +268,7 @@ defineExpose({ reveal });
       <UiButton
         :class="['attention__toggle', { 'is-filtered': filtered }]"
         variant="invisible"
-        size="sm"
+        :size="putAway ? 'sm' : 'md'"
         :icon="PhSlidersHorizontal"
         :icon-only="!putAway"
         :label="putAway ?? toggleLabel"
