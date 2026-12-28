@@ -180,6 +180,21 @@ async function broker(runDir) {
     }
   }
 
+  let userHasEdited = false;
+  /** The web edits of `run.beforeFinalize`, made once, so only the finalize receipt can tell the Agent of them. */
+  async function editAsUser() {
+    if (userHasEdited || !run.beforeFinalize) return;
+    userHasEdited = true;
+    const { WorkIntelligenceStore } = await importArm(run.arm, "packages/storage/dist/index.js");
+    const store = new WorkIntelligenceStore(run.databasePath);
+    try {
+      for (const edit of run.beforeFinalize) store.linkSessions(edit, "web");
+      appendLog(runDir, { kind: "injected", edits: run.beforeFinalize.length });
+    } finally {
+      store.close();
+    }
+  }
+
   async function handle(request) {
     if (request.cmd === "instructions") return { text: client.getInstructions() ?? "" };
     if (request.cmd === "tools") return client.listTools();
@@ -189,6 +204,7 @@ async function broker(runDir) {
       return client.readResource({ uri: request.uri });
     }
     if (request.cmd === "call") {
+      if (request.arguments?.operation === "work_finalize_session") await editAsUser();
       const result = await client.callTool({ name: request.tool, arguments: request.arguments });
       const operation = request.arguments?.operation;
       if (run.scenario === "A5" && !conflictInjected && operation === "work_get_knowledge_page_context") {
