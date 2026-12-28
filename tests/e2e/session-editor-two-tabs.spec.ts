@@ -27,7 +27,9 @@ async function stored(request: APIRequestContext, sessionId: string): Promise<{ 
   return { session: body.session ?? body, text };
 }
 
+/** Opens the editor in `tab`, brought to the front: a browser draws a tab behind another once a second. */
 async function openEditor(tab: Page, sessionId: string): Promise<Locator> {
+  await tab.bringToFront();
   if (!tab.url().includes(`session=${sessionId}`)) await tab.goto(`/sessions?session=${sessionId}`);
   await tab.getByRole("button", { name: tt("session.editSession") }).click();
   const editor = tab.getByRole("dialog", { name: tt("session.editSession") });
@@ -100,6 +102,7 @@ test("two tabs on one Session: the later save stores nothing, and hidden text is
   }
 
   // 3. A ticks the block and changes no text: saved, shown as a marker, and gone from what the API returns.
+  await page.bringToFront();
   await editorA.getByRole("checkbox", { name: choice }).check();
   await save(editorA);
   await expect(editorA).toBeHidden();
@@ -118,6 +121,7 @@ test("two tabs on one Session: the later save stores nothing, and hidden text is
     expect(now.session.writeRevision).toBe(afterA.session.writeRevision);
     expect(now.text).not.toContain(SECRET);
   };
+  await other.bringToFront();
   await outcomesBox(editorB).fill("First outcome\nTyped in the second tab");
   await editorB.getByRole("checkbox", { name: choice }).check();
   await save(editorB);
@@ -152,6 +156,7 @@ test("two tabs on one Session: the later save stores nothing, and hidden text is
 
   // 7. One tab, twice in a row: after its own save the editor opens on the version that save made. A was last told
   // of the Session before B's save, so it reads again first.
+  await page.bringToFront();
   await page.reload();
   for (const text of ["Deploy checked once.", "Deploy checked twice."]) {
     const editor = await openEditor(page, sessionId);
