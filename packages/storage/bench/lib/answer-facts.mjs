@@ -9,6 +9,7 @@
  * @typedef {import("node:sqlite").DatabaseSync} DatabaseSync
  * @typedef {Record<string, number>} AnswerFacts how many of each thing the answer is made of
  * @typedef {{ week: number, completed: string, seq: number, voided: number }} TextMatch a Session that holds a word
+ * @typedef {{ kind: "session" | "knowledge", id: string, project: string, live: number, tracked: number, held: number }} HeldText a text that holds `held` of the words, and its owner
  * @typedef {{ project: string, path: string, last: string, failed: number, sessions: string[] }} RankedFile a file changed in a range, its Sessions newest first
  */
 
@@ -19,6 +20,9 @@ const LISTED_FILE_PREVIEW = 5;
 const PATH_SEARCH_END = 1_001;
 const WEEK_SECONDS = 604_800;
 
+/** The projects a read over every project covers. */
+export const TRACKED = "(SELECT id FROM projects WHERE status = 'tracked')";
+
 /**
  * The one number a counting query answers.
  * @param {DatabaseSync} db
@@ -26,8 +30,29 @@ const WEEK_SECONDS = 604_800;
  * @param {Array<string | number>} parameters
  * @returns {number}
  */
-function countOf(db, sql, ...parameters) {
+export function countOf(db, sql, ...parameters) {
   return Number(Object.values(db.prepare(sql).get(...parameters) ?? { n: 0 })[0]);
+}
+
+/** @type {WeakMap<DatabaseSync, { changes: number, found: Map<string, unknown> }>} */
+const counted = new WeakMap();
+
+/**
+ * What `count` finds, kept until something is written: several reads and shapes ask the same of one state of the store,
+ * and an answer may walk every Session.
+ * @template T
+ * @param {DatabaseSync} db
+ * @param {string} name
+ * @param {() => T} count
+ * @returns {T}
+ */
+export function oncePerState(db, name, count) {
+  const changes = countOf(db, "SELECT total_changes()");
+  const last = counted.get(db);
+  const found = last?.changes === changes ? last.found : new Map();
+  if (!found.has(name)) found.set(name, count());
+  counted.set(db, { changes, found });
+  return /** @type {T} */ (found.get(name));
 }
 
 /**
@@ -254,6 +279,7 @@ export function hotspotFacts(db, { from, to, limit }) {
     files: files.length,
     projects: countOf(db, "SELECT COUNT(*) FROM projects WHERE status = 'tracked'"),
     listedFiles: listed.length,
+    listedChanges: listed.reduce((sum, { sessions }) => sum + sessions.length, 0),
     rankChanges,
     previews: previews.length,
     shortFiles: listed.filter(({ sessions }) => sessions.length < LISTED_FILE_PREVIEW).length,
@@ -354,36 +380,68 @@ export function relatedWorkFacts(db, { sessionId }) {
 }
 
 /**
- * What a recall ranks: the texts (a Session's title and summary, a Knowledge's title and body) that hold one of the
- * words, how many hold each word, and the Knowledge among them with its feedback. The words of a measured recall occur
- * in no other text of the synthetic data; one that did would break the equality of the rows read with these facts.
+ * Every text (a Session's title and summary, a Knowledge's title and body) with its owner, and the texts by the words
+ * they hold. A word is a run of letters and digits.
+ * @param {DatabaseSync} db
+ * @returns {{ texts: Array<Omit<HeldText, "held">>, byWord: Map<string, number[]> }}
+ */
+function textsByWord(db) {
+  /** @type {Array<Omit<HeldText, "held">>} */
+  const texts = [];
+  /** @type {Map<string, number[]>} */
+  const byWord = new Map();
+  const owners = db
+    .prepare(
+      `SELECT 'session' AS kind, id, project_id AS project, voided_at IS NULL AS live,
+              project_id IN ${TRACKED} AS tracked, title AS a, summary AS b FROM sessions
+       UNION ALL
+       SELECT 'knowledge', id, project_id, status = 'active', project_id IN ${TRACKED}, title, body FROM knowledge`,
+    )
+    .iterate();
+  for (const { a, b, ...owner } of owners)
+    for (const text of [a, b]) {
+      for (const word of new Set(
+        String(text)
+          .toLowerCase()
+          .split(/[^a-z0-9]+/),
+      )) {
+        const holding = byWord.get(word);
+        if (holding) holding.push(texts.length);
+        else byWord.set(word, [texts.length]);
+      }
+      texts.push(/** @type {Omit<HeldText, "held">} */ (owner));
+    }
+  return { texts, byWord };
+}
+
+/**
+ * The texts that hold one of the words, and how many of the words each holds.
+ * @param {DatabaseSync} db
+ * @param {string[]} words
+ * @returns {HeldText[]}
+ */
+export function heldTexts(db, words) {
+  const { texts, byWord } = oncePerState(db, "texts by word", () => textsByWord(db));
+  /** @type {Map<number, number>} */
+  const held = new Map();
+  for (const word of words)
+    for (const text of byWord.get(word.toLowerCase()) ?? []) held.set(text, (held.get(text) ?? 0) + 1);
+  return [...held].map(([text, count]) => ({ ...texts[text], held: count }));
+}
+
+/**
+ * What a recall ranks: the texts that hold one of the words, how many hold each word, and the Knowledge among them with
+ * its feedback. The words of a measured recall occur in no other text of the synthetic data; one that did would break
+ * the equality of the rows read with these facts.
  * @param {DatabaseSync} db
  * @param {{ words: string[] }} query
  * @returns {AnswerFacts}
  */
 export function recallFacts(db, { words }) {
-  const lowered = words.map((word) => word.toLowerCase());
-  const holds = (/** @type {string} */ text) =>
-    lowered.filter((word) =>
-      text
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .includes(word),
-    ).length;
-  const textsOf = (/** @type {string} */ sql) =>
-    /** @type {Array<{ id: string, project: string, a: string, b: string }>} */ (
-      /** @type {unknown} */ (db.prepare(sql).all())
-    ).flatMap(({ id, project, a, b }) =>
-      [holds(a), holds(b)].filter((held) => held > 0).map((held) => ({ id, project, held })),
-    );
-  const tracked = "project_id IN (SELECT id FROM projects WHERE status = 'tracked')";
-  const sessionTexts = textsOf(
-    `SELECT id, project_id AS project, title AS a, summary AS b FROM sessions WHERE voided_at IS NULL AND ${tracked}`,
+  const texts = heldTexts(db, words).filter(({ live, tracked }) => live && tracked);
+  const [sessionTexts, knowledgeTexts] = ["session", "knowledge"].map((kind) =>
+    texts.filter((text) => text.kind === kind),
   );
-  const knowledgeTexts = textsOf(
-    `SELECT id, project_id AS project, title AS a, body AS b FROM knowledge WHERE status = 'active' AND ${tracked}`,
-  );
-  const texts = [...sessionTexts, ...knowledgeTexts];
   const knowledge = [...new Set(knowledgeTexts.map(({ id }) => id))];
   const wordMatches = texts.reduce((sum, { held }) => sum + held, 0);
   // One word is matched by the ranking itself; only several words are listed one by one, to say which text holds which.
