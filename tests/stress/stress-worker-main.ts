@@ -12,6 +12,7 @@ import {
   expectedEventCount,
   idempotencyKey,
   paddingFor,
+  RESET_MODES,
   type Role,
   SWEEPING_WRITERS,
 } from "./stress-support.js";
@@ -48,6 +49,8 @@ interface Counters {
 
 const BUSY_TIMEOUT_MS = 5000;
 const CHECKPOINT_RETRY_MS = 50;
+/** The readers are waiting and the writers hold the lock most of the time: try again as soon as one may have let go. */
+const RESET_RETRY_MS = 2;
 const REQUEST_EVERY_MS = 20;
 const EVENT_LOOP_EVERY_MS = 10;
 const OBSERVE_EVERY_MS = 10;
@@ -91,6 +94,16 @@ function receive(...types: string[]): Promise<Message> {
   const index = inbox.findIndex((message) => types.includes(message.type));
   if (index >= 0) return Promise.resolve(inbox.splice(index, 1)[0] as Message);
   return new Promise((resolve) => waiting.push({ types, resolve }));
+}
+
+const restAsked = (): boolean => inbox.some((message) => message.type === "rest");
+
+/** Called with no read transaction open: a rest that was asked for is taken here, until the parent says to go on. */
+async function restIfAsked(): Promise<void> {
+  if (!restAsked()) return;
+  await receive("rest");
+  send({ type: "rested" });
+  await receive("resume", "stop");
 }
 
 function reportStats(): void {
@@ -260,6 +273,7 @@ async function runObserver(config: WorkerConfig): Promise<void> {
   send({ type: "ready" });
   try {
     while (!stopping) {
+      await restIfAsked();
       try {
         look();
         counters.ops += 1;
@@ -280,11 +294,12 @@ async function runLongReader(config: WorkerConfig): Promise<void> {
   send({ type: "ready" });
   try {
     while (!stopping) {
+      await restIfAsked();
       try {
         db.exec("BEGIN");
         db.prepare("SELECT COUNT(*) AS total FROM sessions").get();
         const holdUntil = Date.now() + 300 + Math.floor(random() * 900);
-        while (!stopping && Date.now() < holdUntil) {
+        while (!stopping && !restAsked() && Date.now() < holdUntil) {
           // The read snapshot stays pinned while later queries run against it.
           db.prepare("SELECT COUNT(*) AS total FROM work_events").get();
           counters.ops += 1;
@@ -310,6 +325,7 @@ async function runShortReader(config: WorkerConfig): Promise<void> {
   send({ type: "ready" });
   try {
     while (!stopping) {
+      await restIfAsked();
       try {
         db.prepare("SELECT id, title FROM sessions ORDER BY created_at DESC LIMIT 5").all();
         db.prepare("SELECT COUNT(*) AS total FROM sessions").get();
@@ -325,18 +341,18 @@ async function runShortReader(config: WorkerConfig): Promise<void> {
 }
 
 /** As the product empties the WAL (`emptyWalInTime`): no try waits, and nothing is held between the tries. */
-async function checkpointInTime(db: DatabaseSync, mode: CheckpointMode): Promise<CheckpointRow> {
+async function checkpointInTime(db: DatabaseSync, mode: CheckpointMode, retryMs: number): Promise<CheckpointRow> {
   const deadline = performance.now() + BUSY_TIMEOUT_MS;
   for (;;) {
     const row = withoutBusyWait(db, () => db.prepare(`PRAGMA wal_checkpoint(${mode})`).get()) as CheckpointRow;
     if (!row.busy || stopping || performance.now() >= deadline) return row;
-    await sleep(CHECKPOINT_RETRY_MS);
+    await sleep(retryMs);
   }
 }
 
-async function reportCheckpoint(db: DatabaseSync, mode: CheckpointMode): Promise<void> {
+async function reportCheckpoint(db: DatabaseSync, mode: CheckpointMode, retryMs: number): Promise<void> {
   try {
-    const row = await checkpointInTime(db, mode);
+    const row = await checkpointInTime(db, mode, retryMs);
     counters.ops += 1;
     send({
       type: "checkpoint",
@@ -361,8 +377,23 @@ async function runCheckpointer(config: WorkerConfig): Promise<void> {
     while (!stopping) {
       const mode = CHECKPOINT_MODES[round % CHECKPOINT_MODES.length] ?? "PASSIVE";
       round += 1;
-      await reportCheckpoint(db, mode);
+      await reportCheckpoint(db, mode, CHECKPOINT_RETRY_MS);
       await sleep(30 + Math.floor(random() * 250));
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/** Checkpoints only while the readers rest, so that the modes that need them gone finish under the writers' load. */
+async function runResetter(config: WorkerConfig): Promise<void> {
+  const db = new DatabaseSync(config.databasePath);
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  send({ type: "ready" });
+  try {
+    while ((await receive("reset", "stop")).type === "reset") {
+      for (const mode of RESET_MODES) await reportCheckpoint(db, mode, RESET_RETRY_MS);
+      send({ type: "reset-done" });
     }
   } finally {
     db.close();
@@ -403,6 +434,7 @@ const ROLES: Record<Role, (config: WorkerConfig) => Promise<void>> = {
   "reader-long": runLongReader,
   "reader-short": runShortReader,
   checkpointer: runCheckpointer,
+  resetter: runResetter,
   snapshotter: runSnapshotter,
   churner: runChurner,
   api: runApi,
