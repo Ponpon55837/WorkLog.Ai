@@ -95,6 +95,9 @@ function budgetRowsOf(name: string, totals: ReadProbeTotals | undefined): number
   return totals ? budgetRows(name as ReadPathName, totals) : 0;
 }
 
+/** What scanning a Session costs a statement that leaves it out: the fewest steps SQLite can take for one. */
+const STEPS_PER_SCANNED_SESSION = 3;
+
 /** The read with `more` work: in the statement `match` names, or in another one of its own. */
 function withMore(read: BudgetRead, match: string[] | undefined, more: Partial<ReadProbeSqlTotals>): BudgetRead {
   const add = <Work extends Partial<ReadProbeSqlTotals>>(work: Work): Work => ({
@@ -109,6 +112,7 @@ function withMore(read: BudgetRead, match: string[] | undefined, more: Partial<R
       match?.every((fragment) => sql.includes(fragment)) ? add(work) : work,
     ]),
   );
+  if (!match) bySql.set("another statement", add({ executions: 1 }) as ReadProbeSqlTotals);
   return { ...read, totals: { ...add(read.totals), bySql } };
 }
 
@@ -233,7 +237,8 @@ describe("read budgets", () => {
       expect(perSession({ executions: 1 }), "a statement run for each").not.toEqual([]);
       expect(perSession({ rows: 1 }), "a row for each").not.toEqual([]);
       expect(perSession({ aggregatedRows: 1 }), "each counted").not.toEqual([]);
-      if (vmStepsAvailable()) expect(perSession({ vmSteps: 5 }), "each looked at and left out").not.toEqual([]);
+      if (vmStepsAvailable())
+        expect(perSession({ vmSteps: STEPS_PER_SCANNED_SESSION }), "each looked at and left out").not.toEqual([]);
     });
   });
 
@@ -520,10 +525,7 @@ describe("read budgets", () => {
     };
     const small = measure(SMALL_HISTORY, [withExtraCount]).get("sessions.list")!;
     const large = measure(LARGE_HISTORY, [withExtraCount]).get("sessions.list")!;
-    expect(readProblems("sessions.list", small, large)).toEqual([
-      expect.stringMatching(/^the rest: VM steps|^the rest: rows/),
-      ...(vmStepsAvailable() ? [expect.stringContaining("the rest: rows")] : []),
-    ]);
+    expect(readProblems("sessions.list", small, large)).toContainEqual(expect.stringContaining("the rest: rows"));
     expect(large.totals.aggregatedRows).toBeGreaterThan(700);
     expect(
       budgetViolation("sessions.list", READ_BUDGET_PAGE_SIZE, {

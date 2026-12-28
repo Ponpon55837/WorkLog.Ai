@@ -127,8 +127,26 @@ function restOf(name: string, read: BudgetRead) {
 }
 
 /**
+ * How a statement without a formula grew with the history. Each is judged alone too: the slack of a read of many steps
+ * would hide a scan in one of them.
+ */
+function statementGrowth(small: BudgetRead, large: BudgetRead): string[] {
+  const held = answersOf(large).flatMap(({ cost }) => cost.statements);
+  const none = { executions: 0, vmSteps: 0 };
+  return [...large.totals.bySql].flatMap(([sql, work]) => {
+    if (held.some(({ match }) => match.every((fragment) => sql.includes(fragment)))) return [];
+    const [before, after] = [small.totals.bySql.get(sql) ?? none, work].map(({ executions, vmSteps }) => ({
+      statements: executions,
+      ...(vmSteps === undefined ? {} : { vmSteps }),
+    })) as [{ statements: number }, { statements: number }];
+    const growth = workGrowth(before, after);
+    return growth ? [`"${sql.slice(0, 80)}": ${growth}`] : [];
+  });
+}
+
+/**
  * Why the work of a path is not what its answer costs plus a rest that does not grow with the history: each statement
- * with a formula at both sizes, then the rest of the larger against the smaller.
+ * with a formula at both sizes, then the rest of the larger against the smaller, together and statement by statement.
  */
 export function readProblems(name: string, small: BudgetRead, large: BudgetRead): string[] {
   const [before, after] = [restOf(name, small), restOf(name, large)] as const;
@@ -138,6 +156,7 @@ export function readProblems(name: string, small: BudgetRead, large: BudgetRead)
     ...answerProblems(small).map((problem) => `small: ${problem}`),
     ...answerProblems(large).map((problem) => `large: ${problem}`),
     ...(growth ? [`the rest: ${growth}`] : []),
+    ...statementGrowth(small, large),
     ...(rowsAfter > rowsBefore + ROW_SLACK
       ? [`the rest: rows ${rowsBefore} -> ${rowsAfter} (limit +${ROW_SLACK})`]
       : []),
