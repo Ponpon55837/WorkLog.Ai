@@ -38,7 +38,12 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
-import { broadAppliesToWarning, scanAppliesToBreadth } from "./knowledge-breadth.js";
+import {
+  breadthWindows,
+  broadAppliesToWarning,
+  scanAppliesToBreadth,
+  type BreadthWindows,
+} from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
 import {
@@ -67,7 +72,6 @@ import {
 import { keysetScope } from "./query/keyset.js";
 import { cleanList, knowledgeColumns, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
-import type { ReadScope } from "./read-scope.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
 import {
@@ -396,13 +400,16 @@ function evidenceOf(
 }
 
 export class KnowledgeService {
+  private readonly breadthWindows: BreadthWindows;
+
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: KnowledgeServiceDependencies,
     /** A read-only store writes nothing, so its reads do not catch the path projection up. */
     private readonly readOnly = false,
-    private readonly readScope?: ReadScope,
-  ) {}
+  ) {
+    this.breadthWindows = breadthWindows(db);
+  }
 
   public applyKnowledgeFeedback(
     projectId: string,
@@ -560,7 +567,7 @@ export class KnowledgeService {
         ? newestChanges(
             this.db,
             compared.map(({ id }) => id),
-            this.readScope,
+            this.breadthWindows,
           )
         : new Map();
     });
@@ -574,7 +581,7 @@ export class KnowledgeService {
     return readStaleness(this.db, [projectId], ({ pending, told }) => {
       const state = pending ? { completeness: pending } : {};
       if (!told) return state;
-      const newest = newestChanges(this.db, [id], this.readScope).get(id);
+      const newest = newestChanges(this.db, [id], this.breadthWindows).get(id);
       const later = countLaterSessions(this.db, id);
       const broad = broadChangesSince(this.db, id);
       return {
@@ -1368,6 +1375,7 @@ export class KnowledgeService {
           project.id,
           { name: project.name, rootPath: project.rootPath },
           appliesTo,
+          this.breadthWindows,
         );
         if (scan.breadth) result.appliesToBreadth = scan.breadth;
         const warn = (code: KnowledgeWarningCode, text: string) => {

@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgeAppliesToBreadth, KnowledgeWriteBreadth } from "@work-intelligence/core";
 import { appliesToAnchor, segmentsOf } from "./applies-to-keys.js";
 import {
+  APPLIES_TO_MATCH_UNIT_LIMIT,
   chargeAppliesTo,
   chargeNormalizePath,
   chargeStoredJson,
@@ -10,6 +11,7 @@ import {
   MAX_STORED_CHANGED_FILES_JSON_BYTES,
   type AppliesToBudget,
 } from "./applies-to-match.js";
+import { DataRevisionCache } from "./data-revision-cache.js";
 import { throughIndex } from "./database-schema.js";
 import { filesHolding, listedFiles, type ListedFiles } from "./listed-files.js";
 import { prepared } from "./prepared-statements.js";
@@ -44,6 +46,23 @@ const FOCUSED_SESSION_SQL = `(CASE WHEN octet_length(changed_files_json) <= ${MA
                               THEN (CASE WHEN json_type(changed_files_json) = 'array'
                                          THEN json_array_length(changed_files_json) ELSE 0 END)
                               ELSE 0 END) BETWEEN 1 AND ${CHANGED_FILES_NORMAL}`;
+
+/** How many windows a connection keeps: a process shows one or two projects at a time. */
+const KEPT_WINDOWS = 8;
+
+/** A window with what comparing with it has been charged so far. */
+export interface KeptWindow {
+  /** Absent when its lists are too long to read. */
+  readonly window: BreadthWindow | undefined;
+  units: number;
+}
+
+/** The windows a connection keeps while its data is as it was. */
+export type BreadthWindows = DataRevisionCache<KeptWindow>;
+
+export function breadthWindows(db: DatabaseSync): BreadthWindows {
+  return new DataRevisionCache(db, KEPT_WINDOWS);
+}
 
 export function appliesToBreadthOf(touching: number, sessions: number): KnowledgeAppliesToBreadth | undefined {
   if (sessions <= 0) return undefined;
@@ -207,6 +226,38 @@ export function touchedInWindow(
   );
 }
 
+/**
+ * `touchedInWindow` for subjects of one project and one context, with the window it was counted over; what an earlier
+ * read worked out at the same data is used again. A read that starts anew would be charged for that too, so all the
+ * reads of a kept window share one budget, and the answer is the one of a read that starts anew:
+ *   cost(anew) <= charged so far + cost(now) <= limit => starting anew counts to the end as well
+ * for which a window is kept apart for the many anchors that are found by segment. Past the limit a read starts anew.
+ */
+export function breadthTouched(
+  windows: BreadthWindows,
+  db: DatabaseSync,
+  projectId: string,
+  subjects: readonly Subject[],
+  limit = APPLIES_TO_MATCH_UNIT_LIMIT,
+): { readonly window: BreadthWindow; readonly touched: ReadonlyMap<string, number> } | undefined {
+  const { context } = subjects[0]!;
+  const anchors = new Set(subjects.flatMap(({ patterns }) => patterns.map(appliesToAnchor)));
+  const kept = windows.get(
+    JSON.stringify([projectId, context.name, context.rootPath, anchors.size > ANCHORS_IN_TEXT]),
+    () => ({ window: breadthWindowOf(db, projectId, context, createAppliesToBudget(limit)), units: 0 }),
+  );
+  const { window, units } = kept;
+  if (!window) return undefined;
+  const budget = createAppliesToBudget(limit - units);
+  let touched = touchedInWindow(window, subjects, budget);
+  kept.units += budget.units;
+  if (!touched && units > 0) {
+    const anew = { ...window, compared: new Map(), holders: new Map(), touching: new Map() };
+    touched = touchedInWindow(anew, subjects, createAppliesToBudget(limit));
+  }
+  return touched && { window, touched };
+}
+
 export function broadAppliesToWarning(breadth: KnowledgeWriteBreadth): string {
   const percent = Math.round(breadth.share * 100);
   const scope = breadth.truncated ? `the newest ${breadth.sessions}` : `${breadth.sessions}`;
@@ -223,14 +274,14 @@ export function scanAppliesToBreadth(
   projectId: string,
   context: PathContext,
   appliesTo: readonly string[],
+  windows = breadthWindows(db),
 ): AppliesToBreadthScan {
   const subject = subjectOf(context, appliesTo);
   if (subject.patterns.length === 0) return { broad: false, unchecked: false };
-  const window = breadthWindowOf(db, projectId, subject.context, createAppliesToBudget());
-  const touched = window && touchedInWindow(window, [subject], createAppliesToBudget());
-  if (!touched) return { broad: false, unchecked: true };
-  const { sessions, truncated } = window;
-  const count = touched.get(subject.id)!;
+  const found = breadthTouched(windows, db, projectId, [subject]);
+  if (!found) return { broad: false, unchecked: true };
+  const { sessions, truncated } = found.window;
+  const count = found.touched.get(subject.id)!;
   const breadth = appliesToBreadthOf(count, sessions);
   const broad = isBroadAppliesTo(count, sessions);
   return { ...(breadth ? { breadth: { ...breadth, truncated, broad } } : {}), broad, unchecked: false };

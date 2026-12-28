@@ -15,10 +15,10 @@ import { createAppliesToBudget, hasAppliesToSql } from "./applies-to-match.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import {
   appliesToBreadthOf,
-  breadthWindowOf,
+  breadthTouched,
+  breadthWindows,
   isBroadAppliesTo,
-  touchedInWindow,
-  type BreadthWindow,
+  type BreadthWindows,
 } from "./knowledge-breadth.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
 import { prepared } from "./prepared-statements.js";
@@ -38,7 +38,6 @@ import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
 import { byIdList, idListJson, perTrackedProject } from "./query/single-candidate.js";
 import type { GaveUp } from "./read-upkeep.js";
 import { pathsOfSession } from "./session-path-rows.js";
-import type { ReadScope } from "./read-scope.js";
 import { normalizePath } from "./search-text.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
@@ -51,8 +50,6 @@ const PATHS_PER_READ = 500;
 /** The counted rows of one path (`asked`, a pair of `hashedKeys`) after a time: the paths under its hash told apart. */
 const LATER_ROWS_SQL = `sp.key_hash = json_extract(asked.value, '$[0]') AND sp.counted = 1 AND sp.completed_at > ?
   AND sp.project = ? AND sp.path_key = json_extract(asked.value, '$[1]')`;
-
-const WINDOWS = Symbol("the breadth window of each project");
 
 /** The longest `pending` a reader of the flags can answer, for an answer that reserves its room. */
 export const WIDEST_LATER_CHANGE_PENDING = {
@@ -174,35 +171,20 @@ function countedPaths(
   return paths;
 }
 
-/** The window of the project of `subject`, one for all the reads of a `scope`: also that there is none to compare. */
-function breadthWindowIn(
-  scope: ReadScope | undefined,
-  db: DatabaseSync,
-  { projectId, context }: Subject,
-): BreadthWindow | undefined {
-  const shared = scope?.mapOf<{ window: BreadthWindow | undefined }>(WINDOWS);
-  const key = JSON.stringify([projectId, context.name, context.rootPath]);
-  const held = shared?.get(key);
-  if (held) return held.window;
-  const window = breadthWindowOf(db, projectId, context, createAppliesToBudget());
-  shared?.set(key, { window });
-  return window;
-}
-
 /** The reason and breadth of each stale Knowledge: labels only, without a breadth when it was too much to compare. */
 function breadthLabels(
   db: DatabaseSync,
   subjects: readonly Subject[],
-  scope: ReadScope | undefined,
+  windows: BreadthWindows,
 ): Map<string, Pick<KnowledgeStaleness, "reason" | "appliesToBreadth">> {
   const labels = new Map<string, Pick<KnowledgeStaleness, "reason" | "appliesToBreadth">>();
   for (const group of walkGroups(subjects)) {
-    const window = breadthWindowIn(scope, db, group[0]!);
-    const touched = window && touchedInWindow(window, group, createAppliesToBudget());
+    const found = breadthTouched(windows, db, group[0]!.projectId, group);
+    const sessions = found?.window.sessions ?? 0;
     for (const { id } of group) {
-      const count = touched?.get(id) ?? 0;
-      const appliesToBreadth = touched && appliesToBreadthOf(count, window.sessions);
-      const broad = appliesToBreadth !== undefined && isBroadAppliesTo(count, window!.sessions);
+      const count = found?.touched.get(id) ?? 0;
+      const appliesToBreadth = appliesToBreadthOf(count, sessions);
+      const broad = isBroadAppliesTo(count, sessions);
       labels.set(id, {
         reason: broad ? "broad_applies_to" : "applies_to_changed",
         ...(appliesToBreadth ? { appliesToBreadth } : {}),
@@ -216,7 +198,7 @@ function breadthLabels(
 export function newestChanges(
   db: DatabaseSync,
   ids: readonly string[],
-  scope?: ReadScope,
+  windows = breadthWindows(db),
 ): Map<string, KnowledgeStaleness> {
   const rows = prepared(
     db,
@@ -228,7 +210,7 @@ export function newestChanges(
     PatternRow & { latest_at: number; latest_walk_seq: number; session_id: string; title: string }
   >;
   const subjects = rows.map(toSubject);
-  const labels = breadthLabels(db, subjects, scope);
+  const labels = breadthLabels(db, subjects, windows);
   const pathsOf = countedPaths(db, new Set(rows.map((row) => row.latest_walk_seq)));
   return new Map(
     rows.map((row, index) => {

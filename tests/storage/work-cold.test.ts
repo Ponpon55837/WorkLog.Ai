@@ -26,6 +26,7 @@ import {
   readConnectionDatabaseId,
 } from "../../packages/storage/src/data-revision-cache.js";
 import { connectionMark, trackConnections, withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import type { KeptWindow } from "../../packages/storage/src/knowledge-breadth.js";
 import { contextHash } from "../../packages/storage/src/projector/knowledge-waiting.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
@@ -103,7 +104,7 @@ function finalizeMore(
 }
 
 /**
- * The five `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
+ * The six `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
  * that changes the value it holds (a row whose write left the value alone would prove nothing about a stale answer).
  */
 const CACHES = [
@@ -160,7 +161,19 @@ const CACHES = [
       rule("second", replaced);
     },
   },
+  {
+    cache: "KnowledgeService.breadthWindows",
+    field: "breadthWindows",
+    read: (store: WorkIntelligenceStore, root: string) => store.searchKnowledge({ projectRoot: root, limit: 20 }),
+    write: (store: WorkIntelligenceStore, root: string) => finalizeMore(store, root, "w"),
+  },
 ] as const;
+
+/** What of a held value is read from the data: a window also holds what was worked out of it, more with every read. */
+function readOf(value: unknown): unknown {
+  const { window } = (value ?? {}) as Partial<KeptWindow>;
+  return window ? [window.sessions, window.truncated, window.lists.map((list) => list.files())] : value;
+}
 
 const shown = (value: unknown): string => inspect(value, { depth: null, sorted: true });
 
@@ -190,9 +203,10 @@ async function watchCaches(caches: Map<string, DataRevisionCache<unknown>>, run:
   const computes: Record<string, number> = {};
   const wrong: string[] = [];
   const fresh: Record<string, string[]> = {};
-  const note = (cache: object, served: unknown, truth: unknown) => {
+  const note = (cache: object, ...values: [served: unknown, truth: unknown]) => {
     const name = nameOf.get(cache as never);
     if (name === undefined) return;
+    const [served, truth] = values.map(readOf);
     (fresh[name] ??= []).push(shown(truth));
     if (!isDeepStrictEqual(served, truth)) wrong.push(`${name}: served ${shown(served)}, computed ${shown(truth)}`);
   };
@@ -241,7 +255,7 @@ async function watchCaches(caches: Map<string, DataRevisionCache<unknown>>, run:
 }
 
 describe("each DataRevisionCache computes once per revision and key, and serves what a recompute would", () => {
-  it("finds exactly the five caches the rows below name, so a sixth needs its own row", () => {
+  it("finds exactly the six caches the rows below name, so a seventh needs its own row", () => {
     const { open } = seeded();
     expect([...cachesOf(open()).keys()].sort()).toEqual(CACHES.map((row) => row.field).sort());
   });

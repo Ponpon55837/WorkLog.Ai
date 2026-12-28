@@ -5,12 +5,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   MAX_STORED_CHANGED_FILES_JSON_BYTES,
   createAppliesToBudget,
+  setAppliesToBudgetProbe,
+  type AppliesToBudget,
 } from "../../packages/storage/src/applies-to-match.js";
 import {
+  breadthTouched,
   breadthWindowOf,
+  breadthWindows,
   isBroadAppliesTo,
   scanAppliesToBreadth,
   touchedInWindow,
+  type BreadthWindows,
 } from "../../packages/storage/src/knowledge-breadth.js";
 import { subjectOf } from "../../packages/storage/src/projector/knowledge-waiting.js";
 import { fileKeyTruth } from "../helpers/file-key-truth.js";
@@ -120,8 +125,9 @@ function world() {
     insert.run(...columns.map((column) => row[column]!));
   };
   const project = { id, name: "Meadow", root_path: store.directory };
+  const windows = breadthWindows(db);
   const scan = (...rule: string[]) => {
-    const answer = scanAppliesToBreadth(db, id, { name: project.name, rootPath: project.root_path }, rule);
+    const answer = scanAppliesToBreadth(db, id, { name: project.name, rootPath: project.root_path }, rule, windows);
     expect(answer).toEqual(truth(db, project, rule));
     return (
       answer.breadth && { touching: Math.round(answer.breadth.share * answer.breadth.sessions), ...answer.breadth }
@@ -291,6 +297,61 @@ describe("the files a rule covers there", () => {
   });
 });
 
+describe("a window kept for the next read", () => {
+  it("is of one project, one name and one root", () => {
+    const { store, db, directory, project, add } = world();
+    const other = store.addProject("Orchard", `${directory}/orchard`);
+    add(["Meadow/x.ts"]);
+    add([`${directory}/src/x.ts`]);
+    add(["docs/a.md"]);
+    add(["docs/a.md"], { project_id: other.id });
+    const windows = breadthWindows(db);
+    // `x.*` covers a file of the root only, and which file that is follows from the name and the root.
+    const shareOf = (id: string, name: string, rootPath: string) =>
+      scanAppliesToBreadth(db, id, { name, rootPath }, ["x.*"], windows).breadth!.share;
+    const root = project.root_path;
+    expect(shareOf(project.id, "Lake", root)).toBe(0);
+    expect(shareOf(project.id, "Meadow", root)).toBe(0.333);
+    expect(shareOf(project.id, "Meadow", `${root}/src`)).toBe(0.667);
+    expect(shareOf(other.id, "Meadow", root)).toBe(0);
+  });
+
+  it("gives a count exactly where a read that starts anew gives it, whatever the budget and the reads before", () => {
+    const { db, project, add } = world();
+    const next = randomFrom(11);
+    const names = ["src", "lib", "a.ts", "b.ts", "docs", "Meadow", "x"];
+    const path = () => Array.from({ length: 1 + next(3) }, () => names[next(names.length)]!).join("/");
+    for (let i = 0; i < 12; i += 1) add(Array.from({ length: 1 + next(4) }, path));
+    const context = { name: project.name, rootPath: project.root_path };
+    const answers = { counted: 0, none: 0, anew: 0 };
+    for (let walk = 0; walk < 400; walk += 1) {
+      const limit = 20 + next(4_000);
+      const windows = breadthWindows(db);
+      for (let read = 0; read < 6; read += 1) {
+        // Anchors are searched for one by one up to 30, and by segment above; the reads ask for some of the same ones.
+        const size = [1, 2, 4, 20, 45][next(5)]!;
+        const first = next(30);
+        const subjects = Array.from({ length: size }, (_, i) => ({
+          ...subjectOf(context, size < 20 ? [path(), `${path()}/**`] : [`only-${first + i}.ts`]),
+          id: `r${i}`,
+        }));
+        // The process keeps compiled patterns, which every later read is charged less for: so compile them all first.
+        breadthTouched(breadthWindows(db), db, project.id, subjects);
+        const budgets: AppliesToBudget[] = [];
+        setAppliesToBudgetProbe(budgets);
+        const kept = breadthTouched(windows, db, project.id, subjects, limit);
+        setAppliesToBudgetProbe(undefined);
+        const cold = breadthTouched(breadthWindows(db), db, project.id, subjects, limit);
+        expect(kept?.touched, `walk ${walk}, read ${read}`).toEqual(cold?.touched);
+        if (kept) answers.counted += 1;
+        else answers.none += 1;
+        if (kept && budgets.some(({ exhausted }) => exhausted)) answers.anew += 1;
+      }
+    }
+    for (const count of Object.values(answers)) expect(count, JSON.stringify(answers)).toBeGreaterThan(100);
+  });
+});
+
 describe("over random histories", () => {
   it("is what every file against every pattern gives, whatever the path index holds", { timeout: 600_000 }, () => {
     const rules = ["src/**", "a.ts", "src/*.ts", "docs", "cafe\u0301", "**/a.ts", "none/**", "wide", "**/*.md", "*"];
@@ -298,7 +359,9 @@ describe("over random histories", () => {
     let touched = 0;
     for (let seed = FIRST; seed < FIRST + HISTORIES; seed += 1) {
       const next = randomFrom(seed);
+      const windows = new WeakMap<DatabaseSync, BreadthWindows>();
       const history = new WaitingHistory(seed, undefined, ({ db }) => {
+        if (!windows.has(db)) windows.set(db, breadthWindows(db));
         for (const project of db.prepare("SELECT id, name, root_path FROM projects").all() as unknown as Project[]) {
           const rule = [rules[next(rules.length)]!, rules[next(rules.length)]!];
           const answer = scanAppliesToBreadth(
@@ -306,6 +369,7 @@ describe("over random histories", () => {
             project.id,
             { name: project.name, rootPath: project.root_path },
             rule,
+            windows.get(db),
           );
           expect(answer, `history ${seed}`).toEqual(truth(db, project, rule));
           compared += 1;

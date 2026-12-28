@@ -4,6 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Completeness, KnowledgeRecord } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { DataRevisionCache } from "../../packages/storage/src/data-revision-cache.js";
+import { breadthWindows } from "../../packages/storage/src/knowledge-breadth.js";
 import { laterChanges, newestChanges } from "../../packages/storage/src/knowledge-staleness.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
@@ -525,18 +527,27 @@ describe("the breadth of what an answer flags", () => {
   const broadOf = (w: World) =>
     contextOf(w).recentKnowledge.flatMap(({ id, staleReason }) => (staleReason === "broad_applies_to" ? [id] : []));
 
-  it("reads the project's newest Sessions once for a context, whatever its sections", () => {
+  it("reads the project's newest Sessions once for the data as it is, whatever is read of it", () => {
     const w = flaggedWorld();
-    for (const focus of FOCUSES) expect(windowReads(w.db, () => w.store.getContext(w.root, focus))).toBe(1);
+    const reads = () => FOCUSES.map((focus) => windowReads(w.db, () => w.store.getContext(w.root, focus)));
+    expect(reads()).toEqual([1, 0, 0, 0]);
+    expect(windowReads(w.db, () => w.store.searchKnowledge({ projectRoot: w.root }))).toBe(0);
+    w.session(["lib/0/A.ts"]);
+    buildProjections(w.store);
+    expect(reads()).toEqual([1, 0, 0, 0]);
   });
 
   it("is the same as read for each section", () => {
     const w = flaggedWorld();
     for (const focus of FOCUSES) {
       const shared = contextOf(w, focus);
-      const unshared = vi.spyOn(ReadScope.prototype, "mapOf").mockReturnValue(undefined);
+      const unshared = [
+        vi.spyOn(ReadScope.prototype, "mapOf").mockReturnValue(undefined),
+        vi.spyOn(DataRevisionCache.prototype, "currentRevision").mockReturnValue(undefined),
+      ];
+      expect(windowReads(w.db, () => w.store.getContext(w.root, focus))).toBeGreaterThan(0);
       const each = contextOf(w, focus);
-      unshared.mockRestore();
+      for (const spy of unshared) spy.mockRestore();
       expect(JSON.stringify(shared)).toBe(JSON.stringify(each));
     }
     expect(broadOf(w).sort()).toEqual(w.rules.slice(0, 3).sort());
@@ -570,14 +581,12 @@ describe("the breadth of what an answer flags", () => {
       .prepare("UPDATE sessions SET changed_files_json = ? WHERE project_id = ?")
       .run(JSON.stringify([`${other}/lib/0/c.ts`]), id);
     buildProjections(w.store);
-    const scope = new ReadScope();
+    const windows = breadthWindows(w.db);
     const asked = [...w.rules, saved.knowledge.id];
     const apart = newestChanges(w.db, asked);
     expect(apart.get(saved.knowledge.id)!.appliesToBreadth).toEqual({ share: 1, sessions: 1 });
-    expect(scope.run(() => [newestChanges(w.db, asked, scope), newestChanges(w.db, asked, scope)])).toEqual([
-      apart,
-      apart,
-    ]);
+    expect([newestChanges(w.db, asked, windows), newestChanges(w.db, asked, windows)]).toEqual([apart, apart]);
+    expect(windowReads(w.db, () => newestChanges(w.db, asked, windows))).toBe(0);
   });
 
   it("holds nothing for the next answer or for a write", () => {

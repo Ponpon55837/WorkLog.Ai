@@ -939,7 +939,6 @@ export class WorkIntelligenceStore {
         searchKnowledgeByCursor: (query) => this.knowledge.searchByCursor(query),
       },
       this.readOnly,
-      this.readScope,
     );
     this.sessionDecisions = new SessionDecisionService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
