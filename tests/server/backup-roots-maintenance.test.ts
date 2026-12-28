@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { listBackupProjectRoots, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { maintainForApp, readMaintenanceHint } from "../../apps/server/src/database-maintenance-app.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const directories: string[] = [];
@@ -61,7 +62,9 @@ describe("restoreFromBackup with a remap", () => {
     expect(result).toMatchObject({ status: "ok", projects: 1, remappedProjects: 1 });
     const database = new DatabaseSync(target, { readOnly: true });
     try {
-      expect(database.prepare("SELECT root_path AS path FROM projects").all()).toEqual([{ path: newRoot }]);
+      expect(database.prepare("SELECT root_path AS path FROM projects").all()).toEqual([
+        { path: canonicalizeProjectRoot(newRoot) },
+      ]);
     } finally {
       database.close();
     }

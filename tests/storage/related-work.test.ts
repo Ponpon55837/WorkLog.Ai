@@ -172,11 +172,12 @@ describe("related work candidate boundaries", () => {
   });
 
   // `.//tmp/orchard/src/a.ts` is relative, as POSIX resolves it, and the path index holds it as `tmp/orchard/src/a.ts`.
+  // Without the drive letter on Windows: no relative path there holds one.
   it("does not take a path below ./ for one below the root", () => {
     const { store, projectRoot, finalize, record } = setup();
     const focus = finalize("focus", { files: ["src/a.ts"] });
     const other = finalize("other", { files: ["src/b.ts"] });
-    record(other.id, [`./${projectRoot}/src/a.ts`]);
+    record(other.id, [`./${projectRoot.replace(/^[a-z]:/iu, "")}/src/a.ts`]);
     expect(store.getRelatedWork(focus.id)).toMatchObject({ state: "ready", items: [] });
   });
 

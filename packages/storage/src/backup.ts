@@ -48,7 +48,7 @@ import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
-import { remapPathPrefix } from "./project-path-remap.js";
+import { projectRootMoves, remapPathPrefix } from "./project-path-remap.js";
 import { clearFileRewriteDebt } from "./file-rewrite.js";
 import { clearDerived, clearOwedDerived } from "./projector/derived-tables.js";
 import { currentKey, type RestoreExpectation, sourceKey } from "./restore-keys.js";
@@ -1036,7 +1036,8 @@ export type RestoreDatabaseErrorCode =
   | "RESTORE_DATABASE_IN_USE"
   | "RESTORE_TARGET_EXISTS"
   | "RESTORE_FILES_LOCKED"
-  | "RESTORE_PREVIEW_CHANGED";
+  | "RESTORE_PREVIEW_CHANGED"
+  | "RESTORE_PROJECT_ROOTS_COLLIDE";
 
 /**
  * Always raised before the current database is replaced, so nothing was lost when it is thrown. With `previousKeptAs`,
@@ -1521,6 +1522,41 @@ function holdKept(
   }
 }
 
+function moveProjectRoots(db: DatabaseSync, remap: readonly RestorePathRemap[]): number {
+  const projects = db.prepare("SELECT id, root_path AS rootPath FROM projects ORDER BY id").all() as Array<{
+    id: string;
+    rootPath: string;
+  }>;
+  const { moves, collision } = projectRootMoves(projects, remap);
+  if (collision) {
+    const [first, second] = collision.roots;
+    throw new RestoreDatabaseError(
+      "RESTORE_PROJECT_ROOTS_COLLIDE",
+      `Two projects would get the same folder ${collision.target}: ${first} and ${second}. Give each its own --remap-root. Nothing was changed.`,
+    );
+  }
+  const update = db.prepare("UPDATE projects SET root_path = ? WHERE id = ?");
+  // Through the ids first: a root may move to where another one is moving from, and `root_path` is unique.
+  for (const { id } of moves) update.run(id, id);
+  for (const { id, rootPath } of moves) update.run(rootPath, id);
+  return moves.length;
+}
+
+function moveHandoffPaths(db: DatabaseSync, remap: readonly RestorePathRemap[]): number {
+  const snapshots = db
+    .prepare("SELECT id, source_path AS path FROM raw_snapshots WHERE source_path IS NOT NULL")
+    .all() as Array<{ id: string; path: string }>;
+  const update = db.prepare("UPDATE raw_snapshots SET source_path = ? WHERE id = ?");
+  let moved = 0;
+  for (const { id, path } of snapshots) {
+    const next = remap.reduce(remapPathPrefix, path);
+    if (next === path) continue;
+    update.run(next, id);
+    moved += 1;
+  }
+  return moved;
+}
+
 /**
  * Builds the restored copy at `staging` from `source` and checks it, touching nothing of the current database: copied
  * through SQLite, not the file system, so writes still in the source's WAL are included; upgraded and remapped in one
@@ -1544,24 +1580,8 @@ function buildCopy(
   try {
     initializeStaging(db);
     db.exec("BEGIN IMMEDIATE");
-    for (const entry of remap) {
-      const move = (table: string, column: string): number => {
-        const rows = db.prepare(`SELECT ${column} AS path FROM ${table} WHERE ${column} IS NOT NULL`).all() as Array<{
-          path: string;
-        }>;
-        let updated = 0;
-        for (const row of rows) {
-          const replacement = remapPathPrefix(row.path, entry);
-          if (replacement !== row.path) {
-            db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).run(replacement, row.path);
-            updated += 1;
-          }
-        }
-        return updated;
-      };
-      remapped.projects += move("projects", "root_path");
-      remapped.handoffSnapshots += move("raw_snapshots", "source_path");
-    }
+    remapped.projects = moveProjectRoots(db, remap);
+    remapped.handoffSnapshots = moveHandoffPaths(db, remap);
     // What the copy carries was derived from the database it came from: projections build again from these facts.
     clearDerived(db);
     db.exec("COMMIT");

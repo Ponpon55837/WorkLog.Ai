@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { shownReminders } from "../helpers/attention-pages.js";
+import { copySample } from "../helpers/sample-copy.js";
 
 /*
  * `fixtures/reminders/release-1.7.36.sqlite.gz` holds reminders the 1.7.36 build itself hid (`generate.mjs` there). This
@@ -35,9 +36,9 @@ afterEach(() => {
 function released(): { path: string; backups: string } {
   const directory = mkdtempSync(join(tmpdir(), "wi-release-reminders-"));
   directories.push(directory);
-  const path = join(directory, "work.db");
-  writeFileSync(path, gunzipSync(readFileSync(FIXTURE)));
-  return { path, backups: join(directory, "backups") };
+  const sample = join(directory, "release.sqlite");
+  writeFileSync(sample, gunzipSync(readFileSync(FIXTURE)));
+  return { path: copySample(sample).databasePath, backups: join(directory, "backups") };
 }
 
 function open({ path, backups }: { path: string; backups: string }): WorkIntelligenceStore {

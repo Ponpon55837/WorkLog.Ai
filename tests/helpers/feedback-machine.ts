@@ -66,7 +66,7 @@ export class Machine {
     const other = new Machine();
     other.receive(this.file());
     other.projectId = this.projectId;
-    other.db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(other.root, this.projectId);
+    other.store.updateProjectLocation(this.projectId, other.root);
     other.store.updateProject(this.projectId, { status: "tracked" });
     return other;
   }

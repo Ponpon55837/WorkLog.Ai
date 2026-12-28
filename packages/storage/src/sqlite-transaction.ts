@@ -190,6 +190,15 @@ export function withoutBusyWait<T>(db: DatabaseSync, operation: () => T): T {
   }
 }
 
+/**
+ * Empties the WAL into the main file, or answers false at once when another connection holds it up: a checkpoint that
+ * waits keeps the write lock while it waits for readers, so every writer would wait behind it.
+ */
+export function truncateWal(db: DatabaseSync): boolean {
+  const row = withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get());
+  return (row as { busy: number }).busy === 0;
+}
+
 /** Holds this thread for `ms`, for work that runs to its end in one synchronous call. */
 export function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

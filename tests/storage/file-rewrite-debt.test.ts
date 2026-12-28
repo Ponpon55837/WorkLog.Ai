@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -230,6 +231,9 @@ describe("the rewrite a permanent deletion owes", () => {
 describe("a process killed at every step", () => {
   type Action = LongWriteJob["action"];
   const at = 4;
+  // Status, signal and stderr of a process that killed itself: Windows has no signal to report. An error of the job is
+  // answered and ends with 0, any other is on stderr.
+  const KILLED = process.platform === "win32" ? [1, null, ""] : [null, "SIGKILL", ""];
 
   /** The files as they are before the job, so that each kill starts from them. */
   async function killedBeforeEachStep(prepare: () => { made: LongWriteWorld; action: Action }): Promise<{
@@ -246,8 +250,9 @@ describe("a process killed at every step", () => {
           const { made, action } = prepare();
           const worker = await made.worker(action, index);
           worker.markKilled();
+          const closed = once(worker.child, "close");
           worker.child.send({ type: "go" });
-          expect(await worker.exited).toBeNull();
+          expect([...(await closed), worker.stderr()]).toEqual(KILLED);
           outcomes[index] = settled(made, `${index} ${steps[index]}`);
         }
       }),
