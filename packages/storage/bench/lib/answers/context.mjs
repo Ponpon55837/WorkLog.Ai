@@ -3,7 +3,7 @@
  * the tables a person's writes fill, and the shapes it is asked in (lib/answer-shapes.mjs).
  */
 import { JUDGED_WORD, RARE_WORD, WITHDRAWN_WORD, CROWDED_WORD } from "../answer-controls.mjs";
-import { countOf, feedbackFacts, heldTexts, oncePerState, recallFacts } from "../answer-facts.mjs";
+import { countOf, comparedItems, feedbackFacts, heldTexts, oncePerState, recallFacts } from "../answer-facts.mjs";
 import { BROAD_CHANGE_FILES, anchorOf, knowledgeOf } from "./judgements.mjs";
 
 /**
@@ -133,6 +133,7 @@ function taskContextFacts(store, project, words) {
       recalled.hits.map(({ id }) => id),
     ),
     pendingItems: countOf(db, `SELECT COUNT(*) ${pending}`, project.id),
+    comparedItems: comparedItems(db, project.id),
     pendingSources: countOf(db, `SELECT COUNT(DISTINCT i.source_session_id) ${pending}`, project.id),
     knowledge: countOf(db, "SELECT COUNT(*) FROM knowledge WHERE project_id = ? AND status = 'active'", project.id),
     pages: countOf(db, "SELECT COUNT(*) FROM knowledge_pages WHERE project_id = ?", project.id),

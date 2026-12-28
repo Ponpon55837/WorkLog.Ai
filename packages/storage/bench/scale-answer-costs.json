@@ -2636,13 +2636,13 @@
         "match": ["SELECT i.id, i.source_session_id, i.position, i.text FROM (SELECT p.id"],
         "perRow": [
           {
-            "fact": "pendingItems",
+            "fact": "comparedItems",
             "steps": 8,
             "counted": "rows"
           }
         ],
         "fixedSteps": 29,
-        "reason": "A row per pending item of the project: each is compared with the task to find the closest, so each is read. 8 steps are the index row and its four columns."
+        "reason": "A row per pending item of the project, one a voided Session left too: each is compared with the task to find the closest, so each is read. 8 steps are the index row and its four columns."
       },
       {
         "statement": "conventions",
@@ -2797,13 +2797,13 @@
         "match": ["SELECT i.id, i.source_session_id, i.position, i.text FROM"],
         "perRow": [
           {
-            "fact": "pendingItems",
+            "fact": "comparedItems",
             "steps": 8,
             "counted": "rows"
           }
         ],
         "fixedSteps": 29,
-        "reason": "A row per pending item of the project: each is compared with the Session to find the closest, so each is read. 8 steps are the index row and its four columns."
+        "reason": "A row per pending item of the project, one a voided Session left too: each is compared with the Session to find the closest, so each is read. 8 steps are the index row and its four columns."
       }
     ]
   },

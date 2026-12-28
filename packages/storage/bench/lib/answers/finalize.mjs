@@ -2,7 +2,7 @@
  * The statements of a whole finalizeSession call that follow the project's data (lib/finalize-call.mjs,
  * CALL_STATEMENTS): what each counts, from the tables a person's writes fill, once the call has written its Session.
  */
-import { countOf } from "../answer-facts.mjs";
+import { comparedItems, countOf } from "../answer-facts.mjs";
 import { finalizeInput, prepareFinalizeReferences } from "../finalize-call.mjs";
 import { anchorOf, covers, judged, knowledgeOf } from "./judgements.mjs";
 
@@ -66,7 +66,7 @@ export function finalizeFacts(db, { sessionId, projectId }) {
   return {
     namedKnowledge: named.length,
     ...changeFacts(db, { id: sessionId, at: String(session.at) }, covered),
-    pendingItems: countOf(db, `SELECT COUNT(*) ${pending}`, projectId),
+    comparedItems: comparedItems(db, projectId),
     otherSources: countOf(db, `SELECT COUNT(DISTINCT s.id) ${pending} AND s.id <> ?`, projectId, sessionId),
   };
 }
