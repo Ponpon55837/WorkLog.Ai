@@ -6,6 +6,7 @@ import { assertNothingLeftAt, DatabaseInitializationError, openDatabaseConnectio
 import { type DatabaseInitializationOptions, initializeWorkIntelligenceDatabase } from "./database-initialization.js";
 import { databaseName, DEFAULT_BUSY_TIMEOUT_MS, holdDatabaseName } from "./database-open.js";
 import { DATABASE_BUSY_MESSAGE } from "./sqlite-errors.js";
+import { truncateWal } from "./sqlite-transaction.js";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
@@ -54,7 +55,7 @@ export function createDatabaseFile(
     const db = openDatabaseConnection(file);
     try {
       initializeWorkIntelligenceDatabase(db, file, {}, options);
-      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      truncateWal(db);
     } finally {
       db.close();
     }

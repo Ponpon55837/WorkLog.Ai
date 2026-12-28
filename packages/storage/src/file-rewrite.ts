@@ -9,19 +9,15 @@
 import type { DatabaseSync } from "node:sqlite";
 import { readChangeRevisions } from "./change-revisions.js";
 import { DEFAULT_BUSY_TIMEOUT_MS } from "./database-open.js";
-import { pause, runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
+import { pause, runImmediateTransaction, truncateWal } from "./sqlite-transaction.js";
 
 /** How far apart the WAL is tried again. */
 const WAL_RETRY_MS = 50;
 
-/**
- * Empties the WAL into the main file without waiting. False when another connection holds it up (it answers `busy`, not
- * an error) or it fails.
- */
+/** `truncateWal`, false also when it fails. */
 function emptyWal(db: DatabaseSync): boolean {
   try {
-    const row = withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get());
-    return (row as { busy: number }).busy === 0;
+    return truncateWal(db);
   } catch {
     return false;
   }

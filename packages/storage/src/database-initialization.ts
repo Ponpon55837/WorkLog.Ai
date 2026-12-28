@@ -43,7 +43,7 @@ import {
   isDiskIoError,
   LongWriteInProgressError,
 } from "./sqlite-errors.js";
-import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
+import { runImmediateTransaction, truncateWal } from "./sqlite-transaction.js";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "./database-connection.js";
 import { assertWriteLock, DEFAULT_BUSY_TIMEOUT_MS } from "./database-open.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
@@ -546,7 +546,7 @@ function gibibytes(bytes: number): string {
 function reclaimJournal(db: DatabaseSync, databasePath: string): boolean {
   if (databasePath === ":memory:" || !usesWriteAheadLog(db)) return journalBytesOnDisk(databasePath) === 0;
   try {
-    withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get());
+    truncateWal(db);
   } catch {
     // A reader or writer holds it: the next upgrade attempt tries again.
   }
