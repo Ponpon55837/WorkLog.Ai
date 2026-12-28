@@ -757,8 +757,11 @@ export class KnowledgeService {
     return evidence;
   }
 
-  public recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult {
-    const decision = this.dependencies.checkProjectRoot(input.projectRoot);
+  /** `decision` is that of the input's folder, from a caller whose transaction has asked for it. */
+  public recordKnowledge(
+    input: RecordKnowledgeInput,
+    decision = this.dependencies.checkProjectRoot(input.projectRoot),
+  ): RecordKnowledgeResult {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }

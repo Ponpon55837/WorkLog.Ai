@@ -119,7 +119,8 @@ interface RequestInfo {
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult;
+  /** `decision` is that of the input's folder in the caller's transaction. */
+  recordKnowledge(input: RecordKnowledgeInput, decision: PolicyDecision): RecordKnowledgeResult;
 }
 
 type ContextRefusal = Exclude<KnowledgeCandidateContextResult, { outcome: "knowledge_candidate_context" }>;
@@ -316,7 +317,7 @@ function skipped(decision: PolicyDecision): KnowledgeCandidateSkippedResult {
 /** A candidate to decide, and the folder of the project that takes its Knowledge. */
 interface OpenedCandidate {
   readonly candidate: KnowledgeCandidate;
-  readonly projectRoot: string;
+  readonly decision: Extract<PolicyDecision, { allowed: true }>;
 }
 
 function requestNotFound(requestId: string) {
@@ -868,7 +869,7 @@ export class KnowledgeCandidateService {
       if (!candidate) return { refused: { outcome: "not_found", candidateId } };
       const decision = this.dependencies.checkProjectById(candidate.projectId);
       if (!decision.allowed) return { refused: skipped(decision) };
-      return { found: { candidate, projectRoot: decision.project.rootPath } };
+      return { found: { candidate, decision } };
     };
     return writeAdmitted(this.db, admit, UNDER_LOCK, (opened) => this.decideInTransaction(input, opened));
   }
@@ -905,7 +906,7 @@ export class KnowledgeCandidateService {
 
   private decideInTransaction(
     input: DecideKnowledgeCandidateInput,
-    { candidate, projectRoot }: OpenedCandidate,
+    { candidate, decision }: OpenedCandidate,
   ): DecideKnowledgeCandidateResult {
     if (candidate.status !== "proposed") {
       return { outcome: "already_decided", candidate };
@@ -923,17 +924,20 @@ export class KnowledgeCandidateService {
       return { outcome: "skipped_source_voided", candidate, reason: SOURCE_VOIDED_REASON };
     }
     const edits = input.edits ?? {};
-    const recorded = this.dependencies.recordKnowledge({
-      projectRoot,
-      idempotencyKey: `knowledge-candidate-${candidate.id}`,
-      kind: edits.kind ?? candidate.kind,
-      title: edits.title?.trim() || candidate.title,
-      body: edits.body?.trim() || candidate.body,
-      ...(candidate.sessionId ? { sessionId: candidate.sessionId } : {}),
-      tags: edits.tags ?? candidate.tags,
-      references: edits.references ?? candidate.references,
-      appliesTo: edits.appliesTo ?? candidate.appliesTo,
-    });
+    const recorded = this.dependencies.recordKnowledge(
+      {
+        projectRoot: decision.project.rootPath,
+        idempotencyKey: `knowledge-candidate-${candidate.id}`,
+        kind: edits.kind ?? candidate.kind,
+        title: edits.title?.trim() || candidate.title,
+        body: edits.body?.trim() || candidate.body,
+        ...(candidate.sessionId ? { sessionId: candidate.sessionId } : {}),
+        tags: edits.tags ?? candidate.tags,
+        references: edits.references ?? candidate.references,
+        appliesTo: edits.appliesTo ?? candidate.appliesTo,
+      },
+      decision,
+    );
     // Anyone can record under this key, so Knowledge of other content may already hold it: the candidate stays open.
     if (recorded.outcome === "idempotency_conflict") {
       return {

@@ -1,5 +1,5 @@
 {
-  "most": 28,
+  "most": 27,
   "scale": {
     "getGraphPath": {
       "packages/storage/src/graph-path-search.ts#GraphPathSearch.session:2b1612c047": 1,
@@ -12,9 +12,6 @@
   "work": {
     "applyMetadataBackfill": {
       "packages/storage/src/metadata-backfill-service.ts#MetadataBackfillService.readRequest:fcb6a183e3": 1
-    },
-    "decideKnowledgeCandidate": {
-      "packages/storage/src/project-repository.ts#ProjectRepository.readByRootPath:7d0797422e": 1
     },
     "evaluateRecallQuestions()": {
       "packages/storage/src/projector/maintenance.ts#readProjectionStatus:a9f9255369": 1

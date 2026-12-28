@@ -1054,7 +1054,7 @@ export class WorkIntelligenceStore {
     this.knowledgeCandidates = new KnowledgeCandidateService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      recordKnowledge: (input) => this.recordKnowledge(input),
+      recordKnowledge: (input, decision) => this.knowledgeService.recordKnowledge(input, decision),
     });
     this.knowledgePageList = new KnowledgePageList(this.db, this.readOnly);
     this.agentReviews = new AgentReviewService(this.db, {
