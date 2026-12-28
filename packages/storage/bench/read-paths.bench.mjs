@@ -1803,9 +1803,6 @@ try {
     },
     "exportReportPresentation (snapshot and Markdown)": () =>
       benchStore.exportReportPresentation({ summaryId: presentationBase.summary.id, revision: 1, locale: "zh-TW" }),
-    "listProjectDataCounts (each project's Sessions, Knowledge and pages)": () => benchStore.listProjectDataCounts(),
-    "previewProjectDataExport (one project's counts, left-out links and edited reports)": () =>
-      benchStore.previewProjectDataExport({ projectIds: [newestAlpha.projectId] }),
     "getReportPresentation (version and source gate)": () =>
       benchStore.getReportPresentation(presentationBase.summary.id),
     "getRelatedWork (file overlap)": () => {
@@ -2408,6 +2405,9 @@ try {
       return next;
     },
     ...daily.cases,
+    "listProjectDataCounts (each project's Sessions, Knowledge and pages)": () => benchStore.listProjectDataCounts(),
+    "previewProjectDataExport (one project's counts, left-out links and edited reports)": () =>
+      benchStore.previewProjectDataExport({ projectIds: [newestAlpha.projectId] }),
   };
 
   const everyProject = { projectIds: benchStore.listProjects().map((project) => project.id) };
