@@ -11,6 +11,7 @@ import { type SessionConditions, withWords } from "../../packages/storage/src/se
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { inRange } from "../helpers/calendar-range.js";
 import { chunkTable } from "../helpers/indexed-chunks.js";
+import { observeReads } from "../helpers/observe-reads.js";
 import { SEARCH_PATH_ROWS_SQL } from "../helpers/search-path-rows.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -332,6 +333,21 @@ describe("Session list text query in one scan", () => {
   });
 });
 
+describe("the dashboard summary", () => {
+  it("reads no event and answers no count of them", () => {
+    const { store } = seedCorpus();
+    const { result, reads } = observeReads(searchIndexOf(store).db, () => store.getDashboardSummary());
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.filter(({ sql }) => sql.includes("work_events"))).toEqual([]);
+    expect(Object.keys(result).sort()).toEqual([
+      "activeProjects",
+      "finalizedSessions",
+      "recentSessions",
+      "trackedProjects",
+    ]);
+  });
+});
+
 describe("join-order rewrites", () => {
   it("lists, counts, and groups the same rows as the plain joins", () => {
     const { store } = seedCorpus();
@@ -342,16 +358,6 @@ describe("join-order rewrites", () => {
         store.listSessionsPage({ trackedOnly: true, page: 1, pageSize: limit }).items,
       );
     }
-    expect(store.getDashboardSummary().recordedEvents).toBe(
-      (
-        db
-          .prepare(
-            `SELECT COUNT(*) AS count FROM work_events e JOIN sessions s ON s.id = e.session_id
-             JOIN projects p ON p.id = s.project_id WHERE p.status = 'tracked' AND s.voided_at IS NULL`,
-          )
-          .get() as { count: number }
-      ).count,
-    );
     store.recall({ q: "kiln", limit: 1 });
     const touched = (from: string) =>
       db
