@@ -307,7 +307,7 @@ describe("Agent Session projection", () => {
     expect(first.knowledge?.[0]?.possiblyStale).toBeDefined();
     const reads = () => withReadProbe(db, () => projectRead(store, id, ["knowledge"]));
     const one = reads().totals.executions;
-    for (let index = 0; index < 9; index++)
+    const record = (index: number) =>
       store.recordKnowledge({
         projectRoot: root,
         sessionId: id,
@@ -317,9 +317,14 @@ describe("Agent Session projection", () => {
         body: "Synthetic batch detail",
         appliesTo: ["src/example.ts"],
       });
+    // The first read after a write computes the marks that the next reads keep: like is compared with like.
+    record(0);
+    const fewAfterWrite = reads().totals.executions;
+    for (let index = 1; index < 9; index++) record(index);
     const many = reads();
     expect(many.value.knowledge).toHaveLength(10);
-    expect(many.totals.executions).toBe(one);
+    expect(many.totals.executions).toBe(fewAfterWrite);
+    expect(reads().totals.executions).toBe(one);
     store.setSessionVoid({ sessionId: later.session.id, voided: true, reason: "Fictional stale link" });
     const links = projectRead(store, id, ["links"]);
     expect(links.links?.items[0]).toMatchObject({ sessionId: later.session.id, voided: true });
