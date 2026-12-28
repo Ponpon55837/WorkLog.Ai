@@ -603,7 +603,16 @@ describe("R3: a log is well formed", () => {
 
 describe("the record files of the repository", () => {
   const read = (path: string) => JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")) as unknown;
-  const allNew = () => false;
+  // The rules ask the shape of new events only, and a ledger takes no event back: this one, whose `to` is a bare hash,
+  // reached the history before it was judged and stays there without effect. The event after it states the value.
+  const malformed = canonical({
+    to: "b355c3ebbad5608a5eb0c06f20790630",
+    issue,
+    reason:
+      "The hash of the seeded data: the previous version of phase 2 had moved it, and keeping every derived fact once changed the derived tables in it again.",
+  });
+  const isMalformedHistory = (sequence: string, event: unknown) =>
+    sequence === "(fixture)" && canonical(event) === malformed;
 
   it.each(LEDGER_FILES.map((file) => [file.path, file] as const))(
     "%s is in the ledger format and well formed",
@@ -611,9 +620,28 @@ describe("the record files of the repository", () => {
       const file = read(path);
       expect(layout.isLegacy(file)).toBe(false);
       expect(layout.problems(file)).toEqual([]);
-      expect(layout.newEventProblems(file, allNew)).toEqual([]);
+      expect(layout.newEventProblems(file, isMalformedHistory)).toEqual([]);
     },
   );
+
+  it("corrects the malformed event of (fixture) by a later one, and excuses no other event", () => {
+    const [baseline] = LEDGER_FILES;
+    const file = read(baseline!.path) as Record<string, Log>;
+    const log = file["(fixture)"]!;
+    const at = log.findIndex((event) => isMalformedHistory("(fixture)", event));
+    const correction = log[at + 1];
+    expect(baseline!.valid(file)("(fixture)", correction)).toBe(true);
+    expect(fold("(fixture)", log.slice(0, at + 2)).values).toEqual(correction!.to);
+
+    const event = log[at]!;
+    const reworded = { ...event, reason: `${event.reason} ` };
+    expect(baseline!.newEventProblems({ ...file, "(fixture)": [...log, reworded] }, isMalformedHistory)).toEqual([
+      expect.stringContaining(`(fixture), event ${log.length + 1}: `),
+    ]);
+    expect(baseline!.newEventProblems({ ...file, search: [event] }, isMalformedHistory)).toEqual([
+      expect.stringContaining("search, event 1: "),
+    ]);
+  });
 
   it("refuses a meta sequence whose events are all invalid: B reads nothing from it (the CI run that found (fixture) read as undefined)", () => {
     const [baseline] = LEDGER_FILES;
@@ -638,7 +666,7 @@ describe("the record files of the repository", () => {
       ...file,
       "(tolerance)": [{ to: { vmSteps: { factor: "2", cap: 1, slack: 1 } }, issue, reason: "x" }],
     };
-    expect(baseline!.newEventProblems(widened, allNew)).toEqual([
+    expect(baseline!.newEventProblems(widened, isMalformedHistory)).toEqual([
       "(tolerance), event 1: vmSteps needs a factor (a number from 0), a cap and a slack (counts)",
     ]);
     expect(baseline!.problems(widened)).toContain("(tolerance): no band for vmSteps");
@@ -652,11 +680,14 @@ describe("the record files of the repository", () => {
     const file = read(baseline!.path) as Record<string, unknown>;
     const bad = { to: { vmSteps: "5000" }, issue, reason: "quoted" };
     const withBad = { ...file, search: [bad] };
-    expect(baseline!.newEventProblems(withBad, allNew)).toEqual([
+    expect(baseline!.newEventProblems(withBad, isMalformedHistory)).toEqual([
       expect.stringContaining('search, event 1: vmSteps "5000" is not a count'),
     ]);
     expect(
-      baseline!.newEventProblems(withBad, (name, event) => name === "search" && canonical(event) === canonical(bad)),
+      baseline!.newEventProblems(
+        withBad,
+        (name, event) => isMalformedHistory(name, event) || (name === "search" && canonical(event) === canonical(bad)),
+      ),
     ).toEqual([]);
   });
 });
