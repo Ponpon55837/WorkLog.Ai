@@ -5,17 +5,19 @@ import { setupMessages } from "@work-intelligence/desktop-core/shell/setup-i18n"
 import { databaseLabel } from "./badge.js";
 import type { ViewContext } from "./context.js";
 import { actions, button, checkbox, element, facts, hint, path, section } from "./dom.js";
+import type { IconName } from "./icons.js";
 import { maintenanceSection } from "./maintenance-view.js";
-import { restoreSection } from "./restore-view.js";
+import { pageBar, type MenuAction } from "./page-bar.js";
+import { restoreButtons, restoreMenuActions, restoreSection, type RestoreViewHost } from "./restore-view.js";
 import { storageRiskNote } from "./storage-risk-card.js";
 import { migrationOffer } from "./view-model.js";
 
-const DATA_ACTIONS: readonly RepairActionId[] = [
-  "choose-database",
-  "open-database-folder",
-  "open-backups-folder",
-  "open-logs-folder",
-];
+const DATA_ACTIONS: Partial<Record<RepairActionId, IconName>> = {
+  "choose-database": "choose",
+  "open-database-folder": "folder",
+  "open-backups-folder": "backups",
+  "open-logs-folder": "logs",
+};
 
 function formatBackup(state: RepairState, messages: ShellMessages): string {
   const { lastBackup } = state;
@@ -73,7 +75,7 @@ export function databasePath(state: RepairState, messages: ShellMessages): Node 
   return state.database.display === null ? messages.repairNoDatabase : path(state.database.display);
 }
 
-/** The database in use: its facts, the storage-risk note, and choose / open-folder actions. */
+/** The database in use: its facts, the storage-risk note, and what it needs the user to decide. */
 export function databaseCard(ctx: ViewContext): HTMLElement {
   const { state, messages } = ctx;
   const content: Node[] = [
@@ -99,14 +101,6 @@ export function databaseCard(ctx: ViewContext): HTMLElement {
     content.push(storageRiskNote(state.database.storageRisk));
     if (state.database.storageRisk.canCopyToLocal) content.push(actions(copyButton(ctx, undefined, offer === "copy")));
   }
-  const buttons = state.actions
-    .filter((action) => DATA_ACTIONS.includes(action.id))
-    .map((action) =>
-      button(actionLabel(action.id, messages), action.id, action.enabled && !ctx.busy, () =>
-        ctx.act.perform(action.id),
-      ),
-    );
-  content.push(actions(...buttons));
   return section(messages.repairDatabaseHeading, ...content);
 }
 
@@ -163,16 +157,41 @@ export function candidatesCard(ctx: ViewContext): HTMLElement | null {
   return section(messages.repairCandidates, list);
 }
 
-/** 「從備份還原」: the backups of the database in use and a file chooser. Reachable while the database is missing too. */
-export function restoreCard(ctx: ViewContext): HTMLElement {
-  return restoreSection({
+/** Choose another database and open the folders, for the three dots of a page that shows the database. */
+export function dataMenu(ctx: ViewContext): MenuAction[] {
+  return ctx.state.actions.flatMap((action) => {
+    const icon = DATA_ACTIONS[action.id];
+    if (icon === undefined) return [];
+    return [
+      {
+        label: actionLabel(action.id, ctx.messages),
+        id: action.id,
+        icon,
+        enabled: action.enabled && !ctx.busy,
+        onClick: () => ctx.act.perform(action.id),
+      },
+    ];
+  });
+}
+
+function restoreHost(ctx: ViewContext): RestoreViewHost {
+  return {
     api: ctx.act.api,
     text: restoreMessages(ctx.state.locale),
     locale: ctx.state.locale,
     pageBusy: ctx.busy,
     rerender: ctx.act.rerender,
     refresh: ctx.act.refresh,
-  });
+  };
+}
+
+export function restoreMenu(ctx: ViewContext): MenuAction[] {
+  return restoreMenuActions(restoreHost(ctx));
+}
+
+/** 「從備份還原」: the backups of the database in use. Reachable while the database is missing too. */
+export function restoreCard(ctx: ViewContext): HTMLElement {
+  return restoreSection(restoreHost(ctx));
 }
 
 /** 「整理資料庫」: absent until main has told the page about it. */
@@ -194,9 +213,11 @@ export function dataPanel(ctx: ViewContext): Node[] {
   const candidates = candidatesCard(ctx);
   const maintenance = maintenanceCard(ctx);
   return [
+    pageBar(ctx.messages.tabLabels.data, ctx.messages.moreActions, restoreButtons(restoreHost(ctx)), dataMenu(ctx)),
     databaseCard(ctx),
-    restoreCard(ctx),
     ...(maintenance ? [maintenance] : []),
+    // The two lists come last: what can grow is below everything that stays.
     ...(candidates ? [candidates] : []),
+    restoreCard(ctx),
   ];
 }

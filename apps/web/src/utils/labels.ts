@@ -8,9 +8,7 @@ import type {
   OutstandingItemStatus,
   ProjectDataTable,
   ProjectDeletionCounts,
-  ProjectStatus,
   ReportEvidence,
-  ReportInsightKind,
   SessionLinkDirection,
   SessionVoidedFilter,
   WorkReportPeriod,
@@ -196,17 +194,10 @@ export const workSummarySectionLabels: Array<{ key: keyof WorkSummarySections; l
     { key: "scope", label: "labels.scope" },
     { key: "decisions", label: "common.decisions" },
     { key: "verification", label: "common.verification" },
-    { key: "nextSteps", label: "common.statusOpenItems" },
+    { key: "nextSteps", label: "session.nextUp" },
   ],
   "label",
 );
-
-export const statusDescriptions: Record<ProjectStatus, string> = translatedRecord({
-  unregistered: "labels.notAuthorizedEveryIngestIs",
-  tracked: "labels.explicitlyAuthorizedHandoffsCanBe",
-  paused: "labels.trackingPausedExistingDataIs",
-  ignored: "labels.explicitlyExcludedNoNewWork",
-});
 
 export const changedFileSourceLabels: Record<ChangedFileSource, string> = translatedRecord({
   agent: "labels.agent",
@@ -222,20 +213,14 @@ export const changedFileChangeStatusLabels: Record<ChangedFileChangeStatus, stri
   renamed: "labels.renamed",
 });
 
-export const reportPeriodLabels: Record<WorkReportPeriod, string> = translatedRecord({
-  day: "labels.today",
-  week: "labels.thisWeek",
-  month: "common.thisMonth",
-  quarter: "labels.thisQuarter",
-  year: "labels.thisYear",
-  custom: "common.customRange",
-});
-
-export const insightKindLabels: Record<ReportInsightKind, string> = translatedRecord({
-  verification: "labels.verification",
-  metadata: "labels.metadata",
-  event: "labels.event",
-  hotspot: "common.hotspots",
+/** What a report is called over its title, as against the period picked in the list column. */
+export const reportPeriodNames: Record<WorkReportPeriod, string> = translatedRecord({
+  day: "reports.periodDay",
+  week: "reports.periodWeek",
+  month: "reports.periodMonth",
+  quarter: "reports.periodQuarter",
+  year: "reports.periodYear",
+  custom: "reports.periodCustom",
 });
 
 export const evidenceKindLabels: Record<ReportEvidence["kind"], string> = translatedRecord({
@@ -253,34 +238,10 @@ export const knowledgeAuditActionLabels: Record<KnowledgeAuditAction, string> = 
   restored: "labels.restored",
 });
 
-export const graphNodeKindOrder = ["project", "session", "knowledge", "evidence", "file"] as const;
-
 export const graphNodeKindLabels: Record<GraphNode["kind"], string> = translatedRecord({
   project: "common.project",
   session: "labels.workSession",
   knowledge: "common.workKnowledge",
   evidence: "labels.evidence",
   file: "labels.changedFiles",
-});
-
-export const graphEdgeKindLabels = translatedRecord({
-  contains: "labels.contains",
-  changed_file: "labels.changedFiles",
-  has_knowledge: "labels.linkedKnowledge",
-  has_evidence: "labels.attachedEvidence",
-  session_link: "labels.sessionLinks",
-  co_changed: "labels.changedTogetherDerived",
-});
-
-export const graphMetadataLabels: Record<string, string> = translatedRecord({
-  rootPath: "labels.projectRoot",
-  status: "labels.trackingStatus",
-  completedAt: "common.completed",
-  changedFilesCount: "labels.changedFiles",
-  verification: "labels.verification",
-  kind: "labels.dataType",
-  tagsCount: "labels.tagCount",
-  reference: "labels.reference",
-  capturedAt: "labels.captured",
-  path: "labels.filePath",
 });

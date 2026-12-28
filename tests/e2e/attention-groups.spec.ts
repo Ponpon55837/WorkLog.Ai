@@ -96,8 +96,21 @@ async function open(page: Page, filter: { project?: Orchard; kind?: string } = {
 }
 
 const rows = (box: Locator) => box.getByRole("list", { name: tt("attention.list") }).locator(":scope > li");
-const groupTitle = (project: Orchard, count: number) =>
-  tt("attention.groupTitles.decision", { project: project.name, count });
+const groupTitle = (count: number) => tt("attention.groupTitles.decision", { count });
+const groupOf = (box: Locator, project: Orchard, count: number) =>
+  box
+    .getByTestId("attention-group")
+    .filter({ hasText: project.name })
+    .filter({ hasText: groupTitle(count) });
+
+// A merged row opens on its title; one that heads the list on a wide screen is open already.
+async function unfold(page: Page, group: Locator): Promise<void> {
+  // The reader opens only after the page has chosen its first pointer, and with it what to unfold.
+  await expect(page.getByTestId("attention-reader")).toBeVisible();
+  const title = group.locator(".today-row__title").first();
+  if ((await title.getAttribute("aria-expanded")) !== "true") await title.click();
+  await expect(group.getByRole("list")).toBeVisible();
+}
 
 test("200 decisions of one project are one counted row, and the other kinds are on the first page @cross-browser", async ({
   page,
@@ -113,17 +126,17 @@ test("200 decisions of one project are one counted row, and the other kinds are 
   );
 
   const box = await open(page);
-  const group = box.getByTestId("attention-group").filter({ hasText: groupTitle(busy, 200) });
+  const group = groupOf(box, busy, 200);
   await expect(group).toHaveCount(1);
   for (const kind of ["backfill", "knowledge", "knowledgePage", "outstanding"] as const)
     await expect(
       rows(box)
         .filter({ hasText: busy.name })
-        .filter({ hasText: tt(`attention.kinds.${kind}`) }),
+        .filter({ has: page.getByRole("img", { name: tt(`attention.kinds.${kind}`), exact: true }) }),
     ).not.toHaveCount(0);
   expect(reads).toBe(0);
 
-  await group.getByRole("button", { name: tt("attention.expandGroup", { count: 3 }) }).click();
+  await unfold(page, group);
   await expect(group.getByRole("listitem")).toHaveCount(4);
   await expect(group).toContainText(tt("attention.groupMore", { count: 197 }));
   await expect(group.getByRole("link", { name: tt("attention.openSource") }).first()).toHaveAttribute(
@@ -145,17 +158,18 @@ test("one project keeps a row per kind, one kind a row per project, and both lis
   // Decisions, rules in doubt, the page, the backfill request and unfinished items.
   await expect(rows(box)).toHaveCount(5);
   await expect(box.getByTestId("attention-group")).toHaveCount(2);
-  await expect(box.getByTestId("attention-group").filter({ hasText: groupTitle(first, 5) })).toHaveCount(1);
+  await expect(groupOf(box, first, 5)).toHaveCount(1);
   await expect(box.getByTestId("attention-merged")).toHaveText(tt("attention.mergedRows", { rows: 5 }));
   // All of it is on screen, so there is nothing to say of how much is shown.
   await expect(box.getByTestId("attention-shown")).toHaveCount(0);
 
   box = await open(page, { kind: "decision" });
-  await expect(box.getByTestId("attention-group").filter({ hasText: groupTitle(first, 5) })).toHaveCount(1);
-  // One decision is that decision, with its own actions.
+  await expect(groupOf(box, first, 5)).toHaveCount(1);
+  // One decision is that decision, which the reader settles.
   const single = rows(box).filter({ hasText: second.name });
   await expect(single).toHaveCount(1);
-  await expect(single.getByRole("button", { name: tt("common.confirm") })).toBeVisible();
+  await single.getByRole("button").click();
+  await expect(page.getByTestId("attention-reader").getByRole("button", { name: tt("common.confirm") })).toBeVisible();
   await expect(single.getByTestId("attention-group")).toHaveCount(0);
 
   box = await open(page, { project: first, kind: "decision" });
@@ -171,18 +185,18 @@ test("a group shrinks to a single reminder and to nothing as its members are put
   await finalize(request, project, { decisions: 3 });
   const box = await open(page, { project });
   const hide = async () => {
-    await box
+    await page
+      .getByTestId("attention-reader")
       .getByRole("button", { name: tt("attention.preferenceActions") })
-      .first()
       .click();
     await page.getByRole("menuitem", { name: tt("attention.hide"), exact: true }).click();
   };
-  await expect(box).toContainText(groupTitle(project, 3));
-  await box.getByRole("button", { name: tt("attention.expandGroup", { count: 3 }) }).click();
+  await expect(groupOf(box, project, 3)).toHaveCount(1);
+  await unfold(page, groupOf(box, project, 3));
 
   await hide();
   // The group stays open, so the next member can be put away from it.
-  await expect(box).toContainText(groupTitle(project, 2));
+  await expect(groupOf(box, project, 2).getByRole("listitem")).toHaveCount(2);
   await hide();
   await expect(box.getByTestId("attention-group")).toHaveCount(0);
   await expect(rows(box)).toHaveCount(1);
@@ -229,7 +243,7 @@ for (const { change, act, count } of [
     });
     const box = await open(page, { kind: "decision" });
     await expect(rows(box)).toHaveCount(1);
-    await expect(rows(box)).toContainText(groupTitle(above, 3));
+    await expect(rows(box)).toContainText(groupTitle(3));
 
     await act(request, { below, above });
     await box.getByTestId("attention-more").click();
@@ -239,7 +253,7 @@ for (const { change, act, count } of [
       [below, count.below],
       [above, count.above],
     ] as const)
-      await expect(rows(box).filter({ hasText: groupTitle(project, members) })).toHaveCount(1);
+      await expect(groupOf(box, project, members)).toHaveCount(1);
     expect(refused[0]).toContain("data_changed");
     await expect(box.getByRole("alert")).toHaveCount(0);
   });

@@ -147,3 +147,8 @@ export function usageScanFixture(now = new Date()): UsageScanResponse {
     forkParents: { unreadableFiles: 0, unverifiedForks: 0 },
   };
 }
+
+// The unit the interface puts after a large number in Chinese, asked of the same source the interface asks.
+export const TEN_THOUSANDS = new Intl.NumberFormat("zh-TW", { notation: "compact" })
+  .formatToParts(1e4)
+  .find((part) => part.type === "compact")!.value;

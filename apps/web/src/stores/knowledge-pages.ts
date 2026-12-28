@@ -35,6 +35,12 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   const listEnabled = ref(false);
   const projectRoot = ref<string | undefined>();
   const openPageId = ref<string | null>(null);
+  /** Why the page that was asked for is not open; the list takes it and shows nothing in its place. */
+  const unopened = ref("");
+  /** The page a wide screen shows beside the list before one is chosen; the address does not name it. */
+  const previewPageId = ref<string | null>(null);
+  /** The page being read: the chosen one, else the preview. */
+  const readingPageId = computed(() => openPageId.value ?? previewPageId.value);
   /** The version shown in place of the current one, by ID; null shows the current version. */
   const shownVersionId = ref<string | null>(null);
   const comparing = ref(false);
@@ -53,9 +59,9 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   });
   // The version list carries summaries only; the page record (and its freshness) comes from the page list.
   const versionsQuery = useQuery<KnowledgePageVersionListResult>({
-    key: () => [...queryKeys.knowledge.pageVersions, openPageId.value ?? ""],
-    enabled: () => Boolean(openPageId.value),
-    query: ({ signal }) => useApi().client.listKnowledgePageVersions(openPageId.value!, {}, signal),
+    key: () => [...queryKeys.knowledge.pageVersions, readingPageId.value ?? ""],
+    enabled: () => Boolean(readingPageId.value),
+    query: ({ signal }) => useApi().client.listKnowledgePageVersions(readingPageId.value!, {}, signal),
   });
   const firstVersionPage = computed<CursorPage<KnowledgePageVersionSummary> | undefined>(() => {
     const result = versionsQuery.data.value;
@@ -64,10 +70,10 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
       : undefined;
   });
   const olderVersions = useCursorPages<KnowledgePageVersionSummary>({
-    key: () => [...queryKeys.knowledge.pageVersions, openPageId.value ?? ""],
+    key: () => [...queryKeys.knowledge.pageVersions, readingPageId.value ?? ""],
     firstPage: () => firstVersionPage.value,
     loadPage: async (cursor, signal) => {
-      const result = await useApi().client.listKnowledgePageVersions(openPageId.value!, { cursor }, signal);
+      const result = await useApi().client.listKnowledgePageVersions(readingPageId.value!, { cursor }, signal);
       if (result.outcome === "knowledge_page_version_list")
         return { items: result.versions, completeness: result.completeness };
       return { message: result.reason ?? t("knowledge.couldNotLoadKnowledgePage") };
@@ -84,7 +90,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     return result?.outcome === "skipped" ? (result.reason ?? t("common.trackingIsNotEnabledFor")) : "";
   });
   const newDataCount = computed(() => pages.value.filter((page) => page.status === "has_new_data").length);
-  const openPage = computed(() => pages.value.find((page) => page.id === openPageId.value) ?? null);
+  const openPage = computed(() => pages.value.find((page) => page.id === readingPageId.value) ?? null);
   const versions = computed(() => [...(firstVersionPage.value?.items ?? []), ...olderVersions.more.value]);
   const currentVersionId = computed(
     () => versions.value.find((version) => version.version === openPage.value?.version)?.id,
@@ -92,10 +98,10 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   // Every version shown, the current one included, is one read by ID, so its label, text and sources are one snapshot.
   const displayedVersionId = computed(() => shownVersionId.value ?? currentVersionId.value);
   const displayedQuery = useQuery<KnowledgePageVersionResult>({
-    key: () => [...queryKeys.knowledge.pageVersion, openPageId.value ?? "", displayedVersionId.value ?? ""],
-    enabled: () => Boolean(openPageId.value && displayedVersionId.value),
+    key: () => [...queryKeys.knowledge.pageVersion, readingPageId.value ?? "", displayedVersionId.value ?? ""],
+    enabled: () => Boolean(readingPageId.value && displayedVersionId.value),
     query: ({ signal }) =>
-      useApi().client.getKnowledgePageVersion(openPageId.value!, displayedVersionId.value!, signal),
+      useApi().client.getKnowledgePageVersion(readingPageId.value!, displayedVersionId.value!, signal),
   });
   const displayed = computed(() =>
     displayedQuery.data.value?.outcome === "knowledge_page_version" ? displayedQuery.data.value : undefined,
@@ -106,7 +112,10 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
       ? displayed.value.version
       : undefined,
   );
-  const shownVersionLoading = computed(() => shownVersionId.value !== null && displayedQuery.isLoading.value);
+  // The three below are the first read only: a background one must not put a placeholder over what is being read.
+  const shownVersionLoading = computed(
+    () => shownVersionId.value !== null && displayedQuery.isLoading.value && displayedQuery.data.value === undefined,
+  );
   const shownVersionUnavailable = computed(
     () =>
       shownVersionId.value !== null &&
@@ -120,18 +129,21 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     displayed.value?.version.id === displayedVersionId.value ? displayed.value?.previousVersionId : undefined,
   );
   const previousQuery = useQuery<KnowledgePageVersionResult>({
-    key: () => [...queryKeys.knowledge.pageVersion, openPageId.value ?? "", previousVersionId.value ?? ""],
-    enabled: () => Boolean(comparing.value && openPageId.value && previousVersionId.value),
-    query: ({ signal }) => useApi().client.getKnowledgePageVersion(openPageId.value!, previousVersionId.value!, signal),
+    key: () => [...queryKeys.knowledge.pageVersion, readingPageId.value ?? "", previousVersionId.value ?? ""],
+    enabled: () => Boolean(comparing.value && readingPageId.value && previousVersionId.value),
+    query: ({ signal }) =>
+      useApi().client.getKnowledgePageVersion(readingPageId.value!, previousVersionId.value!, signal),
   });
-  const previousVersionLoading = computed(() => comparing.value && previousQuery.isLoading.value);
+  const previousVersionLoading = computed(
+    () => comparing.value && previousQuery.isLoading.value && previousQuery.data.value === undefined,
+  );
   const previousVersion = computed(() =>
     previousQuery.data.value?.outcome === "knowledge_page_version" &&
     previousQuery.data.value.version.id === previousVersionId.value
       ? previousQuery.data.value.version
       : undefined,
   );
-  const versionsLoading = computed(() => versionsQuery.isLoading.value);
+  const versionsLoading = computed(() => versionsQuery.isLoading.value && versionsQuery.data.value === undefined);
   const versionsError = computed(() =>
     versionsQuery.error.value ? errorMessage(versionsQuery.error.value, t("knowledge.couldNotLoadKnowledgePage")) : "",
   );
@@ -197,6 +209,10 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     openPageId.value = null;
   }
 
+  function previewPage(pageId: string | null): void {
+    previewPageId.value = pageId;
+  }
+
   /** The command menu picked this page; the caller changes the address. */
   function openFromSearch(pageId: string, section?: KnowledgePageSectionTarget): void {
     arrival.value = { pageId, fromSearch: true, ...(section ? { section } : {}) };
@@ -221,8 +237,10 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
       state.data.outcome === "knowledge_pages" ? state.data.items.find((item) => item.id === wanted.pageId) : undefined;
     const { showToast } = useToast();
     if (!page) {
+      const reason = t(wanted.fromSearch ? "format.knowledgePageGone" : "format.knowledgePageNotListed");
+      unopened.value = reason;
       closePage();
-      showToast(t(wanted.fromSearch ? "format.knowledgePageGone" : "format.knowledgePageNotListed"), "danger");
+      showToast(reason, "danger");
       return;
     }
     if (!wanted.fromSearch) return;
@@ -305,7 +323,9 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
         }
         closePage();
         const message = t("knowledge.knowledgePageDeleted", { title: page.title });
-        showToast(withRewriteNote(message, result.fileRewritten), "success");
+        showToast(withRewriteNote(message, result.fileRewritten), "success", undefined, {
+          persist: !result.fileRewritten,
+        });
         return;
       } catch (error) {
         const code = error instanceof ApiError ? error.code : undefined;
@@ -322,7 +342,8 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
 
   /** The open page no longer exists (deleted elsewhere): say so, close it and read the list again. */
   async function pageGone(): Promise<void> {
-    useToast().showToast(t("format.knowledgePageNotFoundRefresh"), "danger");
+    unopened.value = t("format.knowledgePageNotFoundRefresh");
+    useToast().showToast(unopened.value, "danger");
     closePage();
     await invalidatePages();
   }
@@ -333,9 +354,12 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
       void queryCache.invalidateQueries({ key: queryKeys.knowledge.pages });
   });
 
-  watch(openPageId, (pageId) => {
+  watch(readingPageId, () => {
     shownVersionId.value = null;
     sectionTarget.value = null;
+  });
+
+  watch(openPageId, (pageId) => {
     if (pageId && pageId !== pickedFromList && arrival.value?.pageId !== pageId)
       arrival.value = { pageId, fromSearch: false };
     pickedFromList = null;
@@ -343,13 +367,14 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
 
   watch([arrival, openPageId, listEnabled, projectRoot, scopeReady], () => void settleArrival());
 
-  watch([openPageId, shownVersionId], () => {
+  watch([readingPageId, shownVersionId], () => {
     comparing.value = false;
   });
 
   return {
     listEnabled,
     openPageId,
+    unopened,
     shownVersionId,
     comparing,
     sectionTarget,
@@ -379,6 +404,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     reload,
     showPage,
     closePage,
+    previewPage,
     openFromSearch,
     showVersion,
     requestUpdate,

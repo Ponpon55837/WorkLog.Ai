@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { Archive, DatabaseBackup, Download, RefreshCw, Trash2, Upload } from "lucide-vue-next";
+import { PhArchive, PhArrowsClockwise, PhTrash } from "@phosphor-icons/vue";
 import type { ProjectDataImportConflictCategory } from "@work-intelligence/core";
 import { useBackupsStore } from "../../stores/backups";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
 import { useProjectsStore } from "../../stores/projects";
 import { useSystemStatusStore } from "../../stores/system-status";
-import { formatBytes, formatDate, formatRelative } from "../../utils/format";
+import { formatBytes, formatDate, formatDayTime } from "../../utils/format";
 import { databaseBackupKindLabels, projectDataTableLabels } from "../../utils/labels";
 import {
   deletedOnlyConflictCount,
@@ -17,9 +17,9 @@ import {
   totalCount,
 } from "../../utils/project-data-import";
 import type { ImportBreakdownRow, ImportCountKind } from "../../utils/project-data-import";
-import UiBox from "../ui/UiBox.vue";
+import ManagePage from "../layout/ManagePage.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
+import UiCounter from "../ui/UiCounter.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCopyButton from "../ui/UiCopyButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
@@ -29,7 +29,6 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
-import UiStack from "../ui/UiStack.vue";
 import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import VirtualList from "../VirtualList.vue";
@@ -93,7 +92,7 @@ const previewPanel = ref<HTMLElement | null>(null);
 const resultPanel = ref<HTMLElement | null>(null);
 const dragging = ref(false);
 const exportScopeOptions = [
-  { value: "all", label: t("projects.allProjects") },
+  { value: "all", label: t("common.allProjects") },
   { value: "project", label: t("projects.singleProject") },
 ];
 
@@ -105,7 +104,7 @@ const exportProjectOptions = computed(() =>
   projects.value.map((project) => ({ value: project.id, label: project.name })),
 );
 const importProjectOptions = computed(() => [
-  { value: "", label: t("projects.allProjects") },
+  { value: "", label: t("common.allProjects") },
   ...importProjects.value.map((project) => ({ value: project.id, label: project.name })),
 ]);
 const previewSummary = computed(() => {
@@ -141,6 +140,14 @@ const importCountLabels: Record<ImportCountKind, string> = {
   skipped: t("projects.skipped"),
   conflicts: t("projects.conflicts"),
 };
+/** What the page says about the daily backup follows what the backup list actually holds. */
+const lead = computed(() => {
+  if (backupsError.value) return t("manage.backupLeadUnreadable");
+  if (!backupsLoaded.value) return undefined;
+  return backups.value.some((backup) => backup.kind === "automatic")
+    ? t("manage.backupLead")
+    : t("manage.backupLeadNone");
+});
 const importFileLabel = computed(() => importFileName.value || t("projects.noFileChosen"));
 const importResultMessage = computed(() => {
   const result = importResult.value;
@@ -287,63 +294,32 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <UiStack class="backup-section">
-    <UiFlash v-if="backupsError" tone="danger">{{ backupsError }}</UiFlash>
+  <ManagePage class="backup-section" :title="t('projects.dataBackup')" :lead="lead">
+    <template #actions>
+      <UiButton variant="primary" :loading="backupCreating" @click="createBackup">{{
+        t("projects.backUpNow")
+      }}</UiButton>
+      <UiIconButton
+        :icon="PhArrowsClockwise"
+        :label="t('projects.refreshBackupList')"
+        :loading="backupsLoading"
+        @click="loadBackups"
+      />
+    </template>
 
-    <UiFlash tone="accent" :title="t('projects.purposeGuideTitle')" data-testid="backup-purpose-guide">
-      <ul class="backup-section__purposes">
-        <li>
-          <strong>{{ t("projects.purposeMoveLead") }}</strong>
-          <span>{{ t("projects.purposeMoveBody") }}</span>
-        </li>
-        <li>
-          <strong>{{ t("projects.purposeRestoreLead") }}</strong>
-          <span>{{ t("projects.purposeRestoreBody") }}</span>
-        </li>
-      </ul>
-    </UiFlash>
+    <UiFlash v-if="backupsError" class="manage-section" tone="danger">{{ backupsError }}</UiFlash>
 
-    <UiBox>
-      <template #header>
-        <UiBoxTitle
-          :icon="Archive"
-          :title="t('projects.dataBackup')"
-          :count="backupsLoaded ? backups.length : undefined"
-        />
-        <div class="backup-section__actions">
-          <UiIconButton
-            :icon="RefreshCw"
-            :label="t('projects.refreshBackupList')"
-            size="sm"
-            :loading="backupsLoading"
-            @click="loadBackups"
-          />
-          <UiButton size="sm" :icon="DatabaseBackup" :loading="backupCreating" @click="createBackup">{{
-            t("projects.backUpNow")
-          }}</UiButton>
-        </div>
-      </template>
-      <p v-if="backupsLoaded" class="backup-section__note">
-        {{ t("projects.theApiServerMakesOne") }}
-        <code>backups/</code>
-        {{
-          t("projects.folderAutomaticBackupsAreKept", {
-            automaticBackupKeep,
-            backupKeep,
-            length: backups.length,
-            value: formatBytes(totalBackupBytes),
-          })
-        }}
-      </p>
+    <section class="manage-section">
+      <h2>{{ t("manage.existingBackups") }} <UiCounter v-if="backupsLoaded" :count="backups.length" /></h2>
       <UiSkeleton v-if="!backupsLoaded && !backupsError" :count="2" :label="t('projects.loadingBackups')" />
       <UiEmptyState
         v-else-if="backups.length === 0 && !backupsLoading"
         compact
-        :icon="Archive"
+        :icon="PhArchive"
         :title="t('projects.noBackupsYet')"
         :description="t('projects.pressBackUpNowTo')"
       />
-      <!-- Past a handful of backups the list scrolls inside its Box instead of stretching the page. -->
+      <!-- Past a handful of backups the list scrolls inside itself instead of stretching the page. -->
       <VirtualList
         v-else
         :items="backups"
@@ -353,36 +329,51 @@ onBeforeUnmount(() => {
         :label="t('projects.backupList')"
       >
         <template #default="{ item }">
-          <UiBoxRow
-            :title="item.fileName"
-            :meta="`${databaseBackupKindLabels[item.kind]} · ${formatRelative(item.createdAt)} · ${formatBytes(item.bytes)}`"
-          >
-            <template #leading><Archive :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
+          <UiBoxRow :meta="`${formatBytes(item.bytes)} · ${databaseBackupKindLabels[item.kind]}`">
+            <template #title
+              ><time :datetime="item.createdAt" :title="`${formatDate(item.createdAt)} · ${item.fileName}`">{{
+                formatDayTime(item.createdAt)
+              }}</time></template
+            >
             <template #trailing>
-              <div class="backup-section__row-actions">
-                <time :datetime="item.createdAt" class="backup-section__time">{{ formatDate(item.createdAt) }}</time>
-                <UiIconButton
-                  :icon="Trash2"
-                  variant="danger"
-                  size="sm"
-                  :label="t('projects.deleteBackup', { fileName: item.fileName })"
-                  :loading="backupDeleting === item.fileName"
-                  :disabled="backupDeleting !== null"
-                  @click="deleteBackup(item)"
-                />
-              </div>
+              <UiIconButton
+                :icon="PhTrash"
+                size="sm"
+                :label="t('projects.deleteBackup', { fileName: item.fileName })"
+                :loading="backupDeleting === item.fileName"
+                :disabled="backupDeleting !== null"
+                @click="deleteBackup(item)"
+              />
             </template>
           </UiBoxRow>
         </template>
       </VirtualList>
-    </UiBox>
+      <UiDisclosure v-if="backupsLoaded" flat :title="t('manage.howBackupsAreKept')" data-testid="backup-rules">
+        <p class="manage-note">
+          {{ t("projects.theApiServerMakesOne") }}
+          <code>backups/</code>
+          {{
+            t("projects.folderAutomaticBackupsAreKept", {
+              automaticBackupKeep,
+              backupKeep,
+              length: backups.length,
+              value: formatBytes(totalBackupBytes),
+            })
+          }}
+        </p>
+        <ul class="backup-section__files">
+          <li v-for="backup in backups" :key="backup.fileName">
+            <span>{{ formatDayTime(backup.createdAt) }}</span>
+            <code>{{ backup.fileName }}</code>
+          </li>
+        </ul>
+      </UiDisclosure>
+    </section>
 
-    <UiBox padded>
-      <template #header>
-        <UiBoxTitle :icon="Download" :title="t('projects.exportProjectDataTitle')" :count="projects.length" />
-      </template>
+    <section class="manage-section">
+      <h2>{{ t("common.export") }}</h2>
       <UiFlash v-if="transferError" tone="danger">{{ transferError }}</UiFlash>
-      <p class="backup-section__hint backup-section__hint--first">{{ t("projects.jsonExportNotEncrypted") }}</p>
+      <p class="manage-note">{{ t("projects.jsonExportNotEncrypted") }}</p>
       <div class="transfer-controls">
         <UiField :label="t('projects.exportScope')">
           <UiSelect v-model="exportScope" :options="exportScopeOptions" :label="t('projects.exportScope')" />
@@ -395,23 +386,22 @@ onBeforeUnmount(() => {
             :disabled="projects.length === 0"
           />
         </UiField>
+      </div>
+      <div class="transfer-preview__actions backup-section__export">
         <UiButton
-          class="transfer-controls__action"
-          :icon="Download"
           :loading="portableExporting"
           :disabled="exportScope === 'project' && !exportProjectId"
           @click="exportPortableData"
         >
           {{ t("common.exportJson") }}
         </UiButton>
+        <UiButton :loading="databaseExporting" @click="exportDatabase">{{ t("projects.exportAllData") }}</UiButton>
       </div>
-    </UiBox>
+    </section>
 
-    <UiBox padded>
-      <template #header>
-        <UiBoxTitle :icon="Upload" :title="t('projects.importProjectDataTitle')" />
-      </template>
-      <p class="backup-section__hint backup-section__hint--first">{{ t("projects.importMergesData") }}</p>
+    <section class="manage-section">
+      <h2>{{ t("manage.importHeading") }}</h2>
+      <p class="manage-note">{{ t("projects.importMergesData") }}</p>
 
       <div
         ref="dropzone"
@@ -431,7 +421,7 @@ onBeforeUnmount(() => {
           :disabled="importLoading"
           @change="onImportFileChange"
         />
-        <UiButton ref="chooseButton" :icon="Upload" :disabled="importLoading" @click="chooseImportFile">{{
+        <UiButton ref="chooseButton" :disabled="importLoading" @click="chooseImportFile">{{
           t("projects.chooseFile")
         }}</UiButton>
         <div class="transfer-drop__text">
@@ -443,27 +433,29 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="transfer-controls transfer-controls--import">
-        <UiField v-if="importProjects.length > 1" :label="t('projects.importScope')">
-          <UiSelect v-model="importProjectId" :options="importProjectOptions" :label="t('projects.importScope')" />
-        </UiField>
-        <UiField :label="t('projects.importStrategy')">
-          <UiSelect
-            v-model="importStrategy"
-            :options="importStrategyOptions"
-            :label="t('projects.importStrategy')"
-            data-testid="project-import-strategy"
-          />
-        </UiField>
-      </div>
-      <div class="transfer-controls__footer">
-        <p class="backup-section__hint">
-          {{ t("projects.theFileIsPreviewedAs") }}
-        </p>
-        <UiButton :loading="importLoading" :disabled="!importFileName" @click="previewProjectDataImport">
-          {{ t("projects.previewAgain") }}
-        </UiButton>
-      </div>
+      <template v-if="importFileName">
+        <div class="transfer-controls transfer-controls--import">
+          <UiField v-if="importProjects.length > 1" :label="t('projects.importScope')">
+            <UiSelect v-model="importProjectId" :options="importProjectOptions" :label="t('projects.importScope')" />
+          </UiField>
+          <UiField :label="t('projects.importStrategy')">
+            <UiSelect
+              v-model="importStrategy"
+              :options="importStrategyOptions"
+              :label="t('projects.importStrategy')"
+              data-testid="project-import-strategy"
+            />
+          </UiField>
+        </div>
+        <div class="transfer-controls__footer">
+          <p class="backup-section__hint">
+            {{ t("projects.theFileIsPreviewedAs") }}
+          </p>
+          <UiButton :loading="importLoading" @click="previewProjectDataImport">
+            {{ t("projects.previewAgain") }}
+          </UiButton>
+        </div>
+      </template>
 
       <!-- The browser's fetch exposes no upload progress, so the wait is shown as an indeterminate state. -->
       <UiSkeleton
@@ -682,94 +674,85 @@ onBeforeUnmount(() => {
           }}</UiButton>
         </template>
       </div>
-    </UiBox>
+    </section>
 
-    <ImportHistoryDisclosure />
-
-    <UiBox padded>
-      <template #header>
-        <UiBoxTitle :icon="Download" :title="t('projects.exportAllData')" />
-        <UiButton size="sm" variant="primary" :icon="Download" :loading="databaseExporting" @click="exportDatabase">{{
-          t("common.export")
-        }}</UiButton>
-      </template>
-      <p>
-        {{ t("projects.exportA") }} <code>.sqlite</code>
-        {{ t("projects.fileContainingEveryProjectSession") }}
+    <section class="manage-section">
+      <ImportHistoryDisclosure flat />
+      <p v-if="desktopManaged" class="manage-note" data-testid="restore-in-desktop-app">
+        {{ t("projects.restoreInDesktopApp") }}
       </p>
-      <p v-if="desktopManaged" data-testid="restore-in-desktop-app">{{ t("projects.restoreInDesktopApp") }}</p>
-      <UiDisclosure v-else class="backup-section__restore" :title="t('projects.advancedRestoreWithCommand')">
-        <div class="backup-section__restore-body">
-          <ol class="backup-section__steps">
-            <li>
-              {{ t("projects.installWorkIntelligenceOnThe") }} <code>pnpm build</code>{{ t("common.sentenceEnd") }}
-            </li>
-            <li>{{ t("projects.makeSureTheApiServer") }}</li>
-            <li>
-              {{ t("projects.runTheCommandBelowFrom") }}
-              <code>--remap-root</code> {{ t("projects.toReplaceThePathPrefix") }}
-            </li>
-          </ol>
-          <div class="backup-section__command">
-            <code>{{ restoreCommand }}</code>
-            <UiCopyButton
-              :text="restoreCommand"
-              :label="t('projects.copyRestoreCommand')"
-              :success-message="t('projects.restoreCommandCopied')"
-              size="sm"
-            />
-          </div>
+      <UiDisclosure v-else class="backup-section__restore" flat :title="t('projects.advancedRestoreWithCommand')">
+        <ol class="backup-section__steps">
+          <li>{{ t("projects.installWorkIntelligenceOnThe") }} <code>pnpm build</code>{{ t("common.sentenceEnd") }}</li>
+          <li>{{ t("projects.makeSureTheApiServer") }}</li>
+          <li>
+            {{ t("projects.runTheCommandBelowFrom") }}
+            <code>--remap-root</code> {{ t("projects.toReplaceThePathPrefix") }}
+          </li>
+        </ol>
+        <div class="backup-section__command">
+          <code>{{ restoreCommand }}</code>
+          <UiCopyButton
+            :text="restoreCommand"
+            :label="t('projects.copyRestoreCommand')"
+            :success-message="t('projects.restoreCommandCopied')"
+            size="sm"
+          />
         </div>
+        <p class="manage-note backup-section__hint">{{ t("projects.beforeRestoringTheExistingData") }}</p>
       </UiDisclosure>
-      <p class="backup-section__hint">
-        {{ t("projects.beforeRestoringTheExistingData") }}
-      </p>
-    </UiBox>
-  </UiStack>
+      <UiDisclosure flat :title="t('projects.purposeGuideTitle')" data-testid="backup-purpose-guide">
+        <ul class="backup-section__purposes">
+          <li>
+            <strong>{{ t("projects.purposeMoveLead") }}</strong>
+            <span>{{ t("projects.purposeMoveBody") }}</span>
+          </li>
+          <li>
+            <strong>{{ t("projects.purposeRestoreLead") }}</strong>
+            <span>{{ t("projects.purposeRestoreBody") }}</span>
+          </li>
+        </ul>
+      </UiDisclosure>
+    </section>
+  </ManagePage>
 </template>
 
 <style scoped>
-.backup-section__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.backup-section__row-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.backup-section__note,
-.backup-section__hint {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.backup-section__time {
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
+/* Ordinary until pointed at; the confirmation is where deleting turns red. */
+.backup-section :deep(.ui-box-row__trailing .ui-icon-button:hover:not(:disabled)) {
+  color: var(--danger);
 }
 
 .backup-section__folder-status {
   max-width: 14rem;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-align: right;
-}
-
-.backup-section__note {
-  padding: var(--space-3) var(--space-4) 0;
 }
 
 .backup-section__hint {
   margin-top: var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
-.backup-section__hint--first {
-  margin-top: 0;
+.backup-section__files {
+  display: grid;
+  gap: var(--space-2);
+  max-height: min(40vh, 320px);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.backup-section__files li {
+  display: grid;
+  font-size: var(--text-sm);
+}
+
+.backup-section__export {
+  margin-top: var(--space-3);
 }
 
 .backup-section__purposes {
@@ -791,14 +774,6 @@ onBeforeUnmount(() => {
   padding-left: var(--space-6);
 }
 
-.backup-section__restore {
-  margin-top: var(--space-3);
-}
-
-.backup-section__restore-body {
-  padding: var(--space-3) var(--space-4);
-}
-
 .backup-section__command {
   display: flex;
   flex-wrap: wrap;
@@ -807,7 +782,7 @@ onBeforeUnmount(() => {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
 }
 
 .backup-section__command code {
@@ -823,10 +798,6 @@ onBeforeUnmount(() => {
   align-items: end;
   gap: var(--space-3);
   margin-top: var(--space-4);
-}
-
-.transfer-controls__action {
-  justify-self: start;
 }
 
 .transfer-controls--import {
@@ -856,7 +827,7 @@ onBeforeUnmount(() => {
   padding: var(--space-4);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 
 .transfer-drop.is-dragging {

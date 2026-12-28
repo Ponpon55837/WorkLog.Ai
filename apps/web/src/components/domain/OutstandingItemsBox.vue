@@ -1,33 +1,37 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Check, CircleSlash, ListChecks, RotateCcw } from "lucide-vue-next";
+import UiSelect from "../ui/UiSelect.vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { storeToRefs } from "pinia";
+import { PhClockCounterClockwise, PhListChecks, PhSquare } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus, PageInfo } from "@work-intelligence/core";
+import Workbench from "../layout/Workbench.vue";
+import PageHeader from "../layout/PageHeader.vue";
 import OutstandingCleanupPanel from "./OutstandingCleanupPanel.vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
-import StatusLabel from "./StatusLabel.vue";
-import UiActionMenu from "../ui/UiActionMenu.vue";
-import UiBox from "../ui/UiBox.vue";
+import OutstandingReader from "./OutstandingReader.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiDateRangeMenu from "../ui/UiDateRangeMenu.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFilterChips from "../ui/UiFilterChips.vue";
 import UiFlash from "../ui/UiFlash.vue";
+import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiPagination from "../ui/UiPagination.vue";
 import UiSelectionBar from "../ui/UiSelectionBar.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
 import type { FilterChip } from "../ui/types";
+import { watchKeyHints } from "../../composables/useShellKeys";
 import { useFocusRestore } from "../../composables/useFocusRestore";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useProjectChip } from "../../composables/useProjectChip";
 import { useRowSelection } from "../../composables/useRowSelection";
 import { useToast } from "../../composables/useToast";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../../stores/outstanding-items";
-import { errorMessage, formatDate, formatDateRangeText, formatRelative } from "../../utils/format";
+import { useSessionsStore } from "../../stores/sessions";
+import { errorMessage, formatDateRangeText, formatDayTime, formatShortDate } from "../../utils/format";
 import { outstandingItemStatusLabels, type ListPageSize } from "../../utils/labels";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import { filterChip } from "../../utils/filter-chips";
@@ -51,25 +55,46 @@ const closedFilter = defineModel<OutstandingClosedFilter>("closedFilter", { requ
 
 const outstandingItemsStore = useOutstandingItemsStore();
 const { showToast } = useToast();
-const narrow = useMediaQuery("(max-width: 639px)");
+// Below this the workbench shows one column: the list, or the item opened from it.
+const wide = useMediaQuery("(min-width: 768px)");
+const { selectedDetail, refusal } = storeToRefs(useSessionsStore());
 const { selectedIds, allSelected, clearSelection, selectItem, dropFromSelection } = useRowSelection(
   () => props.items.filter((item) => item.status === "pending").map((item) => item.id),
   { onClear: resetSelectionScope },
 );
 const { boxRef, listRef, restoreFocus, settleFocus } = useFocusRestore({
   rowIdAttribute: "data-item-id",
-  actionSelector: ".outstanding-items__actions button",
+  actionSelector: ".ui-box-row__link",
 });
 
 const projectChip = useProjectChip(projectId);
 
+watchKeyHints(() => (wide.value && props.items.length > 0 ? ["step", "read"] : []));
+
 const changingItemIds = ref<string[]>([]);
+const readingId = ref("");
+// The checkboxes and the bulk actions are there only while someone is selecting.
+const picking = ref(false);
+// On a phone the reader covers the list, so it waits for a tap.
+const opened = ref(false);
+// Where the item being read stood, so the one that takes its place is read next.
+const readingAt = ref(0);
 const selectedAcrossPages = ref(false);
 const selectingAll = ref(false);
 const batchBusy = ref(false);
 let selectionEpoch = 0;
 let selectAbort: AbortController | undefined;
 
+const reading = computed<OutstandingItem | undefined>(
+  () =>
+    props.items.find((item) => item.id === readingId.value) ??
+    props.items[Math.min(readingAt.value, props.items.length - 1)],
+);
+// Another list only when the person asks for one; a re-read of this one keeps its scroll position.
+const listKey = computed(() =>
+  JSON.stringify([projectId.value, status.value, closedFilter.value, from.value, to.value, page.value, pageSize.value]),
+);
+const readingIndex = computed(() => props.items.findIndex((item) => item.id === reading.value?.id));
 const canSelectAllMatching = computed(
   () => allSelected.value && !selectedAcrossPages.value && props.pageInfo.total > selectedIds.value.length,
 );
@@ -80,9 +105,6 @@ const selectionSummary = computed(() => {
   return t("outstanding.selectedCount", { count });
 });
 const selectionBusy = computed(() => batchBusy.value || selectingAll.value || changingItemIds.value.length > 0);
-const listId = computed(() =>
-  JSON.stringify([projectId.value, status.value, page.value, pageSize.value, from.value, to.value, closedFilter.value]),
-);
 const dateRange = computed({
   get: () => ({ from: from.value, to: to.value }),
   set: (range) => {
@@ -260,6 +282,21 @@ async function selectAllMatching(): Promise<void> {
   }
 }
 
+function read(item: OutstandingItem): void {
+  refusal.value = "";
+  readingId.value = item.id;
+  opened.value = true;
+}
+
+function togglePicking(): void {
+  picking.value = !picking.value;
+  if (!picking.value) clearSelection();
+}
+
+function statusIcon(item: OutstandingItem) {
+  return item.status === "pending" ? PhSquare : outstandingItemStatusVisual[item.status].icon;
+}
+
 function closedByLabel(item: OutstandingItem): string | undefined {
   if (item.status === "pending") return undefined;
   if (item.closedBy === "later_session") return t("outstanding.closedByLaterSession");
@@ -271,7 +308,37 @@ function isChanging(item: OutstandingItem): boolean {
   return batchBusy.value || changingItemIds.value.includes(item.id);
 }
 
+function step(offset: number): void {
+  const next = props.items[readingIndex.value + offset];
+  if (next) read(next);
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  // With a Session open beside the list, J and K are the panel's.
+  if (!wide.value || selectedDetail.value || event.metaKey || event.ctrlKey || event.altKey) return;
+  if ((event.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable='true'], [role=dialog]"))
+    return;
+  if (event.key === "j") step(1);
+  else if (event.key === "k") step(-1);
+}
+
 watch([projectId, status, from, to, closedFilter], clearSelection);
+watch(status, () => (picking.value = false));
+watch(
+  () => reading.value,
+  (item) => {
+    if (!item) opened.value = false;
+  },
+);
+watch(
+  [() => reading.value?.id, readingIndex],
+  ([id, index]) => {
+    if (!id) return;
+    readingId.value = id;
+    readingAt.value = index;
+  },
+  { immediate: true },
+);
 
 watch(() => props.items, settleFocus, { flush: "post" });
 
@@ -293,188 +360,176 @@ watch(
   },
 );
 
-onBeforeUnmount(() => selectAbort?.abort());
+onMounted(() => window.addEventListener("keydown", onKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeydown);
+  selectAbort?.abort();
+});
 </script>
 
 <template>
-  <UiBox ref="boxRef" sticky-header data-testid="outstanding-items-box">
-    <template #header>
-      <UiBoxTitle :icon="ListChecks" :title="t('common.openItems')" :count="loaded ? pageInfo.total : undefined" />
+  <Workbench
+    ref="boxRef"
+    data-testid="outstanding-items-box"
+    :reading="!wide && opened && Boolean(reading)"
+    :fullable="Boolean(reading) && !refusal"
+  >
+    <template #head>
+      <PageHeader one-line>
+        <template #actions><ProjectFilterSelect v-model="projectId" scope="all" /></template>
+      </PageHeader>
+      <slot name="tabs" />
       <div class="outstanding-items__filters">
-        <ProjectFilterMenu v-model="projectId" :header="t('common.filterProject')" align="end" scope="all" />
-        <UiActionMenu
+        <UiSelect
           v-model="status"
           :label="t('common.status')"
-          :header="t('outstanding.filterOpenItemStatus')"
           default-value="pending"
-          align="end"
-          :items="statusOptions"
+          :options="statusOptions"
+          size="sm"
         />
-        <UiActionMenu
+        <UiSelect
           v-if="status === 'not_needed'"
           v-model="closedFilter"
           :label="t('outstanding.closedFilterLabel')"
-          :header="t('outstanding.filterClosedBy')"
           default-value="all"
-          align="end"
-          :items="closedFilterOptions"
+          :options="closedFilterOptions"
+          size="sm"
         />
-        <UiDateRangeMenu v-model="dateRange" :label="t('outstanding.sourceSessionDate')" />
+        <UiDateRangeMenu v-model="dateRange" variant="button" icon-only :label="t('outstanding.sourceSessionDate')" />
+        <UiIconButton
+          v-if="status === 'pending' && items.length > 0"
+          :icon="PhListChecks"
+          :label="t('outstanding.selectItems')"
+          size="sm"
+          :aria-pressed="picking"
+          @click="togglePicking"
+        />
         <OutstandingCleanupPanel @open-session="emit('openSession', $event)" />
       </div>
+      <UiFilterChips :chips="filterChips" clearable @remove="removeFilter" @clear="clearFilters" />
+
+      <UiSelectionBar
+        v-if="picking && status === 'pending' && items.length > 0"
+        v-model="allSelected"
+        :label="t('outstanding.selectAllOpenItemsOn')"
+        :select-text="t('outstanding.selectPage')"
+        :group-label="t('outstanding.bulkActions')"
+        :summary="selectionSummary"
+        :count="selectedIds.length"
+        :indeterminate="selectedIds.length > 0 && !allSelected"
+        :disabled="selectionBusy"
+        toolbar-testid="outstanding-batch-toolbar"
+        summary-testid="outstanding-selection-summary"
+      >
+        <UiButton
+          v-if="canSelectAllMatching"
+          variant="link"
+          size="sm"
+          :loading="selectingAll"
+          :disabled="selectionBusy"
+          @click="selectAllMatching"
+          >{{ t("outstanding.selectAllMatching", { count: pageInfo.total }) }}</UiButton
+        >
+        <UiButton variant="link" size="sm" :disabled="selectionBusy" @click="clearSelection">{{
+          t("outstanding.clearSelection")
+        }}</UiButton>
+        <UiButton size="sm" :disabled="selectionBusy" @click="updateBatch('completed')">{{
+          t("outstanding.markDone")
+        }}</UiButton>
+        <UiButton size="sm" :disabled="selectionBusy" @click="updateBatch('not_needed')">{{
+          t("outstanding.markNotNeeded")
+        }}</UiButton>
+      </UiSelectionBar>
     </template>
 
-    <UiFilterChips :chips="filterChips" clearable @remove="removeFilter" @clear="clearFilters" />
-
-    <UiSelectionBar
-      v-if="status === 'pending' && items.length > 0"
-      v-model="allSelected"
-      :label="t('outstanding.selectAllOpenItemsOn')"
-      :select-text="t('outstanding.selectPage')"
-      :group-label="t('outstanding.bulkActions')"
-      :summary="selectionSummary"
-      :count="selectedIds.length"
-      :indeterminate="selectedIds.length > 0 && !allSelected"
-      :disabled="selectionBusy"
-      toolbar-testid="outstanding-batch-toolbar"
-      summary-testid="outstanding-selection-summary"
-    >
-      <UiButton
-        v-if="canSelectAllMatching"
-        variant="link"
-        size="sm"
-        :loading="selectingAll"
-        :disabled="selectionBusy"
-        @click="selectAllMatching"
-        >{{ t("outstanding.selectAllMatching", { count: pageInfo.total }) }}</UiButton
+    <section id="sessions-panel-outstanding" role="tabpanel" aria-labelledby="sessions-tab-outstanding">
+      <UiFlash v-if="error" tone="danger" data-testid="outstanding-items-error">
+        {{ error }}
+        <template #actions
+          ><UiButton size="sm" @click="emit('retry')">{{ t("common.retry") }}</UiButton></template
+        >
+      </UiFlash>
+      <UiSkeleton
+        v-if="loading && !loaded"
+        :count="4"
+        :label="t('outstanding.loadingOpenItems')"
+        data-testid="outstanding-items-loading"
+      />
+      <UiEmptyState
+        v-else-if="loaded && !error && items.length === 0"
+        :icon="PhSquare"
+        :title="emptyTitle"
+        :description="t('outstanding.nextstepsReportedByCompletedSessions')"
+        data-testid="outstanding-items-empty"
       >
-      <UiButton variant="link" size="sm" :disabled="selectionBusy" @click="clearSelection">{{
-        t("outstanding.clearSelection")
-      }}</UiButton>
-      <UiButton size="sm" :disabled="selectionBusy" @click="updateBatch('completed')">{{
-        t("outstanding.markDone")
-      }}</UiButton>
-      <UiButton size="sm" :disabled="selectionBusy" @click="updateBatch('not_needed')">{{
-        t("outstanding.markNotNeeded")
-      }}</UiButton>
-    </UiSelectionBar>
-
-    <UiFlash v-if="error" tone="danger" data-testid="outstanding-items-error">
-      {{ error }}
-      <template #actions
-        ><UiButton size="sm" @click="emit('retry')">{{ t("common.retry") }}</UiButton></template
+        <template #action>
+          <UiButton v-if="hasFilters" @click="clearFilters">{{ t("common.clearFilters") }}</UiButton>
+          <UiButton v-else @click="emit('showSessions')">{{ t("outstanding.backToWorkHistory") }}</UiButton>
+        </template>
+      </UiEmptyState>
+      <VirtualList
+        v-else-if="!error && items.length > 0"
+        ref="listRef"
+        :items="items"
+        :item-key="(item) => item.id"
+        :enabled="wide"
+        :list-id="listKey"
+        max-height="100%"
+        :label="t('outstanding.openItemsList')"
       >
-    </UiFlash>
-    <UiSkeleton
-      v-if="loading && !loaded"
-      :count="4"
-      :label="t('outstanding.loadingOpenItems')"
-      data-testid="outstanding-items-loading"
-    />
-    <UiEmptyState
-      v-else-if="loaded && !error && items.length === 0"
-      :icon="ListChecks"
-      :title="emptyTitle"
-      :description="t('outstanding.nextstepsReportedByCompletedSessions')"
-      data-testid="outstanding-items-empty"
-    >
-      <template #action>
-        <UiButton v-if="hasFilters" @click="clearFilters">{{ t("common.clearFilters") }}</UiButton>
-        <UiButton v-else @click="emit('showSessions')">{{ t("outstanding.backToWorkHistory") }}</UiButton>
-      </template>
-    </UiEmptyState>
-    <VirtualList
-      v-else-if="!error && items.length > 0"
-      ref="listRef"
-      :items="items"
-      :list-id="listId"
-      :item-key="(item) => item.id"
-      :enabled="!narrow"
-      :fit-viewport="!narrow"
-      :fit-viewport-to-panel="!narrow"
-      :fill-available-space="!narrow"
-      :label="t('outstanding.openItemsList')"
-    >
-      <template #default="{ item }">
-        <UiBoxRow class="outstanding-items__row" data-testid="outstanding-item" :data-item-id="item.id">
-          <template #leading>
-            <UiCheckbox
-              :model-value="selectedIds.includes(item.id)"
-              :label="t('outstanding.selectOpenItem', { text: item.text })"
-              :disabled="item.status !== 'pending' || isChanging(item) || selectionBusy"
-              @update:model-value="selectItem(item.id, $event)"
-            />
-          </template>
-          <template #title
-            ><span :title="item.text">{{ item.text }}</span></template
+        <template #default="{ item }">
+          <UiBoxRow
+            class="outstanding-items__row"
+            data-testid="outstanding-item"
+            :data-item-id="item.id"
+            clickable
+            :selected="wide && !refusal && item.id === reading?.id"
+            @select="read(item)"
           >
-          <template #labels>
-            <StatusLabel v-if="item.status !== 'pending'" :status="outstandingItemStatusVisual[item.status]" />
-            <UiLabel v-if="closedByLabel(item)" data-testid="outstanding-item-closed-by">{{
-              closedByLabel(item)
-            }}</UiLabel>
-          </template>
-          <template #meta>
-            <span :title="item.projectName">{{ item.projectName }}</span>
-            ·
-            <!-- This action opens the source Session panel while preserving the current filters. -->
-            <UiButton
-              variant="link"
-              truncate
-              class="outstanding-items__source"
-              :title="item.sourceSessionTitle"
-              :aria-label="t('outstanding.openSourceSession', { sourceSessionTitle: item.sourceSessionTitle })"
-              @click="emit('openSession', item.sourceSessionId)"
-            >
-              {{ item.sourceSessionTitle }}
-            </UiButton>
-            ·
-            <time :datetime="item.sourceSessionCompletedAt" :title="formatDate(item.sourceSessionCompletedAt)">{{
-              formatRelative(item.sourceSessionCompletedAt)
-            }}</time>
-          </template>
-          <template #trailing>
-            <div class="outstanding-items__actions">
-              <template v-if="item.status === 'pending'">
-                <UiButton
-                  size="sm"
-                  :icon="Check"
-                  :icon-only="!narrow"
-                  :label="t('outstanding.markDoneAction')"
-                  :aria-label="t('outstanding.markDoneItem', { text: item.text })"
-                  :loading="isChanging(item)"
-                  :disabled="isChanging(item)"
-                  @click="updateItemStatus(item, 'completed')"
-                />
-                <UiButton
-                  size="sm"
-                  :icon="CircleSlash"
-                  :icon-only="!narrow"
-                  :label="t('outstanding.markNotNeededAction')"
-                  :aria-label="t('outstanding.markNotNeededItem', { text: item.text })"
-                  :loading="isChanging(item)"
-                  :disabled="isChanging(item)"
-                  @click="updateItemStatus(item, 'not_needed')"
-                />
-              </template>
-              <UiButton
-                v-else
-                size="sm"
-                :icon="RotateCcw"
-                :icon-only="!narrow"
-                :label="t('outstanding.reopen')"
-                :aria-label="t('outstanding.reopenItem', { text: item.text })"
-                :loading="isChanging(item)"
-                :disabled="isChanging(item)"
-                @click="updateItemStatus(item, 'pending')"
+            <template #leading>
+              <UiCheckbox
+                v-if="picking && item.status === 'pending'"
+                :model-value="selectedIds.includes(item.id)"
+                :label="t('outstanding.selectOpenItem', { text: item.text })"
+                :disabled="isChanging(item) || selectionBusy"
+                @update:model-value="selectItem(item.id, $event)"
               />
-            </div>
-          </template>
-        </UiBoxRow>
-      </template>
-    </VirtualList>
+              <span
+                v-else
+                class="outstanding-items__state"
+                role="img"
+                :aria-label="outstandingItemStatusLabels[item.status]"
+              >
+                <component :is="statusIcon(item)" :size="18" aria-hidden="true" />
+              </span>
+            </template>
+            <template #title
+              ><span :title="item.text">{{ item.text }}</span></template
+            >
+            <template #labels>
+              <UiLabel v-if="closedByLabel(item)" data-testid="outstanding-item-closed-by">{{
+                closedByLabel(item)
+              }}</UiLabel>
+            </template>
+            <template #meta>
+              <span class="outstanding-items__meta" :title="`${item.projectName} · ${item.sourceSessionTitle}`"
+                >{{ item.projectName }} · {{ item.sourceSessionTitle }}</span
+              >
+            </template>
+            <template #trailing>
+              <time
+                class="outstanding-items__date"
+                :datetime="item.sourceSessionCompletedAt"
+                :title="formatDayTime(item.sourceSessionCompletedAt)"
+                >{{ formatShortDate(item.sourceSessionCompletedAt) }}</time
+              >
+            </template>
+          </UiBoxRow>
+        </template>
+      </VirtualList>
+    </section>
 
-    <template #footer>
+    <template v-if="loaded && pageInfo.total > 0" #foot>
       <UiPagination
         v-model:page-size="pageSize"
         :page-info="pageInfo"
@@ -482,7 +537,22 @@ onBeforeUnmount(() => selectAbort?.abort());
         @page="page = $event"
       />
     </template>
-  </UiBox>
+
+    <template v-if="refusal || (reading && !error)" #reader>
+      <UiEmptyState v-if="refusal" :icon="PhClockCounterClockwise" :title="refusal" />
+      <OutstandingReader
+        v-else-if="reading"
+        :item="reading"
+        :closed-by="closedByLabel(reading)"
+        :position="{ index: readingIndex, count: items.length, from: pageInfo.from, total: pageInfo.total }"
+        :changing="isChanging(reading) || selectionBusy"
+        @update="updateItemStatus(reading, $event)"
+        @open-session="emit('openSession', $event)"
+        @step="step"
+        @back="opened = false"
+      />
+    </template>
+  </Workbench>
 </template>
 
 <style scoped>
@@ -490,6 +560,31 @@ onBeforeUnmount(() => selectAbort?.abort());
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+/* The status menu takes the line, the date and list buttons stand at its end. */
+.outstanding-items__filters > .ui-select {
+  flex: 1 1 0;
+}
+
+section {
+  height: 100%;
+}
+
+section :deep(.ui-box-row) {
+  border-top: 0;
+  border-radius: var(--radius);
+}
+
+/* The checkbox sits above the row's stretched link. */
+.outstanding-items__row :deep(.ui-box-row__leading) {
+  position: relative;
+  z-index: 1;
+}
+
+.workbench__head :deep(.ui-filter-chips) {
+  padding: var(--space-2) 0 0;
+  border-bottom: 0;
 }
 
 .outstanding-items__row {
@@ -501,37 +596,34 @@ onBeforeUnmount(() => selectAbort?.abort());
   padding-top: 0;
 }
 
-.outstanding-items__row :deep(.ui-box-row__text) {
-  display: -webkit-box;
+/* One line each, as in the design; the whole text is in the reader and on hover. */
+.outstanding-items__row :deep(.ui-box-row__link) {
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.outstanding-items__source {
-  position: relative;
-  z-index: 1;
-  max-width: min(32rem, 55vw);
-  vertical-align: bottom;
+.outstanding-items__row :deep(.ui-box-row__link span) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.outstanding-items__actions {
-  display: flex;
-  gap: var(--space-1);
+.outstanding-items__state {
+  display: inline-flex;
+  color: var(--fg-muted);
 }
 
-@media (max-width: 639px) {
-  .outstanding-items__row {
-    flex-wrap: wrap;
-  }
+.outstanding-items__meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  .outstanding-items__row :deep(.ui-box-row__meta) {
-    white-space: normal;
-  }
-
-  .outstanding-items__row :deep(.ui-box-row__trailing) {
-    flex-basis: 100%;
-    justify-content: flex-end;
-  }
+.outstanding-items__date {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 </style>

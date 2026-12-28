@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { Copy, ScanSearch } from "lucide-vue-next";
-import PageHeader from "../components/layout/PageHeader.vue";
+import { PhCopy, PhWarning } from "@phosphor-icons/vue";
+import ManagePage from "../components/layout/ManagePage.vue";
+import type { UsageRange } from "@work-intelligence/core";
+import UsageBlockCard from "../components/domain/UsageBlockCard.vue";
 import UsageBreakdowns from "../components/domain/UsageBreakdowns.vue";
 import UsageComposition from "../components/domain/UsageComposition.vue";
 import UsageControls from "../components/domain/UsageControls.vue";
@@ -11,13 +13,15 @@ import UsageSummary from "../components/domain/UsageSummary.vue";
 import UsageTrend from "../components/domain/UsageTrend.vue";
 import UiButton from "../components/ui/UiButton.vue";
 import UiDialog from "../components/ui/UiDialog.vue";
-import UiEmptyState from "../components/ui/UiEmptyState.vue";
+import UiDisclosure from "../components/ui/UiDisclosure.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
+import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
-import UiStack from "../components/ui/UiStack.vue";
 import UiTextarea from "../components/ui/UiTextarea.vue";
+import UiTextInput from "../components/ui/UiTextInput.vue";
+import UiField from "../components/ui/UiField.vue";
 import { useUsageStore } from "../stores/usage";
-import { formatMilliseconds } from "../utils/format";
+import { formatCount, formatMilliseconds, formatTokens } from "../utils/format";
 import { buildUsageScanRequest, canScanUsage, usageProblemMessage, type UsageScanControls } from "../utils/usage";
 import { t } from "../i18n";
 
@@ -32,8 +36,16 @@ const controls = ref<UsageScanControls>({
   until: "",
   manualFolders: [],
 });
+/** The choices the numbers on screen were scanned with. */
+const scannedControls = ref<string | null>(null);
 const previewOpen = ref(false);
 let initialized = false;
+
+const rangeOptions: { value: UsageRange; label: string }[] = [
+  { value: "7d", label: t("usage.range7d") },
+  { value: "30d", label: t("usage.range30d") },
+  { value: "custom", label: t("usage.rangeCustom") },
+];
 
 const canScan = computed(() => canScanUsage(controls.value) && !scanning.value);
 const isEmpty = computed(() => {
@@ -42,6 +54,37 @@ const isEmpty = computed(() => {
   const { input, output, cacheRead, cacheCreation } = value.tokens;
   return value.totals.turns === 0 && value.totals.toolCalls === 0 && input + output + cacheRead + cacheCreation === 0;
 });
+const scanned = computed<UsageScanControls>(() =>
+  scannedControls.value ? (JSON.parse(scannedControls.value) as UsageScanControls) : controls.value,
+);
+const rangeName = computed(() => {
+  if (scanned.value.range === "7d") return t("manage.usageLast7Days");
+  return scanned.value.range === "30d" ? t("manage.usageLast30Days") : t("manage.usageThisPeriod");
+});
+const conclusion = computed(() => {
+  if (!result.value) {
+    if (scanning.value) return t("manage.usageScanning");
+    return scanError.value ? t("usage.errorTitle") : t("manage.usageNotScanned");
+  }
+  return isEmpty.value
+    ? t("manage.usageNothing", { range: rangeName.value })
+    : t("manage.usageUsed", { range: rangeName.value, total: formatTokens(result.value.tokens.primary) });
+});
+/** Anything left unread can only make the numbers lower than what was used. */
+const readIncomplete = computed(
+  () =>
+    !!result.value && result.value.problems.length + result.value.unreadableFiles + result.value.unattributedFiles > 0,
+);
+/** One sentence under the title: what is counted, or why there is nothing to show. */
+const reason = computed(() => {
+  if (scanError.value) return scanError.value;
+  return isEmpty.value ? t("usage.emptyDescription") : t("manage.usageLead");
+});
+const exactTotal = computed(() => (result.value ? formatCount(result.value.tokens.primary) : undefined));
+const selectionChanged = computed(
+  () => !!scannedControls.value && scannedControls.value !== JSON.stringify(controls.value),
+);
+const selectedCount = computed(() => (controls.value.all ? projects.value.length : controls.value.projectIds.length));
 const cacheNote = computed(() => {
   const value = result.value;
   if (!value) return "";
@@ -65,7 +108,12 @@ const problemMessages = computed(() =>
 
 function scan(): void {
   if (!canScan.value) return;
+  scannedControls.value = JSON.stringify(controls.value);
   void usageStore.runScan(buildUsageScanRequest(controls.value));
+}
+
+function update(patch: Partial<UsageScanControls>): void {
+  controls.value = { ...controls.value, ...patch };
 }
 
 async function copyPreview(): Promise<void> {
@@ -91,93 +139,125 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 </script>
 
 <template>
-  <PageHeader :description="t('usage.description')">
+  <ManagePage class="usage" :title="conclusion" :title-hint="exactTotal" :lead="reason">
     <template #actions>
-      <UiButton :icon="Copy" :disabled="!result" data-testid="usage-copy-for-agent" @click="previewOpen = true">{{
+      <UiSegmentedControl
+        :model-value="controls.range"
+        :options="rangeOptions"
+        :label="t('usage.range')"
+        @update:model-value="update({ range: $event })"
+      />
+      <UiButton :disabled="!result" data-testid="usage-copy-for-agent" @click="previewOpen = true">{{
         t("usage.copyForAgent")
       }}</UiButton>
     </template>
-  </PageHeader>
 
-  <div class="usage">
-    <div class="usage__layout">
-      <UsageControls v-model="controls" class="usage__controls" @scan="scan" />
+    <div v-if="controls.range === 'custom'" class="manage-section usage__dates">
+      <UiField :label="t('usage.since')">
+        <UiTextInput
+          :model-value="controls.since"
+          type="date"
+          :label="t('usage.since')"
+          @update:model-value="update({ since: $event })"
+        />
+      </UiField>
+      <UiField :label="t('usage.until')">
+        <UiTextInput
+          :model-value="controls.until"
+          type="date"
+          :label="t('usage.until')"
+          @update:model-value="update({ until: $event })"
+        />
+      </UiField>
+    </div>
 
-      <UiStack class="usage__results">
-        <UiFlash v-if="scanError" tone="danger" :title="t('usage.errorTitle')" data-testid="usage-error">
-          {{ scanError }}
-          <template #actions
-            ><UiButton size="sm" :disabled="!canScan" @click="scan">{{ t("common.retry") }}</UiButton></template
-          >
+    <UiDisclosure
+      class="manage-section"
+      flat
+      :title="t('manage.usageProjects')"
+      :count="selectedCount"
+      data-testid="usage-picker"
+    >
+      <UsageControls v-model="controls">
+        <template #actions>
+          <UiButton variant="primary" :loading="scanning" :disabled="!canScan" data-testid="usage-scan" @click="scan">{{
+            t("usage.scan")
+          }}</UiButton>
+        </template>
+      </UsageControls>
+    </UiDisclosure>
+    <p v-if="selectionChanged" class="manage-note usage__changed" data-testid="usage-selection-changed">
+      {{ t("manage.usageSelectionChanged") }}
+      <UiButton size="sm" :loading="scanning" :disabled="!canScan" @click="scan">{{ t("usage.scan") }}</UiButton>
+    </p>
+
+    <div class="manage-section usage__results">
+      <div v-if="scanError" data-testid="usage-error">
+        <UiButton :disabled="!canScan" @click="scan">{{ t("common.retry") }}</UiButton>
+      </div>
+
+      <template v-if="scanning && !result">
+        <UiSkeleton variant="card" :count="2" :label="t('usage.scanning')" />
+        <UiSkeleton variant="card" :count="2" quiet />
+      </template>
+
+      <template v-else-if="result">
+        <p v-if="readIncomplete" class="usage__low">
+          <PhWarning :size="18" aria-hidden="true" />{{ t("manage.usageMayBeLow") }}
+        </p>
+
+        <UiFlash
+          v-if="problemMessages.length > 0"
+          tone="attention"
+          :title="t('usage.problemsTitle')"
+          data-testid="usage-problems"
+        >
+          <ul class="usage__problems">
+            <li v-for="message in problemMessages" :key="message">{{ message }}</li>
+          </ul>
         </UiFlash>
 
-        <template v-if="scanning && !result">
-          <UiSkeleton variant="card" :count="2" :label="t('usage.scanning')" />
-          <UiSkeleton variant="card" :count="4" quiet />
-          <UiSkeleton variant="card" :count="2" quiet />
-        </template>
+        <UiFlash
+          v-if="result.unreadableFiles > 0"
+          tone="attention"
+          :title="t('usage.unreadableTitle')"
+          data-testid="usage-unreadable"
+        >
+          {{ t("usage.unreadableDescription", { count: result.unreadableFiles }) }}
+        </UiFlash>
 
-        <template v-else-if="result">
-          <UiFlash
-            v-if="problemMessages.length > 0"
-            tone="attention"
-            :title="t('usage.problemsTitle')"
-            data-testid="usage-problems"
-          >
-            <ul class="usage__problems">
-              <li v-for="message in problemMessages" :key="message">{{ message }}</li>
-            </ul>
-          </UiFlash>
+        <UiFlash
+          v-if="result.unattributedFiles > 0"
+          tone="attention"
+          :title="t('usage.unattributedTitle')"
+          data-testid="usage-unattributed"
+        >
+          {{ t("usage.unattributedDescription", { count: result.unattributedFiles }) }}
+        </UiFlash>
 
-          <UiFlash
-            v-if="result.unreadableFiles > 0"
-            tone="attention"
-            :title="t('usage.unreadableTitle')"
-            data-testid="usage-unreadable"
-          >
-            {{ t("usage.unreadableDescription", { count: result.unreadableFiles }) }}
-          </UiFlash>
+        <UiFlash
+          v-if="result.forkParents.unverifiedForks > 0"
+          tone="attention"
+          :title="t('usage.forkUnverifiedTitle')"
+          data-testid="usage-fork-unverified"
+        >
+          {{ t("usage.forkUnverifiedDescription", { count: result.forkParents.unverifiedForks }) }}
+        </UiFlash>
 
-          <UiFlash
-            v-if="result.unattributedFiles > 0"
-            tone="attention"
-            :title="t('usage.unattributedTitle')"
-            data-testid="usage-unattributed"
-          >
-            {{ t("usage.unattributedDescription", { count: result.unattributedFiles }) }}
-          </UiFlash>
-
-          <UiFlash
-            v-if="result.forkParents.unverifiedForks > 0"
-            tone="attention"
-            :title="t('usage.forkUnverifiedTitle')"
-            data-testid="usage-fork-unverified"
-          >
-            {{ t("usage.forkUnverifiedDescription", { count: result.forkParents.unverifiedForks }) }}
-          </UiFlash>
-
-          <UiEmptyState
-            v-if="isEmpty"
-            :icon="ScanSearch"
-            :title="t('usage.emptyTitle')"
-            :description="t('usage.emptyDescription')"
-            data-testid="usage-empty"
-          />
-
-          <template v-else>
-            <UsageSummary />
-            <UsageShared />
-            <div class="usage__charts">
-              <UsageTrend />
-              <UsageComposition />
-            </div>
+        <template v-if="!isEmpty">
+          <UsageTrend class="manage-section" />
+          <UsageSummary class="manage-section" />
+          <UsageBlockCard class="manage-section" />
+          <div class="manage-section">
             <UsageBreakdowns />
-            <p class="usage__footnote">{{ cacheNote }}</p>
-          </template>
+            <UsageComposition />
+            <UsageShared />
+          </div>
+          <p class="manage-section manage-note">{{ cacheNote }}</p>
         </template>
-      </UiStack>
+      </template>
     </div>
-  </div>
+  </ManagePage>
 
   <UiDialog
     :open="previewOpen"
@@ -195,7 +275,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
     />
     <template #footer>
       <UiButton @click="previewOpen = false">{{ t("common.close") }}</UiButton>
-      <UiButton variant="primary" :icon="Copy" data-testid="usage-copy-confirm" @click="copyPreview">{{
+      <UiButton variant="primary" :icon="PhCopy" data-testid="usage-copy-confirm" @click="copyPreview">{{
         t("usage.copyForAgent")
       }}</UiButton>
     </template>
@@ -203,63 +283,45 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 </template>
 
 <style scoped>
-/* The page width, not the viewport, decides whether the controls get a side column, so the sidebar's width is accounted for. */
-.usage {
-  container: usage-page / inline-size;
-}
-
-.usage__layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+.usage__dates {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-4);
-  align-items: start;
 }
 
-/* The results column is the container the cards inside size against, so a narrow column stacks them even on a wide screen. */
+/* The cards inside size against the column, not the window. */
 .usage__results {
   container: usage-results / inline-size;
 }
 
-.usage__charts {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-  min-width: 0;
+.usage__changed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 
-.usage__charts > :deep(.ui-box + .ui-box) {
-  margin-top: 0;
+.usage__low {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.usage__low svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--attention);
+}
+
+/* Warnings are plain lines in the column, as approved. */
+.usage__results :deep(.ui-flash--attention) {
+  border: 0;
+  background: none;
+  padding-inline: 0;
 }
 
 .usage__problems {
   margin: 0;
   padding-left: var(--space-4);
-}
-
-.usage__footnote {
-  margin: 0;
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-}
-
-@container usage-results (min-width: 720px) {
-  .usage__charts {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  }
-}
-
-@container usage-page (min-width: 1080px) {
-  .usage__layout {
-    grid-template-columns: 300px minmax(0, 1fr);
-  }
-
-  /* Only the results scroll; the controls stay in view so switching projects or the range needs no scrolling back.
-     The height leaves room for the one-row page header above it, so the scan button is whole before any scrolling. */
-  .usage__controls {
-    position: sticky;
-    top: var(--space-4);
-    height: calc(100vh - var(--header-height) - var(--space-16) - var(--space-6));
-    overflow-y: auto;
-  }
 }
 </style>

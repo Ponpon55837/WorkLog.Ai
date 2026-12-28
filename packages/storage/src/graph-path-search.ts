@@ -9,7 +9,7 @@ import type {
   GraphSkippedResult,
   PolicyDecision,
   ProjectRecord,
-  VerificationSummary,
+  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
@@ -17,6 +17,7 @@ import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-d
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { preparedOnce, type PrepareOnce } from "./prepared-statements.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { parseJson } from "./session-record-codecs.js";
 import {
   changedFileEdge,
@@ -65,7 +66,7 @@ interface SessionNode {
   title: string;
   completedAt: string;
   changedFiles: string[];
-  verificationStatus: string;
+  verification: SessionVerificationFilter;
 }
 
 type TrackedProjectRow = { id: string; name: string; root_path: string; status: string };
@@ -429,7 +430,7 @@ export class GraphPathSearch {
           metadata: {
             completedAt: session.completedAt,
             changedFilesCount: session.changedFiles.length,
-            verification: session.verificationStatus,
+            verification: session.verification,
           },
         };
       }
@@ -503,7 +504,8 @@ export class GraphPathSearch {
   private readSession(id: string): SessionNode | undefined {
     const row = this.db
       .prepare(
-        `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json, s.verification_json
+        `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json,
+           ${SESSION_VERIFICATION_SQL("s")} AS verification
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ? AND s.voided_at IS NULL`,
       )
       .get(id) as SessionNodeRow | undefined;
@@ -514,8 +516,7 @@ export class GraphPathSearch {
           title: row.title,
           completedAt: row.completed_at,
           changedFiles: sessionFiles(row),
-          verificationStatus:
-            parseJson<VerificationSummary | undefined>(row.verification_json, undefined)?.status ?? "not_supplied",
+          verification: row.verification,
         }
       : undefined;
   }
@@ -780,5 +781,5 @@ interface SessionNodeRow {
   title: string;
   completed_at: string;
   changed_files_json: string;
-  verification_json: string | null;
+  verification: SessionVerificationFilter;
 }

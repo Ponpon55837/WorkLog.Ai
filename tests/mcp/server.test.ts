@@ -3503,6 +3503,30 @@ describe("Work Intelligence MCP server", () => {
     });
   });
 
+  it("gives an Agent the recorded status in both graph answers, not the screen's name for a pass with gaps", async () => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("Gaps project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const saved = await callJson<{ session: { id: string } }>(client, "work_finalize_session", {
+      ...finalizePayload(root, "mcp-graph-gaps-001", "Pass with a gap"),
+      verification: { status: "passed", gaps: ["The import was not tried."] },
+    });
+    type Node = { id: string; metadata: { verification?: string } };
+    const id = `session:${saved.session.id}`;
+    const shown = store.getGraph({});
+    if (shown.outcome !== "graph") throw new Error(shown.outcome);
+    expect(shown.nodes.find((node) => node.id === id)?.metadata.verification).toBe("partial");
+
+    const graph = await callJson<{ nodes: Node[] }>(client, "work_get_graph", { projectRoot: root });
+    expect(graph.nodes.find((node) => node.id === id)?.metadata.verification).toBe("passed");
+    const path = await callJson<{ steps: Array<{ from: Node; to: Node }> }>(client, "work_get_graph_path", {
+      from: id,
+      to: `project:${project.id}`,
+    });
+    const nodes = path.steps.flatMap((step) => [step.from, step.to]);
+    expect(nodes.find((node) => node.id === id)?.metadata.verification).toBe("passed");
+  });
+
   it("publishes architecture schema and validates architecture writes through the dispatcher", async () => {
     const { client, store, root } = await connect();
     const resource = await client.readResource({ uri: "work-intelligence://agent/architecture-diagram-v1" });

@@ -4,7 +4,7 @@ export type IconComponent = Component;
 
 export type Tone = "neutral" | "accent" | "success" | "attention" | "danger" | "done";
 
-export type ChartTone = Tone | "diagram-5" | "diagram-6";
+export type ChartTone = Tone | "neutral-soft" | "diagram-5" | "diagram-6";
 
 export type SelectOption<T extends string | number = string> = {
   value: T;
@@ -18,6 +18,6 @@ export type SelectOption<T extends string | number = string> = {
 
 export type FilterChip = { key: string; label: string };
 
-export const iconProps = { size: 16, "stroke-width": 1.75 } as const;
+export const iconProps = { size: 18 } as const;
 
 export type DateRange = { from: string; to: string };

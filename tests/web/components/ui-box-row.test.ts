@@ -24,3 +24,19 @@ describe("UiBoxRow trailing wrap", () => {
     expect(html).toContain("ui-box-row--wrap-trailing");
   });
 });
+
+describe("UiBoxRow selection", () => {
+  it("marks the open record on the row and on its button", async () => {
+    const html = await render({ clickable: true, selected: true });
+
+    expect(html).toContain("is-selected");
+    expect(html).toContain('aria-current="true"');
+  });
+
+  it("says nothing about selection otherwise", async () => {
+    const html = await render({ clickable: true });
+
+    expect(html).not.toContain("is-selected");
+    expect(html).not.toContain("aria-current");
+  });
+});

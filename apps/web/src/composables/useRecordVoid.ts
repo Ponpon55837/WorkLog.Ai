@@ -116,7 +116,9 @@ async function deleteVoidedSession(target: VoidTarget): Promise<void> {
   try {
     const result = await useSessionsStore().deleteSession(target.id);
     const message = t("session.sessionDeleted", { backupFileName: result.backupFileName });
-    useToast().showToast(withRewriteNote(message, result.fileRewritten), "success");
+    useToast().showToast(withRewriteNote(message, result.fileRewritten), "success", undefined, {
+      persist: !result.fileRewritten,
+    });
   } catch (error) {
     useToast().showToast(errorMessage(error, t("session.couldNotDeleteSession")), "danger");
   }

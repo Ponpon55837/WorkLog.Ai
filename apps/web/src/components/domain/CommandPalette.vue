@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { BookMarked, BookOpen, CornerDownLeft, Languages, ListChecks, Search } from "lucide-vue-next";
+import {
+  PhArticle,
+  PhBookOpen,
+  PhArrowElbowDownLeft,
+  PhTranslate,
+  PhMagnifyingGlass,
+  PhClockCounterClockwise,
+} from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { KnowledgePageSearchItem, KnowledgePageSearchSection } from "@work-intelligence/core";
 import { navItems, navTarget } from "../layout/navigation";
@@ -88,7 +95,7 @@ const items = computed<PaletteItem[]>(() => {
       id: `pref-locale-${option.value}`,
       label: t("palette.language", { language: option.label }),
       keywords: "language locale english chinese",
-      icon: Languages,
+      icon: PhTranslate,
       run: () => void changeLocale(option.value),
     })),
   ]
@@ -99,7 +106,7 @@ const items = computed<PaletteItem[]>(() => {
     group: "Sessions",
     label: session.title,
     hint: `${session.projectName ?? ""} · ${formatRelative(session.completedAt)}`,
-    icon: ListChecks,
+    icon: PhClockCounterClockwise,
     run: () => void useSessionsStore().openSessionDetail(session.id),
   }));
   const knowledgeItems = (remoteReady.value ? knowledge.value : []).map((item) => ({
@@ -107,7 +114,7 @@ const items = computed<PaletteItem[]>(() => {
     group: "Knowledge",
     label: item.title,
     hint: item.projectName,
-    icon: BookOpen,
+    icon: PhBookOpen,
     run: () => void router.push(knowledgeRoute(item.projectId, item.id)),
   }));
   const pageItems = (remoteReady.value ? knowledgePages.value : []).flatMap(knowledgePageItems);
@@ -140,7 +147,7 @@ function openKnowledgePage(page: KnowledgePageSearchItem, section?: KnowledgePag
 function knowledgePageItems(page: KnowledgePageSearchItem): PaletteItem[] {
   const group = t("common.knowledgePages");
   const id = `knowledge-page-${page.pageId}`;
-  const titleRow = { id, group, label: page.title, hint: page.projectName, icon: BookMarked };
+  const titleRow = { id, group, label: page.title, hint: page.projectName, icon: PhArticle };
   return [
     ...(page.titleMatched ? [{ ...titleRow, run: () => openKnowledgePage(page) }] : []),
     ...page.sections.map((section) => ({
@@ -148,7 +155,7 @@ function knowledgePageItems(page: KnowledgePageSearchItem): PaletteItem[] {
       group,
       label: `${page.title} › ${section.heading}`,
       hint: `${page.projectName} · ${section.excerpt}`,
-      icon: BookMarked,
+      icon: PhArticle,
       run: () => openKnowledgePage(page, section),
     })),
   ];
@@ -211,7 +218,7 @@ watch(
     <div v-if="open" class="palette__backdrop" v-on="backdropListeners">
       <div ref="dialog" class="palette" role="dialog" aria-modal="true" :aria-label="t('common.searchOrJumpToA')">
         <label class="palette__search">
-          <Search :size="16" :stroke-width="1.75" aria-hidden="true" />
+          <PhMagnifyingGlass :size="18" aria-hidden="true" />
           <input
             ref="input"
             v-model="query"
@@ -236,16 +243,10 @@ watch(
               @mousemove="activeId = item.id"
               @click="choose(item)"
             >
-              <component :is="item.icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
+              <component :is="item.icon" :size="18" aria-hidden="true" />
               <span class="palette__label">{{ item.label }}</span>
               <span v-if="item.hint" class="palette__hint">{{ item.hint }}</span>
-              <CornerDownLeft
-                v-if="index === activeIndex"
-                :size="14"
-                :stroke-width="1.75"
-                class="palette__enter"
-                aria-hidden="true"
-              />
+              <PhArrowElbowDownLeft v-if="index === activeIndex" :size="16" class="palette__enter" aria-hidden="true" />
             </li>
           </template>
         </ul>
@@ -324,7 +325,7 @@ watch(
 .palette__group {
   padding: var(--space-2) var(--space-2) var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -338,12 +339,12 @@ watch(
   cursor: pointer;
 }
 
-.palette__item :deep(.lucide) {
+.palette__item :deep(svg) {
   color: var(--fg-muted);
 }
 
 .palette__item.is-active {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
 }
 
 .palette__label {
@@ -358,7 +359,7 @@ watch(
   min-width: 0;
   overflow: hidden;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -387,7 +388,7 @@ watch(
   padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--border-muted);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 kbd {

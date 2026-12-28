@@ -382,6 +382,12 @@ export async function openTab(window: Page, tab: AppTab): Promise<void> {
   await expectTabShown(window, tab);
 }
 
+/** An action behind the three dots of the open page. */
+export async function chooseFromMenu(window: Page, id: string): Promise<void> {
+  await window.locator('[data-id="page-more"]').click();
+  await window.locator(`#page-menu [data-id="${id}"]`).click();
+}
+
 export async function markPage(window: Page): Promise<string> {
   const marker = `marker-${Date.now()}-${Math.round(Math.random() * 1e9)}`;
   await window.evaluate((value) => {

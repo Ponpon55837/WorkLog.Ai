@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { History } from "lucide-vue-next";
+import { PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { useHotspotSessionsStore } from "../../stores/hotspot-sessions";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatShortDay } from "../../utils/format";
 import { verificationVisual } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -67,7 +67,7 @@ function openSession(sessionId: string): void {
       <UiEmptyState
         v-else-if="sessions.length === 0 && !hasMore && !unsettled"
         compact
-        :icon="History"
+        :icon="PhClockCounterClockwise"
         :title="t('graph.noHotspotWorkRecords')"
         :description="t('graph.onceSessionsRecordChangedFiles')"
       />
@@ -76,7 +76,7 @@ function openSession(sessionId: string): void {
           <UiButton variant="link" @click="openSession(session.id)">{{ session.title }}</UiButton>
           <StatusLabel :status="verificationVisual(session.verificationStatus)" :show-icon="false" />
           <time :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
-            formatRelative(session.completedAt)
+            formatShortDay(session.completedAt)
           }}</time>
         </li>
       </ul>
@@ -130,6 +130,6 @@ function openSession(sessionId: string): void {
 .hotspot-sessions__list time,
 .hotspot-sessions__note {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

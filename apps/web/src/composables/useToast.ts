@@ -1,5 +1,5 @@
 import { storeToRefs } from "pinia";
-import { useToastsStore, type ToastAction, type ToastTone } from "../stores/toasts";
+import { useToastsStore, type ToastAction, type ToastOptions, type ToastTone } from "../stores/toasts";
 import { useClipboard } from "./useClipboard";
 import { t } from "../i18n";
 
@@ -23,8 +23,8 @@ export function useToast() {
   const { toasts } = storeToRefs(store);
   return {
     toasts,
-    showToast: (message: string, tone: ToastTone = "default", action?: ToastAction) =>
-      store.showToast(message, tone, action),
+    showToast: (message: string, tone: ToastTone = "default", action?: ToastAction, options?: ToastOptions) =>
+      store.showToast(message, tone, action, options),
     dismissToast: store.dismissToast,
     holdToast: store.holdToast,
     releaseToast: store.releaseToast,

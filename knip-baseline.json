@@ -15,8 +15,6 @@
   "apps/mcp/src/launcher.ts#MCP_LAUNCHER_VERSION",
   "apps/mcp/src/launcher.ts#McpSupervisorOptions",
   "apps/mcp/src/launcher.ts#launcherFileHash",
-  "apps/server/src/agent-plugins.ts#readClaudePluginEnabled",
-  "apps/server/src/agent-plugins.ts#readCodexPluginEnabled",
   "apps/server/src/backup-restore.ts#RestoreFailureStatus",
   "apps/server/src/backup-worker-client.ts#BACKUP_WORKER_HEAP_ENVIRONMENT",
   "apps/server/src/backup-worker-client.ts#BackupWorkerFailure",

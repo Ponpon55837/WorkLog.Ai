@@ -14,6 +14,8 @@ import type {
   WorkReport,
   WorkReportPeriod,
   WorkSessionRecord,
+  SessionDecisionListQueryResult,
+  SessionDecisionRecord,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
@@ -22,7 +24,10 @@ import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { evidenceKindLabels, pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { emptyPageInfo } from "./sessions";
+import { trendBars, trendPeriods, trendRequests, type TrendBar } from "../utils/report-trend";
+import { buildReportBuckets } from "../utils/report";
 import { queryKeys } from "./query-keys";
+import { useProjectsStore } from "./projects";
 import { useTodayStore } from "./today";
 import { locale, t } from "../i18n";
 
@@ -42,12 +47,20 @@ type ReportSynthesisInput = {
 };
 
 const MAX_CUSTOM_DAYS = 366;
+/** The most decision records one request returns. */
+export const DECIDED_DECISION_LIMIT = 200;
 
 export const useReportsStore = defineStore("reports", () => {
   const queryCache = useQueryCache();
   const reportsActive = ref(false);
+  /** Only the trend chapter reads the earlier periods. */
+  const reportTrendActive = ref(false);
+  /** Only the risks chapter reads the decision records. */
+  const reportDecisionsActive = ref(false);
   const reportPeriod = ref<ReportViewPeriod>("week");
-  const reportDate = ref(useTodayStore().today);
+  const todayStore = useTodayStore();
+  const projectsStore = useProjectsStore();
+  const reportDate = ref(todayStore.today);
   const reportRange = ref<{ from: string; to: string }>({ from: "", to: "" });
   const reportProjectId = ref("");
   const reportBlocked = ref(false);
@@ -64,6 +77,8 @@ export const useReportsStore = defineStore("reports", () => {
   const reportSynthesisLoadingState = ref(false);
   const reportSynthesisActionError = ref("");
   const selectedSummaryId = ref("");
+  /** The version a link names: that one is shown, or none. */
+  const linkedSummaryId = ref("");
 
   /** The one reading of the evidence filter: the list, the preview and both downloads send exactly this. */
   const appliedEvidenceFilter = computed(() => ({
@@ -160,7 +175,7 @@ export const useReportsStore = defineStore("reports", () => {
     key: () => [...queryKeys.reports.report, reportRequest()],
     enabled: reportsActive,
     placeholderData: samePeriodReport,
-    query: ({ signal }) => useApi().client.getReport(reportRequest(), signal),
+    query: ({ signal }) => useApi().client.getReport({ ...reportRequest(), knowledgeCounts: true }, signal),
   });
   const baseReport = computed<WorkReport | null>(() => {
     if (reportBlocked.value) return null;
@@ -191,6 +206,81 @@ export const useReportsStore = defineStore("reports", () => {
         : undefined;
     },
   });
+  /** The stacks of `periods` from the timeline's day counts; a failed request leaves its periods unread. */
+  async function readBars(
+    periods: ReturnType<typeof trendPeriods>,
+    today: string,
+    projectId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<TrendBar[]> {
+    const requests = trendRequests(periods, today);
+    const answers = await Promise.all(
+      requests.map(async (request) => {
+        try {
+          const result = await useApi().client.getTimeline({ ...request, projectId, limit: 1 }, signal);
+          return result.outcome === "timeline" ? (result.totals?.days ?? null) : null;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          return null;
+        }
+      }),
+    );
+    return trendBars(periods, requests, answers);
+  }
+
+  function trendScope() {
+    const current = baseReport.value;
+    return {
+      period: current?.period,
+      from: current?.range.from,
+      to: current?.range.to,
+      today: todayStore.today,
+      projectId: reportProjectId.value || undefined,
+    };
+  }
+
+  const trendQuery = useQuery<TrendBar[]>({
+    // Under the graph prefix, so a change that refreshes the timeline refreshes these bars with it.
+    key: () => [...queryKeys.views.timeline, "report-trend", trendScope()],
+    enabled: computed(() => reportsActive.value && reportTrendActive.value && Boolean(baseReport.value)),
+    query: async ({ signal }) => {
+      const { period, from, to, today, projectId } = trendScope();
+      if (!period || !from || !to) throw new Error("A report must be loaded before its earlier periods.");
+      return readBars(trendPeriods(period, { from, to }), today, projectId, signal);
+    },
+  });
+  const reportTrendBars = computed<TrendBar[] | null>(() => trendQuery.data.value ?? null);
+
+  /** The overview's columns, read only for a period with more Sessions than the report carries. */
+  const bucketQuery = useQuery({
+    key: () => [...queryKeys.views.timeline, "report-buckets", trendScope()],
+    enabled: computed(() => reportsActive.value && Boolean(baseReport.value?.sessionTruncation.currentPeriod)),
+    query: async ({ signal }) => {
+      if (!baseReport.value) throw new Error("A report must be loaded before its columns.");
+      const ranges = buildReportBuckets(baseReport.value).map((bucket) => ({ from: bucket.date, to: bucket.to }));
+      const { today, projectId } = trendScope();
+      return readBars(ranges, today, projectId, signal);
+    },
+  });
+  const reportBucketBars = computed<TrendBar[] | null>(() => bucketQuery.data.value ?? null);
+
+  // The read holds the newest records only, so a chosen project asks for its own: other projects' would crowd them out.
+  const decisionScope = computed(() => ({
+    status: "all" as const,
+    limit: DECIDED_DECISION_LIMIT,
+    projectRoot: projectsStore.projects.find(({ id }) => id === reportProjectId.value)?.rootPath,
+  }));
+  const decisionsQuery = useQuery<SessionDecisionListQueryResult>({
+    // Under the decision list prefix, so a review anywhere refreshes who proposed what.
+    key: () => [...queryKeys.sessionDecisions.list, "report", decisionScope.value],
+    enabled: computed(() => reportsActive.value && reportDecisionsActive.value),
+    query: ({ signal }) => useApi().client.listSessionDecisions(decisionScope.value, signal),
+  });
+  const reportDecisionRecords = computed<SessionDecisionRecord[] | null>(() => {
+    const result = decisionsQuery.data.value;
+    return result?.outcome === "session_decisions" ? result.items : null;
+  });
+
   const synthesisQuery = useQuery({
     key: () => [...queryKeys.reports.synthesis, synthesisScope()],
     enabled: computed(() => reportsActive.value && Boolean(baseReport.value)),
@@ -318,13 +408,11 @@ export const useReportsStore = defineStore("reports", () => {
   /** A picked version, else the server's current version of the viewer's group (or of the not-recorded group). */
   const reportSynthesisSummary = computed<ReportSummary | null>(() => {
     const state = reportSynthesisState.value;
-    const picked = selectedSummaryId.value;
-    if (picked) {
-      const known = [...reportSynthesisHistory.value, ...(state?.otherSummaries ?? [])];
-      const found = known.find((summary) => summary.id === picked);
-      if (found) return found;
-    }
-    return state?.summary ?? null;
+    const wanted = linkedSummaryId.value || selectedSummaryId.value;
+    // The state holds the current version of every calendar group, the history only the newest versions of all.
+    const known = [state?.summary, ...(state?.otherSummaries ?? []), ...reportSynthesisHistory.value];
+    const found = wanted ? known.find((summary) => summary?.id === wanted) : undefined;
+    return found ?? (linkedSummaryId.value ? null : (state?.summary ?? null));
   });
   /** The current version of another calendar's group, offered when the viewer's group has none. */
   const reportSynthesisOtherZoneSummary = computed<ReportSummary | null>(() =>
@@ -350,6 +438,15 @@ export const useReportsStore = defineStore("reports", () => {
     const summaries = synthesisQuery.data.value?.summaries;
     return summaries?.outcome === "skipped" ? summaries.reason : "";
   });
+  /** The linked version was looked for in a finished reading and is not there; a failed reading says nothing. */
+  const reportSynthesisLinkUnavailable = computed(
+    () =>
+      Boolean(linkedSummaryId.value) &&
+      reportSynthesisLoaded.value &&
+      !reportSynthesisLoading.value &&
+      !reportSynthesisError.value &&
+      !reportSynthesisSummary.value,
+  );
   const reportSynthesisIsActive = computed(() => {
     const status = reportSynthesisRequest.value?.status;
     return status === "pending" || status === "processing";
@@ -363,19 +460,19 @@ export const useReportsStore = defineStore("reports", () => {
     return [
       {
         key: "sessions",
-        label: t("common.completedSessions"),
+        label: t("reports.recordedWork"),
         comparison: report.value.comparison.sessions,
-        foot: t("reports.comparedWithThePreviousPeriod"),
+        foot: "",
       },
       {
         key: "events",
-        label: "Recorded Events",
+        label: t("reports.recordedEvents"),
         comparison: report.value.comparison.events,
-        foot: t("reports.traceableEvents"),
+        foot: "",
       },
       {
         key: "changedFiles",
-        label: "Changed Files",
+        label: t("reports.changedFiles"),
         comparison: report.value.comparison.changedFiles,
         foot: report.value.totals.changedFilesOversizedSessions
           ? t("common.notTheSameAsGitOversized", { count: report.value.totals.changedFilesOversizedSessions })
@@ -384,9 +481,13 @@ export const useReportsStore = defineStore("reports", () => {
     ];
   });
 
-  watch(synthesisQuery.data, () => {
-    selectedSummaryId.value = "";
-  });
+  // A picked version holds until the current one changes: a refetch that only repeats it must not take the reader back.
+  watch(
+    () => reportSynthesisState.value?.summary?.id,
+    () => {
+      selectedSummaryId.value = "";
+    },
+  );
   watch(
     () => (reportSessionsQuery.isPlaceholderData.value ? undefined : reportSessionsQuery.data.value?.pageInfo.page),
     (loadedPage) => {
@@ -398,6 +499,14 @@ export const useReportsStore = defineStore("reports", () => {
 
   function setReportsActive(active: boolean): void {
     reportsActive.value = active;
+  }
+
+  function setReportTrendActive(active: boolean): void {
+    reportTrendActive.value = active;
+  }
+
+  function setReportDecisionsActive(active: boolean): void {
+    reportDecisionsActive.value = active;
   }
 
   function customRangeProblem(): string {
@@ -467,6 +576,7 @@ export const useReportsStore = defineStore("reports", () => {
   }
 
   function selectReportSynthesisVersion(summary: ReportSummary): void {
+    linkedSummaryId.value = "";
     selectedSummaryId.value = summary.id;
   }
 
@@ -564,6 +674,8 @@ export const useReportsStore = defineStore("reports", () => {
         reportSynthesisActionError.value = "reason" in result ? result.reason : t("reports.thisReportVersionCannotBe");
         return;
       }
+      // Removed by the reader, so there is nothing to explain.
+      if (linkedSummaryId.value === summary.id) linkedSummaryId.value = "";
       useToast().showToast(t("reports.reportVersionRemoved"));
     } catch (error) {
       reportSynthesisActionError.value = errorMessage(error, t("reports.couldNotRemoveTheReport"));
@@ -644,6 +756,8 @@ export const useReportsStore = defineStore("reports", () => {
     reportSessionLoading,
     reportSynthesisRequest,
     reportSynthesisSummary,
+    linkedSummaryId,
+    reportSynthesisLinkUnavailable,
     reportSynthesisOtherZoneSummary,
     reportSynthesisForeignZone,
     reportSynthesisCalendarKey,
@@ -657,6 +771,11 @@ export const useReportsStore = defineStore("reports", () => {
     reportSynthesisIsActive,
     reportSynthesisCanRetry,
     reportComparisons,
+    reportTrendBars,
+    reportBucketBars,
+    setReportTrendActive,
+    reportDecisionRecords,
+    setReportDecisionsActive,
     setReportsActive,
     loadReport,
     loadReportEvidence,

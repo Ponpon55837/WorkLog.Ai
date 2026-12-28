@@ -12,11 +12,16 @@ const RESPELLED = /[\\\p{Surrogate}]|\/\/|(?:^|\/)\.(?:\/|$)/u;
 /** What Unicode composition can change. */
 const BEYOND_ASCII = /[\u0080-\uffff]/;
 
-function respell(spelling: string): string {
+/** The spelling with well-formed UTF-16 and single `/` separators only. */
+function withOneSeparator(spelling: string): string {
   return spelling
     .replace(/\p{Surrogate}/gu, "\ufffd")
     .replace(/\\/g, "/")
-    .replace(/\/{2,}/g, "/")
+    .replace(/\/{2,}/g, "/");
+}
+
+function respell(spelling: string): string {
+  return withOneSeparator(spelling)
     .split("/")
     .filter((segment) => segment !== ".")
     .join("/");
@@ -40,4 +45,24 @@ export function pathExact(spelling: string): string | undefined {
  */
 export function pathKey(exact: string): string {
   return BEYOND_ASCII.test(exact) ? exact.normalize("NFC").toLowerCase().normalize("NFC") : exact.toLowerCase();
+}
+
+/** Final sigma as sigma; stored keys keep both, so a filter folds them as it reads. */
+function foldSigma(key: string): string {
+  return key.replace(/\u03c2/g, "\u03c3");
+}
+
+/**
+ * What a typed path filter looks for inside a `pathKey`: the same separators and case, without its `.` segments or
+ * the `/` it may start with. Its end stays as typed: a trailing `/` names a folder, a trailing `.` may begin a name. Final sigma is written `\u03c3`, so the key it is sought in
+ * has to be folded by the same rule (`foldSigma`): which of the two forms lower-casing gives depends on the next letter.
+ */
+export function pathNeedle(spelling: string): string {
+  return foldSigma(
+    pathKey(
+      withOneSeparator(spelling)
+        .replace(/(^|\/)(?:\.\/)+/g, "$1")
+        .replace(/^\//, ""),
+    ),
+  );
 }

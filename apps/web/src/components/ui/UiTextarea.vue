@@ -45,9 +45,9 @@ const describedBy = useFieldDescription();
 }
 
 .ui-textarea:focus {
-  border-color: var(--accent-emphasis);
+  border-color: var(--accent);
   outline: 0;
-  box-shadow: inset 0 0 0 1px var(--accent-emphasis);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .ui-textarea.mono {

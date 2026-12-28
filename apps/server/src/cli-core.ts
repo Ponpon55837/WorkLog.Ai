@@ -40,7 +40,7 @@ import {
   type RestorePathRemap,
 } from "@work-intelligence/storage";
 import { commandName } from "@work-intelligence/shared";
-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import { createStorageRiskClassifier, upgradeAllowedAt } from "@work-intelligence/shared/storage-risk-node";

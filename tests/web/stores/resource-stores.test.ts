@@ -515,6 +515,24 @@ describe("resource stores", () => {
     expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(2);
   });
 
+  it("keeps the history on screen while it is read again in the background", async () => {
+    const store = useKnowledgeStore();
+    await store.loadKnowledgeHistory("knowledge-1", "/projects/alpha");
+    let answer = (): void => {};
+    harness.setResponder((request) =>
+      request.url.pathname === "/api/knowledge/knowledge-1/history"
+        ? new Promise((resolve) => (answer = () => resolve(resourceResponder(request))))
+        : resourceResponder(request),
+    );
+    const reread = useQueryCache().invalidateQueries({ key: queryKeys.knowledge.history });
+    await vi.waitFor(() => expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(2));
+    // Loading would take the open sections away, and they would come back closed.
+    expect(store.knowledgeHistoryLoading).toBe(false);
+    expect(store.knowledgeHistory).toHaveLength(1);
+    answer();
+    await reread;
+  });
+
   it("loads Knowledge, history, and candidates, then refreshes the active list after an edit", async () => {
     const store = useKnowledgeStore();
     await store.loadKnowledge();

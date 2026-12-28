@@ -825,10 +825,12 @@ export interface ThreadMember extends ThreadSessionRef {
   completedAt: string;
   projectId: string;
   projectName: string;
-  verificationStatus: ReportVerificationStatus;
+  verificationStatus: SessionVerificationFilter;
   layer: ThreadLayer;
   openItemCount: number;
   pendingDecisionCount: number;
+  /** The latest member's verification gaps, only when the first page of what the thread owes cannot hold them all. */
+  gapCount?: number;
   rejectedDecisionCount: number;
   continuedByCount: number;
   knowledgeCount: number;
@@ -853,8 +855,9 @@ export type ThreadRow = ({ kind: "session" } & ThreadMember) | ({ kind: "fold" }
 
 export interface ThreadOwedThing extends ThreadSessionRef {
   completedAt: string;
-  kind: "verification" | "decision" | "outstanding";
-  /** The verification status, or the decision's or the item's text. */
+  /** `gap`: one thing the thread's latest Session said it left unverified. */
+  kind: "verification" | "gap" | "decision" | "outstanding";
+  /** The verification status, or the gap's, the decision's or the item's text. */
   text: string;
 }
 
@@ -865,6 +868,8 @@ export interface ThreadSummary {
   latestSessionId: string;
   latestTitle: string;
   latestAt: string;
+  /** The verification a screen shows for the latest Session. */
+  latestVerificationStatus: SessionVerificationFilter;
   projectId: string;
   projectName: string;
   sessionCount: number;
@@ -1618,7 +1623,8 @@ export interface GraphNode {
   label: string;
   projectId?: string;
   sessionId?: string;
-  metadata: Record<string, string | number | boolean>;
+  /** `verification` is a Session node's, as the screens show it. */
+  metadata: Record<string, string | number | boolean> & { verification?: SessionVerificationFilter };
 }
 
 export type GraphEdgeProvenance = "recorded" | "derived";
@@ -1854,6 +1860,17 @@ export interface ReportInProgressSessions {
   sessions: ReportSpanningSession[];
 }
 
+/** What a report period did to Knowledge, in the report's project scope. */
+export interface ReportKnowledgeCounts {
+  /** Items created in the period, whatever became of them since. */
+  created: number;
+  /**
+   * Items revised in the period, each counted once: superseded (archived, with a successor of its project created in
+   * the period) or contradicted (a feedback of the period that was not withdrawn).
+   */
+  revised: number;
+}
+
 export interface WorkReport {
   outcome: "report";
   period: WorkReportPeriod;
@@ -1902,6 +1919,8 @@ export interface WorkReport {
   inProgress: ReportInProgressSessions;
   evidence: ReportEvidence[];
   evidencePageInfo: PageInfo;
+  /** Only when the reader asked for it (the Web report page). */
+  knowledge?: ReportKnowledgeCounts;
 }
 
 export interface SkippedReportResult extends Refused {
@@ -4961,6 +4980,8 @@ export interface TimelineSessionCounts {
   failed: number;
   /** Passed with at least one verification gap (also counted in `passed`). */
   partial: number;
+  /** Start records still in progress (also counted in `sessions`); left out when there are none. */
+  inProgress?: number;
 }
 
 /** One calendar day of the range: live Sessions completed that day. */
@@ -5037,13 +5058,17 @@ export interface HotspotQuery extends DateRange {
   limit?: number;
   /** Aggregate by file (default) or by the directory that contains it. */
   groupBy?: HotspotGroup;
+  /** Only files (or folders) whose path contains this text, in any case. REST asks for `from` with it. */
+  q?: string;
 }
 
 export interface HotspotSession {
   id: string;
   title: string;
   completedAt: string;
-  verificationStatus: ReportVerificationStatus;
+  verificationStatus: SessionVerificationFilter;
+  /** What this Session did to the file; missing for a folder, or when the Session did not record it. */
+  change?: ChangedFileChangeStatus;
 }
 
 export interface Hotspot {
@@ -5053,6 +5078,9 @@ export interface Hotspot {
   sessionCount: number;
   failedCount: number;
   notRunCount: number;
+  /** Passed without gaps, and passed with some; missing for files over all time, which the path index cannot tell. */
+  passedCount?: number;
+  partialCount?: number;
   lastChangedAt: string;
   recentSessions: HotspotSession[];
 }
@@ -5344,7 +5372,7 @@ export type AgentHookInstallState = "installed" | "stale" | "missing" | "disable
 
 export type AgentMcpRegistrationState = "registered" | "direct" | "other" | "missing" | "unknown";
 
-export type AgentRegistrationSource = "app" | "checkout" | "plugin";
+export type AgentRegistrationSource = "app" | "checkout";
 
 export type AgentHookStaleReason = "script-missing" | "shim-differs" | "matcher-outdated" | "shell-outdated";
 

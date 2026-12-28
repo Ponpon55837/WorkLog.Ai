@@ -183,7 +183,7 @@ describe("shell stores", () => {
   });
 
   it.each(["pending", "failed", "complete"] as const)(
-    "counts what waits without what is put away, and says beside it when a source is %s",
+    "counts what waits without what is put away, and knows whether every source was read: %s",
     async (state) => {
       harness.setResponder(() => ({
         outcome: "attention",
@@ -196,11 +196,9 @@ describe("shell stores", () => {
       const store = useDashboardStore();
       await store.loadDashboardData();
 
-      expect(store.attentionNav).toEqual({
-        value: 7,
-        tone: "attention",
-        hint: state === "complete" ? undefined : t("attention.waitingForYouIncomplete", { count: 7 }),
-      });
+      expect(store.attentionCount).toBe(7);
+      expect(store.attentionPutAway).toBe(3);
+      expect(store.attentionComplete).toBe(state === "complete");
     },
   );
 
@@ -215,7 +213,6 @@ describe("shell stores", () => {
     expect(store.attentionFailed).toBe(true);
     expect(store.attentionLoaded).toBe(false);
     expect(store.attentionComplete).toBe(false);
-    expect(store.attentionNav).toEqual({ value: 0, tone: "attention", hint: undefined });
   });
 
   it("maps system diagnostic state and stops its page query when the page closes", async () => {

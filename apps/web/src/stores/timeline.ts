@@ -57,7 +57,7 @@ export const useTimelineStore = defineStore("timeline", () => {
     query: ({ signal }) => useApi().client.getTimeline({ ...scope(), limit: TIMELINE_PAGE }, signal),
   });
   const firstPage = computed(() => (query.data.value?.outcome === "timeline" ? query.data.value : null));
-  // The server's change event invalidates the first page; its new data starts the pages over (the live contract).
+  // The server's change event invalidates the first page; the later pages are read again after it (the live contract).
   const laterPages = useCursorPages<TimelineRow>({
     key: () => [...queryKeys.views.timeline, scope()],
     firstPage: () => (firstPage.value ? rowsOf(firstPage.value) : undefined),
@@ -91,12 +91,6 @@ export const useTimelineStore = defineStore("timeline", () => {
       links: [...first.links, ...more.flatMap((item) => (item.kind === "link" ? [item.row] : []))],
     };
   });
-  /** Every live Session of the range, also those on pages not read yet. */
-  const timelineSessionTotal = computed(() => {
-    const totals = firstPage.value?.totals;
-    if (!totals) return 0;
-    return totals.days.reduce((sum, day) => sum + day.sessions, totals.completedAfterRange.sessions);
-  });
   const timelineHasMore = computed(() => laterPages.hasMore.value);
   const timelineCheckedNothing = computed(() => laterPages.checkedNothing.value);
   const timelineLoadingMore = computed(() => laterPages.loading.value);
@@ -116,7 +110,6 @@ export const useTimelineStore = defineStore("timeline", () => {
     projectId,
     range,
     timeline,
-    timelineSessionTotal,
     timelineHasMore,
     timelineCheckedNothing,
     timelineLoadingMore,

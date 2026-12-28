@@ -1,30 +1,34 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { computed } from "vue";
-import { History, RotateCcw, Sparkles, Trash2 } from "lucide-vue-next";
-import type { WorkReportPeriod, ReportSummary } from "@work-intelligence/core";
+import { PhArrowCounterClockwise, PhSparkle, PhTrash } from "@phosphor-icons/vue";
+import type { ReportSummary } from "@work-intelligence/core";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
 import { reportSynthesisInstruction, useReportsStore } from "../../stores/reports";
 import { useSessionsStore } from "../../stores/sessions";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatPointerTime, formatRelative } from "../../utils/format";
 import { requestStatus } from "../../utils/status";
 import { viewerTimeZone } from "../../utils/time-zone";
-import UiBox from "../ui/UiBox.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiLabel from "../ui/UiLabel.vue";
+import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
-import VirtualList from "../VirtualList.vue";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
-import StatusLabel from "./StatusLabel.vue";
+import ReportSourceNotices from "./ReportSourceNotices.vue";
 import SynthesisPresentation from "./SynthesisPresentation.vue";
 import { t } from "../../i18n";
 
-/** Numbers shown elsewhere on the page never come from the Agent-written synthesis. */
+/** The head of the overview article and everything about its synthesis. The numbers below never come from it. */
+defineProps<{ versionOptions: ReadonlyArray<{ value: "agent" | "raw"; label: string }> }>();
+const version = defineModel<"agent" | "raw">("version", { required: true });
+defineSlots<{
+  /** Notices about the report itself, under the title. */
+  notices(): unknown;
+  raw(): unknown;
+}>();
 const reportsStore = useReportsStore();
 const {
   report,
@@ -34,6 +38,8 @@ const {
   reportProjectId,
   reportSynthesisRequest: request,
   reportSynthesisSummary: summary,
+  linkedSummaryId,
+  reportSynthesisLinkUnavailable: linkUnavailable,
   reportSynthesisOtherZoneSummary: otherZoneSummary,
   reportSynthesisForeignZone: foreignZone,
   reportSynthesisCalendarKey: calendarKey,
@@ -73,19 +79,33 @@ useActiveRequestWatch({
   },
 });
 
-const grainHints: Record<WorkReportPeriod, string> = {
-  day: t("reports.dailyReportGroupedByTask"),
-  week: t("reports.weeklyReportGroupedByFeature"),
-  month: t("reports.monthlyReportGroupedByProject"),
-  quarter: t("reports.quarterlyReportGroupedByInitiative"),
-  year: t("reports.annualReportGroupedByMajor"),
-  custom: t("reports.customRangeGroupedByWork"),
-};
-
-/** Nothing requested and nothing saved: one line and one button instead of a card. */
+/** Nothing requested and nothing saved: one line and one button, in the open. */
 const showBanner = computed(
   () =>
-    reportSynthesisLoaded.value && !reportSynthesisError.value && !summary.value && !isActive.value && !canRetry.value,
+    reportSynthesisLoaded.value &&
+    !reportSynthesisError.value &&
+    !summary.value &&
+    !linkedSummaryId.value &&
+    !isActive.value &&
+    !canRetry.value,
+);
+/** The period's own text stands in for a synthesis there is none of, never for a linked one that is not there. */
+const showRaw = computed(() => (summary.value ? version.value === "raw" : !linkedSummaryId.value));
+/** A synthesis written from fewer Sessions than the period has now. */
+const partialCoverage = computed(() =>
+  Boolean(report.value && summary.value && summary.value.sourceSessionIds.length < report.value.totals.sessions),
+);
+const title = computed(
+  () => summary.value?.title ?? t("reports.completedTitle", { count: report.value?.totals.sessions ?? 0 }),
+);
+const coverage = computed(() =>
+  summary.value && report.value
+    ? t("reports.sourceCoverageDetail", {
+        date: formatDate(summary.value.createdAt),
+        used: summary.value.sourceSessionIds.length,
+        total: report.value.totals.sessions,
+      })
+    : "",
 );
 
 const pendingMessage = computed(() => {
@@ -102,8 +122,8 @@ const pendingMessage = computed(() => {
   return t("reports.thisReportHasNoAi");
 });
 
-function openSources(sessionIds: string[]): void {
-  void openSessionDetail(sessionIds[0], { origin: { kind: "list", ids: sessionIds } });
+function openSources(sessionIds: string[], startId = sessionIds[0]): void {
+  void openSessionDetail(startId, { origin: { kind: "list", ids: sessionIds } });
 }
 
 /** A version of the viewer's group needs no zone; another calendar's version is named by its label. */
@@ -119,239 +139,227 @@ function versionMeta(version: ReportSummary): string {
 </script>
 
 <template>
-  <div v-if="showBanner" class="synthesis__pending synthesis__banner" data-testid="report-synthesis">
-    <Sparkles :size="16" :stroke-width="1.75" aria-hidden="true" />
-    <p>{{ pendingMessage }}</p>
-    <p v-if="otherZoneSummary" class="synthesis__note" data-testid="report-synthesis-other-zone">
-      {{ t("reports.synthesisOfOtherZone", { zone: otherZoneSummary.timeZone, viewerZone: viewerTimeZone() }) }}
-      <UiButton size="sm" @click="selectReportSynthesisVersion(otherZoneSummary)">{{
-        t("reports.showSynthesisOfOtherZone", { zone: otherZoneSummary.timeZone })
-      }}</UiButton>
+  <div class="synthesis" data-testid="report-synthesis">
+    <h2 class="reader-title reader-title--major synthesis__title" data-report-title tabindex="-1">{{ title }}</h2>
+    <p v-if="summary" class="synthesis__meta">
+      {{ t("reports.synthesizedByAgent")
+      }}<time :datetime="summary.createdAt" :title="formatDate(summary.createdAt)">{{
+        formatPointerTime(summary.createdAt, true)
+      }}</time>
     </p>
-    <UiButton
-      variant="primary"
-      :icon="Sparkles"
-      :loading="reportSynthesisCreating"
-      :disabled="!report || reportSynthesisLoading"
-      @click="createReportSynthesisRequest"
+
+    <UiFlash v-if="reportSynthesisError" tone="danger">{{ reportSynthesisError }}</UiFlash>
+    <UiSkeleton
+      v-if="!reportSynthesisLoaded && !reportSynthesisError"
+      variant="text"
+      :count="3"
+      :label="t('reports.loadingSynthesis')"
+    />
+    <AgentHandoffNotice
+      v-if="reportSynthesisLoaded && !reportSynthesisError && (isActive || canRetry)"
+      :status="request ? requestStatus[request.status] : undefined"
+      :message="pendingMessage"
+      :command="isActive ? reportSynthesisInstruction() : undefined"
+      :success-message="t('reports.naturalLanguageSynthesisInstructionCopied')"
+      :cancel-label="isActive ? t('reports.cancelThisCleanup') : undefined"
+      :cancel-loading="reportSynthesisCancelling"
+      @cancel="cancelReportSynthesisRequest"
     >
-      {{ t("reports.askAgentToSynthesizeThis") }}
-    </UiButton>
-  </div>
-  <UiBox v-else data-testid="report-synthesis">
-    <template #header>
-      <UiBoxTitle :icon="Sparkles" :title="summary?.title ?? t('reports.aiReportSynthesis')">
-        <StatusLabel v-if="request" :status="requestStatus[request.status]" />
-      </UiBoxTitle>
+      <p v-if="request?.failureReason" class="synthesis__failure">{{ request.failureReason }}</p>
+      <p v-if="summary && isActive" class="synthesis__note">{{ t("reports.thePreviousSynthesisIsKept") }}</p>
+      <template v-if="canRetry" #actions>
+        <UiButton
+          variant="primary"
+          :icon="PhArrowCounterClockwise"
+          :loading="reportSynthesisRetrying"
+          :disabled="reportSynthesisLoading"
+          @click="retryReportSynthesisRequest"
+          >{{ t("reports.retryThisCleanup") }}</UiButton
+        >
+      </template>
+    </AgentHandoffNotice>
+    <UiFlash v-if="summary && foreignZone" tone="attention" data-testid="report-synthesis-foreign-zone">
+      {{ t("reports.synthesisWrittenForZone", { zone: foreignZone, viewerZone: viewerTimeZone() }) }}
+    </UiFlash>
+    <UiFlash v-if="partialCoverage" tone="attention" data-testid="report-partial-coverage">
+      {{ coverage }}
+    </UiFlash>
+    <UiFlash v-if="linkUnavailable" tone="attention" data-testid="report-link-unavailable">
+      {{ t("reports.linkedReportUnavailable") }}
+      <!-- The flash lays its body out as a grid, which would stretch a button standing in it directly. -->
+      <div>
+        <UiButton size="sm" @click="linkedSummaryId = ''">{{ t("reports.showCurrentVersion") }}</UiButton>
+      </div>
+    </UiFlash>
+    <ReportSourceNotices v-if="summary" @open-sources="openSources" />
+    <slot name="notices" />
+
+    <template v-if="showBanner">
+      <p class="synthesis__note">{{ pendingMessage }}</p>
+      <p v-if="otherZoneSummary" class="synthesis__note" data-testid="report-synthesis-other-zone">
+        {{ t("reports.synthesisOfOtherZone", { zone: otherZoneSummary.timeZone, viewerZone: viewerTimeZone() }) }}
+        <UiButton size="sm" @click="selectReportSynthesisVersion(otherZoneSummary)">{{
+          t("reports.showSynthesisOfOtherZone", { zone: otherZoneSummary.timeZone })
+        }}</UiButton>
+      </p>
+      <p v-if="report" class="synthesis__note">{{ t("reports.datesUseTimezone", { timezone: report.timezone }) }}</p>
+      <div>
+        <UiButton
+          variant="primary"
+          :icon="PhSparkle"
+          :loading="reportSynthesisCreating"
+          :disabled="!report || reportSynthesisLoading"
+          @click="createReportSynthesisRequest"
+        >
+          {{ t("reports.askAgentToSynthesizeThis") }}
+        </UiButton>
+      </div>
     </template>
 
-    <div class="synthesis">
-      <UiFlash v-if="reportSynthesisError" tone="danger">{{ reportSynthesisError }}</UiFlash>
-      <UiSkeleton
-        v-if="!reportSynthesisLoaded && !reportSynthesisError"
-        variant="text"
-        :count="3"
-        :label="t('reports.loadingSynthesis')"
-      />
-
-      <AgentHandoffNotice
-        v-if="reportSynthesisLoaded && !reportSynthesisError && (!summary || isActive || canRetry)"
-        :message="pendingMessage"
-        :command="isActive ? reportSynthesisInstruction() : undefined"
-        :success-message="t('reports.naturalLanguageSynthesisInstructionCopied')"
-        :cancel-label="isActive ? t('reports.cancelThisCleanup') : undefined"
-        :cancel-loading="reportSynthesisCancelling"
-        @cancel="cancelReportSynthesisRequest"
+    <template v-if="summary">
+      <UiDisclosure
+        flat
+        :title="t('reports.pastVersions')"
+        :count="history.length"
+        data-testid="report-synthesis-history"
       >
-        <p v-if="request?.failureReason" class="synthesis__failure">{{ request.failureReason }}</p>
-        <p v-if="summary && isActive" class="synthesis__note">{{ t("reports.thePreviousSynthesisIsKept") }}</p>
-        <template #actions>
-          <UiButton
-            v-if="canRetry"
-            variant="primary"
-            :icon="RotateCcw"
-            :loading="reportSynthesisRetrying"
-            :disabled="reportSynthesisLoading || !reportSynthesisLoaded || !!reportSynthesisError"
-            @click="retryReportSynthesisRequest"
-            >{{ t("reports.retryThisCleanup") }}</UiButton
+        <ul class="synthesis__versions" :aria-label="t('reports.reportSynthesisVersionList')">
+          <li
+            v-for="item in history"
+            :key="item.id"
+            class="synthesis__version-row"
+            data-testid="report-synthesis-version"
+            :class="{ 'is-selected': item.id === summary.id }"
           >
-          <UiButton
-            v-else-if="!isActive"
-            variant="primary"
-            :icon="Sparkles"
-            :loading="reportSynthesisCreating"
-            :disabled="!report || reportSynthesisLoading || !reportSynthesisLoaded || !!reportSynthesisError"
-            @click="createReportSynthesisRequest"
-          >
-            {{ summary ? t("reports.reSynthesizeThisReport") : t("reports.askAgentToSynthesizeThis") }}
-          </UiButton>
-        </template>
-      </AgentHandoffNotice>
-
-      <template v-if="summary">
-        <UiFlash v-if="foreignZone" tone="attention" data-testid="report-synthesis-foreign-zone">
-          {{ t("reports.synthesisWrittenForZone", { zone: foreignZone, viewerZone: viewerTimeZone() }) }}
-        </UiFlash>
-        <SynthesisPresentation
-          :summary="summary"
-          :theme-hint="grainHints[summary.period]"
-          @open-sources="openSources"
-        />
-        <UiFlash v-if="report" :title="t('reports.sourceCoverage')" data-testid="report-source-coverage">
-          {{
-            t("reports.sourceCoverageDetail", {
-              date: formatDate(summary.createdAt),
-              used: summary.sourceSessionIds.length,
-              total: report.totals.sessions,
-            })
-          }}
-        </UiFlash>
-        <div class="synthesis__footer">
-          <UiLabel>{{ t("reports.sourceSessions", { length: summary.sourceSessionIds.length }) }}</UiLabel>
-          <UiLabel
-            >{{ summary.generatedByAgent
-            }}<template v-if="summary.generatedByModel"> · {{ summary.generatedByModel }}</template></UiLabel
-          >
-          <UiLabel>prompt {{ summary.promptVersion }}</UiLabel>
-          <time :datetime="summary.createdAt" :title="formatDate(summary.createdAt)">{{
-            formatRelative(summary.createdAt)
-          }}</time>
-          <UiButton
-            v-if="!isActive && !canRetry"
-            class="synthesis__rerun"
-            :disabled="!report || reportSynthesisLoading || !reportSynthesisLoaded || !!reportSynthesisError"
-            size="sm"
-            :icon="Sparkles"
-            :loading="reportSynthesisCreating"
-            @click="createReportSynthesisRequest"
-            >{{ t("reports.regenerateSynthesis") }}</UiButton
-          >
-        </div>
-        <UiDisclosure
-          v-if="history.length > 1"
-          :icon="History"
-          :title="t('reports.pastVersions')"
-          :count="history.length"
-          data-testid="report-synthesis-history"
-        >
-          <VirtualList
-            class="synthesis__versions"
-            :items="history"
-            :enabled="true"
-            :estimate-item-height="64"
-            max-height="min(28vh, 240px)"
-            :label="t('reports.reportSynthesisVersionList')"
-          >
-            <template #default="{ item: version }">
-              <div
-                class="synthesis__version-row"
-                data-testid="report-synthesis-version"
-                :class="{ 'is-selected': version.id === summary.id }"
-              >
-                <button
-                  type="button"
-                  class="synthesis__version"
-                  :aria-pressed="version.id === summary.id"
-                  @click="selectReportSynthesisVersion(version)"
+            <button
+              type="button"
+              class="synthesis__version"
+              :aria-pressed="item.id === summary.id"
+              @click="selectReportSynthesisVersion(item)"
+            >
+              <strong>{{ item.title }}</strong>
+              <small>{{ versionMeta(item) }}</small>
+            </button>
+            <UiIconButton
+              :icon="PhTrash"
+              :label="t('reports.removeVersion', { title: item.title })"
+              size="sm"
+              variant="danger"
+              @click="deleteReportSynthesisVersion(item)"
+            />
+          </li>
+        </ul>
+      </UiDisclosure>
+      <SynthesisPresentation
+        :summary="summary"
+        :sessions="report?.sessions ?? []"
+        :show-body="version === 'agent'"
+        @open-sources="openSources"
+      >
+        <template #between>
+          <UiDisclosure flat :title="t('reports.regenerateSection')" data-testid="report-regenerate">
+            <div class="synthesis__regenerate">
+              <p class="synthesis__note">
+                {{ t("reports.regenerateKeeps") }}
+                <template v-if="report">{{ t("reports.datesUseTimezone", { timezone: report.timezone }) }}</template>
+              </p>
+              <div v-if="!isActive && !canRetry">
+                <UiButton
+                  :icon="PhSparkle"
+                  :loading="reportSynthesisCreating"
+                  :disabled="!report || reportSynthesisLoading || !reportSynthesisLoaded || !!reportSynthesisError"
+                  @click="createReportSynthesisRequest"
                 >
-                  <strong>{{ version.title }}</strong>
-                  <small>{{ versionMeta(version) }}</small>
-                </button>
-                <UiIconButton
-                  :icon="Trash2"
-                  :label="t('reports.removeVersion', { title: version.title })"
-                  size="sm"
-                  variant="danger"
-                  @click="deleteReportSynthesisVersion(version)"
-                />
+                  {{ t("reports.reSynthesizeThisReport") }}
+                </UiButton>
               </div>
-            </template>
-          </VirtualList>
-        </UiDisclosure>
-      </template>
-    </div>
-  </UiBox>
+              <p v-if="report" class="synthesis__note" data-testid="report-source-coverage">
+                {{ t("reports.sourceCoverage") }}：{{ coverage }}
+              </p>
+              <p class="synthesis__note">
+                {{ t("reports.sourceSessions", { length: summary.sourceSessionIds.length }) }} ·
+                {{ summary.generatedByAgent
+                }}<template v-if="summary.generatedByModel"> · {{ summary.generatedByModel }}</template>
+              </p>
+            </div>
+          </UiDisclosure>
+          <div class="synthesis__switch">
+            <UiSegmentedControl v-model="version" :options="versionOptions" :label="t('reports.reportVersion')" />
+          </div>
+        </template>
+      </SynthesisPresentation>
+    </template>
+    <slot v-if="showRaw" name="raw" />
+  </div>
 </template>
 
 <style scoped>
 .synthesis {
   display: grid;
   gap: var(--space-4);
-  padding: var(--space-4);
-}
-
-.synthesis__pending {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.synthesis__banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
-  border: 1px solid var(--border-muted);
-  background: var(--bg-surface);
-}
-
-.synthesis__banner > p {
-  flex: 1 1 280px;
   min-width: 0;
 }
 
-.synthesis__banner > svg {
-  flex: none;
+.synthesis__title {
+  text-wrap: balance;
 }
 
+.synthesis__title:focus {
+  outline: none;
+}
+
+.synthesis__meta,
 .synthesis__failure,
 .synthesis__note {
   margin: 0;
   font-size: var(--text-sm);
 }
 
-.synthesis__failure {
-  color: var(--danger);
-}
-
+.synthesis__meta,
 .synthesis__note {
   color: var(--fg-muted);
 }
 
-.synthesis__footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
+.synthesis__failure {
+  color: var(--danger);
 }
 
-.synthesis__rerun {
-  margin-left: auto;
+.synthesis__meta {
+  margin-top: calc(-1 * var(--space-1));
+  font-size: var(--text-md);
+}
+
+/* The three folds over the report stand together, clear of its title. */
+.synthesis > [data-testid="report-synthesis-history"] {
+  margin-top: var(--space-4);
+  margin-bottom: calc(-1 * var(--space-3));
+}
+
+.synthesis .ui-disclosure[data-testid="report-regenerate"] {
+  margin-top: 0;
+}
+
+.synthesis__regenerate {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.synthesis__switch {
+  display: flex;
+  margin-top: var(--space-2);
 }
 
 .synthesis__versions {
   margin: 0;
   padding: 0;
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius);
-}
-
-.synthesis__versions :deep(.virtual-list-item + .virtual-list-item) {
-  border-top: 1px solid var(--border-muted);
+  list-style: none;
 }
 
 .synthesis__version-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-2);
 }
 
 .synthesis__version-row.is-selected {
@@ -368,10 +376,11 @@ function versionMeta(version: ReportSummary): string {
   background: none;
   color: var(--fg);
   text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .synthesis__version small {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

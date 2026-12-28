@@ -10,7 +10,7 @@ import {
   verifyInstanceProof,
 } from "../../packages/shared/src/instance-proof.js";
 import { probeLoopbackPort } from "../../packages/shared/src/loopback-port.js";
-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { BarrierSandbox, freePort, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
 
 const ENTRY = "tests/helpers/desktop-child-entry.ts";

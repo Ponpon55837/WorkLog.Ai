@@ -105,7 +105,8 @@ function acceptCandidate(candidate: KnowledgeCandidate, refreshProjectRoot?: str
   return decide(candidate, "accept", refreshProjectRoot);
 }
 
-async function rejectCandidate(candidate: KnowledgeCandidate, refreshProjectRoot?: string): Promise<void> {
+/** Resolves true when the candidate was rejected. */
+async function rejectCandidate(candidate: KnowledgeCandidate, refreshProjectRoot?: string): Promise<boolean> {
   const confirmed = await confirmAction({
     title: t("knowledge.rejectThisCandidate"),
     message: t("knowledge.willNotBecomeKnowledgeAnd", {
@@ -114,7 +115,7 @@ async function rejectCandidate(candidate: KnowledgeCandidate, refreshProjectRoot
     confirmLabel: t("knowledge.reject"),
     danger: true,
   });
-  if (confirmed) await decide(candidate, "reject", refreshProjectRoot);
+  return confirmed && (await decide(candidate, "reject", refreshProjectRoot));
 }
 
 function openCandidateEditor(candidate: KnowledgeCandidate): void {

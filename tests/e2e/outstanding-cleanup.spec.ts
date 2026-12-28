@@ -151,7 +151,8 @@ test("shows applied Agent verdicts, reopens items individually and in a batch, a
     .first()
     .click();
   await expect(panel).toBeHidden();
-  await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toContainText(
+  // Beside the open items the Session is a column of the page, not a dialog over it.
+  await expect(page.getByRole("region", { name: tt("session.sessionDetails") })).toContainText(
     "Cleanup verified evidence",
   );
 });
@@ -308,14 +309,7 @@ test("preserves outstanding reading position when SSE refreshes the same item ID
   });
   expect(response.ok()).toBe(true);
   await refreshed;
-  await expect(
-    list
-      .getByRole("button", {
-        name: tt("outstanding.openSourceSession", { sourceSessionTitle: "Updated source" }),
-        exact: true,
-      })
-      .first(),
-  ).toBeVisible();
+  await expect(list.getByTestId("outstanding-item").first()).toContainText("Updated source");
   await expect(list).toHaveJSProperty("scrollTop", 240);
 });
 

@@ -12,10 +12,7 @@ import {
   publishIntegrationRecord,
   readIntegrationRecord,
 } from "../../packages/desktop-core/src/integration/index.js";
-import {
-  configDirectory,
-  parseDesktopIntegration,
-} from "../../plugins/work-intelligence/scripts/desktop-integration.mjs";
+import { configDirectory, parseDesktopIntegration } from "../../scripts/entry/desktop-integration.mjs";
 
 let directory = "";
 
@@ -209,7 +206,7 @@ describe("where the record lives", () => {
   });
 });
 
-describe("the validation rules of the App and of the plugin script", () => {
+describe("the validation rules of the App and of the dependency-free script", () => {
   const platforms: NodeJS.Platform[] = ["linux", "win32"];
   const corpus: Array<[string, (platform: NodeJS.Platform) => string, boolean]> = [
     ["a valid record", (platform) => recordText(platform), true],
@@ -254,7 +251,7 @@ describe("the validation rules of the App and of the plugin script", () => {
     for (const [name, text, valid] of corpus) {
       const input = text(platform);
       expect(parseIntegrationRecord(input, platform) !== undefined, `App: ${name}`).toBe(valid);
-      expect(parseDesktopIntegration(input, platform) !== undefined, `plugin: ${name}`).toBe(valid);
+      expect(parseDesktopIntegration(input, platform) !== undefined, `script: ${name}`).toBe(valid);
     }
   });
 

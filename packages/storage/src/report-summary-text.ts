@@ -1,6 +1,6 @@
 import type { ReportInsightKind, VerificationSummary, WorkReport } from "@work-intelligence/core";
 
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 
 interface SummaryParams {
   from: string;

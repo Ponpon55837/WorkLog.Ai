@@ -2,11 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  isDisplayLanguage,
-  readDisplayLanguage,
-  writeDisplayLanguage,
-} from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { isDisplayLanguage, readDisplayLanguage, writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { execBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
 
@@ -63,7 +59,7 @@ describe("reading the display language", () => {
   // In a process of its own, under a time limit: a blocking open of a FIFO would hang the test's own thread.
   it.skipIf(!posix)("answers at once for a FIFO in the file's place", commands(2), () => {
     execBounded("mkfifo", [file]);
-    const module = new URL("../../plugins/work-intelligence/scripts/display-language.mjs", import.meta.url).href;
+    const module = new URL("../../scripts/entry/display-language.mjs", import.meta.url).href;
     const code = `import { readDisplayLanguage } from ${JSON.stringify(module)}; console.log(String(readDisplayLanguage()));`;
     const output = execBounded(process.execPath, ["--input-type=module", "-e", code], {
       env: { ...process.env, ...environment },
@@ -106,7 +102,7 @@ describe("writing the display language", () => {
 });
 
 describe("the language of a process without a request", () => {
-  const module = new URL("../../plugins/work-intelligence/scripts/display-language.mjs", import.meta.url).href;
+  const module = new URL("../../scripts/entry/display-language.mjs", import.meta.url).href;
   const code = `import { processLanguage, systemLanguage } from ${JSON.stringify(module)}; console.log(systemLanguage(), processLanguage());`;
   // Intl reads the locale when the process starts, so each one is a process of its own.
   const read = (LANG: string): string =>

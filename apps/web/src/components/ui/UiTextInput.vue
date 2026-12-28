@@ -13,6 +13,7 @@ withDefaults(
     mono?: boolean;
     maxlength?: number;
     required?: boolean;
+    disabled?: boolean;
     autofocus?: boolean;
   }>(),
   { type: "text", size: "md" },
@@ -36,8 +37,15 @@ defineExpose({ focus: () => input.value?.focus() });
 </script>
 
 <template>
-  <span :class="['ui-text-input', `ui-text-input--${size}`]" @click="focusFromWrapper">
-    <component :is="icon" v-if="icon" :size="16" :stroke-width="1.75" class="ui-text-input__icon" aria-hidden="true" />
+  <span
+    :class="[
+      'ui-text-input',
+      `ui-text-input--${size}`,
+      { 'ui-text-input--bare': !icon && !$slots.prefix && !$slots.suffix },
+    ]"
+    @click="focusFromWrapper"
+  >
+    <component :is="icon" v-if="icon" :size="18" class="ui-text-input__icon" aria-hidden="true" />
     <slot name="prefix" />
     <input
       ref="input"
@@ -48,6 +56,7 @@ defineExpose({ focus: () => input.value?.focus() });
       :aria-describedby="describedBy"
       :maxlength="maxlength"
       :required="required"
+      :disabled="disabled"
       :data-autofocus="autofocus || undefined"
       :class="{ mono }"
     />
@@ -63,9 +72,9 @@ defineExpose({ focus: () => input.value?.focus() });
   min-width: 0;
   height: var(--control-height);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  background: var(--bg-surface);
+  background: var(--bg-muted);
   color: var(--fg-muted);
   cursor: text;
 }
@@ -77,11 +86,6 @@ defineExpose({ focus: () => input.value?.focus() });
 
 .ui-text-input.ui-text-input--sm input {
   font-size: var(--text-sm);
-}
-
-.ui-text-input:focus-within {
-  border-color: var(--accent-emphasis);
-  box-shadow: inset 0 0 0 1px var(--accent-emphasis);
 }
 
 .ui-text-input input {
@@ -97,8 +101,33 @@ defineExpose({ focus: () => input.value?.focus() });
   color-scheme: dark;
 }
 
+/* With nothing beside it, the field itself is the box. */
+.ui-text-input--bare,
+.ui-text-input--bare.ui-text-input--sm {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.ui-text-input--bare input {
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+}
+
+.ui-text-input--bare.ui-text-input--sm input {
+  padding: 0 var(--space-2);
+}
+
+.ui-text-input:not(.ui-text-input--bare):focus-within,
+.ui-text-input--bare input:focus {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 .ui-text-input input::placeholder {
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 .ui-text-input input.mono {

@@ -1,26 +1,29 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { provide, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import type { ApiHealth } from "../../api/client";
 import UiConfirmHost from "../ui/UiConfirmHost.vue";
 import UiToastHost from "../ui/UiToastHost.vue";
-import AppHeader from "./AppHeader.vue";
 import AppSidebar from "./AppSidebar.vue";
+import ShellKeyHints from "./ShellKeyHints.vue";
+import { openSearchKey } from "./navigation";
 import { useNavigationProgress } from "../../composables/useNavigationProgress";
+import { useReaderFullKeys } from "../../composables/useShellKeys";
 import { t } from "../../i18n";
 
 defineProps<{
   refreshing?: boolean;
-  appHealth?: ApiHealth | null;
-  counts?: Partial<Record<string, { value: number; tone?: "default" | "attention"; hint?: string }>>;
+  counts?: Partial<Record<string, number>>;
+  trouble?: string;
 }>();
 const emit = defineEmits<{ refresh: []; search: [] }>();
 
 const route = useRoute();
 const navigating = useNavigationProgress();
+useReaderFullKeys();
 
-const menuOpen = ref(false);
 const main = ref<HTMLElement | null>(null);
+
+provide(openSearchKey, () => emit("search"));
 
 // <main> is the scroll container, so router scrollBehavior (window) cannot reset it. A path change starts at the top;
 // query-only changes keep position.
@@ -42,21 +45,21 @@ watch(
     >
       <span></span>
     </div>
-    <AppHeader
-      :refreshing="refreshing"
-      :menu-open="menuOpen"
-      @refresh="emit('refresh')"
-      @search="emit('search')"
-      @toggle-menu="menuOpen = !menuOpen"
-    />
-    <div class="app-shell__body">
-      <AppSidebar :open="menuOpen" :counts="counts" :app-health="appHealth" @close="menuOpen = false" />
+    <div class="app-shell__frame">
+      <AppSidebar
+        :counts="counts"
+        :refreshing="refreshing"
+        :trouble="trouble"
+        @search="emit('search')"
+        @refresh="emit('refresh')"
+      />
       <main id="main" ref="main" class="app-shell__main" tabindex="-1">
         <div class="app-shell__content">
           <slot />
         </div>
       </main>
     </div>
+    <ShellKeyHints />
     <slot name="overlays" />
     <UiConfirmHost />
     <UiToastHost />
@@ -65,11 +68,17 @@ watch(
 
 <style scoped>
 .app-shell {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--header-height) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   height: 100vh;
   height: 100dvh;
+}
+
+.app-shell__frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .app-shell__progress {
@@ -97,16 +106,17 @@ watch(
   outline: none;
 }
 
-.app-shell__body {
-  display: flex;
-  min-height: 0;
-}
-
 .app-shell__main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+
+/* A page of columns never scrolls here, so it keeps no room for this scrollbar and reaches the window's edge. */
+.app-shell__main:has(.workbench) {
+  scrollbar-gutter: auto;
 }
 
 .app-shell__content {
@@ -115,6 +125,12 @@ watch(
 
 .app-shell__content:has(.virtual-list-fit-viewport-to-panel-shared-fill) {
   padding-bottom: var(--space-6);
+}
+
+@media (min-width: 1280px) {
+  .app-shell__frame {
+    flex-direction: row;
+  }
 }
 
 @media (max-width: 959px) {
@@ -127,5 +143,25 @@ watch(
   .app-shell__content {
     padding: var(--space-4) var(--space-4) var(--space-12);
   }
+}
+
+/* A page whose list column has the search box does not offer it in the navigation as well. */
+.app-shell:has(.workbench__find) :deep(.app-sidebar__search) {
+  display: none;
+}
+
+/* A Workbench page fills the window and its columns scroll, not the page. */
+.app-shell__content:has(.workbench) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+}
+
+.app-shell__content:has(.workbench) :deep(.page-view) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 </style>

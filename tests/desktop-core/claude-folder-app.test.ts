@@ -37,6 +37,7 @@ vi.mock("../../apps/desktop/src/renderer/repair/focus.js", () => ({
   captureFocus: () => null,
   restoreSnapshot: () => undefined,
 }));
+vi.mock("../../apps/desktop/src/renderer/repair/page-bar.js", () => ({ pageBar: () => fake() }));
 vi.mock("../../apps/desktop/src/renderer/repair/dom.js", () => ({
   element: (_tag: string, options: { text?: string } = {}, children: FakeNode[] = []) => fake(options.text, children),
   section: (_title: unknown, ...children: FakeNode[]) => fake(undefined, children),

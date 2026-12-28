@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { X } from "lucide-vue-next";
+import { PhX } from "@phosphor-icons/vue";
 import UiIconButton from "./UiIconButton.vue";
 
 defineProps<{ title: string; closeLabel: string }>();
@@ -14,7 +14,7 @@ const emit = defineEmits<{ close: [] }>();
       <h2 class="ui-side-panel-header__title">{{ title }}</h2>
       <div class="ui-side-panel-header__actions">
         <slot name="actions" />
-        <UiIconButton :icon="X" :label="closeLabel" @click="emit('close')" />
+        <UiIconButton :icon="PhX" :label="closeLabel" @click="emit('close')" />
       </div>
     </div>
     <div v-if="$slots.default" class="ui-side-panel-header__body"><slot /></div>

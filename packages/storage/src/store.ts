@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { relative } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import {
   parseInstant,
   listTextOf,
@@ -1747,8 +1747,11 @@ export class WorkIntelligenceStore {
       const { report, range, risks = [], evidenceRows } = this.reportReader.readReport(options);
       if (report.outcome !== "report") return { report };
       const { language } = options;
+      const answer = this.withHotspotRisks(reportInLanguage(report, risks, language), range, language);
       return {
-        report: this.withHotspotRisks(reportInLanguage(report, risks, language), range, language),
+        report: options.knowledgeCounts
+          ? { ...answer, knowledge: this.reportReader.knowledgeCounts(range!, report.project?.id) }
+          : answer,
         evidenceRows,
       };
     });
@@ -1761,7 +1764,14 @@ export class WorkIntelligenceStore {
    */
   private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"], language: DisplayLanguage): WorkReport {
     const hotspots = this.hotspots.hotspots(
-      { projectId: report.project?.id, range, limit: REPORT_HOTSPOT_LIMIT, groupBy: "file", finishedOnly: true },
+      {
+        projectId: report.project?.id,
+        range,
+        limit: REPORT_HOTSPOT_LIMIT,
+        groupBy: "file",
+        finishedOnly: true,
+        outcomes: false,
+      },
       new Map(report.projects.map((project) => [project.projectId, project.projectName])),
     );
     const risks = hotspots.items
@@ -2517,9 +2527,10 @@ export class WorkIntelligenceStore {
     const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
     if (isCalendarRangeIssue(range)) return range;
     const groupBy = query.groupBy ?? "file";
+    const q = query.q?.trim() || undefined;
     const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
     this.hotspots.catchUp(this.readOnly);
-    const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy }));
+    const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy, q }));
     return {
       outcome: "hotspots",
       groupBy,

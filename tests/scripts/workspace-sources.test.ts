@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
-import { workspaceSources } from "../../scripts/build-plugin.mjs";
+import { workspaceSources } from "../../scripts/bundle.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -27,7 +27,7 @@ function builtExports(): Array<{ specifier: string; source: string }> {
   });
 }
 
-/** Bundles one module that imports `specifiers`, resolved as the plugin's bundle resolves them. */
+/** Bundles one module that imports `specifiers`, resolved as the standalone bundle resolves them. */
 function bundle(specifiers: string[]): Promise<{ metafile: { inputs: Record<string, unknown> } }> {
   return build({
     stdin: {

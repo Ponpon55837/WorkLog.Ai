@@ -8,7 +8,7 @@ import {
   missingStartedAtReason,
   reminderWithStart,
 } from "../../apps/mcp/src/finalize-reminder-core.js";
-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { hookSandbox } from "../helpers/hook-sandbox.js";
 import { commands } from "../helpers/process-limit.js";
 

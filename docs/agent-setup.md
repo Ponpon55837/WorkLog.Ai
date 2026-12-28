@@ -13,9 +13,9 @@ Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude
 - **有衝突時**：衝突只擋住它所屬的項目，其他項目照常寫入。項目分為三份 skill 檔（各自一項）、Codex 的 MCP 註冊與 hooks、Claude Code 的 MCP 註冊與 hooks；同一個 Agent 的註冊與 hooks 一起寫入或一起保留。預覽與套用結果會列出保留未動的項目和原因，該 Agent 若已有 App 寫入的內容，卡片顯示「設定衝突」並列出項目名稱。只是因為你手動加入的註冊或 hook 而保留時（App 在那裡沒有寫過自己的），卡片不算衝突。處理原因後再預覽並套用即可。
 - **不能安全改寫的檔案**：下列檔案需要改寫時，整個檔案保留原樣，所屬項目算衝突：含有不是 UTF-8 的位元組；JSON 有重複的鍵，或重新寫入後會和原本寫的不一樣的數字（例如很大的整數、小數位很多的數字、`1e-400`、`-0`）。資料夾無法寫入時，裡面的項目同樣保留，其他項目照常寫入。
 - **整批衝突**：以下情況什麼都不寫入：安裝紀錄讀不懂、App 內附的 skill 讀不到，或啟動器與 hook 指令稿的路徑不能使用。
-- **復原**：「復原上次變更」依記錄把檔案還原成套用前的樣子。若檔案在套用後又被 Agent 改寫，App 只撤銷它自己加入的部分，其他內容保留。Codex 的 `config.toml` 例外：檔案在套用後沒有再被改過時，逐位元組還原成套用前的樣子；被 Codex 改寫過時，只有在套用前還沒有這個 MCP 伺服器的情況下，才依下一節「移除」的同一條規則拿掉整個伺服器。套用前就已有這個伺服器（例如 App 更新了路徑、接手了手動設定，或補上只剩工具核准的伺服器表），App 不會刪掉它，會回報需要手動處理，套用前的內容在備份裡。
-- **測試連線**：卡片可以測試 MCP 伺服器能否啟動並回應。
-- **移除**：「移除 Agent 設定」使用與設定相同的預覽與確認步驟，只移除 App 加入的內容。有衝突的項目（例如安裝後被改過的 skill 檔）保留原狀，安裝紀錄也留著，處理後可以再移除一次；其他項目照常移除。
+- **復原**：右上角三個點裡的「復原上次變更」依記錄把檔案還原成套用前的樣子。若檔案在套用後又被 Agent 改寫，App 只撤銷它自己加入的部分，其他內容保留。Codex 的 `config.toml` 例外：檔案在套用後沒有再被改過時，逐位元組還原成套用前的樣子；被 Codex 改寫過時，只有在套用前還沒有這個 MCP 伺服器的情況下，才依下一節「移除」的同一條規則拿掉整個伺服器。套用前就已有這個伺服器（例如 App 更新了路徑、接手了手動設定，或補上只剩工具核准的伺服器表），App 不會刪掉它，會回報需要手動處理，套用前的內容在備份裡。
+- **測試連線**：三個點裡的「測試連線」會測試 MCP 伺服器能否啟動並回應。
+- **移除**：三個點裡的「移除 Agent 設定」使用與設定相同的預覽與確認步驟，只移除 App 加入的內容。有衝突的項目（例如安裝後被改過的 skill 檔）保留原狀，安裝紀錄也留著，處理後可以再移除一次；其他項目照常移除。
 - **使用的資料庫**：App 寫入的設定會指向 App 管理的 launcher。App 換資料庫時，MCP 與 hook 會一起跟著換。
 
 ### 卡片狀態
@@ -26,7 +26,7 @@ Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude
 | 已設定，待確認 | 設定已寫入，但 Agent 還沒有使用過工具 | 在 Agent 對話中，對一個記錄中的專案問一句話，例如「這個專案有在 Work Intelligence 記錄嗎？」 |
 | 需要重新連線 | Agent 載入的是舊版伺服器 | 關閉該 Agent 的對話，再重新開啟 |
 | 設定衝突 | App 無法安全地改寫其中某個項目；卡片列出項目名稱 | 按「預覽變更」看原因，依原因手動整理那段設定或檔案 |
-| 由其他方式管理 | 設定來自 plugin 或其他安裝方式 | 依卡片說明；App 不會改動你的 plugin |
+| 由其他方式管理 | 設定是你手動加入的，或由其他工具寫入 | 依卡片說明；要交給 App 時按「改由桌面 App 管理…」 |
 | 需要信任／授權 | Agent 還需要你先信任或授權 Work Intelligence | 依 Agent 的提示完成信任或授權 |
 | 執行環境不相容 | 本機的執行環境版本不符合要求 | 依卡片說明更新執行環境，再預覽並套用 |
 | 尚未設定 | 還沒有寫入 | 按「預覽變更」再「套用變更」 |
@@ -137,40 +137,48 @@ hook 指令是一行文字，意思由解析它的 shell 決定。App 在 Window
 ### Windows 上的 Claude Code hook
 
 - **需要 Claude Code 2.1.84 以上，提醒才會出現；更舊的版本不會提醒，也不會擋住工作。** 2.1.84 是第一個能依設定用 PowerShell 執行 hook 的版本；2.1.81 到 2.1.83 認得這個設定但拒絕執行（讀自 npm 上各版本的套件內容，2026-12-24 查詢）。2.1.80 以前不認得這個設定，會交給 bash 執行；指令開頭讓 bash 直接放行。App 看不到 Claude Code 的版本，症狀見[疑難排解](troubleshooting.md#windows-上-claude-code-的保存提醒沒有出現)。
-- **舊版 App 寫入的格式**在卡片上顯示「需要更新」。在「Agent」分頁按「預覽變更」，再按「套用變更」，App 會原地換成新格式。你改過的項目不會被覆蓋，預覽會列出衝突。以「改由桌面 App 管理…」接手的 hook 若已是舊格式，「套用變更」不會改寫它：按「移除 Agent 設定」，再重新預覽並套用；這樣寫回的是 App 的預設內容，不會保留原本的 `timeout`。手動寫的舊格式 hook（指向 App 的啟動器）不會被改寫，也不會在旁邊再加一份：預覽列出衝突，刪掉該項目後再預覽並套用。
+- **舊版 App 寫入的格式**在卡片上顯示「需要更新」。在「Agent」分頁按「預覽變更」，再按「套用變更」，App 會原地換成新格式。你改過的項目不會被覆蓋，預覽會列出衝突。以「改由桌面 App 管理…」接手的 hook 若已是舊格式，「套用變更」不會改寫它：按三個點裡的「移除 Agent 設定」，再重新預覽並套用；這樣寫回的是 App 的預設內容，不會保留原本的 `timeout`。手動寫的舊格式 hook（指向 App 的啟動器）不會被改寫，也不會在旁邊再加一份：預覽列出衝突，刪掉該項目後再預覽並套用。
 
-## Plugin 與命令列（進階）
+## 命令列（進階）
 
-- **Claude Code 與 Codex plugin**：一次安裝 MCP、skill 與提醒 hook。詳見 [plugin 指南](plugins.md)。plugin 與 App 的設定方式二選一；兩者同時存在時，Agent 會看到重複的工具與提醒。
 - **命令列**：在 checkout 目錄執行 `pnpm setup:agents` 會預覽同樣的設定；互動終端輸入 `yes` 才會寫入，並會先備份。`pnpm setup:agents --uninstall` 會預覽並移除它記錄的安裝。有項目因衝突保留未動時，輸出會列出寫了幾項、留了幾項與原因。結束碼：`1` 失敗、整批衝突，或預覽後檔案被改動；否則有項目保留未動時是 `2`，沒有時是 `0`。沒有回答 `yes` 或在非互動終端執行不算失敗，這時什麼都沒有寫入，結束碼同樣是 `2` 或 `0`。`pnpm bootstrap` 遇到 `2` 會繼續設定服務與診斷。詳見[使用手冊](user-guide.md#給開發者與命令列使用者安裝與正式模式)。
 - **Codex 的使用者 skill** 位於 `$HOME/.agents/skills/`；**Claude Code 的使用者 skill** 位於 `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/`（見[設定資料夾](#claude-code-的設定資料夾)）。App 與 `pnpm check` 會檢查它們是否缺少或過期。
 
-### Claude Desktop（進階，手動設定）
+## Claude Desktop
 
-桌面 App 目前只為 Codex 與 Claude Code 提供設定流程，Claude Desktop 沒有 App 內的設定步驟。若要在 Claude Desktop 使用 Work Intelligence，需要自己編輯它的設定檔；App 不會替你改寫這個檔案。
+Claude Desktop 裡的 Code 分頁和一般對話讀不同的設定，要分開看。
 
-1. 先完成 App 的首次設定，讓 App 啟用 runtime。launcher 的固定位置依系統如下（來源：`packages/desktop-core/src/runtime/layout.ts`）：
+### Code 分頁
+
+Code 分頁讀 Claude Code 的設定。在 App 的「Agent」分頁設定過 Claude Code 就可以使用，不必另外設定。
+
+### 一般對話（手動設定）
+
+桌面 App 沒有一般對話的設定步驟，需要自己編輯 Claude Desktop 的設定檔；App 不會替你改寫這個檔案。
+
+1. 先完成 App 的首次設定。之後 App 會在固定位置放一支啟動器，App 更新時位置不變，所以升級後不用重新編輯設定檔：
    - Windows：`%LOCALAPPDATA%\WorkIntelligence\runtime\bin\work-intelligence-launcher.cmd`
    - macOS：`~/Library/Application Support/WorkIntelligence/runtime/bin/work-intelligence-launcher`
-   - 其他系統：`$XDG_DATA_HOME/work-intelligence/runtime/bin/work-intelligence-launcher`（未設定 `XDG_DATA_HOME` 時為 `~/.local/share/...`）
-
-   這個路徑是固定的 shim，runtime 更新時不會改變，所以不需要因為升級而重新編輯設定檔。
-2. 關閉 Claude Desktop，打開設定檔：
+   - Linux：`$XDG_DATA_HOME/work-intelligence/runtime/bin/work-intelligence-launcher`（未設定 `XDG_DATA_HOME` 時是 `~/.local/share/...`）
+2. 完全結束 Claude Desktop，打開設定檔（沒有這個檔就新增一個）：
    - Windows：`%APPDATA%\Claude\claude_desktop_config.json`
    - macOS：`~/Library/Application Support/Claude/claude_desktop_config.json`
-3. 在 `mcpServers` 中加入下面這一段，並把 `<launcher 完整路徑>` 換成第 1 步對應系統的路徑。如果檔案已有其他 `mcpServers`，只加入 `work-intelligence`，不要整份覆蓋：
+   - Linux：`~/.config/Claude/claude_desktop_config.json`
+3. 貼上下面的內容，把 `command` 換成第 1 步的完整路徑。路徑要寫完整，`~` 和 `%…%` 不會展開；Windows 路徑的 `\` 要寫成 `\\`。檔案裡已經有 `mcpServers` 時，只加入 `work-intelligence` 這一段，不要整份覆蓋。`args` 不能省略。
 
 ```json
 {
   "mcpServers": {
     "work-intelligence": {
-      "command": "<launcher 完整路徑>"
+      "command": "/Users/you/Library/Application Support/WorkIntelligence/runtime/bin/work-intelligence-launcher",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-4. 儲存後重新啟動 Claude Desktop，從聊天框的 `+` → `Connectors` 確認 tools 已出現。
+4. 儲存後重新啟動 Claude Desktop。
+5. 確認成功：聊天框的 `+` → `Connectors` 出現 `work-intelligence` 和它的工具；再開一個對話問「Work Intelligence 有哪些記錄中的專案？」，回答列出你在 App 裡看到的專案。沒有出現時，檢查 JSON 的逗號與引號、路徑是否完整，以及 App 是否完成過首次設定。
 
 Claude Desktop 的 local MCP 與 Claude.ai/Cowork 的 remote connector 是不同機制；不能直接從 Claude.ai 使用本機 stdio server。詳見 [Claude Desktop local MCP guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) 與 [Claude custom connector notes](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)。
 

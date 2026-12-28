@@ -1,20 +1,40 @@
 import type { ApiErrorCode, WorkReport } from "@work-intelligence/core";
-import { intlLocale, t, translatedRecord, type MessageKey } from "../i18n";
+import { intlLocale, t, translatedRecord, type MessageKey, locale } from "../i18n";
 
 /** A deletion's completion message, saying so when the database file was not rewritten after it. */
 export function withRewriteNote(message: string, fileRewritten: boolean): string {
   return fileRewritten ? message : `${message} ${t("common.databaseFileNotRewritten")}`;
 }
 
-export function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
-}
-
 export function formatTimeOfDay(value: string): string {
   return new Intl.DateTimeFormat(intlLocale(), { hour: "numeric", minute: "2-digit" }).format(new Date(value));
+}
+
+/**
+ * A date with its year, month or day in words. In Chinese the day comes from `common.monthDay` and its siblings, which
+ * set the numbers off from the words (「12 月 25 日」) as `Intl` does not; every such date goes through here.
+ */
+export function formatCalendar(value: Date, options: Intl.DateTimeFormatOptions): string {
+  if (intlLocale() !== "zh-TW") return new Intl.DateTimeFormat(intlLocale(), options).format(value);
+  const parts = { year: value.getFullYear(), month: value.getMonth() + 1, day: value.getDate() };
+  if (!options.dateStyle && !options.day) return t(options.year ? "common.yearMonth" : "common.monthName", parts);
+  const withYear = Boolean(options.dateStyle || options.year);
+  return [
+    t(withYear ? "common.yearMonthDay" : "common.monthDay", parts),
+    options.weekday ? weekdayLabel(value) : "",
+    options.timeStyle ? formatTimeOfDay(value.toISOString()) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function formatDate(value: string): string {
+  return formatCalendar(new Date(value), { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** The date in digits alone, for the end of a narrow row. */
+export function formatShortDate(value: string): string {
+  return new Intl.DateTimeFormat(intlLocale(), { month: "numeric", day: "numeric" }).format(new Date(value));
 }
 
 export function formatWeekdayTime(value: string): string {
@@ -33,22 +53,41 @@ export function formatClock(value: string): string {
   );
 }
 
+/**
+ * When something on Today happened, as a day rather than "6 hours ago". In a list today's entry shows its time alone,
+ * the day being today; elsewhere (`named`) the time comes with the word.
+ */
+export function formatPointerTime(value: string, named = false, now = new Date()): string {
+  const date = new Date(value);
+  const days = dayIndex(now) - dayIndex(date);
+  if (days === 0) return named ? `${t("common.today")} ${formatClock(value)}` : formatClock(value);
+  if (days === 1) return t("common.yesterday");
+  return new Intl.DateTimeFormat(
+    intlLocale(),
+    date.getFullYear() === now.getFullYear()
+      ? { month: "numeric", day: "numeric" }
+      : { year: "numeric", month: "numeric", day: "numeric" },
+  ).format(date);
+}
+
+/** The day alone, to start a sentence with: today, yesterday, or the date. */
+export function formatPointerDay(value: string, now = new Date()): string {
+  return dayIndex(now) === dayIndex(new Date(value)) ? t("common.today") : formatPointerTime(value, false, now);
+}
+
 export function formatReadableSummary(value: string): string {
   const normalized = value.replace(/\r\n?/g, "\n").trim();
   if (!normalized) {
     return "";
   }
 
-  return normalized
-    .replace(/\s+Status signals\s*:/i, "\n\nStatus signals:\n")
-    .replace(/\s*\|\s*/g, "\n")
-    .replace(
-      /(pending-backend-contract|pendingbackend|Reverted|blocked|completed|complete|pending)(?=[A-Za-z#])/gi,
-      "$1\n",
-    )
-    .replace(/(^|\n)\s*#{1,6}\s*/gm, "$1")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return normalized.replace(/\s+Status signals\s*:/i, "\n\nStatus signals:\n").replace(/\n{3,}/g, "\n\n");
+}
+
+/** The first sentence of a record's own words, without its closing full stop: a list has room for one. */
+export function firstSentence(value: string): string {
+  const [line = ""] = formatReadableSummary(value).split("\n");
+  return line.split(/(?<=[。！？])|(?<=[.!?])\s/)[0]!.replace(/。$/, "");
 }
 
 export function toDateInputValue(value: Date): string {
@@ -63,15 +102,53 @@ export function localDate(value: string): Date {
   return new Date(`${value}T00:00:00`);
 }
 
+/** The Monday that starts the week of `value`: every week of the app runs Monday to Sunday. */
+export function mondayOf(value: Date): Date {
+  return new Date(value.getFullYear(), value.getMonth(), value.getDate() - ((value.getDay() + 6) % 7));
+}
+
 /** Spoken form of a calendar day ("November 5, 2026" / "2026年11月5日"); local time, like the day grid that builds the Dates. */
 export function formatFullDate(value: Date): string {
-  return new Intl.DateTimeFormat(intlLocale(), { dateStyle: "long" }).format(value);
+  return formatCalendar(value, { dateStyle: "long" });
 }
 
 /** "2026/11/05" for one day, "2026/11/01 – 2026/11/05" for a range; an open end reads as an ellipsis. */
 export function formatDateRangeText(range: { from: string; to: string }): string {
   const format = (value: string) => value.replaceAll("-", "/");
   return range.from === range.to ? format(range.from) : `${format(range.from || "…")} – ${format(range.to || "…")}`;
+}
+
+/** "Today" or "Yesterday", for the two days that are named by a word. */
+function namedDay(date: Date, now: Date): string | undefined {
+  const daysAgo = dayIndex(now) - dayIndex(date);
+  if (daysAgo === 0) return t("common.today");
+  if (daysAgo === 1) return t("common.yesterday");
+  return undefined;
+}
+
+/** "Today", "Yesterday", then the date. */
+export function formatDay(value: string, now = new Date()): string {
+  const date = new Date(value);
+  return namedDay(date, now) ?? formatPeriodDay(date, now);
+}
+
+/** "Today 03:00", "Yesterday 03:00", then the date: how the management pages name a recent moment. */
+export function formatDayTime(value: string, now = new Date()): string {
+  return `${formatDay(value, now)} ${formatClock(value)}`;
+}
+
+/** "12 月 23 日"; the year is written only when it is not this one. */
+function formatPeriodDay(date: Date, now: Date): string {
+  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+  return t(parts.year === now.getFullYear() ? "common.monthDay" : "common.yearMonthDay", parts);
+}
+
+/** "12 月 21 日至 12 月 27 日"; the year is written only when it is not this one. */
+export function formatPeriodRange(range: { from: string; to: string }, now = new Date()): string {
+  const day = (value: string) => formatPeriodDay(localDate(value), now);
+  return range.from === range.to
+    ? day(range.from)
+    : t("reports.rangeText", { from: day(range.from), to: day(range.to) });
 }
 
 export function startOfMonth(value: Date): Date {
@@ -169,7 +246,7 @@ export function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-/** "12 分鐘前" / "昨天 18:40" / "9月20日" — pair with a title tooltip carrying formatDate(). */
+/** "12 分鐘前" / "昨天 18:40" / "9 月 20 日" — pair with a title tooltip carrying formatDate(). */
 export function formatRelative(value: string, now = new Date()): string {
   const date = new Date(value);
   const diffMinutes = Math.round((now.getTime() - date.getTime()) / 60_000);
@@ -190,31 +267,46 @@ export function formatRelative(value: string, now = new Date()): string {
     return t("format.yesterday", { time });
   }
   const sameYear = date.getFullYear() === now.getFullYear();
-  return new Intl.DateTimeFormat(
-    intlLocale(),
-    sameYear ? { month: "short", day: "numeric" } : { dateStyle: "medium" },
-  ).format(date);
+  return formatCalendar(date, sameYear ? { month: "short", day: "numeric" } : { dateStyle: "medium" });
 }
 
+/** How many calendar days ago a moment fell; 0 for today. */
+export function calendarDaysSince(value: string, now = new Date()): number {
+  return Math.max(0, dayIndex(now) - dayIndex(new Date(value)));
+}
+
+/** The number of the local calendar day: its date counted in UTC, where every day is as long as the next. */
 function dayIndex(date: Date): number {
-  return Math.floor(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 86_400_000);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
 }
 
-/** Group label for date-grouped lists: 今天 / 昨天 / 9月20日（週六）. */
 export function formatDayGroup(value: string, now: Date): string {
   const date = new Date(value);
-  const dayDiff = dayIndex(now) - dayIndex(date);
-  if (dayDiff === 0) {
-    return t("common.today");
-  }
-  if (dayDiff === 1) {
-    return t("common.yesterday");
-  }
+  const named = namedDay(date, now);
+  if (named) return named;
   const sameYear = date.getFullYear() === now.getFullYear();
-  return new Intl.DateTimeFormat(
-    intlLocale(),
-    sameYear ? { month: "long", day: "numeric", weekday: "short" } : { dateStyle: "long" },
-  ).format(date);
+  return formatCalendar(date, sameYear ? { month: "long", day: "numeric", weekday: "short" } : { dateStyle: "long" });
+}
+
+/** The Connections page's day: 今天 / 昨天 / 12 月 23 日 週三, with the year only when it is another one. */
+export function formatShortDay(value: string, now = new Date()): string {
+  const date = new Date(value);
+  const named = namedDay(date, now);
+  if (named) return named;
+  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+  return date.getFullYear() === now.getFullYear()
+    ? t("format.monthDayWeekday", { ...parts, weekday: weekdayLabel(date) })
+    : t("format.fullDay", parts);
+}
+
+export function formatMonthDay(value: string, now = new Date()): string {
+  const date = new Date(value);
+  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+  return date.getFullYear() === now.getFullYear() ? t("common.monthDay", parts) : t("format.fullDay", parts);
+}
+
+export function formatShortDayTime(value: string, now = new Date()): string {
+  return `${formatShortDay(value, now)} ${formatClock(value)}`;
 }
 
 /** Elapsed time between two ISO instants, e.g. 「1 天 3 小時」「45 分鐘」; empty when the order is reversed. */
@@ -259,10 +351,11 @@ export function wasUpdatedAfterFinalize(session: { createdAt: string; updatedAt:
 
 /** File sizes in the largest unit that keeps the number at least 1 (B, KB, MB, GB). */
 export function formatBytes(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB"];
+  const units = ["B", "KB", "MB", "GB", "TB"];
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  // By the figure that will be shown: 1023.96 KB rounds to 1024.0, which is 1.0 MB.
+  while (Number(value.toFixed(1)) >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }
@@ -280,31 +373,53 @@ export function formatCount(value: number): string {
   return new Intl.NumberFormat(intlLocale()).format(Math.round(value));
 }
 
-const TOKEN_UNITS = [
-  { suffix: "K", size: 1e3, digits: 1 },
-  { suffix: "M", size: 1e6, digits: 1 },
-  { suffix: "B", size: 1e9, digits: 2 },
-] as const;
+interface TokenUnit {
+  size: number;
+  digits: number;
+}
+
+// English steps by thousands (K, M, B), Chinese by ten thousands. The unit's name comes from `Intl`, so it is not
+// written here.
+const TOKEN_UNITS: Record<"en-US" | "zh-TW", { gap: string; units: readonly TokenUnit[] }> = {
+  "en-US": {
+    gap: "",
+    units: [
+      { size: 1e3, digits: 1 },
+      { size: 1e6, digits: 1 },
+      { size: 1e9, digits: 2 },
+    ],
+  },
+  "zh-TW": {
+    gap: " ",
+    units: [
+      { size: 1e4, digits: 1 },
+      { size: 1e8, digits: 2 },
+    ],
+  },
+};
+
+function compactSuffix(size: number): string {
+  const parts = new Intl.NumberFormat(intlLocale(), { notation: "compact" }).formatToParts(size);
+  return parts.find((part) => part.type === "compact")?.value ?? "";
+}
 
 /**
- * A token count in one compact style everywhere: 999, 1.2K, 34.5M, 1.02B (trailing zeros dropped). A value that
- * rounds up to 1000 of its unit moves to the next unit, so 999,960 reads 1M, never 1000K. The exact value belongs in
- * a `title` or a table through `formatCount`.
+ * A token count in one compact style per language: 999, 1.2K, 34.5M, 1.02B, or 9,999, 210 萬, 1.02 億 (trailing zeros
+ * dropped). A value that rounds up to the next unit moves to it, so 999,960 reads 1M, never 1000K. The exact value
+ * belongs in a `title` or a table through `formatCount`.
  */
 export function formatTokens(value: number): string {
+  const { gap, units } = TOKEN_UNITS[locale.value];
   const abs = Math.abs(value);
-  if (abs < 1_000) return formatCount(value);
-  let index = TOKEN_UNITS.length - 1;
-  while (index > 0 && abs < (TOKEN_UNITS[index]?.size ?? 0)) index -= 1;
-  const scale = (position: number): number => {
-    const unit = TOKEN_UNITS[position];
-    return unit ? Number((abs / unit.size).toFixed(unit.digits)) : 0;
-  };
-  if (index < TOKEN_UNITS.length - 1 && scale(index) >= 1_000) index += 1;
-  const unit = TOKEN_UNITS[index];
-  if (!unit) return formatCount(value);
+  // The list is short and ascending: the last unit the value reaches is the count of units it reaches, less one.
+  let index = units.filter((unit) => abs >= unit.size).length - 1;
+  if (index < 0) return formatCount(value);
+  const scale = (position: number): number => Number((abs / units[position]!.size).toFixed(units[position]!.digits));
+  const next = units[index + 1];
+  if (next && scale(index) >= next.size / units[index]!.size) index += 1;
+  const unit = units[index]!;
   const number = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: unit.digits }).format(scale(index));
-  return `${value < 0 ? "-" : ""}${number}${unit.suffix}`;
+  return `${value < 0 ? "-" : ""}${number}${gap}${compactSuffix(unit.size)}`;
 }
 
 /** A ratio as a multiple with one decimal under 100 (12.4) and none above, without the × sign. */

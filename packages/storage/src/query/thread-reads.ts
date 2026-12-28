@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { SessionVerificationFilter } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
+import { gapTexts, LIVE_DECISION_SQL, SESSION_GAPS_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, TRACKED_PROJECT_IDS_SQL, idListJson } from "./single-candidate.js";
 
 /** A Session as a thread's walk holds it, with its project as it is now. */
@@ -17,7 +18,10 @@ export interface ThreadSessionRow {
 
 /** What a thread shows of its members and the list does not need for the walk itself. */
 export interface ThreadMemberFacts {
-  verification: Map<string, string>;
+  /** The verification a screen shows: `partial` is `passed` with gaps. */
+  verification: Map<string, SessionVerificationFilter>;
+  /** What the latest member left unverified; empty where it was not asked for. */
+  latestGaps: string[];
   checkout: Map<string, string>;
   openItems: Map<string, Array<{ position: number; text: string }>>;
   pendingDecisions: Map<string, Array<{ position: number; text: string }>>;
@@ -72,15 +76,24 @@ function grouped(
 }
 
 /** One statement per kind of fact, each driven by the members' ids: no query per member. */
-export function readThreadMemberFacts(db: DatabaseSync, sessionIds: readonly string[]): ThreadMemberFacts {
+export function readThreadMemberFacts(
+  db: DatabaseSync,
+  sessionIds: readonly string[],
+  latestId: string | undefined,
+): ThreadMemberFacts {
   const list = idListJson(sessionIds);
+  const gaps = latestId === undefined ? "" : `, CASE WHEN s.id = ? THEN ${SESSION_GAPS_SQL("s")} END AS gaps`;
   const sessions = db
     .prepare(
-      // A thread names the stored status: a pass with gaps is a pass here, and a missing one stays missing.
-      `SELECT s.id, NULLIF(REPLACE(${SESSION_VERIFICATION_SQL("s")}, 'partial', 'passed'), 'not_supplied') AS status, s.checkout
+      `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status, s.checkout${gaps}
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
-    .all(list) as Array<{ id: string; status: string | null; checkout: string | null }>;
+    .all(...(latestId === undefined ? [] : [latestId]), list) as Array<{
+    id: string;
+    status: SessionVerificationFilter;
+    checkout: string | null;
+    gaps?: string | null;
+  }>;
   const items = db
     .prepare(
       `SELECT i.source_session_id AS session_id, i.position, i.text
@@ -113,7 +126,8 @@ export function readThreadMemberFacts(db: DatabaseSync, sessionIds: readonly str
     if (row.review_status === "rejected") rejected.set(row.session_id, (rejected.get(row.session_id) ?? 0) + 1);
   }
   return {
-    verification: new Map(sessions.flatMap((row) => (row.status === null ? [] : [[row.id, row.status]]))),
+    verification: new Map(sessions.map((row) => [row.id, row.status])),
+    latestGaps: sessions.flatMap((row) => gapTexts(row.gaps)),
     checkout: new Map(sessions.flatMap((row) => (row.checkout === null ? [] : [[row.id, row.checkout]]))),
     openItems: grouped(items),
     pendingDecisions: grouped(

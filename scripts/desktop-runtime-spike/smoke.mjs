@@ -23,12 +23,8 @@ import process from "node:process";
 import console from "node:console";
 import { pathToFileURL } from "node:url";
 import { checkBundledSqlite } from "../check-sqlite-version.mjs";
-import {
-  readEnginesNode,
-  UNSUPPORTED_NODE_EXIT_CODE,
-  unsupportedNodeMessage,
-} from "../../plugins/work-intelligence/scripts/node-range.mjs";
-import { processLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import { readEnginesNode, UNSUPPORTED_NODE_EXIT_CODE, unsupportedNodeMessage } from "../entry/node-range.mjs";
+import { processLanguage } from "../entry/display-language.mjs";
 import { median, parseSpikeArguments, platformTag, readJson, repositoryRoot } from "./common.mjs";
 import {
   McpSession,

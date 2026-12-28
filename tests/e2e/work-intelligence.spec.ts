@@ -1,3 +1,4 @@
+import { openStatusFold } from "./helpers/status-fold.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -6,12 +7,14 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { ProjectDataExport, SystemAgentConnections } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot, WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
+import { goToPage } from "./helpers/nav.js";
 import { nameStartingWith } from "./helpers/accessible-name.js";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
-import { filterMenu } from "./helpers/filter-menu.js";
+import { filterSelect } from "./helpers/filter-select.js";
 import { dayNameIn, dayNamePattern, LANGUAGE_NAMES, textIn, tt, ttPattern } from "./helpers/i18n.js";
 import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
+import { openOverview } from "./helpers/overview.js";
 
 const projectRoot = process.cwd();
 // Report calendar dates follow the host time zone, like the server computing them.
@@ -24,24 +27,28 @@ type ProjectRecord = { id: string };
 type SessionRecord = { id: string; completedAt: string };
 type ApiResult<T> = T & { outcome?: string; reason?: string };
 
-const pageRoutes: ReadonlyArray<readonly [string, string]> = [
-  ["/dashboard", tt("nav.workOverview")],
+// Design change: the first page is headed by today's date ("今天，…"), not "工作總覽".
+const todayHeading = ttPattern("dashboard.todayHeading");
+const todayHeadingEnglish = new RegExp(`^${textIn("en-US", "dashboard.todayHeading").split("{date}")[0]!}`);
+const pageRoutes: ReadonlyArray<readonly [string, string | RegExp]> = [
+  ["/dashboard", todayHeading],
   ["/sessions", tt("common.workHistory")],
   ["/sessions/outstanding", tt("common.workHistory")],
-  ["/reports", tt("nav.workReports")],
-  ["/knowledge", tt("common.workKnowledge")],
+  ["/reports", tt("nav.reports")],
+  ["/knowledge", tt("nav.knowledge")],
   ["/graph", tt("nav.workGraph")],
   ["/projects", tt("common.project")],
 ];
-const accessibilityRoutes: ReadonlyArray<readonly [string, string]> = [
+const accessibilityRoutes: ReadonlyArray<readonly [string, string | RegExp]> = [
   ...pageRoutes,
-  ["/system-status", tt("nav.systemStatus")],
+  // Design change: the status page is titled with its conclusion; its first section names the page's content.
+  ["/system-status", tt("manage.currentState")],
   ["/projects/backup", tt("common.project")],
-  ["/knowledge/pages", tt("common.workKnowledge")],
+  ["/knowledge/pages", tt("nav.knowledge")],
   ["/graph/hotspots", tt("nav.workGraph")],
   ["/graph/timeline", tt("nav.workGraph")],
-  ["/knowledge/candidates", tt("common.workKnowledge")],
-  ["/knowledge/decisions", tt("common.workKnowledge")],
+  ["/knowledge/candidates", tt("nav.knowledge")],
+  ["/knowledge/decisions", tt("nav.knowledge")],
 ];
 
 async function postJson<T>(request: APIRequestContext, endpoint: string, body: unknown): Promise<ApiResult<T>> {
@@ -96,12 +103,29 @@ async function getPendingOutstandingTotal(request: APIRequestContext): Promise<n
   return result.pageInfo.total;
 }
 
+/** Design change: asking for candidates is a row under the list, opened beside it. */
+async function openCandidateRequests(page: Page): Promise<Locator> {
+  await page
+    .getByTestId("knowledge-pending")
+    .getByRole("button", { name: tt("knowledge.askCandidatesRow") })
+    .click();
+  return page.getByTestId("knowledge-candidate-requests");
+}
+
+/** Design change: a candidate's row opens it beside the list, where its actions are. */
+async function openCandidate(page: Page, title: string): Promise<Locator> {
+  await page.getByTestId("knowledge-candidate-row").filter({ hasText: title }).getByRole("button").click();
+  const reader = page.getByTestId("knowledge-candidate");
+  await expect(reader).toContainText(title);
+  return reader;
+}
+
 async function submitKnowledgeCandidateForReview(
   page: Page,
   input: { title: string; body: string; rationale: string },
 ): Promise<string> {
   await page.goto("/knowledge/candidates");
-  const candidates = page.getByTestId("knowledge-candidates");
+  const candidates = await openCandidateRequests(page);
   await candidates.getByRole("button", { name: tt("knowledge.synthesizeCandidates") }).click();
   await page.getByRole("menuitem", { name: "Browser Regression Fixture" }).click();
   await expect(candidates.getByTestId("knowledge-candidates-open-request")).toBeVisible();
@@ -138,11 +162,13 @@ async function submitKnowledgeCandidateForReview(
     return candidate.id;
   });
 
-  await expect(page.getByTestId("knowledge-candidate").filter({ hasText: input.title })).toBeVisible({
+  await expect(page.getByTestId("knowledge-candidate-row").filter({ hasText: input.title })).toBeVisible({
     timeout: 15_000,
   });
   return candidateId;
 }
+
+const entriesTab = new RegExp(`^${tt("knowledge.entries")}`);
 
 async function expectBoundedVirtualList(page: Page, name: string): Promise<Locator> {
   const list = page.getByRole("list", { name });
@@ -160,9 +186,34 @@ async function expectBoundedVirtualList(page: Page, name: string): Promise<Locat
   return list;
 }
 
+/** A list of a report chapter: every row is there and the list has no scroll of its own. */
+async function expectListScrollsWithReader(page: Page, name: string): Promise<void> {
+  const list = page.getByRole("list", { name });
+  await expect(list).toBeVisible();
+  await expect(list).not.toHaveAttribute("tabindex", "0");
+  await expect(list).toHaveCSS("overflow-y", "visible");
+  expect(await list.getByRole("listitem").count()).toBeGreaterThan(0);
+}
+
+/** The pager stands after its list; scrolling the reader brings all of it into the window. */
+async function expectPaginationReachable(page: Page, label: string): Promise<void> {
+  const size = page.getByLabel(label);
+  await size.scrollIntoViewIfNeeded();
+  // All but the fraction of a pixel a fractional row height leaves below the fold.
+  await expect(size).toBeInViewport({ ratio: 0.98 });
+}
+
 async function projectRowNamed(page: Page, name: string): Promise<Locator> {
   const list = page.getByRole("list", { name: tt("projects.projectList") });
   return scrollVirtualListToRow(list, list.getByTestId("project-row").filter({ hasText: name }));
+}
+
+/** Design change: a project's actions are in the reader, opened from its row in the management list. */
+async function openProject(page: Page, name: string): Promise<Locator> {
+  await (await projectRowNamed(page, name)).getByRole("button", { name, exact: true }).click();
+  const detail = page.getByTestId("project-detail");
+  await expect(detail.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+  return detail;
 }
 
 async function expectPanelToFillViewport(list: Locator): Promise<void> {
@@ -207,11 +258,30 @@ async function expectPanelToFillViewport(list: Locator): Promise<void> {
   }
 }
 
+/** A workbench column has no card to measure: it ends where the page does, and the page does not scroll. */
+async function expectColumnToFillViewport(list: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      list.evaluate((element) => {
+        const main = document.querySelector<HTMLElement>("#main");
+        const column = element.closest<HTMLElement>(".workbench__list");
+        if (!main || !column) return NaN;
+        return Math.max(
+          Math.abs(main.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom),
+          main.scrollHeight - main.clientHeight,
+        );
+      }),
+    )
+    .toBeLessThanOrEqual(1);
+}
+
 async function expectListToMeetPagination(list: Locator): Promise<void> {
   await expect
     .poll(() =>
       list.evaluate((element) => {
-        const footer = element.closest<HTMLElement>(".ui-box")?.querySelector<HTMLElement>(".ui-box__footer");
+        const footer =
+          element.closest<HTMLElement>(".ui-box")?.querySelector<HTMLElement>(".ui-box__footer") ??
+          element.closest<HTMLElement>(".workbench__list")?.querySelector<HTMLElement>(".workbench__foot");
         return footer ? Math.abs(footer.getBoundingClientRect().top - element.getBoundingClientRect().bottom) : NaN;
       }),
     )
@@ -242,13 +312,30 @@ async function expectUserScrollsListInternally(page: Page, name: string): Promis
   await expect(pageScroller).toHaveJSProperty("scrollTop", pageScrollTop);
 }
 
+/** Design change: the version history is a fold of the column beside the page, not part of the page. */
+function versionsOf(panel: Locator): Locator {
+  return panel.page().getByTestId("knowledge-page-history");
+}
+
+async function openVersions(panel: Locator): Promise<void> {
+  await versionsOf(panel)
+    .locator("summary", { hasText: tt("knowledge.versionHistory") })
+    .click();
+}
+
 async function expectPaginationVisibleWithinViewport(page: Page, sizeLabel: string): Promise<void> {
   const selector = page.getByLabel(sizeLabel);
   await expect(selector).toBeVisible();
   // A list that flows with the page (phone) puts its footer below the fold.
   await selector.scrollIntoViewIfNeeded();
+  // Design change: a report scrolls inside its reading column, and on a phone its footer wraps to a second row,
+  // so the whole footer is brought into view, not only the select in its first row.
+  if (page.viewportSize()!.width < 640) {
+    await selector.evaluate((element) => element.closest(".ui-box__footer")?.scrollIntoView({ block: "nearest" }));
+  }
   const bounds = await selector.evaluate((element) => {
-    const footer = element.closest<HTMLElement>(".ui-box__footer");
+    // Design change: a list-and-reader page keeps its pagination in the list column's foot.
+    const footer = element.closest<HTMLElement>(".ui-box__footer, .workbench__foot");
     const main = element.closest<HTMLElement>("main");
     const pagination = footer?.querySelector<HTMLElement>(".ui-pagination");
     if (!footer || !main) {
@@ -282,6 +369,15 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
     document: document.documentElement.scrollWidth,
   }));
   expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport + 1);
+}
+
+// The Session panel: beside the work history it is a region, over any other page a dialog. Found by element and name.
+function sessionPanelOf(page: Page, label: string): Locator {
+  return page.locator(`.ui-side-panel[aria-label="${label}"]`);
+}
+
+async function startSelecting(page: Page): Promise<void> {
+  await page.getByRole("button", { name: tt("outstanding.selectItems") }).click();
 }
 
 test.describe("Work Intelligence browser regression", () => {
@@ -499,8 +595,7 @@ test.describe("Work Intelligence browser regression", () => {
     const otherText = "Check the other project filter.";
     const primaryItem = () => page.getByTestId("outstanding-item").filter({ hasText: primaryText });
     const selectStatus = async (label: string): Promise<void> => {
-      await filterMenu(page, tt("common.status")).click();
-      await page.getByRole("menuitemradio", { name: label, exact: true }).click();
+      await filterSelect(page, tt("common.status")).selectOption({ label: label });
     };
 
     await page.goto("/sessions");
@@ -510,26 +605,26 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByTestId("outstanding-item").filter({ hasText: primaryText })).toBeVisible();
     await expect(page.getByTestId("outstanding-item").filter({ hasText: otherText })).toBeVisible();
 
-    await filterMenu(page, tt("common.project")).click();
-    await page.getByRole("menuitemradio", { name: "Browser Regression Fixture", exact: true }).click();
+    await filterSelect(page, tt("common.project")).selectOption({ label: "Browser Regression Fixture" });
     await expect(page).toHaveURL(new RegExp(`itemProject=${projectId}`));
     await expect(primaryItem()).toBeVisible();
     await expect(page.getByTestId("outstanding-item").filter({ hasText: otherText })).toHaveCount(0);
 
-    await primaryItem()
-      .getByRole("button", {
-        name: tt("outstanding.openSourceSession", { sourceSessionTitle: "Browser regression fixture session" }),
-      })
-      .click();
-    const sessionPanel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    // The row opens the item beside the list; its source Session and its actions are there.
+    const reader = page.getByTestId("outstanding-reader");
+    const inReader = async (name: string): Promise<void> => {
+      await primaryItem().getByRole("button").first().click();
+      await reader.getByRole("button", { name, exact: true }).click();
+    };
+    await inReader(tt("outstanding.readWholeSession", { title: "Browser regression fixture session" }));
+    const sessionPanel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(sessionPanel).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`session=${sessionId}`));
-    await sessionPanel.getByRole("button", { name: tt("common.close"), exact: true }).click();
+    // Beside its list the record has no close button.
+    await sessionPanel.press("Escape");
     await expect(sessionPanel).toBeHidden();
 
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.markNotNeededAction") })
-      .click();
+    await inReader(tt("outstanding.notNeededShort"));
     await expect(page.getByText(tt("outstanding.markedAsNoLongerNeeded"), { exact: true })).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
     // The button that was clicked is gone with its row, so focus must not fall back to the page.
@@ -538,35 +633,27 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByText(tt("outstanding.undone", { count: 1 }), { exact: true })).toBeVisible();
     await expect(primaryItem()).toBeVisible();
 
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.markDoneAction") })
-      .click();
+    await inReader(tt("outstanding.markDoneAction"));
     await expect(page.getByText(tt("outstanding.markedAsDone"), { exact: true })).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
     await selectStatus(tt("common.completedStatus"));
     await expect(primaryItem()).toBeVisible();
-    await expect(primaryItem().getByText(tt("common.completedStatus"), { exact: true })).toBeVisible();
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.reopen") })
-      .click();
+    await expect(primaryItem().getByRole("img", { name: tt("common.completedStatus") })).toBeVisible();
+    await inReader(tt("outstanding.reopen"));
     await expect(page.getByText(tt("outstanding.openItemReopened"), { exact: true }).last()).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
 
-    await selectStatus(tt("common.pending"));
+    await selectStatus(tt("outstanding.notDone"));
     await expect(primaryItem()).toBeVisible();
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.markNotNeededAction") })
-      .click();
+    await inReader(tt("outstanding.notNeededShort"));
     await expect(page.getByText(tt("outstanding.markedAsNoLongerNeeded"), { exact: true })).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
     await selectStatus(tt("common.noLongerNeeded"));
     await expect(primaryItem()).toBeVisible();
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.reopen") })
-      .click();
+    await inReader(tt("outstanding.reopen"));
     await expect(page.getByText(tt("outstanding.openItemReopened"), { exact: true }).last()).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
-    await selectStatus(tt("common.pending"));
+    await selectStatus(tt("outstanding.notDone"));
     await expect(primaryItem()).toBeVisible();
   });
 
@@ -575,6 +662,7 @@ test.describe("Work Intelligence browser regression", () => {
     request,
   }) => {
     await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=100`);
+    await startSelecting(page);
     await expect(page.getByText(ttPattern("ui.showingOf", { total: 120 }))).toBeVisible();
 
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
@@ -592,17 +680,22 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(toolbar).toBeHidden();
     await expect(selectCurrentPage).not.toBeChecked();
 
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("common.completedStatus"), exact: true }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.completedStatus") });
     await expect(selectCurrentPage).toBeHidden();
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("common.pending"), exact: true }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("outstanding.notDone") });
+    await startSelecting(page);
 
     await page.getByLabel(tt("outstanding.openItemsPerPage")).selectOption("10");
     const nextPage = page.getByRole("button", { name: tt("ui.nextPage"), exact: true });
     const toastBox = await page.locator(".ui-toast-host").boundingBox();
     const nextPageBox = await nextPage.boundingBox();
-    expect(toastBox!.y + toastBox!.height).toBeLessThanOrEqual(nextPageBox!.y);
+    // The pager ends the list column and toasts sit at the other side: they share height, never an area.
+    expect(
+      toastBox!.y + toastBox!.height <= nextPageBox!.y ||
+        toastBox!.x >= nextPageBox!.x + nextPageBox!.width ||
+        toastBox!.x + toastBox!.width <= nextPageBox!.x,
+      JSON.stringify({ toastBox, nextPageBox }),
+    ).toBe(true);
     await nextPage.click({ timeout: 2_000 });
     await expect.poll(() => new URL(page.url()).searchParams.get("itemPage")).toBe("2");
     await undo.click();
@@ -612,6 +705,7 @@ test.describe("Work Intelligence browser regression", () => {
     // A fresh read after undo avoids selecting from a cached pre-undo page during SSE reconciliation.
     await page.reload();
     await expect(page.getByText(ttPattern("ui.showingOf", { total: 120 }))).toBeVisible();
+    await startSelecting(page);
 
     await selectCurrentPage.check();
     // Same-page background refreshes must not erase selections while a user prepares a batch.
@@ -623,13 +717,7 @@ test.describe("Work Intelligence browser regression", () => {
       await route.fulfill({ response, json: body });
     });
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await expect(
-      page
-        .getByRole("button", {
-          name: tt("outstanding.openSourceSession", { sourceSessionTitle: "Refreshed batch source" }),
-        })
-        .first(),
-    ).toBeVisible();
+    await expect(page.getByTestId("outstanding-item").first()).toContainText("Refreshed batch source");
     await expect(selectCurrentPage).toBeChecked();
     // Drain in-flight fixture fetches before removing their handlers.
     await page.unrouteAll({ behavior: "wait" });
@@ -649,6 +737,7 @@ test.describe("Work Intelligence browser regression", () => {
     request,
   }) => {
     await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await startSelecting(page);
     await expect(page.getByText(ttPattern("ui.showingOf", { total: 120 }))).toBeVisible();
 
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
@@ -683,6 +772,7 @@ test.describe("Work Intelligence browser regression", () => {
     request,
   }) => {
     await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await startSelecting(page);
     const checkboxes = page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") });
     for (const index of [0, 1, 2]) await checkboxes.nth(index).check();
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
@@ -718,6 +808,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("clears outstanding batch selection when the page or project filter changes", async ({ page }) => {
     await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await startSelecting(page);
     const selectCurrentPage = page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") });
     const itemCheckboxes = page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") });
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
@@ -734,8 +825,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     await itemCheckboxes.first().check();
     await expect(toolbar).toBeVisible();
-    await filterMenu(page, tt("common.project")).click();
-    await page.getByRole("menuitemradio", { name: "Browser Regression Fixture", exact: true }).click();
+    await filterSelect(page, tt("common.project")).selectOption({ label: "Browser Regression Fixture" });
     await expect.poll(() => new URL(page.url()).searchParams.get("itemProject")).toBe(projectId);
     await expect(selectCurrentPage).not.toBeChecked();
     await expect(itemCheckboxes.first()).not.toBeChecked();
@@ -750,15 +840,14 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/sessions");
 
     await expect(page.getByRole("tab", { name: ttPattern("common.openItems") })).toContainText(wholeNumber(total));
-    const entry = page.getByTestId("nav-outstanding");
-    await expect(entry).toContainText(tt("common.openItems"));
+    // Open items is a tab of History in the navigation: its count is History's badge, and History stays current.
+    const entry = page.getByTestId("nav-sessions");
     await expect(entry).toContainText(wholeNumber(total));
-    await expect(page.getByTestId("nav-sessions")).toHaveClass(/is-active/);
-    await expect(entry).not.toHaveClass(/is-active/);
-    await entry.click();
+    await expect(entry).toHaveClass(/is-active/);
+    await page.getByRole("tab", { name: ttPattern("common.openItems") }).click();
     await expect(page).toHaveURL(/\/sessions\/outstanding$/);
     await expect(entry).toHaveClass(/is-active/);
-    await expect(page.getByTestId("nav-sessions")).not.toHaveClass(/is-active/);
+    await expect(page.getByTestId("nav-outstanding")).toHaveCount(0);
   });
 
   test("syncs outstanding source Session date filters to the URL and API across reloads", async ({ page }) => {
@@ -771,6 +860,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=pending`);
+    await startSelecting(page);
     const dateFilter = page.getByRole("button", { name: tt("outstanding.sourceSessionDate"), exact: true });
     await expect(dateFilter).toBeVisible();
     const firstItemCheckbox = page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") }).first();
@@ -803,6 +893,7 @@ test.describe("Work Intelligence browser regression", () => {
     for (const width of [1440, 960, 375]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=100`);
+      await startSelecting(page);
       await expect(page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") })).toBeVisible();
       await expect(page.getByTestId("outstanding-batch-toolbar")).toBeHidden();
       if (width < 640) {
@@ -810,11 +901,6 @@ test.describe("Work Intelligence browser regression", () => {
         await expect(rows).toHaveCount(100);
         await expect(page.getByRole("list", { name: tt("outstanding.openItemsList") })).toHaveCount(0);
         const row = (await rows.first().boundingBox())!;
-        const source = (await rows
-          .first()
-          .getByRole("button", { name: ttPattern("outstanding.openSourceSession") })
-          .boundingBox())!;
-        expect(source.width).toBeGreaterThan(120);
         expect(row.height).toBeLessThan(130);
         await page.screenshot({ path: testInfo.outputPath(`outstanding-items-${width}.png`) });
         await expectNoHorizontalOverflow(page);
@@ -872,7 +958,7 @@ test.describe("Work Intelligence browser regression", () => {
   test("reviews Agent decisions and promotes one with its source Session linked", async ({ page }) => {
     await page.goto("/reports/risks");
     const reportDecisions = page.getByTestId("report-agent-autonomous-decisions");
-    await expect(reportDecisions).toContainText(tt("reports.agentAutonomousDecisionsThisPeriod"));
+    await expect(reportDecisions).toContainText(tt("reports.decisionsAwaitingYou"));
     await expect(reportDecisions).toContainText("Confirm this Agent choice in the Web review queue.");
     await expect(reportDecisions).toContainText("Promote this Agent choice into Knowledge.");
     await expect(reportDecisions).toContainText("Reject this Agent choice in the Web review queue.");
@@ -880,11 +966,16 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/knowledge/decisions");
     const panel = page.getByTestId("agent-decision-review");
     const decision = (text: string) => panel.getByTestId("agent-decision-item").filter({ hasText: text });
+    const reader = page.getByTestId("agent-decision-reader");
+    // Design change: a row opens the decision beside the list, where its source and actions are.
+    const open = async (text: string) => {
+      await decision(text).getByRole("button").click();
+      await expect(reader).toContainText(text);
+    };
 
-    await decision("Promote this Agent choice into Knowledge.")
-      .getByRole("button", { name: "Browser regression fixture session" })
-      .click();
-    const sessionPanel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    await open("Promote this Agent choice into Knowledge.");
+    await reader.getByRole("button", { name: "Browser regression fixture session" }).click();
+    const sessionPanel = sessionPanelOf(page, tt("session.sessionDetails"));
     const sessionDecisions = sessionPanel.getByTestId("session-decision");
     await expect(sessionDecisions.filter({ hasText: tt("session.agentSOwnChoice") })).toHaveCount(3);
     await expect(sessionDecisions.filter({ hasText: tt("session.sourceNotMarked") })).toHaveCount(1);
@@ -893,13 +984,14 @@ test.describe("Work Intelligence browser regression", () => {
 
     const confirmed = decision("Confirm this Agent choice in the Web review queue.");
     await expect(confirmed).toBeVisible();
-    await confirmed.getByRole("button", { name: tt("common.confirm") }).click();
+    await open("Confirm this Agent choice in the Web review queue.");
+    await reader.getByRole("button", { name: tt("common.confirm") }).click();
     await expect(confirmed).toHaveCount(0);
 
     const promoted = decision("Promote this Agent choice into Knowledge.");
     await expect(promoted).toBeVisible();
-    await promoted.getByRole("button", { name: tt("knowledge.more") }).click();
-    await page.getByRole("menuitem", { name: tt("knowledge.turnIntoKnowledge") }).click();
+    await open("Promote this Agent choice into Knowledge.");
+    await reader.getByRole("button", { name: tt("knowledge.turnIntoKnowledge") }).click();
     const dialog = page.getByRole("dialog", { name: tt("knowledge.turnAgentDecisionIntoKnowledge") });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel(tt("knowledge.title"))).toHaveValue("");
@@ -914,10 +1006,11 @@ test.describe("Work Intelligence browser regression", () => {
 
     const rejected = decision("Reject this Agent choice in the Web review queue.");
     await expect(rejected).toBeVisible();
-    await rejected.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await open("Reject this Agent choice in the Web review queue.");
+    await reader.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await page
       .getByRole("dialog", { name: tt("knowledge.rejectDecisionsTitle", { count: 1 }) })
-      .getByRole("button", { name: tt("knowledge.reject") })
+      .getByRole("button", { name: tt("knowledge.overturnDecision") })
       .click();
     await expect(rejected).toHaveCount(0);
 
@@ -961,6 +1054,11 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     await page.goto("/knowledge/decisions");
+    // Design change: asking for a review is a row under the list, opened beside it.
+    await page
+      .getByTestId("knowledge-pending")
+      .getByRole("button", { name: tt("knowledge.askReviewRow") })
+      .click();
     const box = page.getByTestId("agent-review-request");
     const projectName = "Browser Regression Fixture";
     const ask = box.getByRole("button", { name: tt("knowledge.agentReviewAskProjectLabel", { project: projectName }) });
@@ -977,8 +1075,7 @@ test.describe("Work Intelligence browser regression", () => {
     ).toBeVisible();
     await expect(ask).toHaveCount(0);
 
-    await filterMenu(box, tt("common.project")).click();
-    await page.getByRole("menuitemradio", { name: projectName }).click();
+    await filterSelect(box, tt("common.project")).selectOption({ label: projectName });
     const status = page.getByTestId("agent-review-request-status");
     await expect(status).toContainText(tt("status.agentReviewPending"));
     await expect(status).toContainText(tt("knowledge.agentReviewOpenMessage"));
@@ -1013,31 +1110,39 @@ test.describe("Work Intelligence browser regression", () => {
 
     const panel = page.getByTestId("agent-decision-review");
     await expect(panel.getByTestId("agent-decision-item").filter({ hasText: "E2E review: keep" })).toHaveCount(0);
-    await panel.getByRole("radio", { name: tt("knowledge.reviewFilterAgent") }).click();
+    // Design change: one switch above the list covers every group.
+    await page.getByRole("radio", { name: tt("knowledge.reviewFilterAgent") }).click();
     const processed = panel.getByTestId("agent-decision-item").filter({ hasText: "E2E review: keep" });
     await expect(processed).toContainText("The Session shows the budget held.");
-    await expect(processed.getByRole("button", { name: tt("knowledge.turnIntoKnowledge") })).toHaveCount(0);
+    await processed.getByRole("button").click();
+    const reader = page.getByTestId("agent-decision-reader");
+    await expect(reader).toContainText("The Session shows the budget held.");
+    await expect(reader.getByRole("button", { name: tt("knowledge.more") })).toHaveCount(0);
 
-    await processed.getByRole("button", { name: tt("knowledge.overturn") }).click();
+    await reader.getByRole("button", { name: tt("knowledge.overturn") }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: tt("knowledge.overturn") })
       .click();
     await expect(processed).toHaveCount(0);
 
-    await panel.getByRole("radio", { name: tt("knowledge.reviewFilterPending") }).click();
+    await page.getByRole("radio", { name: tt("knowledge.reviewFilterPending") }).click();
     const back = panel.getByTestId("agent-decision-item").filter({ hasText: "E2E review: keep" });
     await expect(back).toBeVisible();
     const confirmReject = () =>
       page
         .getByRole("dialog", { name: tt("knowledge.rejectDecisionsTitle", { count: 1 }) })
-        .getByRole("button", { name: tt("knowledge.reject") })
+        .getByRole("button", { name: tt("knowledge.overturnDecision") })
         .click();
-    await back.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await back.getByRole("button").click();
+    await expect(reader).toContainText("E2E review: keep");
+    await reader.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await confirmReject();
     await expect(back).toHaveCount(0);
     const rest = panel.getByTestId("agent-decision-item").filter({ hasText: "E2E review: skip" });
-    await rest.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await rest.getByRole("button").click();
+    await expect(reader).toContainText("E2E review: skip");
+    await reader.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await confirmReject();
     await expect(rest).toHaveCount(0);
     expect(decisionId).toBeTruthy();
@@ -1088,25 +1193,27 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto("/knowledge/pages");
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "常見陷阱" });
-    await expect(row).toContainText(tt("common.upToDate"));
+    // Design change: a row names the most pressing state; the reader states the rest.
     await expect(row).toContainText(tt("knowledge.sourcesNeedChecking"));
-    await expect(row).toContainText("E2E build order");
-    await row.getByRole("button", { name: tt("knowledge.view") }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await row.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-page-reader");
+    // Design change: an up-to-date page wears no label.
+    await expect(panel).not.toContainText(tt("common.upToDate"));
+    await expect(panel).toContainText("E2E build order");
     await expect(panel).toContainText("Build the shared packages first.");
     await expect(panel).toContainText(tt("status.theSourceSessionWasVoided"));
     await expect(panel.getByRole("button", { name: "E2E cited source that changes" }).first()).toBeVisible();
 
     withAgentStore((store) => store.setSessionVoid({ sessionId: reviewSourceId, voided: false }));
     await page.reload();
-    await expect(page.getByRole("dialog", { name: tt("common.knowledgePages") })).toBeVisible();
+    await expect(page.getByTestId("knowledge-page-reader")).toBeVisible();
+    // Design change: the reader stays beside the list; Escape puts focus back on the page's row.
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: tt("common.knowledgePages") })).toBeHidden();
-    await expect(page).not.toHaveURL(/knowledgePage=/);
     const restoredRow = page.getByTestId("knowledge-page-row").filter({ hasText: "常見陷阱" });
+    await expect(restoredRow.getByRole("button")).toBeFocused();
     await expect(restoredRow).toContainText(tt("knowledge.sourcesNeedChecking"));
-    await restoredRow.getByRole("button", { name: tt("knowledge.view") }).click();
-    const restoredPanel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await restoredRow.getByRole("button").click();
+    const restoredPanel = page.getByTestId("knowledge-page-reader");
     await expect(restoredPanel).toContainText(tt("status.theSourceSessionWasRestored"));
 
     await restoredPanel.getByRole("button", { name: tt("knowledge.editedByHand") }).click();
@@ -1115,11 +1222,16 @@ test.describe("Work Intelligence browser regression", () => {
     await editor.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
     await expect(editor).toBeHidden();
     await expect(restoredPanel).toContainText("Build the shared packages first, then the apps.");
+    // Design change: the versions stand in the right column, under the toast until it is dismissed.
+    await page.getByRole("button", { name: tt("ui.dismissNotification") }).click();
+    await openVersions(restoredPanel);
     await expect(
-      restoredPanel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }),
+      versionsOf(restoredPanel).getByRole("button", {
+        name: nameStartingWith(tt("knowledge.version", { version: 2 })),
+      }),
     ).toBeVisible();
-    await expect(restoredPanel.getByText(tt("knowledge.citedSourcesNeedChecking"))).toHaveCount(0);
-    await restoredPanel
+    await expect(restoredPanel.getByText(tt("knowledge.pageSourcesChanged"))).toHaveCount(0);
+    await versionsOf(restoredPanel)
       .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
       .click();
     await expect(restoredPanel).toContainText(tt("knowledge.viewingVersion", { shownVersion: 1 }));
@@ -1145,9 +1257,9 @@ test.describe("Work Intelligence browser regression", () => {
     async function openEditor(tab: Page): Promise<Locator> {
       await tab.goto("/knowledge/pages");
       const row = tab.getByTestId("knowledge-page-row").filter({ hasText: "E2E two tabs page" });
-      await row.getByRole("button", { name: tt("knowledge.view") }).click();
+      await row.getByRole("button").click();
       await tab
-        .getByRole("dialog", { name: tt("common.knowledgePages") })
+        .getByTestId("knowledge-page-reader")
         .getByRole("button", { name: tt("knowledge.editedByHand") })
         .click();
       return tab.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
@@ -1244,9 +1356,9 @@ test.describe("Work Intelligence browser regression", () => {
 
     async function openEditor(): Promise<Locator> {
       const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E stale latest page" });
-      await row.getByRole("button", { name: tt("knowledge.view") }).click();
+      await row.getByRole("button").click();
       await page
-        .getByRole("dialog", { name: tt("common.knowledgePages") })
+        .getByTestId("knowledge-page-reader")
         .getByRole("button", { name: tt("knowledge.editedByHand"), exact: true })
         .click();
       return page.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
@@ -1262,6 +1374,7 @@ test.describe("Work Intelligence browser regression", () => {
     await firstEditor.getByRole("button", { name: tt("knowledge.viewLatestVersion") }).click();
     await latestHeld;
     await firstEditor.getByRole("button", { name: tt("common.cancel") }).click();
+    await page.getByRole("button", { name: tt("presentation.discardButton"), exact: true }).click();
     await expect(firstEditor).toBeHidden();
 
     await updateFromElsewhere(2, "Quay text v3 from elsewhere.", "Tide text v2 from elsewhere.");
@@ -1272,7 +1385,7 @@ test.describe("Work Intelligence browser regression", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await page
-      .getByRole("dialog", { name: tt("common.knowledgePages") })
+      .getByTestId("knowledge-page-reader")
       .getByRole("button", { name: tt("knowledge.editedByHand"), exact: true })
       .click();
     const secondEditor = page.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
@@ -1327,13 +1440,18 @@ test.describe("Work Intelligence browser regression", () => {
     // The notice is also absent before the answer; the row shows the answer has been drawn.
     await expect(row).toBeVisible();
     await expect(page.getByTestId("knowledge-pages-handoff")).toHaveCount(0);
-    await row.getByRole("button", { name: tt("knowledge.requestUpdate"), exact: true }).click();
+    // Design change: the request is made from the page's toolbar, not from its row.
+    await row.getByRole("button").click();
+    const reader = page.getByTestId("knowledge-page-reader");
+    await reader.getByRole("button", { name: tt("knowledge.askAgentToUpdate"), exact: true }).click();
 
-    await expect(page.getByText(tt("knowledge.pageUpdateRequested", { title: "E2E handoff page" }))).toBeVisible();
-    const requested = row.getByRole("button", { name: tt("knowledge.pageRequested"), exact: true });
+    // Design change: the notice is the page reader's own, as the reader is where the request is made.
+    await expect(page.getByText(tt("knowledge.updateRequestedSayUpdateKnowledge"))).toBeVisible();
+    const requested = reader.getByRole("button", { name: tt("knowledge.pageRequested"), exact: true });
     await expect(requested).toBeDisabled();
     await expect(requested).toHaveAttribute("title", tt("knowledge.pageRequestedReason"));
-    await expect(row.getByRole("button", { name: tt("knowledge.requestUpdate"), exact: true })).toHaveCount(0);
+    await expect(reader.getByRole("button", { name: tt("knowledge.askAgentToUpdate"), exact: true })).toHaveCount(0);
+    await expect(row).toContainText(tt("knowledge.updateRequested"));
     const handoff = page.getByTestId("knowledge-pages-handoff");
     await expect(handoff).toContainText(tt("knowledge.pagesCommand"));
     await expect(handoff.getByRole("button", { name: tt("common.copyAgentInstruction") })).toBeVisible();
@@ -1387,15 +1505,20 @@ test.describe("Work Intelligence browser regression", () => {
     });
     await page.goto("/knowledge/pages");
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E many versions" });
-    await row.getByRole("button", { name: tt("knowledge.view") }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await row.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-page-reader");
     await expect(panel).toContainText("Body of version 55.");
+    await openVersions(panel);
     await expect.poll(() => listBodies.length).toBeGreaterThan(0);
     for (const body of listBodies) expect(body).not.toContain("Body of version");
 
     // #655: the first page lists the newest 50; the oldest come from the cursor.
-    await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
-    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }).click();
+    await versionsOf(panel)
+      .getByRole("button", { name: tt("knowledge.loadOlderVersions") })
+      .click();
+    await versionsOf(panel)
+      .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
+      .click();
     await expect(panel).toContainText("Body of version 1.");
     await expect(panel).toContainText(tt("knowledge.viewingVersion", { shownVersion: 1 }));
 
@@ -1428,7 +1551,7 @@ test.describe("Work Intelligence browser regression", () => {
     }
     releaseList();
     await expect(
-      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 56 })) }),
+      versionsOf(panel).getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 56 })) }),
     ).toBeVisible();
     await expect(panel).toContainText("Body of version 1.");
     await expect(panel).not.toContainText("Body of version 56.");
@@ -1467,25 +1590,35 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto("/knowledge/pages");
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E compare edge" });
-    await row.getByRole("button", { name: tt("knowledge.view") }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await row.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-page-reader");
     await expect(panel).toContainText("Body of version 51.");
+    await openVersions(panel);
     const compare = panel.getByRole("button", { name: tt("knowledge.compareWithPrevious") });
 
     // The first page lists versions 51 to 2: version 2 is its last, and version 1 is not loaded.
-    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }).click();
+    await versionsOf(panel)
+      .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) })
+      .click();
     await expect(panel).toContainText("Body of version 2.");
     await compare.click();
     await expect(panel.getByRole("button", { name: tt("knowledge.closeComparison") })).toBeVisible();
     await expect(panel).toContainText("Body of version 1.");
     await panel.getByRole("button", { name: tt("knowledge.closeComparison") }).click();
 
-    // A version from "load older", then another client saves: the first page refetches and drops the older pages.
-    await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
-    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }).click();
+    // A version from "load older", then another client saves: the first page and the older page are read again.
+    await versionsOf(panel)
+      .getByRole("button", { name: tt("knowledge.loadOlderVersions") })
+      .click();
+    await versionsOf(panel)
+      .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
+      .click();
     await expect(panel).toContainText("Body of version 1.");
-    await expect(compare).toHaveCount(0);
-    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }).click();
+    // Design change: the button keeps its place and is off where no earlier version exists.
+    await expect(compare).toBeDisabled();
+    await versionsOf(panel)
+      .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) })
+      .click();
     await expect(panel).toContainText("Body of version 2.");
     await update(52);
     await page.waitForTimeout(5_200);
@@ -1494,11 +1627,14 @@ test.describe("Work Intelligence browser regression", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await expect(
-      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 52 })) }),
+      versionsOf(panel).getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 52 })) }),
     ).toBeVisible();
-    await expect(
-      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }),
-    ).toHaveCount(0);
+    // Design change: a refetch keeps what "load older" loaded, so the two oldest versions are still listed.
+    for (const version of [2, 1]) {
+      await expect(
+        versionsOf(panel).getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version })) }),
+      ).toHaveCount(1);
+    }
     await expect(panel).toContainText("Body of version 2.");
     await compare.click();
     await expect(panel).toContainText("Body of version 1.");
@@ -1527,19 +1663,24 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/knowledge/pages");
     // The previous test wrote the default pitfalls page.
     const builtIn = page.getByTestId("knowledge-page-row").filter({ hasText: "常見陷阱" });
-    await builtIn.getByRole("button", { name: tt("knowledge.view") }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await builtIn.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-page-reader");
     await expect(panel.getByRole("button", { name: tt("knowledge.askAgentToUpdate") })).toBeVisible();
-    await expect(panel.getByRole("button", { name: tt("knowledge.deleteKnowledgePage") })).toHaveCount(0);
+    // Design change: deletion is an entry of the page's menu.
+    const deletion = page.getByRole("menuitem", { name: tt("knowledge.deleteKnowledgePage") });
+    await panel.getByRole("button", { name: tt("knowledge.more") }).click();
+    await expect(page.getByRole("menuitem", { name: tt("knowledge.versionHistory") })).toBeVisible();
+    await expect(deletion).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(panel).toBeHidden();
 
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E retired page" });
-    await row.getByRole("button", { name: tt("knowledge.view") }).click();
+    await row.getByRole("button").click();
+    await openVersions(panel);
     await expect(
-      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }),
+      versionsOf(panel).getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }),
     ).toBeVisible();
-    await panel.getByRole("button", { name: tt("knowledge.deleteKnowledgePage") }).click();
+    await panel.getByRole("button", { name: tt("knowledge.more") }).click();
+    await deletion.click();
     const confirmation = page.getByRole("dialog", { name: tt("knowledge.deleteThisKnowledgePage") });
     await expect(confirmation).toContainText(
       tt("knowledge.knowledgePageWillBeDeleted", { title: "E2E retired page", versionCount: 1 }),
@@ -1547,8 +1688,8 @@ test.describe("Work Intelligence browser regression", () => {
     await confirmation.getByRole("button", { name: tt("knowledge.deleteKnowledgePage") }).click();
 
     await expect(confirmation).toBeHidden();
-    await expect(panel).toBeHidden();
     await expect(row).toHaveCount(0);
+    await expect(panel).not.toContainText("E2E retired page");
     const listed = withAgentStore((store) => store.listKnowledgePages({ projectRoot }));
     expect(listed.outcome === "knowledge_pages" && listed.items.map((item) => item.slug)).not.toContain(slug);
   });
@@ -1610,12 +1751,15 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/knowledge/pages");
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E review checkpoint" });
     await expect(row).toContainText(tt("common.newDataAvailable"));
-    await expect(row).toContainText(ttPattern("knowledge.newSessionsToAssessCount"));
-    await expect(row).toContainText(ttPattern("knowledge.checkedThroughValue"));
-    await expect(row.locator("time")).toHaveAttribute("datetime", sourcedThrough);
+    // Design change: the counts and the checked-through time are beside the page, not on its row.
+    await row.getByRole("button").click();
+    const reader = page.getByTestId("knowledge-page-reader");
+    const checkedThrough = page.locator(".record-facts:visible").getByTestId("knowledge-page-checked");
+    await expect(reader).toContainText(ttPattern("knowledge.pageHasNewWork"));
+    await expect(checkedThrough).toHaveAttribute("title", ttPattern("knowledge.checkedThroughValue"));
+    await expect(checkedThrough).toHaveAttribute("datetime", sourcedThrough);
 
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("common.newDataAvailable") }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.newDataAvailable") });
     await expect(row).toBeVisible();
 
     const checked = withAgentStore((store) =>
@@ -1628,17 +1772,18 @@ test.describe("Work Intelligence browser regression", () => {
     );
     expect(checked).toMatchObject({ outcome: "knowledge_page_checked", page: { version: 1, status: "fresh" } });
     await page.reload();
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("common.newDataAvailable") }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.newDataAvailable") });
     await expect(page.getByTestId("knowledge-page-row").filter({ hasText: "E2E review checkpoint" })).toHaveCount(0);
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("knowledge.allStatuses") }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("knowledge.allStatuses") });
     const checkedRow = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E review checkpoint" });
-    await expect(checkedRow).toContainText(tt("common.upToDate"));
+    await checkedRow.getByRole("button").click();
+    // Design change: an up-to-date page wears no label.
+    await expect(reader).not.toContainText(tt("common.newDataAvailable"));
+    await expect(reader).not.toContainText(tt("common.upToDate"));
     if (checked.outcome !== "knowledge_page_checked" || !checked.page.checkedThrough) {
       throw new Error("Expected the check cursor to expose its reviewed Session time.");
     }
-    await expect(checkedRow.locator("time")).toHaveAttribute("datetime", checked.page.checkedThrough.completedAt);
+    await expect(checkedThrough).toHaveAttribute("datetime", checked.page.checkedThrough.completedAt);
   });
 
   test("shows how often Sessions confirmed or contradicted Knowledge and links to them", async ({ page }) => {
@@ -1668,16 +1813,22 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto(`/knowledge/list?q=${encodeURIComponent(title)}`);
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
-    await row
-      .getByRole("button", {
-        name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
-      })
+    // Design change: the counts and the reports are part of the record beside the list, not of a history panel.
+    await row.getByRole("button").click();
+    // Design change: the counts are read in the record; the reports are folds of the column beside it.
+    const panel = page.getByTestId("knowledge-reader");
+    const reports = page.getByTestId("knowledge-record-history");
+    await expect(panel.getByTestId("knowledge-trust")).toHaveText(
+      tt("knowledge.trustUncontradictedByWork", { confirmed: 1 }),
+    );
+    await reports
+      .locator("summary")
+      .filter({ hasText: tt("knowledge.confirmationsAndContradictions") })
       .click();
-    const panel = page.getByRole("dialog", { name: tt("knowledge.knowledgeChangeHistory") });
-    const feedback = panel.getByTestId("knowledge-feedback");
+    const feedback = reports.getByTestId("knowledge-feedback");
     await expect(feedback).toContainText(tt("knowledge.confirmedBySession"));
     await feedback.getByRole("button", { name: confirmingTitle }).click();
-    await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toContainText(confirmingTitle);
+    await expect(sessionPanelOf(page, tt("session.sessionDetails"))).toContainText(confirmingTitle);
   });
 
   test("lists a withdrawn confirmation in the history as withdrawn and counts only the standing one @cross-browser", async ({
@@ -1722,17 +1873,23 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto(`/knowledge/list?q=${encodeURIComponent(title)}`);
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
-    await row
-      .getByRole("button", {
-        name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
-      })
+    // Design change: the counts and the reports are part of the record beside the list, not of a history panel.
+    await row.getByRole("button").click();
+    // Design change: the counts are read in the record; the reports are folds of the column beside it.
+    const panel = page.getByTestId("knowledge-reader");
+    const reports = page.getByTestId("knowledge-record-history");
+    await expect(panel.getByTestId("knowledge-trust")).toHaveText(
+      tt("knowledge.trustUncontradictedByWork", { confirmed: 1 }),
+    );
+    await reports
+      .locator("summary")
+      .filter({ hasText: tt("knowledge.confirmationsAndContradictions") })
       .click();
-    const panel = page.getByRole("dialog", { name: tt("knowledge.knowledgeChangeHistory") });
-    const entries = panel.getByTestId("knowledge-feedback").getByRole("listitem");
+    const entries = reports.getByTestId("knowledge-feedback").getByRole("listitem");
     await expect(entries).toHaveCount(2);
     // The counter is the Knowledge's standing count (1), not the two loaded rows.
     await expect(
-      panel
+      reports
         .locator("summary")
         .filter({ hasText: new RegExp(`${tt("knowledge.confirmationsAndContradictions")}\\s*1(?!\\d)`) }),
     ).toHaveCount(1);
@@ -1750,21 +1907,27 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto(`/graph/hotspots?project=${projectId}`);
     const hotspots = page.getByTestId("graph-hotspots");
     const readme = hotspots.getByTestId("hotspot").filter({ hasText: "README.md" });
-    await expect(readme).toContainText(ttPattern("graph.sessions"));
-    await expect(hotspots).toContainText(tt("graph.barSessionsThatChangedIt"));
-    await readme.getByText(ttPattern("graph.lastSessions")).click();
-    await readme.getByRole("button", { name: "Browser regression fixture session" }).click();
-    await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toBeVisible();
+    await expect(readme).toContainText(ttPattern("graph.changeCount"));
+    await readme.getByRole("button").click();
+    await expect(hotspots.getByTestId("hotspot-detail")).toContainText(tt("graph.verificationPassed"));
+    await expect(
+      hotspots.getByTestId("hotspot-recent").getByRole("heading", { name: tt("graph.lastFive") }),
+    ).toBeVisible();
+    const read = hotspots
+      .getByTestId("hotspot-recent")
+      .getByRole("button", { name: "Browser regression fixture session" });
+    await read.click();
+    await expect(sessionPanelOf(page, tt("session.sessionDetails"))).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await page.getByRole("tab", { name: ttPattern("graph.graph") }).click();
+    await page.getByRole("tab", { name: tt("threads.tab") }).click();
     await expect(page).toHaveURL(/\/graph(\?|$)/);
   });
 
   test("serves the production Web UI and API from one origin @cross-browser", async ({ page }) => {
     const response = await page.goto("/dashboard");
     expect(response?.status()).toBe(200);
-    await expect(page.getByRole("heading", { name: tt("nav.workOverview") })).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeading })).toBeVisible();
 
     const policy = response?.headers()["content-security-policy"] ?? "";
     expect(policy).toContain("script-src 'self'");
@@ -1780,8 +1943,14 @@ test.describe("Work Intelligence browser regression", () => {
       version: expect.stringMatching(/^\d+\.\d+\.\d+/),
       schemaVersion: expect.any(Number),
     });
-    await expect(page.getByTestId("app-version")).toHaveText(`v${healthBody.version}`);
-    await expect(page.getByTestId("schema-version")).toHaveText(`Schema v${healthBody.schemaVersion}`);
+    // The version and schema left the sidebar; System status states both.
+    await page.goto("/system-status");
+    // Design change: the version and data format are rows of the current-state table.
+    const stats = page.getByTestId("status-now");
+    await expect(stats).toContainText(`v${healthBody.version}`);
+    await expect(stats.getByTitle(tt("manage.supportsFormat", { version: healthBody.schemaVersion }))).toHaveText(
+      `v${healthBody.version}`,
+    );
   });
 
   test("shows an empty state when there are no project deletion audits", async ({ page }) => {
@@ -1817,20 +1986,31 @@ test.describe("Work Intelligence browser regression", () => {
     await page.unroute("**/api/**");
     await expect.poll(() => dashboardRequestCount, { timeout: 15_000 }).toBeGreaterThan(failedRequestCount);
     await expect(offlineBanner).toBeHidden({ timeout: 15_000 });
-    await expect(page.getByRole("heading", { name: tt("nav.workOverview") })).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeading })).toBeVisible();
   });
 
   test("keeps the report synthesis card readable with sourced sections and versions", async ({ page, request }) => {
     await page.goto("/");
     await page.getByTestId("nav-reports").click();
-    await expect(page.getByRole("heading", { name: tt("nav.workReports") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: tt("nav.reports") }).first()).toBeVisible();
 
     const synthesis = page.getByTestId("report-synthesis");
     await expect(synthesis).toBeVisible();
     await expect(synthesis).toContainText("Browser regression report updated");
-    await expect(synthesis).toContainText(tt("common.completedStatus"));
-    await expect(synthesis).toContainText(tt("common.statusOpenItems"));
-    await expect(synthesis.getByRole("button", { name: /1 Session/ }).first()).toBeVisible();
+    // Design change: a finished synthesis is signed by its line under the title, not by a status badge.
+    await expect(synthesis).toContainText(tt("reports.synthesizedByAgent"));
+    // Design change: a section of one block is titled by the block; the category heads its menu.
+    const openItems = synthesis.locator('[data-section="nextSteps"]');
+    await openItems.getByRole("button", { name: tt("presentation.actions"), exact: true }).click();
+    await expect(page.getByRole("menu", { name: tt("common.statusOpenItems") })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // Design change: the sources of a block are a fold that lists them by name.
+    await expect(
+      synthesis
+        .locator("summary")
+        .filter({ hasText: tt("reports.sourceWork") })
+        .first(),
+    ).toBeVisible();
     const history = page.getByTestId("report-synthesis-history");
     await expect(history).toContainText(tt("reports.pastVersions"));
     await history.locator("summary").click();
@@ -1848,7 +2028,12 @@ test.describe("Work Intelligence browser regression", () => {
     await periods.getByRole("radio", { name: tt("common.week") }).click();
     await expect(breakdown).toContainText(tt("reports.byDay"));
 
-    await synthesis.getByRole("button", { name: tt("reports.regenerateSynthesis"), exact: true }).click();
+    // Design change: asking for a new synthesis is a fold of the article.
+    await synthesis
+      .locator("summary")
+      .filter({ hasText: tt("reports.regenerateSection") })
+      .click();
+    await synthesis.getByRole("button", { name: tt("reports.reSynthesizeThisReport"), exact: true }).click();
     await expect(synthesis).toContainText(tt("common.pending"));
     await expect(synthesis.getByRole("button", { name: tt("reports.cancelThisCleanup") })).toBeVisible();
     await expect(synthesis.getByRole("button", { name: tt("common.copyAgentInstruction") })).toBeVisible();
@@ -1880,21 +2065,27 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(reportSessionPageSize).toHaveValue("10");
     await expect(reportSessionPageSize.locator("option")).toHaveCount(5);
     await reportSessionPageSize.selectOption("all");
-    await expectBoundedVirtualList(page, tt("reports.rawReportRecordsList"));
+    await expectListScrollsWithReader(page, tt("reports.rawReportRecordsList"));
 
     await page.getByRole("tab", { name: tt("labels.evidence") }).click();
     const reportEvidencePageSize = page.getByLabel(tt("reports.reportEvidencePerPage"));
     await expect(reportEvidencePageSize).toHaveValue("10");
     await expect(reportEvidencePageSize.locator("option")).toHaveCount(5);
     await reportEvidencePageSize.selectOption("all");
-    await expectBoundedVirtualList(page, tt("reports.reportEvidenceList"));
+    await expectListScrollsWithReader(page, tt("reports.reportEvidenceList"));
   });
 
   test("builds a report for a custom date range", async ({ page }) => {
     for (const width of [1440, 960, 375]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/reports");
-      await expect(page.getByTestId("report-breakdown")).toBeVisible();
+      // Design change: below 768px the chapters and the chapter being read are one column each.
+      const inOverview = async (check: () => Promise<void>) => {
+        if (width < 768) await page.getByRole("tab", { name: new RegExp(`^${tt("common.overview")}`) }).click();
+        await check();
+        if (width < 768) await page.getByRole("button", { name: tt("reports.backToChapters"), exact: true }).click();
+      };
+      await inOverview(() => expect(page.getByTestId("report-breakdown")).toBeVisible());
       const periodControl = page.getByTestId("report-period-date-control");
       const controlBounds = () =>
         periodControl.evaluate((element) => {
@@ -1931,18 +2122,18 @@ test.describe("Work Intelligence browser regression", () => {
       await expect(page).toHaveURL(
         /period=custom.*from=\d{4}-\d{2}-\d{2}.*to=\d{4}-\d{2}-\d{2}|period=custom.*to=.*from=/,
       );
-      await expect(
-        page.getByText(ttPattern("reports.periodSummary", { value: tt("common.customRange") })),
-      ).toBeVisible();
-      await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
-      await expect(page.getByText(tt("reports.chooseTheStartAndEnd"), { exact: true })).toHaveCount(0);
+      await inOverview(async () => {
+        await expect(page.locator(".reports__kicker")).toContainText(tt("common.customRange"));
+        await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
+        await expect(page.getByText(tt("reports.chooseTheStartAndEnd"), { exact: true })).toHaveCount(0);
+      });
       expect(await controlBounds()).toEqual(defaultBounds);
 
       await periodControl.getByRole("button").click();
       const picker = page.getByRole("dialog", { name: tt("ui.chooseDateRange") });
       await expect(picker.getByRole("button", { name: tt("ui.anyDate"), exact: true })).toHaveCount(0);
       await picker.getByRole("button", { name: tt("ui.last7Days"), exact: true }).click();
-      await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
+      await inOverview(() => expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay")));
       expect(await controlBounds()).toEqual(defaultBounds);
 
       await periodControl.getByRole("button").click();
@@ -1951,28 +2142,30 @@ test.describe("Work Intelligence browser regression", () => {
       await expect(picker).toContainText(ttPattern("ui.startsChooseAnEndDate"));
       await calendarDays.nth(12).click();
       await expect(picker).toHaveCount(0);
-      await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
-      await expect(page.getByText(tt("reports.chooseTheStartAndEnd"), { exact: true })).toHaveCount(0);
+      await inOverview(async () => {
+        await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
+        await expect(page.getByText(tt("reports.chooseTheStartAndEnd"), { exact: true })).toHaveCount(0);
+      });
       expect(await controlBounds()).toEqual(defaultBounds);
     }
 
+    await page.getByRole("tab", { name: new RegExp(`^${tt("common.overview")}`) }).click();
     await expect(
       page.getByTestId("report-synthesis").getByRole("button", { name: tt("reports.askAgentToSynthesizeThis") }),
     ).toBeEnabled();
 
-    await page.goto(`/reports?period=custom&from=${reportDate}&to=${reportDate}`);
+    await page.goto(`/reports/overview?period=custom&from=${reportDate}&to=${reportDate}`);
     await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
-    await expect(
-      page.getByText(
-        ttPattern("reports.periodSummary", { value: tt("common.customRange"), from: reportDate, to: reportDate }),
-      ),
-    ).toBeVisible();
+    // Design change: the line over the article writes the range in words.
+    const [, month, dayOfMonth] = reportDate.split("-").map(Number);
+    const day = tt("common.monthDay", { month: month!, day: dayOfMonth! });
+    await expect(page.locator(".reports__kicker")).toHaveText(`${tt("common.customRange")} · ${day}`);
 
-    await page.goto("/reports?period=custom");
+    await page.goto("/reports/overview?period=custom");
     await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
     await expect(page).toHaveURL(/period=custom.*from=\d{4}-\d{2}-\d{2}.*to=\d{4}-\d{2}-\d{2}/);
 
-    await page.goto(`/reports?period=custom&from=${reportDate}`);
+    await page.goto(`/reports/overview?period=custom&from=${reportDate}`);
     await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
     await expect(page).toHaveURL(/period=custom.*from=\d{4}-\d{2}-\d{2}.*to=\d{4}-\d{2}-\d{2}/);
   });
@@ -2001,65 +2194,46 @@ test.describe("Work Intelligence browser regression", () => {
       .toBeLessThanOrEqual(1);
 
     await page.getByTestId("nav-knowledge").click();
-    await expect(page.getByRole("heading", { name: tt("common.workKnowledge") }).first()).toBeVisible();
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("heading", { name: tt("nav.knowledge") }).first()).toBeVisible();
+    await page.getByRole("tab", { name: entriesTab }).click();
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
     const knowledgePageSize = page.getByLabel(tt("knowledge.knowledgePerPage"));
     await expect(knowledgePageSize).toHaveValue("10");
     await expect(knowledgePageSize.locator("option")).toHaveCount(5);
     await knowledgePageSize.selectOption("all");
-    await expectBoundedVirtualList(page, tt("knowledge.workKnowledgeList"));
+    // Design change: rows are not virtualized (that reset the scroll on every refetch), so "All" renders every record.
+    const listed = (await (await page.request.get("/api/knowledge?pageSize=0")).json()) as { items: unknown[] };
+    await expect(page.getByTestId("knowledge-row")).toHaveCount(listed.items.length);
   });
 
-  test("keeps Graph filters and source detail navigation available", async ({ page }) => {
-    await page.goto("/");
-    await page.getByTestId("nav-graph").click();
+  // The canvas is gone: a node is chosen in the connection finder, which keeps the way to its source Session.
+  test("keeps the connection finder and source detail navigation available", async ({ page }) => {
+    await page.goto(`/graph?project=${projectId}`);
     await expect(page.getByRole("heading", { name: tt("nav.workGraph") }).first()).toBeVisible();
 
-    const nodeFilter = page.getByLabel(tt("graph.chooseGraphNodeKind"));
-    const previewLimit = page.getByLabel(tt("graph.chooseGraphPreviewSize"));
-    const loadPreset = page.getByLabel(tt("graph.chooseGraphLoadLimit"));
-    await expect(previewLimit).toHaveCount(0);
-    await page.getByRole("button", { name: tt("graph.displaySettings") }).click();
-    await expect(nodeFilter).toHaveValue("all");
-    await expect(previewLimit).toHaveValue("120");
-    await expect(loadPreset).toHaveValue("180");
-    await nodeFilter.selectOption("session");
-    await previewLimit.selectOption("60");
-    await page.getByRole("button", { name: tt("graph.updateGraph") }).click();
-    const visibleCount = page.getByTestId("graph-visible-count");
-    await expect(visibleCount).toContainText(tt("graph.nodes"));
-
-    const graphViewport = page.getByTestId("graph-viewport");
-    const graphLaneHeader = page.getByTestId("graph-lane-header");
-    await expect(graphLaneHeader).toBeVisible();
-    const graphDisplayedNodeCount = Number(
-      (await visibleCount.innerText()).match(
-        new RegExp(tt("graph.showingNodes").replace("{length}", "(\\d+)").replace("{graphFilteredTotalNodes}", "\\d+")),
-      )?.[1] ?? 0,
-    );
-    const graphNodes = graphViewport.getByRole("button", { name: ttPattern("graph.view") });
-    const graphRenderedNodeCount = await graphNodes.count();
-    expect(graphDisplayedNodeCount).toBeGreaterThan(graphRenderedNodeCount);
-    const headerTopBeforeScroll = await graphLaneHeader.evaluate((element) => element.getBoundingClientRect().top);
-    await graphViewport.evaluate((element) => {
-      element.scrollTop = Math.min(240, element.scrollHeight - element.clientHeight);
+    await page.getByRole("button", { name: tt("threads.moreActions") }).click();
+    await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
+    const finder = page.getByTestId("graph-path");
+    await finder.getByLabel(tt("threads.pathFrom")).selectOption({
+      label: tt("graph.nodeKindAndLabel", {
+        value: tt("labels.workSession"),
+        value2: "Browser regression fixture session",
+      }),
     });
-    const headerTopAfterScroll = await graphLaneHeader.evaluate((element) => element.getBoundingClientRect().top);
-    expect(Math.abs(headerTopAfterScroll - headerTopBeforeScroll)).toBeLessThan(2);
-
-    await expect(graphNodes.first()).toBeVisible();
-    await graphNodes.first().click();
-    await expect(page.getByRole("button", { name: tt("graph.closeGraphNodeDetails") })).toBeVisible();
-    await page.getByRole("button", { name: tt("graph.closeGraphNodeDetails") }).click();
+    await page.getByRole("button", { name: tt("graph.viewSessionDetails") }).click();
+    // The record takes the finder's place, docked beside the thread list as on every list-and-reader page.
+    await expect(finder).toBeHidden();
+    await expect(page.getByRole("region", { name: tt("session.sessionDetails") })).toContainText(
+      "Browser regression fixture session",
+    );
   });
 
   test("keeps Session detail usable on a narrow viewport", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
-    await page.getByRole("button", { name: tt("layout.openMainMenu") }).click();
     await page.getByTestId("nav-sessions").click();
-    await expect(page.getByTestId("nav-sessions")).not.toBeInViewport();
+    // A bottom bar stays on screen; there is no drawer to close.
+    await expect(page.getByTestId("nav-sessions")).toBeInViewport();
     const firstRow = page.getByTestId("session-row").filter({ hasText: "Browser regression fixture session" }).first();
     await expect(firstRow).toBeVisible();
     await firstRow.click();
@@ -2068,11 +2242,11 @@ test.describe("Work Intelligence browser regression", () => {
     const workSummary = page.getByTestId("session-work-summary");
     await expect(workSummary).toContainText(tt("labels.outcomes"));
     await expect(workSummary).toContainText("The browser fixture remains readable.");
-    await expect(workSummary).toContainText(tt("common.statusOpenItems"));
+    await expect(workSummary).toContainText(tt("session.nextUp"));
 
     await expect(detail).toBeInViewport({ ratio: 1 });
     await expectNoHorizontalOverflow(page);
-    await page.getByRole("button", { name: tt("common.close"), exact: true }).click();
+    await page.getByRole("button", { name: tt("session.backToList"), exact: true }).click();
     await expect(detail).toBeHidden();
   });
 
@@ -2119,17 +2293,15 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page).toHaveURL(/\/dashboard$/);
 
     await page.goto("/system-status");
-    await expect(page.getByRole("heading", { name: tt("nav.systemStatus") }).first()).toBeVisible();
-    await page
-      .getByRole("link", { name: tt("common.workHistory") })
-      .first()
-      .click();
+    await expect(page.getByRole("heading", { name: tt("manage.currentState") }).first()).toBeVisible();
+    // The navigation entry is labelled "History" and carries a count; the page keeps its own title.
+    await page.getByTestId("nav-sessions").click();
     await expect(page).toHaveURL(/\/sessions$/);
     await expect(page.getByRole("heading", { name: tt("common.workHistory") }).first()).toBeVisible();
 
     await page.goBack();
     await expect(page).toHaveURL(/\/system-status$/);
-    await expect(page.getByRole("heading", { name: tt("nav.systemStatus") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: tt("manage.currentState") }).first()).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(/\/sessions$/);
     await expect(page.getByRole("heading", { name: tt("common.workHistory") }).first()).toBeVisible();
@@ -2137,24 +2309,40 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("shows the read-only system status page", async ({ page }) => {
     await page.goto("/system-status");
-    await expect(page.getByRole("heading", { name: tt("nav.systemStatus") })).toBeVisible();
-    await expect(page.getByText(tt("systemStatus.appVersion"))).toBeVisible();
-    await expect(page.getByText(tt("systemStatus.databaseSize"))).toBeVisible();
-    await expect(page.getByText(tt("systemStatus.sseConnection"))).toBeVisible();
+    // Design change: the cards became one table, and the details are collapsed sections.
+    const now = page.getByTestId("status-now");
+    await expect(now.getByText(tt("systemStatus.appVersion"), { exact: true })).toBeVisible();
+    await expect(now.getByText(tt("systemStatus.database"), { exact: true })).toBeVisible();
+    await expect(now.getByText(tt("manage.liveUpdates"), { exact: true })).toBeVisible();
+    await openStatusFold(page, "files");
     await expect(page.getByText(tt("systemStatus.latestAutomaticBackup"), { exact: true })).toBeVisible();
-    await expect(page.getByText(tt("systemStatus.latestDataMaintenance"), { exact: true })).toBeVisible();
-    await expect(page.getByText("pnpm check").first()).toBeVisible();
+    await openStatusFold(page, "maintenance");
+    await expect(page.getByTestId("status-fold-maintenance")).toContainText(
+      new RegExp(`${tt("systemStatus.maintenanceResult")}|${tt("systemStatus.noMaintenanceHistory")}`),
+    );
+    await openStatusFold(page, "autostart");
     const userService = page.getByTestId("user-service");
     await expect(userService).toBeVisible();
     await expect(userService.getByText(tt("systemStatus.startAtLogin"), { exact: true })).toBeVisible();
     await expect(userService.getByText(tt("systemStatus.serviceConfiguration"), { exact: true })).toBeVisible();
     await expect(userService.getByText(tt("systemStatus.serviceLog"), { exact: true })).toBeVisible();
+    for (const width of [1440, 960, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectNoHorizontalOverflow(page);
+    }
+    // Design change: a command appears only in the restore section of Backup and restore.
+    await expect(page.getByText("pnpm check")).toHaveCount(0);
+    // Design change: Agent connections is its own entry of the management list.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId("manage-agents").click();
     const agentConnections = page.getByTestId("agent-connections");
     await expect(agentConnections.getByText("Codex", { exact: true })).toBeVisible();
     await expect(agentConnections.getByText("Claude Code", { exact: true })).toBeVisible();
-    await expect(agentConnections.getByText(tt("status.mcpRegistration"), { exact: true })).toHaveCount(2);
-    await expect(agentConnections.getByText(tt("status.globalHook"), { exact: true })).toHaveCount(2);
+    await expect(agentConnections.getByTestId("agent-registration")).toHaveCount(2);
+    await expect(agentConnections.getByTestId("agent-reminder")).toHaveCount(2);
+    await page.getByTestId("manage-status").click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("systemStatus.reconnect"));
+    await page.getByTestId("manage-agents").click();
 
     for (const width of [1440, 960, 375]) {
       await page.setViewportSize({ width, height: 900 });
@@ -2233,9 +2421,15 @@ test.describe("Work Intelligence browser regression", () => {
 
     mode = "complete";
     await page.reload();
-    // The checklist is also absent before the answer; the count in the heading shows the answer has been drawn.
+    // The checklist is also absent before the answer; the count of tracked projects shows the answer has been drawn.
+    // Design change: that count is in the overview, opened from the foot of the list and closed again here.
+    await openOverview(page);
     await expect(
-      page.getByText(ttPattern("dashboard.projectsTracked", { trackedProjects: real.trackedProjects })),
+      page.getByText(ttPattern("dashboard.projectsTrackedCount", { trackedProjects: real.trackedProjects })),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByText(tt("dashboard.nothingSelected")).or(page.getByTestId("attention-reader")),
     ).toBeVisible();
     await expect(page.getByTestId("first-run-checklist")).toHaveCount(0);
     expect(mutatingRequests).toEqual([]);
@@ -2294,6 +2488,7 @@ test.describe("Work Intelligence browser regression", () => {
     );
 
     await page.goto("/system-status");
+    // Design change: the warning is listed under what needs doing, and its section opens with it.
     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toBeVisible();
     await expect(
       page
@@ -2302,7 +2497,7 @@ test.describe("Work Intelligence browser regression", () => {
     ).toBeVisible();
 
     current += 1;
-    await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
+    await page.getByRole("button", { name: tt("manage.checkAgain") }).click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.updateAvailable"));
     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toHaveCount(0);
     const mcpCard = page.getByTestId("mcp-connection");
@@ -2321,17 +2516,17 @@ test.describe("Work Intelligence browser regression", () => {
     }
 
     current += 1;
-    await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
+    await page.getByRole("button", { name: tt("manage.checkAgain") }).click();
     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toHaveCount(0);
     await expect(page.getByText(tt("status.currentVersion"))).toBeVisible();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.noReconnectNeeded"));
 
     current += 1;
-    await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
+    await page.getByRole("button", { name: tt("manage.checkAgain") }).click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.cannotConfirm"));
 
     current += 1;
-    await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
+    await page.getByRole("button", { name: tt("manage.checkAgain") }).click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.noConnectionsToConfirmYet"));
   });
 
@@ -2358,40 +2553,44 @@ test.describe("Work Intelligence browser regression", () => {
   test("stays dark when the system and an earlier saved preference ask for light", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.addInitScript(() => window.localStorage.setItem("work-intelligence:theme", "light"));
-    await page.goto("/system-status");
+    // Design change: preferences are their own section of the status address.
+    await page.goto("/system-status?section=preferences");
     await expect(page.getByTestId("preferences")).toBeVisible();
 
     const colours = await page.evaluate(() => ({
       scheme: getComputedStyle(document.documentElement).colorScheme,
       background: getComputedStyle(document.body).backgroundColor,
     }));
-    expect(colours).toEqual({ scheme: "dark", background: "rgb(13, 17, 23)" });
+    // The dark page colour is the ink-blue token now.
+    expect(colours).toEqual({ scheme: "dark", background: "oklch(0.185 0.024 258)" });
     await expect(page.getByTestId("preferences").getByRole("radiogroup")).toHaveCount(1);
   });
 
-  test("switches the interface language from the header and remembers it", async ({ page }) => {
+  test("switches the interface language in System status and remembers it", async ({ page }) => {
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { name: tt("nav.workOverview") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeading }).first()).toBeVisible();
 
-    await page.getByRole("button", { name: LANGUAGE_NAMES["zh-TW"] }).click();
-    await page.getByRole("menuitemradio", { name: LANGUAGE_NAMES["en-US"] }).click();
-    await expect(page.getByRole("heading", { name: textIn("en-US", "nav.workOverview") }).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: textIn("en-US", "common.workHistory") }).first()).toBeVisible();
+    await page.goto("/system-status?section=preferences");
+    await page.getByTestId("preferences").getByRole("radio", { name: LANGUAGE_NAMES["en-US"] }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+    await page.goto("/dashboard");
+    await expect(page.getByRole("heading", { name: todayHeadingEnglish }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: textIn("en-US", "nav.history") }).first()).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
 
     await page.reload();
-    await expect(page.getByRole("heading", { name: textIn("en-US", "nav.workOverview") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeadingEnglish }).first()).toBeVisible();
 
-    await page.goto("/system-status");
+    await page.goto("/system-status?section=preferences");
     const preferences = page.getByTestId("preferences");
     await preferences.getByRole("radio", { name: LANGUAGE_NAMES["zh-TW"] }).click();
-    await expect(page.getByRole("heading", { name: tt("nav.systemStatus") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: tt("systemStatus.personalPreferences") }).first()).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
   });
 
   test("opens the Session panel from a ?session deep link and closes it", async ({ page }) => {
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toBeVisible();
     await expect(panel).toContainText("Browser regression fixture session");
     await expect(panel).toContainText(tt("session.changedFilesAreNotGit"));
@@ -2418,7 +2617,7 @@ test.describe("Work Intelligence browser regression", () => {
     expect(result.redactions.total).toBe(2);
 
     await page.goto(`/sessions?session=${result.session.id}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(
       panel.getByRole("status").filter({ hasText: tt("session.sensitiveValuesRedacted", { redactionCount: 2 }) }),
     ).toHaveText(tt("session.sensitiveValuesRedacted", { redactionCount: 2 }));
@@ -2444,7 +2643,7 @@ test.describe("Work Intelligence browser regression", () => {
     const editableId = editable.session.id;
 
     await page.goto(`/sessions?session=${editableId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toContainText("Original editable summary.");
     await panel.getByRole("button", { name: tt("session.editSession") }).click();
 
@@ -2501,8 +2700,9 @@ test.describe("Work Intelligence browser regression", () => {
     const targetId = target.session.id;
 
     await page.goto(`/sessions?session=${targetId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
-    await panel.getByRole("button", { name: tt("session.voidSession") }).click();
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
+    await panel.getByRole("button", { name: tt("session.moreActions") }).click();
+    await page.getByRole("menuitem", { name: tt("session.voidSession") }).click();
     const dialog = page.getByRole("dialog", { name: tt("session.voidSession") });
     await dialog.getByLabel(tt("session.reasonLabel")).fill("Recorded while testing.");
     await dialog.getByRole("button", { name: tt("common.void"), exact: true }).click();
@@ -2524,7 +2724,7 @@ test.describe("Work Intelligence browser regression", () => {
       .getByRole("button", { name: tt("session.restore") })
       .click();
     await expect(panel).not.toContainText(tt("session.thisSessionIsVoided"));
-    await expect(panel.getByRole("button", { name: tt("session.voidSession") })).toBeVisible();
+    await expect(panel.getByRole("button", { name: tt("session.moreActions") })).toBeVisible();
   });
 
   test("permanently deletes a voided Session from the panel after a danger confirmation", async ({ page, request }) => {
@@ -2544,7 +2744,7 @@ test.describe("Work Intelligence browser regression", () => {
     expect(voided.ok()).toBe(true);
 
     await page.goto(`/sessions?session=${targetId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toContainText(tt("session.thisSessionIsVoided"));
     await panel.getByRole("button", { name: tt("session.deletePermanently") }).click();
     const confirm = page.getByRole("dialog", { name: tt("session.deleteSessionPermanently") });
@@ -2594,7 +2794,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     await page.goto(`/sessions?session=${build.session.id}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     const links = panel.getByTestId("session-links");
     await links.getByText(tt("session.linkedSessions")).click();
     await links.getByRole("button", { name: tt("session.addLink") }).click();
@@ -2613,7 +2813,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("resizes the Session panel from its edge and remembers the width", async ({ page }) => {
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toBeVisible();
     const handle = panel.getByRole("separator", { name: tt("ui.resize", { label: tt("session.sessionDetails") }) });
     const before = (await panel.boundingBox())?.width ?? 0;
@@ -2628,38 +2828,25 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(handle).toHaveAttribute("aria-valuenow", String(resized));
   });
 
-  test("searches the Graph and focuses the first hit", async ({ page }) => {
+  // Node search and the derived relationships went with the canvas; threads.spec.ts searches the thread list.
+  test("explains the relation between two records", async ({ page }) => {
     await page.goto(`/graph?project=${projectId}`);
-    const search = page.getByLabel(tt("graph.searchGraphNodes"));
-    await search.fill("Browser regression fixture");
-    await expect(page.getByTestId("graph-visible-count")).toContainText(ttPattern("graph.matchingNodesShowingNodes"));
-    await expect(page).toHaveURL(/q=Browser/);
-    await search.press("Enter");
-    await expect(page.getByRole("button", { name: tt("graph.closeGraphNodeDetails") })).toBeVisible();
-    await expect(page.getByTestId("graph-viewport").getByRole("button", { pressed: true })).toHaveCount(1);
-
-    await search.fill("zz-no-such-graph-node");
-    await expect(page.getByText(tt("graph.noMatchingNodes"))).toBeVisible();
-  });
-
-  test("explains the relation between two graph nodes and shows the edge legend", async ({ page }) => {
-    await page.goto(`/graph?project=${projectId}&q=Browser%20regression%20fixture%20session`);
-    await expect(page.getByText(tt("graph.recordedRelationships"))).toBeVisible();
-    await expect(page.getByText(ttPattern("graph.derivedRelationshipsChangedTogetherHidden"))).toBeVisible();
-    await page.getByLabel(tt("graph.searchGraphNodes")).press("Enter");
+    await page.getByRole("button", { name: tt("threads.moreActions") }).click();
+    await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
     const pathSection = page.getByTestId("graph-path");
-    const target = pathSection.getByLabel(tt("graph.chooseANodeToFind"));
-    await target.selectOption({
+    await pathSection.getByLabel(tt("threads.pathFrom")).selectOption({
+      label: tt("graph.nodeKindAndLabel", {
+        value: tt("labels.workSession"),
+        value2: "Browser regression fixture session",
+      }),
+    });
+    await pathSection.getByLabel(tt("threads.pathTo")).selectOption({
       label: tt("graph.nodeKindAndLabel", { value: tt("labels.changedFiles"), value2: "README.md" }),
     });
     await pathSection.getByRole("button", { name: tt("graph.findPath") }).click();
     const steps = pathSection.getByRole("list", { name: tt("graph.connectionPath") });
     await expect(steps.getByRole("listitem")).toHaveCount(1);
     await expect(steps).toContainText("修改了 README.md");
-
-    await page.getByRole("button", { name: tt("graph.displaySettings") }).click();
-    await page.getByTestId("graph-show-derived").check();
-    await expect(page).toHaveURL(/\/graph/);
   });
 
   test("shows days on the timeline, zooms into one, opens a Session, and offers the same data as a list", async ({
@@ -2667,27 +2854,31 @@ test.describe("Work Intelligence browser regression", () => {
   }) => {
     await page.goto(`/graph/timeline?project=${projectId}`);
     const timeline = page.getByTestId("graph-timeline");
+    const chart = timeline.getByRole("region", { name: tt("graph.timelineChartScrollsHorizontallyThe") });
+    const day = timeline.getByTestId("timeline-day").last();
+    await day.click();
+    await expect(day).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .poll(() => chart.evaluate((element) => element.scrollWidth - element.clientWidth))
+      .toBeGreaterThan(100);
     await timeline
-      .getByTestId("timeline-day")
-      .filter({ hasText: /^Browser Regression Fixture，/ })
-      .last()
+      .getByTestId("timeline-detail")
+      .getByRole("button", { name: "Browser regression fixture session" })
+      .first()
       .click();
-    await expect(timeline.getByTestId("timeline-day")).toHaveCount(0);
-    const bar = timeline.getByRole("button", { name: /Browser regression fixture session/ }).first();
-    await expect(bar).toBeVisible();
-    await bar.click();
-    const detail = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const detail = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(detail).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();
 
-    await timeline.getByRole("radio", { name: tt("common.list") }).click();
+    await timeline.getByRole("radio", { name: tt("graph.tableView") }).click();
     const list = timeline.getByTestId("timeline-list");
     await expect(list.getByRole("button", { name: "Browser regression fixture session" }).first()).toBeVisible();
   });
 
   test("highlights the matched words in Session search and hides the footer on empty results", async ({ page }) => {
     await page.goto("/sessions");
+    await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
     await expect(page.getByPlaceholder(tt("common.searchTitleSummaryOrEvent"))).toBeVisible();
 
     await page.getByLabel(tt("sessions.searchWorkHistory")).fill("regression");
@@ -2743,79 +2934,51 @@ test.describe("Work Intelligence browser regression", () => {
     });
     const page = await context.newPage();
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toBeVisible();
 
-    const times = panel.getByTestId("session-times-summary");
-    await expect(times).toBeVisible();
-    await expect(times).not.toContainText("·");
-    await expect(panel.getByText(tt("common.completedStatus"), { exact: true })).toBeVisible();
-    await expect(panel.getByText(tt("common.verification"), { exact: true })).toBeVisible();
-    const more = panel.getByText(tt("session.startedAndLastUpdated"));
-    await expect(more).toBeVisible();
+    // The card holds the completion time; the other times wait in their section until asked for.
+    await expect(
+      panel.getByTestId("session-facts").getByText(tt("session.completedShort"), { exact: true }),
+    ).toBeVisible();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeHidden();
-    await more.click();
+    await panel.locator("summary", { hasText: tt("session.sectionTiming") }).click();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeVisible();
-    await expect(panel.locator("kbd")).toHaveCount(3);
-    await expect(panel.locator("kbd").first()).toBeHidden();
+    await expect(panel.locator("kbd")).toHaveCount(0);
     await context.close();
   });
 
-  test("shows the J/K keyboard hint with a mouse and keeps every time visible on desktop", async ({ page }) => {
+  test("names the J/K keys with a mouse and keeps every time one press away on desktop", async ({ page }) => {
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
-    await expect(panel.locator("kbd").first()).toBeVisible();
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
+    await expect(page.getByTestId("shell-key-hints").locator('[data-hint="step"]')).toBeVisible();
+    await panel.locator("summary", { hasText: tt("session.sectionTiming") }).click();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeVisible();
     await expect(panel.getByText(tt("session.lastUpdated"), { exact: true })).toBeVisible();
   });
 
-  test("starts the work graph on the project with the newest Session and tucks the limits into display settings", async ({
-    page,
-    request,
-  }) => {
-    const [dashboard, projects] = await Promise.all([
-      request.get("/api/dashboard").then((response) => response.json()),
-      request.get("/api/projects").then((response) => response.json()),
-    ]);
-    const tracked = new Set(
-      (projects as Array<{ id: string; status: string }>)
-        .filter((project) => project.status === "tracked")
-        .map((project) => project.id),
-    );
-    const newest = (dashboard.recentSessions as Array<{ projectId: string }>).find((session) =>
-      tracked.has(session.projectId),
-    )?.projectId;
-    expect(newest).toBeTruthy();
-
+  test("starts the work graph on all projects", async ({ page }) => {
     await page.goto("/graph");
-    await expect(page).toHaveURL(new RegExp(`/graph\\?project=${newest}$`));
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
-    await expect(page.getByLabel(tt("graph.chooseGraphLoadLimit"))).toHaveCount(0);
-    await expect(page.getByLabel(tt("graph.chooseGraphPreviewSize"))).toHaveCount(0);
-
-    const toggle = page.getByRole("button", { name: tt("graph.displaySettings") });
-    await expect(toggle).not.toHaveAttribute("aria-controls");
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(toggle).toHaveAttribute("aria-controls", "graph-display-settings");
-    await expect(page.getByLabel(tt("graph.chooseGraphLoadLimit"))).toBeVisible();
-    await expect(page.getByLabel(tt("graph.chooseGraphPreviewSize"))).toBeVisible();
+    await expect(page.getByTestId("thread-list")).toBeVisible();
+    await expect(page.locator(".project-filter")).toContainText(tt("common.allProjects"));
+    await expect(page).toHaveURL(/\/graph$/);
   });
 
   test("keeps the project chosen on the work graph after leaving the page and coming back", async ({ page }) => {
-    const toProjects = page.getByRole("link", { name: tt("nav.projects") }).first();
-    const toGraph = page.getByRole("link", { name: tt("nav.workGraph") }).first();
+    // Projects is in the navigation's Manage menu; the graph entry has a shorter label than the page title.
+    const toProjects = () => goToPage(page, "zh-TW", "projects");
+    const toGraph = page.getByTestId("nav-graph");
 
     await page.goto(`/graph?project=${otherProjectId}`);
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
-    await toProjects.click();
+    await expect(page.getByTestId("thread-list")).toBeVisible();
+    await toProjects();
     await expect(page).toHaveURL(/\/projects/);
     await toGraph.click();
     await expect(page).toHaveURL(new RegExp(`/graph\\?project=${otherProjectId}$`));
 
     await page.goto("/graph?project=all");
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
-    await toProjects.click();
+    await expect(page.getByTestId("thread-list")).toBeVisible();
+    await toProjects();
     await toGraph.click();
     await expect(page).toHaveURL(/\/graph\?project=all$/);
     await page.reload();
@@ -2831,27 +2994,11 @@ test.describe("Work Intelligence browser regression", () => {
     const notice = page.getByTestId("graph-project-data-error");
     await expect(notice).toContainText(tt("graph.couldNotLoadProjectData"));
     await expect(notice.getByRole("button", { name: tt("common.retry") })).toBeVisible();
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
+    await expect(page.getByTestId("thread-list")).toBeVisible();
     await page.unrouteAll({ behavior: "wait" });
 
     await page.goto(`/graph?project=${projectId}`);
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
-  });
-
-  test("fades the tab bar edge only while more tabs lie in that direction", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto("/projects");
-    const nav = page.getByTestId("projects-tabs");
-    await expect(nav).toHaveAttribute("data-fade-end", "true");
-    await expect(nav).toHaveAttribute("data-fade-start", "false");
-
-    await page.getByRole("tablist").evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
-    await expect(nav).toHaveAttribute("data-fade-end", "false");
-    await expect(nav).toHaveAttribute("data-fade-start", "true");
-
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(nav).toHaveAttribute("data-fade-end", "false");
-    await expect(nav).toHaveAttribute("data-fade-start", "false");
+    await expect(page.getByTestId("thread-list")).toBeVisible();
   });
 
   test("redirects the plural backup and deletion paths to their tabs", async ({ page }) => {
@@ -2868,37 +3015,41 @@ test.describe("Work Intelligence browser regression", () => {
     const row = await projectRowNamed(page, "Outstanding Filter Fixture");
     await expect(row.getByText(tt("projects.folderNotOnThisComputer"))).toBeVisible();
     await expect(row.getByText(tt("projects.folderNotOnThisComputerHint"))).toHaveCount(0);
+    // Ruling: the explanation belongs to the project's own column, not to the list.
+    const detail = await openProject(page, "Outstanding Filter Fixture");
+    await expect(detail.getByText(tt("projects.folderNotOnThisComputerHint"))).toBeVisible();
     await expect(page.getByText(tt("projects.folderNotOnThisComputerHint"))).toHaveCount(1);
-    await expect(row.getByRole("button", { name: tt("projects.relocateAction") })).toBeVisible();
+    await expect(detail.getByRole("button", { name: tt("projects.relocateAction") })).toBeVisible();
   });
 
-  test("puts personal preferences above the service paths on the system status page", async ({ page }) => {
+  test("opens personal preferences from the management list, apart from the service paths", async ({ page }) => {
+    // Design change: preferences were put above the service paths; now they are a section of their own.
     await page.goto("/system-status");
-    const preferences = page.getByTestId("preferences");
-    await expect(preferences).toBeVisible();
-    const preferencesTop = await preferences.evaluate((element) => element.getBoundingClientRect().top);
-    const agentsTop = await page
-      .getByTestId("agent-connections")
-      .evaluate((element) => element.getBoundingClientRect().top);
-    expect(preferencesTop).toBeLessThan(agentsTop);
+    await openStatusFold(page, "autostart");
+    await expect(page.getByTestId("user-service")).toBeVisible();
+    await expect(page.getByTestId("preferences")).toHaveCount(0);
+    await page.getByTestId("manage-preferences").click();
+    await expect(page).toHaveURL(/\/system-status\?section=preferences$/);
+    await expect(page.getByTestId("preferences")).toBeVisible();
+    await expect(page.getByTestId("user-service")).toHaveCount(0);
   });
 
   test("opens changed files in the chosen editor and links a repository safely", async ({ page }) => {
-    await page.goto("/system-status");
+    await page.goto("/system-status?section=preferences");
     await page
       .getByTestId("preferences")
       .getByLabel(tt("systemStatus.openFilesInAnEditor"))
       .selectOption({ label: "VS Code" });
 
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     const open = panel.getByTestId("open-in-editor").first();
     await expect(open).toHaveAttribute("href", /^vscode:\/\/file\/.+README\.md$/);
     await expect(open).toHaveAttribute("rel", "noopener noreferrer");
     await page.keyboard.press("Escape");
 
     await page.goto("/projects");
-    const row = await projectRowNamed(page, "Browser Regression Fixture");
+    const row = await openProject(page, "Browser Regression Fixture");
     await row
       .getByRole("button", { name: tt("projects.setRepositoryUrlLabel", { name: "Browser Regression Fixture" }) })
       .click();
@@ -2913,7 +3064,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
 
     // Leave the shared fixture as it was for later tests.
-    await page.goto("/system-status");
+    await page.goto("/system-status?section=preferences");
     await page
       .getByTestId("preferences")
       .getByLabel(tt("systemStatus.openFilesInAnEditor"))
@@ -2996,7 +3147,8 @@ test.describe("Work Intelligence browser regression", () => {
     });
     const response = await page.goto(`/sessions?session=${diagramSessionId}`);
     expect(response?.headers()["content-security-policy"]).toContain("script-src 'self'");
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
+    await panel.locator("summary", { hasText: tt("common.diagram") }).click();
     const embedded = panel.getByTestId("session-diagram").filter({ hasText: "WorkLog architecture" });
     const expand = embedded.getByRole("button", { name: tt("session.expandDiagram") });
     await expand.click();
@@ -3152,8 +3304,10 @@ test.describe("Work Intelligence browser regression", () => {
       return result.session.id;
     });
     await page.goto(`/sessions?session=${id}`);
-    await page
-      .getByRole("dialog", { name: tt("session.sessionDetails") })
+    await sessionPanelOf(page, tt("session.sessionDetails"))
+      .locator("summary", { hasText: tt("common.diagram") })
+      .click();
+    await sessionPanelOf(page, tt("session.sessionDetails"))
       .getByRole("button", { name: tt("session.expandDiagram") })
       .click();
     const reader = page.getByRole("dialog", { name: tt("session.diagramReader") });
@@ -3246,7 +3400,8 @@ test.describe("Work Intelligence browser regression", () => {
     });
     const response = await page.goto(`/sessions?session=${id}`);
     expect(response?.headers()["content-security-policy"]).toContain("style-src-elem 'self'");
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
+    await panel.locator("summary", { hasText: tt("common.diagram") }).click();
     const flow = panel.getByTestId("session-diagram").filter({ hasText: "E2E historical flow" });
     await expect(flow).toContainText(tt("session.legacyMermaidSource"));
     const expand = flow.getByRole("button", { name: tt("session.expandDiagram") });
@@ -3340,12 +3495,15 @@ test.describe("Work Intelligence browser regression", () => {
     await postJson(request, "/api/backups", {});
     await page.goto("/projects/backup");
 
-    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+    const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
     const deleteTrigger = backups.getByRole("button", { name: ttPattern("projects.deleteBackup") }).first();
     await expect(deleteTrigger).toBeVisible();
 
+    // Design change: the management list (one tab stop per project and section) now precedes the
+    // pane, so the walk is the former 60 stops plus one per list entry, not a fixed number.
+    const listStops = await page.locator("[data-manage-item]").count();
     let triggerFocused = false;
-    for (let index = 0; index < 60; index += 1) {
+    for (let index = 0; index < 60 + listStops; index += 1) {
       if (await deleteTrigger.evaluate((element) => element === document.activeElement)) {
         triggerFocused = true;
         break;
@@ -3370,7 +3528,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("manages backups from the projects page and explains how to move the database", async ({ page, request }) => {
     await page.goto("/projects/backup");
-    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+    const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
     await expect(backups).toContainText(tt("projects.exportAllData"));
     const guide = backups.getByTestId("backup-purpose-guide");
     await expect(guide).toContainText(tt("projects.purposeMoveLead"));
@@ -3392,6 +3550,8 @@ test.describe("Work Intelligence browser regression", () => {
     expect(backup?.kind).toBe("manual");
     expect(backup?.bytes).toBeGreaterThan(0);
     const fileName = backup?.fileName ?? "";
+    // Design change: file names are in the collapsed section about how backups are kept.
+    await backups.getByText(tt("manage.howBackupsAreKept")).click();
     await expect(backups.getByText(fileName, { exact: true })).toBeVisible();
     await expect(backups).toContainText(ttPattern("projects.folderAutomaticBackupsAreKept", { length: 1 }));
 
@@ -3407,7 +3567,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("exports one project and previews an idempotent import", async ({ page }) => {
     await page.goto("/projects/backup");
-    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+    const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
     await backups.getByLabel(tt("projects.exportScope")).selectOption("project");
     await backups.getByLabel(tt("projects.exportProjects")).selectOption(projectId);
 
@@ -3490,7 +3650,7 @@ test.describe("Work Intelligence browser regression", () => {
     expect(exportResponse.ok()).toBeTruthy();
     const exported = await exportResponse.text();
     await page.goto("/projects/backup");
-    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+    const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
     const dropzone = backups.getByTestId("project-import-dropzone");
 
     const drop = async (name: string, type: string, content: string): Promise<void> => {
@@ -3582,7 +3742,7 @@ test.describe("Work Intelligence browser regression", () => {
         }),
       );
       await page.goto("/projects/backup");
-      const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+      const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
       await backups.getByLabel(tt("projects.importFile")).setInputFiles({
         name: "missing-project-roots.json",
         mimeType: "application/json",
@@ -3619,7 +3779,7 @@ test.describe("Work Intelligence browser regression", () => {
       await expect(projectListLink).toHaveAttribute("href", "/projects/registry");
       await projectListLink.click();
       await expect(page).toHaveURL(/\/projects\/registry$/);
-      await page.getByRole("tab", { name: tt("projects.dataBackup") }).click();
+      await page.getByTestId("manage-backup").click();
       await expect(backups.getByTestId("project-import-result")).toHaveCount(0);
 
       const verifyDb = new DatabaseSync(databasePath, { timeout: 5_000 });
@@ -3653,16 +3813,18 @@ test.describe("Work Intelligence browser regression", () => {
   test("asks for consent before a project starts being tracked", async ({ page, request }) => {
     await postJson(request, "/api/projects", { name: "Consent Fixture", rootPath: `${projectRoot}/e2e` });
     await page.goto("/projects");
-    const status = page.getByLabel(tt("projects.updateTheTrackingStatusOf", { name: "Consent Fixture" }));
-    await expect(status).toHaveValue("unregistered");
-    await status.selectOption("tracked");
+    await openProject(page, "Consent Fixture");
+    const status = page.getByRole("radiogroup", {
+      name: tt("projects.updateTheTrackingStatusOf", { name: "Consent Fixture" }),
+    });
+    const unregistered = status.getByRole("radio", { name: tt("manage.recordUnregistered") });
+    await expect(unregistered).toBeChecked();
+    await status.getByRole("radio", { name: tt("manage.recordOn") }).click();
     const consent = page.getByRole("dialog", { name: ttPattern("projects.switchToTracked") });
     await expect(consent).toBeVisible();
     await consent.getByRole("button", { name: tt("common.cancel") }).click();
     await expect(consent).toBeHidden();
-    await expect(page.getByLabel(tt("projects.updateTheTrackingStatusOf", { name: "Consent Fixture" }))).toHaveValue(
-      "unregistered",
-    );
+    await expect(unregistered).toBeChecked();
   });
 
   test("requires the exact project name and reports the pre-deletion backup", async ({ page, request }) => {
@@ -3673,7 +3835,7 @@ test.describe("Work Intelligence browser regression", () => {
     try {
       const project = await postJson<ProjectRecord>(request, "/api/projects", { name, rootPath: workspace });
       await page.goto("/projects");
-      const row = await projectRowNamed(page, name);
+      const row = await openProject(page, name);
       await row.getByRole("button", { name: tt("projects.permanentlyDelete", { name }) }).click();
 
       const dialog = page.getByRole("dialog", { name: tt("projects.permanentlyDeleteProjectData") });
@@ -3699,7 +3861,9 @@ test.describe("Work Intelligence browser regression", () => {
         "/projects/backup",
       );
       await expect(dialog).toBeHidden();
-      await expect(row).toHaveCount(0);
+      // Design change: the actions are in the reader, so both the list row and the reader must let the project go.
+      await expect(page.getByTestId("project-row").filter({ hasText: name })).toHaveCount(0);
+      await expect(row.getByRole("heading", { name })).toHaveCount(0);
       expect(existsSync(sentinel)).toBe(true);
 
       const backupResponse = await request.get("/api/backups");
@@ -3714,7 +3878,7 @@ test.describe("Work Intelligence browser regression", () => {
       const remainingProjects = (await projectsResponse.json()) as Array<{ id: string }>;
       expect(remainingProjects.some((remaining) => remaining.id === project.id)).toBe(false);
 
-      await page.getByRole("tab", { name: tt("projects.deletionHistory") }).click();
+      await page.getByTestId("manage-deletion-audit").click();
       const deletionAudit = page.getByTestId("project-deletion-audit");
       await expect(deletionAudit).toContainText(project.id);
       await expect(deletionAudit).toContainText(tt("common.project"));
@@ -3766,7 +3930,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("jumps to a page from the command palette", async ({ page }) => {
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { name: tt("nav.workOverview") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeading }).first()).toBeVisible();
     await page.keyboard.press("Control+KeyK");
     const palette = page.getByRole("dialog", { name: tt("common.searchOrJumpToA") });
     await expect(palette).toBeVisible();
@@ -3795,7 +3959,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("shows Agent-proposed Knowledge as soon as the Agent submits it, and accepts it", async ({ page }) => {
     await page.goto("/knowledge/candidates");
-    const candidates = page.getByTestId("knowledge-candidates");
+    const candidates = await openCandidateRequests(page);
     await candidates.getByRole("button", { name: tt("knowledge.synthesizeCandidates") }).click();
     await expect(page.getByRole("menu")).toContainText(tt("knowledge.chooseAProjectToSynthesize"));
     await page.getByRole("menuitem", { name: "Browser Regression Fixture" }).click();
@@ -3826,10 +3990,10 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(
       page.getByText(ttPattern("knowledge.theAgentSubmittedKnowledgeCandidatesForPleaseReview")),
     ).toBeVisible({ timeout: 15_000 });
-    const candidate = candidates.getByTestId("knowledge-candidate").filter({ hasText: "E2E candidate" });
+    const candidate = await openCandidate(page, "E2E candidate");
     await candidate.getByRole("button", { name: tt("knowledge.accept"), exact: true }).click();
     await expect(page.getByText(tt("knowledge.addedToKnowledge"))).toBeVisible();
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
+    await page.getByRole("tab", { name: entriesTab }).click();
     await expect(
       page.getByTestId("knowledge-row").filter({ hasText: "E2E candidate: the browser suite needs its own database" }),
     ).toBeVisible();
@@ -3857,19 +4021,30 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto("/knowledge/list");
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
-    await expect(row).toContainText(tt("status.possiblyStale"));
+    const staleMark = row.getByRole("img", { name: tt("status.possiblyStale") });
+    await expect(staleMark).toBeVisible();
 
-    await expect(page.getByRole("heading", { name: ttPattern("knowledge.activeKnowledge") })).toBeInViewport();
-    await expect(page.getByTestId("agent-review-request")).toBeInViewport();
+    // Design change: what the Agent processed is listed with what waits, on the pending tab.
+    await expect(page.getByRole("tab", { name: entriesTab })).toBeInViewport();
+    await page.getByRole("tab", { name: tt("knowledge.pendingTab") }).click();
     await expect(page.getByTestId("agent-knowledge-review")).toHaveCount(0);
     await page.getByRole("radio", { name: tt("knowledge.reviewFilterAgent") }).click();
     await expect(page.getByTestId("agent-knowledge-review")).toBeInViewport();
     await expect(page.getByTestId("knowledge-row")).toHaveCount(0);
-    await page.getByRole("radio", { name: tt("knowledge.reviewFilterAllKnowledge") }).click();
-    await row.getByRole("button", { name: tt("knowledge.more") }).click();
-    await page.getByRole("menuitem", { name: tt("knowledge.stillValid") }).click();
-    await expect(row).not.toContainText(tt("status.possiblyStale"));
-    await expect(row).toContainText(ttPattern("knowledge.confirmedValidAt"));
+    await page.getByRole("radio", { name: tt("knowledge.reviewFilterPending") }).click();
+    await page.getByRole("tab", { name: entriesTab }).click();
+    await row.getByRole("button").click();
+    const reader = page.getByTestId("knowledge-reader");
+    await reader
+      .getByRole("button", { name: tt("knowledge.stillValid") })
+      .first()
+      .click();
+    await expect(staleMark).toHaveCount(0);
+    await expect(reader).not.toContainText(tt("status.possiblyStale"));
+    await expect(reader.getByTestId("knowledge-trust")).toHaveAttribute(
+      "title",
+      ttPattern("knowledge.confirmedValidAt"),
+    );
   });
 
   test("picks up a metadata backfill the Agent finishes while the page is open", async ({ page, request }) => {
@@ -4006,8 +4181,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     const candidates = page.getByTestId("knowledge-candidates");
-    const candidate = candidates.getByTestId("knowledge-candidate").filter({ hasText: originalTitle });
-    await expect(candidate).toBeVisible();
+    const candidate = await openCandidate(page, originalTitle);
     await candidate.getByRole("button", { name: tt("knowledge.editAndAccept"), exact: true }).click();
 
     const editor = page.getByRole("dialog", { name: tt("knowledge.editAndAcceptKnowledgeCandidate") });
@@ -4022,16 +4196,17 @@ test.describe("Work Intelligence browser regression", () => {
     await editor.getByRole("button", { name: tt("knowledge.acceptAndAddToKnowledge") }).click();
 
     await expect(page.getByText(tt("knowledge.addedToKnowledge"))).toBeVisible();
-    await expect(candidates.getByTestId("knowledge-candidate").filter({ hasText: originalTitle })).toHaveCount(0);
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
+    await expect(candidates.getByTestId("knowledge-candidate-row").filter({ hasText: originalTitle })).toHaveCount(0);
+    await page.getByRole("tab", { name: entriesTab }).click();
     const knowledge = page.getByTestId("knowledge-row").filter({ hasText: editedTitle });
     await expect(knowledge).toBeVisible();
     await expect(knowledge).toContainText(tt("status.technicalDecision"));
     await expect(knowledge).toContainText(editedBody);
-    await knowledge.getByRole("button", { name: tt("knowledge.showDetails") }).click();
-    await expect(knowledge).toContainText("#E2E");
-    await expect(knowledge).toContainText("#reviewer-edited");
-    await expect(knowledge).toContainText(tt("knowledge.appliesTo", { pattern: "e2e/work-intelligence.spec.ts" }));
+    await knowledge.getByRole("button").click();
+    const reader = page.getByTestId("knowledge-reader");
+    await expect(reader).toContainText("E2E");
+    await expect(reader).toContainText("reviewer-edited");
+    await expect(reader).toContainText("e2e/work-intelligence.spec.ts");
 
     const accepted = withAgentStore((store) => store.listKnowledgeCandidates({ projectRoot, status: "accepted" }));
     expect(accepted.outcome).toBe("knowledge_candidates");
@@ -4062,7 +4237,7 @@ test.describe("Work Intelligence browser regression", () => {
       rationale: "Candidate fixture for the overlap advisory.",
     });
 
-    const candidate = page.getByTestId("knowledge-candidate").filter({ hasText: title });
+    const candidate = await openCandidate(page, title);
     const advisory = candidate.getByTestId("knowledge-candidate-overlaps");
     await expect(advisory).toBeVisible();
     await expect(advisory).toHaveAttribute("role", "note");
@@ -4082,8 +4257,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     const candidates = page.getByTestId("knowledge-candidates");
-    const candidate = candidates.getByTestId("knowledge-candidate").filter({ hasText: title });
-    await expect(candidate).toBeVisible();
+    const candidate = await openCandidate(page, title);
     await candidate.getByRole("button", { name: tt("knowledge.reject"), exact: true }).click();
 
     const confirmation = page.getByRole("dialog", { name: tt("knowledge.rejectThisCandidate") });
@@ -4091,8 +4265,8 @@ test.describe("Work Intelligence browser regression", () => {
     await confirmation.getByRole("button", { name: tt("knowledge.reject"), exact: true }).click();
 
     await expect(page.getByText(tt("knowledge.candidateRejected"))).toBeVisible();
-    await expect(candidates.getByTestId("knowledge-candidate").filter({ hasText: title })).toHaveCount(0);
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
+    await expect(candidates.getByTestId("knowledge-candidate-row").filter({ hasText: title })).toHaveCount(0);
+    await page.getByRole("tab", { name: entriesTab }).click();
     await expect(page.locator("#knowledge-panel-list")).toBeVisible();
     await expect(page.getByTestId("knowledge-row").filter({ hasText: title })).toHaveCount(0);
 
@@ -4411,7 +4585,7 @@ test.describe("Work Intelligence browser regression", () => {
       } else {
         const sessionList = await expectBoundedVirtualList(page, tt("sessions.workHistoryList"));
         if (expectPanelFill) {
-          await expectPanelToFillViewport(sessionList);
+          await expectColumnToFillViewport(sessionList);
           await expectListToMeetPagination(sessionList);
         }
       }
@@ -4420,37 +4594,43 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/knowledge/list");
-      if (phone) {
-        await expect(page.getByTestId("knowledge-row").first()).toBeVisible();
-        await expect(page.getByRole("list", { name: tt("knowledge.workKnowledgeList") })).toHaveCount(0);
-      } else {
-        const knowledgeList = await expectBoundedVirtualList(page, tt("knowledge.workKnowledgeList"));
-        if (expectPanelFill) {
-          await expectPanelToFillViewport(knowledgeList);
-        }
-      }
+      // Design change: the list is a column that scrolls on its own, with the pagination pinned under it.
+      await expect(page.getByTestId("knowledge-row").first()).toBeVisible();
       await expectPaginationVisibleWithinViewport(page, tt("knowledge.knowledgePerPage"));
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/knowledge/candidates");
-      const candidateList = await expectBoundedVirtualList(page, tt("knowledge.knowledgeCandidateList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(candidateList);
-      }
+      // Design change: the candidates are rows of the list column, which scrolls on its own inside the viewport.
+      await expect(page.getByTestId("knowledge-candidate-row").first()).toBeAttached();
+      const column = page.locator(".workbench__body");
+      await expect(column).toHaveCSS("overflow-y", "auto");
+      expect(await column.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+      expect(await column.evaluate((element) => element.getBoundingClientRect().bottom <= window.innerHeight + 1)).toBe(
+        true,
+      );
       await expectNoHorizontalOverflow(page);
 
+      // Design change: the project rows are plain rows in the list column, which scrolls under a fixed add button.
       await page.goto("/projects");
-      const projectList = await expectBoundedVirtualList(page, tt("projects.projectList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(projectList);
-      }
+      const projectList = page.getByRole("list", { name: tt("projects.projectList") });
+      await expect(projectList.getByTestId("project-row").first()).toBeVisible();
+      // The shell drops its padding for a column page one frame after it appears.
+      await expect(page.locator(".app-shell__content")).toHaveCSS("padding-top", "0px");
+      const add = page.getByRole("button", { name: tt("common.addProject"), exact: true });
+      const addBox = await add.boundingBox();
+      const scrolled = await projectList.evaluate((element) => {
+        const column = element.closest(".workbench__body")!;
+        column.scrollTop = column.scrollHeight;
+        return { column: column.scrollTop, page: document.querySelector("#main")!.scrollTop };
+      });
+      expect(scrolled.column).toBeGreaterThan(0);
+      expect(scrolled.page).toBe(0);
+      expect(await add.boundingBox()).toEqual(addBox);
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects/import");
-      const handoffImportList = await expectBoundedVirtualList(page, tt("projects.handoffImportProjectList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(handoffImportList);
-      }
+      // Design change: one project select and one button, not a row with its own button for every project.
+      await expect(page.getByRole("button", { name: tt("projects.previewHandoffs") })).toHaveCount(1);
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects/backfill");
@@ -4459,63 +4639,49 @@ test.describe("Work Intelligence browser regression", () => {
       await expectBoundedVirtualList(page, tt("projects.metadataBackfillList"));
       await expectNoHorizontalOverflow(page);
 
+      // Design change: below 768px the chapters are a column of their own, left by going back.
+      const openChapter = async (name: string) => {
+        if (width < 768) await page.getByRole("button", { name: tt("reports.backToChapters"), exact: true }).click();
+        await page.getByRole("tab", { name }).click();
+      };
+
+      // Design change: the report is one article, so its lists scroll with the reader, not inside themselves.
       await page.goto("/reports/work?period=week");
-      const completedWorkList = await expectBoundedVirtualList(page, tt("reports.reportOutcomesList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(completedWorkList);
-      }
       const spanning = page.getByTestId("report-spanning");
       await expect(spanning).toContainText("Long list spanning work 1");
-      const spanningList = await expectBoundedVirtualList(page, tt("reports.crossPeriodWorkList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(spanningList);
-      }
+      await expectListScrollsWithReader(page, tt("reports.crossPeriodWorkList"));
       await expectNoHorizontalOverflow(page);
 
-      await page.getByRole("tab", { name: tt("labels.trend") }).click();
-      const reportProjectsList = await expectBoundedVirtualList(page, tt("reports.reportProjectDistributionList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(reportProjectsList);
-      }
+      // Design change: the projects are listed once, in the overview.
+      await openChapter(tt("common.overview"));
+      await expectListScrollsWithReader(page, tt("reports.reportProjectShareList"));
       await expectNoHorizontalOverflow(page);
 
-      await page.getByRole("tab", { name: tt("labels.risks") }).click();
-      const reportRiskList = page.getByRole("list", { name: tt("reports.reportRisksList") });
-      await expect(reportRiskList).toBeVisible();
-      const reportDecisionList = await expectBoundedVirtualList(page, tt("reports.reportDecisionsList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(reportRiskList);
-        await expectPanelToFillViewport(reportDecisionList);
-      }
+      await openChapter(tt("labels.risks"));
+      // Design change: the notes recorded with the work are a fold under the decided list; the other reminders are open.
+      await page.getByTestId("report-event-notes").locator("summary").click();
+      await expectListScrollsWithReader(page, tt("reports.reportRisksList"));
+      await expectListScrollsWithReader(page, tt("reports.reportDecisionsList"));
       await expectNoHorizontalOverflow(page);
 
-      await page.getByRole("tab", { name: tt("labels.rawRecords") }).click();
-      const reportSessionList = await expectBoundedVirtualList(page, tt("reports.rawReportRecordsList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(reportSessionList);
-        await expectListToMeetPagination(reportSessionList);
-      }
-      await expectPaginationVisibleWithinViewport(page, tt("reports.rawReportRecordsPerPage"));
-      await expectUserScrollsListInternally(page, tt("reports.rawReportRecordsList"));
+      await openChapter(tt("labels.rawRecords"));
+      await expectListScrollsWithReader(page, tt("reports.rawReportRecordsList"));
+      await expectPaginationReachable(page, tt("reports.rawReportRecordsPerPage"));
       await expectNoHorizontalOverflow(page);
 
-      await page.getByRole("tab", { name: tt("labels.evidence") }).click();
-      const reportEvidenceList = await expectBoundedVirtualList(page, tt("reports.reportEvidenceList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(reportEvidenceList);
-        await expectListToMeetPagination(reportEvidenceList);
-      }
-      await expectPaginationVisibleWithinViewport(page, tt("reports.reportEvidencePerPage"));
+      await openChapter(tt("labels.evidence"));
+      await expectListScrollsWithReader(page, tt("reports.reportEvidenceList"));
+      await expectPaginationReachable(page, tt("reports.reportEvidencePerPage"));
       await expectNoHorizontalOverflow(page);
 
       await page.goto(`/sessions?session=${detailSessionId}`);
-      const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+      const panel = sessionPanelOf(page, tt("session.sessionDetails"));
       await expect(panel).toBeVisible();
       await expectBoundedVirtualList(page, tt("session.list", { label: tt("labels.outcomes") }));
-      await expectBoundedVirtualList(page, tt("session.sessionChangedFilesList"));
+      // Design change: the changed files are closed until asked for.
       for (const [title, label] of [
+        [tt("session.sectionChangedFiles"), tt("session.sessionChangedFilesList")],
         [tt("session.sectionEvidence"), tt("session.sessionEvidenceList")],
-        [tt("session.sectionKnowledge"), tt("session.sessionKnowledgeList")],
         [tt("session.linkedSessions"), tt("session.linkedSessionsList")],
         [tt("session.sectionEvents"), tt("session.sessionEventsList")],
       ] as const) {
@@ -4529,18 +4695,17 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/dashboard");
-      const recentWork = page.getByRole("list", { name: tt("dashboard.recentlyCompletedWorkList") });
-      await expect(recentWork).toBeVisible();
-      await expect(recentWork).toHaveCSS("overflow-y", "auto");
-      const recentWorkFit = await recentWork.evaluate((element) => {
-        const main = element.closest("#main");
-        return {
-          scrolls: element.scrollHeight > element.clientHeight,
-          bottom: element.getBoundingClientRect().bottom,
-          mainBottom: main?.getBoundingClientRect().bottom ?? window.innerHeight,
-        };
-      });
-      if (!recentWorkFit.scrolls) expect(recentWorkFit.bottom).toBeLessThanOrEqual(recentWorkFit.mainBottom);
+      // Design change: today's finished work is part of the list column, which is what scrolls; it stays inside the page.
+      // An import above left records dated after today, which fill the newest ones the overview read returns, so the
+      // page says that today's list is not all of them.
+      await expect(page.getByText(ttPattern("dashboard.completedTodayPartial", { count: 6 }))).toBeVisible();
+      const listColumn = page.locator(".workbench__body");
+      await expect(listColumn).toHaveCSS("overflow-y", "auto");
+      const columnFit = await listColumn.evaluate((element) => ({
+        bottom: element.getBoundingClientRect().bottom,
+        mainBottom: element.closest("#main")?.getBoundingClientRect().bottom ?? window.innerHeight,
+      }));
+      expect(columnFit.bottom).toBeLessThanOrEqual(columnFit.mainBottom);
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/graph");
@@ -4556,12 +4721,6 @@ test.describe("Work Intelligence browser regression", () => {
     await page.setViewportSize({ width: 2048, height: 900 });
     for (const [path, heading, listName, paginationLabel] of [
       ["/sessions", tt("common.workHistory"), tt("sessions.workHistoryList"), tt("sessions.workHistoryPerPage")],
-      [
-        "/reports/raw?period=week",
-        tt("nav.workReports"),
-        tt("reports.rawReportRecordsList"),
-        tt("reports.rawReportRecordsPerPage"),
-      ],
     ] as const) {
       await page.goto(path);
       const list = await expectBoundedVirtualList(page, listName);
@@ -4577,7 +4736,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/sessions");
     await expectPaginationVisibleWithinViewport(page, tt("sessions.workHistoryPerPage"));
     await page.goto("/reports/raw?period=week");
-    await expectPaginationVisibleWithinViewport(page, tt("reports.rawReportRecordsPerPage"));
+    await expectPaginationReachable(page, tt("reports.rawReportRecordsPerPage"));
 
     expect(browserErrors).toEqual([]);
   });
@@ -4599,7 +4758,7 @@ test.describe("Work Intelligence browser regression", () => {
     const id = fixture.session.id;
     for (const status of ["in_progress", "passed", "in_progress", "failed"] as const) {
       await page.goto(`/sessions?session=${id}`);
-      const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+      const panel = sessionPanelOf(page, tt("session.sessionDetails"));
       await panel.getByRole("button", { name: tt("session.editSession") }).click();
       const editor = page.getByRole("dialog", { name: tt("session.editSession") });
       await editor.getByLabel(tt("session.verificationStatus")).selectOption(status);
@@ -4645,7 +4804,7 @@ test.describe("Work Intelligence browser regression", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
       await page.goto(`/sessions?session=${id}`);
-      const panel = page.getByRole("dialog", { name: textIn(locale, "session.sessionDetails") });
+      const panel = sessionPanelOf(page, textIn(locale, "session.sessionDetails"));
       await expect(panel).toContainText(textIn(locale, "common.inProgress"));
       await expect(panel).toContainText("<script>fixture</script>");
       expect(await panel.locator("script").count()).toBe(0);
@@ -4684,12 +4843,35 @@ test("list pages show only the error state when their data fails to load", async
   await expect(page.getByText(tt("knowledge.noConfirmedKnowledgeYet"))).toHaveCount(0);
 
   await page.goto("/projects");
-  await expect(page.getByText(tt("common.couldNotLoadWorkIntelligence"))).toBeVisible();
+  await expect(page.getByRole("main").getByText(tt("common.couldNotLoadWorkIntelligence"))).toBeVisible();
   await expect(page.getByText(tt("projects.noProjectsYet"))).toHaveCount(0);
 
   await page.goto("/");
-  await expect(page.getByText(tt("common.couldNotLoadWorkIntelligence"))).toBeVisible();
+  await expect(page.getByRole("main").getByText(tt("common.couldNotLoadWorkIntelligence")).first()).toBeVisible();
   await expect(page.getByText(tt("common.noWorkRecordsYet"))).toHaveCount(0);
   await expect(page.getByText(tt("dashboard.noProjectsYet"))).toHaveCount(0);
   await page.unrouteAll({ behavior: "wait" });
+});
+
+test.describe("in English", () => {
+  test.use({ locale: "en-US" });
+
+  test("fades a segmented control's edge only while more choices lie in that direction", async ({ page }) => {
+    // The period labels are fitted into a 375px phone, so the overflow needs a narrower window than that.
+    await page.setViewportSize({ width: 300, height: 800 });
+    await page.goto("/reports");
+    const choices = page.getByRole("radiogroup", { name: textIn("en-US", "reports.chooseReportPeriod") });
+    const control = page.locator(".ui-segmented").filter({ has: choices });
+    await expect(control).toHaveAttribute("data-fade-end", "true");
+    await expect(control).toHaveAttribute("data-fade-start", "false");
+
+    await choices.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
+    await expect(control).toHaveAttribute("data-fade-end", "false");
+    await expect(control).toHaveAttribute("data-fade-start", "true");
+
+    // The list column is 520px from a 2167px window up, wide enough for the English labels.
+    await page.setViewportSize({ width: 2200, height: 900 });
+    await expect(control).toHaveAttribute("data-fade-end", "false");
+    await expect(control).toHaveAttribute("data-fade-start", "false");
+  });
 });

@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends string | number">
 import { computed, nextTick, watch } from "vue";
-import { Check, ChevronDown } from "lucide-vue-next";
+import { PhCheck, PhCaretDown } from "@phosphor-icons/vue";
 import { usePopover } from "../../composables/usePopover";
 import type { IconComponent, SelectOption } from "./types";
 import UiSpinner from "./UiSpinner.vue";
@@ -16,9 +16,19 @@ const props = withDefaults(
     icon?: IconComponent;
     align?: "start" | "end";
     defaultValue?: T;
-    variant?: "filter" | "button";
+    /** "nav" is an entry of the main navigation: a large icon over its label, without a caret. */
+    variant?: "filter" | "button" | "nav";
     size?: "md" | "sm";
     hideLabelOnMobile?: boolean;
+    /** Only the icon: no text and no caret; the label names the button and its tooltip. */
+    iconOnly?: boolean;
+    iconWeight?: "bold" | "regular" | "fill";
+    /** The page on screen is one this menu leads to. */
+    current?: boolean;
+    /** A lasting condition shown as a dot on the icon; the text is its name and tooltip. */
+    status?: string;
+    /** A sentence under the header that explains the menu's place, not an entry of it. */
+    note?: string;
     loading?: boolean;
   }>(),
   { align: "start", variant: "filter", size: "md" },
@@ -88,19 +98,32 @@ watch(open, async (value) => {
       'ui-action-menu__trigger',
       `ui-action-menu__trigger--${variant}`,
       `ui-action-menu__trigger--${size}`,
-      { 'is-applied': applied, 'is-open': open },
+      {
+        'is-applied': applied,
+        'is-open': open,
+        'is-current': current,
+        'ui-action-menu__trigger--icon': iconOnly,
+      },
     ]"
     aria-haspopup="menu"
     :aria-expanded="open"
     :aria-busy="loading || undefined"
+    :aria-current="current || undefined"
     :disabled="loading"
-    :title="appliedText"
-    :aria-label="accessibleName"
+    :title="iconOnly ? (accessibleName ?? label) : appliedText"
+    :aria-label="iconOnly ? (accessibleName ?? label) : accessibleName"
     @click="toggle"
   >
     <UiSpinner v-if="loading" :size="14" />
-    <component :is="icon" v-else-if="icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
+    <component
+      :is="icon"
+      v-else-if="icon"
+      :size="variant === 'nav' ? 24 : iconOnly ? 20 : 18"
+      :weight="iconWeight"
+      aria-hidden="true"
+    />
     <span
+      v-if="!iconOnly"
       :class="[
         'ui-action-menu__text',
         { 'ui-action-menu__label--hide-sm': hideLabelOnMobile, 'ui-action-menu__text--value': appliedText },
@@ -108,7 +131,10 @@ watch(open, async (value) => {
       >{{ appliedText ?? label }}</span
     >
     <span v-if="applied && hideLabelOnMobile" class="ui-action-menu__dot" aria-hidden="true"></span>
-    <ChevronDown :size="14" :stroke-width="1.75" aria-hidden="true" />
+    <PhCaretDown v-if="!iconOnly && variant !== 'nav'" :size="16" aria-hidden="true" />
+    <span v-if="status" class="ui-action-menu__status" :title="status"
+      ><span class="sr-only">{{ status }}</span></span
+    >
   </button>
   <Teleport to="body">
     <div
@@ -121,6 +147,7 @@ watch(open, async (value) => {
       @keydown="moveFocus"
     >
       <div v-if="header" class="ui-action-menu__header">{{ header }}</div>
+      <p v-if="note" class="ui-action-menu__note">{{ note }}</p>
       <button
         v-for="item in items"
         :key="String(item.value)"
@@ -132,13 +159,12 @@ watch(open, async (value) => {
         @click="item.disabled || choose(item.value)"
       >
         <span v-if="model !== undefined" class="ui-action-menu__check">
-          <Check v-if="model === item.value" :size="16" :stroke-width="2" aria-hidden="true" />
+          <PhCheck v-if="model === item.value" :size="18" aria-hidden="true" />
         </span>
         <component
           :is="item.icon"
           v-if="item.icon"
-          :size="16"
-          :stroke-width="1.75"
+          :size="18"
           :class="['ui-action-menu__item-icon', item.tone && `tone-${item.tone}`]"
           aria-hidden="true"
         />
@@ -167,9 +193,32 @@ watch(open, async (value) => {
   white-space: nowrap;
 }
 
+.ui-action-menu__status {
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 8px);
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+}
+
+.ui-action-menu__note {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-muted);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.ui-action-menu__trigger--icon {
+  justify-content: center;
+  width: var(--control-height-sm);
+  padding: 0;
+}
+
 .ui-action-menu__trigger:hover,
 .ui-action-menu__trigger.is-open {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
 }
 
@@ -224,11 +273,11 @@ watch(open, async (value) => {
   background: var(--bg-muted);
 }
 
-.ui-action-menu__trigger :deep(.lucide) {
+.ui-action-menu__trigger :deep(svg) {
   color: var(--fg-muted);
 }
 
-.ui-action-menu__trigger.is-applied :deep(.lucide) {
+.ui-action-menu__trigger.is-applied :deep(svg) {
   color: var(--accent);
 }
 
@@ -249,7 +298,7 @@ watch(open, async (value) => {
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border-muted);
   color: var(--fg);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -284,7 +333,7 @@ watch(open, async (value) => {
 .ui-action-menu__item:hover,
 .ui-action-menu__item:focus-visible {
   outline: none;
-  background: var(--bg-hover);
+  background: var(--bg-muted);
 }
 
 .ui-action-menu__check {
@@ -305,12 +354,12 @@ watch(open, async (value) => {
 
 .ui-action-menu__item-copy small {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-action-menu__count {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .tone-success {

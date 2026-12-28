@@ -1,6 +1,6 @@
 import type { ReportEvidence, ReportInsight, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { REPORT_EVIDENCE_TEXT, REPORT_RISK_TEXT, type ReportRiskCode } from "./report-summary-text.js";
 
 export interface ReportRiskFact {

@@ -1,25 +1,28 @@
 <script setup lang="ts">
-import { ChevronRight } from "lucide-vue-next";
+import { PhCaretRight } from "@phosphor-icons/vue";
 import type { IconComponent } from "./types";
 import UiCounter from "./UiCounter.vue";
 
-withDefaults(defineProps<{ title: string; icon?: IconComponent; count?: number; hint?: string; open?: boolean }>(), {
-  open: false,
-});
+/** `flat` drops the box around the section; `heading` sizes its title as one of the reading column's headings. */
+withDefaults(
+  defineProps<{
+    title: string;
+    icon?: IconComponent;
+    count?: number;
+    hint?: string;
+    open?: boolean;
+    flat?: boolean;
+    heading?: boolean;
+  }>(),
+  { icon: undefined, count: undefined, hint: undefined, open: false, flat: false, heading: false },
+);
 </script>
 
 <template>
-  <details class="ui-disclosure" :open="open">
+  <details :class="['ui-disclosure', { 'ui-disclosure--flat': flat, 'ui-disclosure--heading': heading }]" :open="open">
     <summary>
-      <ChevronRight :size="16" :stroke-width="1.75" class="ui-disclosure__chevron" aria-hidden="true" />
-      <component
-        :is="icon"
-        v-if="icon"
-        :size="16"
-        :stroke-width="1.75"
-        class="ui-disclosure__icon"
-        aria-hidden="true"
-      />
+      <PhCaretRight :size="18" class="ui-disclosure__chevron" aria-hidden="true" />
+      <component :is="icon" v-if="icon" :size="18" class="ui-disclosure__icon" aria-hidden="true" />
       <span class="ui-disclosure__title">{{ title }}</span>
       <UiCounter v-if="count !== undefined" :count="count" />
       <span v-if="hint" class="ui-disclosure__hint">{{ hint }}</span>
@@ -49,7 +52,7 @@ summary {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
   cursor: pointer;
   list-style: none;
 }
@@ -76,11 +79,43 @@ summary::-webkit-details-marker {
 }
 
 .ui-disclosure__title {
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
 .ui-disclosure__hint {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
+}
+
+.ui-disclosure--flat {
+  border: 0;
+  overflow: visible;
+}
+
+.ui-disclosure--flat + .ui-disclosure--flat {
+  margin-top: var(--space-1);
+}
+
+.ui-disclosure--flat > summary,
+.ui-disclosure--flat[open] > summary {
+  min-height: 40px;
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+}
+
+.ui-disclosure--flat > .ui-disclosure__body {
+  padding-bottom: var(--space-4);
+}
+
+.ui-disclosure--heading > summary > .ui-disclosure__title {
+  font-size: var(--text-lg);
+}
+
+.ui-disclosure--heading > .ui-disclosure__body {
+  padding-left: var(--space-8);
 }
 </style>

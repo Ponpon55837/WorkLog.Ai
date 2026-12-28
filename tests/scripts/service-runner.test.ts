@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
-import { UNSUPPORTED_NODE_EXIT_CODE } from "../../plugins/work-intelligence/scripts/node-range.mjs";
+import { UNSUPPORTED_NODE_EXIT_CODE } from "../../scripts/entry/node-range.mjs";
 
 const RUNNER = join(__dirname, "..", "..", "scripts", "service-runner.mjs");
 // Every character here is legal in a file name on all three platforms and split or rewritten by cmd.exe or PowerShell.

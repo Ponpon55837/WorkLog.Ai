@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { textIn } from "./helpers/i18n.js";
+import { goToPage } from "./helpers/nav.js";
+import {} from "./helpers/i18n.js";
 
 const destinations = ["sessions", "reports", "knowledge", "projects", "system-status", "dashboard"] as const;
 
@@ -28,8 +29,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       if (width === 1920) expect(graph.width).toBeGreaterThan(1280);
       for (const destination of destinations) {
         for (const name of [destination, "graph"]) {
-          if (width < 640) await page.getByRole("button", { name: textIn(locale, "layout.openMainMenu") }).click();
-          await page.getByTestId(`nav-${name}`).click();
+          await goToPage(page, locale, name);
           await expect(page).toHaveURL(new RegExp(`/${name}(?:[/?]|$)`));
           await expect(page.getByTestId("page-view")).toHaveAttribute("data-page", name);
           await expect(main.getByRole("heading", { level: 1 })).toBeVisible();

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { Eye } from "lucide-vue-next";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import { useAgentReadsStore } from "../../stores/agent-reads";
 import { formatDate } from "../../utils/format";
+import { agentClientName } from "../../utils/agent-reads";
 import { t } from "../../i18n";
 
 const { sessionReads } = storeToRefs(useAgentReadsStore());
@@ -11,9 +11,10 @@ const { sessionReads } = storeToRefs(useAgentReadsStore());
 
 <template>
   <UiDisclosure
+    flat
+    heading
     v-if="sessionReads && sessionReads.total > 0"
     :title="t('session.agentReads')"
-    :icon="Eye"
     :count="sessionReads.total"
     :hint="t('session.agentReadsHint')"
     data-testid="session-agent-reads"
@@ -22,7 +23,9 @@ const { sessionReads } = storeToRefs(useAgentReadsStore());
       <li v-for="(read, index) in sessionReads.items" :key="`${read.at}-${index}`">
         <time :datetime="read.at">{{ formatDate(read.at) }}</time>
         <code>{{ read.tool }}</code>
-        <span>{{ read.agentClient ?? t("systemStatus.agentReadsUnknownAgent") }}</span>
+        <span>{{
+          read.agentClient ? agentClientName(read.agentClient) : t("systemStatus.agentReadsUnknownAgent")
+        }}</span>
       </li>
     </ul>
     <p v-if="sessionReads.total > sessionReads.items.length" class="session-agent-reads__more">
@@ -52,6 +55,6 @@ const { sessionReads } = storeToRefs(useAgentReadsStore());
   margin: 0;
   padding: 0 var(--space-4) var(--space-3);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

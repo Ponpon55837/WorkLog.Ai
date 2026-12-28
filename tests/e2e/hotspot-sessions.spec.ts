@@ -36,7 +36,8 @@ test("lists every Session of a file hotspot and opens one", async ({ page }) => 
   await page.route("**/api/events", () => undefined);
   await page.goto(`/graph/hotspots?project=${projectId}`);
   const row = page.getByTestId("graph-hotspots").getByTestId("hotspot").filter({ hasText: "src/orchard.ts" });
-  const all = row.getByTestId("hotspot-all-sessions");
+  await row.getByRole("button").click();
+  const all = page.getByTestId("hotspot-all-sessions");
   await all.focus();
   await page.keyboard.press("Enter");
   const panel = page.getByRole("dialog", { name: tt("graph.hotspotWorkRecords") });
@@ -51,11 +52,64 @@ test("lists every Session of a file hotspot and opens one", async ({ page }) => 
   await expect(panel.getByTestId("hotspot-session")).toHaveCount(21);
   await expect(panel.getByTestId("hotspot-sessions-more")).toBeHidden();
   await panel.getByRole("button", { name: "Hotspot fictional work 0", exact: true }).click();
-  const detail = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+  // The Session stands beside the list, in the reader's place.
+  const detail = page.getByRole("region", { name: tt("session.sessionDetails") });
   await expect(detail).toContainText("Hotspot fictional work 0");
   await expect(panel).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
   await expect(all).toBeFocused();
-  await expect(row).toContainText(ttPattern("graph.sessions"));
+  await expect(row).toContainText(ttPattern("graph.changeCount"));
+});
+
+test("splits a file's changes into failed, never run and everything else @cross-browser", async ({ page, request }) => {
+  const results = [
+    { status: "passed" },
+    { status: "passed", gaps: ["Not tried on a phone."] },
+    { status: "in_progress" },
+    { status: "failed" },
+    { status: "not_run" },
+    { status: "not_run" },
+  ] as const;
+  for (const [i, verification] of results.entries()) {
+    const response = await request.post("/api/work/finalize", {
+      data: {
+        projectRoot: root,
+        idempotencyKey: `hotspot-split-${root}-${i}`,
+        title: `Split fictional work ${i}`,
+        summary: "Fictional evidence.",
+        changedFiles: ["src/split.ts"],
+        verification,
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+  }
+  await page.goto(`/graph/hotspots?project=${projectId}`);
+  const board = page.getByTestId("graph-hotspots");
+  await board.getByTestId("hotspot").filter({ hasText: "src/split.ts" }).getByRole("button").click();
+  const detail = board.getByTestId("hotspot-detail");
+  await expect(detail).toContainText(tt("graph.changedWithFailures", { total: 6, failed: 1 }));
+  for (const [label, count] of [
+    ["graph.verificationPassed", 1],
+    ["common.partiallyVerified", 1],
+    ["graph.failedSegment", 1],
+    // Only never run is "no verification", as over all time; the one in progress is told apart.
+    ["graph.noVerification", 2],
+    ["graph.restSegment", 1],
+  ] as const) {
+    await expect(detail).toContainText(`${tt(label)} ${count}`);
+  }
+  await expect(board.getByTestId("hotspot-recent").getByRole("heading")).toHaveText(tt("graph.lastFive"));
+  await expect(board.getByTestId("hotspot-recent").locator("time").first()).toHaveText(/^\d+ 月 \d+ 日$/);
+
+  // Over all time the passes are not counted: only failed and never run are told apart.
+  await board.getByRole("combobox", { name: tt("graph.chooseHotspotPeriod") }).selectOption("all");
+  await board.getByTestId("hotspot").filter({ hasText: "src/split.ts" }).getByRole("button").click();
+  for (const [label, count] of [
+    ["graph.otherSegment", 3],
+    ["graph.failedSegment", 1],
+    ["graph.noVerification", 2],
+  ] as const) {
+    await expect(detail).toContainText(`${tt(label)} ${count}`);
+  }
 });

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { ArrowRight, ChartColumn } from "lucide-vue-next";
+import { PhArrowRight, PhChartBar } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -57,7 +57,7 @@ const verificationText = computed(() => {
       ><UiBoxTitle :title="t('insights.title')" /><UiButton
         size="sm"
         variant="invisible"
-        :trailing-icon="ArrowRight"
+        :trailing-icon="PhArrowRight"
         :to="reportLink"
         >{{ t("dashboard.thisWeekSReport") }}</UiButton
       ></template
@@ -69,11 +69,7 @@ const verificationText = computed(() => {
       ></UiFlash
     >
     <UiSkeleton v-else-if="!weekReportLoaded" variant="text" :count="2" :label="t('insights.loading')" />
-    <UiEmptyState
-      v-else-if="!insight || insight.sessions === 0"
-      compact
-      :icon="ChartColumn"
-      :title="t('insights.empty')"
+    <UiEmptyState v-else-if="!insight || insight.sessions === 0" compact :icon="PhChartBar" :title="t('insights.empty')"
       ><template #action
         ><UiButton :to="{ name: 'sessions' }">{{ t("dashboard.allSessions") }}</UiButton></template
       ></UiEmptyState

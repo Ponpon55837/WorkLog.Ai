@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Check, Copy } from "lucide-vue-next";
+import { PhCheck, PhCopy } from "@phosphor-icons/vue";
 import { useToast } from "../../composables/useToast";
 import UiButton from "./UiButton.vue";
 import { t } from "../../i18n";
@@ -58,7 +58,7 @@ onBeforeUnmount(() => {
   <UiButton
     :variant="variant"
     :size="size"
-    :icon="copied ? Check : Copy"
+    :icon="copied ? PhCheck : PhCopy"
     :icon-only="iconOnly"
     :label="buttonLabel"
     :aria-label="iconOnly ? buttonLabel : undefined"

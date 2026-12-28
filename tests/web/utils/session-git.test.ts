@@ -84,10 +84,14 @@ const states = [
   { state: "granted", zh: "讀取包含專案的 Git checkout", en: "Reading the Git checkout that contains the project" },
   {
     state: "invalid",
-    zh: "需要處理：指定的 Git checkout 目前無法使用",
+    zh: "待處理：指定的 Git checkout 目前無法使用",
     en: "Needs attention: the chosen Git checkout cannot be used right now",
   },
-  { state: "none", zh: "沒有可讀取的 Git checkout", en: "No Git checkout to read" },
+  {
+    state: "none",
+    zh: "沒有可讀取的 Git，工作仍會存，但沒有分支與提交",
+    en: "No Git to read: work is still stored, without branches and commits",
+  },
   { state: undefined, zh: "專案沒有追蹤，資料夾沒有讀取", en: "Not tracked, so the folder is not read" },
 ] as const;
 

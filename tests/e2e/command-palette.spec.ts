@@ -67,7 +67,21 @@ async function holdSearch(page: Page, term: string) {
   };
 }
 
+/**
+ * The database is shared with the other test workers, and a write of theirs makes the page cancel the held search
+ * and send it again. A stream that never speaks keeps the count of requests this test's own.
+ */
+async function muteChanges(page: Page) {
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      close() {}
+    } as unknown as typeof EventSource;
+  });
+}
+
 async function openPalette(page: Page, locale: Locale = "zh-TW") {
+  // Today lays out as columns: its search box is in the list, and the navigation's own goes once the page is up.
+  await expect(page.locator(".workbench__find")).toBeVisible();
   await page.getByRole("button", { name: textIn(locale, "layout.searchSessionsKnowledgeOrJump") }).click();
   const dialog = page.getByRole("dialog", { name: textIn(locale, "common.searchOrJumpToA") });
   return { dialog, input: dialog.getByRole("combobox") };
@@ -75,6 +89,7 @@ async function openPalette(page: Page, locale: Locale = "zh-TW") {
 
 test("Enter and the mouse never reach the previous term's results @cross-browser", async ({ page, request }) => {
   const seeded = await seed(request);
+  await muteChanges(page);
   await page.clock.install({ time: new Date("2026-11-30T09:00:00Z") });
   await page.goto("/dashboard");
   const held = await holdSearch(page, seeded.secondTerm);
@@ -125,6 +140,7 @@ test("the control: waiting for the new results opens them", async ({ page, reque
 for (const locale of ["zh-TW", "en-US"] as const) {
   test(`the searching line fits a phone-wide palette (${locale})`, async ({ page, request }) => {
     const seeded = await seed(request);
+    await muteChanges(page);
     await page.setViewportSize({ width: 375, height: 800 });
     await page.addInitScript((value) => window.localStorage.setItem("work-intelligence:locale", value), locale);
     await page.goto("/dashboard");

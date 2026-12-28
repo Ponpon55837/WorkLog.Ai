@@ -7,7 +7,7 @@ import UiSpinner from "./UiSpinner.vue";
 const props = withDefaults(
   defineProps<{
     variant?: "default" | "primary" | "invisible" | "danger" | "link";
-    size?: "md" | "sm";
+    size?: "lg" | "md" | "sm";
     icon?: IconComponent;
     trailingIcon?: IconComponent;
     loading?: boolean;
@@ -40,6 +40,17 @@ const classes = computed(() => [
   },
 ]);
 const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props.disabledReason : undefined));
+
+/**
+ * A loading button keeps the focus, which `disabled` would drop, so its presses are refused here. Not as a capture
+ * listener: this one merges with the caller's `@click` and runs first, while Vue skips a second listener's event
+ * when the clock has not moved since it was attached.
+ */
+function refuseWhileLoading(event: MouseEvent): void {
+  if (!props.loading) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
 </script>
 
 <template>
@@ -54,10 +65,12 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
     v-else
     :type="type"
     :class="classes"
-    :disabled="disabled || loading"
+    :disabled="disabled && !loading"
+    :aria-disabled="loading || undefined"
     :aria-busy="loading || undefined"
     :aria-description="tooltip"
     :title="tooltip ?? (iconOnly ? label : undefined)"
+    @click="refuseWhileLoading"
   >
     <UiSpinner v-if="loading" :size="14" />
     <component :is="icon" v-else-if="icon" v-bind="iconProps" aria-hidden="true" />
@@ -78,7 +91,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-surface);
+  background: transparent;
   color: var(--fg);
   font-size: var(--text-md);
   font-weight: 500;
@@ -103,7 +116,8 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   text-decoration: none;
 }
 
-.ui-button:disabled {
+.ui-button:disabled,
+.ui-button[aria-disabled="true"] {
   cursor: not-allowed;
 }
 
@@ -114,27 +128,38 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
 .ui-button.ui-button--disabled {
   border-color: var(--border-muted);
   background: var(--bg-muted);
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
-.ui-button.ui-button--disabled :deep(.lucide) {
-  color: var(--fg-subtle);
+.ui-button.ui-button--disabled :deep(svg) {
+  color: var(--fg-muted);
 }
 
 .ui-button.ui-button--disabled.ui-button--invisible,
 .ui-button.ui-button--disabled.ui-button--link {
   border-color: transparent;
   background: transparent;
+  color: var(--fg-disabled);
 }
 
-.ui-button :deep(.lucide) {
+.ui-button :deep(svg) {
   color: var(--fg-muted);
+}
+
+.ui-button.ui-button--disabled.ui-button--invisible :deep(svg),
+.ui-button.ui-button--disabled.ui-button--link :deep(svg) {
+  color: var(--fg-disabled);
 }
 
 .ui-button--sm {
   height: var(--control-height-sm);
-  padding: 0 var(--space-2);
-  font-size: var(--text-sm);
+  padding: 0 var(--space-3);
+}
+
+/* The buttons that act on what is being read, as against the ones on a toolbar. */
+.ui-button--lg {
+  height: 40px;
+  padding: 0 var(--space-4);
 }
 
 .ui-button--icon-only {
@@ -157,7 +182,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   background: color-mix(in srgb, var(--accent) 88%, var(--fg));
 }
 
-.ui-button--primary :deep(.lucide) {
+.ui-button--primary :deep(svg) {
   color: var(--fg-on-accent);
 }
 
@@ -169,7 +194,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
 
 .ui-button--invisible:hover:not(:disabled) {
   border-color: transparent;
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
 }
 
@@ -177,18 +202,18 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   color: var(--danger);
 }
 
-.ui-button--danger :deep(.lucide) {
+.ui-button--danger :deep(svg) {
   color: var(--danger);
 }
 
 .ui-button--danger:hover:not(:disabled) {
-  border-color: var(--danger-emphasis);
-  background: var(--danger-emphasis);
-  color: var(--fg-on-emphasis);
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--fg-on-accent);
 }
 
-.ui-button--danger:hover:not(:disabled) :deep(.lucide) {
-  color: var(--fg-on-emphasis);
+.ui-button--danger:hover:not(:disabled) :deep(svg) {
+  color: var(--fg-on-accent);
 }
 
 .ui-button--link {
@@ -200,29 +225,32 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   background: none;
   color: var(--accent);
   font-size: inherit;
-  font-weight: inherit;
   line-height: inherit;
   text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-border);
+  text-underline-offset: var(--space-1);
   white-space: normal;
 }
 
 .ui-button--link.ui-button--sm {
   height: auto;
   padding: 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-button--link:hover:not(:disabled) {
   border-color: transparent;
   background: none;
   text-decoration: underline;
+  text-underline-offset: var(--space-1);
 }
 
 .ui-button--link:active:not(:disabled) {
   transform: none;
 }
 
-.ui-button--link :deep(.lucide) {
+.ui-button--link :deep(svg) {
   color: inherit;
 }
 

@@ -30,6 +30,7 @@ function responder({ url }: StoreRequest): unknown {
       risks: [{ label: text }],
       completeness,
       totals: {},
+      sessionTruncation: { currentPeriod: false },
       evidence: [],
       evidencePageInfo: { page: 1 },
     };

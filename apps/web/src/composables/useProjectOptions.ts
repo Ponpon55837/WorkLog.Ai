@@ -14,8 +14,7 @@ export function useProjectOptions(input: ProjectOptionsInput = {}): ComputedRef<
   const { projects, trackedProjects } = storeToRefs(useProjectsStore());
   return computed(() => {
     const everyProject = input.scope?.() === "all";
-    const defaultAllLabel = t(everyProject ? "common.allProjects" : "common.allTrackedProjects");
-    const allLabel = input.allLabel ? input.allLabel() : defaultAllLabel;
+    const allLabel = input.allLabel ? input.allLabel() : t("common.allProjects");
     const source = everyProject ? projects.value : trackedProjects.value;
     const items = source.map((project) => ({ value: project.id, label: project.name }));
     return allLabel === null ? items : [{ value: "", label: allLabel }, ...items];

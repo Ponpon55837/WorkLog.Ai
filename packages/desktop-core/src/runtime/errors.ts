@@ -1,4 +1,4 @@
-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
 import { RUNTIME_TEXT, type LocalizedText } from "./runtime-text.js";
 
 export const RUNTIME_ERROR_CODES = [

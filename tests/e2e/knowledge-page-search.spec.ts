@@ -61,12 +61,15 @@ test("a link to a page that is not in the list says so and leaves the address cl
   const here = await seedProject(request, `Harbour ${tag}`);
   const other = await seedProject(request, `Orchard ${tag}`);
   const pageId = seedPage(here, `Harbour notes ${tag}`, [{ heading: "Ropes", content: "Coil them." }]);
-  const notice = page.getByText(textIn("zh-TW", "format.knowledgePageNotListed"));
-  const panel = page.getByRole("dialog", { name: textIn("zh-TW", "common.knowledgePages") });
+  const reason = textIn("zh-TW", "format.knowledgePageNotListed");
+  const notice = page.locator(".ui-toast-host").getByText(reason);
+  const panel = page.getByTestId("knowledge-page-reader");
 
   for (const query of [`knowledgePage=missing-${tag}`, `project=${other.id}&knowledgePage=${pageId}`]) {
     await page.goto(`/knowledge/pages?${query}`);
     await expect(notice).toBeVisible();
+    // #630: no page stands in for the one the link could not reach; the reader says why.
+    await expect(page.locator(".ui-empty", { hasText: reason })).toBeVisible();
     await expect(panel).toHaveCount(0);
     await expect(page).not.toHaveURL(/knowledgePage=/);
   }
@@ -99,7 +102,7 @@ test("a word found only in a page's text opens that section from the keyboard", 
   const project = await seedProject(request, `Harbour ${tag}`);
   const word = `bilgepump${tag}`;
   seedPage(project, `Harbour notes ${tag}`, harbourSections(word));
-  const panel = page.getByRole("dialog", { name: textIn("zh-TW", "common.knowledgePages") });
+  const panel = page.getByTestId("knowledge-page-reader");
   const heading = panel.getByRole("heading", { name: "Winter" });
   await page.goto("/dashboard");
   await expect(
@@ -121,9 +124,7 @@ test("a word found only in a page's text opens that section from the keyboard", 
     await expect(heading).toBeFocused();
     await expect(heading).toBeInViewport();
     await expect(page).toHaveURL(new RegExp(`/knowledge/pages\\?.*project=${project.id}`));
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
-    await expect(page).not.toHaveURL(/knowledgePage=/);
+    // Design change: the page stays in the reader; the next search opens its section again.
   }
 });
 
@@ -136,7 +137,7 @@ test("a page that changed after the search opens where its section is now, or sa
   const word = `bilgepump${tag}`;
   const sections = harbourSections(word);
   const pageId = seedPage(project, `Harbour notes ${tag}`, sections);
-  const panel = page.getByRole("dialog", { name: textIn("zh-TW", "common.knowledgePages") });
+  const panel = page.getByTestId("knowledge-page-reader");
   const rowName = new RegExp(`Harbour notes ${tag} › Winter`);
   const save = async (next: Section[]) => {
     const saved = await request.patch(`/api/knowledge-pages/${pageId}`, {
@@ -179,7 +180,10 @@ test("a page that changed after the search opens where its section is now, or sa
   await listed();
   expect((await request.patch(`/api/projects/${project.id}`, { data: { status: "paused" } })).ok()).toBeTruthy();
   await page.keyboard.press("Enter");
-  await expect(page.getByText(textIn("zh-TW", "format.knowledgePageGone"))).toBeVisible();
+  const gone = textIn("zh-TW", "format.knowledgePageGone");
+  await expect(page.locator(".ui-toast-host").getByText(gone)).toBeVisible();
+  // #630: no page of the list stands in for the one that is gone.
+  await expect(page.locator(".ui-empty", { hasText: gone })).toBeVisible();
   await expect(panel).toHaveCount(0);
   await expect(page).not.toHaveURL(/knowledgePage=/);
 });

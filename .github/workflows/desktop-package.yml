@@ -18,7 +18,6 @@ on:
       - "packages/core/**"
       - "packages/project-policy/**"
       - "packages/ui-tokens/**"
-      - "plugins/**"
       - "scripts/**"
       - "tsconfig.base.json"
       - "LICENSE"

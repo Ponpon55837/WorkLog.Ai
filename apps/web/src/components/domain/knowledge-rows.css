@@ -1,0 +1,36 @@
+/* The rows of the three Knowledge lists: a rounded block marks the open one, with no rules between rows. */
+.knowledge-rows :deep(.ui-box-row) {
+  border-top: 0;
+  border-radius: var(--radius);
+  padding-inline: var(--space-2);
+}
+
+.knowledge-rows :deep(.ui-box-row.is-selected) {
+  box-shadow: none;
+}
+
+.knowledge-rows :deep(.ui-box-row__leading) {
+  flex: 0 0 20px;
+  justify-content: center;
+}
+
+.knowledge-rows :deep(.ui-box-row__link) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Above the row's stretched button, so hovering the text shows the whole title. */
+.knowledge-rows__title {
+  position: relative;
+  z-index: 1;
+}
+
+.knowledge-rows :deep(.ui-box-row__title) {
+  flex-wrap: nowrap;
+}
+
+.knowledge-rows :deep(.ui-box-row__link) {
+  flex: 1;
+}

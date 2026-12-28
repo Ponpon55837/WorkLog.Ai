@@ -8,7 +8,7 @@ withDefaults(defineProps<{ icon?: IconComponent; title: string; description?: st
 
 <template>
   <div :class="['ui-empty', { 'ui-empty--compact': compact }]">
-    <component :is="icon" v-if="icon" :size="24" :stroke-width="1.5" class="ui-empty__icon" aria-hidden="true" />
+    <component :is="icon" v-if="icon" :size="24" class="ui-empty__icon" aria-hidden="true" />
     <strong>{{ title }}</strong>
     <p v-if="description || $slots.default">
       <slot>{{ description }}</slot>
@@ -34,7 +34,7 @@ withDefaults(defineProps<{ icon?: IconComponent; title: string; description?: st
 
 .ui-empty__icon {
   margin-bottom: var(--space-2);
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 .ui-empty strong {

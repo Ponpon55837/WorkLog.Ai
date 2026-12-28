@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { textIn, ttPattern } from "./helpers/i18n.js";
-import { USAGE_PROJECTS, usageScanFixture } from "./helpers/usage-fixture.js";
+import { TEN_THOUSANDS, USAGE_PROJECTS, usageScanFixture } from "./helpers/usage-fixture.js";
 
 async function mockUsage(page: Page, scan: "ok" | "error"): Promise<void> {
   await page.route("**/api/usage/projects", (route) => route.fulfill({ json: USAGE_PROJECTS }));
@@ -21,19 +21,25 @@ for (const width of [1440, 375]) {
 
     const summary = page.getByTestId("usage-summary");
     await expect(summary).toBeVisible();
-    await expect(summary).toContainText(textIn("zh-TW", "usage.summaryHeadline"));
-    await expect(summary).toContainText("2.1M");
-    await expect(summary).toContainText("38.4M");
+    await expect(summary).toContainText(textIn("zh-TW", "usage.whereTitle"));
+    // Design change: the headline number is the page title, not a card.
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(`210 ${TEN_THOUSANDS}`);
+    await expect(summary).toContainText(`3,840 ${TEN_THOUSANDS}`);
     await expect(summary).not.toContainText(/費用|額度|成本/);
 
     const composition = page.getByTestId("usage-composition");
+    await composition.getByText(textIn("zh-TW", "usage.compositionTitle")).click();
     await expect(composition).toContainText(textIn("zh-TW", "usage.compositionCounted"));
     await expect(composition).toContainText(textIn("zh-TW", "usage.compositionCache"));
     await expect(composition).toContainText(textIn("zh-TW", "usage.cacheReadMultiple", { multiple: "18.3" }));
 
     await expect(page.getByRole("img", { name: textIn("zh-TW", "usage.trendLabel") })).toBeVisible();
     const blocks = page.getByTestId("usage-blocks");
-    await expect(blocks).toContainText(textIn("zh-TW", "usage.blockTimeLeft"));
+    await expect(blocks).toContainText("Claude");
+    await expect(blocks.getByRole("meter").or(blocks.getByRole("img")).first()).toBeVisible();
+    // Design change: models and conversations are collapsed sections of the reading column.
+    await page.getByTestId("usage-models").getByText(textIn("zh-TW", "usage.modelsTitle")).click();
+    await page.getByTestId("usage-sessions").getByText(textIn("zh-TW", "usage.sessionsTitle")).click();
     await expect(page.getByTestId("usage-models")).toContainText(textIn("zh-TW", "usage.modelUnlabelled"));
     await expect(page.getByTestId("usage-models").getByRole("row")).toHaveCount(4);
     await expect(page.getByTestId("usage-sessions").getByRole("row")).toHaveCount(3);
@@ -46,8 +52,9 @@ for (const width of [1440, 375]) {
     expect(overflow.y).toBeLessThanOrEqual(0);
 
     if (width >= 1440) {
-      await page.locator("main").evaluate((main) => main.scrollTo(0, main.scrollHeight));
-      await expect(page.getByTestId("usage-controls")).toBeInViewport();
+      // Design change: there is no side column of controls; what stays in place while reading is the toolbar.
+      await page.locator(".workbench__reader").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await expect(page.getByRole("button", { name: textIn("zh-TW", "manage.nextItem") })).toBeInViewport();
     }
   });
 }
@@ -59,6 +66,8 @@ test("projects that share a folder are grouped, selectable as a whole, and show 
   await page.setViewportSize({ width: 375, height: 900 });
   await page.goto("/usage");
 
+  // Design change: the project picker is a collapsed section.
+  await page.getByText(textIn("zh-TW", "manage.usageProjects")).click();
   const group = page.getByTestId("usage-group");
   await expect(group).toContainText("Fictional Barn, Fictional Mill");
   await group.getByRole("button", { name: textIn("zh-TW", "usage.groupSelect") }).click();
@@ -67,6 +76,7 @@ test("projects that share a folder are grouped, selectable as a whole, and show 
   await expect(group.getByRole("button", { name: textIn("zh-TW", "usage.groupClear") })).toBeVisible();
 
   const shared = page.getByTestId("usage-shared");
+  await shared.getByText(textIn("zh-TW", "usage.sharedTitle")).click();
   await expect(shared).toContainText(
     textIn("zh-TW", "usage.sharedUnallocated", { projects: "Fictional Barn, Fictional Mill" }),
   );
@@ -75,7 +85,9 @@ test("projects that share a folder are grouped, selectable as a whole, and show 
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("the range and the scan button stay on screen however many projects are tracked", async ({ page }) => {
+test("the range stays on screen and the scan button follows the list however many projects are tracked", async ({
+  page,
+}) => {
   const items = Array.from({ length: 30 }, (_, index) => ({
     id: `usage-many-${index}`,
     name: `Fictional Field ${index + 1}`,
@@ -87,34 +99,48 @@ test("the range and the scan button stay on screen however many projects are tra
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/usage");
 
+  // Design change: the range is the page's action row; the scan button is at the end of the project picker.
+  const scan = page.getByTestId("usage-scan");
+  const range = page.getByRole("radiogroup", { name: textIn("zh-TW", "usage.range") });
+  await page.getByText(textIn("zh-TW", "manage.usageProjects")).click();
   const controls = page.getByTestId("usage-controls");
   await expect(controls.getByTestId("usage-project")).toHaveCount(30);
-  await expect(controls.getByRole("button", { name: textIn("zh-TW", "usage.scan") })).toBeInViewport({ ratio: 1 });
-  await expect(controls.getByRole("radiogroup", { name: textIn("zh-TW", "usage.range") })).toBeInViewport({ ratio: 1 });
+  await expect(range).toBeInViewport({ ratio: 1 });
 
   await controls.getByTestId("usage-project").last().scrollIntoViewIfNeeded();
   await expect(controls.getByRole("checkbox", { name: "Fictional Field 30" })).toBeInViewport();
-  await expect(controls.getByRole("button", { name: textIn("zh-TW", "usage.scan") })).toBeInViewport({ ratio: 1 });
+  // The project rows scroll inside their own box, so the button below them is a short scroll away.
+  await scan.scrollIntoViewIfNeeded();
+  await expect(scan).toBeInViewport({ ratio: 1 });
 });
 
-test("the controls fill the side column and cards in one row end on the same line", async ({ page }) => {
+// Design change: one reading column replaces the side column and the rows of cards.
+test("the usage sections stack in one column with the daily chart first", async ({ page }) => {
   await mockUsage(page, "ok");
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto("/usage");
   await expect(page.getByTestId("usage-summary")).toBeVisible();
 
-  const edges = async (testId: string) => {
-    const box = await page.getByTestId(testId).boundingBox();
-    if (!box) throw new Error(`${testId} is not rendered`);
-    return { top: Math.round(box.y), bottom: Math.round(box.y + box.height) };
+  const box = async (testId: string) => {
+    const bounds = await page.getByTestId(testId).boundingBox();
+    if (!bounds) throw new Error(`${testId} is not rendered`);
+    return {
+      left: Math.round(bounds.x),
+      width: Math.round(bounds.width),
+      top: bounds.y,
+      end: bounds.y + bounds.height,
+    };
   };
   // Polled, because the cards settle a few pixels after their entrance.
   await expect(async () => {
-    const controls = await edges("usage-controls");
-    expect(controls.bottom).toBeGreaterThan(900 - 48);
-    expect(controls.bottom).toBeLessThanOrEqual(900);
-    expect(await edges("usage-blocks")).toEqual(await edges("usage-summary-main"));
-    expect(await edges("usage-composition")).toEqual(await edges("usage-trend"));
+    const trend = await box("usage-trend");
+    const main = await box("usage-summary");
+    const blocks = await box("usage-blocks");
+    expect(main.top).toBeGreaterThanOrEqual(trend.end);
+    expect(blocks.top).toBeGreaterThanOrEqual(main.end);
+    expect([main.left, main.width]).toEqual([trend.left, trend.width]);
+    expect([blocks.left, blocks.width]).toEqual([trend.left, trend.width]);
+    expect(trend.width).toBeLessThanOrEqual(640);
   }).toPass();
 });
 

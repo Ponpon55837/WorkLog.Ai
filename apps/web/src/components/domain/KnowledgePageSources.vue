@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ExternalLink } from "lucide-vue-next";
+import { PhClockCounterClockwise } from "@phosphor-icons/vue";
 import UiButton from "../ui/UiButton.vue";
-import UiDisclosure from "../ui/UiDisclosure.vue";
 import { t } from "../../i18n";
 
 /** A section's cited Sessions: the first three are listed, the rest sit behind a show-all toggle. */
@@ -17,14 +16,14 @@ const shownIds = computed(() => (showAll.value ? props.sessionIds : props.sessio
 </script>
 
 <template>
-  <UiDisclosure class="page-sources" :title="t('knowledge.sourcesCount', { count: sessionIds.length })" open>
-    <ul class="page-sources__list">
+  <div class="page-sources">
+    <ul class="page-sources__list" :aria-label="t('knowledge.sourcesCount', { count: sessionIds.length })">
       <li v-for="sessionId in shownIds" :key="sessionId">
         <UiButton
           size="sm"
           variant="invisible"
           truncate
-          :icon="ExternalLink"
+          :icon="PhClockCounterClockwise"
           :disabled="!titles.has(sessionId)"
           :title="titles.has(sessionId) ? undefined : t('knowledge.theSourceSessionIsVoided')"
           @click="emit('open', sessionId)"
@@ -45,28 +44,40 @@ const shownIds = computed(() => (showAll.value ? props.sessionIds : props.sessio
           : t("knowledge.showAllSources", { count: sessionIds.length })
       }}</UiButton
     >
-  </UiDisclosure>
+  </div>
 </template>
 
 <style scoped>
-.page-sources {
-  margin-top: var(--space-2);
-}
-
+/* Citations read as lines under their section. */
 .page-sources__list {
   display: grid;
   margin: 0;
-  padding: var(--space-1) var(--space-2);
+  padding: 0;
   list-style: none;
+}
+
+/* A citation is a footnote: small and plain, its mark level with the text above. */
+.page-sources {
+  margin-top: var(--space-1);
+}
+
+.page-sources__list :deep(.ui-button) {
+  min-height: var(--control-height);
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.page-sources__list :deep(.ui-button svg) {
+  width: 16px;
+  height: 16px;
 }
 
 .page-sources__list li {
   display: grid;
   grid-template-columns: minmax(0, max-content);
   justify-content: start;
-}
-
-.page-sources__toggle {
-  margin: 0 var(--space-3) var(--space-2);
 }
 </style>

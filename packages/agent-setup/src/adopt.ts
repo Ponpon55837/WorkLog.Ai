@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, posix, win32 } from "node:path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import {
   commandForLauncherHook,
   commandWords,

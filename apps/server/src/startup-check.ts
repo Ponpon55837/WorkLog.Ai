@@ -2,7 +2,7 @@ import type { SystemAgentConnections } from "@work-intelligence/core";
 import { commandName } from "@work-intelligence/shared";
 import { repositoryRoot as defaultRepositoryRoot } from "./config.js";
 import { inspectAgentConnections } from "./doctor-core.js";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import type { TextTable } from "./text-table.js";
 
 /** @internal test-only */

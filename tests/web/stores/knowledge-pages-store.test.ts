@@ -137,6 +137,28 @@ describe("Knowledge pages store", () => {
     store.closePage();
     expect(store.openPage).toBeNull();
   });
+
+  it("keeps the versions and the shown text while they are read again in the background", async () => {
+    const store = useKnowledgePagesStore();
+    store.setListActive(true);
+    store.showPage("page-1");
+    await vi.waitFor(() => expect(store.versions).toHaveLength(1));
+    store.showVersion("v1");
+    await vi.waitFor(() => expect(store.shownVersion?.id).toBe("v1"));
+    const answers: Array<() => void> = [];
+    harness.setResponder((request) =>
+      request.url.pathname.includes("/versions")
+        ? new Promise((resolve) => answers.push(() => resolve(responder(request))))
+        : responder(request),
+    );
+    const reread = useQueryCache().invalidateQueries({ key: ["knowledge"] });
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    expect([store.versionsLoading, store.shownVersionLoading]).toEqual([false, false]);
+    expect(store.versions).toHaveLength(1);
+    for (const answer of answers) answer();
+    await reread;
+  });
+
   it("reads older versions by cursor, shows one by ID, compares with its predecessor and reports an unreadable one", async () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
@@ -233,7 +255,12 @@ describe("Knowledge pages store", () => {
       body: { confirm: true, expectedVersionCount: 7 },
     });
     expect(store.openPageId).toBeNull();
-    expect(mocks.showToast).toHaveBeenCalledWith(t("knowledge.knowledgePageDeleted", { title: page.title }), "success");
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      t("knowledge.knowledgePageDeleted", { title: page.title }),
+      "success",
+      undefined,
+      { persist: false },
+    );
     await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
   });
 
@@ -247,7 +274,12 @@ describe("Knowledge pages store", () => {
     await store.deleteOpenPage();
 
     const message = t("knowledge.knowledgePageDeleted", { title: page.title });
-    expect(mocks.showToast).toHaveBeenCalledWith(`${message} ${t("common.databaseFileNotRewritten")}`, "success");
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      `${message} ${t("common.databaseFileNotRewritten")}`,
+      "success",
+      undefined,
+      { persist: true },
+    );
   });
 
   it("asks nothing and deletes nothing when the page is gone, says so in the interface language and closes it", async () => {

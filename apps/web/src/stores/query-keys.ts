@@ -10,6 +10,10 @@ export const queryKeys = {
     list: ["attention", "list"] as const,
     /** The unnarrowed first page, for the sidebar count and the list alike. One entry keeps one `enabled`, so only the attention store defines it. */
     overview: ["attention", "list", "overview"] as const,
+    /** What the reader says under one pointer; outside the list prefix, so saving a display choice does not reread it. */
+    detail: ["attention", "detail"] as const,
+    /** A list row that reads nothing still needs a key of its own. */
+    unread: ["attention", "detail", "unread"] as const,
   },
   dashboard: {
     summary: ["dashboard"] as const,
@@ -93,6 +97,8 @@ export const queryKeys = {
     hotspots: ["view", "graph", "hotspots"] as const,
     hotspotSessions: ["view", "graph", "hotspots", "sessions"] as const,
     timeline: ["view", "graph", "timeline"] as const,
+    // Under the graph prefix too: whatever changes a Session, a link or Knowledge changes what a thread says.
+    threads: ["view", "graph", "threads"] as const,
     // Under the graph prefix on purpose: the timeline holds Knowledge events, and every Knowledge write already
     // invalidates `graph`, which refreshes the work-history day summaries too.
     sessionDays: ["view", "graph", "session-days"] as const,

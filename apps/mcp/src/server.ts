@@ -182,6 +182,7 @@ import {
   toOutstandingItemsReceipt,
 } from "./batch-receipt.js";
 import { FINALIZE_RECEIPT_GUIDE, toFinalizeReceipt } from "./finalize-receipt.js";
+import { agentGraph, agentGraphPath, type AgentGraph, type AgentGraphPath } from "./graph-answer.js";
 import {
   toDiagramReceipt,
   toEvidenceReceipt,
@@ -218,7 +219,7 @@ import {
 } from "./request-receipt.js";
 import { PROCESS_TEXT } from "./process-text.js";
 import { PROMPT_TEXT } from "./prompt-text.js";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { serverLanguage } from "./server-language.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
@@ -1839,7 +1840,7 @@ export function createWorkIntelligenceMcpServer(
     schema: graphQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid graph query.",
-    run: (input) => store.getGraph(input),
+    run: (input): AgentGraph => agentGraph(store.getGraph(input)),
   });
 
   registerStoreTool("work_get_graph_path", {
@@ -1850,7 +1851,7 @@ export function createWorkIntelligenceMcpServer(
     schema: graphPathQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid graph path query.",
-    run: (input) => store.getGraphPath(input),
+    run: (input): AgentGraphPath => agentGraphPath(store.getGraphPath(input)),
   });
 
   registerStoreTool("work_get_report", {

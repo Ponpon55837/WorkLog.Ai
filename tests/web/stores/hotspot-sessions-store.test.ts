@@ -104,7 +104,7 @@ describe("hotspot Sessions store", () => {
     expect(harness.count(PATH)).toBe(asked);
   }, 10_000);
 
-  it("forgets that a later page was behind once a new first page is there", async () => {
+  it("forgets that a later page was behind once the list was read again, and keeps its length", async () => {
     pages = { "": [listed(["a"], more("c1"))], c1: [listed(["b"], pending("behind")), listed(["b"])] };
     const store = useHotspotSessionsStore();
     store.open(target);
@@ -113,30 +113,33 @@ describe("hotspot Sessions store", () => {
     expect([store.pending, store.sessions.length]).toEqual(["behind", 2]);
     for (let event = 0; event < 3; event += 1) {
       await harness.invalidateAll();
-      await vi.waitFor(() => expect(store.sessions).toHaveLength(1));
-      expect(store.pending).toBeUndefined();
+      await vi.waitFor(() => expect(store.pending).toBeUndefined());
+      await vi.waitFor(() => expect(store.loadingMore).toBe(false));
+      expect(store.sessions.map((item) => item.id)).toEqual(["a", "b"]);
     }
-    await store.loadMore();
-    expect([store.pending, store.sessions.length]).toEqual([undefined, 2]);
   });
 
   it("does not show a later page's answer under a first page that came while it was read", async () => {
-    let answerLater: ((result: unknown) => void) | undefined;
+    const later: ((result: unknown) => void)[] = [];
     pages = { "": [listed(["a"], more("c1"))] };
     harness.setResponder((request) =>
-      request.url.searchParams.has("cursor") ? new Promise((resolve) => (answerLater = resolve)) : responder(request),
+      request.url.searchParams.has("cursor") ? new Promise((resolve) => later.push(resolve)) : responder(request),
     );
     const store = useHotspotSessionsStore();
     store.open(target);
     await vi.waitFor(() => expect(store.hasMore).toBe(true));
     const reading = store.loadMore();
-    await vi.waitFor(() => expect(answerLater).toBeDefined());
+    await vi.waitFor(() => expect(later).toHaveLength(1));
     store.reload();
-    await vi.waitFor(() => expect(harness.count(PATH)).toBe(3));
-    await vi.waitFor(() => expect(store.loadingMore).toBe(false));
-    answerLater!(listed(["b"], pending("behind")));
-    await reading;
+    // The page asked for meanwhile is asked for again from the new first page.
+    await vi.waitFor(() => expect(later).toHaveLength(2));
+    later[0]!(listed(["b"], pending("behind")));
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect([store.pending, store.sessions.length]).toEqual([undefined, 1]);
+    later[1]!(listed(["c"]));
+    await reading;
+    expect(store.sessions.map((item) => item.id)).toEqual(["a", "c"]);
+    expect(store.pending).toBeUndefined();
   });
 
   it("shows only the failure when the repeated read fails", async () => {

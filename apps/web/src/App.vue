@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import AppShell from "./components/layout/AppShell.vue";
+import { manageRouteNames } from "./components/layout/navigation";
 import UiButton from "./components/ui/UiButton.vue";
 import UiFlash from "./components/ui/UiFlash.vue";
 import UiSkeleton from "./components/ui/UiSkeleton.vue";
@@ -22,10 +23,8 @@ import { locale, t } from "./i18n";
 const AppOverlays = defineAsyncComponent(() => import("./components/layout/AppOverlays.vue"));
 
 const projectsStore = useProjectsStore();
-const { dashboard, trackedProjects } = storeToRefs(projectsStore);
 const { loadDashboard, loadProjects } = projectsStore;
 const dashboardStore = useDashboardStore();
-const { attentionNav } = storeToRefs(dashboardStore);
 const { loadDashboardData } = dashboardStore;
 const { pendingTotal: pendingOutstandingTotal } = storeToRefs(useOutstandingItemsStore());
 const { pendingTotal: pendingKnowledgeTotal } = storeToRefs(useWorkKnowledgePendingStore());
@@ -49,12 +48,16 @@ useHotkeys({ openPalette: () => (paletteOpen.value = true) });
 const stopAppRefreshEvents = startAppRefreshEvents();
 
 const counts = computed(() => ({
-  dashboard: attentionNav.value,
-  sessions: { value: dashboard.value.finalizedSessions },
-  outstanding: { value: pendingOutstandingTotal.value ?? 0 },
-  knowledge: { value: pendingKnowledgeTotal.value ?? 0 },
-  projects: { value: trackedProjects.value.length },
+  sessions: pendingOutstandingTotal.value ?? 0,
+  knowledge: pendingKnowledgeTotal.value ?? 0,
 }));
+
+const trouble = computed(() => (isApiOffline.value ? t("app.cannotReachTheWorkIntelligence") : errorMessage.value));
+
+/** The management pages are one page with one list, so moving between them keeps it. */
+function pageKey(name: string): string {
+  return `${manageRouteNames.includes(name) ? "manage" : name}:${locale.value}`;
+}
 
 async function loadRootData(): Promise<void> {
   errorMessage.value = "";
@@ -104,7 +107,7 @@ onBeforeUnmount(() => {
   <AppShell
     :refreshing="refreshing"
     :counts="counts"
-    :app-health="appHealth"
+    :trouble="trouble"
     @refresh="refresh"
     @search="paletteOpen = true"
   >
@@ -125,7 +128,7 @@ onBeforeUnmount(() => {
            The locale is part of the key so a language switch re-runs setup code that translated once. -->
       <Transition name="page" mode="out-in">
         <div
-          :key="`${String(current.name)}:${locale}`"
+          :key="pageKey(String(current.name))"
           class="page-view"
           data-testid="page-view"
           :data-page="String(current.name)"

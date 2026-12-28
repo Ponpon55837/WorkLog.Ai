@@ -17,7 +17,7 @@ import {
   codexDesiredValues,
 } from "../../packages/agent-setup/src/codex-mcp.js";
 import { checkoutHookScriptConflict } from "../../packages/agent-setup/src/plan.js";
-import type { DisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { createFixture, readJson, writeJson, type SetupFixture } from "./fixture.js";
 
 const SHIM = "/opt/Work Intelligence/bin/work-intelligence-launcher";
@@ -99,12 +99,6 @@ export function transcript(language: DisplayLanguage): string {
     String(checkoutHookScriptConflict("\\\\server\\a.js", "win32", language)),
     String(checkoutHookScriptConflict("C:\\$x\\a.js", "win32", language)),
   ]);
-  {
-    const { fixture, options } = base();
-    writeJson(fixture.paths.claudeSettings, { enabledPlugins: { "work-intelligence@fixture": true } });
-    writeFileSync(fixture.paths.codexConfig, '[plugins."work-intelligence@fixture"]\nenabled = true\n');
-    install("plugins", options);
-  }
   for (const [title, config] of [
     ["codex hooks disabled", "[features]\nhooks = false\n"],
     ["codex hooks unknown", "features = 1\n"],

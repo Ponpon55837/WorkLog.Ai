@@ -2,13 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { DEFAULT_NODE_VERSION } from "../../scripts/desktop-runtime-spike/common.mjs";
-import { SUPPORTED_NODE_RANGE as PLUGIN_NODE_RANGE } from "../../scripts/build-plugin.mjs";
 import {
   exitUnlessSupportedNode,
   satisfiesNodeRange,
   UNSUPPORTED_NODE_EXIT_CODE,
   unsupportedNodeMessage,
-} from "../../plugins/work-intelligence/scripts/node-range.mjs";
+} from "../../scripts/entry/node-range.mjs";
 
 const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const ENGINES_NODE = (JSON.parse(read("package.json")) as { engines: { node: string } }).engines.node;
@@ -39,9 +38,8 @@ describe("the supported Node.js range", () => {
     );
   });
 
-  it("is written once, in engines.node; the shared constant reads it and the plugin build copies it", () => {
+  it("is written once, in engines.node; and the shared constant reads it", () => {
     expect(SUPPORTED_NODE_RANGE).toBe(ENGINES_NODE);
-    expect(PLUGIN_NODE_RANGE).toBe(ENGINES_NODE);
   });
 
   it("holds the Node.js the desktop App bundles", () => {
@@ -151,11 +149,10 @@ describe("the gate sites use the one evaluator", () => {
     const code = read("scripts/standalone/node-range.mjs")
       .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "")
       .trim();
-    expect(code).toBe('export * from "../../plugins/work-intelligence/scripts/node-range.mjs";');
+    expect(code).toBe('export * from "../entry/node-range.mjs";');
   });
 
   it("the builds copy engines.node beside each bundle, where its shells read it", () => {
-    expect(read("scripts/build-plugin.mjs")).toMatch(/engines: \{ node: SUPPORTED_NODE_RANGE \}/);
     expect(read("scripts/build-standalone.mjs")).toMatch(/engines: \{ node: rootPackage\.engines\.node \}/);
   });
 

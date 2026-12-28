@@ -91,3 +91,21 @@ export function effectiveStart(row: { started_at: string | null; completed_at: s
 export function SESSION_VERIFICATION_SQL(alias: string): string {
   return verificationStateSql(`${alias}.verification_json`);
 }
+
+/**
+ * The gaps of a Session's verification, as the JSON text of their array: only where the state can carry them (`passed`
+ * shown as `partial`, `partial`, `failed`) and they are stored as an array, else NULL. A reader keeps the non-blank
+ * strings (`gapTexts`); any other element of a stored array is not a gap anyone can read.
+ */
+export function SESSION_GAPS_SQL(alias: string): string {
+  const json = `${alias}.verification_json`;
+  return `CASE WHEN json_valid(${json}) THEN CASE
+  WHEN json_type(${json}, '$.gaps') = 'array' AND ${SESSION_VERIFICATION_SQL(alias)} IN ('passed', 'partial', 'failed')
+  THEN json_extract(${json}, '$.gaps') END END`;
+}
+
+/** The non-blank strings of what `SESSION_GAPS_SQL` answered. */
+export function gapTexts(array: string | null | undefined): string[] {
+  if (array === null || array === undefined) return [];
+  return (JSON.parse(array) as unknown[]).filter((gap): gap is string => typeof gap === "string" && gap.trim() !== "");
+}

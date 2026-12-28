@@ -116,6 +116,9 @@ beforeEach(() => {
       projects = [...projects, project];
       return respond(project);
     }
+    if (url.pathname === "/api/backfill/metadata/preview") {
+      return respond({ outcome: "backfill_preview", items: [], totals: { needsBackfill: 3 } });
+    }
     if (url.pathname === "/api/project-deletion-audits") {
       return respond(deletionAudits);
     }
@@ -225,6 +228,20 @@ describe("projects Pinia store", () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
     await expect(store.loadProjects()).rejects.toMatchObject({ code: "network_error" });
     expect(store.projectsLoaded).toBe(false);
+  });
+
+  it("counts the records with something missing for the recorded project on show, and asks for no other", async () => {
+    projects = [initialProject, projectRecord("project-2", "Beta", "/projects/beta")];
+    const store = useProjectsStore();
+    await store.loadProjects();
+
+    store.countedProjectId = "project-2";
+    await vi.waitFor(() => expect(requestCount("/api/sessions")).toBe(1));
+    expect(requestCount("/api/backfill/metadata/preview")).toBe(0);
+    expect(store.projectGapCount).toBeUndefined();
+
+    store.countedProjectId = "project-1";
+    await vi.waitFor(() => expect(store.projectGapCount).toBe(3));
   });
 
   it("keeps project list and dashboard queries disabled until requested", async () => {

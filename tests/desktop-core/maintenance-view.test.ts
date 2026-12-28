@@ -33,6 +33,11 @@ vi.mock("../../apps/desktop/src/renderer/repair/dom.js", () => {
   };
 });
 
+vi.mock("../../apps/desktop/src/renderer/repair/page-bar.js", () => ({
+  iconButton: () => ({ dataset: {} }),
+  pageBar: () => ({ dataset: {} }),
+}));
+
 const { dataPanel } = await import("../../apps/desktop/src/renderer/repair/data-view.js");
 
 const flatten = (nodes: readonly Node[]): Node[] =>

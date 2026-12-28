@@ -68,6 +68,6 @@ withDefaults(defineProps<{ padded?: boolean; tag?: string; stickyHeader?: boolea
   border-top: 1px solid var(--border-muted);
   background: var(--bg-surface);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

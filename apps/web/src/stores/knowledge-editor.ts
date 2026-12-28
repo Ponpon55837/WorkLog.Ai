@@ -37,7 +37,6 @@ export const useKnowledgeEditorStore = defineStore("knowledge-editor", () => {
   const knowledgeEditorProject = ref<ProjectRecord | null>(null);
   const knowledgeEditorCreating = ref(false);
   const agentDecisionDraft = ref<AgentDecisionDraft | null>(null);
-  const knowledgeHistoryItem = ref<KnowledgeRecord | null>(null);
 
   const knowledgeEditorOpen = computed(() => Boolean(knowledgeEditor.value || knowledgeEditorCreating.value));
 
@@ -49,7 +48,6 @@ export const useKnowledgeEditorStore = defineStore("knowledge-editor", () => {
     knowledgeEditorProject.value = null;
     knowledgeEditorCreating.value = false;
     agentDecisionDraft.value = null;
-    knowledgeHistoryItem.value = null;
   }
 
   return {
@@ -60,7 +58,6 @@ export const useKnowledgeEditorStore = defineStore("knowledge-editor", () => {
     knowledgeEditorProject,
     knowledgeEditorCreating,
     agentDecisionDraft,
-    knowledgeHistoryItem,
     knowledgeEditorOpen,
     $reset,
   };

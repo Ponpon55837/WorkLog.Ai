@@ -5,6 +5,10 @@ import { t, type MessageKey } from "../i18n";
 export interface ReportBucket {
   key: string;
   label: string;
+  /** The first day of the bucket. */
+  date: string;
+  /** Its last day. */
+  to: string;
   sessions: number;
   events: number;
 }
@@ -93,7 +97,16 @@ export function buildReportBuckets(report: Pick<WorkReport, "period" | "trends" 
   const buckets = new Map<string, ReportBucket & { first: string; last: string }>();
   for (const point of report.trends) {
     const key = bucketKey(mode, point.date);
-    const bucket = buckets.get(key) ?? { key, label: "", sessions: 0, events: 0, first: point.date, last: point.date };
+    const bucket = buckets.get(key) ?? {
+      key,
+      label: "",
+      date: point.date,
+      to: point.date,
+      sessions: 0,
+      events: 0,
+      first: point.date,
+      last: point.date,
+    };
     bucket.sessions += point.sessions;
     bucket.events += point.events;
     bucket.last = point.date;
@@ -114,7 +127,7 @@ export function buildReportBuckets(report: Pick<WorkReport, "period" | "trends" 
         value2: Number(last.slice(5, 7)),
       }),
     };
-    return { ...bucket, label: labels[mode] };
+    return { ...bucket, date: first, to: last, label: labels[mode] };
   });
 }
 
@@ -127,9 +140,4 @@ export function buildReportProjectShares(report: Pick<WorkReport, "projects" | "
     sessions: project.sessionCount,
     percent: total ? Math.round((project.sessionCount / total) * 100) : 0,
   }));
-}
-
-/** Names what a report covers, so a list in it starts at its top when another report takes its place. */
-export function reportScopeId(report: Pick<WorkReport, "range" | "project">): string {
-  return `${report.range.from}|${report.range.to}|${report.project?.id ?? ""}`;
 }

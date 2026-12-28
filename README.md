@@ -24,8 +24,8 @@ To update later, open the App’s **Settings** tab and select **Check for update
 
 ## Save your first Session in three steps
 
-1. **Choose a project.** Open the App and choose **Start with the defaults**, or **Keep using this data** if it finds an existing database. The Dashboard opens when setup finishes. Later, you can open it from the system tray with **Open Dashboard**. Under **Projects → Add project**, choose your folder and set it to **Tracked**. Only you can enable recording for a project.
-2. **Connect an Agent.** On the desktop App’s **Agent** tab, choose Codex or Claude Code. Select **Preview changes**, review the files, then select **Apply changes** and **Test the connection**. Open a new Agent conversation in the tracked project.
+1. **Choose a project.** Open the App and choose **Start with the defaults**, or **Keep using this data** if it finds an existing database. The Dashboard opens when setup finishes. Later, you can open it from the system tray with **Open Dashboard**. Under **Projects → Add project**, choose your folder and set it to **Recording**. Only you can enable recording for a project.
+2. **Connect an Agent.** On the desktop App’s **Agent** tab, choose Codex or Claude Code. Select **Preview changes**, review the files, then select **Apply changes**, open the three dots at the top right and choose **Test the connection**. Open a new Agent conversation in the tracked project.
 3. **Save and check the result.** After completing a task, ask “Please save this work in WorkLog.Ai, including what we tested and what’s still open.” In the Dashboard, open **Work history** and select the new Session.
 
 **What you should see.** The Session lists the outcome, the decisions, what was verified and what is still open. On the **Agent** tab, the card changes to **Connected** once the Agent has used a Work Intelligence tool.
@@ -83,8 +83,8 @@ When a later Session changes the files an entry applies to, or reports that it n
 | **Open items** | Review follow-ups, open their source Sessions and mark finished items as done. |
 | **Work reports** | Build a report for a day, week, month, quarter, year or custom range from saved Sessions. Download it as Markdown or JSON. |
 | **Work knowledge** | Work through **Decisions to confirm** and **Candidates**, and read accepted **Knowledge** and **Knowledge pages**. |
-| **Work graph** | **Graph** links Sessions, Knowledge and files. **Timeline** shows each project over time. **Hotspots** lists the files changed by the most Sessions. |
-| **Projects** | Add a project and set its status. **Data backup** holds backups, exports and imports. |
+| **Connections** | **Threads** shows Sessions joined by “continues” links as one line, with what is still owed. **Timeline** shows each day's work by verification result. **Often changed files** lists the files changed by the most Sessions. |
+| **Manage** | Add a project and set its status. **Backup and restore** holds backups, exports and imports. |
 | **Usage** | Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
 | **System status** | MCP connections, reclaimable database space, and your preferences for language and editor. |
 
@@ -140,27 +140,18 @@ Open **Knowledge pages**, select a page, and follow a section's citation to its 
 </details>
 
 <details>
-<summary>Work graph · Inspect a node's connections</summary>
-
-Search for a node by keyword and select it to see its recorded relationships.
-
-![Searching the work graph and viewing a node's recorded relationships](docs/images/en-US/walkthroughs/graph.gif)
-
-</details>
-
-<details>
 <summary>Projects · Check tracking and find backups</summary>
 
-Check a project's tracking status, then open **Data backup** to find backup, export, and import options.
+Check a project's tracking status, then open **Backup and restore** to find backup, export, and import options.
 
-![Finding a project's tracking status and opening the Data backup tab](docs/images/en-US/walkthroughs/projects.gif)
+![Finding a project's tracking status and opening Backup and restore](docs/images/en-US/walkthroughs/projects.gif)
 
 </details>
 
 <details>
 <summary>Usage · Run a usage scan</summary>
 
-Choose the projects and date range, then select **Scan usage** to see token usage for that scope.
+Choose the projects and date range, then select **Scan again** to see token usage for that scope; the page scans once when it opens.
 
 ![Choosing a usage date range, running a scan, and reviewing the token totals](docs/images/en-US/walkthroughs/usage.gif)
 
@@ -177,17 +168,19 @@ Refresh the status, then find Codex and Claude Code under **Agent connections**.
 
 ### In the App window
 
+The tabs are on the left side of the window. Each page keeps its main buttons in the toolbar at the top, and the less frequent actions under the three dots at the right of it.
+
 | Tab | What you do there |
 | --- | --- |
 | **Status** | Check that the service and database are running. |
-| **Agent** | Connect Codex or Claude Code. **Undo the last change** puts the Agent’s files back. |
+| **Agent** | Connect Codex or Claude Code. **Undo the last change**, under the three dots, puts the Agent’s files back. |
 | **Settings** | Language, port, **Start at login**, **Check for updates** and **Change the backup location…**. |
 | **Data** | **Restore from backup**, **Maintain the database…** and **Check integrity**. |
 | **Diagnostics** | Preview the report, then **Export diagnostics…**. Personal paths, auth codes and e-mail addresses are masked. The App does not upload the file. |
 
 ## Your data and backups
 
-Only projects you explicitly set to **Tracked** are read and recorded. The dashboard connects to a service listening on `127.0.0.1`. Codex and Claude Code use a local MCP server to access the same SQLite database.
+Only projects you explicitly set to **Recording** are read and recorded. The dashboard connects to a service listening on `127.0.0.1`. Codex and Claude Code use a local MCP server to access the same SQLite database.
 
 ![The dashboard, MCP server and SQLite records are local. The Agent host may send tool results to a remote model.](docs/images/en-US/local-privacy.svg)
 
@@ -195,7 +188,7 @@ Your Agent host may send tool results to a remote model under its own policy. Ba
 
 | When you want to… | Do this |
 | --- | --- |
-| Back up now | In the Dashboard, open **Projects → Data backup** and select **Back up now**. An automatic backup also runs once a day, and the latest 3 are kept by default. |
+| Back up now | In the Dashboard, open **Manage → Backup and restore** and select **Back up now**. An automatic backup also runs once a day, and the latest 3 are kept by default. |
 | Restore a backup | In the App window, open the **Data** tab and select **Restore from backup**. The App backs up the current data first. An older backup cannot be restored over a database in a synced folder, on a network or removable drive, or with other hard links; the App then offers **Copy to a local folder and update**, which restores it to a new local database. |
 | Upgrade with a database that is not on a local disk | Move the database to a local disk first. The desktop App does not update it in place in a synced folder, on a network or external drive, or when the file has other hard links, but an Agent or a command that opens it with the new version first updates it where it is. |
 | A start fails after copying to a local disk | The copied file is kept, one more for each try. Delete it yourself once you are sure you do not need it. |
@@ -215,7 +208,7 @@ Work Intelligence stores records in a local SQLite database, and its service lis
 <details>
 <summary>Can an Agent start recording a project by itself?</summary>
 
-No. A project is recorded only after you set it to **Tracked** on the **Projects** page. An Agent cannot change that status.
+No. A project is recorded only after you set it to **Recording** on the **Projects** page. An Agent cannot change that status.
 
 </details>
 
@@ -252,7 +245,7 @@ The guides below are in Traditional Chinese.
 
 | Document | When to read it |
 | --- | --- |
-| [User guide](docs/user-guide.md) | You want every Dashboard page and App tab explained, including [Usage](docs/user-guide.md#用量), [Reports](docs/user-guide.md#報告與-knowledge) and the [Work graph](docs/user-guide.md#工作圖譜). |
+| [User guide](docs/user-guide.md) | You want every Dashboard page and App tab explained, including [Usage](docs/user-guide.md#用量), [Reports](docs/user-guide.md#報告與-knowledge) and the [Connections](docs/user-guide.md#關聯). |
 | [Agent setup](docs/agent-setup.md) | An Agent card is not **Connected**, or you want to know what the App writes. |
 | [Troubleshooting](docs/troubleshooting.md) | The App, the connection or an import shows an error. |
 | [Standalone package](docs/standalone.md) · [Start at login](docs/service.md) | You run Work Intelligence from the command line. |

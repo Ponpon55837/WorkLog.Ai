@@ -1,25 +1,51 @@
 <script setup lang="ts">
-withDefaults(
-  defineProps<{ clickable?: boolean; title?: string; meta?: string; tag?: string; wrapTrailing?: boolean }>(),
+const props = withDefaults(
+  defineProps<{
+    clickable?: boolean;
+    title?: string;
+    meta?: string;
+    tag?: string;
+    /** The row whose record is open beside the list. */
+    selected?: boolean;
+    wrapTrailing?: boolean;
+    /** The row button's place in the Tab order, for a list that is one tab stop. */
+    buttonTabindex?: number;
+  }>(),
   {
     clickable: false,
     tag: "div",
     wrapTrailing: false,
+    buttonTabindex: undefined,
   },
 );
 
 const emit = defineEmits<{ select: [] }>();
+
+/** A meta element with a tooltip stands above the stretched link, so a click on it has to choose the row itself. */
+function selectFromMeta(event: MouseEvent): void {
+  if (props.clickable && !(event.target as Element).closest("a, button")) emit("select");
+}
 </script>
 
 <template>
   <component
     :is="tag"
-    :class="['ui-box-row', { 'ui-box-row--clickable': clickable, 'ui-box-row--wrap-trailing': wrapTrailing }]"
+    :class="[
+      'ui-box-row',
+      { 'ui-box-row--clickable': clickable, 'is-selected': selected, 'ui-box-row--wrap-trailing': wrapTrailing },
+    ]"
   >
     <div v-if="$slots.leading" class="ui-box-row__leading"><slot name="leading" /></div>
     <div class="ui-box-row__main">
       <div class="ui-box-row__title">
-        <button v-if="clickable" type="button" class="ui-box-row__link" @click="emit('select')">
+        <button
+          v-if="clickable"
+          type="button"
+          class="ui-box-row__link"
+          :tabindex="buttonTabindex"
+          :aria-current="selected || undefined"
+          @click="emit('select')"
+        >
           <slot name="title">{{ title }}</slot>
         </button>
         <span v-else class="ui-box-row__text"
@@ -27,7 +53,7 @@ const emit = defineEmits<{ select: [] }>();
         >
         <slot name="labels" />
       </div>
-      <div v-if="meta || $slots.meta" class="ui-box-row__meta">
+      <div v-if="meta || $slots.meta" class="ui-box-row__meta" @click="selectFromMeta">
         <slot name="meta">{{ meta }}</slot>
       </div>
       <slot />
@@ -55,7 +81,11 @@ const emit = defineEmits<{ select: [] }>();
 }
 
 .ui-box-row--clickable:hover {
-  background: color-mix(in srgb, var(--bg-hover) 55%, var(--bg-surface));
+  background: color-mix(in srgb, var(--bg-muted) 55%, var(--bg-surface));
+}
+
+.ui-box-row.is-selected {
+  background: var(--accent-soft);
 }
 
 .ui-box-row__leading {
@@ -91,6 +121,10 @@ const emit = defineEmits<{ select: [] }>();
   overflow-wrap: anywhere;
 }
 
+.ui-box-row.is-selected .ui-box-row__link {
+  font-weight: 600;
+}
+
 .ui-box-row__link::after {
   content: "";
   position: absolute;
@@ -107,10 +141,9 @@ const emit = defineEmits<{ select: [] }>();
 }
 
 .ui-box-row__meta {
-  margin-top: 2px;
   overflow: hidden;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -68,16 +68,11 @@ const DESKTOP_WEB_KEYS: readonly string[] = [
   "systemStatus.legacyServiceWarning",
   "systemStatus.legacyServiceStartsAtLogin",
   "systemStatus.legacyServiceTurnOffInApp",
-  "systemStatus.localServiceStatusDesktop",
   "systemStatus.recentResultsAppearAfterMaintenance",
   "projects.restoreInDesktopApp",
 ];
 
 const WEB_OUTSIDE_DESKTOP: ReadonlyMap<string, string> = new Map([
-  [
-    "systemStatus.localServiceDatabaseBackupMaintenance",
-    "page subtitle; the desktop window shows localServiceStatusDesktop",
-  ],
   [
     "systemStatus.recentResultsAppearAfterRunning",
     "maintenance hint; the desktop window shows recentResultsAppearAfterMaintenance",
@@ -86,7 +81,6 @@ const WEB_OUTSIDE_DESKTOP: ReadonlyMap<string, string> = new Map([
     "systemStatus.agentsInOtherProjectsNeed",
     "Agent hint with the setup command; the desktop window shows agentsInOtherProjectsNeedDesktop",
   ],
-  ["systemStatus.copyCommand", "button of the command above, not shown in the desktop window"],
   ["projects.pnpmDbRestoreExportFile", "restore command, replaced by restoreInDesktopApp in the desktop window"],
   ["projects.runTheCommandBelowFrom", "step of the restore command, replaced by restoreInDesktopApp"],
   ["projects.copyRestoreCommand", "button of the restore command, not shown in the desktop window"],
@@ -94,7 +88,6 @@ const WEB_OUTSIDE_DESKTOP: ReadonlyMap<string, string> = new Map([
   ["dashboard.copyInstallCommand", "checklist button, hidden when desktop-managed"],
   ["common.copyAgentInstruction", "copies a prompt for the Agent conversation, not a shell command"],
   ["dashboard.workRecordInstructionCopied", "toast of a prompt for the Agent conversation"],
-  ["projects.pasteTheInstructionBelowInto", "prompt for the Agent conversation"],
   ["reports.pasteTheInstructionBelowInto", "prompt for the Agent conversation"],
   ["reports.naturalLanguageSynthesisInstructionCopied", "toast of a prompt for the Agent conversation"],
 ]);

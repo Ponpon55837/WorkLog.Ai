@@ -1,5 +1,5 @@
 import type { DatabaseBackupKind, ProjectDataImportConflictCategory } from "@work-intelligence/core";
-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import type { TextTable } from "./text-table.js";
 
 const BACKUP_KINDS: Record<DisplayLanguage, Record<DatabaseBackupKind, string>> = {
