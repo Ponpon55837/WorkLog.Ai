@@ -9,10 +9,34 @@ const ITEM_REFERENCE =
 
 type IssueSpan = readonly [first: number, last: number];
 
-export interface ItemReference {
-  number: number;
-  /** `owner/repo` in lower case, where the text writes one. */
-  repository?: string;
+/** What a text names, the numbers as merged spans, so that a range costs one span however wide it is. */
+export interface ItemReferences {
+  numbers: readonly IssueSpan[];
+  /** The numbers written somewhere in the text without a repository. */
+  unqualified: readonly IssueSpan[];
+  /** The `owner/repo`s, in lower case, of the numbers written with one; the keys ascend. */
+  repositories: ReadonlyMap<number, ReadonlySet<string>>;
+}
+
+/** Sorted spans, no two of them overlapping or adjacent. O(n log n). */
+function mergedSpans(spans: readonly IssueSpan[]): IssueSpan[] {
+  const merged: Array<[number, number]> = [];
+  for (const [first, last] of [...spans].sort((left, right) => left[0] - right[0])) {
+    const open = merged.at(-1);
+    if (open && first <= open[1] + 1) open[1] = Math.max(open[1], last);
+    else merged.push([first, last]);
+  }
+  return merged;
+}
+
+/** Whether one of the merged spans holds `first..last`, asked with `first` never descending: O(spans) in all. */
+function spanCursor(spans: readonly IssueSpan[]) {
+  let at = 0;
+  return (first: number, last: number): boolean => {
+    while (at < spans.length && spans[at]![1] < first) at += 1;
+    const span = spans[at];
+    return span !== undefined && span[0] <= first && last <= span[1];
+  };
 }
 
 export function issueSpansIn(text: string): IssueSpan[] {
@@ -43,25 +67,43 @@ export function identifiersIn(text: string): Set<string> {
 }
 
 /** The issues and pull requests a text names, however it writes them; a range names the numbers inside it. */
-export function referencesIn(text: string): ItemReference[] {
+export function referencesIn(text: string): ItemReferences {
   const plain = text.normalize("NFKC");
-  const found: ItemReference[] = [...plain.matchAll(ITEM_REFERENCE)].map((match) => ({
-    number: Number(match[2]),
-    ...(match[1] ? { repository: match[1].toLowerCase() } : {}),
-  }));
-  for (const [first, last] of issueSpansIn(plain))
-    for (let number = first + 1; number < last; number += 1) found.push({ number });
-  return found;
+  const unqualified: IssueSpan[] = [];
+  const qualified: Array<{ number: number; repository: string }> = [];
+  for (const [, repository, digits] of plain.matchAll(ITEM_REFERENCE)) {
+    const number = Number(digits);
+    if (repository) qualified.push({ number, repository: repository.toLowerCase() });
+    else unqualified.push([number, number]);
+  }
+  for (const [first, last] of issueSpansIn(plain)) if (last - first > 1) unqualified.push([first + 1, last - 1]);
+  const repositories = new Map<number, Set<string>>();
+  for (const { number, repository } of qualified.sort((left, right) => left.number - right.number)) {
+    const named = repositories.get(number);
+    if (named) named.add(repository);
+    else repositories.set(number, new Set([repository]));
+  }
+  return {
+    numbers: mergedSpans([...unqualified, ...qualified.map(({ number }): IssueSpan => [number, number])]),
+    unqualified: mergedSpans(unqualified),
+    repositories,
+  };
 }
 
-/** R(inner) ⊆ R(outer). A number written without a repository may be of any, so it equals each qualified one. */
-export function referencesWithin(inner: readonly ItemReference[], outer: readonly ItemReference[]): boolean {
-  return inner.every((reference) =>
-    outer.some(
-      (other) =>
-        other.number === reference.number &&
-        (!other.repository || !reference.repository || other.repository === reference.repository),
-    ),
+/**
+ * R(inner) ⊆ R(outer). A number written without a repository may be of any, so it equals each qualified one.
+ * One forward scan of both: O(|R(inner)| + |R(outer)|).
+ */
+export function referencesWithin(inner: ItemReferences, outer: ItemReferences): boolean {
+  const named = spanCursor(outer.numbers);
+  const bare = spanCursor(outer.unqualified);
+  return (
+    inner.numbers.every(([first, last]) => named(first, last)) &&
+    [...inner.repositories].every(
+      ([number, repositories]) =>
+        bare(number, number) ||
+        [...repositories].every((repository) => outer.repositories.get(number)?.has(repository)),
+    )
   );
 }
 

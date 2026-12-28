@@ -78,7 +78,7 @@ export function pairRewordedItems(
   previous.forEach((item, previousIndex) => {
     next.forEach((entry, nextIndex) => {
       const named = previousReferences[previousIndex]!;
-      if (named.length > 0 && !referencesWithin(nextReferences[nextIndex]!, named)) return;
+      if (named.numbers.length > 0 && !referencesWithin(nextReferences[nextIndex]!, named)) return;
       const similarity = diceFromCounts(previousCounts[previousIndex]!, nextCounts[nextIndex]!);
       if (similarity >= threshold) {
         candidates.push({

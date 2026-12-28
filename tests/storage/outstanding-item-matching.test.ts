@@ -4,6 +4,7 @@ import {
   pairRewordedItems,
   REWORD_SIMILARITY_THRESHOLD,
 } from "../../packages/storage/src/outstanding-item-matching.js";
+import { referencesIn, referencesWithin } from "../../packages/storage/src/outstanding-item-relevance.js";
 
 describe("outstandingTextSimilarity", () => {
   it("is 1 for texts identical after normalization", () => {
@@ -142,5 +143,44 @@ describe("pairRewordedItems and the references a text names", () => {
       [{ index: 0, text: "等 PR #124 合併後再驗證上線流程" }],
     );
     expect(pairs.map((pair) => pair.id)).toEqual(["plain"]);
+  });
+});
+
+/** `value` with every read of it and of what it holds counted; a Map or Set iterated costs its size. */
+function watched<T>(value: T, read: (reads: number) => void): T {
+  if (typeof value !== "object" || value === null) return value;
+  return new Proxy(value as T & object, {
+    get(target, key) {
+      read(key === Symbol.iterator && !Array.isArray(target) ? (target as unknown as Set<unknown>).size : 1);
+      const member: unknown = Reflect.get(target, key);
+      if (typeof member !== "function") return watched(member, read);
+      // Array methods read their elements through the proxy; Map and Set methods only work on the real object.
+      if (Array.isArray(target)) return member;
+      return (...args: unknown[]) => watched(Reflect.apply(member, target, args) as unknown, read);
+    },
+  });
+}
+
+describe("the work of comparing references", () => {
+  const cut = (text: string, length: number) => text.slice(0, text.lastIndexOf(" ", length));
+  const ranges = (length: number) => `${cut("#1-#51 ".repeat(length), length - 11)} #101-#151`;
+  const lateRanges = (length: number) => cut("#101-#151 ".repeat(length), length);
+  const numbers = (length: number) =>
+    cut(Array.from({ length }, (_, index) => `o/r#${index} #${index + 5_000}`).join(" "), length);
+
+  it.each([
+    ["ranges", ranges, lateRanges],
+    ["distinct numbers", numbers, numbers],
+  ])("grows with the length of the texts, not with their product: %s", (_name, before, after) => {
+    for (const length of [1_000, 4_000]) {
+      let left = 10 * length;
+      const read = (reads: number) => {
+        left -= reads;
+        if (left < 0) throw new Error(`More than 10 reads a character at ${length} characters.`);
+      };
+      const outer = watched(referencesIn(before(length)), read);
+      referencesWithin(watched(referencesIn(after(length)), read), outer);
+      expect(left).toBeLessThan(10 * length);
+    }
   });
 });
