@@ -1,5 +1,5 @@
 {
-  "most": 242,
+  "most": 244,
   "sites": {
     "apps/mcp/src/finalize-reminder-core.ts#readTrackedRoots:10bd035128": "the finalize reminder hook, when an Agent stops",
     "apps/server/src/database-inspection.ts#readOnlyTableExists:0aa42807a8": "the settings page and the doctor command: state of the database file",
@@ -242,6 +242,8 @@
     "packages/storage/src/stored-times.ts#respellStoredTimes.update:4c1a3b35f2": "opening the database: upgrading it; a write, its triggers unmeasured",
     "packages/storage/src/stored-times.ts#StoredTimePreflight.read:485f455e3b": "opening the database: upgrading it",
     "packages/storage/src/stored-times.ts#StoredTimePreflight.read:485f455e3b~2": "opening the database: upgrading it",
-    "packages/storage/src/timeline-repository.ts#TimelineRepository.anchorAt:8b231ebf93": "getTimeline from a Session"
+    "packages/storage/src/timeline-repository.ts#TimelineRepository.anchorAt:8b231ebf93": "getTimeline from a Session",
+    "packages/storage/src/projector/projector.ts#applyWalk:619ca0cedc": "every projection, when a walk over its owners takes more than one slice; a write, its triggers unmeasured",
+    "packages/storage/src/search-repository.ts#SearchRepository.isCurrentDocument:6c4e236491": "recall, search and searchForAgent while the search projection is behind"
   }
 }

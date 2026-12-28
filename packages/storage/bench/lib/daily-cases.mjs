@@ -2,6 +2,7 @@
 // kind of record, as the App and the Agent run it, so every query on the way has a measured scenario. They keep a small
 // store of their own, opened when the first of them runs: no other case reads what they write.
 
+import { performance } from "node:perf_hooks";
 import { SESSION_READ_FIELDS } from "@work-intelligence/core";
 
 /** @typedef {import("../../src/index.js").WorkIntelligenceStore} WorkIntelligenceStore */
@@ -34,6 +35,21 @@ function answering(/** @type {WorkIntelligenceStore} */ store) {
     },
   });
 }
+
+/**
+ * A round on a clock that stands still. A read right after a write catches the projections up for a slice of real time,
+ * so on a running clock the work of a round would depend on how busy the machine is; here a slice ends when nothing is owed.
+ * @template T @param {() => T} round @returns {() => T}
+ */
+const onStillClock = (round) => () => {
+  const stopped = performance.now();
+  Object.defineProperty(performance, "now", { configurable: true, value: () => stopped });
+  try {
+    return round();
+  } finally {
+    Reflect.deleteProperty(performance, "now");
+  }
+};
 
 /**
  * @param {{ open: () => WorkIntelligenceStore, projectRoot: string, settle: (store: WorkIntelligenceStore) => void }} options
@@ -416,7 +432,7 @@ export function dailyCases({ open, projectRoot, settle }) {
   };
 
   return {
-    cases,
+    cases: Object.fromEntries(Object.entries(cases).map(([name, round]) => [name, onStillClock(round)])),
     before() {
       round += 1;
       if (!store) {

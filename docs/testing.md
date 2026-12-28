@@ -477,7 +477,7 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 
 **在哪裡跑**：掃描與名單在 `tests/storage/call-sites.test.ts`；走到哪些處與重複讀在 `test:work` 與 `test:performance:scale` 的 `--check`（帶 `--case` 時不判）。紅字與處理：
 
-- `query without a scenario or an entry`：先加情境，確定是冷門入口才登記帳本。日常的寫入情境在 `lib/daily-cases.mjs`；它們的資料量小，擋得住多出來的查詢，擋不住隨資料成長的工作，後者要規模基準的案例。
+- `query without a scenario or an entry`：先加情境，確定是冷門入口才登記帳本。日常的寫入情境在 `lib/daily-cases.mjs`，在停住的 `performance.now()` 下跑：讀取前追上投影有一段實際時間的額度，時鐘若照走，忙碌的機器會少追一段，走到的呼叫處就不同；它們的資料量小，擋得住多出來的查詢，擋不住隨資料成長的工作，後者要規模基準的案例。
 - `asks the same question … again`：把第一次的答案傳下去，不要登記。
 - `no … scenario reaches it any more`、`reached by …, not in measured.json`、`lower the …`：照下面更新名單。
 
