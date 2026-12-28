@@ -1,7 +1,7 @@
 /**
- * Statements kept compiled between calls. A compiled statement holds no data, and SQLite compiles it again by itself
- * after a schema change, so a write by any process makes none of them wrong. Known algorithm: a least-recently-used cache,
- * O(1) a use, as `DatabaseSync.createTagStore` keeps for tagged templates.
+ * Statements kept compiled between calls. One holds no rows, only the values of its last run, and SQLite compiles it
+ * again by itself after a schema change, so a write by any process makes none of them wrong. Known algorithm: a
+ * least-recently-used cache, O(1) a use, as `DatabaseSync.createTagStore` keeps for tagged templates.
  */
 import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
 
