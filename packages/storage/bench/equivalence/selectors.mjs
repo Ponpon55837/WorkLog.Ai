@@ -466,7 +466,7 @@ export function contextPathsTarget(db) {
  * How many live Sessions of the project changed a file one of the paths names: the same path, a longer or shorter one
  * with the same end, or a file under it as a folder (docs/mcp-tools.md, `work_recall`: `paths`).
  */
-function sessionsMatching(db, { projectId }, paths) {
+export function sessionsMatching(db, { projectId }, paths) {
   return db
     .prepare(
       `SELECT COUNT(DISTINCT s.id) AS n
