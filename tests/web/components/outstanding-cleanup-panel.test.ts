@@ -25,6 +25,7 @@ const request: OutstandingCleanupRequest = {
   examinedCount: 3,
   proposalCount: 3,
 };
+const selectedRequest = ref(request);
 const pageInfo = {
   page: 1,
   pageSize: 10,
@@ -57,7 +58,7 @@ vi.mock("../../../apps/web/src/stores/outstanding-cleanup", () => ({
     requestPageInfo: ref(pageInfo),
     proposals,
     proposalPageInfo: ref(pageInfo),
-    selectedRequest: ref(request),
+    selectedRequest,
     activeRequest,
     loading: ref(false),
     proposalsLoading: ref(false),
@@ -127,6 +128,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   proposals.value = [];
+  selectedRequest.value = request;
   activeRequest.value = undefined;
   skipped.value = false;
   projectId.value = "project-1";
@@ -170,6 +172,15 @@ describe("OutstandingCleanupPanel", () => {
     expect(html).not.toContain(t("outstanding.reopenSelected"));
     expect(html).not.toContain("Accept selected");
     expect(html).not.toContain("Reject selected");
+  });
+
+  it("says a request of another computer cannot be continued here, and offers no command or cancel", async () => {
+    selectedRequest.value = { ...request, status: "elsewhere" };
+    const html = await render();
+    expect(html).toContain(t("status.elsewhere"));
+    expect(html).toContain(t("common.requestElsewhereMessage"));
+    expect(html).not.toContain(t("outstanding.itemsWithoutASuggestionStay"));
+    expect(html).not.toContain(t("outstanding.cancelRequest"));
   });
 
   it("shows the empty state while no verdict has been applied", async () => {

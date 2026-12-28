@@ -32,6 +32,8 @@ export const isWorkableLevel = (level: RequestStatusLevel): boolean => level ===
 export const isCoveringLevel = (level: RequestStatusLevel): boolean => level === 0 || level === 2;
 /** Whether having asked paces the next reminder. */
 export const isPacingLevel = (level: RequestStatusLevel): boolean => level >= 0;
+/** Not ended, here or on another computer. */
+export const isUnendedLevel = (level: RequestStatusLevel): boolean => level <= 0;
 
 /** False for a status the table does not hold. Only a workable request can be claimed, submitted to or cancelled. */
 export function isWorkableStatus(table: RequestTable, status: string): boolean {

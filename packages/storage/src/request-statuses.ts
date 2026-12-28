@@ -2,6 +2,7 @@
 import {
   isCoveringLevel,
   isPacingLevel,
+  isUnendedLevel,
   openRequestStatuses,
   requestStatuses,
   type RequestTable,
@@ -15,6 +16,15 @@ export const OPEN_STATUSES: Record<RequestTable, readonly string[]> = {
   knowledge_candidate_requests: openRequestStatuses("knowledge_candidate_requests"),
   report_synthesis_requests: openRequestStatuses("report_synthesis_requests"),
 };
+
+/** The statuses the list of a project's unfinished requests shows: its own open ones and another computer's. */
+export const UNENDED_CANDIDATE_STATUSES = requestStatuses("knowledge_candidate_requests", isUnendedLevel);
+
+/** What a refused read, submission or cancellation says of the request, by the status that refused it. */
+export const closedRequestReason = (status: string): string =>
+  status === "elsewhere"
+    ? "This request is in progress on another computer and was imported here. This computer cannot read it for work, submit to it or cancel it; do not retry. It does not block a new request: open one here if the work is still needed."
+    : `This request is already ${status}.`;
 
 const listSql = (statuses: readonly string[]): string => `(${statuses.map((status) => `'${status}'`).join(", ")})`;
 

@@ -12,6 +12,7 @@ import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 const candidates = ref<KnowledgeCandidate[]>([]);
 const openCandidateRequests = ref<KnowledgeCandidateRequest[]>([]);
+const elsewhereCandidateRequests = ref<KnowledgeCandidateRequest[]>([]);
 const candidateBacklog = ref<KnowledgeCandidateBacklog[]>([]);
 const candidatesLoaded = ref(true);
 const filter = ref("all");
@@ -37,9 +38,9 @@ vi.mock("../../../apps/web/src/stores/agent-review", () => ({
   useAgentReviewStore: () =>
     reactive({
       filter,
-      reviewedCandidates: [],
-      reviewedCandidatesLoaded: true,
-      reviewedCandidatesError: "",
+      reviewedCandidates: ref([]),
+      reviewedCandidatesLoaded: ref(true),
+      reviewedCandidatesError: ref(""),
       reviewedCandidateTotal: ref(0),
       reviewedCandidatesHasMore: ref(false),
       reviewedCandidatesLoadingMore: ref(false),
@@ -56,6 +57,7 @@ vi.mock("../../../apps/web/src/composables/useKnowledgeCandidates", () => ({
   useKnowledgeCandidates: () => ({
     candidates,
     openCandidateRequests,
+    elsewhereCandidateRequests,
     candidatesError: ref(""),
     candidateRequesting,
     refreshCandidates: vi.fn(),
@@ -90,7 +92,11 @@ const projects = [
   { id: "harbor", name: "Harbor", rootPath: "/work/harbor" },
 ] as ProjectRecord[];
 
-function openRequest(projectId: string, status: "pending" | "failed", sessions: number): KnowledgeCandidateRequest {
+function openRequest(
+  projectId: string,
+  status: "pending" | "failed" | "elsewhere",
+  sessions: number,
+): KnowledgeCandidateRequest {
   return {
     id: `request-${projectId}`,
     projectId,
@@ -121,6 +127,7 @@ beforeEach(() => {
   candidateTotal.value = 0;
   candidatesHasMore.value = false;
   openCandidateRequests.value = [];
+  elsewhereCandidateRequests.value = [];
   candidateBacklog.value = [];
   candidatesLoaded.value = true;
   filter.value = "all";
@@ -209,6 +216,30 @@ describe("KnowledgeCandidatesBox backlog", () => {
     candidateBacklog.value = [{ projectId: "orchard", uncoveredSessions: 40, highValueSessions: 12 }];
 
     expect(menuItems(await render())[1]).toEqual({ value: "harbor", label: "Harbor" });
+  });
+});
+
+describe("KnowledgeCandidatesBox requests of another computer", () => {
+  it("lists them with no command and no stop, and the project can still be organized here", async () => {
+    candidateBacklog.value = [{ projectId: "orchard", uncoveredSessions: 40, highValueSessions: 12 }];
+    elsewhereCandidateRequests.value = [openRequest("orchard", "elsewhere", 2)];
+
+    const html = await render();
+
+    expect(html).toContain('data-testid="knowledge-candidates-elsewhere"');
+    expect(html).toContain(t("status.elsewhere"));
+    expect(html).toContain(t("common.requestElsewhereMessage"));
+    expect(html).toContain(t("knowledge.candidateRequestElsewhere", { project: "Orchard", length: 2 }));
+    expect(html).not.toContain(t("knowledge.candidateRequestCommand"));
+    expect(html).not.toContain(t("knowledge.candidateRequestStopLabel", { project: "Orchard" }));
+    expect(html).toContain(t("knowledge.organizeProjectLabel", { project: "Orchard" }));
+    expect(menuItems(html)[0]).not.toHaveProperty("disabled");
+  });
+
+  it("are left out of the list of what an Agent decided", async () => {
+    elsewhereCandidateRequests.value = [openRequest("orchard", "elsewhere", 2)];
+    filter.value = "agent";
+    expect(await render()).not.toContain("knowledge-candidates-elsewhere");
   });
 });
 

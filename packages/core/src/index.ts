@@ -4006,6 +4006,8 @@ export type KnowledgeCandidateListResult =
       total?: number;
       /** First page only, as `total`. */
       openRequests?: KnowledgeCandidateRequest[];
+      /** First page only, as `total`. In progress on another computer: this one cannot continue them. */
+      elsewhereRequests?: KnowledgeCandidateRequest[];
       /** First page only, as `total`. */
       backlog?: KnowledgeCandidateBacklog[];
     }

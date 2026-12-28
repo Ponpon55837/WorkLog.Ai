@@ -77,7 +77,7 @@ import {
   parseStoredOverlaps,
   resolveStoredOverlaps,
 } from "./knowledge-candidate-overlap.js";
-import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
+import { closedRequestReason, OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
@@ -690,7 +690,7 @@ export class AgentReviewService {
       if (!request) return { outcome: "not_found", requestId };
       if (request.status === "processing") return this.contextPage(request, input);
       if (isOpen(request.status)) return undefined;
-      return { outcome: "request_not_open", request, reason: "This request is already completed or cancelled." };
+      return { outcome: "request_not_open", request, reason: closedRequestReason(request.status) };
     };
     this.dependencies.catchUpStaleness();
     return readContext(this.db, AGENT_REVIEW_REQUESTS, scope, requestId, claim, read);

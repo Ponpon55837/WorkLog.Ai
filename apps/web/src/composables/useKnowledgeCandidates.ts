@@ -165,12 +165,19 @@ export function useKnowledgeCandidates() {
   const { candidateEditor, candidateForm, candidateSaving, candidateError } = storeToRefs(
     useKnowledgeCandidateEditorStore(),
   );
-  const { candidates, openCandidateRequests, candidatesLoading, candidatesError, candidateRequesting } =
-    storeToRefs(useKnowledgeStore());
+  const {
+    candidates,
+    openCandidateRequests,
+    elsewhereCandidateRequests,
+    candidatesLoading,
+    candidatesError,
+    candidateRequesting,
+  } = storeToRefs(useKnowledgeStore());
 
   return {
     candidates,
     openCandidateRequests,
+    elsewhereCandidateRequests,
     candidatesLoading,
     candidatesError,
     candidateRequesting,
