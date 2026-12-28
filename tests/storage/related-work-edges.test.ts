@@ -2,11 +2,13 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { fileOf } from "../helpers/related-work-truth.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
 
@@ -53,7 +55,7 @@ function world() {
     const { coverage, items } = store.getRelatedWork(id);
     return { partial: coverage.partial, ids: items.map((item) => item.id) };
   };
-  return { ...made, add, copies, related, build: () => settle(db, SESSION_PATHS) };
+  return { ...made, root, add, copies, related, build: () => settle(db, SESSION_PATHS) };
 }
 
 const names = (count: number, prefix: string) => Array.from({ length: count }, (_, n) => `${prefix}${n}`);
@@ -117,6 +119,42 @@ describe("which Sessions are the first five", () => {
     expect(after.totals.rows).toBe(before.totals.rows);
     if (vmStepsAvailable()) expect(after.totals.vmSteps).toBeLessThan(before.totals.vmSteps! + 100);
     expect(related(focus).partial).toBe(false);
+  });
+});
+
+describe("a file two Sessions spell apart", () => {
+  const ENDS = ["/.", "//", " ", "\u00a0", ":12", ":3:4", "#L5", "x"];
+  /** Every text of at most `most` of the ends, the empty one too. */
+  const endings = (most: number): string[] =>
+    most === 0 ? [""] : ["", ...endings(most - 1).flatMap((rest) => ENDS.map((end) => end + rest))];
+
+  // A miss is told as "none, and that is all": the Session is not looked at, whatever its facts say (#659).
+  it("is found from either side, whatever is written before and after it", { timeout: 60_000 }, () => {
+    const { root, add, copies, related, build } = world();
+    const source = add(["none.ts"]);
+    // Few with white space first: every question looks at all of those.
+    const starts: Array<[string, number]> = [
+      ["", 3],
+      ["Orchard/", 3],
+      [`${root}/`, 3],
+      [" ./", 1],
+    ];
+    const spellings = starts.flatMap(([start, most]) =>
+      endings(most).map((end) => (file: string) => `${start}${file}${end}`),
+    );
+    const holding = (path: string) => ({ changed_files_json: JSON.stringify([path]) });
+    spellings.forEach((spell, n) => {
+      copies(source, [`plain-${n}`], holding(`src/${n}.ts`));
+      copies(source, [`odd-${n}`], holding(spell(`src/${n}.ts`)));
+    });
+    build();
+    const wrong = spellings.flatMap((spell, n) => {
+      const same = fileOf(spell(`src/${n}.ts`), "Orchard", root) === `src/${n}.ts`;
+      const found = [related(`plain-${n}`), related(`odd-${n}`)];
+      const wanted = [`odd-${n}`, `plain-${n}`].map((id) => ({ partial: false, ids: same ? [id] : [] }));
+      return isDeepStrictEqual(found, wanted) ? [] : [spell("f")];
+    });
+    expect(wrong).toEqual([]);
   });
 });
 

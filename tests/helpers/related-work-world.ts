@@ -31,6 +31,8 @@ const AFTER = [
   "#L5-L9/x",
   "/#l7",
   "/:9",
+  "/.:12",
+  "/. ",
   " ",
   "\u00a0",
   "/ ",
@@ -137,7 +139,10 @@ class RelatedHistory {
   }
 
   private onSession(act: (id: string) => unknown, where = "1"): unknown {
-    const ids = this.db.prepare(`SELECT id FROM sessions WHERE ${where} ORDER BY id`).all() as Array<{ id: string }>;
+    // By the key and not the random id, so that a seed is one history.
+    const ids = this.db.prepare(`SELECT id FROM sessions WHERE ${where} ORDER BY idempotency_key`).all() as Array<{
+      id: string;
+    }>;
     return ids.length > 0 && act(this.pick(ids).id);
   }
 
