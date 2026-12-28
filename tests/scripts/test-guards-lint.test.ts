@@ -1,0 +1,55 @@
+// The spellings scripts/eslint-test-guards.mjs refuses in a test, each with the one to write instead. A lint is a help,
+// not a proof: a statement assembled from parts, or a column named by a variable, is not seen.
+import { fileURLToPath } from "node:url";
+import { ESLint } from "eslint";
+import { describe, expect, it } from "vitest";
+
+const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
+const eslint = new ESLint({ cwd: repositoryRoot });
+const RULES = ["no-restricted-syntax", "no-restricted-imports", "@typescript-eslint/no-restricted-imports"];
+
+async function hits(code: string, filePath = "tests/storage/synthetic.test.ts"): Promise<number> {
+  const [result] = await eslint.lintText(code, { filePath: `${repositoryRoot}/${filePath}` });
+  const messages = result?.messages ?? [];
+  expect(messages.filter((message) => message.fatal)).toEqual([]);
+  return messages.filter((message) => RULES.includes(message.ruleId ?? "")).length;
+}
+
+/** For each rule: what is refused, and what is accepted in its place. */
+const EXAMPLES: Record<string, { refused: string[]; accepted: string[] }> = {
+  "projects.root_path is written through the helper": {
+    refused: [
+      `db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(root, id);`,
+      `db.exec("INSERT INTO projects (id, root_path) VALUES ('p', '/p')");`,
+      `db.exec(\`insert or replace into projects (id) values ('\${id}')\`);`,
+      `db.exec(\`UPDATE projects SET name = 'a', root_path = '/moved' WHERE id = 'p'\`);`,
+      `db.exec("UPDATE projects SET root_path = root_path || '-moved'");`,
+      `insert("projects", { id, root_path: \`/p/\${id}\` });`,
+    ],
+    accepted: [
+      `insertProject(db, { id, root_path: root });`,
+      `setProjectRoot(db, root, { id });`,
+      `db.prepare("UPDATE projects SET name = ? WHERE root_path = ?").run(name, root);`,
+      `db.prepare("SELECT root_path FROM projects WHERE root_path = ?").get(root);`,
+      `insert("projects", { id, root_path: canonicalizeProjectRoot(\`/p/\${id}\`) });`,
+    ],
+  },
+};
+
+describe.each(Object.entries(EXAMPLES))("%s", (_rule, { refused, accepted }) => {
+  it.each(refused)("refuses %s", async (code) => {
+    expect(await hits(code)).toBeGreaterThan(0);
+  });
+
+  it.each(accepted)("accepts %s", async (code) => {
+    expect(await hits(code)).toBe(0);
+  });
+});
+
+describe("the helper that holds the statements", () => {
+  it("is the one file that may write them", async () => {
+    const write = `db.exec("UPDATE projects SET root_path = '/a'");`;
+    expect(await hits(write, "tests/helpers/project-rows.ts")).toBe(0);
+    expect(await hits(write, "tests/helpers/other.ts")).toBeGreaterThan(0);
+  });
+});
