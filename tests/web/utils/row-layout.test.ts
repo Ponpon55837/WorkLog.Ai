@@ -77,6 +77,13 @@ describe("heldScrollTop", () => {
     ).toBe(530);
   });
 
+  it("stays at the top, where a new first row shows", () => {
+    const before = layoutOf(range(10), () => 100);
+    const after = layoutOf([-1, ...range(10)], () => 100);
+    expect(heldScrollTop(before, after, 0)).toBe(0);
+    expect(heldScrollTop(before, after, 1)).toBe(101);
+  });
+
   it("starts a list that shares no row, or follows an empty one, at its top", () => {
     const page = layoutOf(range(10), () => 100);
     expect(

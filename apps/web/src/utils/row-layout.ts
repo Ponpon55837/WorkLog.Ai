@@ -56,9 +56,10 @@ function sharedRow(before: RowLayout, after: RowLayout, from: number): { before:
 /**
  * The scroll position that leaves the first row in view where it is on the screen: top' = offset'(i) + (top − offset(i)).
  * When that row is gone, i is the nearest row still there; layouts that share no row are different lists: top' = 0.
+ * A list at its top was not scrolled and stays there, so that a new first row shows.
  */
 export function heldScrollTop(before: RowLayout, after: RowLayout, top: number): number {
-  if (before.keys.length === 0) return 0;
+  if (before.keys.length === 0 || top <= 0) return 0;
   const row = sharedRow(before, after, rowAt(before, top));
   return row ? Math.max(0, after.offsets[row.after]! + top - before.offsets[row.before]!) : 0;
 }

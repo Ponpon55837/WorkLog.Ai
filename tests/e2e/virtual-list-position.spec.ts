@@ -161,6 +161,23 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
   });
 }
 
+test("a new first row shows at the top, and stays out of view once the list is scrolled @cross-browser", async ({
+  page,
+}) => {
+  const ids = range(100);
+  const { list, read } = await openList(page, ids, "mixed");
+  await watchFrames(list);
+  await read([-1, ...ids]);
+  await expect(list.locator('[aria-posinset="1"]')).toContainText("orchard--1");
+  for (const sight of await watchFrames(list)) {
+    expect(sight).toMatchObject({ row: "/tmp/fictional/orchard--1", offset: 0 });
+  }
+  const before = (await watchFrames(list, 5)).at(-1)!;
+  await read([-2, -1, ...ids]);
+  await expect(list.locator('[aria-setsize="102"]').first()).toBeVisible();
+  for (const sight of await watchFrames(list)) expectSameSight(sight, before);
+});
+
 test("a wheel turned up into rows never drawn moves the list by just that much @cross-browser", async ({ page }) => {
   const { list } = await openList(page, range(100), "mixed");
   await watchFrames(list, 9_000);
@@ -239,11 +256,15 @@ test("Tab and Shift+Tab reach every row in order, in view @cross-browser", async
   }
 });
 
-test("another filter starts at the top, even when it holds the rows in view @cross-browser", async ({ page }) => {
+/** Opens the Session list; a search answers with every other row, once `answer` lets it. */
+async function openSessions(page: Page) {
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
   await page.route("**/api/events", () => undefined);
   await page.route(/\/api\/sessions\?/, async (route) => {
     const response = await route.fetch();
     const filtered = new URL(route.request().url()).searchParams.has("q");
+    if (filtered) await answered;
     const items = range(60)
       .filter((id) => !filtered || id % 2 === 1)
       .map((id) => session(id));
@@ -252,11 +273,37 @@ test("another filter starts at the top, even when it holds the rows in view @cro
   await page.goto("/sessions");
   const list = page.getByRole("list", { name: tt("sessions.workHistoryList") });
   await expect(list.locator('[aria-setsize="60"]').first()).toBeVisible();
-  await list.evaluate((element) => (element.scrollTop = 1_500));
+  await list.evaluate((element) => (element.scrollTop = 800));
   await expect(list.locator('[aria-posinset="1"]')).toHaveCount(0);
-  await page.getByRole("searchbox", { name: tt("sessions.searchWorkHistory") }).fill("orchard");
+  const search = page.getByRole("searchbox", { name: tt("sessions.searchWorkHistory") });
+  return { list, search, answer };
+}
+
+test("another filter starts at the top, even when it holds the rows in view @cross-browser", async ({ page }) => {
+  const { list, search, answer } = await openSessions(page);
+  answer();
+  await search.fill("orchard");
   await expect(list.locator('[aria-setsize="30"]').first()).toBeVisible();
   await expect(list).toHaveJSProperty("scrollTop", 0);
+});
+
+test("another filter goes to the top before its answer, and a scroll until then is kept @cross-browser", async ({
+  page,
+}) => {
+  const { list, search, answer } = await openSessions(page);
+  await search.fill("orchard");
+  await expect(list).toHaveJSProperty("scrollTop", 0);
+  await expect(list.locator('[aria-setsize="60"]').first()).toBeVisible();
+  // Rows never drawn before, so their heights come in now.
+  const seen = await list.evaluate(async (element) => {
+    element.scrollTop = 2_000;
+    for (let frame = 0; frame < 20; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+    return element.scrollTop;
+  });
+  expect(seen).toBeGreaterThan(1_000);
+  answer();
+  await expect(list.locator('[aria-setsize="30"]').first()).toBeVisible();
+  expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(500);
 });
 
 test("with reduced motion a changed size is drawn at once, and a dialog still opens and closes @cross-browser", async ({

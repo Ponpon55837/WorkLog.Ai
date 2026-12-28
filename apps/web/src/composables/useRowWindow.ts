@@ -33,8 +33,6 @@ export function useRowWindow<T>(options: RowWindowOptions<T>) {
   const shift = shallowRef(0);
   const heights = shallowRef(new Map<RowKey, number>());
   let scrollEnd: ReturnType<typeof setTimeout> | undefined;
-  /** Another list was asked for, and `items` may still be the rows of the last one. */
-  let startsAtTop = false;
   const elements = new Map<RowKey, HTMLElement>();
   const keyOfElement = new WeakMap<Element, RowKey>();
   // Read from the observer and never while Vue patches: a layout in the middle of a patch cuts the scroll position to
@@ -147,14 +145,19 @@ export function useRowWindow<T>(options: RowWindowOptions<T>) {
     await nextTick();
   }
 
+  // At once and only once: `items` may still be the rows of the last list, and a scroll before the next ones is kept.
   watch(options.listId, () => {
-    startsAtTop = true;
+    if (!enabled() || !viewport.value) return;
+    clearTimeout(scrollEnd);
+    scrollEnd = undefined;
+    scrollTop.value = 0;
+    shift.value = 0;
+    viewport.value.scrollTop = 0;
   });
   watch(layout, (after, before) => {
     if (!enabled()) return;
     readScrollTop(before);
-    scrollTop.value = startsAtTop ? 0 : heldScrollTop(before, after, scrollTop.value);
-    if (after.keys !== before.keys) startsAtTop = false;
+    scrollTop.value = heldScrollTop(before, after, scrollTop.value);
     updateShift();
   });
   // A list that was not scrolled by itself has no position to hold.
