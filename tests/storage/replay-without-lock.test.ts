@@ -352,8 +352,8 @@ describe("a call sent again for a project that changed while it waited", () => {
     recreated: DISTURBANCES.recreate,
     moved: (w: WriteWorld) =>
       void w.user.databaseHandle
-        .prepare("UPDATE projects SET root_path = ? WHERE id = ?")
-        .run(`${w.root}-elsewhere`, w.projectId),
+        .prepare("UPDATE projects SET root_path = root_path || '-elsewhere' WHERE id = ?")
+        .run(w.projectId),
   };
   const cases = NAMES.flatMap((name) =>
     (Object.keys(CHANGES) as Array<keyof typeof CHANGES>).map((c) => [name, c] as const),
