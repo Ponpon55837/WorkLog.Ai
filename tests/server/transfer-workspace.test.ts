@@ -35,6 +35,7 @@ import {
   sweepTransferDirectories,
   transferRoot,
 } from "../../apps/server/src/transfer-workspace.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 const space = vi.hoisted(() => ({ override: undefined as boolean | undefined }));
 vi.mock("../../apps/server/src/transfer-workspace.js", async (importOriginal) => {
@@ -112,7 +113,7 @@ async function waitFor(condition: () => boolean, what: string, timeoutMs = 10_00
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}.`);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    await betweenPolls(20);
   }
 }
 

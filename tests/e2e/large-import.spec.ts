@@ -9,6 +9,7 @@ import { expect, test } from "@playwright/test";
 import type { ProjectDataExport } from "../../packages/core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { tt, ttPattern } from "./helpers/i18n.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 const MIB = 1024 * 1024;
 // The Web UI used to refuse anything over 50 MiB; the file below is larger than that and stays under the 256 MiB cap.
@@ -44,7 +45,7 @@ async function waitForHealth(url: string, child: ChildProcess): Promise<void> {
     } catch {
       // Not listening yet; keep polling until the deadline.
     }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await betweenPolls(100);
   }
   throw new Error("Timed out waiting for the isolated API server.");
 }

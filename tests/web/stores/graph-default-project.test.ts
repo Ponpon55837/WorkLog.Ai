@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useGraphStore } from "../../../apps/web/src/stores/graph.js";
+import { letPass } from "../../helpers/waits.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -32,7 +33,7 @@ describe("graph default project", () => {
   it("waits for the default project before the first request and then scopes to it", async () => {
     const store = useGraphStore();
     store.setGraphActive(true);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "nothing signals that a request was not made");
     expect(harness.count("/api/graph")).toBe(0);
 
     store.resolveDefaultGraphProject("project-recent");

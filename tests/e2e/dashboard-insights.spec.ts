@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { textIn } from "./helpers/i18n.js";
+import { letPass } from "../helpers/waits.js";
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: "wait" });
@@ -62,7 +63,7 @@ test("weekly insights distinguish loading, failure and empty @cross-browser", as
   let mode = "loading";
   await page.route("**/api/reports?**", async (route) => {
     if (mode === "loading") {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await letPass(500, "the loading state stays long enough to be checked");
       await route.fulfill({ status: 500, json: { error: "fixture", code: "internal_error" } });
     } else if (mode === "failure")
       await route.fulfill({ status: 500, json: { error: "fixture", code: "internal_error" } });

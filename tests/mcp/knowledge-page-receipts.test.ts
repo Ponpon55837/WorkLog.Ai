@@ -6,6 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { clockAdvances } from "../helpers/waits.js";
 
 const SLUG = "pitfalls";
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -30,7 +31,7 @@ async function connect() {
   let counter = 0;
   const finalize = async () => {
     counter += 1;
-    await new Promise((resolve) => setTimeout(resolve, 3));
+    await clockAdvances();
     const result = store.finalizeSession({
       projectRoot: root,
       idempotencyKey: `receipt-${counter}`,

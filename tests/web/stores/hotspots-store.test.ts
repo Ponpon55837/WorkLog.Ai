@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useHotspotsStore } from "../../../apps/web/src/stores/hotspots.js";
+import { letPass } from "../../helpers/waits.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 /** What the server says of its index, one answer at a time; the last one stays. */
@@ -22,7 +23,7 @@ const pending = (reason: string) => ({ state: "pending", projection: "session_pa
 /** Longer than any timer the store could ask by. */
 async function noFurtherCall(): Promise<void> {
   const asked = harness.calls.length;
-  await new Promise((resolve) => setTimeout(resolve, 2_500));
+  await letPass(2_500, "longer than any timer the store could ask by");
   expect(harness.calls).toHaveLength(asked);
 }
 

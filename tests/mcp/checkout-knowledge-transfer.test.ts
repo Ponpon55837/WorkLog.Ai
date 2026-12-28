@@ -13,6 +13,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { git, sameFolder } from "../helpers/monorepo.js";
 import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
+import { clockAdvances } from "../helpers/waits.js";
 
 type Any = Record<string, any>;
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -345,7 +346,7 @@ describe("one project, followed into two linked worktrees", () => {
         verification: { status: "passed" },
       });
       expect(updated).toMatchObject({ outcome: "updated" });
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await clockAdvances();
       await a.finalize(wtA, "next-a");
       await a.finalize(wtB, "next-b");
       const started = (key: string) =>

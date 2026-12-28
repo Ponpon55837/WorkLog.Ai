@@ -17,6 +17,7 @@ import {
   SUPERVISED_ENVIRONMENT,
   supervisedRestartStatus,
 } from "../../apps/mcp/src/supervision.js";
+import { letPass } from "../helpers/waits.js";
 
 type Message = Record<string, unknown> & { id?: unknown; method?: unknown; result?: Record<string, unknown> };
 
@@ -235,7 +236,7 @@ describe("McpSupervisor", () => {
     test.publish("B", ["work_read", "work_write"], { slowLists: true });
     test.send({ id: 2, method: "whoami" });
     expect((await test.response(2)).result).toMatchObject({ build: "B" });
-    await new Promise((resolve) => setTimeout(resolve, 1_800));
+    await letPass(1_800, "a message the launcher should not send would have arrived");
     expect(test.messages.filter((message) => typeof message.id === "string")).toEqual([]);
   });
 

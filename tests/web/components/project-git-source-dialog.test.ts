@@ -7,6 +7,7 @@ import { loadCatalog, locale, t, type MessageKey } from "../../../apps/web/src/i
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { nextTask } from "../../helpers/waits.js";
 
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: () => undefined }) }));
 
@@ -115,7 +116,7 @@ async function mountDialog(initial: ProjectGitSource) {
   const button = (label: string) => nodes().find((node) => node.type === "button" && textOf(node).includes(label));
   /** The request and the list reload both resolve on later ticks. */
   async function settle(): Promise<void> {
-    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    for (let turn = 0; turn < 20; turn += 1) await nextTask();
     await nextTick();
   }
   await settle();

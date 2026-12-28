@@ -21,6 +21,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { busyTimeout, finalize, LongWriteWorld } from "../helpers/long-write.js";
+import { letPass } from "../helpers/waits.js";
 
 /*
  * What another process sees of a long write (#659):
@@ -140,7 +141,7 @@ describe("a save while another process writes for long", () => {
     await made.worker({ type: "hold", announced: true });
     const wait = () => failureOf(() => save(store, root, "late", 900));
     const first = wait();
-    await new Promise((wake) => setTimeout(wake, 500));
+    await letPass(500, "the first caller is waiting before two more ask");
     for (const { error, ms } of await Promise.all([first, wait(), wait()])) {
       expect(error).toBeInstanceOf(LongWriteInProgressError);
       expect(ms).toBeGreaterThan(800);

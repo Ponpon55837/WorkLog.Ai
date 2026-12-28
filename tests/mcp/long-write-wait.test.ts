@@ -13,6 +13,7 @@ import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.
 import { LongWriteWorld } from "../helpers/long-write.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { inspectDatabase, StdioJsonRpcClient } from "../helpers/old-writer-barrier.js";
+import { letPass } from "../helpers/waits.js";
 
 const worlds: LongWriteWorld[] = [];
 
@@ -100,7 +101,7 @@ describe("an MCP process and another process's long write", () => {
     const settled = vi.fn();
     try {
       const saves = [save("one")];
-      await new Promise((wake) => setTimeout(wake, 600));
+      await letPass(600, "the first save is waiting before the second is sent");
       saves.push(save("two"));
       const both = Promise.all(saves).finally(settled);
       const started = performance.now();

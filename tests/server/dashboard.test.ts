@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { letPass } from "../helpers/waits.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const dashboardScript = join(repositoryRoot, "scripts/dashboard.mjs");
@@ -73,7 +74,7 @@ async function freePort(): Promise<number> {
 function stopServerOn(port: number): void {
   cleanups.push(async () => {
     await fetch(`http://127.0.0.1:${port}/shutdown`).catch(() => undefined);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 200));
+    await letPass(200, "the stopped server has released its port");
   });
 }
 

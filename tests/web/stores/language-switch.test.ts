@@ -4,6 +4,7 @@ import { loadCatalog, locale, localeReady } from "../../../apps/web/src/i18n/ind
 import { useDesktopLanguageStore } from "../../../apps/web/src/stores/desktop-language.js";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
+import { letPass } from "../../helpers/waits.js";
 
 const catalog = vi.hoisted(() => ({ offline: false }));
 vi.mock("../../../apps/web/src/i18n/locales/en-US.json", async (original) => {
@@ -104,6 +105,6 @@ it("keeps the picked language when the App reports its own late", async () => {
   await vi.waitFor(() => expect(app).toBe("en"));
   await store.changeLocale("zh-TW");
   await vi.waitFor(() => expect(app).toBe("zh-TW"));
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await letPass(20, "a late answer of the first switch would have been applied");
   expect(locale.value).toBe("zh-TW");
 });

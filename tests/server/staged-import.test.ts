@@ -21,6 +21,7 @@ import {
   StagedImportError,
   StagedImports,
 } from "../../apps/server/src/staged-imports.js";
+import { betweenPolls, letPass } from "../helpers/waits.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -196,7 +197,7 @@ describe("API handler activity with staged imports", () => {
     outgoing.on("error", () => undefined);
     outgoing.write("{");
     const deadline = Date.now() + 5_000;
-    while (handler.activity().length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    while (handler.activity().length === 0 && Date.now() < deadline) await betweenPolls(10);
     expect(handler.activity()).toEqual(["import"]);
     expect(handler.hasPendingImport()).toBe(false);
     outgoing.destroy();
@@ -238,7 +239,7 @@ describe("a client that leaves while its upload is inspected", () => {
     outgoing.end(syntheticExport(root));
     await inspecting;
     outgoing.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await letPass(100, "the server has seen the client go before the inspection goes on");
     release();
     await vi.waitFor(() => expect(handler.activity()).toEqual([]));
 

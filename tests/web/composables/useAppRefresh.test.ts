@@ -9,6 +9,7 @@ import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { useRelatedWorkStore } from "../../../apps/web/src/stores/related-work.js";
 import { updateApiConnection, useApiConnection } from "../../../apps/web/src/composables/useApiConnection.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { letPass } from "../../helpers/waits.js";
 
 class EventSourceMock {
   public static readonly CONNECTING = 0;
@@ -118,7 +119,7 @@ describe("one read that cannot reach the API while the others do", () => {
   async function startWithUnreachableProjects() {
     const harness = createStoreHarness(async ({ url }) => {
       // An answer that takes no time would leave an endless round no place to stop at.
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await letPass(1, "an answer that takes no time would leave an endless round no place to stop at");
       if (url.pathname === "/api/projects") throw new TypeError("Fictional network failure");
       return { outcome: "related_work", sessionId: "s1", coverage: { partial: false } };
     });
@@ -145,7 +146,7 @@ describe("one read that cannot reach the API while the others do", () => {
     enter();
     harness.calls.length = 0;
     EventSourceMock.instance!.emit("changed");
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await letPass(200, "an endless round would have asked far more often");
     // Once for the change, once more for an outage of the stream, and the unreachable one for each of the two.
     expect(harness.calls.length).toBeLessThanOrEqual(6);
     expect(useProjectsStore().initialDataFailed).toBe(true);

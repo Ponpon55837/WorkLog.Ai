@@ -30,6 +30,7 @@ import { ReaderRests } from "./stress-rest.js";
 import { type Samples, SampleSet } from "./stress-samples.js";
 import { prepareDatabase, removeTree, spawnRole } from "./stress-sandbox.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 // Gate: writers may throw at most max(5, ceil(2% of their ops)) SQLITE_BUSY after the 5 s busy_timeout, everyone else none; the checkpoint `busy` flag is report-only.
 // The checkpointer tries again instead of waiting, as the product does (`emptyWalInTime`; tests/storage/wal-truncation.test.ts): a checkpoint that waits for a reader holds the write lock for as long as a writer may wait, and the gate would count the checkpointer.
@@ -508,7 +509,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           const { pending } = withReadOnly(sandbox.databasePath, readProgress);
           if (pending === 0) return;
           if (Date.now() > deadline) break;
-          await sleep(100);
+          await betweenPolls(100);
         }
         expect(
           withReadOnly(sandbox.databasePath, readProgress).pending,
@@ -568,7 +569,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           if (fatals.length > 0 || next.waiter.child.exitCode !== null) break;
           if (Date.now() > deadline)
             throw new Error(`writer ${writer}: the retry of committed seq ${lastAcked + 1} was never acked`);
-          await sleep(10);
+          await betweenPolls(10);
         }
         expect(highWater[writer], `writer ${writer}: retried committed seq ${lastAcked + 1} acked exactly once`).toBe(
           lastAcked + 1,

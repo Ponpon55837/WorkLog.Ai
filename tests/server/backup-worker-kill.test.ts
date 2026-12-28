@@ -7,6 +7,7 @@ import { isDatabaseBusyError, WorkIntelligenceStore } from "../../packages/stora
 import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
 import type { ProjectDataImportUpload } from "../../apps/server/src/routes/router.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 // The export holds the 2,000 generated Sessions and the one template Session they are made from.
 const IMPORTED_SESSIONS = 2_001;
@@ -69,7 +70,7 @@ async function untilWriteLockHeld(
   while (!probe.held()) {
     if (settled()) throw new Error("The import finished before its write lock was seen.");
     if (Date.now() > deadline) throw new Error("Timed out waiting for the import to take the write lock.");
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await betweenPolls(2);
   }
 }
 

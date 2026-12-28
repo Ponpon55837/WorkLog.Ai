@@ -31,6 +31,7 @@ import {
 } from "../../plugins/work-intelligence/scripts/desktop-integration.mjs";
 import { claudePluginEnabled, codexPluginEnabled, collectDoctorFindings } from "../../apps/server/src/doctor-core.js";
 import type { UserServiceStatus } from "../../packages/core/src/index.js";
+import { betweenPolls, letPass } from "../helpers/waits.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const pluginRoot = join(repositoryRoot, "plugins/work-intelligence");
@@ -413,7 +414,7 @@ async function waitForFile(path: string): Promise<string> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const content = existsSync(path) ? readFileSync(path, "utf8") : "";
     if (content) return content;
-    await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+    await betweenPolls(50);
   }
   throw new Error(`${path} did not appear`);
 }
@@ -736,7 +737,7 @@ describe.skipIf(process.platform === "win32")("plugin launcher with the desktop 
         spawnProcess,
         host,
       });
-      await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+      await letPass(50, "the started child has installed its handlers");
       return { child, killers };
     }
 
@@ -781,7 +782,7 @@ describe.skipIf(process.platform === "win32")("plugin launcher with the desktop 
           WORK_INTELLIGENCE_PORT: String(answering.port),
         });
         expect(result.stdout).toBe(`Dashboard: http://127.0.0.1:${answering.port}\n`);
-        await new Promise((resolveWait) => setTimeout(resolveWait, 300));
+        await letPass(300, "a desktop app started by mistake would have written its arguments");
         expect(existsSync(desktop.appArguments)).toBe(false);
       } finally {
         await answering.close();

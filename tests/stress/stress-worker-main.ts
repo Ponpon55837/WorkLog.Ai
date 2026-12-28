@@ -19,6 +19,7 @@ import {
 import { addAndDelete, queueBacklog } from "./stress-churn.js";
 import { followQueue, measureEventLoop, measureHolds, SampleSet } from "./stress-samples.js";
 import { STRESS_PROJECTIONS } from "./stress-projection.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 type Message = { type: string; [key: string]: unknown };
 
@@ -192,7 +193,7 @@ async function runWriter(config: WorkerConfig): Promise<void> {
             send({ type: "ack-failed", writer, seq });
             return;
           }
-          await sleep(5);
+          await betweenPolls(5);
         }
       }
       seq += 1;
@@ -303,7 +304,7 @@ async function runLongReader(config: WorkerConfig): Promise<void> {
           // The read snapshot stays pinned while later queries run against it.
           db.prepare("SELECT COUNT(*) AS total FROM work_events").get();
           counters.ops += 1;
-          await sleep(25);
+          await betweenPolls(25);
         }
         counters.extra.transactions = (counters.extra.transactions ?? 0) + 1;
       } catch (error) {

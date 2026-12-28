@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useHotspotSessionsStore } from "../../../apps/web/src/stores/hotspot-sessions.js";
+import { letPass } from "../../helpers/waits.js";
 
 const PATH = "/api/insights/hotspots/sessions";
 let harness: ReturnType<typeof createStoreHarness>;
@@ -53,7 +54,7 @@ describe("hotspot Sessions store", () => {
   it("reads nothing until opened, then pages with the dates it was opened with", async () => {
     pages = { "": [listed(["a"], more("c1"))], c1: [listed(["b"], more("c2"))], c2: [listed(["c"])] };
     const store = useHotspotSessionsStore();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50, "nothing signals that a request was not made");
     expect(harness.count(PATH)).toBe(0);
 
     store.open(target);
@@ -89,7 +90,7 @@ describe("hotspot Sessions store", () => {
     const store = useHotspotSessionsStore();
     store.open(target);
     await vi.waitFor(() => expect(store.pending).toBe("rebuilding"));
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    await letPass(2_500, "longer than any timer the store could ask again by");
     expect(harness.count(PATH)).toBe(1);
     await harness.invalidateAll();
     await vi.waitFor(() => expect(store.sessions).toHaveLength(1));

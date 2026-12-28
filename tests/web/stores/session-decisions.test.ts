@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { useWorkKnowledgePendingStore } from "../../../apps/web/src/stores/work-knowledge-pending.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
+import { letPass } from "../../helpers/waits.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -33,7 +34,7 @@ describe("session decisions store batch review", () => {
       if (!url.pathname.endsWith("/review")) return { outcome: "session_decisions", items: [], pendingCount: 0 };
       inFlight += 1;
       peak = Math.max(peak, inFlight);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await letPass(5, "the reviews overlap, so their peak can be counted");
       inFlight -= 1;
       return reviewed(url.pathname.split("/")[3]!);
     });
@@ -83,11 +84,11 @@ describe("session decisions store batch review", () => {
   it("refreshes the decision lists once for the whole run", async () => {
     const store = useSessionDecisionsStore();
     store.setListActive(true);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "the first reads of the list are done before they are counted");
     const before = harness.count("/api/session-decisions");
 
     await store.reviewDecisions(inputs(6));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "a second refresh of the list would have been asked for");
 
     expect(harness.count("/api/session-decisions") - before).toBe(1);
   });
@@ -112,9 +113,7 @@ describe("work knowledge pending store", () => {
     const store = useWorkKnowledgePendingStore();
     expect(store.pendingTotal).toBeUndefined();
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
-
-    expect(store.pendingTotal).toBe(9);
+    await vi.waitFor(() => expect(store.pendingTotal).toBe(9));
     const read = harness.calls.find((call) => call.url.pathname === "/api/session-decisions");
     expect(read?.url.searchParams.get("status")).toBe("pending");
     expect(read?.url.searchParams.has("projectRoot")).toBe(false);
@@ -135,8 +134,6 @@ describe("work knowledge pending store", () => {
     );
     const store = useWorkKnowledgePendingStore();
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
-
-    expect(store.pendingTotal).toBe(1);
+    await vi.waitFor(() => expect(store.pendingTotal).toBe(1));
   });
 });

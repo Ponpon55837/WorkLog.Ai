@@ -26,6 +26,7 @@ import {
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
+import { clockAdvances } from "../helpers/waits.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 const TOOL_CONTRACT_RESOURCE_URI = "work-intelligence://agent/tool-contracts";
@@ -1787,7 +1788,7 @@ describe("Work Intelligence MCP server", () => {
       idempotencyKey: "mcp-later-request",
     });
     if (created.outcome !== "outstanding_cleanup_request_created") throw new Error("Expected a cleanup request.");
-    await new Promise((resolve) => setTimeout(resolve, 15));
+    await clockAdvances();
     const published = await finalizeWith("mcp-later-published", []);
 
     const context = await callJson<{
@@ -3020,7 +3021,7 @@ describe("Work Intelligence MCP server", () => {
     });
 
     for (let index = 1; index <= 3; index += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 2));
+      await clockAdvances();
       const result = await callJson<{ next?: string[] }>(
         client,
         "work_finalize_session",
@@ -3081,7 +3082,7 @@ describe("Work Intelligence MCP server", () => {
         { heading: "Tests", content: "Run the tests second.", sourceSessionIds: cite },
       ],
     });
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await clockAdvances();
     await callJson(client, "work_finalize_session", finalizePayload(root, "mcp-section-002", "Second source"));
     await callJson(client, "work_request_knowledge_page_update", target);
 
@@ -3322,7 +3323,7 @@ describe("Work Intelligence MCP server", () => {
         })),
       ],
     });
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await clockAdvances();
     const later = await callJson<{ session: { id: string } }>(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-review-only-002", "Build follow-up"),
       changedFiles: ["src/build.ts"],
@@ -3418,11 +3419,11 @@ describe("Work Intelligence MCP server", () => {
         sections: [{ heading: "Base", content: "Recorded base fact.", sourceSessionIds: [base.session.id] }],
       });
     }
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await clockAdvances();
     const fresh = await callJson<{ session: { id: string } }>(client, "work_finalize_session", {
       ...finalizePayload(root, "mcp-seen-fresh", "Seen fresh"),
     });
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await clockAdvances();
 
     const first = await callJson<{ reviewToken: string; sessions: Array<{ id: string; workSummary?: unknown }> }>(
       client,

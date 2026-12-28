@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler, type ApiHandler } from "../../apps/server/src/server.js";
+import { clockAdvances } from "../helpers/waits.js";
 
 const resources: Array<{ handler: ApiHandler; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -112,7 +113,7 @@ describe("outstanding cleanup REST routes", () => {
       body: { projectId: project.id, idempotencyKey: "cleanup-rest-issues-request" },
     });
     const requestId = creation.body.request.id;
-    await new Promise((resolve) => setTimeout(resolve, 15));
+    await clockAdvances();
     const later = finalize(store, root, "cleanup-rest-issues-later", "Later", [], new Date().toISOString());
     const context = await requestJson<{ completedAfterRequest: { total: number; sessions: Array<{ id: string }> } }>(
       handler,

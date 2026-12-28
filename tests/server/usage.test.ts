@@ -18,6 +18,7 @@ import {
   type UsageScanContext,
 } from "../../apps/server/src/usage-scan.js";
 import { UsageWorkerClient } from "../../apps/server/src/usage-worker-client.js";
+import { letPass } from "../helpers/waits.js";
 
 const CANARY = "FICTIONAL-CANARY-TEXT-98765";
 const FAKE_CWD = "/home/fictional/elsewhere";
@@ -426,7 +427,7 @@ describe("POST /api/usage/scan", () => {
     });
 
     await started;
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await letPass(200, "the abort reaches the handler");
     expect(observed?.aborted).toBe(true);
   });
 });

@@ -16,6 +16,7 @@ import {
   TEST_HOLD_MIGRATION_ENVIRONMENT,
 } from "../../apps/server/src/desktop-child-test-hold.js";
 import { StartApiError, type ApiListening, type StartedApi } from "../../apps/server/src/start-api.js";
+import { betweenPolls, letPass } from "../helpers/waits.js";
 
 const RUN_ID = "synthetic-run-id-0123456789abcdef-child";
 const IDENTITY = { realPath: "/synthetic/work.sqlite", fileId: { device: "1", inode: "2" }, lineageId: "b".repeat(64) };
@@ -773,7 +774,7 @@ describe("DesktopChild stop and failure races", () => {
     process.once("unhandledRejection", unhandled);
 
     harness.handlers.message?.({ type: "preflight", path: "/synthetic/work.sqlite" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "an unhandled rejection is reported on a later turn");
     process.off("unhandledRejection", unhandled);
 
     expect(unhandled).not.toHaveBeenCalled();
@@ -885,7 +886,7 @@ describe("the test hold before the store is opened", () => {
 
   it("never opens the store when a shutdown arrives during the hold", async () => {
     const holdBeforeOpen = vi.fn(async (stillStarting: () => boolean) => {
-      while (stillStarting()) await new Promise((resolve) => setTimeout(resolve, 2));
+      while (stillStarting()) await betweenPolls(2);
     });
     const { child, sent, startApi, exits } = setup({ holdBeforeOpen });
 

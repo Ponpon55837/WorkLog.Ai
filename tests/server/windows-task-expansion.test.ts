@@ -10,6 +10,7 @@ import {
   windowsPowerShell,
   windowsSystemTool,
 } from "../../packages/shared/src/windows-system-tool.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 // Task Scheduler itself reads the Task XML that `pnpm service:install` writes: what it expands is what the refusal
 // rules in renderWindowsTask rest on. Windows CI must run this, as Linux CI must run systemd-analyze verify.
@@ -123,7 +124,7 @@ async function runTask(xml: string, outputPath: string, parameter?: string): Pro
   try {
     startTask(name, parameter);
     const deadline = Date.now() + WAIT_MS;
-    while (!existsSync(outputPath) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 250));
+    while (!existsSync(outputPath) && Date.now() < deadline) await betweenPolls(250);
     if (!existsSync(outputPath)) {
       const query = schtasks(["/Query", "/TN", name, "/V", "/FO", "LIST"]);
       throw new Error(`The scheduled task did not start the runner within ${WAIT_MS} ms.\n${query}\n${xml}`);

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { registerGracefulShutdown, type ShutdownSignalSource } from "../../apps/server/src/shutdown.js";
+import { letPass } from "../helpers/waits.js";
 
 const roots: string[] = [];
 
@@ -147,7 +148,7 @@ describe("graceful API shutdown", () => {
         await new Promise<void>((resolve, reject) => {
           request?.write(payload.slice(0, splitAt), (error) => (error ? reject(error) : resolve()));
         });
-        await new Promise((resolve) => setTimeout(resolve, 40));
+        await letPass(40, "the server has read the first part of the body");
 
         const streamEnd = reader.read();
         signalSource.emit(signal);
@@ -318,7 +319,7 @@ describe("shutdown steps that throw", () => {
 
     signals.emit("SIGTERM");
     await vi.waitFor(() => expect(order).toContain("database"));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await letPass(10, "an unhandled rejection is reported on a later turn");
     process.off("unhandledRejection", unhandled);
 
     expect(unhandled).not.toHaveBeenCalled();
