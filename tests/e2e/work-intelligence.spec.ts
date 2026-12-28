@@ -1324,7 +1324,8 @@ test.describe("Work Intelligence browser regression", () => {
       if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the handoff page to save.");
     });
 
-    await page.goto("/knowledge/pages");
+    // The notice counts the listed pages, and other specs leave requests in their projects.
+    await page.goto(`/knowledge/pages?project=${projectId}`);
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E handoff page" });
     // The notice is also absent before the answer; the row shows the answer has been drawn.
     await expect(row).toBeVisible();
