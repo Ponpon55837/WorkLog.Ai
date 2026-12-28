@@ -82,7 +82,8 @@ import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
-import { failStalledRequests, markActive, takeRequest, type RequestQueue } from "./stalled-requests.js";
+import type { GaveUp } from "./read-upkeep.js";
+import { failStalledRequests, markActive, readContext, type RequestQueue } from "./stalled-requests.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
@@ -93,12 +94,12 @@ import {
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
 import { lastConfirmationOf } from "./knowledge-feedback.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { supplement } from "./sqlite-transaction.js";
 import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import type { InDoubtResult } from "./knowledge-doubt.js";
 import type { LaterSessions, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
-import { catchUpStaleness, flagsTold, WIDEST_LATER_CHANGE_PENDING } from "./knowledge-staleness.js";
+import { flagsTold, WIDEST_LATER_CHANGE_PENDING } from "./knowledge-staleness.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runKeyset, type KeysetSpec } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
@@ -109,8 +110,9 @@ import {
   trackedPendingDecisionsSql,
 } from "./query/pending-decisions.js";
 import type { KnowledgePageList } from "./knowledge-page-list.js";
-import { refusal } from "./policy-helper.js";
-import { writeFor } from "./observation-stamp.js";
+import { refusal, type Refusal } from "./policy-helper.js";
+import { forFolder, forProject, UNDER_LOCK, writeFor, type OneProject } from "./observation-stamp.js";
+import { writeWhenCurrent } from "./projector/read-gate.js";
 import { settledStatus } from "./request-settlement.js";
 
 interface Dependencies {
@@ -121,6 +123,8 @@ interface Dependencies {
   pages: Pick<KnowledgePageList, "catchUp" | "ofReview" | "waitingOf">;
   withKnowledgeTrustMany(items: KnowledgeRecord[], scans: PendingCompleteness[]): KnowledgeRecord[];
   trustedOnceCommitted<Answer extends KnowledgeWithTrust>(answer: Answer): Answer;
+  /** Before a read of what later work changed, and outside its transaction. */
+  catchUpStaleness(): GaveUp;
   knowledgeInDoubt(projectId?: string): InDoubtResult;
   laterSessionsOf(
     items: readonly KnowledgeRecord[],
@@ -433,6 +437,11 @@ function withheld({ scans }: Pick<CurrentRows, "scans">): PendingCompleteness | 
   return scans.find((scan) => !flagsTold(scan));
 }
 
+/** A refusal that a catch-up can lift: a projection that is being rebuilt, or is a newer version's, stays as it is. */
+function isIndexBehind(answer: SubmitAgentReviewVerdictsResult): boolean {
+  return "completeness" in answer && answer.completeness?.reason === "behind";
+}
+
 function currentOf(item: ItemRow, rows: CurrentRows): { pending: boolean; fingerprint: string } | undefined {
   if (item.item_kind === "decision") {
     const row = rows.decisions.get(item.item_id);
@@ -562,6 +571,7 @@ export class AgentReviewService {
       )
       .all() as Array<{ id: string; name: string; decision_count: number; candidate_count: number }>;
     const knowledgeCounts = new Map<string, number>();
+    this.dependencies.catchUpStaleness();
     const doubted = this.knowledgeInDoubt();
     for (const row of doubted.rows) {
       knowledgeCounts.set(row.project_id, (knowledgeCounts.get(row.project_id) ?? 0) + 1);
@@ -592,6 +602,7 @@ export class AgentReviewService {
       if (!policy.allowed || !policy.project) return skippedByRoot(policy);
       projectId = policy.project.id;
     }
+    this.dependencies.catchUpStaleness();
     const page = readReviewedKnowledgePage(this.db, projectId, { cursor: input.cursor, limit: input.limit });
     if ("outcome" in page) return page;
     const rows = page.rows;
@@ -641,46 +652,36 @@ export class AgentReviewService {
   public create(input: CreateAgentReviewRequestInput): CreateAgentReviewRequestResult {
     const policy = this.dependencies.checkProjectById(input.projectId);
     if (!policy.allowed) return skippedById(input.projectId, policy);
-    return this.open(input.projectId, input.idempotencyKey);
+    return this.open(forProject(policy), input.idempotencyKey);
   }
 
   public requestForRoot(input: RequestAgentReviewInput): RequestAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) return skippedByRoot(policy);
-    const project = policy.project;
-    const write = (): RequestAgentReviewResult => {
-      return this.open(project.id, input.idempotencyKey ?? randomUUID());
-    };
-    return writeFor(this.db, policy, write);
+    return this.open(forFolder(policy), input.idempotencyKey ?? randomUUID());
   }
 
   public context(input: AgentReviewContextQuery): AgentReviewContextResult {
-    this.recoverStale();
-    let asked: PolicyDecision | undefined;
-    const resolved = this.resolve(input, (decision) => (asked = decision));
-    if ("outcome" in resolved) return resolved;
-    const requestRow = resolved;
-    if (!isOpen(requestRow.status)) {
-      return {
-        outcome: "request_not_open",
-        request: this.toRequests([requestRow])[0]!,
-        reason: "This request is already completed or cancelled.",
-      };
-    }
-    const claim = (): undefined => {
-      runImmediateTransaction(this.db, () =>
-        this.db
-          .prepare(
-            `UPDATE agent_review_requests SET status = 'processing', started_at = ?, failure_reason = NULL
-             WHERE id = ? AND status IN ${OPEN_STATUSES}`,
-          )
-          .run(nowIso(), requestRow.id),
-      );
+    const asked = this.resolve(input);
+    if ("outcome" in asked) return asked;
+    const { requestId, scope } = asked;
+    const claim = (now: string): void => {
+      this.db
+        .prepare(
+          `UPDATE agent_review_requests SET status = 'processing', started_at = ?, failure_reason = NULL
+           WHERE id = ? AND status IN ${OPEN_STATUSES}`,
+        )
+        .run(now, requestId);
     };
-    const moved = takeRequest(this.db, AGENT_REVIEW_REQUESTS, requestRow, asked, claim);
-    if (moved) return moved;
-    const request = this.request(requestRow.id)!;
-    return this.contextPage(request, input);
+    const read = (): AgentReviewContextResult | undefined => {
+      const request = this.request(requestId);
+      if (!request) return { outcome: "not_found", requestId };
+      if (request.status === "processing") return this.contextPage(request, input);
+      if (isOpen(request.status)) return undefined;
+      return { outcome: "request_not_open", request, reason: "This request is already completed or cancelled." };
+    };
+    this.dependencies.catchUpStaleness();
+    return readContext(this.db, AGENT_REVIEW_REQUESTS, scope, requestId, claim, read);
   }
 
   public submit(input: SubmitAgentReviewVerdictsInput): SubmitAgentReviewVerdictsResult {
@@ -691,40 +692,41 @@ export class AgentReviewService {
     const normalized = normalizeVerdicts(input.verdicts);
     const hash = hashJson({ verdicts: normalized, complete: input.complete === true });
 
-    const replay = this.replay(row.id, input.idempotencyKey, hash);
-    if (replay) return replay;
-    this.recoverStale();
-    catchUpStaleness(this.db);
-    const rootPath = policy.project.rootPath;
     // Any verdict may be the last one, which completes the request and keeps its list of pages.
     this.dependencies.pages.catchUp();
+    const rootPath = policy.project.rootPath;
     const itemIds = input.verdicts.map((verdict) => verdict.itemId);
-    const pending = readAhead(this.db, () => this.pendingRows(row, itemIds));
-    const outcome = runImmediateTransaction(this.db, (): SubmitAgentReviewVerdictsResult | { applied: Applied } => {
-      const current = this.requestRow(row.id);
-      if (!current) return { outcome: "not_found", requestId: row.id };
-      const currentPolicy = this.dependencies.checkProjectById(current.project_id);
-      if (!currentPolicy.allowed) return skippedById(current.project_id, currentPolicy);
-      const concurrent = this.replay(current.id, input.idempotencyKey, hash);
-      if (concurrent) return concurrent;
-      if (!isOpen(current.status)) return { outcome: "rejected", reason: "request_not_open", requestId: current.id };
-      // Before the mark, which raises `data_revision` and would have the rows read again under the lock.
-      const rows = pending();
-      markActive(this.db, AGENT_REVIEW_REQUESTS, current.id);
-      const applied = this.apply(current, rootPath, input, normalized, hash, rows);
-      return "applied" in applied ? applied : { outcome: "rejected", requestId: current.id, ...applied };
-    });
-    if (!("applied" in outcome)) return outcome;
-    const request = this.request(row.id)!;
-    return {
-      outcome: "agent_review_verdicts_submitted",
-      request,
-      results: outcome.applied.results,
-      duplicate: false,
-      ...(outcome.applied.redactions.total > 0 ? { redactions: outcome.applied.redactions } : {}),
-      ...conventionWarnings(outcome.applied.results),
-      ...(request.status === "completed" ? { completion: this.completionOf(request.id) } : {}),
+    const catchUp = () => {
+      const gaveUp = this.dependencies.catchUpStaleness();
+      return { gaveUp, ahead: readAhead(this.db, () => this.pendingRows(row, itemIds)) };
     };
+    const replay = () => this.replay(row.id, input.idempotencyKey, hash);
+    const write = (pending: () => PendingRows) =>
+      writeFor(this.db, forProject(policy), replay, (): SubmitAgentReviewVerdictsResult => {
+        this.recoverStale();
+        const current = this.requestRow(row.id);
+        if (!current) return { outcome: "not_found", requestId: row.id };
+        if (!isOpen(current.status)) return { outcome: "rejected", reason: "request_not_open", requestId: current.id };
+        // Before the mark, which raises `data_revision` and would have the rows read again under the lock.
+        const rows = pending();
+        markActive(this.db, AGENT_REVIEW_REQUESTS, current.id);
+        const outcome = this.apply(current, rootPath, input, normalized, hash, rows);
+        if (!("applied" in outcome)) return { outcome: "rejected", requestId: current.id, ...outcome };
+        const { results, redactions } = outcome.applied;
+        return {
+          ...this.submitted(current.id, results, false),
+          ...(redactions.total > 0 ? { redactions } : {}),
+        };
+      });
+    const answer = writeWhenCurrent(catchUp, write, isIndexBehind);
+    if (!("completion" in answer) || !answer.completion?.completeness) return answer;
+    // The list of pages is behind the very verdicts that completed the request: only after the commit can it catch up.
+    const { completion } = answer;
+    const caughtUp = () => {
+      this.dependencies.pages.catchUp();
+      return this.completionOf(row.id);
+    };
+    return { ...answer, completion: supplement(caughtUp, completion) };
   }
 
   /** Closes an open request whose items all have an outcome or are gone, in the caller's write transaction. */
@@ -738,7 +740,7 @@ export class AgentReviewService {
     if (!row) return { outcome: "not_found", requestId };
     const policy = this.dependencies.checkProjectById(row.project_id);
     if (!policy.allowed) return skippedById(row.project_id, policy);
-    return runImmediateTransaction(this.db, () => {
+    return writeFor(this.db, forProject(policy), UNDER_LOCK, (): CancelAgentReviewRequestResult => {
       const current = this.requestRow(requestId);
       if (!current) return { outcome: "not_found", requestId };
       if (current.status === "completed") return { outcome: "rejected", reason: "request_closed", requestId };
@@ -766,50 +768,44 @@ export class AgentReviewService {
   public overturn(input: OverturnAgentReviewInput): OverturnAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) return skippedByRoot(policy);
-    const project = policy.project;
-    const write = (): OverturnAgentReviewResult => {
-      const projectId = project.id;
-      const projectRoot = project.rootPath;
-      return runImmediateTransaction(this.db, (): OverturnAgentReviewResult => {
-        if (!this.itemExists(projectId, input.itemKind, input.itemId))
-          return { outcome: "not_found", itemId: input.itemId };
-        if (input.expectedRequestId === undefined)
-          return this.overturnWithoutRequest(projectId, projectRoot, input.itemKind, input.itemId);
-        const named = this.db
-          .prepare(
-            `SELECT * FROM agent_review_request_items
+    const { id: projectId, rootPath: projectRoot } = policy.project;
+    return writeFor(this.db, forFolder(policy), UNDER_LOCK, (): OverturnAgentReviewResult => {
+      if (!this.itemExists(projectId, input.itemKind, input.itemId))
+        return { outcome: "not_found", itemId: input.itemId };
+      if (input.expectedRequestId === undefined)
+        return this.overturnWithoutRequest(projectId, projectRoot, input.itemKind, input.itemId);
+      const named = this.db
+        .prepare(
+          `SELECT * FROM agent_review_request_items
            WHERE request_id = ? AND item_kind = ? AND item_id = ? AND project_id = ?`,
-          )
-          .get(input.expectedRequestId, input.itemKind, input.itemId, projectId) as ItemRow | undefined;
-        if (!named || named.outcome !== "applied") return { outcome: "rejected", reason: "not_agent_reviewed" };
-        if (named.overturned_at)
-          return this.overturnAnswer(projectId, input.itemKind, input.itemId, { duplicate: true });
-        const effective = readEffectiveDecision<ItemRow>(this.db, projectId, input.itemKind, input.itemId);
-        if (effective?.id !== named.id)
-          return {
-            outcome: "rejected",
-            reason: "decision_changed",
-            ...(effective ? { requestId: effective.request_id } : {}),
-          };
-        if (input.itemKind === "knowledge") {
-          if (readKnowledgeRevision(this.db, input.itemId) !== input.expectedKnowledgeRevision)
-            return { outcome: "rejected", reason: "knowledge_changed", requestId: named.request_id };
-        }
-        const undone =
-          input.itemKind === "knowledge"
-            ? this.undoKnowledgeVerdict(projectId, projectRoot, named)
-            : this.undoItemVerdict(projectId, projectRoot, named.item_kind, named.item_id, named);
-        if ("outcome" in undone) return undone;
-        this.db
-          .prepare(
-            `UPDATE agent_review_request_items
+        )
+        .get(input.expectedRequestId, input.itemKind, input.itemId, projectId) as ItemRow | undefined;
+      if (!named || named.outcome !== "applied") return { outcome: "rejected", reason: "not_agent_reviewed" };
+      if (named.overturned_at) return this.overturnAnswer(projectId, input.itemKind, input.itemId, { duplicate: true });
+      const effective = readEffectiveDecision<ItemRow>(this.db, projectId, input.itemKind, input.itemId);
+      if (effective?.id !== named.id)
+        return {
+          outcome: "rejected",
+          reason: "decision_changed",
+          ...(effective ? { requestId: effective.request_id } : {}),
+        };
+      if (input.itemKind === "knowledge") {
+        if (readKnowledgeRevision(this.db, input.itemId) !== input.expectedKnowledgeRevision)
+          return { outcome: "rejected", reason: "knowledge_changed", requestId: named.request_id };
+      }
+      const undone =
+        input.itemKind === "knowledge"
+          ? this.undoKnowledgeVerdict(projectId, projectRoot, named)
+          : this.undoItemVerdict(projectId, projectRoot, named.item_kind, named.item_id, named);
+      if ("outcome" in undone) return undone;
+      this.db
+        .prepare(
+          `UPDATE agent_review_request_items
              SET overturned_at = ${advancedAtSql("agent_review_request_items", "@now")} WHERE id = ?`,
-          )
-          .run({ now: nowIso() }, named.id);
-        return this.overturnAnswer(projectId, input.itemKind, input.itemId, undone);
-      });
-    };
-    return writeFor(this.db, policy, write);
+        )
+        .run({ now: nowIso() }, named.id);
+      return this.overturnAnswer(projectId, input.itemKind, input.itemId, undone);
+    });
   }
 
   /** A Knowledge verdict cannot be undone from its row: what the record was before stands only in the request. */
@@ -908,16 +904,23 @@ export class AgentReviewService {
     return knowledge ? { knowledge } : {};
   }
 
-  private open(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult {
-    catchUpStaleness(this.db);
+  private open<Identity extends object>(
+    scope: OneProject<Identity>,
+    idempotencyKey: string,
+  ): CreateAgentReviewRequestResult | Refusal<Identity> {
+    const projectId = scope.decision.project.id;
+    this.dependencies.catchUpStaleness();
+    // Before the replay, which writes nothing and so tells a request as it is stored.
+    this.recoverStale();
     const read = () => this.snapshot(projectId);
-    // Read only for a call that seems to open one. The answer itself is given under the lock, where a stalled request
-    // has been marked.
-    const snapshotNow = this.answeredBefore(projectId, idempotencyKey) ? read : readAhead(this.db, read);
-    return runImmediateTransaction(this.db, (): CreateAgentReviewRequestResult => {
+    const replay = () => this.requestOfKey(projectId, idempotencyKey);
+    // Read only for a call that seems to open one.
+    const answered = replay() ?? this.openRequestOf(projectId);
+    const snapshotNow = answered ? read : readAhead(this.db, read);
+    return writeFor(this.db, scope, replay, (): CreateAgentReviewRequestResult => {
       this.recoverStale();
-      const answered = this.answeredBefore(projectId, idempotencyKey);
-      if (answered) return answered;
+      const open = this.openRequestOf(projectId);
+      if (open) return open;
       const snapshot = snapshotNow();
       if (snapshot.items.length === 0) {
         if (snapshot.unchecked) return { outcome: "agent_review_unchecked", projectId, unchecked: snapshot.unchecked };
@@ -954,17 +957,18 @@ export class AgentReviewService {
     });
   }
 
-  /** What a call that opens no request answers: a refusal, or the request this key opened or the project has open. */
-  private answeredBefore(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult | undefined {
-    const policy = this.dependencies.checkProjectById(projectId);
-    if (!policy.allowed) return skippedById(projectId, policy);
+  /** The request this key opened before. */
+  private requestOfKey(projectId: string, idempotencyKey: string): CreateAgentReviewRequestResult | undefined {
     const previous = this.db
       .prepare("SELECT id, project_id FROM agent_review_requests WHERE idempotency_key = ?")
       .get(idempotencyKey) as { id: string; project_id: string } | undefined;
-    if (previous) {
-      if (previous.project_id !== projectId) return { outcome: "rejected", reason: "idempotency_conflict" };
-      return { outcome: "agent_review_request", request: this.request(previous.id)!, duplicate: true };
-    }
+    if (!previous) return undefined;
+    if (previous.project_id !== projectId) return { outcome: "rejected", reason: "idempotency_conflict" };
+    return { outcome: "agent_review_request", request: this.request(previous.id)!, duplicate: true };
+  }
+
+  /** The request the project has open, once the stale ones are recovered: one read before would be told as it was. */
+  private openRequestOf(projectId: string): CreateAgentReviewRequestResult | undefined {
     const open = this.db
       .prepare(`SELECT id FROM agent_review_requests WHERE project_id = ? AND status IN ${OPEN_STATUSES}`)
       .get(projectId) as { id: string } | undefined;
@@ -1615,13 +1619,17 @@ export class AgentReviewService {
       .get(requestId, idempotencyKey) as SubmissionRow | undefined;
     if (!previous) return undefined;
     if (previous.payload_hash !== hash) return { outcome: "rejected", reason: "idempotency_conflict", requestId };
+    return this.submitted(requestId, JSON.parse(previous.results_json) as AgentReviewVerdictResult[], true);
+  }
+
+  /** The answer of a submission from the request as the transaction that stored or found it leaves it. */
+  private submitted(requestId: string, results: AgentReviewVerdictResult[], duplicate: boolean) {
     const request = this.request(requestId)!;
-    const results = JSON.parse(previous.results_json) as AgentReviewVerdictResult[];
     return {
-      outcome: "agent_review_verdicts_submitted",
+      outcome: "agent_review_verdicts_submitted" as const,
       request,
       results,
-      duplicate: true,
+      duplicate,
       ...conventionWarnings(results),
       ...(request.status === "completed" ? { completion: this.completionOf(request.id) } : {}),
     };
@@ -1877,28 +1885,28 @@ export class AgentReviewService {
       CandidateRow | undefined;
   }
 
-  /** The request a context call names; `asked` hands out the decision of a folder that picked it. */
+  /** The request a context call names, and the project its claim is for: the folder's, or the request's own. */
   private resolve(
     input: AgentReviewContextQuery,
-    asked: (decision: PolicyDecision) => void,
-  ): RequestRow | Extract<AgentReviewContextResult, { outcome: "not_found" | "skipped" }> {
-    let row: RequestRow | undefined;
+  ):
+    | { requestId: string; scope: OneProject<{ projectId: string } | { projectRoot: string }> }
+    | Extract<AgentReviewContextResult, { outcome: "not_found" | "skipped" }> {
     if (input.requestId) {
-      row = this.requestRow(input.requestId);
-    } else if (input.projectRoot) {
-      const policy = this.dependencies.checkProjectRoot(input.projectRoot);
-      if (!policy.allowed || !policy.project) return skippedByRoot(policy);
-      asked(policy);
-      row = this.db
-        .prepare(
-          `${requestSelect(throughIndex("idx_agent_review_requests_open_project", "r"))}
-           WHERE r.project_id = ? AND r.status IN ${OPEN_STATUSES}`,
-        )
-        .get(policy.project.id) as RequestRow | undefined;
+      const row = this.requestRow(input.requestId);
+      if (!row) return { outcome: "not_found", requestId: input.requestId };
+      const policy = this.dependencies.checkProjectById(row.project_id);
+      return policy.allowed ? { requestId: row.id, scope: forProject(policy) } : skippedById(row.project_id, policy);
     }
-    if (!row) return { outcome: "not_found", requestId: input.requestId };
-    const policy = this.dependencies.checkProjectById(row.project_id);
-    return policy.allowed ? row : skippedById(row.project_id, policy);
+    if (!input.projectRoot) return { outcome: "not_found", requestId: undefined };
+    const policy = this.dependencies.checkProjectRoot(input.projectRoot);
+    if (!policy.allowed) return skippedByRoot(policy);
+    const open = this.db
+      .prepare(
+        `${requestSelect(throughIndex("idx_agent_review_requests_open_project", "r"))}
+         WHERE r.project_id = ? AND r.status IN ${OPEN_STATUSES}`,
+      )
+      .get(policy.project.id) as RequestRow | undefined;
+    return open ? { requestId: open.id, scope: forFolder(policy) } : { outcome: "not_found", requestId: undefined };
   }
 
   private requestRow(id: string): RequestRow | undefined {
@@ -1955,14 +1963,15 @@ export class AgentReviewService {
   }
 
   private withKnowledgePages(requests: AgentReviewRequest[], rows: readonly RequestRow[]): AgentReviewRequest[] {
+    const completed = rows.filter((row) => row.status === "completed");
+    if (completed.length === 0) return requests;
+    this.dependencies.pages.catchUp();
     const pagesById = new Map<string, CompletionPages>();
-    for (const row of rows) {
-      if (row.status !== "completed") continue;
+    for (const row of completed) {
       const stored = parseStoredPages(row.completion_pages_json);
       pagesById.set(row.id, stored ? { knowledgePages: stored } : this.completionPages(row.id, row.project_id));
     }
-    if (pagesById.size === 0) return requests;
-    const projectIds = [...new Set(rows.filter((row) => pagesById.has(row.id)).map((row) => row.project_id))];
+    const projectIds = [...new Set(completed.map((row) => row.project_id))];
     const slugs = [
       ...new Set([...pagesById.values()].flatMap((pages) => pages.knowledgePages.map((page) => page.slug))),
     ];

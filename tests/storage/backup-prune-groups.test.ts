@@ -363,7 +363,7 @@ function deletionWithBackup(db: DatabaseSync, target: Place): string {
     (backUp) => {
       const name = backUp();
       db.prepare("DELETE FROM projects").run();
-      return name;
+      return name ?? "no backup";
     },
   );
 }

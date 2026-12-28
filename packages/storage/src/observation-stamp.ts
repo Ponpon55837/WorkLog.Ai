@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { PolicyDecision, ProjectGrant, ProjectRecord } from "@work-intelligence/core";
+import type { AllowedDecision, PolicyDecision, ProjectGrant, ProjectRecord } from "@work-intelligence/core";
 import { ProjectPolicyGate } from "@work-intelligence/project-policy";
 import { refusal, type Refusal } from "./policy-helper.js";
 import { ProjectRepository } from "./project-repository.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { databaseUnavailableReason } from "./sqlite-errors.js";
+import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 
 /*
  * What a project's row said when Git was read for it (#706 A4):
@@ -40,8 +41,6 @@ export type Held<T> = T & { readonly [held]: true };
 
 export type Holds = <T extends Stamped>(observation: T | undefined) => Held<T> | undefined;
 
-type MemberDecision = Pick<PolicyDecision, "member" | "project" | "grant" | "canonicalRoot">;
-
 type StampRow = {
   root_path: string;
   status: ProjectRecord["status"];
@@ -76,22 +75,22 @@ function readRow(
  * at them and the follow grants), and registering the folder itself or a second follower changes the answer without
  * touching p's row. So a write for a member folder takes the gate's own decision again inside its transaction, over the
  * database as it is then and the checkouts the first decision verified: no Git and no file is read, and the cost is one
- * read by the folder and one indexed batch of at most 256 paths. A registered folder is what the request says, so it
- * reads nothing here.
+ * read by the folder and one indexed batch of at most 256 paths. A registered folder is what the request says, so
+ * only its row is read (`atWrite`).
  */
 
 /** The refusal to answer with when the membership a decision rests on no longer holds; for use inside the transaction. */
-export function movedOn(
+function movedOn(
   db: DatabaseSync,
-  { member, project, grant, canonicalRoot }: MemberDecision,
+  member: readonly string[],
+  { project, grant, canonicalRoot }: AllowedDecision,
 ): Moved | undefined {
-  if (!member || !project || !grant) return undefined;
   const projects = new ProjectRepository(db);
   const now = new ProjectPolicyGate({
     readProjectByRootPath: (root) => projects.readByRootPath(root),
     readRepositoryProjects: () => ({ checkouts: member, projects: projects.readByRootPaths(member) }),
   }).checkCanonical(canonicalRoot);
-  if (now.allowed && stampOf(now.project!, now.grant!) === stampOf(project, grant)) return undefined;
+  if (now.allowed && stampOf(now.project, now.grant) === stampOf(project, grant)) return undefined;
   return changedSince(readRow(db, project.id)?.status);
 }
 
@@ -121,19 +120,16 @@ function holdingUnder(current: () => string | undefined): Holds {
  *   registered folder, or by a Session id:  ⟺ row_txn(p) exists ∧ status = tracked ∧ root_path = root_gate(p)
  *   member folder:                          the gate's own decision taken again (`movedOn`)
  *
- * For a write that ran Git between its gate and its transaction, a time in which the user can pause, ignore, move or
- * delete the project. It is the first thing the transaction asks, before any answer from the store, so a repeated call
+ * For a write whose gate ran before its transaction, a time in which the user can pause, ignore, move or delete the
+ * project. It is the first thing the transaction asks, before any answer from the store, so a repeated call
  * is not answered from a project the gate would now refuse. A grant that ends alone does not refuse a registered
  * folder: `holds` then drops what Git showed and the request's own values are written. Cost: a registered folder reads
  * the project's row once, which `holds` shares; a member folder reads what `movedOn` reads.
  */
-export function atWrite(
-  db: DatabaseSync,
-  decision: MemberDecision & { project: ProjectRecord },
-): { readonly moved: Moved } | { readonly holds: Holds } {
+function atWrite(db: DatabaseSync, decision: AllowedDecision): { readonly moved: Moved } | { readonly holds: Holds } {
   const { member, project } = decision;
   if (member) {
-    const moved = movedOn(db, decision);
+    const moved = movedOn(db, member, decision);
     return moved ? { moved } : { holds: holdingUnder(() => readRow(db, project.id)?.stamp) };
   }
   const row = readRow(db, project.id);
@@ -141,20 +137,86 @@ export function atWrite(
   return { moved: changedSince(row?.status) };
 }
 
+/** Names the one project a write is for, as the gate allowed it, and what a refusal says was asked for. */
+export interface OneProject<Identity extends object> {
+  readonly decision: AllowedDecision;
+  readonly identity: Identity;
+}
+
 /**
- * Runs a write of a request that names a project by a folder: as it is when the folder is the registered one (no added
- * read), and for a member folder in one transaction that first asks `movedOn`, answering `refuse` with nothing written.
- * No Git runs between the gate and these writes, so for a registered folder a change of the project in the milliseconds
- * between them is a known limit.
+ * The scope of a request that names no project (a report or a backfill of all of them): no single row can refuse it, so
+ * its write tests each Session's project itself, under the lock.
  */
-export function writeFor<Written>(
+export const EVERY_PROJECT = { projects: "every" } as const;
+
+export type WriteScope<Identity extends object> = OneProject<Identity> | typeof EVERY_PROJECT;
+
+/** A write for the folder the request named. */
+export function forFolder(decision: AllowedDecision): OneProject<{ projectRoot: string }> {
+  return { decision, identity: { projectRoot: decision.canonicalRoot } };
+}
+
+/** A write for the project the request, or the record it names, belongs to. */
+export function forProject(decision: AllowedDecision): OneProject<{ projectId: string }> {
+  return { decision, identity: { projectId: decision.project.id } };
+}
+
+/** What a call sent before was answered, read from its key; undefined when no such call is stored. It writes nothing. */
+export type Replay<Written> = () => Written | undefined;
+
+/** For a write whose repeated call, if it has one, is answered by the write itself: only under the lock. */
+export const UNDER_LOCK: Replay<never> = () => undefined;
+
+/** Whether the scope's project still takes the request, for use inside the transaction. */
+function admitted<Identity extends object>(
   db: DatabaseSync,
-  decision: MemberDecision | undefined,
-  write: () => Written,
-): Written | Refusal<{ projectRoot: string }> {
-  if (!decision?.member) return write();
-  return runImmediateTransaction(db, () => {
-    const moved = movedOn(db, decision);
-    return moved ? refusal(moved, { projectRoot: decision.canonicalRoot }) : write();
+  scope: WriteScope<Identity>,
+): { readonly refused: Refusal<Identity> } | { readonly holds: Holds } {
+  if (!("decision" in scope)) return { holds: holdingUnder(() => undefined) };
+  const gate = atWrite(db, scope.decision);
+  return "moved" in gate ? { refused: refusal(gate.moved, scope.identity) } : gate;
+}
+
+/** `writeFor` for an answer that writes nothing: the same project check, in one read transaction and without the lock. */
+export function readFor<Answer, Identity extends object>(
+  db: DatabaseSync,
+  scope: WriteScope<Identity>,
+  read: () => Answer,
+): Answer | Refusal<Identity> {
+  return runReadTransaction(db, () => {
+    const gate = admitted(db, scope);
+    return "refused" in gate ? gate.refused : read();
   });
+}
+
+/*
+ *   write = one transaction { Allowed_txn(p) ; replay ?? UPDATE ... WHERE state ; the rows the answer shows }
+ *   the lock not taken (busy, read-only) = one read transaction { Allowed_txn(p) ∧ replay }, else that error
+ *   committed ⟹ the answer is made       refused ⟹ nothing is written
+ *
+ * The one way a write whose project was decided before its transaction runs. Only an allowed decision, or the explicit
+ * `EVERY_PROJECT`, is a scope, so a caller that has not decided does not compile. `replay` comes before every statement
+ * that writes: on a full disk the lock is taken and the first of those fails. A stale request is recovered inside
+ * `write`, so a call waits for the lock once; a projection is caught up before this call, never inside `write`; what can
+ * only be read after the commit is a `supplement`.
+ */
+export function writeFor<Written, Identity extends object>(
+  db: DatabaseSync,
+  scope: WriteScope<Identity>,
+  replay: Replay<Written>,
+  write: (holds: Holds) => Written,
+): Written | Refusal<Identity> {
+  let locked = false;
+  try {
+    return runImmediateTransaction(db, () => {
+      locked = true;
+      const gate = admitted(db, scope);
+      return "refused" in gate ? gate.refused : (replay() ?? write(gate.holds));
+    });
+  } catch (error) {
+    if (locked || db.isTransaction || !databaseUnavailableReason(error)) throw error;
+    const answer = runReadTransaction(db, () => ("holds" in admitted(db, scope) ? replay() : undefined));
+    if (answer === undefined) throw error;
+    return answer;
+  }
 }

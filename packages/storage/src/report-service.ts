@@ -21,6 +21,7 @@ import type {
 } from "@work-intelligence/core";
 import {
   CALENDAR_RANGE_RULES,
+  SESSION_DECISION_REVIEW_STATUSES,
   calendarDateIn,
   calendarRangeIssue,
   filenamePart,
@@ -165,12 +166,15 @@ interface ReportPeriodMetrics {
   verification: Record<ReportVerificationStatus, number>;
   passedWithGaps: number;
   projects: Array<{ projectId: string; projectName: string; sessionCount: number; eventCount: number }>;
+  /** Each Session of the period, when the read asked for them. */
+  timeline: ReportTimelineRow[];
 }
 
 type ReportProjectMetricsRow = {
   project_id: string;
   project_name: string;
   sessions: number;
+  events: number;
   changed_files: number;
   oversized: number;
   passed: number;
@@ -179,14 +183,18 @@ type ReportProjectMetricsRow = {
   in_progress: number;
   not_run: number;
   not_supplied: number;
+  /** JSON: a [completed_at, events] pair per Session. */
+  timeline: string;
 };
-
-type ReportTimelineQueryRow = { completed_at: string; events: number };
 
 const REPORT_SESSION_LIMIT = 200;
 const REPORT_SESSION_WINDOW_ID = "report.sessions";
 const REPORT_PENDING_DECISION_LIMIT = 20;
 const REPORT_IN_PROGRESS_LIMIT = 20;
+/** Every review status but `pending`, as an SQL list. */
+const REVIEWED_STATUSES_SQL = SESSION_DECISION_REVIEW_STATUSES.filter((status) => status !== "pending")
+  .map((status) => `'${status}'`)
+  .join(", ");
 
 function digestSpanningSession(session: WorkSessionRecord): ReportSpanningSession {
   return {
@@ -344,8 +352,8 @@ export class ReportReadService {
       inProgress: "exclude",
     });
     // Counts cover the whole period; only the listed Sessions and what is derived from them stop at the limit.
-    const currentMetrics = this.getReportPeriodMetrics(range, project?.id);
-    const previousMetrics = this.getReportPeriodMetrics(previous, project?.id);
+    const currentMetrics = this.getReportPeriodMetrics(range, project?.id, { timeline: true });
+    const previousMetrics = this.getReportPeriodMetrics(previous, project?.id, { timeline: false });
     const completeness = windowScan(REPORT_SESSION_WINDOW_ID, currentMetrics.sessions, REPORT_SESSION_LIMIT);
     const sessionTruncation = {
       currentPeriod: windowCut(completeness, REPORT_SESSION_WINDOW_ID) !== undefined,
@@ -460,9 +468,9 @@ export class ReportReadService {
 
     const spanning = this.getReportSpanningSessions(range, sessions, project?.id);
     const trendGranularity = getReportTrendGranularity(period, range);
-    const timeline = this.getReportTimeline(range, project?.id);
-    const trends = buildReportTrends(trendGranularity, periods.calendar.days, timeline);
-    const timeSlots = period === "day" ? buildReportTimeSlots(periods.calendar.slotStarts, timeline) : [];
+    const trends = buildReportTrends(trendGranularity, periods.calendar.days, currentMetrics.timeline);
+    const timeSlots =
+      period === "day" ? buildReportTimeSlots(periods.calendar.slotStarts, currentMetrics.timeline) : [];
 
     const evidence = buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
 
@@ -542,53 +550,39 @@ export class ReportReadService {
     };
   }
 
-  // Every Session of the period, not only the listed ones, so buckets always add up to the totals.
-  private getReportTimeline(range: ClosedCalendarRange, projectId?: string): ReportTimelineRow[] {
-    const filter = this.getReportSessionFilter(range, projectId);
-    const rows = this.db
-      .prepare(
-        `SELECT s.completed_at,
-           (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id) AS events
-         FROM ${filter.from}
-         WHERE ${filter.sql}`,
-      )
-      .all(...filter.parameters) as ReportTimelineQueryRow[];
-    return rows.map((row) => ({ completedAt: row.completed_at, events: row.events }));
-  }
-
-  private getReportPeriodMetrics(range: ClosedCalendarRange, projectId?: string): ReportPeriodMetrics {
+  /**
+   * The counts of a period over every Session of it, not only the listed ones, from one walk: per project, and with
+   * `timeline` each Session's completion and events, so the totals and the buckets made of them add up the same reads.
+   * Cost: the period's Sessions and their events once, and the name of each project once; `LIMIT -1` keeps the inner
+   * read apart, or each expression would run once for every sum that uses it.
+   */
+  private getReportPeriodMetrics(
+    range: ClosedCalendarRange,
+    projectId: string | undefined,
+    read: { timeline: boolean },
+  ): ReportPeriodMetrics {
     const { from: sessions, sql: sessionFilter, parameters } = this.getReportSessionFilter(range, projectId);
     const rows = this.db
       .prepare(
-        `SELECT project_id, project_name, COUNT(*) AS sessions,
+        `SELECT project_id, ${PROJECT_NAME_SQL("period")} AS project_name, COUNT(*) AS sessions, SUM(events) AS events,
                 SUM(CASE WHEN files <= ${CHANGED_FILES_NORMAL} THEN files ELSE 0 END) AS changed_files,
                 SUM(files > ${CHANGED_FILES_NORMAL}) AS oversized,
                 SUM(status IN ('passed', 'partial')) AS passed, SUM(status = 'partial') AS passed_with_gaps, SUM(status = 'failed') AS failed,
-                SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied
+                SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied,
+                ${read.timeline ? "json_group_array(json_array(completed_at, events))" : "'[]'"} AS timeline
          FROM (
-           SELECT s.project_id, ${PROJECT_NAME_SQL("s")} AS project_name,
+           SELECT s.project_id, s.completed_at,
+                  (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id)
+                    AS events,
                   json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
                     AS files,
                   ${SESSION_VERIFICATION_SQL("s")} AS status
            FROM ${sessions}
-           WHERE ${sessionFilter}
-         )
+           WHERE ${sessionFilter} LIMIT -1
+         ) period
          GROUP BY project_id`,
       )
       .all(...parameters) as unknown as ReportProjectMetricsRow[];
-    const eventCounts = new Map(
-      (
-        this.db
-          .prepare(
-            `SELECT s.project_id, COUNT(*) AS events
-             FROM ${sessions}
-             CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = s.id
-             WHERE ${sessionFilter}
-             GROUP BY s.project_id`,
-          )
-          .all(...parameters) as Array<{ project_id: string; events: number }>
-      ).map((row) => [row.project_id, row.events]),
-    );
 
     const metrics: ReportPeriodMetrics = {
       sessions: 0,
@@ -598,11 +592,11 @@ export class ReportReadService {
       verification: { passed: 0, failed: 0, in_progress: 0, not_run: 0, not_supplied: 0 },
       passedWithGaps: 0,
       projects: [],
+      timeline: [],
     };
     for (const row of rows) {
-      const eventCount = eventCounts.get(row.project_id) ?? 0;
       metrics.sessions += row.sessions;
-      metrics.events += eventCount;
+      metrics.events += row.events;
       metrics.changedFiles += row.changed_files;
       metrics.changedFilesOversizedSessions += row.oversized;
       metrics.verification.passed += row.passed;
@@ -615,8 +609,10 @@ export class ReportReadService {
         projectId: row.project_id,
         projectName: row.project_name,
         sessionCount: row.sessions,
-        eventCount,
+        eventCount: row.events,
       });
+      for (const [completedAt, events] of JSON.parse(row.timeline) as Array<[string, number]>)
+        metrics.timeline.push({ completedAt, events });
     }
     return metrics;
   }
@@ -629,27 +625,23 @@ export class ReportReadService {
     // and probe decisions per Session (docs/architecture.md, "資料庫沒有規劃器統計"). The project ids lead even for one
     // project, so the Session seek follows a loop without statistics and gets no Bloom filter. Cost: the tracked
     // project ids, then the project's decisions and a Session seek each.
-    const decisions = `${perTrackedProject("idx_session_decisions_pending_project", "d", projectId !== undefined)}
-         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id`;
-    const totals = this.db
-      .prepare(
-        `SELECT COUNT(*) AS total,
-                SUM(CASE WHEN d.review_status = 'pending' THEN 1 ELSE 0 END) AS pending
-         FROM ${decisions}
+    // Each decision is read once: |all| = |reviewed| + |pending|, two disjoint seeks of (project, review status).
+    const decisionsIn = (
+      statuses: string,
+    ) => `FROM ${perTrackedProject("idx_session_decisions_pending_project", "d", projectId !== undefined)}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id
          WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
-           AND d.origin = 'agent_autonomous' AND ${LIVE_DECISION_SQL("d")}
-           AND s.completed_at >= ? AND s.completed_at < ?`,
-      )
-      .get(...scopeParams, from, to) as { total: number; pending: number | null };
+           AND d.origin = 'agent_autonomous' AND d.review_status IN (${statuses}) AND ${LIVE_DECISION_SQL("d")}
+           AND s.completed_at >= ? AND s.completed_at < ?`;
+    const reviewed = this.db
+      .prepare(`SELECT COUNT(*) AS total ${decisionsIn(REVIEWED_STATUSES_SQL)}`)
+      .get(...scopeParams, from, to) as { total: number };
     const rows = this.db
       .prepare(
         `SELECT d.id, d.session_id, d.project_id, d.position, d.text, d.origin, d.review_status,
                 d.knowledge_id, s.title AS session_title,
-                s.completed_at AS session_completed_at
-         FROM ${decisions}
-         WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
-           AND d.origin = 'agent_autonomous' AND d.review_status = 'pending' AND ${LIVE_DECISION_SQL("d")}
-           AND s.completed_at >= ? AND s.completed_at < ?
+                s.completed_at AS session_completed_at, COUNT(*) OVER () AS pending
+         ${decisionsIn("'pending'")}
          ORDER BY s.completed_at DESC, d.session_id DESC, d.position ASC
          LIMIT ${REPORT_PENDING_DECISION_LIMIT}`,
       )
@@ -664,10 +656,12 @@ export class ReportReadService {
       knowledge_id: string | null;
       session_title: string;
       session_completed_at: string;
+      pending: number;
     }>;
+    const pending = rows[0]?.pending ?? 0;
     return {
-      total: totals.total,
-      pending: totals.pending ?? 0,
+      total: reviewed.total + pending,
+      pending,
       pendingItems: rows.map((row) => ({
         id: row.id,
         sessionId: row.session_id,

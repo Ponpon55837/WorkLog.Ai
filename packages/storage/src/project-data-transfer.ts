@@ -3771,8 +3771,8 @@ export class ProjectDataTransferService {
 
   /**
    * Planned first in a read transaction; under the write lock an unchanged data_revision proves the plan is current and
-   * a changed one replans. A plan that writes data is backed up there, after the write gate and before the first row,
-   * from the state it was planned on, so restoring the snapshot undoes the import (`runImmediateTransactionWithBackup`).
+   * a changed one replans. A plan that writes data is backed up, named there after the write gate and before the first
+   * row, from the state it was planned on, so restoring the snapshot undoes the import (`runImmediateTransactionWithBackup`).
    */
   public import(validated: ValidatedProjectDataImport): ProjectDataImportResult {
     const sourceDigest = validated.sourceDigest();
@@ -3794,12 +3794,13 @@ export class ProjectDataTransferService {
       options: this.backupOptions,
       failed: () =>
         new ProjectDataTransferError("project_backup_failed", "匯入前無法建立並檢查安全備份，資料沒有變更。"),
+      expected: planWritesData(planned.plan),
     };
     return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
       const plan = readDataRevision(this.db) === planned.revision ? planned.plan : makePlan(this.db, validated);
       assertExpectedPlan(validated, plan);
       const changed = planWritesData(plan);
-      const backupFileName = changed && this.databasePath !== ":memory:" ? backUp() : undefined;
+      const backupFileName = changed ? backUp() : undefined;
       const before = sessionsBeforeImport(
         this.db,
         plan.rows.sessions.filter((entry) => entry.disposition === "update").map(({ row }) => String(row.id)),

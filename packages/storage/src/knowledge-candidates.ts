@@ -68,13 +68,13 @@ import {
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
 import { prepared } from "./prepared-statements.js";
-import { failStalledRequests, takeRequest, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, readContext, type RequestQueue } from "./stalled-requests.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
-import { writeFor } from "./observation-stamp.js";
+import { forFolder, UNDER_LOCK, writeFor, type OneProject } from "./observation-stamp.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -116,6 +116,16 @@ interface Dependencies {
   checkProjectById(projectId: string): PolicyDecision;
   recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult;
 }
+
+type ContextRefusal = Exclude<KnowledgeCandidateContextResult, { outcome: "knowledge_candidate_context" }>;
+
+/** A claimed request with what its answer is made of, all of one snapshot. */
+type ClaimedRequest = {
+  request: KnowledgeCandidateRequest;
+  sources: { sessions: KnowledgeCandidateSourceSession[]; unlisted: number; unavailable: number };
+  known: ReturnType<typeof loadExistingKnowledge>;
+  proposed: ReturnType<typeof loadProposedKnowledge>;
+};
 
 type NextRequest = NonNullable<Extract<SubmitKnowledgeCandidatesResult, { candidates: unknown }>["next"]>;
 
@@ -300,6 +310,10 @@ function skipped(decision: PolicyDecision): KnowledgeCandidateSkippedResult {
 
 function requestNotFound(requestId: string) {
   return { outcome: "not_found" as const, requestId, reason: "Knowledge candidate request does not exist." };
+}
+
+function noOpenRequest(requestId: string | undefined) {
+  return { outcome: "not_found" as const, requestId, reason: "No open Knowledge candidate request." };
 }
 
 const idFits = (id: string): boolean => serializedLength(id) <= AGENT_ID_WIDTH;
@@ -593,29 +607,26 @@ export class KnowledgeCandidateService {
       return skipped(decision);
     }
     const project = decision.project;
-    const write = (): RequestKnowledgeCandidatesResult => {
-      return runImmediateTransaction(this.db, () => {
-        this.recoverStale();
-        const open = this.openRequestOf(project.id);
-        if (open) {
-          return { outcome: "knowledge_candidate_request", duplicate: true, request: toRequest(open) };
-        }
-        const created = this.createRequest(project.id, false);
-        if (!created) {
-          return {
-            outcome: "knowledge_candidates_not_needed",
-            reason: "這個專案沒有尚未整理的 Session。",
-          };
-        }
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): RequestKnowledgeCandidatesResult => {
+      this.recoverStale();
+      const open = this.openRequestOf(project.id);
+      if (open) {
+        return { outcome: "knowledge_candidate_request", duplicate: true, request: toRequest(open) };
+      }
+      const created = this.createRequest(project.id, false);
+      if (!created) {
         return {
-          outcome: "knowledge_candidate_request",
-          duplicate: false,
-          request: created.request,
-          remaining: created.remaining,
+          outcome: "knowledge_candidates_not_needed",
+          reason: "這個專案沒有尚未整理的 Session。",
         };
-      });
-    };
-    return writeFor(this.db, decision, write);
+      }
+      return {
+        outcome: "knowledge_candidate_request",
+        duplicate: false,
+        request: created.request,
+        remaining: created.remaining,
+      };
+    });
   }
 
   /**
@@ -643,32 +654,21 @@ export class KnowledgeCandidateService {
         textMarks: { projectRoot: "projectRootTruncated" },
       });
     };
-    this.recoverStale();
-    let asked: PolicyDecision | undefined;
-    const request = this.resolveRequest(input, (decision) => (asked = decision));
-    if ("outcome" in request) {
-      return refuse(request);
-    }
-    if (!OPEN_STATUSES.includes(request.status)) {
-      return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
-    }
-    const claim = (): void => {
-      runImmediateTransaction(this.db, () =>
-        this.db
-          .prepare(
-            `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL
-             WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
-          )
-          .run(nowIso(), request.id),
-      );
-    };
-    // Another process may have closed the request since it was read above, so it is asked again after the claim.
-    const refused = takeRequest(this.db, CANDIDATE_REQUESTS, request, asked, claim) ?? this.closedRefusal(request.id);
-    if (refused) return refused;
-    const { sessions, unlisted, unavailable } = this.sourceSessions(request.sourceSessionIds);
-    const known = loadExistingKnowledge(this.db, request.projectId);
-    const proposed = loadProposedKnowledge(this.db, request.projectId);
-    const answered = toContextRequest(this.getRequest(request.id)!);
+    const asked = this.resolveRequest(input);
+    if ("outcome" in asked) return refuse(asked);
+    const { requestId, scope } = asked;
+    const claimed = readContext(
+      this.db,
+      CANDIDATE_REQUESTS,
+      scope,
+      requestId,
+      (now) => this.claim(requestId, now),
+      () => this.claimed(requestId),
+    );
+    if (!("sources" in claimed)) return refuse(claimed);
+    const { known, proposed } = claimed;
+    const { sessions, unlisted, unavailable } = claimed.sources;
+    const answered = toContextRequest(claimed.request);
     const answerWith = (
       listed: KnowledgeCandidateSourceSession[],
       { existingKnowledge, omitted }: ReturnType<typeof capExistingKnowledge>,
@@ -731,7 +731,7 @@ export class KnowledgeCandidateService {
       { projectId: request.projectId, requestId: request.id, createdAtOrBefore: createdAt },
       sanitizedCandidates.map((candidate) => candidate.value),
     );
-    const stored = runImmediateTransaction(this.db, () => {
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): SubmitKnowledgeCandidatesResult => {
       const live = liveSourceIds(this.db, request.projectId, [...sources]);
       const kept = sanitizedCandidates.flatMap((candidate, index) =>
         live.has(candidate.value.sourceSessionId) ? [{ ...candidate, index }] : [],
@@ -741,17 +741,20 @@ export class KnowledgeCandidateService {
         .prepare(
           `UPDATE knowledge_candidate_requests
            SET status = 'completed', completed_at = ?, candidate_count = ?, failure_reason = NULL
-           WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
+           WHERE id = ? AND status IN ${OPEN_STATUSES_SQL} RETURNING id`,
         )
-        .run(createdAt, kept.length, request.id);
-      if (Number(completed.changes) === 0) return undefined;
+        .get(createdAt, kept.length, request.id);
+      if (!completed) {
+        const current = this.getRequest(request.id);
+        return current ? this.closedAnswer(current, input.candidates) : requestNotFound(request.id);
+      }
       const insert = this.db.prepare(
         `INSERT INTO knowledge_candidates (
            id, request_id, project_id, session_id, kind, title, body, tags_json, references_json,
            applies_to_json, rationale, status, created_at, overlaps_json
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?)`,
       );
-      const storedRows = kept.map(({ value: candidate, index }) => {
+      const candidates = kept.map(({ value: candidate, index }) => {
         const id = randomUUID();
         insert.run(
           id,
@@ -768,27 +771,19 @@ export class KnowledgeCandidateService {
           createdAt,
           storedOverlapsJson(overlaps[index] ?? []),
         );
-        return { id, index };
+        return withOverlapList(this.getCandidate(id)!, overlaps[index]);
       });
+      const next = this.openNextRequest(request.projectId);
       return {
-        rows: storedRows,
-        skipped: skippedCandidates(input.candidates, new Set(kept.map(({ index }) => index))),
-        next: this.openNextRequest(request.projectId),
+        outcome: "knowledge_candidates_submitted",
+        request: this.getRequest(request.id)!,
+        candidates,
+        ...skippedCandidates(input.candidates, new Set(kept.map(({ index }) => index))),
+        completeness: combineCompleteness(COMPLETE, [overlapScan]),
+        redactions,
+        ...nextField(next),
       };
     });
-    if (!stored) {
-      const current = this.getRequest(request.id);
-      return current ? this.closedAnswer(current, input.candidates) : requestNotFound(request.id);
-    }
-    return {
-      outcome: "knowledge_candidates_submitted",
-      request: this.getRequest(request.id)!,
-      candidates: stored.rows.map(({ id, index }) => withOverlapList(this.getCandidate(id)!, overlaps[index])),
-      ...stored.skipped,
-      completeness: combineCompleteness(COMPLETE, [overlapScan]),
-      redactions,
-      ...nextField(stored.next),
-    };
   }
 
   public cancel(requestId: string): CancelKnowledgeCandidateRequestResult {
@@ -798,8 +793,9 @@ export class KnowledgeCandidateService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    return runImmediateTransaction(this.db, (): CancelKnowledgeCandidateRequestResult => {
-      const current = this.getRequest(requestId)!;
+    return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): CancelKnowledgeCandidateRequestResult => {
+      const current = this.getRequest(requestId);
+      if (!current) return requestNotFound(requestId);
       if (current.status === "completed") {
         return { outcome: "request_not_open", request: current, reason: "This request is already completed." };
       }
@@ -1079,37 +1075,53 @@ export class KnowledgeCandidateService {
     );
   }
 
-  private resolveRequest(
-    input: { requestId?: string; projectRoot?: string },
-    asked: (decision: PolicyDecision) => void = () => {},
-  ):
-    | KnowledgeCandidateRequest
-    | Exclude<KnowledgeCandidateContextResult, { outcome: "knowledge_candidate_context" | "request_not_open" }> {
-    let request: KnowledgeCandidateRequest | undefined;
-    if (input.requestId) {
-      request = this.getRequest(input.requestId);
-    } else if (input.projectRoot) {
-      const decision = this.dependencies.checkProjectRoot(input.projectRoot);
-      if (!decision.allowed || !decision.project) {
-        return skipped(decision);
-      }
-      asked(decision);
-      const row = this.openRequestOf(decision.project.id);
-      request = row ? toRequest(row) : undefined;
-    }
+  /** The request a context call names, and the project its claim is for: the folder's, or the request's own. */
+  private resolveRequest(input: {
+    requestId?: string;
+    projectRoot?: string;
+  }):
+    | { requestId: string; scope: OneProject<{ projectRoot: string }> }
+    | Exclude<ContextRefusal, { outcome: "request_not_open" }> {
+    const byId = input.requestId ? this.getRequest(input.requestId) : undefined;
+    if (!byId && (input.requestId || !input.projectRoot)) return noOpenRequest(input.requestId);
+    const decision = byId
+      ? this.dependencies.checkProjectById(byId.projectId)
+      : this.dependencies.checkProjectRoot(input.projectRoot!);
+    if (!decision.allowed) return skipped(decision);
+    const requestId = byId?.id ?? this.openRequestOf(decision.project.id)?.id;
+    return requestId ? { requestId, scope: forFolder(decision) } : noOpenRequest(undefined);
+  }
+
+  private claim(requestId: string, now: string): void {
+    this.db
+      .prepare(
+        `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL
+         WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
+      )
+      .run(now, requestId);
+  }
+
+  /** Undefined while the request is open and not claimed. */
+  private claimed(requestId: string): ContextRefusal | ClaimedRequest | undefined {
+    const request = this.getRequest(requestId);
     if (!request) {
-      return { outcome: "not_found", requestId: input.requestId, reason: "No open Knowledge candidate request." };
+      const { requestId: id, ...missing } = requestNotFound(requestId);
+      return { ...missing, ...answerId("requestId", id) };
     }
-    const decision = this.dependencies.checkProjectById(request.projectId);
-    return decision.allowed ? request : skipped(decision);
+    if (request.status !== "processing") {
+      if (OPEN_STATUSES.includes(request.status)) return undefined;
+      return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
+    }
+    return {
+      request,
+      sources: this.sourceSessions(request.sourceSessionIds),
+      known: loadExistingKnowledge(this.db, request.projectId),
+      proposed: loadProposedKnowledge(this.db, request.projectId),
+    };
   }
 
   /** The first ten live sources whose id fits an answer, in the request's order, and how many of the others are live. */
-  private sourceSessions(ids: readonly string[]): {
-    sessions: KnowledgeCandidateSourceSession[];
-    unlisted: number;
-    unavailable: number;
-  } {
+  private sourceSessions(ids: readonly string[]): ClaimedRequest["sources"] {
     const read = this.db.prepare(
       `SELECT id, title, summary, completed_at, work_summary_json FROM sessions
        WHERE id = ? AND voided_at IS NULL`,
@@ -1140,15 +1152,6 @@ export class KnowledgeCandidateService {
   private getCandidate(id: string): KnowledgeCandidate | undefined {
     const row = this.db.prepare(`${CANDIDATE_SELECT} WHERE c.id = ?`).get(id) as CandidateRow | undefined;
     return row ? toCandidate(row) : undefined;
-  }
-
-  /** The context read's refusal of a request that is gone or closed. */
-  private closedRefusal(requestId: string): KnowledgeCandidateContextResult | undefined {
-    const current = this.getRequest(requestId);
-    if (current && OPEN_STATUSES.includes(current.status)) return undefined;
-    if (current) return { outcome: "request_not_open", request: toContextRequest(current), reason: CLOSED_REASON };
-    const { requestId: id, ...missing } = requestNotFound(requestId);
-    return { ...missing, ...answerId("requestId", id) };
   }
 
   private recoverStale(): void {

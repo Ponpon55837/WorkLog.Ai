@@ -189,9 +189,10 @@ describe("lifecycle entries and what is derived", () => {
     // 77, 79, 80 and 84 make empty derived tables and change no fact; 78 adds one, and a column of a derived table; 81
     // rewrites stored reminder choices with the triggers on; 82 and 83 only change indexes; 85 numbers the Knowledge
     // pages (`walk_seq`, which no derived row holds before it) and makes empty derived tables; 86
-    // numbers the reminder choices and fills a table its own triggers keep, neither of which a derived row reads.
+    // numbers the reminder choices and fills a table its own triggers keep, neither of which a derived row reads;
+    // 87 only adds indexes; 88 adds a column to `change_revisions` and changes no fact.
     expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([
-      77, 78, 79, 80, 81, 82, 83, 84, 85, 86,
+      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88,
     ]);
   });
 

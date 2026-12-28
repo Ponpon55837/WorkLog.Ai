@@ -259,13 +259,14 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
 
   it("shows nothing a write committed during the read, so a save with its token is refused and a new read is needed", () => {
     const { duringRead, step, read, correctNow, save, sections, flagged, baselines, page, first, second } = setup();
+    const pageId = page().id;
     // After the read starts and before it reads the page, another connection corrects a source and then a Web edit
     // (the user's check) saves the page: the read is of the moment it started, so of the version before.
     const token = duringRead("FROM knowledge_pages WHERE project_id", read, (other) => {
       step();
       correctNow(first, other);
       step();
-      const edited = other.updateKnowledgePage({ pageId: page().id, sections: sections(first, second, "web") });
+      const edited = other.updateKnowledgePage({ pageId, sections: sections(first, second, "web") });
       if (edited.outcome !== "knowledge_page_updated") throw new Error(`Expected a Web edit, got ${edited.outcome}.`);
       step();
     });

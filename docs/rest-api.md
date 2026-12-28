@@ -49,7 +49,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 | `database_busy` | 503 | SQLite 回報 `SQLITE_BUSY` 或 `SQLITE_LOCKED`；使用安全的資料庫忙碌訊息。 |
 | `database_read_only` | 503 | 資料庫檔案、所在資料夾或磁碟唯讀（`SQLITE_READONLY`），這次寫入沒有保存；讀取仍可使用。 |
 | `database_disk_full` | 507 | 磁碟空間不足（`SQLITE_FULL`，或檔案系統回報 `ENOSPC`），這次寫入沒有保存。 |
-| `server_restart_required` | 503 | 另一個行程（較新版本）已把資料庫 schema 升級到這個 server 不認得的版本；為避免舊程式寫出舊格式資料，所有寫入（POST／PATCH／DELETE，含匯入與刪除）在同一個 SQLite 寫入鎖內被拒絕、沒有保存。讀取不受影響。請重新啟動 Work Intelligence server（`error` 為「資料庫 schema 已更新，請重新啟動 Work Intelligence server。」）。 |
+| `server_restart_required` | 503 | 另一個行程（較新版本）已把資料庫 schema 升級到這個 server 不認得的版本；為避免舊程式寫出舊格式資料，所有寫入（POST／PATCH／DELETE，含匯入與刪除）在同一個 SQLite 寫入鎖內被拒絕、沒有保存。這個版本仍讀得動的讀取照常回答；讀不動的（查到新版改掉的表或欄位）也回這個代碼。請重新啟動 Work Intelligence server（`error` 為「資料庫 schema 已更新，請重新啟動 Work Intelligence server。」）。 |
 | `backup_unavailable` | 409 | 備份功能或備份檔案目前不可用。備份清單／建立回應仍保留 `outcome` 與 `reason`，並附加 `code` 和相容用的 `error` 欄位。 |
 | `project_not_found` | 404 | 專案資料轉移、重新指定位置或刪除操作找不到 URL 或輸入指定的專案。 |
 | `invalid_bundle` | 400 | 可攜式匯入檔與所選匯入範圍不相符或無效。 |
@@ -198,7 +198,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | POST     | `/api/backfill/metadata-requests/:id/cancel`     | 取消 pending／processing metadata 回補請求                                             |
 | GET      | `/api/imports/handoffs/preview`                  | 唯讀預覽 tracked 專案的歷史 handoff：`projectRoot`（必填）、`handoffDirectory`（預設 `.openspec/handoffs`）、可重複的 `excludePath`、`maxFiles`（1–500，預設 100）；列出每個檔案能否匯入與原因（具名管道等非一般檔案為 `excluded`／`not_regular_file`，不會被讀取；記錄的日期不在日曆上，或沒有日期而檔案修改時間超出 UTC 0000–9999 年時為 `excluded`／`invalid_date`，`detail` 引用那個日期或時間），不寫入資料 |
 | POST     | `/api/imports/handoffs`                          | 匯入預覽中勾選的 handoff：body 同預覽參數（`excludePaths` 為陣列），另加 `sourcePaths`（最多 500 個）；每個來源檔案以穩定 idempotency key 建立 Session，重試回傳 `already_imported`；`positions` 與 `imported`、`skipped`、`failures` 逐項對應，是該項在 `sourcePaths` 裡的位置（從 0 起算），指到同一檔案的路徑併成一項 |
-| POST     | `/api/backfill/metadata`                         | Agent 回寫已確認的 Session metadata；`failures[].code`（`duplicate_session`、`not_found`、`invalid_path`、`commit_unconfirmed`、`failed`，`reason` 是原句）、`skipped[].cause`、`notices[]`（寫入成功的 Session 的提醒） |
+| POST     | `/api/backfill/metadata`                         | Agent 回寫已確認的 Session metadata；`failures[].code`（`duplicate_session`、`not_found`、`invalid_path`、`commit_unconfirmed`、`failed`，`reason` 是原句）、`skipped[].cause`、`notices[]`（寫入成功的 Session 的提醒）；帶 `requestId` 而請求的專案已不能寫入（例如暫停或忽略）時，整批回 `outcome: "skipped"` 與原因，什麼都沒寫入 |
 | GET      | `/api/reports?period=week&date=YYYY-MM-DD`       | 日/週/月/季/年工作報告，可加 `projectId`                                               |
 | GET      | `/api/reports?from=YYYY-MM-DD&to=YYYY-MM-DD`     | 自訂期間工作報告（最長 366 天，`period` 為 `custom`）；`/api/reports/export` 同樣接受 |
 | GET/POST | `/api/reports/synthesis-requests`                | 建立或查詢 Agent 報告提煉請求                                                          |

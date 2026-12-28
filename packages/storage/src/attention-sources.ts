@@ -24,7 +24,7 @@ import {
 } from "./attention-streams.js";
 import type { DoubtedKnowledge } from "./knowledge-doubt.js";
 import { openForks, type UndecidedFork } from "./knowledge-forks.js";
-import { hasKnowledgeWithAppliesTo, readStalenessAsKept, type StalenessState } from "./knowledge-staleness.js";
+import { hasKnowledgeWithAppliesTo, readStaleness, type StalenessState } from "./knowledge-staleness.js";
 import { KNOWLEDGE_PAGE_STATE } from "./projector/knowledge-page-state.js";
 import { projectionReadState } from "./projector/read-gate.js";
 import { mergedInKeyOrder } from "./query/keyset.js";
@@ -327,7 +327,7 @@ export class AttentionSources {
    */
   private knowledgeParts(streams: readonly AttentionStream[]): KindParts {
     const { projectId } = this.scope;
-    const state = readStalenessAsKept(this.db, projectId === undefined ? "tracked" : [projectId], (found) => found);
+    const state = readStaleness(this.db, projectId === undefined ? "tracked" : [projectId], (found) => found);
     const forks = this.forks();
     const forked = heldRows(
       "knowledge",

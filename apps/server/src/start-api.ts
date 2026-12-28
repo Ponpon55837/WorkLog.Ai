@@ -12,6 +12,7 @@ import { readFileIdentity, sameFileIdentity } from "@work-intelligence/shared/fi
 import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { databasePath as configuredDatabasePath, storeOptions as configuredStoreOptions } from "./config.js";
 import { BackupWorkerClient } from "./backup-worker-client.js";
+import { DeletionCatchUp } from "./deletion-catch-up.js";
 import { defaultUsageScanContext } from "./usage-scan.js";
 import { UsageWorkerClient } from "./usage-worker-client.js";
 import { sweepTransferDirectories, TRANSFER_SWEEP_INTERVAL_MS, transferRoot } from "./transfer-workspace.js";
@@ -252,6 +253,10 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
     return failedStart(new StartApiError("setup", "the API could not be set up"));
   }
 
+  const deletionCatchUp = new DeletionCatchUp(
+    store,
+    new BackupWorkerClient(databasePath, storeOptions.backup, LATEST_SCHEMA_VERSION),
+  );
   const backupCheckMs = 60 * 60 * 1000;
   const initialBackupDelayMs = 60 * 1000;
   let backupTimer: NodeJS.Timeout | undefined;
@@ -291,6 +296,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
       backupIfDue();
     }
     pruneHistory();
+    deletionCatchUp.start();
   }
 
   const listening = new Promise<ApiListening>((resolve, reject) => {
@@ -318,6 +324,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
       );
       transferSweepTimer.unref();
       pruneHistory();
+      deletionCatchUp.start();
       if (process.env.WORK_INTELLIGENCE_BACKUP !== "off") {
         initialBackupTimer = setTimeout(() => {
           initialBackupTimer = undefined;
@@ -343,9 +350,9 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
         clearTimeout(initialBackupTimer);
       },
       closeEventStreams: () => apiHandler.closeEventStreams(),
-      closeBackgroundWork: () => {
+      closeBackgroundWork: async () => {
         apiHandler.discardStagedImports();
-        return closeWorker();
+        await Promise.all([deletionCatchUp.stop(), closeWorker()]);
       },
       closeDatabase: closeStore,
       onBackgroundWorkCloseError: (error) => {

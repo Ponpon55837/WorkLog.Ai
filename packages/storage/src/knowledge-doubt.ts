@@ -17,7 +17,6 @@ import {
   hasKnowledgeWithAppliesTo,
   laterChanges,
   readStaleness,
-  readStalenessAsKept,
   STALE_SQL,
   type StalenessState,
 } from "./knowledge-staleness.js";
@@ -89,10 +88,7 @@ function changeText({ newestChange }: InDoubtKnowledge): string | undefined {
 }
 
 export class KnowledgeDoubtReader {
-  public constructor(
-    private readonly db: DatabaseSync,
-    private readonly readOnly: boolean,
-  ) {}
+  public constructor(private readonly db: DatabaseSync) {}
 
   /** Of one tracked project, or of every one; the oldest Knowledge first. */
   public inDoubt(projectId?: string): InDoubtResult {
@@ -113,11 +109,11 @@ export class KnowledgeDoubtReader {
 
   /** The active Knowledge among `ids`, for a caller whose transaction has the snapshot, after its own try to catch up. */
   public itemsOf(ids: readonly string[]): InDoubtKnowledge[] {
-    return ids.length === 0 ? [] : readStalenessAsKept(this.db, "tracked", (state) => this.rows(ids, state));
+    return ids.length === 0 ? [] : readStaleness(this.db, "tracked", (state) => this.rows(ids, state));
   }
 
   private read<T>(projectId: string | undefined, read: (state: StalenessState) => T): T {
-    return readStaleness(this.db, projectId === undefined ? "tracked" : [projectId], this.readOnly, read);
+    return readStaleness(this.db, projectId === undefined ? "tracked" : [projectId], read);
   }
 
   /** Every Knowledge with a report against it, each checked once: the reports against are few. */
@@ -197,7 +193,7 @@ export class KnowledgeDoubtReader {
     if (items.length === 0) return new Map();
     const list = items.map((item) => item.id);
     const projects = [...new Set(items.map((item) => item.projectId))];
-    return readStaleness(this.db, projects, this.readOnly, ({ pending, told }) => {
+    return readStaleness(this.db, projects, ({ pending, told }) => {
       const later = told ? laterChanges(this.db, list) : new Map<string, never>();
       const bodies = new Map(
         (

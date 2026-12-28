@@ -9,7 +9,10 @@ import {
   isDriveRelativePath,
   isReservedName,
   resolveDatabasePath,
-  stagingDirectoryOwner,
+  isOwnStagingDirectory,
+  isStagingDirectoryName,
+  stagingDirectoryInUse,
+  stagingDirectoryNameFor,
 } from "../../packages/shared/src/database-path.js";
 
 const posixOptions = {
@@ -77,12 +80,40 @@ describe("drive-relative detection", () => {
 describe("names beside a database", () => {
   it("reads the owner of a staging directory from its name and nothing else", () => {
     const id = "0badc0de-0000-4000-8000-000000000001";
-    expect(stagingDirectoryOwner(`.wi-4242-${id}.tmp`)).toBe(4242);
+    const asked: number[] = [];
+    const inUse = (name: string) => stagingDirectoryInUse(name, (processId) => asked.push(processId) > 0);
+    expect(inUse(`.wi-4242-${id}.tmp`)).toBe(true);
+    expect(asked).toEqual([4242]);
     // Not staging directories: no id, another prefix, a pid of 0, one past the safe integers.
-    expect(stagingDirectoryOwner(".wi-4242.tmp")).toBeUndefined();
-    expect(stagingDirectoryOwner(`wi-4242-${id}.tmp`)).toBeUndefined();
-    expect(stagingDirectoryOwner(`.wi-0-${id}.tmp`)).toBeUndefined();
-    expect(stagingDirectoryOwner(`.wi-9007199254740992-${id}.tmp`)).toBeUndefined();
+    for (const name of [
+      ".wi-4242.tmp",
+      `wi-4242-${id}.tmp`,
+      `.wi-0-${id}.tmp`,
+      `.wi-0-77-${id}.tmp`,
+      `.wi-9007199254740992-${id}.tmp`,
+    ]) {
+      expect(isStagingDirectoryName(name), name).toBe(false);
+      expect(inUse(name), name).toBe(false);
+    }
+    expect(asked).toEqual([4242]);
+  });
+
+  it("tells the process that made a staging directory from a later one with the same id", () => {
+    const own = stagingDirectoryNameFor("0badc0de000040008000000000000001");
+    const alive = () => true;
+    expect(isStagingDirectoryName(own)).toBe(true);
+    expect(isOwnStagingDirectory(own)).toBe(true);
+    expect(stagingDirectoryInUse(own, alive)).toBe(true);
+
+    // What an earlier holder of this process's id left, and what the parent's id left before the parent had it.
+    for (const processId of [process.pid, process.ppid]) {
+      const left = `.wi-${processId}-1-0badc0de-0000-4000-8000-000000000001.tmp`;
+      expect(isOwnStagingDirectory(left)).toBe(false);
+      expect(stagingDirectoryInUse(left, alive)).toBe(false);
+      // A name of an earlier version does not say when its process started: the id alone decides.
+      const unknown = `.wi-${processId}-0badc0de-0000-4000-8000-000000000001.tmp`;
+      expect(stagingDirectoryInUse(unknown, alive)).toBe(true);
+    }
   });
 
   it("reserves the lock file, side files, kept sets and the old staging name, not the database itself", () => {

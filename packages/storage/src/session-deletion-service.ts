@@ -5,7 +5,7 @@ import { shrinkReviewBases } from "./knowledge-page-progress.js";
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
-import { finishDeletion } from "./projector/maintenance.js";
+import { deletePermanently } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
 import { throughIndex } from "./database-schema.js";
@@ -91,20 +91,20 @@ export class SessionDeletionService {
 
   public deleteSession(sessionId: string): DeleteSessionResult {
     this.assertDeletable(sessionId);
-    if (this.databasePath === ":memory:") {
-      throw new SessionDeletionError("session_backup_failed");
-    }
+    return deletePermanently(this.db, this.projections, () => this.removeSession(sessionId));
+  }
 
+  private removeSession(sessionId: string): Omit<DeleteSessionResult, "fileRewritten"> {
     const backup = {
       kind: "session_deletion" as const,
       options: this.backupOptions,
       failed: () => new SessionDeletionError("session_backup_failed"),
     };
-    let result: Omit<DeleteSessionResult, "fileRewritten">;
     try {
-      result = runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
+      return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
         const session = this.assertDeletable(sessionId);
         const backupFileName = backUp();
+        if (!backupFileName) throw new SessionDeletionError("session_backup_failed");
         const counts = makeDeletionCounts(this.db, sessionId);
         // Read before the items go: these are the requests this Session's items are leaving.
         const shrunk = ITEM_REQUEST_KINDS.map((kind) => ({
@@ -166,8 +166,6 @@ export class SessionDeletionService {
       }
       throw new SessionDeletionError("session_delete_failed");
     }
-
-    return { ...result, fileRewritten: finishDeletion(this.db, this.projections) };
   }
 
   /** Re-run inside the transaction: the Session may have been restored or cited since the first check. */

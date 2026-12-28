@@ -238,7 +238,8 @@ export const useReportsStore = defineStore("reports", () => {
   const deleteSynthesisMutation = useMutation({
     mutation: (summaryId: string) => useApi().client.deleteReportSummary(summaryId),
     onSuccess: async (result) => {
-      if (result.outcome !== "report_summary_deleted") return;
+      // Not found: another window removed it, and the list here still shows it.
+      if (result.outcome === "skipped") return;
       await Promise.allSettled([queryCache.invalidateQueries({ key: queryKeys.reports.synthesis })]);
     },
   });

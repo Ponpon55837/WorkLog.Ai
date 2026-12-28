@@ -49,6 +49,13 @@ export interface FileReportTables {
   knowledge_feedback: ProjectDataRow[];
 }
 
+/** The counted reports of one Knowledge taken together. */
+export interface ReportTotals {
+  confirmed: number;
+  contradicted: number;
+  lastContradictedAt: string | null;
+}
+
 interface Fact {
   id: string;
   session: string | null;
@@ -76,10 +83,32 @@ export function COUNTED_FEEDBACK_SQL(alias: string): string {
  * time(f) of a report not withdrawn, NULL when its Session is voided or gone: one search answers both. `completed_at`
  * is never NULL, and a report without a Session is a person's.
  */
-export function VALID_TIME_SQL(alias: string): string {
+function VALID_TIME_SQL(alias: string): string {
   return `CASE WHEN ${alias}.session_id IS NULL THEN ${alias}.occurred_at
     ELSE (SELECT finished.completed_at FROM ${throughIndex("sqlite_autoindex_sessions_1", "finished")}
       WHERE finished.id = ${alias}.session_id AND finished.voided_at IS NULL) END`;
+}
+
+/** time(f) of a counted report, NULL for any other: a report whose Session is voided or gone has no valid time. */
+export function COUNTED_TIME_SQL(alias: string): string {
+  return `CASE WHEN ${alias}.reversed_at IS NULL AND NOT (${CONFLICTED_FEEDBACK_SQL(alias)}) THEN ${VALID_TIME_SQL(alias)} END`;
+}
+
+/**
+ * `ReportTotals` of the Knowledge whose id is `knowledgeId`, over its reports that `which` keeps (alias `report`), as one
+ * JSON array for `parseReportTotals`: one range of the feedback index, with no grouping.
+ */
+export function REPORT_TOTALS_SQL(knowledgeId: string, which = "TRUE"): string {
+  return `(SELECT json_array(COUNT(*) FILTER (WHERE report.kind <> 'contradicted'),
+              COUNT(*) FILTER (WHERE report.kind = 'contradicted'),
+              MAX(${VALID_TIME_SQL("report")}) FILTER (WHERE report.kind = 'contradicted'))
+     FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "report")}
+     WHERE report.knowledge_id = ${knowledgeId} AND ${which} AND ${COUNTED_FEEDBACK_SQL("report")})`;
+}
+
+export function parseReportTotals(json: string): ReportTotals {
+  const [confirmed, contradicted, lastContradictedAt] = JSON.parse(json) as [number, number, string | null];
+  return { confirmed, contradicted, lastContradictedAt };
 }
 
 /** The reports of the Knowledge row `knowledge` not withdrawn, under `alias`. Ends in a WHERE clause. */

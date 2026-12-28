@@ -134,9 +134,10 @@ import {
   DIGEST_OPEN_ITEMS,
   databaseUnavailableMessage,
   databaseUnavailableReason,
-  type DatabaseUnavailableReason,
   isDatabaseBusyError,
   DATABASE_SCHEMA_CHANGED_CODE,
+  DATABASE_UNAVAILABLE_CODES,
+  SAVE_WAIT_MS,
   toSessionDigest,
   toSessionDigests,
   agentContextFrameLength,
@@ -313,11 +314,6 @@ const RECALL_MATCHED_IN_LIMIT = 4;
 const OUTSTANDING_ITEM_TEXT_LENGTH = 4_000;
 /** The widest `openItems` a Session digest can hold: a control character takes six characters of JSON. */
 const WIDEST_OPEN_ITEMS = Array.from({ length: DIGEST_OPEN_ITEMS }, () => "\u0001".repeat(DIGEST_ITEM_LENGTH));
-const DATABASE_UNAVAILABLE_CODES: Record<DatabaseUnavailableReason, string> = {
-  busy: "DATABASE_BUSY",
-  read_only: "DATABASE_READ_ONLY",
-  disk_full: "DATABASE_DISK_FULL",
-};
 const SOURCE_SUPPORT_TOOLS = new Set(["work_recall", "work_search", "work_get_context"]);
 const SOURCE_SUPPORT_GUIDANCE =
   "After reading the full source, cite it only if it directly supports the answer; otherwise say 資料不足 and do not infer from wording, confidence, rank, or recency.";
@@ -722,7 +718,7 @@ function failureResponse(error: unknown) {
     isError: true,
     ...textResult({
       code: DATABASE_UNAVAILABLE_CODES[unavailable],
-      error: databaseUnavailableMessage(unavailable),
+      error: databaseUnavailableMessage(unavailable, error),
     }),
   };
 }
@@ -738,6 +734,9 @@ function auditRead(store: WorkIntelligenceStore, input: Parameters<WorkIntellige
 
 function startupFailureInstructions(failure: McpStartupFailure | undefined, retried: boolean): string {
   if (!failure) return "";
+  if (retried && failure.code === "DATABASE_BUSY") {
+    return ` The database is not open yet (${failure.code}): ${failure.message} The first tool call opens it. Each tool call tries to open the database again, and may wait up to ${SAVE_WAIT_MS / 1000} seconds.`;
+  }
   const recovery =
     retried && isTransientStartupFailure(failure)
       ? "Each tool call tries to open the database again; retry after the user resolves it."
@@ -767,9 +766,14 @@ export function createWorkIntelligenceMcpServer(
   const segmentObserver = new SegmentObserver<SeenHead>();
   const connectionId = randomUUID();
 
-  function resolveStore(): StoreResolution {
-    if (access) return access.resolve();
+  async function resolveStore(deadline: number): Promise<StoreResolution> {
+    if (access) return access.resolve(deadline);
     return startupFailure ? { failure: startupFailure } : { store };
+  }
+
+  /** `write` after the wait for another process's announced long write. */
+  function save(deadline: number, write: () => unknown): Promise<unknown> {
+    return store.enterWrite(() => store.withCompatibleSchema(schemaVersion, write), deadline);
   }
 
   function registerStoreTool<S extends z.ZodType, O extends object>(
@@ -790,7 +794,8 @@ export function createWorkIntelligenceMcpServer(
       validationNotes: definition.validationNotes,
       annotations: { title: definition.title, ...definition.annotations },
       invoke: async (input: unknown) => {
-        const resolved = resolveStore();
+        const deadline = performance.now() + SAVE_WAIT_MS;
+        const resolved = await resolveStore(deadline);
         if ("failure" in resolved) {
           return {
             isError: true,
@@ -915,7 +920,7 @@ export function createWorkIntelligenceMcpServer(
           const observed = definition.observe?.(parsed.data) as O;
           const stored = readOnly
             ? (skipped ?? (await definition.run(parsed.data, context, observed)))
-            : store.withCompatibleSchema(schemaVersion, () => definition.run(parsed.data, context, observed));
+            : await save(deadline, () => definition.run(parsed.data, context, observed));
           // A range the store refuses is invalid input, reported like a schema refusal (the same rule, its own clock).
           if (typeof stored === "object" && stored !== null && isCalendarRangeIssue(stored)) {
             const invalidResponse = {
@@ -990,7 +995,8 @@ export function createWorkIntelligenceMcpServer(
             audited = true;
           }
           return response;
-        } catch (error) {
+        } catch (cause) {
+          const error = store.explainFailure(cause);
           const failure = failureResponse(error);
           // A failure after the read was audited must not add a second row.
           if (readOnly && !audited) {
@@ -1172,7 +1178,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_agent_review_context", {
     title: "Get Agent review context",
     description:
-      "Start processing an Agent review request (the newest open one of projectRoot, or requestId) and return one page of its snapshot items, filled up to the answer's size (about 24,000 characters), so its item count varies: decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state and overlaps. The first page (no cursor) also carries existingKnowledge (titles grouped by status and kind, at most 12,000 characters). Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once. A completeness that names the candidates.overlap window means the overlaps compared only the newest 1,000 records. truncated fields need work_get_session. " +
+      "Start processing an Agent review request (the newest open one of projectRoot, or requestId) and return one page of its snapshot items, filled up to the answer's size (about 24,000 characters): decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state and overlaps. The first page (no cursor) also carries existingKnowledge (titles grouped by status and kind, at most 12,000 characters). Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once. A completeness that names the candidates.overlap window means the overlaps compared only the newest 1,000 records. truncated fields need work_get_session. When the database is busy, call once again as is. " +
       agentReviewContract(language),
     inputShape: agentReviewContextQuerySchemaBase.shape,
     schema: agentReviewContextQuerySchema,
@@ -1200,7 +1206,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_submit_agent_review_verdicts", {
     title: "Submit Agent review verdicts",
     description:
-      "Submit up to 50 evidence-based verdicts for a request's snapshot items; they apply directly, changing the review state of existing decisions, candidates and Knowledge (promote, accept and supersede create Knowledge; archive and supersede archive it), and the previous state stays in audit history. The receipt names a verdict by its 0-based position: results, knowledgeOutcome, knowledgeReason and warnings (convention_withdrawn: tell the user) are code → positions, knowledgeIds is position → created Knowledge. A replay (duplicate: true) returns the first result, without redactions. " +
+      "Submit up to 50 evidence-based verdicts for a request's snapshot items; they apply directly, changing the review state of existing decisions, candidates and Knowledge (promote, accept and supersede create Knowledge; archive and supersede archive it), and the previous state stays in audit history. The receipt names a verdict by its 0-based position: results, knowledgeOutcome, knowledgeReason and warnings (convention_withdrawn: tell the user) are code → positions, knowledgeIds is position → created Knowledge. A replay (duplicate: true) returns the first result, without redactions. Refused as index_behind, nothing is stored: resend the same verdicts and key later. " +
       agentReviewContract(language),
     inputShape: submitAgentReviewVerdictsInputSchemaBase.shape,
     schema: submitAgentReviewVerdictsInputSchema,
@@ -1455,7 +1461,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_context", {
     title: "Get work context",
     description:
-      'Return recent tracked-project digests, metadataFollowUps counts, pending Agent requests, server clock and MCP build status. pendingRequests.knowledgePages lists at most 10 pages to update, knowledgePagesOmitted: the rest; knowledgePagesCompleteness present means still being organised, not none. pendingOutstandingItems lists at most 5 pending nextSteps items (source Session id, title, completion time, text capped at 500 characters) with total/omitted/truncation counts; work_list_outstanding_items walks the complete list by cursor, completed and not_needed too. Pass task and/or paths for task-first relevant Knowledge, decisions, Sessions with open items, hotspots and matching Knowledge-page sections. Pass the files you plan to change as paths at the start, and again (or use work_get_file_history) when more become known: Knowledge scoped to files (appliesTo) is matched by paths; without paths, only Knowledge covering files similar Sessions changed is offered as inferred supplements (not evidence). conventions (at most 5: id, title) are user-confirmed: read them with work_get_knowledge_history before planning. relevant.outstandingItems holds at most 5 ranked pointers (id, sourceSessionId, text up to 240 characters) with total/omitted counts. linkedSessionIds (Sessions you will link) adds relevant.continuedOutstandingItems, their pending items. relevant.confidence is "none", "low" or "high" by how well results match query or paths; when "none", relevant.knowledge and relevant.sessions are empty and no evidence. relevant.knowledgeConfidence rates Knowledge alone; "none" does not mean none applies. The answer is size-capped: check omitted, whose readWith names the read tool (work_recall types, work_get_session, work_search_knowledge, or work_get_knowledge_page_context; reading-records guide). With projectRoot this is the tracking check: a tracked project returns tracked: true and context; any other root only outcome "skipped", tracked: false, reason and server, no project data (an unregistered root may add matchingProjects).',
+      'Return recent tracked-project digests, metadataFollowUps counts, pending Agent requests, server clock and MCP build status. pendingRequests.knowledgePages lists at most 10 pages to update, morePagesWaiting: the rest; knowledgePagesCompleteness present means still being organised, not none. pendingOutstandingItems lists at most 5 pending nextSteps items (source Session id, title, completion time, text capped at 500 characters) with total/omitted/truncation counts; work_list_outstanding_items walks the complete list by cursor, completed and not_needed too. Pass task and/or paths for task-first relevant Knowledge, decisions, Sessions with open items, hotspots and matching Knowledge-page sections. Pass the files you plan to change as paths at the start, and again (or use work_get_file_history) when more become known: Knowledge scoped to files (appliesTo) is matched by paths; without paths, only Knowledge covering files similar Sessions changed is offered as inferred supplements (not evidence). conventions (at most 5: id, title) are user-confirmed: read them with work_get_knowledge_history before planning. relevant.outstandingItems holds at most 5 ranked pointers (id, sourceSessionId, text up to 240 characters) with total/omitted counts. linkedSessionIds (Sessions you will link) adds relevant.continuedOutstandingItems, their pending items. relevant.confidence is "none", "low" or "high" by how well results match query or paths; when "none", relevant.knowledge and relevant.sessions are empty and no evidence. relevant.knowledgeConfidence rates Knowledge alone; "none" does not mean none applies. The answer is size-capped: check omitted, whose readWith names the read tool (work_recall types, work_get_session, work_search_knowledge, or work_get_knowledge_page_context; reading-records guide). With projectRoot this is the tracking check: a tracked project returns tracked: true and context; any other root only outcome "skipped", tracked: false, reason and server, no project data (an unregistered root may add matchingProjects).',
     inputShape: contextQuerySchema.shape,
     schema: contextQuerySchema,
     annotations: READ_ONLY,
@@ -1706,7 +1712,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_knowledge_candidate_context", {
     title: "Get Knowledge candidate context",
     description:
-      "Start processing a Knowledge candidate request (the newest open one of projectRoot, or requestId) and return its source Sessions within one answer (about 24,000 characters): each Session's stored item counts (sections), as much of workSummary (decisions, then outcomes, then nextSteps) as its share holds, or the start of its summary when all three are empty, and hasHandoff. A Session marked truncated is incomplete: read it in full with work_get_session (view handoff, also for scope and verification) before proposing candidates from it. unlistedSessionCount and unavailableSessionCount (voided) count the sources not shown. Plus existingKnowledge: titles grouped by status (active, archived, rejected, proposed) and kind, covering the project's Knowledge, rejected candidates and candidates still proposed from earlier requests, so proposals neither repeat nor revive them. Failed or interrupted requests can be processed again. " +
+      "Start processing a Knowledge candidate request (the newest open one of projectRoot, or requestId) and return its source Sessions within one answer (about 24,000 characters): each Session's stored item counts (sections), as much of workSummary (decisions, then outcomes, then nextSteps) as its share holds, or the start of its summary when all three are empty, and hasHandoff. A Session marked truncated is incomplete: read it in full with work_get_session (view handoff, also for scope and verification) before proposing candidates from it. unlistedSessionCount and unavailableSessionCount (voided) count the sources not shown. Plus existingKnowledge: titles by status (active, archived, rejected, proposed) and kind, with rejected candidates and those still proposed from earlier requests, so proposals neither repeat nor revive them. Failed or interrupted requests can be processed again; when the database is busy, call once again as is. " +
       implementationDetail,
     inputShape: knowledgeCandidateContextQuerySchemaBase.shape,
     schema: knowledgeCandidateContextQuerySchema,
@@ -2124,7 +2130,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_apply_metadata_backfill", {
     title: "Apply session metadata backfill",
     description:
-      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, with the context's requestId; it completes once no gap is left. Updates are policy-gated and create no Session; duplicate sessionIds are returned as failures after the first occurrence is processed. Receipt: code → 0-based places in updates (project_changed: resend). " +
+      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, with the context's requestId; it completes once no gap is left. Updates are policy-gated and create no Session; duplicate sessionIds are returned as failures after the first occurrence is processed. Receipt: code → 0-based places in updates (project_changed: resend). outcome skipped: the whole batch, nothing written. " +
       implementationDetail +
       " " +
       metadataBackfillContract,

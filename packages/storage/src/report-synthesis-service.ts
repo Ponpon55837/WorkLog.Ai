@@ -55,8 +55,7 @@ import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
-import { failStalledRequests, markRead, type RequestQueue } from "./stalled-requests.js";
-import { runImmediateTransaction as runImmediateSqlTransaction, runReadTransaction } from "./sqlite-transaction.js";
+import { failStalledRequests, readContext, type RequestQueue } from "./stalled-requests.js";
 import { redactFields } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
@@ -79,7 +78,8 @@ import {
   reportGroupUnreplaced,
   type ReportGroup,
 } from "./report-versions.js";
-import { refusal } from "./policy-helper.js";
+import { refusal, type Refusal } from "./policy-helper.js";
+import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 
 type ReportReaderOptions = {
   period: ReportPeriod;
@@ -98,7 +98,8 @@ type ReportReaderOptions = {
 interface ReportSynthesisStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
   checkProjectById(projectId: string): PolicyDecision;
-  getReport(options: ReportReaderOptions): ReportQueryResult;
+  /** In the caller's transaction, after it tried to catch the path index up. */
+  readReport(options: ReportReaderOptions): ReportQueryResult;
   listReportIds(options: { completedIn: ClosedCalendarRange; projectId?: string }): string[];
   walkReportSources: SessionRepository["walkReportSources"];
   countReportSources: SessionRepository["countReportSources"];
@@ -395,14 +396,31 @@ export class ReportSynthesisService {
 
   /** A list's project scope refused (unregistered, or not tracked for reports), or undefined when it may be read. */
   private skippedScope(projectId: string | undefined): SkippedReportResult | undefined {
-    if (!projectId) return undefined;
-    const project = this.store.getProjectById(projectId);
-    if (!project) {
-      return refusal(undefined, { projectId }, "Project is not registered.");
-    }
-    const decision = this.store.checkProjectById(project.id);
-    if (decision.allowed && decision.project) return undefined;
-    return refusal(decision, { projectId: project.id }, "Project reporting is not enabled for this tracking state.");
+    const scope = this.writeScope(projectId);
+    return "outcome" in scope ? scope : undefined;
+  }
+
+  /** What a write of a report is for: its project or every one, or the answer that refuses the project. */
+  private writeScope(
+    projectId: string | null | undefined,
+  ): WriteScope<{ projectId: string }> | Refusal<{ projectId: string }> {
+    if (!projectId) return EVERY_PROJECT;
+    const decision = this.store.checkProjectById(projectId);
+    return decision.allowed ? forProject(decision) : refusal(decision, { projectId });
+  }
+
+  /** The one way a stored request is written: under the lock, its project asked again and stale requests recovered. */
+  private writeRequest<Answer>(
+    requestId: string,
+    write: (row: ReportSynthesisRequestRow) => Answer,
+  ): Answer | Refusal<{ projectId: string }> | ReportSynthesisRequestNotFoundResult {
+    const scope = this.requestScope(requestId);
+    if ("outcome" in scope) return scope;
+    return writeFor(this.db, scope, UNDER_LOCK, () => {
+      this.recoverStaleReportSynthesisRequests();
+      const row = this.readRequest(requestId);
+      return row ? write(row) : { outcome: "not_found" as const, requestId };
+    });
   }
 
   /** The partitions and checks of a request list: the project and status seek, the scope and report dates checked. */
@@ -440,14 +458,16 @@ export class ReportSynthesisService {
       .get(requestId) as ReportSynthesisRequestRow | undefined;
   }
 
-  /** The status alone: a request's row holds every source id, which the context read then reads once. */
-  private statusOf(requestId: string): string | undefined {
+  /** The scope of a stored request. Its project alone is read: its row holds every source id. */
+  private requestScope(
+    requestId: string,
+  ): WriteScope<{ projectId: string }> | Refusal<{ projectId: string }> | ReportSynthesisRequestNotFoundResult {
     const row = this.db
       .prepare(
-        `SELECT r.status FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")} WHERE r.id = ?`,
+        `SELECT r.project_id FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")} WHERE r.id = ?`,
       )
-      .get(requestId) as { status: string } | undefined;
-    return row?.status;
+      .get(requestId) as { project_id: string | null } | undefined;
+    return row ? this.writeScope(row.project_id) : { outcome: "not_found", requestId };
   }
 
   private readRequestByKey(idempotencyKey: string): ReportSynthesisRequestRow | undefined {
@@ -607,36 +627,23 @@ export class ReportSynthesisService {
   }
 
   public createReportSynthesisRequest(input: CreateReportSynthesisRequestInput): CreateReportSynthesisRequestResult {
-    let project: ProjectRecord | undefined;
-    if (input.projectId) {
-      project = this.store.getProjectById(input.projectId);
-      if (!project) {
-        return refusal(undefined, { projectId: input.projectId }, "Project is not registered.");
-      }
-      const decision = this.store.checkProjectById(project.id);
-      if (!decision.allowed || !decision.project) {
-        return refusal(
-          decision,
-          { projectId: project.id },
-          "Project reporting is not enabled for this tracking state.",
-        );
-      }
-    }
-
-    // The calendar is computed here, once, and stored: the Agent's context, the Session list and the saved summary read
-    // the same instants later, whatever zone rules the reading process has.
-    const timeZone = readingZone(input.timeZone);
-    const resolved = resolveSynthesisRange(input, timeZone);
-    if (isCalendarRangeIssue(resolved)) return resolved;
-    const { period, range, instants } = resolved;
-    const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
-
-    return runImmediateSqlTransaction(this.db, () => {
+    const scope = this.writeScope(input.projectId);
+    if ("outcome" in scope) return scope;
+    return writeFor(this.db, scope, UNDER_LOCK, (): CreateReportSynthesisRequestResult => {
       this.recoverStaleReportSynthesisRequests();
+      const projectId = input.projectId || null;
+      // The calendar is computed here, once, and stored: the Agent's context, the Session list and the saved summary read
+      // the same instants later, whatever zone rules the reading process has.
+      const timeZone = readingZone(input.timeZone);
+      const resolved = resolveSynthesisRange(input, timeZone);
+      if (isCalendarRangeIssue(resolved)) return resolved;
+      const { period, range, instants } = resolved;
+      const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
+
       const existingRow = this.readRequestByKey(idempotencyKey);
       if (existingRow) {
         // A key names one request; another scope, period, date or calendar is neither returned nor a duplicate.
-        if (existingRow.project_id !== (project?.id ?? null) || !this.sameStatedRequest(existingRow, input, resolved)) {
+        if (existingRow.project_id !== projectId || !this.sameStatedRequest(existingRow, input, resolved)) {
           return {
             outcome: "idempotency_conflict",
             idempotencyKey,
@@ -653,7 +660,7 @@ export class ReportSynthesisService {
       const row = this.insertRequest({
         id: randomUUID(),
         idempotencyKey,
-        projectId: project?.id ?? null,
+        projectId,
         period,
         range: { from: range.from, to: range.to },
         timeZone: range.timeZone,
@@ -800,26 +807,10 @@ export class ReportSynthesisService {
 
   public getReportSynthesisRequest(requestId: string): ReportSynthesisRequestLookupResult {
     this.recoverStaleReportSynthesisRequests();
-    const row = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
-         WHERE r.id = ?`,
-      )
-      .get(requestId) as ReportSynthesisRequestRow | undefined;
-    if (!row) {
-      return { outcome: "not_found", requestId };
-    }
-    if (row.project_id) {
-      const decision = this.store.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(
-          decision,
-          { projectId: row.project_id },
-          "Project reporting is not enabled for this tracking state.",
-        );
-      }
-    }
+    const row = this.readRequest(requestId);
+    if (!row) return { outcome: "not_found", requestId };
+    const skipped = this.skippedScope(row.project_id ?? undefined);
+    if (skipped) return skipped;
     const { first, count } = this.requestVersions(row);
     const result: ReportSynthesisRequestDetailResult = {
       outcome: "report_synthesis_request_detail",
@@ -841,57 +832,34 @@ export class ReportSynthesisService {
     requestId: string,
     options: { timeZone?: string } = {},
   ): RetryReportSynthesisRequestResult {
-    runImmediateSqlTransaction(this.db, () => this.recoverStaleReportSynthesisRequests());
-    const row = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
-         WHERE r.id = ?`,
-      )
-      .get(requestId) as ReportSynthesisRequestRow | undefined;
-    if (!row) {
-      return { outcome: "not_found", requestId };
-    }
-
-    if (row.project_id) {
-      const decision = this.store.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(
-          decision,
-          { projectId: row.project_id },
-          "Project reporting is not enabled for this tracking state.",
-        );
+    return this.writeRequest(requestId, (row): RetryReportSynthesisRequestResult => {
+      const request = toReportSynthesisRequest(row);
+      if (request.status !== "failed" && request.status !== "cancelled") {
+        return {
+          outcome: "report_synthesis_retry_rejected",
+          requestId,
+          status: request.status,
+          reason:
+            request.status === "processing"
+              ? "The report synthesis request is still processing. Wait for the timeout recovery or let the Agent finish before retrying."
+              : "Only failed or cancelled report synthesis requests can be retried.",
+        };
       }
-    }
 
-    const request = toReportSynthesisRequest(row);
-    if (request.status !== "failed" && request.status !== "cancelled") {
-      return {
-        outcome: "report_synthesis_retry_rejected",
-        requestId,
-        status: request.status,
-        reason:
-          request.status === "processing"
-            ? "The report synthesis request is still processing. Wait for the timeout recovery or let the Agent finish before retrying."
-            : "Only failed or cancelled report synthesis requests can be retried.",
-      };
-    }
-
-    const range = { from: row.range_from, to: row.range_to };
-    const stored = storedCalendar(row);
-    const timeZone = stored?.timeZone ?? readingZone(options.timeZone);
-    const instants = stored ? [...stored.instants] : reportCalendarInstants(timeZone, row.period, range);
-    if (!instants) {
-      return {
-        outcome: "report_synthesis_retry_rejected",
-        requestId,
-        status: request.status,
-        reason: "The request's period is too early to have a calendar.",
-      };
-    }
-    const nextId = retryRequestId(row.id);
-    const retryKey = retryIdempotencyKey(row.id);
-    return runImmediateSqlTransaction(this.db, (): RetryReportSynthesisRequestResult => {
+      const range = { from: row.range_from, to: row.range_to };
+      const stored = storedCalendar(row);
+      const timeZone = stored?.timeZone ?? readingZone(options.timeZone);
+      const instants = stored ? [...stored.instants] : reportCalendarInstants(timeZone, row.period, range);
+      if (!instants) {
+        return {
+          outcome: "report_synthesis_retry_rejected",
+          requestId,
+          status: request.status,
+          reason: "The request's period is too early to have a calendar.",
+        };
+      }
+      const nextId = retryRequestId(row.id);
+      const retryKey = retryIdempotencyKey(row.id);
       // A request is retried once: the retry's key is a function of the retried request, so the transition below
       // changes a row only while no retry of it exists, and the key's UNIQUE constraint backs that up.
       const superseded = this.db
@@ -943,43 +911,20 @@ export class ReportSynthesisService {
   }
 
   public cancelReportSynthesisRequest(requestId: string): CancelReportSynthesisRequestResult {
-    this.recoverStaleReportSynthesisRequests();
-    const row = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
-         WHERE r.id = ?`,
-      )
-      .get(requestId) as ReportSynthesisRequestRow | undefined;
-    if (!row) {
-      return { outcome: "not_found", requestId };
-    }
-
-    if (row.project_id) {
-      const decision = this.store.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(
-          decision,
-          { projectId: row.project_id },
-          "Project reporting is not enabled for this tracking state.",
-        );
+    return this.writeRequest(requestId, (row): CancelReportSynthesisRequestResult => {
+      const request = toReportSynthesisRequest(row);
+      if (request.status === "cancelled") {
+        return { outcome: "report_synthesis_request_cancelled", duplicate: true, request };
       }
-    }
+      if (request.status !== "pending" && request.status !== "processing") {
+        return {
+          outcome: "report_synthesis_cancel_rejected",
+          requestId,
+          status: request.status,
+          reason: "只有等待 Agent 處理或 Agent 處理中的報告提煉可以取消。",
+        };
+      }
 
-    const request = toReportSynthesisRequest(row);
-    if (request.status === "cancelled") {
-      return { outcome: "report_synthesis_request_cancelled", duplicate: true, request };
-    }
-    if (request.status !== "pending" && request.status !== "processing") {
-      return {
-        outcome: "report_synthesis_cancel_rejected",
-        requestId,
-        status: request.status,
-        reason: "只有等待 Agent 處理或 Agent 處理中的報告提煉可以取消。",
-      };
-    }
-
-    runImmediateSqlTransaction(this.db, () =>
       this.db
         .prepare(
           `UPDATE report_synthesis_requests
@@ -987,90 +932,40 @@ export class ReportSynthesisService {
            completed_at = ${advancedAtSql("report_synthesis_requests", "@now")}
          WHERE id = ? AND status IN ('pending', 'processing')`,
         )
-        .run({ now: nowIso() }, "使用者取消這次報告提煉；既有摘要與歷史版本保留。", requestId),
-    );
-    const nextRow = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
+        .run({ now: nowIso() }, "使用者取消這次報告提煉；既有摘要與歷史版本保留。", requestId);
+      const nextRow = this.db
+        .prepare(
+          `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
          FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
          WHERE r.id = ?`,
-      )
-      .get(requestId) as ReportSynthesisRequestRow | undefined;
-    if (!nextRow) {
-      return { outcome: "not_found", requestId };
-    }
-    const nextRequest = toReportSynthesisRequest(nextRow);
-    if (nextRequest.status !== "cancelled") {
+        )
+        .get(requestId) as ReportSynthesisRequestRow;
       return {
-        outcome: "report_synthesis_cancel_rejected",
-        requestId,
-        status: nextRequest.status,
-        reason: "這次報告提煉已在取消前被其他流程更新，請重新整理狀態。",
+        outcome: "report_synthesis_request_cancelled",
+        duplicate: false,
+        request: toReportSynthesisRequest(nextRow),
       };
-    }
-    return { outcome: "report_synthesis_request_cancelled", duplicate: false, request: nextRequest };
+    });
   }
 
   public getReportSynthesisContext(options: ReportSynthesisContextQuery): ReportSynthesisContextQueryResult {
-    this.recoverStaleReportSynthesisRequests();
-    // Only the claim needs the write lock. A status never returns to pending, so a later read cannot need to claim.
-    if (this.statusOf(options.requestId) === "pending") {
-      return runImmediateSqlTransaction(this.db, () => this.readContext(options));
-    }
-    const result = runReadTransaction(this.db, () => this.readContext(options));
-    if (result.outcome === "report_context") markRead(this.db, SYNTHESIS_REQUESTS, options.requestId);
-    return result;
+    const { requestId } = options;
+    const scope = this.requestScope(requestId);
+    if ("outcome" in scope) return scope;
+    return readContext(
+      this.db,
+      SYNTHESIS_REQUESTS,
+      scope,
+      requestId,
+      (now) => this.claim(requestId, now),
+      () => this.contextOf(options),
+    );
   }
 
-  public saveReportSummary(input: SaveReportSummaryInput): SaveReportSummaryResult {
-    this.recoverStaleReportSynthesisRequests();
-    const row = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
-         WHERE r.id = ?`,
-      )
-      .get(input.requestId) as ReportSynthesisRequestRow | undefined;
-    if (!row) {
-      return { outcome: "not_found", requestId: input.requestId };
-    }
-
-    if (row.project_id) {
-      const decision = this.store.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(
-          decision,
-          { projectId: row.project_id },
-          "Project reporting is not enabled for this tracking state.",
-        );
-      }
-    }
-
-    const sanitizedInput = redactFields(
-      {
-        title: input.title.trim(),
-        executiveSummary: input.executiveSummary.trim(),
-        themes: input.themes ?? [],
-        highlights: input.highlights,
-        verification: input.verification ?? [],
-        comparison: input.comparison ?? [],
-        risks: input.risks,
-        decisions: input.decisions,
-        nextSteps: input.nextSteps,
-        generatedByAgent: input.generatedByAgent.trim(),
-        generatedByModel: input.generatedByModel?.trim(),
-        promptVersion: input.promptVersion.trim(),
-      },
-      reportBlockShapes(),
-    );
-
-    if (row.status !== "pending" && row.status !== "processing") {
-      return this.publishedAnswer(row, sanitizedInput.redactions);
-    }
-
-    const request = toReportSynthesisRequest(row);
+  /** The Sessions a summary cites, each once; throws for one its request did not name or a report may not show. */
+  private citedSources(request: ReportSynthesisRequest, cited: readonly string[]): string[] {
     const allowedSourceIds = new Set(request.sourceSessionIds);
-    const sourceSessionIds = [...new Set(input.sourceSessionIds)];
+    const sourceSessionIds = [...new Set(cited)];
     const invalidSourceId = sourceSessionIds.find((sessionId) => !allowedSourceIds.has(sessionId));
     if (invalidSourceId) {
       throw new Error(`Summary sourceSessionIds must belong to the synthesis request: ${invalidSourceId}`);
@@ -1079,9 +974,9 @@ export class ReportSynthesisService {
       const trackedCount = this.db
         .prepare(
           `SELECT COUNT(*) AS count
-           FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
-           WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
-             AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)`,
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
+           AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)`,
         )
         .get(idListJson(sourceSessionIds), request.requestedAt, request.requestedAt) as { count: number };
       if (trackedCount.count !== sourceSessionIds.length) {
@@ -1090,38 +985,62 @@ export class ReportSynthesisService {
         );
       }
     }
+    return sourceSessionIds;
+  }
 
-    const topLevelSourceIds = new Set(sourceSessionIds);
-    const incompleteBlocks: ReportSummaryIncompleteSource[] = [];
-    for (const section of REPORT_SECTION_KEYS) {
-      (input[section] ?? []).forEach((block, blockIndex) => {
-        const missingSessionIds = [...new Set(block.sourceSessionIds)].filter((id) => !topLevelSourceIds.has(id));
-        if (missingSessionIds.length > 0) incompleteBlocks.push({ section, blockIndex, missingSessionIds });
-      });
-    }
-    if (incompleteBlocks.length > 0) {
-      return {
-        outcome: "report_summary_sources_incomplete",
-        requestId: request.id,
-        incompleteBlocks,
-        reason:
-          "Every block's sourceSessionIds must also appear in the top-level sourceSessionIds. Nothing was saved and the request is still open: add the listed missingSessionIds to the top-level sourceSessionIds (or remove them from that block; blockIndex is 0-based) and resend with the same requestId.",
-      };
-    }
+  public saveReportSummary(input: SaveReportSummaryInput): SaveReportSummaryResult {
+    return this.writeRequest(input.requestId, (row): SaveReportSummaryResult => {
+      const sanitizedInput = redactFields(
+        {
+          title: input.title.trim(),
+          executiveSummary: input.executiveSummary.trim(),
+          themes: input.themes ?? [],
+          highlights: input.highlights,
+          verification: input.verification ?? [],
+          comparison: input.comparison ?? [],
+          risks: input.risks,
+          decisions: input.decisions,
+          nextSteps: input.nextSteps,
+          generatedByAgent: input.generatedByAgent.trim(),
+          generatedByModel: input.generatedByModel?.trim(),
+          promptVersion: input.promptVersion.trim(),
+        },
+        reportBlockShapes(),
+      );
 
-    const summaryId = randomUUID();
-    const createdAt = nowIso();
-    const published = runImmediateSqlTransaction(this.db, () => {
-      // The check before this transaction is skipped while the database is locked; a request out of time publishes nothing.
-      this.recoverStaleReportSynthesisRequests();
-      // A request publishes once: the state change is the decision, made from the request's own row in this transaction.
-      const completed = this.db
+      if (row.status !== "pending" && row.status !== "processing") {
+        return this.publishedAnswer(row, sanitizedInput.redactions);
+      }
+
+      const request = toReportSynthesisRequest(row);
+      const sourceSessionIds = this.citedSources(request, input.sourceSessionIds);
+      const topLevelSourceIds = new Set(sourceSessionIds);
+      const incompleteBlocks: ReportSummaryIncompleteSource[] = [];
+      for (const section of REPORT_SECTION_KEYS) {
+        (input[section] ?? []).forEach((block, blockIndex) => {
+          const missingSessionIds = [...new Set(block.sourceSessionIds)].filter((id) => !topLevelSourceIds.has(id));
+          if (missingSessionIds.length > 0) incompleteBlocks.push({ section, blockIndex, missingSessionIds });
+        });
+      }
+      if (incompleteBlocks.length > 0) {
+        return {
+          outcome: "report_summary_sources_incomplete",
+          requestId: request.id,
+          incompleteBlocks,
+          reason:
+            "Every block's sourceSessionIds must also appear in the top-level sourceSessionIds. Nothing was saved and the request is still open: add the listed missingSessionIds to the top-level sourceSessionIds (or remove them from that block; blockIndex is 0-based) and resend with the same requestId.",
+        };
+      }
+
+      const summaryId = randomUUID();
+      const createdAt = nowIso();
+      // A request publishes once: this transaction read it as open and closes it.
+      this.db
         .prepare(
           `UPDATE report_synthesis_requests SET status = 'completed', completed_at = ?, failure_reason = NULL
            WHERE id = ? AND status IN ('pending', 'processing')`,
         )
         .run(createdAt, request.id);
-      if (Number(completed.changes) === 0) return false;
       const group = groupOf(
         this.db
           .prepare(`SELECT ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_synthesis_requests WHERE id = ?`)
@@ -1168,21 +1087,14 @@ export class ReportSynthesisService {
          FROM report_summaries s WHERE s.id = ?2`,
       );
       for (const replacedId of replaced) record.run(replacedId, summaryId);
-      return true;
+      const summaryRow = this.db.prepare(SUMMARY_BY_ID).get(summaryId) as ReportSummaryRow;
+      return {
+        outcome: "report_summary_saved",
+        duplicate: false,
+        summary: toReportSummary(summaryRow, true),
+        redactions: sanitizedInput.redactions,
+      };
     });
-
-    if (!published) {
-      const now = this.readRequest(request.id);
-      if (!now) return { outcome: "not_found", requestId: input.requestId };
-      return this.publishedAnswer(now, sanitizedInput.redactions);
-    }
-    const summaryRow = this.db.prepare(SUMMARY_BY_ID).get(summaryId) as ReportSummaryRow;
-    return {
-      outcome: "report_summary_saved",
-      duplicate: false,
-      summary: toReportSummary(summaryRow, true),
-      redactions: sanitizedInput.redactions,
-    };
   }
 
   public getReportSummaryById(summaryId: string): ReportSummary | undefined {
@@ -1278,30 +1190,25 @@ export class ReportSynthesisService {
       return { outcome: "not_found", summaryId };
     }
 
-    if (row.project_id) {
-      const decision = this.store.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(
-          decision,
-          { projectId: row.project_id },
-          "Project reporting is not enabled for this tracking state.",
-        );
-      }
-    }
+    const scope = this.writeScope(row.project_id);
+    if ("outcome" in scope) return scope;
 
     // Any version can be removed. Its records stay: a missing version is passed through, so what replaced it still
     // replaces what it replaced.
-    runImmediateSqlTransaction(this.db, () =>
-      this.db.prepare("DELETE FROM report_summaries WHERE id = ?").run(summaryId),
-    );
-    return { outcome: "report_summary_deleted", summaryId, deleted: true };
+    return writeFor(this.db, scope, UNDER_LOCK, (): DeleteReportSummaryResult => {
+      const deleted = this.db.prepare("DELETE FROM report_summaries WHERE id = ? RETURNING id").get(summaryId);
+      return deleted
+        ? { outcome: "report_summary_deleted", summaryId, deleted: true }
+        : { outcome: "not_found", summaryId };
+    });
   }
 
-  private readContext(options: ReportSynthesisContextQuery): ReportSynthesisContextQueryResult {
+  /** Undefined while the request is pending. */
+  private contextOf(options: ReportSynthesisContextQuery): ReportSynthesisContextQueryResult | undefined {
     const found = this.requestForContext(options.requestId);
     if ("outcome" in found) return found;
     const { request, calendar } = found;
-    if (request.status === "pending") this.claim(request);
+    if (request.status === "pending") return undefined;
 
     const scope = { projectId: request.projectId, requestedAt: request.requestedAt };
     let frame: ReportSynthesisContextFrame = { request };
@@ -1319,30 +1226,9 @@ export class ReportSynthesisService {
   ):
     | { request: ReportSynthesisRequest; calendar: StoredReportCalendar }
     | ReportSynthesisRequestNotFoundResult
-    | ReportSynthesisRequestNotReadyResult
-    | SkippedReportResult {
-    const row = this.db
-      .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${throughIndex("sqlite_autoindex_report_synthesis_requests_1", "r")}
-         WHERE r.id = ?`,
-      )
-      .get(requestId) as ReportSynthesisRequestRow | undefined;
-    if (!row) {
-      return { outcome: "not_found", requestId };
-    }
-
-    if (row.project_id) {
-      const decision = this.store.checkProjectById(row.project_id);
-      if (!decision?.allowed || !decision.project) {
-        return refusal(
-          decision,
-          { projectId: row.project_id },
-          "Project reporting is not enabled for this tracking state.",
-        );
-      }
-    }
-
+    | ReportSynthesisRequestNotReadyResult {
+    const row = this.readRequest(requestId);
+    if (!row) return { outcome: "not_found", requestId };
     const request = toReportSynthesisRequest(row);
     if (request.status === "cancelled") {
       return {
@@ -1370,9 +1256,7 @@ export class ReportSynthesisService {
     return { request, calendar };
   }
 
-  /** Moves a pending request to processing, in the caller's write transaction. */
-  private claim(request: ReportSynthesisRequest): void {
-    const startedAt = nowIso();
+  private claim(requestId: string, now: string): void {
     this.db
       .prepare(
         // `read_revision` is the counter before this write, so a source changed later has a greater `content_seq`.
@@ -1380,9 +1264,7 @@ export class ReportSynthesisService {
            read_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
          WHERE id = ? AND status = 'pending'`,
       )
-      .run(startedAt, request.id);
-    request.status = "processing";
-    request.startedAt = startedAt;
+      .run(now, requestId);
   }
 
   /** The first page frames its sources with the period's block and the coverage; a cursor page reads neither. */
@@ -1391,7 +1273,7 @@ export class ReportSynthesisService {
     calendar: StoredReportCalendar,
     scope: ReportSourceScope,
   ): ReportSynthesisContextFrame | Exclude<ReportQueryResult, { outcome: "report" }> {
-    const reportResult = this.store.getReport({
+    const reportResult = this.store.readReport({
       period: request.period === "custom" ? "week" : request.period,
       ...(request.period === "custom"
         ? { from: request.range.from, to: request.range.to }

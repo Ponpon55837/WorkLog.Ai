@@ -60,7 +60,7 @@ const state = (db: DatabaseSync, projections: ProjectionDefinition[], projects: 
 
 const pending = (projection: string, reason: string) => ({ state: "pending", projection, reason });
 
-const catchUp = (db: DatabaseSync, projections: ProjectionDefinition[], now?: () => number): void =>
+const catchUp = (db: DatabaseSync, projections: ProjectionDefinition[], now?: () => number) =>
   catchUpForRead(db, whole(projections), { readOnly: false, ...(now ? { now } : {}) });
 
 const stateRows = (db: DatabaseSync) => all(db, "SELECT name, version FROM projection_state ORDER BY name");
@@ -296,12 +296,16 @@ describe("catchUpForRead", () => {
     expect(state(db, [S]).completeness).toEqual({ state: "complete" });
   });
 
-  it("does nothing inside a read or a write transaction", () => {
-    const { db } = toy(F);
+  it("throws inside a read or a write transaction, where no snapshot could show what it did", () => {
+    const { db, path } = toy(F);
     write(db, 1);
-    runReadTransaction(db, () => catchUp(db, [F]));
-    runImmediateTransaction(db, () => catchUp(db, [F]));
+    expect(() => runReadTransaction(db, () => catchUp(db, [F]))).toThrow("before the transaction");
+    expect(() => runImmediateTransaction(db, () => catchUp(db, [F]))).toThrow("before the transaction");
     expect(state(db, [F]).completeness).toEqual(pending("f", "behind"));
+    const reader = keep(new DatabaseSync(path, { readOnly: true }));
+    expect(() =>
+      runReadTransaction(reader, () => catchUpForRead(reader, whole([F]), { readOnly: true })),
+    ).not.toThrow();
   });
 
   it("does nothing on a read-only connection", () => {

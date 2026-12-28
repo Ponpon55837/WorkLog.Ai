@@ -23,6 +23,7 @@ import {
   type UpdateKnowledgeResult,
   type MetadataBackfillApplyInput,
   type MetadataBackfillNotice,
+  type MetadataBackfillRequest,
   type OutstandingCleanupEvidenceIssueCode,
   type OutstandingCleanupSubmitRejectedReason,
   type OutstandingItemList,
@@ -344,7 +345,7 @@ const VERDICT_SHAPES = {
         SLUG,
         BATCH_LIMITS.completionPages * (AGENT_REVIEW_PAGE_REASONS.length + 1),
       ),
-      knowledgePagesOmitted: COUNT,
+      morePagesWaiting: COUNT,
       completeness: { state: oneOf("pending"), reason: oneOf(...PENDING_REASONS) },
     },
     redactions: REDACTIONS,
@@ -460,7 +461,7 @@ export function toAgentReviewVerdictsReceipt(
     );
     receipt.put("completion.knowledgePages", groupBy(leaf, byReason) ?? {});
     if (pages.length > listed.length) {
-      receipt.put("completion.knowledgePagesOmitted", count(pages.length - listed.length));
+      receipt.put("completion.morePagesWaiting", count(pages.length - listed.length));
     }
     const { completeness } = result.completion;
     if (completeness?.state === "pending") {
@@ -714,17 +715,30 @@ const BACKFILL_SHAPES = {
     request: BACKFILL_REQUEST_AFTER,
     server: SERVER,
   },
+  skipped: SKIPPED,
 } as const satisfies Record<BackfillApplyResult["outcome"], Shape>;
 
 function putRequestAfter(
   receipt: Pick<Receipt<{ readonly request: typeof BACKFILL_REQUEST_AFTER }>, "put">,
-  request: NonNullable<BackfillApplyResult["request"]>,
+  request: MetadataBackfillRequest,
 ): void {
   const id = within(request.id, ID);
   receipt.put("request.id", id);
   if (!id) receipt.put("request.idOmitted", "too_wide");
   receipt.put("request.status", request.status);
   receipt.put("request.completedAt", storedInstant(request.completedAt));
+}
+
+/** The answer to a batch whose request takes no updates now: what the request is, and none of the updates. */
+function requestNotReadyReceipt(
+  result: Extract<BackfillApplyResult, { outcome: "metadata_backfill_request_not_ready" }>,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  const receipt = new Receipt(BACKFILL_SHAPES.metadata_backfill_request_not_ready);
+  receipt.put("outcome", result.outcome);
+  putRequestAfter(receipt, result.request);
+  putServer(receipt, around.server);
+  return receipt.value;
 }
 
 /**
@@ -738,13 +752,8 @@ export function toBackfillApplyReceipt(
   result: BackfillApplyResult,
   around: ReceiptSurroundings,
 ): Record<string, unknown> {
-  if (result.outcome === "metadata_backfill_request_not_ready") {
-    const refused = new Receipt(BACKFILL_SHAPES.metadata_backfill_request_not_ready);
-    refused.put("outcome", result.outcome);
-    putRequestAfter(refused, result.request);
-    putServer(refused, around.server);
-    return refused.value;
-  }
+  if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "metadata_backfill_request_not_ready") return requestNotReadyReceipt(result, around);
   const shape = BACKFILL_SHAPES.backfill_applied;
   const receipt = new Receipt(shape);
   const sessionIds = input.updates.map((update) => update.sessionId);

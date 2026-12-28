@@ -5,17 +5,18 @@
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { openDatabaseConnection } from "../database-connection.js";
+import { owesFileRewrite, rewriteFile } from "../file-rewrite.js";
+import { duringLongWrite } from "../long-write.js";
 import { getAppliedSchemaVersions, LATEST_SCHEMA_VERSION } from "../schema-migrations.js";
 import { SchemaWriteGate } from "../schema-write-gate.js";
 import {
   pause,
-  rewriteFile,
   runImmediateTransaction,
   runReadTransaction,
   setImmediateTransactionGate,
   withoutBusyWait,
 } from "../sqlite-transaction.js";
-import { hasSqliteBusyCode } from "../sqlite-errors.js";
+import { hasSqliteBusyCode, isDatabaseBusyError } from "../sqlite-errors.js";
 import {
   isProjectionCurrent,
   owesPurge,
@@ -247,9 +248,42 @@ function purgeOwed(db: DatabaseSync, projections: readonly ProjectionDefinition[
  */
 export function finishDeletion(db: DatabaseSync, projections: readonly ProjectionDefinition[]): boolean {
   try {
-    if (!purgeOwed(db, projections)) return false;
+    return purgeOwed(db, projections) && rewriteFile(db);
   } catch {
     return false;
   }
-  return rewriteFile(db);
+}
+
+type PermanentDeletion<T> = T extends { readonly outcome: "skipped" } ? T : T & { fileRewritten: boolean };
+
+/**
+ * A permanent deletion, announced from before its backup and first lock until the file is rewritten. `remove` owes the
+ * rewrite in its own transaction (`applyDeletions`), so a process that ends after it leaves the debt, not a half answer.
+ * A `remove` that was refused its project deleted nothing, and nothing is rewritten.
+ */
+export function deletePermanently<T extends { readonly outcome: string }>(
+  db: DatabaseSync,
+  projections: readonly ProjectionDefinition[],
+  remove: () => T,
+): PermanentDeletion<T> {
+  return duringLongWrite(db, () => {
+    const result = remove();
+    if (result.outcome === "skipped") return result as PermanentDeletion<T>;
+    return { ...result, fileRewritten: finishDeletion(db, projections) } as PermanentDeletion<T>;
+  });
+}
+
+/**
+ * Pays what an interrupted deletion left owed: false when the file still owes a rewrite. It does not wait for another
+ * process's long write, which is often the one that pays.
+ */
+export function finishOwedDeletion(db: DatabaseSync, projections: readonly ProjectionDefinition[]): boolean {
+  if (!owesFileRewrite(db)) return true;
+  try {
+    // Asked again: another process may have paid while the announcement was taken.
+    return duringLongWrite(db, () => !owesFileRewrite(db) || finishDeletion(db, projections), { waitMs: 0 });
+  } catch (error) {
+    if (!isDatabaseBusyError(error)) throw error;
+    return false;
+  }
 }

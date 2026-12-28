@@ -1,13 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import { prepared } from "./prepared-statements.js";
+import { databaseUnavailableReason } from "./sqlite-errors.js";
 
 export const DATABASE_SCHEMA_CHANGED_CODE = "DATABASE_SCHEMA_CHANGED";
 
 export class DatabaseSchemaChangedError extends Error {
   public readonly code = DATABASE_SCHEMA_CHANGED_CODE;
 
-  public constructor() {
-    super("資料庫 schema 已更新，請重新啟動 Work Intelligence。");
+  public constructor(options?: ErrorOptions) {
+    super("資料庫 schema 已更新，請重新啟動 Work Intelligence。", options);
     this.name = "DatabaseSchemaChangedError";
   }
 }
@@ -37,15 +38,36 @@ export class SchemaWriteGate {
   public assertCompatible(expectedVersion: number = this.expectedVersion): void {
     const stamp = this.readStamp();
     if (stamp === this.verifiedStamp && expectedVersion === this.verifiedVersion) return;
-    const row = this.db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as
-      { version?: number | null } | undefined;
-    if (row?.version !== expectedVersion) {
+    if (this.readVersion() !== expectedVersion) {
       this.verifiedStamp = undefined;
       this.verifiedVersion = undefined;
       throw new DatabaseSchemaChangedError();
     }
     this.verifiedStamp = stamp;
     this.verifiedVersion = expectedVersion;
+  }
+
+  /**
+   * What to answer a failed read with: version(file) > version(this process) ⇒ restart, since a newer build may have
+   * changed what the statement names or the rows hold. An error that says what to do itself (busy, read-only, full disk)
+   * stays, and so does every error while the file is not provably newer. Runs only after a failure: a read that this
+   * build still can do is not refused.
+   */
+  public explain(error: unknown): unknown {
+    if (databaseUnavailableReason(error)) return error;
+    try {
+      return (this.readVersion() ?? 0) > this.expectedVersion
+        ? new DatabaseSchemaChangedError({ cause: error })
+        : error;
+    } catch {
+      return error;
+    }
+  }
+
+  private readVersion(): number | null | undefined {
+    const row = this.db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as
+      { version?: number | null } | undefined;
+    return row?.version;
   }
 
   private readStamp(): string {

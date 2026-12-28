@@ -1,5 +1,5 @@
 // A request processed for more than 30 minutes is marked failed by the next read of its queue, which never waits for a
-// lock, and by a write that decides by its status, which does.
+// lock, and by a write that decides by its status, or a read of its context, which do.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -36,6 +36,9 @@ interface Queue {
   /** A write that decides by the request's status, and what it answers when the stalled request has been marked. */
   write: (opened: Opened) => unknown;
   answer: Record<string, unknown>;
+  context: (opened: Opened) => unknown;
+  /** What `context` answers when the stalled request has been marked, and the status it leaves. */
+  taken: { outcome: string; status: string };
 }
 
 const QUEUES: Record<string, Queue> = {
@@ -44,18 +47,24 @@ const QUEUES: Record<string, Queue> = {
     read: ({ store, projectId }) => store.listAgentReviewRequests({ projectId }),
     write: ({ store, projectId }) => store.createAgentReviewRequest({ projectId, idempotencyKey: "next" }),
     answer: { outcome: "agent_review_request", duplicate: true, request: { status: "failed" } },
+    context: ({ store }) => store.getAgentReviewContext({ requestId: "request" }),
+    taken: { outcome: "agent_review_context", status: "processing" },
   },
   knowledge_candidate_requests: {
     columns: {},
     read: ({ store }) => store.listKnowledgeCandidates({}),
     write: ({ store, root }) => store.requestKnowledgeCandidates(root),
     answer: { outcome: "knowledge_candidate_request", duplicate: true, request: { status: "failed" } },
+    context: ({ store }) => store.getKnowledgeCandidateContext({ requestId: "request" }),
+    taken: { outcome: "knowledge_candidate_context", status: "processing" },
   },
   metadata_backfill_requests: {
     columns: { idempotency_key: "k", scope_type: "project", source_session_ids_json: "[]" },
     read: ({ store }) => store.listMetadataBackfillRequests({}),
     write: ({ store, projectId }) => store.createMetadataBackfillRequest({ projectId }),
     answer: { outcome: "metadata_backfill_not_needed" },
+    context: ({ store }) => store.getMetadataBackfillContext({ requestId: "request" }),
+    taken: { outcome: "metadata_backfill_request_not_ready", status: "failed" },
   },
   report_synthesis_requests: {
     columns: {
@@ -72,6 +81,8 @@ const QUEUES: Record<string, Queue> = {
     read: ({ store }) => store.listReportSynthesisRequests({}),
     write: ({ store }) => store.retryReportSynthesisRequest("request"),
     answer: { outcome: "report_synthesis_request_retried", duplicate: false },
+    context: ({ store }) => store.getReportSynthesisContext({ requestId: "request" }),
+    taken: { outcome: "report_synthesis_request_not_ready", status: "failed" },
   },
 };
 
@@ -127,7 +138,7 @@ function millisecondsOf(operation: () => unknown): number {
 }
 
 describe.each(Object.keys(QUEUES))("a stalled request of %s", (table) => {
-  const { read, write, answer } = QUEUES[table]!;
+  const { read, write, answer, context, taken } = QUEUES[table]!;
 
   it("is marked failed after the timeout and not before", () => {
     const early = open();
@@ -176,6 +187,48 @@ describe.each(Object.keys(QUEUES))("a stalled request of %s", (table) => {
     expect(status()).toBe("completed");
   });
 
+  it("is taken before its context is answered when it was pending at the look", () => {
+    const opened = open();
+    const status = processing(opened, table, minutesAgo(31));
+    const db = opened.store.databaseHandle;
+    db.exec(`UPDATE ${table} SET status = 'pending', started_at = NULL`);
+    const other = new DatabaseSync(opened.file);
+    undo.push(() => other.close());
+    const prepare = db.prepare.bind(db);
+    const exec = db.exec.bind(db);
+    let looked = false;
+    let stalled = false;
+    db.prepare = (sql, ...rest) => {
+      looked ||= sql === `SELECT status FROM ${table} WHERE id = ?`;
+      return prepare(sql, ...rest);
+    };
+    db.exec = (sql) => {
+      if (looked && !stalled) {
+        stalled = true;
+        other.prepare(`UPDATE ${table} SET status = 'processing', started_at = ?`).run(minutesAgo(31));
+      }
+      exec(sql);
+    };
+    expect(context(opened)).toMatchObject({ outcome: taken.outcome });
+    expect(stalled).toBe(true);
+    expect(status()).toBe(taken.status);
+    const { started_at } = prepare(`SELECT started_at FROM ${table}`).get() as { started_at: string };
+    expect(started_at > minutesAgo(30)).toBe(taken.status === "processing");
+  });
+
+  it("does not answer its context while another program writes", () => {
+    const opened = open();
+    const status = processing(opened, table, minutesAgo(31));
+    opened.store.databaseHandle.exec("PRAGMA busy_timeout = 50");
+    const release = holdWriteLock(opened.file);
+    expect(() => context(opened)).toThrow(/locked|busy/u);
+    expect(status()).toBe("processing");
+
+    release();
+    expect(context(opened)).toMatchObject({ outcome: taken.outcome });
+    expect(status()).toBe(taken.status);
+  });
+
   it("asks for no lock when none is stalled", () => {
     const opened = open();
     processing(opened, table, minutesAgo(29));
@@ -209,6 +262,22 @@ it("publishes no summary for a report request out of time, after another program
     promptVersion: "1",
   });
   expect(answer).toMatchObject({ outcome: "report_summary_request_not_ready", status: "failed" });
+  expect(status()).toBe("failed");
+});
+
+it.each([
+  [
+    "report_synthesis_requests",
+    (store: WorkIntelligenceStore) => store.getReportSynthesisContext({ requestId: "request" }),
+  ],
+  [
+    "metadata_backfill_requests",
+    (store: WorkIntelligenceStore) => store.getMetadataBackfillContext({ requestId: "request" }),
+  ],
+] as const)("is not brought back by a read of its context (%s)", (table, read) => {
+  const opened = open();
+  const status = processing(opened, table, minutesAgo(31));
+  expect(read(opened.store)).toMatchObject({ outcome: expect.stringMatching(/not_ready$/u) });
   expect(status()).toBe("failed");
 });
 

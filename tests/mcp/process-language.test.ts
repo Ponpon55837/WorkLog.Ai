@@ -185,7 +185,7 @@ describe("what the running processes send", () => {
   });
 
   it("a database that cannot be opened is reported in English", () => {
-    const access = new McpStoreAccess(() => {
+    const access = new McpStoreAccess(join(tmpdir(), "none.sqlite"), () => {
       throw new Error("synthetic");
     });
     expect(access.startupFailure?.message).toBe(PROCESS_TEXT.databaseUnopenable["en-US"]());

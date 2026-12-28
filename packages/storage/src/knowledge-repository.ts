@@ -157,7 +157,7 @@ export class KnowledgeRepository {
   ): KnowledgeQueryResult<Item> | KnowledgeSkippedResult {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
-    const { project: scopedProject, projectId } = scope;
+    const { project, projectId } = scope;
     const {
       where,
       parameters,
@@ -166,7 +166,7 @@ export class KnowledgeRepository {
       pending: [pending],
     } = this.whereClause(options, projectId);
     const pageSize = options.pageSize ?? options.limit ?? 50;
-    const trackedProjects = this.dependencies.listTrackedProjects();
+    const projects = project ? [project] : this.dependencies.listTrackedProjects();
     const page =
       terms.length > 0
         ? this.searchTextPage<Row>(columns, where, parameters, options.page, pageSize, projectId)
@@ -175,8 +175,8 @@ export class KnowledgeRepository {
     const skipped = page.skippedRecords ?? 0;
     return {
       outcome: "knowledge",
-      project: scopedProject,
-      projects: scopedProject ? [scopedProject] : trackedProjects,
+      project,
+      projects,
       items: page.rows.map(map),
       pageInfo: page.pageInfo,
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),

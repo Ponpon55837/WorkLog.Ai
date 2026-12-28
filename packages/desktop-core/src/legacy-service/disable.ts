@@ -1,6 +1,7 @@
 import { lstat, readdir, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { stagingDirectoryInUse } from "@work-intelligence/shared/database-path";
 import { windowsPowerShell, windowsSystemTool } from "@work-intelligence/shared/windows-system-tool";
 import {
   LEGACY_DEFAULT_PORT,
@@ -26,7 +27,6 @@ const TRANSFER_MARKER_FILE = ".wi-transfer";
 const TRANSFER_MARKER_CONTENT = "work-intelligence transfer directory v1\n";
 const IMPORT_DIRECTORY = /^import-[A-Za-z0-9]{6}$/;
 const ACTIVE_TRANSFER_AGE_MS = 60 * 60 * 1000;
-const BACKUP_STAGING = /^\.wi-(\d+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 /** Base64 of UTF-8 JSON so a non-ASCII checkout path survives any console code page; matching happens in TypeScript. */
 const WINDOWS_PROCESSES_SCRIPT =
   "$p = @(Get-CimInstance Win32_Process | ForEach-Object { [ordered]@{ pid = [int]$_.ProcessId; parentPid = [int]$_.ParentProcessId; name = [string]$_.Name; commandLine = [string]$_.CommandLine } }); " +
@@ -350,17 +350,9 @@ export async function detectLegacyBusy(options: LegacyBusyOptions): Promise<Lega
   const importRunning = options.databasePath
     ? await activeImport(path.join(path.dirname(options.databasePath), TRANSFER_ROOT_NAME), now)
     : false;
-  let backupRunning = false;
-  if (options.backupDirectory) {
-    for (const name of await names(options.backupDirectory)) {
-      const match = BACKUP_STAGING.exec(name);
-      const pid = match ? Number(match[1]) : 0;
-      if (Number.isSafeInteger(pid) && pid > 0 && alive(pid)) {
-        backupRunning = true;
-        break;
-      }
-    }
-  }
+  const backupRunning = options.backupDirectory
+    ? (await names(options.backupDirectory)).some((name) => stagingDirectoryInUse(name, alive))
+    : false;
   return { importRunning, backupRunning };
 }
 

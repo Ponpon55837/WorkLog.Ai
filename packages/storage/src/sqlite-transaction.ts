@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseSync } from "node:sqlite";
+import { isDatabaseBusyError, LongWriteInProgressError } from "./sqlite-errors.js";
 
 const immediateTransactions = new WeakSet<DatabaseSync>();
 /**
@@ -12,6 +14,9 @@ interface AfterCommit {
 
 const afterCommitOperations = new WeakMap<DatabaseSync, AfterCommit[]>();
 const writeGates = new WeakMap<DatabaseSync, () => void>();
+
+/** The request that runs has waited for another process's long write as long as it may. */
+const waitedOut = new AsyncLocalStorage<true>();
 
 /** Write transactions open in this process, on any connection. */
 let openWrites = 0;
@@ -39,6 +44,11 @@ export function assertNoWriteTransaction(): void {
 
 export function setImmediateTransactionGate(db: DatabaseSync, gate: () => void): void {
   writeGates.set(db, gate);
+}
+
+/** Asks the connection's write gate now, for a verdict that only spares work: the one that counts is under the lock. */
+export function assertWriteGate(db: DatabaseSync): void {
+  writeGates.get(db)?.();
 }
 
 /**
@@ -103,17 +113,35 @@ function abandon(operations: readonly AfterCommit[]): void {
   }
 }
 
+/** Runs a request whose wait is over: a write lock it cannot take at once is `LongWriteInProgressError`. */
+export function runWaitedOut<T>(operation: () => T): T {
+  return waitedOut.run(true, operation);
+}
+
+export function hasWaitedOut(): boolean {
+  return waitedOut.getStore() === true;
+}
+
+function takeWriteLock(db: DatabaseSync): void {
+  if (!hasWaitedOut()) return void db.exec("BEGIN IMMEDIATE");
+  try {
+    withoutBusyWait(db, () => db.exec("BEGIN IMMEDIATE"));
+  } catch (error) {
+    throw isDatabaseBusyError(error) ? new LongWriteInProgressError({ cause: error }) : error;
+  }
+}
+
 export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T): T {
-  // A guarded MCP write already owns the immediate transaction; inner services share that atomic boundary.
+  // A service called inside another's write shares that atomic boundary.
   if (immediateTransactions.has(db)) return runNested(db, operation);
-  db.exec("BEGIN IMMEDIATE");
+  takeWriteLock(db);
   immediateTransactions.add(db);
   openWrites += 1;
   const afterCommit = [] as AfterCommit[];
   afterCommitOperations.set(db, afterCommit);
   let result: T;
   try {
-    writeGates.get(db)?.();
+    assertWriteGate(db);
     result = operation();
     assertTransactionKept(db);
     db.exec("COMMIT");
@@ -136,6 +164,15 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
   return result;
 }
 
+/** What only a read after the commit can add to an answer. The write is stored, so a read that fails answers `without`. */
+export function supplement<T>(read: () => T, without: T): T {
+  try {
+    return read();
+  } catch {
+    return without;
+  }
+}
+
 /**
  * Runs `operation` with the connection not waiting for another writer's lock: a lock it cannot take fails at once with
  * SQLITE_BUSY. The connection's own wait is put back.
@@ -151,52 +188,9 @@ export function withoutBusyWait<T>(db: DatabaseSync, operation: () => T): T {
   }
 }
 
-/**
- * Empties the WAL into the main file without waiting. False when another connection holds it up (it answers `busy`, not
- * an error) or it fails.
- */
-function emptyWal(db: DatabaseSync): boolean {
-  try {
-    const row = withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get());
-    return (row as { busy: number }).busy === 0;
-  } catch {
-    return false;
-  }
-}
-
 /** Holds this thread for `ms`, for work that runs to its end in one synchronous call. */
 export function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-/** How often, and how far apart, the WAL is tried again after a VACUUM. */
-const WAL_RETRIES = 10;
-const WAL_RETRY_MS = 50;
-
-/**
- * Rewrites the database file after a committed deletion or masking, so that what it removed is not left in the file or
- * its `-wal`. VACUUM waits for another writer as the connection does. A writer that waited for the VACUUM often goes
- * first and holds the WAL for a moment, so emptying it is tried a few times; a reader that stays keeps it. True only
- * when both finished; a failure is an answer, never thrown. O(size of the file), with up to twice that in free disk
- * space.
- */
-export function rewriteFile(db: DatabaseSync): boolean {
-  // First, while there is room: a VACUUM that fills the disk leaves none for the main file to grow by the pages still in
-  // the WAL, so the WAL could not be emptied and would keep the whole disk.
-  emptyWal(db);
-  let vacuumed = true;
-  try {
-    db.exec("VACUUM");
-  } catch {
-    vacuumed = false;
-  }
-  // Also after a failed VACUUM: the WAL it filled gives its space back.
-  let emptied = emptyWal(db);
-  for (let retry = 0; vacuumed && !emptied && retry < WAL_RETRIES; retry += 1) {
-    pause(WAL_RETRY_MS);
-    emptied = emptyWal(db);
-  }
-  return emptied && vacuumed;
 }
 
 /** A read transaction `runReadTransaction` has open, and the connection's change count when a snapshot was first asked for. */

@@ -35,6 +35,7 @@ import type { PageReminders } from "./knowledge-page-reminders.js";
 import { decodeCursor, type CursorValue } from "./query/cursor-codec.js";
 import { keysetFilterOf, keysetScope, readKeysetCursor, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
 import { byIdList } from "./query/single-candidate.js";
+import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
@@ -45,6 +46,13 @@ export interface AttentionWalkDependencies {
   doubt: KnowledgeDoubtReader;
   /** The pages by id, read in the transaction it is called in. */
   pages(): PageReminders;
+  explainFailure(error: unknown): unknown;
+}
+
+/** A kind that fails is only left out of the list; a database a newer build upgraded is told. */
+export function throwIfUpgraded({ explainFailure }: AttentionWalkDependencies, error: unknown): void {
+  const failure = explainFailure(error);
+  if (isDatabaseSchemaChangedError(failure)) throw failure;
 }
 
 type ChoiceRow = {
@@ -451,6 +459,7 @@ export class AttentionWalk {
           return page;
         } catch (error) {
           if (!(error instanceof KindReadError) || failed.has(error.kind)) throw error;
+          throwIfUpgraded(this.dependencies, error.cause);
           failed.add(error.kind);
         }
       }

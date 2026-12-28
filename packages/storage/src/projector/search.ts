@@ -20,10 +20,18 @@ import {
   type SearchChunk,
   type SearchDocument,
 } from "../search-documents.js";
-import { chunkEntry, CHUNKS_PER_DOCUMENT, chunkKind, ORDINAL_BITS, splitEntries } from "../search-entries.js";
+import {
+  chunkEntry,
+  CHUNKS_PER_DOCUMENT,
+  chunkKind,
+  ENTRY_BYTES,
+  ORDINAL_BITS,
+  splitEntries,
+} from "../search-entries.js";
 import { tokenize } from "../search-text.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import {
+  deletedIds,
   PROJECT_OF_RECORD,
   type Derived,
   type EntityRef,
@@ -179,6 +187,25 @@ function indexDocument(
   indexPaths(db, removed, added, added ? textOf.get(added)!.paths : []);
 }
 
+/** The ids of a document's chunks are walk_seq * 2^12 and the ones after it, one per entry of `chunks`. */
+function forgetProject(db: DatabaseSync, project: number): void {
+  const documents = `d.project = $project AND (
+    (d.doc_type = 'session' AND d.doc_id IN ${deletedIds("session")})
+    OR (d.doc_type = 'knowledge' AND d.doc_id IN ${deletedIds("knowledge")}))`;
+  const chunkIds = `(WITH RECURSIVE chunk(id, past) AS (
+      SELECT d.walk_seq << ${ORDINAL_BITS}, (d.walk_seq << ${ORDINAL_BITS}) + octet_length(d.chunks) / ${ENTRY_BYTES}
+      FROM search_documents AS d WHERE ${documents} AND octet_length(d.chunks) > 0
+      UNION ALL SELECT id + 1, past FROM chunk WHERE id + 1 < past)
+    SELECT id FROM chunk)`;
+  withFtsWrites(db, () => {
+    db.prepare(`DELETE FROM search_fts WHERE rowid IN ${chunkIds}`).all({ $project: project });
+    db.prepare(`DELETE FROM search_raw_chunks WHERE id IN ${chunkIds}`).all({ $project: project });
+  });
+  db.prepare("DELETE FROM search_path_refs WHERE knowledge IN (0, 1) AND project = ?").run(project);
+  db.prepare("DELETE FROM search_paths WHERE project = ?").run(project);
+  db.prepare(`DELETE FROM search_documents AS d WHERE ${documents}`).run({ $project: project });
+}
+
 export const SEARCH: ProjectionDefinition = {
   name: "search",
   version: 3,
@@ -191,4 +218,5 @@ export const SEARCH: ProjectionDefinition = {
   enumerate: (db, after, limit) => owners(db, after, limit),
   expand: (db, { id }, after, limit) => owners(db, after, limit, id),
   onDifference: indexDocument,
+  forgetProject,
 };

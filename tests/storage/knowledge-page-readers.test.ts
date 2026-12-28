@@ -20,8 +20,8 @@ function contextOf(store: WorkIntelligenceStore, root?: string) {
 
 function pendingOf(store: WorkIntelligenceStore, root?: string) {
   const context = contextOf(store, root);
-  const { knowledgePages, knowledgePagesOmitted, knowledgePagesCompleteness } = context.pendingRequests;
-  return { knowledgePages, knowledgePagesOmitted, knowledgePagesCompleteness };
+  const { knowledgePages, morePagesWaiting, knowledgePagesCompleteness } = context.pendingRequests;
+  return { knowledgePages, morePagesWaiting, knowledgePagesCompleteness };
 }
 
 describe("the pages that need an update in the startup context", () => {
@@ -35,10 +35,10 @@ describe("the pages that need an update in the startup context", () => {
     for (const root of [world.root, undefined]) {
       expect(pendingOf(world.store, root)).toStrictEqual({
         knowledgePages: listed,
-        knowledgePagesOmitted: undefined,
+        morePagesWaiting: undefined,
         knowledgePagesCompleteness: undefined,
       });
-      expect(Object.keys(contextOf(world.store, root).pendingRequests)).not.toContain("knowledgePagesOmitted");
+      expect(Object.keys(contextOf(world.store, root).pendingRequests)).not.toContain("morePagesWaiting");
     }
     for (let i = 0; i < 12; i += 1) {
       world.store.requestKnowledgePageUpdate({
@@ -48,12 +48,12 @@ describe("the pages that need an update in the startup context", () => {
         question: "What does it say?",
       });
     }
-    const { knowledgePages, knowledgePagesOmitted } = pendingOf(world.store, world.root);
+    const { knowledgePages, morePagesWaiting } = pendingOf(world.store, world.root);
     expect(knowledgePages.map(({ slug }) => slug)).toEqual([
       "pitfalls",
       ...Array.from({ length: 9 }, (_, i) => `asked-${i}`),
     ]);
-    expect(knowledgePagesOmitted).toBe(5);
+    expect(morePagesWaiting).toBe(5);
   });
 
   it.each([
@@ -80,7 +80,7 @@ describe("the pages that need an update in the startup context", () => {
       const check = () => {
         const { pendingRequests } = contextOf(own.store, root);
         expect(pendingRequests.knowledgePages).toHaveLength(waiting - omitted);
-        expect(pendingRequests.knowledgePagesOmitted).toBe(omitted || undefined);
+        expect(pendingRequests.morePagesWaiting).toBe(omitted || undefined);
       };
       check();
       expect(contextOf(own.store, root).omitted).toBeUndefined();

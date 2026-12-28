@@ -15,11 +15,14 @@ type ErrorClassifier = {
 };
 
 export const DATABASE_BUSY_MESSAGE = "資料庫暫時忙碌，請稍後再試";
+const LONG_WRITE_MESSAGE =
+  "另一個 Work Intelligence 程序正在升級、刪除或整理這個資料庫，還沒有完成；資料越多，需要的時間越長。這次沒有保存任何內容。請等它完成後再試；用同一個鍵（idempotencyKey）重送只會保存一筆。";
 export const DATABASE_READ_ONLY_MESSAGE =
   "資料庫目前是唯讀狀態，這次寫入沒有保存；讀取仍可使用。請確認資料庫檔案與所在資料夾可以寫入（未設為唯讀、不在唯讀磁碟上）後再試。";
 export const DATABASE_DISK_FULL_MESSAGE =
   "磁碟空間不足，這次寫入沒有保存；已保存的資料沒有變更。請釋放資料庫所在磁碟的空間後再試。";
 
+const LONG_WRITE_CODE = "DATABASE_LONG_WRITE";
 const SQLITE_BUSY = 5;
 const SQLITE_LOCKED = 6;
 const SQLITE_READONLY = 8;
@@ -31,7 +34,7 @@ const CLASSIFIERS: ReadonlyArray<readonly [DatabaseUnavailableReason, ErrorClass
     "busy",
     {
       primaryCodes: [SQLITE_BUSY, SQLITE_LOCKED],
-      codes: ["SQLITE_BUSY", "SQLITE_LOCKED"],
+      codes: ["SQLITE_BUSY", "SQLITE_LOCKED", "DATABASE_BUSY", LONG_WRITE_CODE],
       text: /\b(?:SQLITE_BUSY|SQLITE_LOCKED|database (?:table |schema )?is (?:locked|busy))\b/i,
     },
   ],
@@ -40,7 +43,7 @@ const CLASSIFIERS: ReadonlyArray<readonly [DatabaseUnavailableReason, ErrorClass
     {
       primaryCodes: [SQLITE_READONLY],
       // EROFS comes from the file system (for example a backup staging file on a read-only volume), not SQLite.
-      codes: ["SQLITE_READONLY", "EROFS"],
+      codes: ["SQLITE_READONLY", "DATABASE_READ_ONLY", "EROFS"],
       text: /\b(?:SQLITE_READONLY\w*|attempt to write a readonly database)\b/i,
     },
   ],
@@ -48,8 +51,8 @@ const CLASSIFIERS: ReadonlyArray<readonly [DatabaseUnavailableReason, ErrorClass
     "disk_full",
     {
       primaryCodes: [SQLITE_FULL],
-      // SQLite reports a write that ran out of space as SQLITE_FULL; file-system writes carry ENOSPC.
-      codes: ["SQLITE_FULL", "ENOSPC"],
+      // SQLite reports a write that ran out of space as SQLITE_FULL; file-system writes carry ENOSPC, or EDQUOT where a quota ends.
+      codes: ["SQLITE_FULL", "DATABASE_DISK_FULL", "ENOSPC", "EDQUOT"],
       text: /\b(?:SQLITE_FULL|database or disk is full|ENOSPC|no space left on device)\b/i,
     },
   ],
@@ -60,6 +63,16 @@ const DISK_IO: ErrorClassifier = {
   codes: ["EIO"],
   text: /\b(?:disk I\/O error|unable to open database file)\b/i,
 };
+
+/** Another process announced a long write, and it did not end while the caller could wait. */
+export class LongWriteInProgressError extends Error {
+  public readonly code = LONG_WRITE_CODE;
+
+  public constructor(options?: ErrorOptions) {
+    super(LONG_WRITE_MESSAGE, options);
+    this.name = "LongWriteInProgressError";
+  }
+}
 
 function matches(candidate: SqliteError, classifier: ErrorClassifier): boolean {
   if (typeof candidate.errcode === "number" && classifier.primaryCodes.includes(candidate.errcode & 0xff)) {
@@ -141,10 +154,16 @@ export function isDatabaseEnvironmentError(error: unknown): boolean {
   return errorChain(error).some(({ errcode }) => typeof errcode === "number" && !ROW_CODES.has(errcode & 0xff));
 }
 
-export function databaseUnavailableMessage(reason: DatabaseUnavailableReason): string {
+/** By code, since an error that came from the background worker is a copy (`serializeError`). */
+function isLongWriteInProgress(error: unknown): boolean {
+  return errorChain(error).some(({ code }) => code === LONG_WRITE_CODE);
+}
+
+/** What the user is told; `error`, when given, tells a wait for a long write from any other busy database. */
+export function databaseUnavailableMessage(reason: DatabaseUnavailableReason, error?: unknown): string {
   switch (reason) {
     case "busy":
-      return DATABASE_BUSY_MESSAGE;
+      return isLongWriteInProgress(error) ? LONG_WRITE_MESSAGE : DATABASE_BUSY_MESSAGE;
     case "read_only":
       return DATABASE_READ_ONLY_MESSAGE;
     case "disk_full":

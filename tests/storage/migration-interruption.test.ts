@@ -241,7 +241,7 @@ describe("an upgrade killed at a known point", () => {
     expect(readdirSync(location.backupDirectory).filter((name) => name.endsWith(".sqlite"))).toEqual([]);
     const leftovers = stagingEntries(location.backupDirectory);
     expect(leftovers).toHaveLength(1);
-    expect(leftovers[0]).toMatch(new RegExp(`^\\.wi-${pid}-[0-9a-f-]{36}\\.tmp$`));
+    expect(leftovers[0]).toMatch(new RegExp(`^\\.wi-${pid}-\\d+-[0-9a-f-]{36}\\.tmp$`));
     expect(inspectDatabase(location.databasePath)).toMatchObject({ integrity: "ok", highestMigration: OLD_VERSION });
     expect(fingerprintDatabase(location.databasePath)).toEqual(sourceContent);
 

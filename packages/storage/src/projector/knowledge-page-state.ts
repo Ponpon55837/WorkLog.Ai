@@ -333,6 +333,14 @@ function followReadable(
   count(prepare, project, 0, more ? Number(changes) : -Number(changes));
 }
 
+function forgetProject(db: DatabaseSync, project: number): void {
+  db.prepare(
+    `DELETE FROM knowledge_page_sources WHERE page_id IN (SELECT page_id FROM knowledge_page_state WHERE project = ?)`,
+  ).run(project);
+  for (const table of ["knowledge_page_state", "knowledge_page_projects", "knowledge_page_counts"])
+    db.prepare(`DELETE FROM ${table} WHERE project = ?`).run(project);
+}
+
 export const KNOWLEDGE_PAGE_STATE: ProjectionDefinition = {
   name: "knowledge_page_state",
   version: 1,
@@ -345,7 +353,7 @@ export const KNOWLEDGE_PAGE_STATE: ProjectionDefinition = {
     knowledge_page: ["knowledge_page_state", "knowledge_page_sources"],
     page_project: ["knowledge_page_projects"],
   },
-  namedIn: { session: "page_source" },
+  namedIn: { session: { table: "knowledge_page_sources", column: "session_id", group: "page_source" } },
   derive: (db, { type, id }) => (type === "page_project" ? deriveProject(db, id) : derivePage(db, id)),
   projectOf: {
     knowledge_page: "SELECT project_id FROM knowledge_pages WHERE id = ?",
@@ -358,4 +366,5 @@ export const KNOWLEDGE_PAGE_STATE: ProjectionDefinition = {
     if (table === "knowledge_page_state") followPages(prepare, rows(removed), rows(added));
     else if (table === "knowledge_page_projects") followReadable(prepare, rows(removed), rows(added));
   },
+  forgetProject,
 };

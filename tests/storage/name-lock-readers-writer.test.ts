@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { buildSync } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stagingDirectoryNameFor } from "../../packages/shared/src/database-path.js";
 import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
 import {
   removeDatabaseFiles,
@@ -380,7 +381,7 @@ describe("A9: what a restore opens under its own X", () => {
     const copy = new DatabaseSync(w.databasePath);
     copy.exec(`VACUUM INTO '${kept}'`);
     copy.close();
-    const staging = join(w.root, `.wi-${process.pid}-00000000-0000-4000-8000-000000000000.tmp`);
+    const staging = join(w.root, stagingDirectoryNameFor("0".repeat(32)));
     mkdirSync(staging);
     const staged = join(staging, "work-intelligence.sqlite");
     const stager = new DatabaseSync(w.databasePath);

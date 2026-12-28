@@ -11,7 +11,9 @@ import {
   type PendingReason,
   type ScanCompleteness,
 } from "@work-intelligence/core";
-import { runReadUpkeep } from "../read-upkeep.js";
+import { DEFAULT_BUSY_TIMEOUT_MS } from "../database-open.js";
+import { runReadUpkeep, type GaveUp } from "../read-upkeep.js";
+import { isDatabaseBusyError } from "../sqlite-errors.js";
 import {
   projectionStanding,
   runProjectionSlice,
@@ -101,7 +103,8 @@ function readsByProjection(reads: readonly ProjectionRead[]): Iterable<Projectio
 /**
  * Applies queued changes to the readable projections that are behind for what is read of them, for at most one sweep
  * slice's budget in all (past it by at most one revision). It never waits for the write lock, never begins a build, and
- * gives up where the file cannot be written (full disk, read-only). Inside a transaction, or read-only, it does nothing.
+ * gives up where the file cannot be written (full disk, read-only); a read-only store has nothing to write. Inside a
+ * transaction it could change nothing the caller's snapshot shows, so a call there is a mistake of the caller and throws.
  * Once no change is queued it takes the walks of input groups, which are resumable; the walk over all owners, a build,
  * is left to the sweep.
  */
@@ -109,11 +112,12 @@ export function catchUpForRead(
   db: DatabaseSync,
   reads: readonly ProjectionRead[],
   { readOnly, now = () => performance.now() }: CatchUpOptions,
-): void {
-  if (readOnly || db.isTransaction) return;
+): GaveUp {
+  if (readOnly) return undefined;
+  if (db.isTransaction) throw new Error("A projection is caught up before the transaction that reads it.");
   const deadline = now() + SWEEP_SLICE_MS;
   // A file this process cannot write now can still be read, and the answer then says it is behind.
-  runReadUpkeep(() => {
+  return runReadUpkeep(() => {
     for (const read of readsByProjection(reads)) {
       const { projection } = read;
       for (;;) {
@@ -129,6 +133,38 @@ export function catchUpForRead(
       }
     }
   });
+}
+
+/** What a write was prepared with, and what stopped the catch-up before it. */
+export interface CaughtUp<Ahead> {
+  readonly ahead: Ahead;
+  readonly gaveUp: GaveUp;
+}
+
+/*
+ *   again ⟺ behind ∧ ¬gaveUp ∧ now < deadline       deadline = start + DEFAULT_BUSY_TIMEOUT_MS, as long as any write waits
+ *   gaveUp ⟺ the catch-up met a file that cannot be written (full disk, read-only, another schema), not a busy one
+ *   longest hold = max(one slice, one write)
+ *
+ * A write that rests on a projection finds it behind when another process commits between the catch-up and the lock.
+ * Catching up under the lock would add a slice to its hold, so the write gives the lock back and both are done again.
+ * `isBehind` is true only of an answer that stored nothing and that a catch-up can change. What the catch-up gave up on
+ * is thrown only after a write was tried: a repeated call is answered on a full disk too.
+ */
+export function writeWhenCurrent<Ahead, T>(
+  catchUp: () => CaughtUp<Ahead>,
+  write: (ahead: Ahead) => T,
+  isBehind: (answer: T) => boolean,
+  now: () => number = () => performance.now(),
+): T {
+  const deadline = now() + DEFAULT_BUSY_TIMEOUT_MS;
+  for (;;) {
+    const { ahead, gaveUp } = catchUp();
+    const answer = write(ahead);
+    if (!isBehind(answer)) return answer;
+    if (gaveUp && !isDatabaseBusyError(gaveUp)) throw gaveUp;
+    if (now() >= deadline) return answer;
+  }
 }
 
 /**

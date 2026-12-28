@@ -232,7 +232,10 @@ function knownFailure(error: unknown): { status: number; message: string; code: 
   }
   const unavailable = databaseUnavailableReason(error);
   return (
-    unavailable && { ...DATABASE_UNAVAILABLE_RESPONSES[unavailable], message: databaseUnavailableMessage(unavailable) }
+    unavailable && {
+      ...DATABASE_UNAVAILABLE_RESPONSES[unavailable],
+      message: databaseUnavailableMessage(unavailable, error),
+    }
   );
 }
 
@@ -450,6 +453,12 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     return asked.find(isDisplayLanguage) ?? processLanguage();
   }
 
+  /** A request that may write waits for another process's announced long write here, on a timer; one that reads does not. */
+  async function enterRequest({ method = "GET" }: IncomingMessage, handle: () => Promise<void> | void): Promise<void> {
+    if (["GET", "HEAD", "OPTIONS"].includes(method)) return handle();
+    await store.enterWrite(handle);
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
       if (serveWebFiles) {
@@ -485,15 +494,11 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
 
       const matched = router.match(request.method ?? "GET", requestUrl.pathname);
       if (matched) {
-        await matched.route.handler({
-          store,
-          request,
-          response,
-          url: requestUrl,
-          params: matched.params,
-          language: requestLanguage(request, requestUrl),
-          services,
-        });
+        const { route, params } = matched;
+        const language = requestLanguage(request, requestUrl);
+        await enterRequest(request, () =>
+          route.handler({ store, request, response, url: requestUrl, params, language, services }),
+        );
         return;
       }
 
@@ -517,7 +522,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
         return;
       }
 
-      const known = knownFailure(error);
+      const known = knownFailure(store.explainFailure(error));
       if (known) {
         sendError(response, known.status, known.message, undefined, known.code);
         return;

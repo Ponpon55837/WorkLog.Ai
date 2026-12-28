@@ -146,6 +146,7 @@ import type {
   MetadataBackfillRequestListQueryResult,
   MetadataBackfillRequestQuery,
   PendingCompleteness,
+  AllowedDecision,
   PolicyDecision,
   ProjectIdSkippedResult,
   FinalizeSessionInput,
@@ -315,7 +316,7 @@ import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
 import { wellFormed } from "./outstanding-item-membership.js";
-import { atWrite, writeFor } from "./observation-stamp.js";
+import { EVERY_PROJECT, forFolder, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import { repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
@@ -342,6 +343,8 @@ import {
   DEFAULT_CACHE_SIZE_KIB,
   openDatabaseConnection,
 } from "./database-connection.js";
+import { owesFileRewrite } from "./file-rewrite.js";
+import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
 import {
   runAfterImmediateTransaction,
@@ -350,6 +353,7 @@ import {
   setImmediateTransactionGate,
 } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
+import { finishOwedDeletion } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { catchUpForRead, hasCaughtUp, passingAnswerCounts } from "./projector/read-gate.js";
 import { SESSION_TEXT } from "./projector/session-text.js";
@@ -515,7 +519,7 @@ export type { ContextFocus } from "./context-recall-service.js";
 export type FinalizeObservation =
   | { readonly answer: FinalizeSessionResult }
   | {
-      readonly decision: PolicyDecision;
+      readonly decision: AllowedDecision;
       readonly project: ProjectRecord;
       readonly standing: Standing;
       readonly paths: FinalizePaths;
@@ -575,6 +579,7 @@ type AgentSessionListInput = {
 } & TrackedScopeInput;
 
 type HandoffImportPlan = {
+  decision: AllowedDecision;
   project: ProjectRecord;
   /** ω: the folder the plan reads and the import writes from, carried here so no step takes it from the project. */
   root: string;
@@ -732,8 +737,10 @@ export interface WorkIntelligenceStoreOptions {
   expectedSchemaVersion?: number;
   /** So a file swapped away after verification is reported instead of silently replaced by a new empty database. */
   requireExistingDatabase?: boolean;
-  /** How long a pending migration waits for another process's write lock before failing with `DATABASE_BUSY`. */
-  migrationLockTimeoutMs?: number;
+  /** Fail with `DATABASE_BUSY` instead of upgrading a file that needs it; the caller opens it again without this. */
+  deferUpgrade?: boolean;
+  /** How long the open waits for each lock: 5 s unless given, and an upgrade 10 minutes. The opened store waits 5 s. */
+  lockTimeoutMs?: number;
   /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
   upgradeFence?: () => UpgradeFenceVerdict;
 }
@@ -831,28 +838,25 @@ export class WorkIntelligenceStore {
         "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
       );
     }
-    const initialization = {
-      ...(options.migrationLockTimeoutMs !== undefined ? { lockTimeoutMs: options.migrationLockTimeoutMs } : {}),
-      ...(options.upgradeFence ? { upgradeFence: options.upgradeFence } : {}),
-    };
+    const { deferUpgrade, lockTimeoutMs, upgradeFence } = options;
+    const initialization = { deferUpgrade, lockTimeoutMs, upgradeFence };
     // A missing file is built aside and published whole; then it is opened below like any existing file.
     if (!existingOnly && databasePath !== ":memory:") {
       createDatabaseFile(databasePath, initialization, backup.directory);
     }
 
     // A read-only store waits and caches as a writable one does; a read-only open gets only what it names.
-    this.db = openDatabaseConnection(
-      databasePath,
-      readOnly
-        ? { readOnly, busyTimeoutMs: DEFAULT_BUSY_TIMEOUT_MS, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB }
-        : { backupDirectory: backup.directory },
-    );
+    this.db = openDatabaseConnection(databasePath, {
+      busyTimeoutMs: lockTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS,
+      ...(readOnly ? { readOnly, cacheSizeKib: DEFAULT_CACHE_SIZE_KIB } : { backupDirectory: backup.directory }),
+    });
     try {
       if (existingOnly) {
         assertDatabaseSchemaVersion(this.db, options.expectedSchemaVersion!);
       } else {
         initializeWorkIntelligenceDatabase(this.db, databasePath, backup, initialization);
       }
+      this.db.prepare(`PRAGMA busy_timeout = ${DEFAULT_BUSY_TIMEOUT_MS}`).run();
       if (!readOnly) tightenDatabaseFiles(databasePath);
     } catch (error) {
       this.db.close();
@@ -925,7 +929,7 @@ export class WorkIntelligenceStore {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       inDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
     });
-    this.knowledgeDoubt = new KnowledgeDoubtReader(this.db, this.readOnly);
+    this.knowledgeDoubt = new KnowledgeDoubtReader(this.db);
     this.knowledgeService = new KnowledgeService(
       this.db,
       {
@@ -959,7 +963,7 @@ export class WorkIntelligenceStore {
     this.reportSynthesis = new ReportSynthesisService(this.db, {
       getProjectById: (projectId) => this.getProjectById(projectId),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      getReport: (options) => this.getReport(options),
+      readReport: (options) => this.readReport(options),
       listReportIds: (options) => this.sessions.listReportIds(options),
       walkReportSources: (requestId, ids, options, request) =>
         this.sessions.walkReportSources(requestId, ids, options, request),
@@ -976,7 +980,11 @@ export class WorkIntelligenceStore {
     this.searchIndex = new SearchRepository(this.db, { readOnly: this.readOnly });
     this.knowledgeSearch = new KnowledgeSearchService({
       searchKnowledgeByCursor: (query) => this.knowledgeService.searchKnowledgeByCursor(query),
-      searchKnowledgeCompactByCursor: (query) => this.knowledge.searchCompactByCursor(query),
+      searchKnowledgeCompactByCursor: (query) => {
+        // The compact items say nothing of later work; only this choice of them is read from it.
+        if (query.possiblyStale) catchUpStaleness(this.db, this.readOnly);
+        return this.knowledge.searchCompactByCursor(query);
+      },
       countKnowledge: (query) => this.knowledge.count(query),
       rankKnowledge: (options) => this.searchIndex.rankKnowledge(options),
       getKnowledgeWithTrustMany: (knowledgeIds, scans) => this.trackedKnowledgeWithTrust(knowledgeIds, scans),
@@ -1016,6 +1024,7 @@ export class WorkIntelligenceStore {
       pages: this.knowledgePageList,
       withKnowledgeTrustMany: (items, scans) => this.knowledgeService.withKnowledgeTrustMany(items, scans),
       trustedOnceCommitted: (answer) => this.knowledgeService.trustedOnceCommitted(answer),
+      catchUpStaleness: () => catchUpStaleness(this.db, this.readOnly),
       knowledgeInDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
       laterSessionsOf: (items, scans, shown) => this.knowledgeService.laterSessionsOf(items, scans, shown),
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
@@ -1031,6 +1040,7 @@ export class WorkIntelligenceStore {
       readOnly: this.readOnly,
       doubt: this.knowledgeDoubt,
       pages: () => this.knowledgePages.remindersById(),
+      explainFailure: (error) => this.explainFailure(error),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
@@ -1041,6 +1051,7 @@ export class WorkIntelligenceStore {
       appliedKnowledgeIdsBySessions: (sessionIds) => this.knowledgeService.appliedKnowledgeIdsBySessions(sessionIds),
       getKnowledgeWithTrustMany: (knowledgeIds, scans) => {
         if (knowledgeIds.length === 0) return new Map();
+        catchUpStaleness(this.db, this.readOnly);
         const rows = prepared(
           this.db,
           `SELECT ${knowledgeColumns("k")}, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
@@ -1120,14 +1131,25 @@ export class WorkIntelligenceStore {
     return hasCaughtUp(this.db, projection);
   }
 
+  /** The error to answer a failed operation with: `DATABASE_SCHEMA_CHANGED` once a newer build upgraded the file. */
+  public explainFailure(error: unknown): unknown {
+    return this.schemaWriteGate.explain(error);
+  }
+
+  /** Every request that writes runs through here (`enterWrite`); `deadline` on the clock of `performance.now()`. */
+  public enterWrite<T>(write: () => T, deadline = performance.now() + SAVE_WAIT_MS): Promise<Awaited<T>> {
+    return enterWrite(this.db, deadline, write);
+  }
+
+  /**
+   * Runs an MCP write as any other caller runs it, after one comparison of the schema with the one the MCP was built
+   * for. It opens no transaction, so a write can catch up a projection before its own; each write transaction asks its
+   * gate again under the lock (`setImmediateTransactionGate`), and either refusal is told as `MCP_RESTART_REQUIRED`.
+   */
   public withCompatibleSchema<T>(schemaVersion: number, operation: () => T): T {
     try {
-      return runImmediateSqlTransaction(this.db, () => {
-        // The registered gate already checked this process's own version right after BEGIN IMMEDIATE.
-        if (schemaVersion !== this.schemaWriteGate.expectedVersion)
-          this.schemaWriteGate.assertCompatible(schemaVersion);
-        return operation();
-      });
+      this.schemaWriteGate.assertCompatible(schemaVersion);
+      return operation();
     } catch (error) {
       if (!isDatabaseSchemaChangedError(error)) throw error;
       throw Object.assign(new Error("資料庫 schema 已更新，請重新連線 Work Intelligence MCP。"), {
@@ -1144,6 +1166,19 @@ export class WorkIntelligenceStore {
     if (this.readOnly) return;
     this.stopSweep?.();
     this.stopSweep = startSweep(this.db, projections);
+  }
+
+  /** Whether a permanent deletion still owes the rewrite of the file (`finishOwedDeletion`). One statement. */
+  public owesFileRewrite(): boolean {
+    return !this.readOnly && owesFileRewrite(this.db);
+  }
+
+  /**
+   * Finishes what an interrupted permanent deletion left; false when the file still owes its rewrite. O(size of the file)
+   * on the calling thread, so a process that answers others asks another one for it.
+   */
+  public finishOwedDeletion(): boolean {
+    return finishOwedDeletion(this.db, PROJECTIONS);
   }
 
   public close(): void {
@@ -1444,7 +1479,7 @@ export class WorkIntelligenceStore {
       items,
       totals: countHandoffPreviewItems(items),
     };
-    return { project, root, discovery, candidates: discovery.candidates, items, preview };
+    return { decision, project, root, discovery, candidates: discovery.candidates, items, preview };
   }
 
   public previewHandoffImport(options: HandoffImportOptions): HandoffImportPreviewResult {
@@ -1517,9 +1552,9 @@ export class WorkIntelligenceStore {
 
     const imported: WorkSessionRecord[] = [];
     const skipped: HandoffImportPreviewItem[] = [];
-    // One transaction for the batch: a call that throws stored nothing of it. Five hundred handoffs of nearly 4 MB each
-    // can hold the write lock longer than another writer waits for it.
-    runImmediateSqlTransaction(this.db, () => {
+    // One transaction for the batch: a call that throws stored nothing of it. Five hundred of the longest kept (200,000
+    // characters each) held the write lock for 3 to 4.5 seconds where measured; another writer waits for it for 5.
+    const refused = writeFor(this.db, forFolder(plan.decision), UNDER_LOCK, () => {
       for (const [selectedPath, handoff] of selected) {
         const item = itemByPath.get(selectedPath);
         const places = [...observation.places.get(selectedPath)!];
@@ -1573,6 +1608,7 @@ export class WorkIntelligenceStore {
         }
       }
     });
+    if (refused) return refused;
 
     return {
       outcome: "imported",
@@ -1653,6 +1689,10 @@ export class WorkIntelligenceStore {
 
   public getReport(options: ReportReadOptions): ReportQueryResult {
     this.hotspots.catchUp(this.readOnly);
+    return this.readReport(options);
+  }
+
+  private readReport(options: ReportReadOptions): ReportQueryResult {
     return runReadTransaction(this.db, () => {
       const { report, range, risks = [] } = this.reportReader.readReport(options);
       if (report.outcome !== "report") return report;
@@ -1816,6 +1856,7 @@ export class WorkIntelligenceStore {
   }
 
   public getReportSynthesisContext(options: ReportSynthesisContextQuery): ReportSynthesisContextQueryResult {
+    if (options.cursor === undefined) this.hotspots.catchUp(this.readOnly);
     return this.reportSynthesis.getReportSynthesisContext(options);
   }
 
@@ -2076,6 +2117,7 @@ export class WorkIntelligenceStore {
 
   /** The detail the Web reads. The Agent reads build on `sessionRecords`, so they carry no item status. */
   public getSessionDetail(sessionId: string): SessionDetail | undefined {
+    catchUpStaleness(this.db, this.readOnly);
     const detail = this.sessionRecords.getSessionDetail(sessionId);
     if (!detail) return undefined;
     const nextSteps = detail.session.workSummary?.nextSteps ?? [];
@@ -2233,7 +2275,7 @@ export class WorkIntelligenceStore {
     return readSessionVoidImpact(
       this.db,
       {
-        voidAdmission: (id) => this.sessionRecords.voidAdmission(id),
+        writeAdmission: (id) => this.sessionRecords.writeAdmission(id),
         getSessionById: (id) => this.getSessionById(id),
         pagesCitingSessions: (projectId, ids) => this.knowledgePages.pagesCitingSessions(projectId, ids),
         reportBase: (id) => reports.base(id),
@@ -2297,6 +2339,7 @@ export class WorkIntelligenceStore {
     return this.knowledgeSearch.searchCompact(options);
   }
 
+  /** The search that ranked the IDs has caught the paths up. */
   private trackedKnowledgeWithTrust(
     knowledgeIds: string[],
     scans: PendingCompleteness[],
@@ -2852,11 +2895,8 @@ export class WorkIntelligenceStore {
       },
     ];
 
-    const result = runImmediateSqlTransaction<FinalizeSessionResult>(this.db, () => {
-      // Git ran since the gate: whether the project still takes this write is asked before anything else.
-      const gate = atWrite(this.db, { ...decision, project });
-      if ("moved" in gate) return refusal(gate.moved, { projectRoot: root });
-      const { holds } = gate;
+    // Git ran since the gate: whether the project still takes this write is asked before anything else.
+    const result = writeFor(this.db, forFolder(decision), UNDER_LOCK, (holds): FinalizeSessionResult => {
       const stored = this.sessions.getByIdempotencyKeyWithCall(input.idempotencyKey, project.id);
       const existing = stored?.record;
       if (!existing && this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) {
@@ -3374,6 +3414,7 @@ export class WorkIntelligenceStore {
       // writes no fact; derived data is caught up at most once) looks them up again.
       runAfterImmediateTransaction(this.db, () => {
         try {
+          this.knowledgePageList.catchUp();
           if (somePageWaits(this.knowledgePageList, session.projectId))
             result.knowledgePageMaintenanceHint = PAGE_WAITS_HINT;
         } catch {
@@ -3599,8 +3640,7 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    const { decision } = scope;
-    return writeFor(this.db, decision, () =>
+    return writeFor(this.db, scope.write, UNDER_LOCK, () =>
       this.createReportSynthesisRequest({
         period: input.period,
         ...(input.date ? { date: input.date } : {}),
@@ -3617,8 +3657,7 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    const { decision } = scope;
-    return writeFor(this.db, decision, () =>
+    return writeFor(this.db, scope.write, UNDER_LOCK, () =>
       this.createMetadataBackfillRequest({
         ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
         ...(scope.projectId ? { projectId: scope.projectId } : {}),
@@ -3661,10 +3700,12 @@ export class WorkIntelligenceStore {
     return query.includeRawSnapshots ? { ...result, rawSnapshots: detail.rawSnapshots } : result;
   }
 
-  private resolveTrackedScope(
-    scope: TrackedScopeInput,
-  ):
-    | { projectId?: string; project?: ProjectRecord; decision?: PolicyDecision }
+  private resolveTrackedScope(scope: TrackedScopeInput):
+    | {
+        projectId?: string;
+        project?: ProjectRecord;
+        write: WriteScope<{ projectId: string } | { projectRoot: string }>;
+      }
     | SkippedResult
     | ProjectIdSkippedResult {
     if (scope.projectRoot) {
@@ -3678,16 +3719,16 @@ export class WorkIntelligenceStore {
           { projectId: scope.projectId },
         );
       }
-      return { projectId: decision.project.id, project: decision.project, decision };
+      return { projectId: decision.project.id, project: decision.project, write: forFolder(decision) };
     }
     if (scope.projectId) {
       const decision = this.checkProjectById(scope.projectId);
       if (!decision.allowed || !decision.project) {
         return skippedByProjectId(scope.projectId, decision);
       }
-      return { projectId: decision.project.id, project: decision.project };
+      return { projectId: decision.project.id, project: decision.project, write: forProject(decision) };
     }
-    return {};
+    return { write: EVERY_PROJECT };
   }
 
   private finalizePaths(input: FinalizeSessionInput, root: string): FinalizePaths {

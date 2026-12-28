@@ -40,7 +40,6 @@ export function builtBeforeReads<Store extends WorkIntelligenceStore>(store: Sto
   const names = [
     "getReport",
     "getReportSources",
-    // Its first page reads a report inside its own transaction, where the build below cannot open one.
     "getReportSynthesisContext",
     "getHotspots",
     "getFileHistory",

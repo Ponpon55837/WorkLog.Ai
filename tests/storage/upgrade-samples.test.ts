@@ -122,7 +122,8 @@ function withDatabase<T>(path: string, read: (db: DatabaseSync) => T): T {
 
 /**
  * The counter is the one value an upgrade may move: a walk_seq backfill (migration 54) numbers rows above it and moves it
- * to the largest value given, so the next allocation is above every value in use. Everything else in it is unchanged.
+ * to the largest value given, so the next allocation is above every value in use. Everything else in it is unchanged,
+ * and migration 88's column starts with nothing owed.
  */
 function expectCounterAboveStamps(beforePath: string, afterPath: string): void {
   const counter = (path: string) =>
@@ -134,7 +135,11 @@ function expectCounterAboveStamps(beforePath: string, afterPath: string): void {
       (name) => (db.prepare(`SELECT COALESCE(MAX(walk_seq), 0) AS top FROM "${name}"`).get() as { top: number }).top,
     );
   });
-  expect(counter(afterPath)).toEqual({ ...before, data_revision: Math.max(Number(before.data_revision), ...stamps) });
+  expect(counter(afterPath)).toEqual({
+    ...before,
+    data_revision: Math.max(Number(before.data_revision), ...stamps),
+    rewrite_owed_revision: null,
+  });
 }
 
 /**
@@ -253,6 +258,7 @@ describe("migration 68 on a real sample", () => {
     expect(after.counter).toEqual({
       ...before.counter,
       data_revision: Number(before.counter.data_revision) + before.projects + 1,
+      rewrite_owed_revision: null,
     });
   });
 });

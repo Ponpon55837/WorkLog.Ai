@@ -56,7 +56,11 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 85 makes the queue triggers again, which an older schema has not.
     (85, 'knowledge-page-state', 'fixture'),
     -- Migration 86 makes the triggers of \`sessions\` again, over a column an older schema has not.
-    (86, 'attention-streams', 'fixture')`);
+    (86, 'attention-streams', 'fixture'),
+    -- Migration 87 adds indexes, which an older schema has not.
+    (87, 'foreign-key-child-indexes', 'fixture'),
+    -- Migration 88 adds a column to \`change_revisions\`, which an older schema has not.
+    (88, 'file-rewrite-debt', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);
