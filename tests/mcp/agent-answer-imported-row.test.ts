@@ -1,8 +1,9 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { insertShared } from "../helpers/shared-request.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { AGENT_ANSWER_CHARACTERS } from "../../packages/core/src/index.js";
@@ -33,19 +34,12 @@ const REQUEST_TABLES = [
 ];
 
 /**
- * The requests of the file that the import left out. An import carries no open request; an earlier version did, so a
- * database can still hold one as wide as its file had it.
+ * The requests of the file, open as it has them. An import brings an open request as work of another computer or not at
+ * all; an earlier version brought it open, so a database can still hold one as wide as its file had it.
  */
 function keepOpenRequests(store: WorkIntelligenceStore, tables: Tables): void {
   const { db } = store as unknown as { db: DatabaseSync };
-  for (const table of REQUEST_TABLES) {
-    for (const row of tables[table]!) {
-      const columns = Object.keys(row);
-      db.prepare(
-        `INSERT OR IGNORE INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
-      ).run(...(Object.values(row) as SQLInputValue[]));
-    }
-  }
+  for (const table of REQUEST_TABLES) insertShared(db, table, tables[table]!);
 }
 
 /** A project with a row in every list, exported, changed by `change` and imported into a store of its own. */

@@ -1,5 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
+import { openAttached } from "./database-open.js";
 
 type StoredSchema = Map<string, string | null>;
 
@@ -69,8 +70,10 @@ function writeTableTexts(db: DatabaseSync, schema: StoredSchema): void {
  * fire the triggers of the table, and taking it back would journal pages to the temporary folder.
  */
 function probeStatus(schema: StoredSchema): void {
-  const probe = new DatabaseSync(":memory:", { enableForeignKeyConstraints: false });
+  const probe = openAttached(":memory:");
   try {
+    // The one row the others reference.
+    probe.exec("CREATE TABLE projects (id TEXT PRIMARY KEY); INSERT INTO projects VALUES ('probe')");
     for (const { table, columns } of WIDENED_CHECKS) {
       probe.exec(schema.get(`table ${table}`)!);
       const row = { id: "probe", project_id: "probe", status: "elsewhere", requested_at: nowIso(), ...columns };

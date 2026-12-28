@@ -763,11 +763,18 @@ describe("import and export of stored times (B20)", () => {
       for (const preference of rest.tables.attention_preferences) Object.assign(preference, { state: "visible" });
       return JSON.stringify(rest);
     };
+    // The keys of its requests stay with the computer that made them: a request that arrives has its id for a key.
+    const expected = structuredClone(bundle);
+    const keyed = [expected.tables.outstanding_cleanup_requests, expected.tables.agent_review_requests];
+    for (const requests of keyed) {
+      expect(requests).toHaveLength(1);
+      for (const request of requests!) request.idempotency_key = request.id!;
+    }
     for (const path of IMPORT_PATHS) {
       const target = open(join(directory, `trip-${path}.sqlite`));
       expect(target.previewProjectDataImport({ bundle }).instantsRewritten, path).toBeUndefined();
       importThrough(path, target, bundle);
-      expect(bytes(target.exportProjectData({ type: "all" })), path).toBe(bytes(bundle));
+      expect(bytes(target.exportProjectData({ type: "all" })), path).toBe(bytes(expected));
     }
   });
 });

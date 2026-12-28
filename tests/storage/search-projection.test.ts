@@ -441,9 +441,12 @@ describe("the search projection", () => {
     const { store, db, path, directory, project } = fixture();
     const home = project("drift");
     finalize(store, home.root);
-    // SQLite lets no one write the table behind a full-text index while the connection is defensive.
-    db.enableDefensive(false);
-    const drift = () => db.prepare("UPDATE search_fts_data SET block = x'8767FFFF00' WHERE id = 1").run();
+    const drift = () => {
+      // SQLite lets no one write the table behind a full-text index while the connection is defensive, which
+      // migration 90 leaves it, undone or applied.
+      db.enableDefensive(false);
+      db.prepare("UPDATE search_fts_data SET block = x'8767FFFF00' WHERE id = 1").run();
+    };
     drift();
     rebuildSearch(db);
     check(db);
