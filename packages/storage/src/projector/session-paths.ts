@@ -28,7 +28,7 @@ import {
 } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { reportedKnowledgeIds } from "../knowledge-feedback.js";
-import { prepared, type PrepareOnce } from "../prepared-statements.js";
+import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { FAILED, NOT_RUN, pathRowId, STATUS_NAMES, pathsOfSession, spellingTag } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
@@ -381,7 +381,7 @@ function knowledgeOfProject(db: DatabaseSync, project: EntityRef, after: string 
   const rows = db
     .prepare(
       `SELECT k.id, k.walk_seq FROM ${throughIndex("ux_knowledge_walk_seq", "k")}
-       WHERE k.walk_seq > ? AND k.project_id = ? ORDER BY k.walk_seq LIMIT ?`,
+       WHERE k.walk_seq > ? AND k.project_id = ${rebound()} ORDER BY k.walk_seq LIMIT ${rebound()}`,
     )
     .all(Number(after ?? -1), project.id, limit) as unknown as Array<{ id: string; walk_seq: number }>;
   return {
@@ -409,7 +409,7 @@ function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBat
     return { owners: batch.owners, next: batch.next === null ? nextProject(db, id) : `k:${batch.next}:${id}` };
   }
   const ids = db
-    .prepare("SELECT id FROM sessions WHERE id > ? ORDER BY id LIMIT ?")
+    .prepare(`SELECT id FROM sessions WHERE id > ? ORDER BY id LIMIT ${rebound()}`)
     .all(after?.slice(2) ?? "", limit) as unknown as Array<{ id: string }>;
   return {
     owners: ids.map(({ id }) => ({ type: "session", id })),

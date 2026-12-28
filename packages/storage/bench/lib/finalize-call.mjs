@@ -235,7 +235,7 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
 export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
   // The path projection's catch-up before the Knowledge hint: every Knowledge one of the changed files matches, for the
   // Session is the latest change of each. Its cost is the matches; the hint then reads only the Knowledge newly in doubt.
-  "Knowledge that covers the changed files": "packages/storage/src/projector/knowledge-waiting.ts#matching:0ee17a0585",
+  "Knowledge that covers the changed files": "packages/storage/src/projector/knowledge-waiting.ts#matching:5374e2c6b8",
   // The same Knowledge, each given this Session as its latest change.
   "latest change of that Knowledge": "packages/storage/src/projector/knowledge-waiting.ts#store:b398c98cba",
   // OutstandingItemService's related pending items (#659): every pending item of the project, scored in JS.

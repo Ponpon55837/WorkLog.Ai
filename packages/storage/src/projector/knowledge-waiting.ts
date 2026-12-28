@@ -24,7 +24,7 @@ import { appliesToAnchor, appliesToLookupKeys, segmentsOf } from "../applies-to-
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { DOUBTED_AT_SQL, LAST_CONFIRMATION_SQL, lastConfirmationOf } from "../knowledge-feedback.js";
-import type { PrepareOnce } from "../prepared-statements.js";
+import { rebound, type PrepareOnce } from "../prepared-statements.js";
 import { idListJson, SESSION_COLUMN_SQL } from "../query/single-candidate.js";
 import { normalizePath, prefixKey, type PathContext } from "../search-text.js";
 import { NEWEST_FIRST_SQL, ofPathRowId, pathsOfSession } from "../session-path-rows.js";
@@ -229,7 +229,7 @@ function matching(
        FROM (SELECT DISTINCT a.knowledge_id AS id
              FROM json_each(?) AS wanted CROSS JOIN ${throughIndex("idx_knowledge_applies_key", "a")}
                ON a.key_hash = wanted.value AND a.status IN (${KNOWLEDGE_STATUSES.map(() => "?").join(", ")})
-                 AND a.project = ?) AS candidate
+                 AND a.project = ${rebound()}) AS candidate
        CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = candidate.id
        ${PROJECT_OF_ROW}`,
   ).all(
@@ -314,7 +314,7 @@ export function* matchedPaths(
   const paths = db
     .prepare(
       `SELECT p.path_key, p.last_changed_at FROM ${throughIndex("idx_path_stats_newest", "p")}
-       WHERE p.project = ? ${since === undefined ? "" : `AND p.last_changed_at > ? AND ${sql}`}
+       WHERE p.project = ${rebound()} ${since === undefined ? "" : `AND p.last_changed_at > ? AND ${sql}`}
        ORDER BY p.last_changed_at DESC`,
     )
     .iterate(project, ...(since === undefined ? [] : [since, ...anchors])) as Iterable<{
@@ -351,7 +351,8 @@ function findLatest(db: DatabaseSync, hash: PathHash, subjects: readonly Subject
   const { project, projectId } = subjects[0]!;
   const newestOf = db.prepare(
     `SELECT sp.completed_at AS at, sp.session_walk_seq AS seq FROM ${throughIndex("idx_session_paths_key", "sp")}
-     WHERE sp.key_hash = ? AND sp.counted = 1 AND sp.project = ? AND sp.path_key = ? ${NEWEST_FIRST_SQL} LIMIT ?`,
+     WHERE sp.key_hash = ${rebound()} AND sp.counted = 1 AND sp.project = ${rebound()} AND sp.path_key = ${rebound()}
+     ${NEWEST_FIRST_SQL} LIMIT ${rebound()}`,
   );
   const found = new Map<Subject, Held>();
   const needs = (subject: Subject, bound: number): boolean => bound >= neededFrom(subject, found.get(subject));
@@ -453,9 +454,9 @@ export function afterSessionPaths(
 /** The Knowledge that hold the Session, but whose patterns match none of its present rows at that place. */
 function lostBy(prepare: PrepareOnce, session: number): number[] {
   const holding = (column: string, index: Parameters<typeof throughIndex>[0]) =>
-    prepare(`SELECT ${HELD_ROW_SQL} FROM ${throughIndex(index, "w")} ${PROJECT_OF_ROW} WHERE w.${column} = ?`).all(
-      session,
-    ) as unknown as HeldRow[];
+    prepare(
+      `SELECT ${HELD_ROW_SQL} FROM ${throughIndex(index, "w")} ${PROJECT_OF_ROW} WHERE w.${column} = ${rebound()}`,
+    ).all(session) as unknown as HeldRow[];
   const holders = [
     ...holding("latest_walk_seq", "idx_knowledge_waiting_latest_session"),
     ...holding("previous_walk_seq", "idx_knowledge_waiting_previous_session"),

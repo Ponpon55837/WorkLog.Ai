@@ -2,6 +2,7 @@
  * What a text search of Sessions reads, as SQL over a `sessions` row `s`: title, summary, the values of the work summary
  * (not its section names, or a word like "decisions" would match every Session), changed files and event summaries.
  */
+import { rebound } from "./prepared-statements.js";
 import { throughIndex } from "./database-schema.js";
 import {
   listSearchMoreGuard,
@@ -28,12 +29,14 @@ export interface SessionConditions {
 /** The bytes of everything a search may read of `s`, which the row cap is held against. */
 export const SESSION_TEXT_BYTES_SQL = `${COLUMN_BYTES_SQL} + ${EVENT_BYTES_SQL}`;
 
+const SESSION_ID = rebound("$id");
+
 /** Each value `sessionTextClause` compares of the Session `$id`, lowered as it lowers it, one per row. */
-export const SESSION_TEXT_VALUES_SQL = `SELECT LOWER(s.title) AS value FROM sessions s WHERE s.id = $id
-  UNION ALL SELECT LOWER(s.summary) FROM sessions s WHERE s.id = $id
-  UNION ALL SELECT LOWER(line.value) FROM sessions s, ${SUMMARY_LINES_SQL} WHERE s.id = $id
-  UNION ALL SELECT LOWER(file.value) FROM sessions s, ${CHANGED_FILES_SQL} WHERE s.id = $id
-  UNION ALL SELECT LOWER(e.summary) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = $id`;
+export const SESSION_TEXT_VALUES_SQL = `SELECT LOWER(s.title) AS value FROM sessions s WHERE s.id = ${SESSION_ID}
+  UNION ALL SELECT LOWER(s.summary) FROM sessions s WHERE s.id = ${SESSION_ID}
+  UNION ALL SELECT LOWER(line.value) FROM sessions s, ${SUMMARY_LINES_SQL} WHERE s.id = ${SESSION_ID}
+  UNION ALL SELECT LOWER(file.value) FROM sessions s, ${CHANGED_FILES_SQL} WHERE s.id = ${SESSION_ID}
+  UNION ALL SELECT LOWER(e.summary) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = ${SESSION_ID}`;
 
 /**
  * True for a Session that holds every word, compared as `instr(LOWER(value), word)`. The check sits in a CASE WHEN

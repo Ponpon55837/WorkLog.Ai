@@ -11,7 +11,7 @@
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { oweFileRewrite } from "../file-rewrite.js";
-import { prepared, preparedOnce, type PrepareOnce } from "../prepared-statements.js";
+import { prepared, preparedOnce, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
@@ -241,8 +241,8 @@ function sliceOf(db: DatabaseSync): Slice {
 function ownedBy(columns: readonly OwnerColumn[], owner: EntityRef): { where: string; values: string[] } {
   const terms = columns.map((column) =>
     typeof column === "string"
-      ? { sql: `${column} = ?`, values: [owner.id] }
-      : { sql: `(${column.type} = ? AND ${column.id} = ?)`, values: [owner.type, owner.id] },
+      ? { sql: `${column} = ${rebound()}`, values: [owner.id] }
+      : { sql: `(${column.type} = ${rebound()} AND ${column.id} = ${rebound()})`, values: [owner.type, owner.id] },
   );
   return { where: terms.map((term) => term.sql).join(" OR "), values: terms.flatMap((term) => term.values) };
 }
@@ -352,7 +352,10 @@ function applyRule(slice: Slice, projection: ProjectionDefinition, owner: Entity
   replaceRows(
     slice,
     "projection_skips",
-    { where: "name = ? AND entity_type = ? AND entity_id = ?", values: [projection.name, owner.type, owner.id] },
+    {
+      where: `name = ${rebound()} AND entity_type = ${rebound()} AND entity_id = ${rebound()}`,
+      values: [projection.name, owner.type, owner.id],
+    },
     [...skips.values()].map(({ reason, projectId }) => ({
       name: projection.name,
       entity_type: owner.type,
@@ -415,7 +418,7 @@ function applyChanges(
     `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
        WHERE revision > $after AND revision <= (
          SELECT MAX(revision) FROM (
-           SELECT revision FROM record_changes WHERE revision > $after ORDER BY revision LIMIT $limit))
+           SELECT revision FROM record_changes WHERE revision > $after ORDER BY revision LIMIT ${rebound("$limit")}))
        ORDER BY revision, entity_type, entity_id`,
   ).all({ $after: checkpoint, $limit: maxEntities }) as unknown as QueueRow[];
   const started = now();
@@ -450,7 +453,7 @@ function applyWalk(
   const walk = db
     .prepare(
       `SELECT entity_type AS type, entity_id AS id, position FROM projection_walks
-       WHERE name = ? ORDER BY entity_type, entity_id LIMIT 1`,
+       WHERE name = ${rebound()} ORDER BY entity_type, entity_id LIMIT 1`,
     )
     .get(projection.name) as (EntityRef & { position: string | null }) | undefined;
   if (!walk) return 0;
@@ -518,7 +521,7 @@ const RECLAIMABLE_SQL = `SELECT entity_type, entity_id FROM record_changes
   WHERE op <> 'upsert' AND revision <= (
     SELECT COALESCE(MIN(last_revision), (SELECT data_revision FROM change_revisions WHERE singleton = 1))
     FROM projection_state)
-  ORDER BY revision LIMIT ?`;
+  ORDER BY revision LIMIT ${rebound()}`;
 
 export function hasReclaimableRows(db: DatabaseSync): boolean {
   return db.prepare(RECLAIMABLE_SQL).get(1) !== undefined;

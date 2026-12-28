@@ -14,6 +14,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgePageSection } from "@work-intelligence/core";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { throughIndex } from "./database-schema.js";
+import { rebound } from "./prepared-statements.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
@@ -130,7 +131,7 @@ function citedFileColumns(
   return db
     .prepare(
       `SELECT s.id, s.changed_files_json, s.changed_files_confirmed, s.voided_at
-       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?`,
+       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ${rebound()}`,
     )
     .all(idListJson(ids), projectId) as unknown as Array<SessionFileColumns & { voided_at: string | null }>;
 }
@@ -289,7 +290,7 @@ export function readChangedCitations(
   const rows = db
     .prepare(
       `SELECT s.id, s.completed_at, s.voided_at IS NULL AND ${NOT_IN_PROGRESS} AS visible
-       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?
+       FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ${rebound()}
        WHERE s.receipt_revision > ?`,
     )
     .all(idListJson(ids), projectId, known) as Array<{ id: string; completed_at: string; visible: number }>;
@@ -412,7 +413,7 @@ export function arrivalFilter(
   readRevision: number,
   basis: ReviewBasis,
 ) {
-  const range = `s.project_id = ? AND s.receipt_revision > ? AND s.receipt_revision > 0 AND s.receipt_revision <= ?
+  const range = `s.project_id = ${rebound()} AND s.receipt_revision > ${rebound()} AND s.receipt_revision > 0 AND s.receipt_revision <= ?
          AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}
          AND s.completed_at <= ? AND (s.completed_at < ? OR ? IS NULL OR s.id <= ?)
          AND s.id NOT IN (SELECT value FROM json_each(?))`;

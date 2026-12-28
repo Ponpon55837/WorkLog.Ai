@@ -12,7 +12,7 @@ import {
   HotspotSession,
   type CalendarRange,
 } from "@work-intelligence/core";
-import { prepared } from "./prepared-statements.js";
+import { prepared, rebound } from "./prepared-statements.js";
 import { rangeClauses } from "./query/calendar-range.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
@@ -418,9 +418,9 @@ export class HotspotRepository {
     const statement = this.db.prepare(
       `SELECT sp.session_walk_seq, sp.path_exact, sp.status${position}
        FROM ${throughIndex("idx_session_paths_key", "sp")}
-       WHERE sp.key_hash = ? AND sp.counted = 1 AND sp.project = ${PROJECT_NUMBER_SQL} AND sp.path_key = ?
+       WHERE sp.key_hash = ${rebound()} AND sp.counted = 1 AND sp.project = ${PROJECT_NUMBER_SQL} AND sp.path_key = ${rebound()}
          ${finishedSql(finishedOnly)} ${bounds.sql}
-       ${NEWEST_FIRST_SQL} LIMIT ?`,
+       ${NEWEST_FIRST_SQL} LIMIT ${rebound()}`,
     );
     return (projectId, key, limit) =>
       statement.all(this.hash(projectId, key), projectId, key, ...bounds.parameters, limit) as unknown as Row[];

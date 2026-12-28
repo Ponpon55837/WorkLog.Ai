@@ -6,7 +6,7 @@ import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
 import type { RecallField } from "@work-intelligence/core";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
-import type { PrepareOnce } from "./prepared-statements.js";
+import { rebound, type PrepareOnce } from "./prepared-statements.js";
 import { hasWord, normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
 
 export type DocType = "session" | "knowledge";
@@ -80,7 +80,7 @@ function orderedSource(table: string): TimeOrderedIndexSource {
 
 /** A Session's rows in the order the document joins them: their time as stored, ties by rowid (F-1, B32). */
 function orderedRowsSql(source: TimeOrderedIndexSource, column: string): string {
-  return `SELECT ${column} FROM ${source.table} WHERE ${source.sessionKey} = ? ORDER BY ${source.column} ASC, rowid ASC`;
+  return `SELECT ${column} FROM ${source.table} WHERE ${source.sessionKey} = ${rebound()} ORDER BY ${source.column} ASC, rowid ASC`;
 }
 
 const EVENT_ORDER = orderedSource("work_events");
@@ -301,7 +301,7 @@ function recordSql(index: NamedReadIndex, columns: readonly string[]): string {
       p.walk_seq AS project, p.name AS project_name, p.root_path
     FROM ${throughIndex(index, "r")}
     LEFT JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = r.project_id
-    WHERE r.id = ?`;
+    WHERE r.id = ${rebound()}`;
 }
 
 export function prepareSearchFactReads(db: DatabaseSync): SearchFactReads {
