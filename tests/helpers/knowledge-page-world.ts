@@ -385,9 +385,10 @@ export class PageHistory {
     const project = this.some("projects");
     const [a, b] = project ? this.few(this.idsOf(project, false), 4) : [];
     if (!a || !b) return false;
+    // The database keeps one link per pair of Sessions.
     const known = all<{ id: string }>(
       this.db,
-      "SELECT id FROM session_links WHERE session_id = ? AND related_session_id = ?",
+      "SELECT id FROM session_links WHERE ? IN (session_id, related_session_id) AND ? IN (session_id, related_session_id)",
       a,
       b,
     )[0];
