@@ -10,6 +10,7 @@ import {
   knowledgeListTruth,
   unfocusedContextTruth,
 } from "../../packages/storage/bench/equivalence/waiting-truth.mjs";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 
 /** The columns the truth reads, and no other. */
 const TABLES = `
@@ -93,8 +94,8 @@ function forbidden(truth: Projection, branch: Partial<Projection>, base: Project
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(TABLES);
-  insert("projects", { id: "a", name: "Alpha", root_path: "/w/alpha", status: "tracked" });
-  insert("projects", { id: "z", name: "Zulu", root_path: "/w/zulu", status: "ignored" });
+  insert("projects", { id: "a", name: "Alpha", root_path: canonicalizeProjectRoot("/w/alpha"), status: "tracked" });
+  insert("projects", { id: "z", name: "Zulu", root_path: canonicalizeProjectRoot("/w/zulu"), status: "ignored" });
   session(1, ["src/a.ts"]);
   session(2, ["src/b.ts"], { changed_files_confirmed: 0 });
   session(3, ["SRC\\a.ts", "alpha/docs/deep/x.md"]);

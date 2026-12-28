@@ -9,6 +9,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { pagesHeld, pagesTruth } from "../helpers/knowledge-page-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 
 const at = (n: number) => `2026-01-01T00:00:0${n}.000Z`;
 const PASSED = '{"status":"passed"}';
@@ -89,7 +90,7 @@ describe("the state of a Knowledge page", () => {
     insert("projects", {
       id: "p",
       name: "p",
-      root_path: "/p",
+      root_path: canonicalizeProjectRoot("/p"),
       status: "tracked",
       created_at: at(0),
       updated_at: at(0),

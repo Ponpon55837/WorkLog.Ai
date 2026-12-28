@@ -10,6 +10,7 @@ import {
   type KnowledgeCandidateContext,
 } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 /** One UTF-16 unit that JSON writes as six characters. */
 const wide = (units: number) => "\u0001".repeat(units);
@@ -281,7 +282,7 @@ describe("the candidate context in one answer", () => {
     const requestId = request([finalize("one")]);
     store.updateProject(projectId, { status: "paused" });
     expect(store.getKnowledgeCandidateContext({ requestId })).not.toHaveProperty("projectRootTruncated");
-    db.prepare("UPDATE projects SET root_path = ?").run(`/${"p".repeat(30_000)}`);
+    setProjectRoot(db, `/${"p".repeat(30_000)}`, { form: "as-written" });
     const refused = store.getKnowledgeCandidateContext({ requestId });
     expect(refused).toMatchObject({ outcome: "skipped", projectRootTruncated: true });
     expect(serializedLength(refused)).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);

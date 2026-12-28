@@ -13,6 +13,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { pagesTruth } from "./knowledge-page-truth.js";
 import { waitingTruth } from "./knowledge-waiting-world.js";
 import { settle } from "./session-paths-world.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 
 export type Row = Record<string, string | number | null>;
 export const instant = (minute: number): string => new Date(Date.UTC(2026, 0, 1) + minute * 60_000).toISOString();
@@ -405,7 +406,14 @@ export class AttentionWorld {
   public project(status = "tracked"): string {
     const id = this.id("p");
     const at = instant(0);
-    this.insert("projects", { id, name: id, root_path: `/p/${id}`, status, created_at: at, updated_at: at });
+    this.insert("projects", {
+      id,
+      name: id,
+      root_path: canonicalizeProjectRoot(`/p/${id}`),
+      status,
+      created_at: at,
+      updated_at: at,
+    });
     return id;
   }
 

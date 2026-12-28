@@ -24,6 +24,7 @@ import {
 } from "../../packages/storage/src/database-redaction.js";
 import { REDACTABLE_FIELDS } from "../../packages/storage/src/project-data-export.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 type Any = Record<string, any>;
 const BLOCK = "<private>vault phrase tango-7741</private>";
@@ -99,9 +100,8 @@ function world() {
       .run(...(Object.values(values) as never[]));
     return { id, rowid: Number(made.lastInsertRowid) };
   };
-  db.prepare(
-    "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('A', 'A', ?, 'tracked', ?, ?)",
-  ).run(join(directory, "A"), TIME, TIME);
+  const project = { id: "A", name: "A", root_path: join(directory, "A"), status: "tracked" };
+  insertProject(db, { ...project, created_at: TIME, updated_at: TIME });
   for (const session of ["s-1", "s-2"]) {
     rows.push({ table: "sessions", session, rowid: insert("sessions", session, true).rowid });
   }

@@ -12,6 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase, REDACTED_TEXT_FIELDS } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 type Any = Record<string, any>;
 const LEGACY = "Legacy <private>vault phrase tango-7741</private> tail";
@@ -78,9 +79,8 @@ function world() {
     return { id, rowid: Number(made.lastInsertRowid) };
   };
   for (const project of ["A", "B"]) {
-    db.prepare(
-      "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'tracked', ?, ?)",
-    ).run(project, project, join(directory, project), EARLY, EARLY);
+    const row = { id: project, name: project, root_path: join(directory, project), status: "tracked" };
+    insertProject(db, { ...row, created_at: EARLY, updated_at: EARLY });
   }
   // Four Sessions: project A or B, completed early or late. Their rows hold the text as every other table's do.
   for (const [project, time] of [

@@ -7,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { expectOpenSessions } from "../helpers/open-sessions.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { shownReminders } from "../helpers/attention-pages.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 const SAMPLES = join(import.meta.dirname, "../fixtures/upgrade");
 const TIME = "2026-01-01T00:00:00.000Z";
@@ -25,6 +26,13 @@ function opened(path: string): DatabaseSync {
   return (store as unknown as { db: DatabaseSync }).db;
 }
 
+function insertProjects(db: DatabaseSync, ...ids: string[]): void {
+  for (const id of ids) {
+    const project = { id, name: id.toUpperCase(), root_path: `/${id}`, status: "tracked" };
+    insertProject(db, { ...project, created_at: TIME, updated_at: TIME });
+  }
+}
+
 describe("the Sessions with an open decision or item (migration 86)", () => {
   const samples = readdirSync(SAMPLES).filter((name) => name.endsWith(".sqlite"));
 
@@ -38,9 +46,8 @@ describe("the Sessions with an open decision or item (migration 86)", () => {
 
   it("follow each write that opens or settles a record, and each that moves, voids, restores or deletes a Session", () => {
     const db = opened(":memory:");
-    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('p', 'P', '/p', 'tracked', '${TIME}', '${TIME}'), ('q', 'Q', '/q', 'tracked', '${TIME}', '${TIME}');
-      INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at)
+    insertProjects(db, "p", "q");
+    db.exec(`INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at)
         VALUES ('s', 'p', 's', 't', 's', 'finalized', '${TIME}', '${TIME}')`);
     const decision = (id: string, position: number) =>
       `INSERT INTO session_decisions (id, session_id, project_id, position, text, origin, review_status)
@@ -75,9 +82,8 @@ describe("the Sessions with an open decision or item (migration 86)", () => {
 
   it("say when a record last joined, which a write that opens none leaves alone", () => {
     const db = opened(":memory:");
-    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('p', 'P', '/p', 'tracked', '${TIME}', '${TIME}');
-      INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at)
+    insertProjects(db, "p");
+    db.exec(`INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at)
         VALUES ('s', 'p', 's', 't', 's', 'finalized', '${TIME}', '${TIME}')`);
     const add = db.prepare(`INSERT INTO outstanding_items
         (id, source_session_id, project_id, position, text, status, created_at, updated_at)

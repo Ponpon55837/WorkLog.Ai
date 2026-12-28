@@ -10,6 +10,7 @@ import { runImmediateTransaction, runReadTransaction } from "../../packages/stor
 import { observeReads } from "../helpers/observe-reads.js";
 import { run } from "../helpers/projector-toy.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 const at = (n: number) => `2026-01-01T00:00:0${n}.000Z`;
 const SCAN = /SELECT id, completed_at, receipt_revision/;
@@ -23,15 +24,7 @@ beforeEach(() => {
 afterEach(() => closeStore(opened));
 
 function project(id: string): void {
-  run(
-    db,
-    `INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'tracked', ?, ?)`,
-    id,
-    id,
-    `/${id}`,
-    at(0),
-    at(0),
-  );
+  insertProject(db, { id, name: id, root_path: `/${id}`, status: "tracked", created_at: at(0), updated_at: at(0) });
 }
 
 function sessions(projectId: string, count: number, prefix = "s"): void {

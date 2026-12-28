@@ -10,6 +10,7 @@ import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 // E1 and E2 hold reads before and after rows are added: the ids follow creation order in every file (useSequentialIds).
 useSequentialIds();
@@ -576,12 +577,10 @@ function copyOf(name: string, change: (store: Store, db: DatabaseSync) => void):
  * apart), which a random id would make vary between files.
  */
 function addEmptyTracked(db: DatabaseSync, count: number) {
-  const insert = db.prepare(
-    `INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'tracked', ?, ?)`,
-  );
   for (let index = 0; index < count; index += 1) {
     const id = `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
-    insert.run(id, `Scope added ${index}`, join(directory, `added-${index}`), stamp(-20), stamp(-20));
+    const row = { id, name: `Scope added ${index}`, root_path: join(directory, `added-${index}`), status: "tracked" };
+    insertProject(db, { ...row, created_at: stamp(-20), updated_at: stamp(-20) });
   }
 }
 

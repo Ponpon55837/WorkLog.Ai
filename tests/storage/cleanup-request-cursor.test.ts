@@ -19,6 +19,7 @@ import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 type Listed = Extract<OutstandingCleanupRequestCursorResult, { outcome: "outstanding_cleanup_requests" }>;
 type Store = Fixture["store"];
@@ -137,8 +138,9 @@ describe("migration 64: cleanup requests carry walk_seq", () => {
     closers.push(() => db.close());
     initializeWorkIntelligenceDatabase(db, ":memory:");
     undoMigrationsAfter(db, 63);
-    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-      VALUES ('project-1', 'One', '/one', 'tracked', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`);
+    const at0 = "2026-01-01T00:00:00.000Z";
+    const project = { id: "project-1", name: "One", root_path: "/one", status: "tracked" };
+    insertProject(db, { ...project, created_at: at0, updated_at: at0 }, "as-written");
     // Inserted out of time order, with ties on requested_at, so neither the rowid nor the ID gives the order alone.
     const rows = [
       ["c", at(2)],

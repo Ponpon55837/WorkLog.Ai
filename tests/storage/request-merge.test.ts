@@ -11,6 +11,7 @@ import { openStatusSql } from "../../packages/storage/src/request-statuses.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 const undo: Array<() => void> = [];
 let keys = 0;
@@ -83,7 +84,7 @@ function pair(path: ImportPath, decisions: string[] = []) {
   record(a, decisions);
   const b: Machine = { ...open(), projectId: a.projectId };
   bring(b, a, path, file(a), "merge");
-  b.db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(canonicalizeProjectRoot(b.root), a.projectId);
+  setProjectRoot(b.db, b.root, { id: a.projectId });
   b.store.updateProject(a.projectId, { status: "tracked" });
   return { a, b };
 }

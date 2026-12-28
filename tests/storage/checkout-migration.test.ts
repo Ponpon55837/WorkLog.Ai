@@ -11,6 +11,7 @@ import {
 } from "../../packages/storage/src/schema-migrations.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { counterOf, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 // Migration 68 adds `sessions.checkout` (with the half of rule I_src a CHECK can hold) and `projects.follow_worktrees`
 // (with the trigger that ends a grant when the root changes). Every test starts from a database that really is at
@@ -246,14 +247,14 @@ describe("projects.follow_worktrees", () => {
     const db = world67();
     upgrade(db);
     db.exec("UPDATE projects SET follow_worktrees = 1 WHERE id = 'p1'");
-    db.exec("UPDATE projects SET root_path = '/fictional/p1' WHERE id = 'p1'");
+    setProjectRoot(db, "/fictional/p1", { id: "p1", form: "as-written" });
     db.exec("UPDATE projects SET name = 'Renamed' WHERE id = 'p1'");
     expect(follow(db)).toBe(1);
     // A raw statement that moves the project, as a restore does.
-    db.exec("UPDATE projects SET root_path = '/fictional/moved' WHERE root_path = '/fictional/p1'");
+    setProjectRoot(db, "/fictional/moved", { id: "p1", form: "as-written" });
     expect(follow(db)).toBe(0);
     // The same statement that moves it and sets 1 ends with 0: a grant is given by a later statement.
-    db.exec("UPDATE projects SET root_path = '/fictional/again', follow_worktrees = 1 WHERE id = 'p1'");
+    setProjectRoot(db, "/fictional/again", { id: "p1", also: { follow_worktrees: 1 }, form: "as-written" });
     expect(follow(db)).toBe(0);
     db.exec("UPDATE projects SET follow_worktrees = 1 WHERE id = 'p1'");
     expect(follow(db)).toBe(1);

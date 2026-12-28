@@ -40,6 +40,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION, migrationsAfter } from "../helpers/schema-versions.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 const fileSystemFailures = vi.hoisted(() => ({
   link: undefined as { code: string; message: string } | undefined,
@@ -911,7 +912,7 @@ describe("moving the database to another computer", () => {
     const { root, store } = setup();
     const exported = exportFrom(store, root);
     const db = new DatabaseSync(exported);
-    db.prepare("UPDATE projects SET root_path = ?").run("C:\\Users\\Me\\Code\\apiary");
+    setProjectRoot(db, "C:\\Users\\Me\\Code\\apiary", { form: "as-written" });
     db.close();
     const target = join(mkdtempSync(join(tmpdir(), "work-intelligence-restore-")), "work-intelligence.sqlite");
     tempDirs.push(join(target, ".."));
