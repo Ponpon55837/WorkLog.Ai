@@ -31,6 +31,7 @@ import { prepareDatabase, removeTree, spawnRole } from "./stress-sandbox.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // Gate: writers may throw at most max(5, ceil(2% of their ops)) SQLITE_BUSY after the 5 s busy_timeout, everyone else none; the checkpoint `busy` flag is report-only.
+// The checkpointer tries again instead of waiting, as the product does (`emptyWalInTime`; tests/storage/wal-truncation.test.ts): a checkpoint that waits for a reader holds the write lock for as long as a writer may wait, and the gate would count the checkpointer.
 // WI_SQLITE_STRESS_SECONDS sets the load duration (default 45); WI_SQLITE_STRESS_SEED (default random, printed) reproduces the plan, not the exact kill moments.
 
 const MIN_DURATION_SECONDS = 3;
@@ -413,7 +414,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
       }
 
       /**
-       * A writer whose write is running or waiting for a lock (a RESTART or TRUNCATE checkpoint can hold one for seconds)
+       * A writer whose write is running or waiting for a lock (a slow disk can hold one for seconds)
        * would never reach its next write in time, so it is killed now: that is also a kill inside a write.
        */
       function planKill(writer: number): void {

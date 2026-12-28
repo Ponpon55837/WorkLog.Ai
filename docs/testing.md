@@ -162,7 +162,7 @@ Root `pnpm build` 在任何 runtime dist 清理前建立排他的進行標記，
 
 ## SQLite 多程序壓力測試（DT-07）
 
-`pnpm test:sqlite-stress`（不在 `pnpm test` 內；`WI_SQLITE_STRESS_SECONDS` 設負載秒數，預設 45，`WI_SQLITE_STRESS_SEED` 重用種子）。三個平台與打包 smoke 跑同一份 `tests/stress/`。角色：4 個寫入行程（0、1 同時跑投影掃動，2、3 像命令列一樣不跑）、1 個只跑掃動的 `sweeper`、2 個讀取行程、1 個 checkpoint 行程、快照行程、1 個 `api`（掃動之外每 20 ms 有一個列表請求到期）、1 個 `observer`（只讀佇列與檢查點）、1 個 `churner`（不跑掃動；刪除 Session，並每三輪用一個交易改 600 個 Session，超過掃動一片的 500）；寫入行程與 `sweeper` 會被 SIGKILL 後重開。掃動的清單是產品的 `PROJECTIONS` 加一個測試投影（`tests/stress/stress-projection.ts`：每個 Session 一列，`seen` 是 derive 讀到的佇列 revision；聚合是每專案列數）。測試投影在建立任何 Session 前先追平，所以負載期間沒有 walk。
+`pnpm test:sqlite-stress`（不在 `pnpm test` 內；`WI_SQLITE_STRESS_SECONDS` 設負載秒數，預設 45，`WI_SQLITE_STRESS_SEED` 重用種子）。三個平台與打包 smoke 跑同一份 `tests/stress/`。角色：4 個寫入行程（0、1 同時跑投影掃動，2、3 像命令列一樣不跑）、1 個只跑掃動的 `sweeper`、2 個讀取行程、1 個 checkpoint 行程（輪流跑四種模式；和產品的 `emptyWalInTime` 一樣從不等待，被占住就放手、每 50 ms 再試，最多 5 秒，因為會等讀者的 checkpoint 等待時占著寫入鎖，門檻量到的會是它）、快照行程、1 個 `api`（掃動之外每 20 ms 有一個列表請求到期）、1 個 `observer`（只讀佇列與檢查點）、1 個 `churner`（不跑掃動；刪除 Session，並每三輪用一個交易改 600 個 Session，超過掃動一片的 500）；寫入行程與 `sweeper` 會被 SIGKILL 後重開。掃動的清單是產品的 `PROJECTIONS` 加一個測試投影（`tests/stress/stress-projection.ts`：每個 Session 一列，`seen` 是 derive 讀到的佇列 revision；聚合是每專案列數）。測試投影在建立任何 Session 前先追平，所以負載期間沒有 walk。
 
 c 是測試投影的 `last_revision`，rev(e) 是 e 的佇列列 revision。每個完成的快照、每次 SIGKILL 之後、最終檔，在一個讀交易裡各用一句 SQL 檢查（檢查到的 `rev ≤ c` Session 總數必須大於 0）：
 

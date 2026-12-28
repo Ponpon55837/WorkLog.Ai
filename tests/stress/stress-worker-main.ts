@@ -2,7 +2,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDatabaseBusyError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { withoutBusyWait } from "../../packages/storage/src/sqlite-transaction.js";
 import {
+  type CheckpointMode,
   CHECKPOINT_MODES,
   createRandom,
   describeError,
@@ -31,6 +33,12 @@ interface WorkerConfig {
   advance: boolean;
 }
 
+interface CheckpointRow {
+  busy: number;
+  log: number;
+  checkpointed: number;
+}
+
 interface Counters {
   ops: number;
   busy: number;
@@ -39,6 +47,7 @@ interface Counters {
 }
 
 const BUSY_TIMEOUT_MS = 5000;
+const CHECKPOINT_RETRY_MS = 50;
 const REQUEST_EVERY_MS = 20;
 const EVENT_LOOP_EVERY_MS = 10;
 const OBSERVE_EVERY_MS = 10;
@@ -315,6 +324,16 @@ async function runShortReader(config: WorkerConfig): Promise<void> {
   }
 }
 
+/** As the product empties the WAL (`emptyWalInTime`): no try waits, and nothing is held between the tries. */
+async function checkpointInTime(db: DatabaseSync, mode: CheckpointMode): Promise<CheckpointRow> {
+  const deadline = performance.now() + BUSY_TIMEOUT_MS;
+  for (;;) {
+    const row = withoutBusyWait(db, () => db.prepare(`PRAGMA wal_checkpoint(${mode})`).get()) as CheckpointRow;
+    if (!row.busy || stopping || performance.now() >= deadline) return row;
+    await sleep(CHECKPOINT_RETRY_MS);
+  }
+}
+
 async function runCheckpointer(config: WorkerConfig): Promise<void> {
   const random = createRandom(config.seed ^ 0x3003);
   const db = new DatabaseSync(config.databasePath);
@@ -326,11 +345,7 @@ async function runCheckpointer(config: WorkerConfig): Promise<void> {
       const mode = CHECKPOINT_MODES[round % CHECKPOINT_MODES.length] ?? "PASSIVE";
       round += 1;
       try {
-        const row = db.prepare(`PRAGMA wal_checkpoint(${mode})`).get() as {
-          busy: number;
-          log: number;
-          checkpointed: number;
-        };
+        const row = await checkpointInTime(db, mode);
         counters.ops += 1;
         send({
           type: "checkpoint",
