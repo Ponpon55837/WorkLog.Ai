@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
-import { countedAsKey, entriesOf, hasFewUncounted, type CountedFile } from "../projector/graph-file-counts.js";
+import { countedRowsOfKey, entriesOf, rowsOfFile, type CountedFile } from "../projector/graph-file-counts.js";
 import { preparedOnce, type PrepareOnce } from "../projector/projector.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
@@ -110,19 +110,19 @@ function listedTotals(
   return { files, edges };
 }
 
-/** A file with its count from `path_stats`, as far as it was asked for. */
-interface KnownFile extends CountedFile {
-  asKey: { readonly count: number | null; readonly enough: number };
+/** A file of a project by the numbers its index rows hold. */
+export interface ProjectFile extends CountedFile {
+  readonly projectId: string;
 }
 
 /**
  * How many entries of the lists of the project's live Sessions name a file so, as far as the path projection has got; 0
- * for a name none lists or that is no path (one with U+0000). For the reads of one snapshot: what is kept of a file is
- * read once.
+ * for a name none lists or that is no path (one with U+0000). For the reads of one snapshot: a project's number is read
+ * once.
  */
 export class FileEntries {
   private readonly prepare: PrepareOnce;
-  private readonly files = new Map<string, KnownFile | null>();
+  private readonly projects = new Map<string, number | null>();
 
   public constructor(db: DatabaseSync) {
     this.prepare = preparedOnce(db);
@@ -131,45 +131,41 @@ export class FileEntries {
   /** Counted no further than `enough`. */
   public count(projectId: string, path: string, enough: number): number {
     const file = this.file(projectId, path);
-    return file ? entriesOf(this.prepare, file, enough, { asKey: this.asKey(file, enough) }) : 0;
+    return file ? entriesOf(this.prepare, file, enough) : 0;
   }
 
-  /** The exact count when what is kept leaves fewer than `rows` rows to read for it, as far as `enough` weighs them. */
-  public kept(projectId: string, path: string, rows: number, enough: number): number | undefined {
+  /** The rows `sessionsOfFile` reads, in parts, by statements of the reader's own: two may read at once. */
+  public rows(prepare: PrepareOnce, projectId: string, path: string, enough: number): Iterable<number> {
     const file = this.file(projectId, path);
-    if (!file) return 0;
-    const asKey = this.asKey(file, enough);
-    if (asKey === null) return undefined;
-    if (!hasFewUncounted(this.prepare, file, rows)) return undefined;
-    return entriesOf(this.prepare, file, Number.MAX_SAFE_INTEGER, { asKey });
+    return file ? rowsOfFile(prepare, file, enough) : [];
   }
 
-  private file(projectId: string, path: string): KnownFile | null {
-    const id = `${projectId}:${path}`;
-    let file = this.files.get(id);
-    if (file === undefined) {
-      file = this.readFile(projectId, path);
-      this.files.set(id, file);
-    }
-    return file;
+  /**
+   * About as many rows as the file has, by one seek: the Sessions `path_stats` counts for its key. The rows of the key's
+   * other spellings are too many in it; those of broad Sessions, of renames away and of a Session's second spelling lack.
+   */
+  public kept(projectId: string, path: string): number {
+    const file = this.file(projectId, path);
+    return file ? countedRowsOfKey(this.prepare, file) : 0;
   }
 
-  private readFile(projectId: string, path: string): KnownFile | null {
+  public file(projectId: string, path: string): ProjectFile | null {
     const exact = pathExact(path);
-    const { project } = this.prepare(`SELECT ${PROJECT_NUMBER_SQL} AS project`).get(projectId) as {
-      project: number | null;
-    };
+    const project = this.projectNumber(projectId);
     if (exact === undefined || project === null) return null;
     const keyHash = pathHash(projectId, pathKey(exact));
-    const tag = spellingTag(pathHash, projectId, exact);
-    return { project, keyHash, tag, name: path, asKey: { count: null, enough: 0 } };
+    return { projectId, project, keyHash, tag: spellingTag(pathHash, projectId, exact), name: path };
   }
 
-  /** `countedAsKey`: a count is exact for any `enough`, and one refused is refused for any smaller. */
-  private asKey(file: KnownFile, enough: number): number | null {
-    if (file.asKey.count === null && enough > file.asKey.enough)
-      file.asKey = { count: countedAsKey(this.prepare, file, enough), enough };
-    return file.asKey.count;
+  private projectNumber(projectId: string): number | null {
+    let project = this.projects.get(projectId);
+    if (project === undefined) {
+      ({ project } = this.prepare(`SELECT ${PROJECT_NUMBER_SQL} AS project`).get(projectId) as {
+        project: number | null;
+      });
+      this.projects.set(projectId, project);
+    }
+    return project;
   }
 }
 
@@ -213,31 +209,25 @@ export type FileSession =
  * the rows of the key's other spellings are passed over. The list is compared in JavaScript: SQLite text cannot tell
  * half a surrogate pair from U+FFFD. `coChange` asks for the files of the Sessions that are not broad.
  */
-export function* sessionsOfFile(
-  db: DatabaseSync,
-  projectId: string,
-  path: string,
-  coChange: boolean,
-): Generator<FileSession> {
-  const exact = pathExact(path);
-  if (exact === undefined) return;
+export function* sessionsOfFile(db: DatabaseSync, file: ProjectFile, coChange: boolean): Generator<FileSession> {
   const ranges = [1, 0].map(
     (counted) => `SELECT s.id AS session_id, sp.id AS id, sp.completed_at AS completed_at, sp.broad AS broad,
         CASE WHEN s.project_id = $project AND s.voided_at IS NULL THEN s.changed_files_json END AS changed_files_json
       FROM ${throughIndex("idx_session_paths_key", "sp")}
       LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
       WHERE sp.key_hash = $hash AND sp.counted = ${counted} AND ${rowsOfSpelling("$tag", "$exact")}
-        AND sp.project = (SELECT p.walk_seq FROM ${throughIndex("sqlite_autoindex_projects_1", "p")} WHERE p.id = $project)`,
+        AND sp.project = $number`,
   );
   const rows = db.prepare(`${ranges.join(" UNION ALL ")} ${NEWEST_FIRST_SQL}`).iterate({
-    $project: projectId,
-    $exact: exact,
-    $hash: pathHash(projectId, pathKey(exact)),
-    $tag: spellingTag(pathHash, projectId, exact),
+    $project: file.projectId,
+    $number: file.project,
+    $exact: pathExact(file.name)!,
+    $hash: file.keyHash,
+    $tag: file.tag,
   }) as unknown as Iterable<{ session_id: string | null; broad: number; changed_files_json: string | null }>;
   for (const row of rows) {
     const files = parseChangedFiles(row.changed_files_json);
-    if (row.session_id === null || !files.includes(path)) yield { listed: false };
+    if (row.session_id === null || !files.includes(file.name)) yield { listed: false };
     else yield { listed: true, id: row.session_id, narrowFiles: coChange && !row.broad ? files : [] };
   }
 }
