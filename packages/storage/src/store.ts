@@ -1077,7 +1077,7 @@ export class WorkIntelligenceStore {
       withKnowledgeTrustMany: (items, scans) => this.knowledgeService.withKnowledgeTrustMany(items, scans),
       trustedOnceCommitted: (answer) => this.knowledgeService.trustedOnceCommitted(answer),
       catchUpStaleness: () => catchUpStaleness(this.db, this.readOnly),
-      knowledgeInDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
+      doubt: this.knowledgeDoubt,
       laterSessionsOf: (items, scans, shown) => this.knowledgeService.laterSessionsOf(items, scans, shown),
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince),

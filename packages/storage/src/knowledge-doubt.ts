@@ -24,7 +24,6 @@ import {
   byIdList,
   idListJson,
   leadingProjectNumbers,
-  perTrackedProject,
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
@@ -39,10 +38,9 @@ export type InDoubtKnowledge = Pick<
   newestChange?: { sessionId: string; completedAt: string };
 };
 
-export interface InDoubtResult {
-  items: InDoubtKnowledge[];
-  /** The active Knowledge there is. */
-  available: number;
+/** What was read in one snapshot, and why some of the later work may be missing from it. */
+export interface DoubtRead<T> {
+  answer: T;
   pending?: PendingCompleteness;
 }
 
@@ -60,6 +58,45 @@ interface InDoubtRow {
   latest_session_id: string | null;
   latest_at: number | null;
 }
+
+/**
+ * The active Knowledge of tracked projects with a contradiction that stands, as `k`: every one with a report against
+ * it, checked once. The reports against are few. Ends in a WHERE clause.
+ */
+const CONTRADICTED_SQL = `FROM (SELECT DISTINCT f.knowledge_id AS id
+     FROM ${throughIndex("idx_knowledge_feedback_against", "f")}
+     WHERE f.kind = 'contradicted' AND f.reversed_at IS NULL) AS reported
+   CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = reported.id
+   WHERE k.status = 'active' AND ${TRACKED_PROJECT_SQL("k")} AND ${IN_DOUBT_SQL("k")}`;
+
+/** The rows of `knowledge_waiting` (`w`) later work put in doubt, which the projection holds for active Knowledge only. */
+const STALE_REASON_SQL = "w.reason = 2";
+
+const OVERTURNED = throughIndex("idx_agent_review_items_overturned", "i");
+const WAITING = throughIndex("sqlite_autoindex_knowledge_waiting_1", "w");
+
+/**
+ * How many Knowledge of each tracked project are in doubt and not overturned, as rows (`project_id`, `count`) to add up:
+ * |stale| - |stale and overturned| + |contradicted, neither stale nor overturned|. The stale are counted in their index
+ * alone; only what a person overturned or a report contradicts, both few, is looked up. `?1` is 1 when later work may be
+ * told, else 0.
+ */
+export const IN_DOUBT_COUNTS_SQL = `
+  SELECT lead.id AS project_id, COUNT(*) AS count FROM ${leadingProjectNumbers("tracked", false)}
+    CROSS JOIN ${throughIndex("idx_knowledge_waiting_reason", "w")} ON w.project = lead.walk_seq AND ${STALE_REASON_SQL}
+    WHERE ?1 GROUP BY lead.id
+  UNION ALL
+  SELECT i.project_id, -COUNT(DISTINCT i.item_id) FROM ${OVERTURNED}
+    CROSS JOIN ${WAITING} ON w.knowledge_id = i.item_id
+    CROSS JOIN ${throughIndex("ux_projects_walk_seq", "p")} ON p.walk_seq = w.project
+    WHERE ?1 AND i.item_kind = 'knowledge' AND i.overturned_at IS NOT NULL AND ${STALE_REASON_SQL}
+      AND p.id = +i.project_id AND p.status = 'tracked' GROUP BY i.project_id
+  UNION ALL
+  SELECT k.project_id, COUNT(*) ${CONTRADICTED_SQL}
+      AND NOT EXISTS (SELECT 1 FROM ${OVERTURNED} WHERE i.project_id = k.project_id AND i.item_kind = 'knowledge'
+        AND i.item_id = k.id AND i.overturned_at IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM ${WAITING} WHERE ?1 AND w.knowledge_id = k.id AND ${STALE_REASON_SQL})
+    GROUP BY k.project_id`;
 
 function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
   const review = parseStoredObject<KnowledgeReview>(row.review_json);
@@ -79,10 +116,6 @@ function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
   };
 }
 
-function pendingOf({ pending }: StalenessState): { pending?: PendingCompleteness } {
-  return pending ? { pending } : {};
-}
-
 function changeText({ newestChange }: InDoubtKnowledge): string | undefined {
   return newestChange && `${newestChange.sessionId}@${newestChange.completedAt}`;
 }
@@ -90,21 +123,21 @@ function changeText({ newestChange }: InDoubtKnowledge): string | undefined {
 export class KnowledgeDoubtReader {
   public constructor(private readonly db: DatabaseSync) {}
 
-  /** Of one tracked project, or of every one; the oldest Knowledge first. */
-  public inDoubt(projectId?: string): InDoubtResult {
-    return this.read(projectId, (state) => {
-      const ids = [...this.doubted(projectId).map(({ id }) => id), ...(state.told ? this.stale(projectId) : [])];
-      const { available } = this.db
-        .prepare(
-          `SELECT COUNT(*) AS available
-           FROM ${perTrackedProject("idx_knowledge_project_status_updated_walk", "k", projectId !== undefined)}
-             AND k.status = 'active'`,
-        )
-        .get(...(projectId === undefined ? [] : [projectId])) as { available: number };
+  /** The ids of those of one tracked project, or of every one, in no order; one may be there twice. */
+  public inDoubt(projectId?: string): DoubtRead<string[]> {
+    return this.readDoubt(projectId, (told) => [
+      ...this.doubted(projectId).map(({ id }) => id),
+      ...(told ? this.stale(projectId) : []),
+    ]);
+  }
+
+  /** `read` runs in one snapshot, given whether later work may be told in it (`StalenessState.told`). */
+  public readDoubt<T>(projectId: string | undefined, read: (told: boolean) => T): DoubtRead<T> {
+    return readStaleness(this.db, projectId === undefined ? "tracked" : [projectId], ({ told, pending }) => ({
+      answer: read(told),
       // Without one there is nothing that could be missing.
-      const pending = state.pending && hasKnowledgeWithAppliesTo(this.db, projectId) ? pendingOf(state) : {};
-      return { items: this.rows(ids, state), available, ...pending };
-    });
+      ...(pending && hasKnowledgeWithAppliesTo(this.db, projectId) ? { pending } : {}),
+    }));
   }
 
   /** The active Knowledge among `ids`, for a caller whose transaction has the snapshot, after its own try to catch up. */
@@ -112,20 +145,12 @@ export class KnowledgeDoubtReader {
     return ids.length === 0 ? [] : readStaleness(this.db, "tracked", (state) => this.rows(ids, state));
   }
 
-  private read<T>(projectId: string | undefined, read: (state: StalenessState) => T): T {
-    return readStaleness(this.db, projectId === undefined ? "tracked" : [projectId], read);
-  }
-
-  /** Every Knowledge with a report against it, each checked once: the reports against are few. */
+  /** Every Knowledge a contradiction stands against, of one tracked project or of every one. */
   public doubted(projectId?: string): DoubtedKnowledge[] {
     return this.db
       .prepare(
-        `SELECT k.id, k.project_id AS projectId, ${DOUBTED_AT_SQL("k")} AS at, k.walk_seq AS seq FROM (SELECT DISTINCT f.knowledge_id AS id
-           FROM ${throughIndex("idx_knowledge_feedback_against", "f")}
-           WHERE f.kind = 'contradicted' AND f.reversed_at IS NULL) AS reported
-         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = reported.id
-         WHERE k.status = 'active' ${projectId === undefined ? "" : "AND k.project_id = ?"}
-           AND ${TRACKED_PROJECT_SQL("k")} AND ${IN_DOUBT_SQL("k")}`,
+        `SELECT k.id, k.project_id AS projectId, ${DOUBTED_AT_SQL("k")} AS at, k.walk_seq AS seq
+         ${CONTRADICTED_SQL} ${projectId === undefined ? "" : "AND k.project_id = ?"}`,
       )
       .all(...(projectId === undefined ? [] : [projectId])) as DoubtedKnowledge[];
   }
@@ -135,7 +160,7 @@ export class KnowledgeDoubtReader {
       .prepare(
         `SELECT w.knowledge_id AS id
          FROM ${leadingProjectNumbers("tracked", projectId !== undefined)}
-         CROSS JOIN ${throughIndex("idx_knowledge_waiting_reason", "w")} ON w.project = lead.walk_seq AND w.reason = 2`,
+         CROSS JOIN ${throughIndex("idx_knowledge_waiting_reason", "w")} ON w.project = lead.walk_seq AND ${STALE_REASON_SQL}`,
       )
       .all(...(projectId === undefined ? [] : [projectId])) as Array<{ id: string }>;
     return rows.map(({ id }) => id);

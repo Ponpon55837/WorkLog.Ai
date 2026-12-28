@@ -43,7 +43,7 @@ function reviewReader(db: DatabaseSync): AgentReviewService {
     withKnowledgeTrustMany: (items) => items,
     trustedOnceCommitted: unavailable,
     catchUpStaleness: unavailable,
-    knowledgeInDoubt: unavailable,
+    doubt: { inDoubt: unavailable, readDoubt: unavailable },
     laterSessionsOf: () => new Map(),
     withdrawConfirmation: unavailable,
   });

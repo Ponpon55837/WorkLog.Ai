@@ -97,13 +97,13 @@ import { lastConfirmationOf } from "./knowledge-feedback.js";
 import { supplement } from "./sqlite-transaction.js";
 import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
-import type { InDoubtResult } from "./knowledge-doubt.js";
+import { IN_DOUBT_COUNTS_SQL, type KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import type { LaterSessions, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
 import { flagsTold, WIDEST_LATER_CHANGE_PENDING } from "./knowledge-staleness.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runKeyset, type KeysetSpec } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
-import { byIdList, ofProject, perTrackedProjectRow, PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import { byIdList, idListJson, ofProject, perTrackedProjectRow, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import {
   projectOverturnedPendingDecisionsSql,
   projectPendingDecisionsSql,
@@ -115,6 +115,15 @@ import { forFolder, forProject, UNDER_LOCK, writeFor, type OneProject } from "./
 import { writeWhenCurrent } from "./projector/read-gate.js";
 import { settledStatus } from "./request-settlement.js";
 
+/** A tracked project with its counts, or, without a name, a part of the count of its Knowledge in doubt. */
+interface PendingCountRow {
+  id: string;
+  name: string | null;
+  decision_count: number;
+  candidate_count: number;
+  knowledge_count: number;
+}
+
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
@@ -125,7 +134,7 @@ interface Dependencies {
   trustedOnceCommitted<Answer extends KnowledgeWithTrust>(answer: Answer): Answer;
   /** Before a read of what later work changed, and outside its transaction. */
   catchUpStaleness(): GaveUp;
-  knowledgeInDoubt(projectId?: string): InDoubtResult;
+  doubt: Pick<KnowledgeDoubtReader, "inDoubt" | "readDoubt">;
   laterSessionsOf(
     items: readonly KnowledgeRecord[],
     scans: PendingCompleteness[],
@@ -560,38 +569,32 @@ export class AgentReviewService {
 
   /** Counts what a request would hand an Agent per tracked project, without the fingerprints and rows a snapshot builds. */
   public listPending(): AgentReviewPendingListResult {
-    // One row per tracked project in name order, its counts correlated subqueries (liveCountsOf). Cost: each project's
-    // pending rows and overturned items, with no sort beyond the projects'.
+    // One row per tracked project in name order, its counts correlated subqueries (liveCountsOf), and the few rows its
+    // Knowledge in doubt adds up from. Cost: each project's pending rows, overturned items and Knowledge in doubt.
     const live = liveCountsOf("p.id");
-    const counts = this.db
-      .prepare(
-        `SELECT p.id, p.name, ${live.decisions} AS decision_count, ${live.candidates} AS candidate_count
-         FROM ${throughIndex("idx_projects_status_id", "p")}
-         WHERE p.status = 'tracked' ORDER BY p.name COLLATE NOCASE, p.id`,
-      )
-      .all() as Array<{ id: string; name: string; decision_count: number; candidate_count: number }>;
-    const knowledgeCounts = new Map<string, number>();
     this.dependencies.catchUpStaleness();
-    const doubted = this.knowledgeInDoubt();
-    for (const row of doubted.rows) {
-      knowledgeCounts.set(row.project_id, (knowledgeCounts.get(row.project_id) ?? 0) + 1);
-    }
+    const { answer: rows, pending } = this.dependencies.doubt.readDoubt(
+      undefined,
+      (told) =>
+        this.db
+          .prepare(
+            `SELECT p.id, p.name, ${live.decisions} AS decision_count, ${live.candidates} AS candidate_count, 0 AS knowledge_count
+             FROM ${throughIndex("idx_projects_status_id", "p")} WHERE p.status = 'tracked'
+             UNION ALL SELECT project_id, NULL, 0, 0, count FROM (${IN_DOUBT_COUNTS_SQL})
+             ORDER BY p.name COLLATE NOCASE, p.id`,
+          )
+          .all(told ? 1 : 0) as unknown as PendingCountRow[],
+    );
+    const knowledgeCounts = new Map<string, number>();
+    for (const row of rows) knowledgeCounts.set(row.id, (knowledgeCounts.get(row.id) ?? 0) + row.knowledge_count);
     return {
       outcome: "agent_review_pending",
-      projects: counts.flatMap((row) => {
-        const knowledgeCount = knowledgeCounts.get(row.id) ?? 0;
-        if (row.decision_count + row.candidate_count + knowledgeCount === 0) return [];
-        return [
-          {
-            projectId: row.id,
-            projectName: row.name,
-            decisionCount: row.decision_count,
-            candidateCount: row.candidate_count,
-            knowledgeCount,
-          },
-        ];
+      projects: rows.flatMap(({ id, name, decision_count: decisionCount, candidate_count: candidateCount }) => {
+        const knowledgeCount = knowledgeCounts.get(id)!;
+        if (name === null || decisionCount + candidateCount + knowledgeCount === 0) return [];
+        return [{ projectId: id, projectName: name, decisionCount, candidateCount, knowledgeCount }];
       }),
-      ...(doubted.pending ? { completeness: doubted.pending } : {}),
+      ...(pending ? { completeness: pending } : {}),
     };
   }
 
@@ -1035,9 +1038,9 @@ export class AgentReviewService {
    * per ID and one for its project, so no statistics can turn `k.id IN (...)` into a walk of the Knowledge table. The
    * sort is over those IDs only.
    */
-  private knowledgeInDoubt(projectId?: string): { rows: KnowledgeRow[]; pending?: PendingCompleteness } {
-    const { items, pending } = this.dependencies.knowledgeInDoubt(projectId);
-    if (items.length === 0) return { rows: [], pending };
+  private knowledgeInDoubt(projectId: string): { rows: KnowledgeRow[]; pending?: PendingCompleteness } {
+    const { answer: ids, pending } = this.dependencies.doubt.inDoubt(projectId);
+    if (ids.length === 0) return { rows: [], pending };
     const rows = this.db
       .prepare(
         `SELECT ${knowledgeColumns("k")}, p.name AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
@@ -1045,7 +1048,7 @@ export class AgentReviewService {
          WHERE TRUE ${notOverturned("knowledge", "k")}
          ORDER BY k.created_at ASC, k.id ASC`,
       )
-      .all(JSON.stringify(items.map((item) => item.id))) as KnowledgeRow[];
+      .all(idListJson(ids)) as KnowledgeRow[];
     return { rows, pending };
   }
 

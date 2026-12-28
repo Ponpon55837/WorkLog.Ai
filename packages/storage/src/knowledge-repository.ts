@@ -89,7 +89,7 @@ interface KnowledgeRepositoryDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
   /** The attention list's Knowledge: active, of tracked projects, needing review or possibly stale. */
-  inDoubt(projectId?: string): { items: ReadonlyArray<{ id: string }>; pending?: PendingCompleteness };
+  inDoubt(projectId?: string): { answer: readonly string[]; pending?: PendingCompleteness };
 }
 
 const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "applies_to_json"] as const;
@@ -457,7 +457,7 @@ export class KnowledgeRepository {
       const doubt = this.dependencies.inDoubt(projectId);
       if (doubt.pending) pending = [doubt.pending];
       clauses.push("k.id IN (SELECT value FROM json_each(?))");
-      parameters.push(idListJson(doubt.items.map((item) => item.id)));
+      parameters.push(idListJson(doubt.answer));
     }
     if (options.unreported) {
       clauses.push(`k.status = 'active' AND NOT EXISTS (SELECT 1
