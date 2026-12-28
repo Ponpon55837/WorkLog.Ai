@@ -1,6 +1,7 @@
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "./build-projections.js";
 
 export const READ_BUDGET_PAGE_SIZE = 10;
 /** The days of the fixture's Sessions, with a day on each side whatever the time zone. */
@@ -64,7 +65,8 @@ export interface ReadBudgetPath {
   items: number;
   /** Partitions an all-projects read merges (one per tracked project and source); 1 for one partition. */
   partitions?: number;
-  run(fixture: ReadBudgetFixture): unknown;
+  /** A path with a formula for its answer (`ANSWERS`, read-budget-answers.ts) also reads pages of another `size`. */
+  run(fixture: ReadBudgetFixture, size?: number): unknown;
 }
 
 const TRACKED_PROJECTS = 1 + READ_BUDGET_SIBLING_PROJECTS;
@@ -79,8 +81,8 @@ const GRAPH_PAGE = { limit: READ_BUDGET_PAGE_SIZE, pageSize: 200, maxEdges: 400 
 
 /**
  * Page-number lists answer with an exact total: a `COUNT(*)` of every match, whose rows the read probe counts
- * (`aggregatedRows`). Their page is page-linear and keeps its budget; the total grows with the matches until Phase 3
- * keeps counters, so they are also in `KNOWN_UNBOUNDED_PATHS`.
+ * (`aggregatedRows`). Their page is page-linear and keeps its budget; the total costs a fixed number of steps per match,
+ * which a formula of scale-answer-costs.json holds (`ANSWERS`, read-budget-answers.ts).
  */
 const SESSIONS_LIST_PATH: ReadBudgetPath = {
   name: "sessions.list",
@@ -96,27 +98,24 @@ const OUTSTANDING_LIST_PATH: ReadBudgetPath = {
 const AGENT_READS_LIST_PATH: ReadBudgetPath = {
   name: "agentReads.list",
   items: READ_BUDGET_PAGE_SIZE,
-  run: ({ store, projectId }) => store.listAgentReads({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
+  run: ({ store, projectId }, size = READ_BUDGET_PAGE_SIZE) =>
+    store.listAgentReads({ projectId, page: 1, pageSize: size }),
 };
 
 /**
- * Paths whose rows still grow with the history, with the phase that removes the cause. A path that also has a budget
- * (the page-number lists above) is held to it without the rows its exact total counted.
+ * Paths with no page-linear budget, held to the formula of their answer and to a rest that does not grow: the Knowledge
+ * list reads what was said of the Knowledge it shows, and the Knowledge pages are listed whole.
  */
-export const KNOWN_UNBOUNDED_PATHS: readonly (ReadBudgetPath & { phase: number })[] = [
-  { ...SESSIONS_LIST_PATH, phase: 3 },
-  { ...OUTSTANDING_LIST_PATH, phase: 3 },
-  { ...AGENT_READS_LIST_PATH, phase: 3 },
+export const UNBUDGETED_PATHS: readonly ReadBudgetPath[] = [
   {
     name: "knowledge.list",
     items: READ_BUDGET_PAGE_SIZE,
-    phase: 3,
-    run: ({ store, projectId }) => store.searchKnowledge({ projectId, page: 1, pageSize: READ_BUDGET_PAGE_SIZE }),
+    run: ({ store, projectId }, size = READ_BUDGET_PAGE_SIZE) =>
+      store.searchKnowledge({ projectId, page: 1, pageSize: size }),
   },
   {
     name: "knowledgePages.list",
     items: READ_BUDGET_PAGE_SIZE,
-    phase: 3,
     run: ({ store }) => store.listKnowledgePages({}),
   },
 ];
@@ -209,12 +208,8 @@ export const READ_BUDGET_PATHS: readonly ReadBudgetPath[] = [
     // Both lists of one Knowledge, a page of each.
     name: "knowledge.history",
     items: READ_BUDGET_PAGE_SIZE * 2,
-    run: ({ store, root, historyKnowledgeId }) =>
-      store.getKnowledgeHistory({
-        projectRoot: root,
-        knowledgeId: historyKnowledgeId,
-        limit: READ_BUDGET_PAGE_SIZE,
-      }),
+    run: ({ store, root, historyKnowledgeId }, size = READ_BUDGET_PAGE_SIZE) =>
+      store.getKnowledgeHistory({ projectRoot: root, knowledgeId: historyKnowledgeId, limit: size }),
   },
   {
     // A later page: the backlog counts beside the list are cached per data revision and are not part of the page.
@@ -298,7 +293,7 @@ function secondPageCursor(result: { outcome: string; completeness?: { state: str
  */
 /**
  * The fixture's ids come from a seeded generator, so its B-trees, and the VM steps of a read that walks them, are the
- * same on every run (read-budget-known-growth.json records values). The real generator is back once the fixture is built.
+ * same on every run. The real generator is back once the fixture is built.
  */
 export function createReadBudgetFixture(history: number): ReadBudgetFixture {
   const restore = seedRandomUuids();
@@ -642,6 +637,8 @@ function buildReadBudgetFixture(history: number): ReadBudgetFixture {
   const backfillRequestCursor = secondPageCursor(
     store.listMetadataBackfillRequestsByCursor({ projectId: project.id, limit: READ_BUDGET_PAGE_SIZE }),
   );
+  // As after a sweep that has had time: a read of a projection that is not built answers from every Session instead.
+  buildProjections(store);
   return {
     store,
     root,

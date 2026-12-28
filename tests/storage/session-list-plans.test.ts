@@ -76,7 +76,7 @@ function reads(f: ReturnType<typeof fixture>, big: { id: string }) {
       f.store.listSessionsByCursor({ ...scoped, from: "2026-01-02", to: "2026-01-03" }, { limit: 20 }),
     // Narrow filters over every project keep the completion-index hint: without it the planner skip-scans the
     // project-first index and sorts every live Session (measured), so the hint is never worse. A rare value still walks
-    // the index to its end; the scale bench lists those shapes as known growth violations.
+    // the index to its end; what that costs a Session is in scale-answer-costs.json.
     "cursor, all projects, voided only": () =>
       f.store.listSessionsByCursor({ ...everything, voided: "only" }, { limit: 20 }),
     "cursor, all projects, one Agent": () =>
@@ -138,7 +138,7 @@ function checkPlans(f: ReturnType<typeof fixture>, big: { id: string }) {
         byKey ? /USING INDEX ux_sessions_walk_seq/ : /USING (COVERING )?INDEX idx_sessions/,
       );
       // The exact total reads only the index: it never touches a Session row. A filter on a column outside the index
-      // (the Agent) reads the rows it counts; exact totals become counters in Phase 3.
+      // (the Agent) reads the rows it counts.
       if (isCount && !name.includes("one Agent")) expect(facts.detail, label).toContain("COVERING INDEX idx_sessions");
     }
   }

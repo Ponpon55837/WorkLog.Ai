@@ -18,45 +18,40 @@ import {
   type ReadProbeTotals,
 } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { answerCostProblems, type AnswerMeasurement } from "../../packages/storage/bench/lib/answer-costs.mjs";
+import { liveViolations, readKnownViolations } from "../../packages/storage/bench/lib/work-gates.mjs";
 import {
-  knownCeilingProblems,
-  liveViolations,
-  phaseEnded,
-  scopeOf,
-  readKnownViolations,
-  repositoryTolerance,
-} from "../../packages/storage/bench/lib/work-gates.mjs";
-import {
-  KNOWN_UNBOUNDED_PATHS,
   READ_BUDGET_PAGE_SIZE,
   READ_BUDGET_PATHS,
   READ_BUDGET_SIBLING_PROJECTS,
   READ_BUDGET_ROOT_LENGTH,
+  UNBUDGETED_PATHS,
   createReadBudgetFixture,
   type ReadBudgetFixture,
   type ReadBudgetPath,
 } from "../helpers/read-budget-fixture.js";
 import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
+import {
+  ANSWERS,
+  answersOf,
+  costs,
+  readProblems,
+  stepsNotJudged,
+  type BudgetRead,
+} from "../helpers/read-budget-answers.js";
 
 /**
- * Budget paths whose rows stay page-linear but whose SQL work (VM steps, Node 26.8+) still grows with history, each with
- * the statement that grows (measured at 40 and 400 Sessions of history, its `note`) and the phase that removes it. The
- * test below fails when one of them stops growing, so the list shrinks in the commit that fixes it; when its phase has
- * ended (phase below CURRENT_PHASE, bench/lib/work-gates.mjs); and when it does more work at 400 Sessions than its
- * ceiling (`at["400"]`, the last event of its log, within the work baseline's tolerance in both directions; seeded ids
- * make the fixture's values the same on every run), so a listed path cannot grow further unseen, and a ceiling the work
- * fell below is recorded again. The file is a ledger like the scale bench's known violations
- * (scripts/check-work-baseline.mjs): a ceiling moves only with an event the history did not have.
+ * The growth that was excused until phase 3 ended. A ledger (scripts/check-work-baseline.mjs), so its entries stay, each
+ * with a tombstone; none excuses a path any more.
  */
-const knownGrowth = liveViolations(
-  readKnownViolations(
-    readFileSync(new URL("../../packages/storage/bench/read-budget-known-growth.json", import.meta.url), "utf8"),
-    "read-budget-known-growth.json",
-  ),
+const excusedGrowth = readKnownViolations(
+  readFileSync(new URL("../../packages/storage/bench/read-budget-known-growth.json", import.meta.url), "utf8"),
+  "read-budget-known-growth.json",
 );
-const tolerance = repositoryTolerance();
 const SMALL_HISTORY = 40;
 const LARGE_HISTORY = 400;
+/** Every read whose work is judged: those with a budget, and those only a formula and the growth limits hold. */
+const JUDGED_PATHS = [...READ_BUDGET_PATHS, ...UNBUDGETED_PATHS];
 /**
  * VM steps per applied decision: the exact total reads every applied, not overturned Knowledge decision of a project
  * through the partial `idx_agent_review_items_effective` and keeps those its effective-decision seek and Knowledge
@@ -64,8 +59,8 @@ const LARGE_HISTORY = 400;
  * same way, each superseded decision inside its time range. Measured on Node 26.14.0: 37.0 to 37.4 steps per applied
  * decision in the count below; per superseded decision exactly 36 in the count, 40 on the
  * first page and 44 on a cursor page (its keyset comparison) at 1,000 and 4,000. The bound is above the largest of
- * them, not room for a scan or a project walk per decision (hundreds of steps each). Phase 3 removes this cost: the
- * list and the total read one source keyed by item.
+ * them, not room for a scan or a project walk per decision (hundreds of steps each). The superseded ones are no part of
+ * the answer: one source keyed by item, for the list and the total, would leave them out (docs/testing.md).
  */
 const COUNT_STEPS_PER_APPLIED_DECISION = 45;
 /**
@@ -84,20 +79,37 @@ afterEach(() => {
   for (const fixture of fixtures.splice(0)) fixture.close();
 });
 
-function measure(history: number, paths: readonly ReadBudgetPath[] = READ_BUDGET_PATHS) {
+function probe(path: ReadBudgetPath, fixture: ReadBudgetFixture, size = READ_BUDGET_PAGE_SIZE): BudgetRead {
+  const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture, size));
+  return { totals, facts: ANSWERS[path.name]?.(fixture, size) ?? {} };
+}
+
+function measure(history: number, paths: readonly ReadBudgetPath[] = JUDGED_PATHS): Map<string, BudgetRead> {
   const fixture = createReadBudgetFixture(history);
   fixtures.push(fixture);
-  return new Map(
-    paths.map((path) => {
-      const { totals } = withReadProbe(fixture.store.databaseHandle, () => path.run(fixture));
-      return [path.name, totals] as const;
-    }),
-  );
+  return new Map(paths.map((path) => [path.name, probe(path, fixture)]));
 }
 
 /** The rows a budget holds a probed path to (`budgetRows`: its exact total out, every other count in). */
 function budgetRowsOf(name: string, totals: ReadProbeTotals | undefined): number {
   return totals ? budgetRows(name as ReadPathName, totals) : 0;
+}
+
+/** The read with `more` work: in the statement `match` names, or in another one of its own. */
+function withMore(read: BudgetRead, match: string[] | undefined, more: Partial<ReadProbeSqlTotals>): BudgetRead {
+  const add = <Work extends Partial<ReadProbeSqlTotals>>(work: Work): Work => ({
+    ...work,
+    ...Object.fromEntries(
+      Object.entries(more).map(([key, value]) => [key, (Number(work[key as keyof Work]) || 0) + (value as number)]),
+    ),
+  });
+  const bySql = new Map(
+    [...read.totals.bySql].map(([sql, work]) => [
+      sql,
+      match?.every((fragment) => sql.includes(fragment)) ? add(work) : work,
+    ]),
+  );
+  return { ...read, totals: { ...add(read.totals), bySql } };
 }
 
 describe("read budgets", () => {
@@ -138,7 +150,7 @@ describe("read budgets", () => {
         ["small", small],
         ["large", large],
       ] as const) {
-        const read = runs.get(path.name);
+        const read = runs.get(path.name)?.totals;
         expect(read?.executions, `${path.name} (${label}) executed nothing`).toBeGreaterThan(0);
         expect(
           budgetViolation(
@@ -175,36 +187,80 @@ describe("read budgets", () => {
     expect(unused, "allowances no budget path uses").toEqual([]);
   });
 
-  it("does not read more rows when the history is ten times larger", () => {
-    const small = measure(SMALL_HISTORY);
-    const large = measure(LARGE_HISTORY);
-    for (const path of READ_BUDGET_PATHS) {
-      expect(budgetRowsOf(path.name, large.get(path.name)), path.name).toBeLessThanOrEqual(
-        budgetRowsOf(path.name, small.get(path.name)) + 2,
-      );
-    }
-  });
+  describe("the work of every path, at a history and at one ten times larger", () => {
+    let small: Map<string, BudgetRead>;
+    let large: Map<string, BudgetRead>;
 
-  it("lists known violations only for a phase that has not ended", () => {
-    const ended = [
-      ...KNOWN_UNBOUNDED_PATHS.map((path) => [path.name, path.phase] as const),
-      ...Object.entries(knownGrowth).flatMap(([name, entries]) =>
-        entries.map((entry) => [name, scopeOf(entry).phase] as const),
-      ),
-    ].flatMap(([name, phase]) => {
-      const problem = phaseEnded(phase);
-      return problem ? [`${name}: ${problem}`] : [];
+    beforeAll(() => {
+      small = measure(SMALL_HISTORY);
+      large = measure(LARGE_HISTORY);
+      if (!vmStepsAvailable())
+        console.warn(`VM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+).`);
+      else if (stepsNotJudged) console.warn(`The steps of the formulas are not checked: ${stepsNotJudged}`);
+    }, 180_000);
+
+    const problemsOf = (name: string, worse: (read: BudgetRead, history: number) => BudgetRead = (read) => read) =>
+      readProblems(name, worse(small.get(name)!, SMALL_HISTORY), worse(large.get(name)!, LARGE_HISTORY));
+
+    it.each(JUDGED_PATHS)("$name: what its answer costs, and a rest that does not grow", ({ name }) => {
+      expect(problemsOf(name)).toEqual([]);
     });
-    expect(ended).toEqual([]);
+
+    it.each(Object.keys(ANSWERS))("%s: fails a statement that does more than its answer costs", (name) => {
+      for (const { cost, facts } of answersOf(large.get(name)!))
+        for (const { statement, match, perRow } of cost.statements) {
+          const things = Math.max(0, ...perRow.map(({ fact }) => facts[fact]!));
+          if (things === 0) continue;
+          const worse = (work: Partial<ReadProbeSqlTotals>) =>
+            problemsOf(name, (read, history) => (history === LARGE_HISTORY ? withMore(read, match, work) : read));
+          expect(worse({ executions: 1 }), `${statement}: run once more`).not.toEqual([]);
+          for (const { fact, counted } of perRow)
+            if (counted) expect(worse({ [counted]: 1 }), `${statement}: one more of ${fact}`).not.toEqual([]);
+          if (vmStepsAvailable() && !stepsNotJudged && things > 50)
+            expect(worse({ vmSteps: things }), `${statement}: a step more for each`).not.toEqual([]);
+        }
+    });
+
+    it.each(JUDGED_PATHS)("$name: fails a read that does something for every Session of the history", ({ name }) => {
+      const perSession = (work: Partial<ReadProbeSqlTotals>) =>
+        problemsOf(name, (read, history) =>
+          withMore(
+            read,
+            undefined,
+            Object.fromEntries(Object.entries(work).map(([key, value]) => [key, (value as number) * history])),
+          ),
+        );
+      expect(perSession({ executions: 1 }), "a statement run for each").not.toEqual([]);
+      expect(perSession({ rows: 1 }), "a row for each").not.toEqual([]);
+      expect(perSession({ aggregatedRows: 1 }), "each counted").not.toEqual([]);
+      if (vmStepsAvailable()) expect(perSession({ vmSteps: 5 }), "each looked at and left out").not.toEqual([]);
+    });
   });
 
-  it("lists the paths that still read more rows as history grows, so the list shrinks when one is fixed", () => {
-    const small = measure(SMALL_HISTORY, KNOWN_UNBOUNDED_PATHS);
-    const large = measure(LARGE_HISTORY, KNOWN_UNBOUNDED_PATHS);
-    // Every row read: the ones returned or sorted past, and the ones a COUNT(*) aggregated (a page-number list's total).
-    const read = (totals: ReadProbeTotals | undefined) => (totals ? totals.rows + totals.aggregatedRows : 0);
-    for (const path of KNOWN_UNBOUNDED_PATHS) {
-      expect(read(large.get(path.name)), path.name).toBeGreaterThan(read(small.get(path.name)) + 2);
+  it("measures the numbers of its own formulas in enough shapes to settle them", () => {
+    const shapes: Record<string, AnswerMeasurement[]> = {};
+    for (const history of [SMALL_HISTORY, 100, LARGE_HISTORY]) {
+      const fixture = createReadBudgetFixture(history);
+      fixtures.push(fixture);
+      for (const path of JUDGED_PATHS.filter(({ name }) => ANSWERS[name]))
+        for (const size of [5, READ_BUDGET_PAGE_SIZE, 20]) {
+          const read = probe(path, fixture, size);
+          expect(readProblems(path.name, read, read), `${path.name}, ${size} of ${history}`).toEqual([]);
+          for (const { name, facts, statements } of answersOf(read))
+            (shapes[name] ??= []).push({ shape: `${size} of ${history}`, facts, answered: {}, statements });
+        }
+    }
+    const own = Object.entries(costs).filter(([name]) => name.startsWith("read budget: "));
+    expect(own.map(([name]) => name).filter((name) => !shapes[name])).toEqual([]);
+    expect(own.flatMap(([name, cost]) => answerCostProblems(cost, shapes[name]!))).toEqual([]);
+  }, 180_000);
+
+  it("excuses the growth of no path, and shows every retired entry that is put back", () => {
+    expect(Object.keys(liveViolations(excusedGrowth))).toEqual([]);
+    for (const name of Object.keys(excusedGrowth)) {
+      const back = structuredClone(excusedGrowth);
+      for (const entry of back[name]!) for (const log of Object.values(entry.at ?? {})) log.pop();
+      expect(Object.keys(liveViolations(back))).toEqual([name]);
     }
   });
 
@@ -318,8 +374,7 @@ describe("read budgets", () => {
   // The page walks `idx_agent_review_items_project_kind_decided` and skips each decision in its time range that is not
   // the effective one; the count reads every applied, not overturned decision of the partial index and drops the
   // superseded ones by the effective seek. Both are linear in that history, by a constant per decision; this pins the
-  // constant, so a plan that turns it quadratic (round 4) fails. Phase 3 reads the list and the total from one source
-  // keyed by item, which removes both.
+  // constant, so a plan that turns it quadratic (round 4) fails.
   describe("Agent-reviewed Knowledge with a fixed result and a growing superseded history", () => {
     const STANDING = 133;
     const LIMIT = 20;
@@ -448,58 +503,6 @@ describe("read budgets", () => {
     }, 300_000);
   });
 
-  it("does not do more SQL work when the history is ten times larger, except the listed paths", () => {
-    const small = measure(SMALL_HISTORY);
-    const large = measure(LARGE_HISTORY);
-    // Executions everywhere (a per-row read raises them, and can lower VM steps while it does); VM steps as well where
-    // Node reports them (Node 26.8+).
-    const vm = vmStepsAvailable();
-    if (!vm) console.warn(`VM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+).`);
-    const grows = (before: ReadProbeTotals, after: ReadProbeTotals) =>
-      after.executions > before.executions + 2 || (vm && after.vmSteps! > 1.25 * before.vmSteps! + 500);
-    const growing = (before: ReadProbeTotals, after: ReadProbeTotals) =>
-      [...after.bySql]
-        .filter(([sql, entry]) => vm && entry.vmSteps! > 1.25 * (before.bySql.get(sql)?.vmSteps ?? 0) + 500)
-        .map(([sql, entry]) => `${before.bySql.get(sql)?.vmSteps ?? 0} -> ${entry.vmSteps} steps: ${sql}`);
-    for (const path of READ_BUDGET_PATHS) {
-      const before = small.get(path.name)!;
-      const after = large.get(path.name)!;
-      const grew = grows(before, after)
-        ? [
-            `${before.executions} -> ${after.executions} executions${vm ? `, ${before.vmSteps} -> ${after.vmSteps} VM steps` : ""}\n${growing(before, after).join("\n")}`,
-          ]
-        : [];
-      const known = knownGrowth[path.name]?.find((entry) => entry.gate === "growth");
-      if (!known) {
-        expect(grew, path.name).toEqual([]);
-        continue;
-      }
-      // A listed path that stops growing leaves the list (on the leg that measures VM steps).
-      if (vm)
-        expect(
-          grew.length,
-          `${path.name}: retire it in read-budget-known-growth.json (a tombstone event in its tier's log)`,
-        ).toBeGreaterThan(0);
-      // A listed path may not grow further than its recorded work at 400 Sessions (the work baseline's tolerance).
-      expect(
-        knownCeilingProblems(
-          path.name,
-          known,
-          "400",
-          {
-            statements: after.executions,
-            ...(vm ? { vmSteps: after.vmSteps } : {}),
-          },
-          tolerance,
-        ),
-      ).toEqual([]);
-    }
-    expect(Object.keys(knownGrowth).filter((name) => !READ_BUDGET_PATHS.some((path) => path.name === name))).toEqual(
-      [],
-    );
-    // Two fixtures (two sizes): about 25 s on a laptop.
-  }, 180_000);
-
   it("takes only the list's own total out of a page-number page, so a second count stays in its rows", () => {
     // A page-number list that also ran an O(history) count of the project's work events: only the total is taken out.
     const withExtraCount: ReadBudgetPath = {
@@ -515,16 +518,22 @@ describe("read budgets", () => {
         return page;
       },
     };
-    const small = measure(SMALL_HISTORY, [withExtraCount]).get("sessions.list");
-    const large = measure(LARGE_HISTORY, [withExtraCount]).get("sessions.list");
-    expect(large?.aggregatedRows).toBeGreaterThan(700);
+    const small = measure(SMALL_HISTORY, [withExtraCount]).get("sessions.list")!;
+    const large = measure(LARGE_HISTORY, [withExtraCount]).get("sessions.list")!;
+    expect(readProblems("sessions.list", small, large)).toEqual([
+      expect.stringMatching(/^the rest: VM steps|^the rest: rows/),
+      ...(vmStepsAvailable() ? [expect.stringContaining("the rest: rows")] : []),
+    ]);
+    expect(large.totals.aggregatedRows).toBeGreaterThan(700);
     expect(
       budgetViolation("sessions.list", READ_BUDGET_PAGE_SIZE, {
-        rows: budgetRowsOf("sessions.list", large),
-        bytes: large?.bytes ?? 0,
+        rows: budgetRowsOf("sessions.list", large.totals),
+        bytes: large.totals.bytes,
       }),
     ).toBeDefined();
-    expect(budgetRowsOf("sessions.list", large)).toBeGreaterThan(budgetRowsOf("sessions.list", small) + 2);
+    expect(budgetRowsOf("sessions.list", large.totals)).toBeGreaterThan(
+      budgetRowsOf("sessions.list", small.totals) + 2,
+    );
   });
 
   it("finds a page-number list's total by its SQL, never by a count that has the same value", () => {
