@@ -22,7 +22,7 @@
     "packages/storage/src/agent-review-service.ts#AgentReviewService.openItemFingerprints:fc319c427c": "updateSessionMetadata, when the Session has an item in an open review",
     "packages/storage/src/agent-review-service.ts#AgentReviewService.currentRows:e4ff1871d0": "getAgentReviewContext and submitAgentReviewVerdicts with a candidate in the review",
     "packages/storage/src/agent-review-service.ts#AgentReviewService.candidateRow:6ae0aed3bc": "overturnAgentReview of a candidate verdict",
-    "packages/storage/src/agent-review-service.ts#AgentReviewService.resolve:597154572e": "getAgentReviewContext by project instead of by request",
+    "packages/storage/src/agent-review-service.ts#AgentReviewService.resolve:6067d7aca3": "getAgentReviewContext by project instead of by request",
     "packages/storage/src/agent-review-service.ts#AgentReviewService.withKnowledgePages:61c9646a59": "listAgentReviewRequests, when a finished review names pages",
     "packages/storage/src/agent-reviewed-knowledge-pages.ts#readReviewedKnowledgePage:0653e86c3e": "listAgentReviewedKnowledge over all projects",
     "packages/storage/src/attention-sources.ts#AttentionSources.streamCounts:8eaaabd39d": "getAttention over all projects",
