@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BackupWorkerClient, type BackupWorkerClientOptions } from "../../apps/server/src/backup-worker-client.js";
+import { BackupWorkerTimeoutError } from "../../apps/server/src/backup-worker-errors.js";
 import { DeletionCatchUp } from "../../apps/server/src/deletion-catch-up.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { databaseName, isLongWriteAnnounced } from "../../packages/storage/src/database-open.js";
@@ -104,6 +105,13 @@ function asker(port: number): Ask {
     });
     return { status: answer.status, body: (await answer.json()) as Record<string, unknown> };
   };
+}
+
+/** Holds the write lock, so no deletion is committed until `end`. */
+function lingeringWriter({ world }: Fixture): { end(): void } {
+  const db = new DatabaseSync(world.databasePath);
+  db.exec("BEGIN IMMEDIATE");
+  return { end: () => db.close() };
 }
 
 /** Reads and does not end, so the WAL cannot be emptied and no rewrite is finished until `end`. */
@@ -279,6 +287,93 @@ describe("a permanent deletion in the background worker", () => {
     expect(made.store.owesFileRewrite()).toBe(false);
     expect(made.world.markerInFile()).toBe(false);
   }, 60_000);
+});
+
+/*
+ * One worker, two deletions, the second waiting for the first, whose worker ends before it answers. Then each is either
+ *   not committed and all there,   or   committed, its text in the file only while a rewrite is owed.
+ * The worker takes them in turn, so the second is never begun.
+ */
+describe("a deletion that waits behind one that does not end", () => {
+  /** Longer than a deletion takes to be committed here, shorter than it waits for a lock or for a reader. */
+  const LIMIT_MS = 3_000;
+  const OTHER_MARKER = "wvkqjzx".repeat(6);
+
+  it.each([
+    { ends: "runs out of time before it is committed", timesOut: true, committed: false },
+    { ends: "runs out of time after it is committed", timesOut: true, committed: true },
+    { ends: "is committed and has its worker killed", timesOut: false, committed: true },
+  ])(
+    "is untouched when the first $ends, and both can be asked for again",
+    async ({ timesOut, committed }) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const made = fixture();
+      const orchard = made.world.project(made.store, "orchard");
+      const inOrchard = `/api/sessions/${finalize(made.store, orchard.root, "first", OTHER_MARKER).session.id}`;
+      const catchUp = new DeletionCatchUp(made.store, newWorker(made));
+      const options: BackupWorkerClientOptions = { deletions: catchUp };
+      const worker = workerOf(made, options);
+      const ask = await serve(made.store, worker);
+      const before = [await ask("GET", inOrchard), await ask("GET", made.paths.session)];
+      // The worker has started and opened its store, so the limit is the deletion's own.
+      await expect(worker.deleteSession("none")).rejects.toMatchObject({ code: "session_not_found" });
+      const backupsOfOrchard = () =>
+        readdirSync(chosenBackups(made.world))
+          .filter((name) => name.endsWith(".sqlite"))
+          .filter((name) => {
+            const backup = new DatabaseSync(join(chosenBackups(made.world), name), { readOnly: true });
+            try {
+              expect(backup.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+              return backup.prepare("SELECT 1 FROM projects WHERE id = ?").get(orchard.id) !== undefined;
+            } finally {
+              backup.close();
+            }
+          });
+
+      if (timesOut) options.operationTimeoutMs = LIMIT_MS;
+      const inTheWay = committed ? lingeringReader(made) : lingeringWriter(made);
+      const first = worker.deleteProject(orchard.id, "orchard").catch((error: unknown) => error);
+      await new Promise((wake) => setTimeout(wake, 200));
+      const second = worker.deleteSession(made.paths.session.split("/").at(-1)!).catch((error: unknown) => error);
+      if (committed) {
+        await vi.waitFor(async () => expect((await ask("GET", inOrchard)).status).toBe(404), 20_000);
+      }
+      if (!timesOut) kill(worker);
+      const [firstEnd, secondEnd] = await Promise.all([first, second]);
+
+      expect(firstEnd instanceof BackupWorkerTimeoutError).toBe(timesOut);
+      for (const end of [firstEnd, secondEnd]) expect(end).toBeInstanceOf(Error);
+      expect(secondEnd).not.toBeInstanceOf(BackupWorkerTimeoutError);
+      expect(made.store.owesFileRewrite()).toBe(committed);
+      expect(made.world.markerInFile(OTHER_MARKER)).toBe(true);
+      if (committed) expect(backupsOfOrchard()).toHaveLength(1);
+      inTheWay.end();
+      expect((await ask("GET", inOrchard)).status).toBe(committed ? 404 : 200);
+      if (!committed) expect(await ask("GET", inOrchard)).toEqual(before[0]);
+      expect(await ask("GET", made.paths.session)).toEqual(before[1]);
+
+      // What is owed is paid with nobody asking; the text of what was not deleted is not lost with it.
+      await vi.waitFor(() => expect(made.store.owesFileRewrite()).toBe(false), 20_000);
+      expect(made.world.markerInFile(OTHER_MARKER)).toBe(!committed);
+      expect(made.world.markerInFile()).toBe(true);
+
+      options.operationTimeoutMs = undefined;
+      const again = await ask("DELETE", `/api/projects/${orchard.id}`, { confirmationName: "orchard" });
+      expect(again).toMatchObject(
+        committed
+          ? { status: 404, body: { code: "project_not_found" } }
+          : { status: 200, body: { fileRewritten: true } },
+      );
+      expect(await ask("DELETE", made.paths.session, CONFIRMED.session)).toMatchObject({
+        status: 200,
+        body: { fileRewritten: true },
+      });
+      expect([OTHER_MARKER, MARKER].filter((text) => made.world.markerInFile(text))).toEqual([]);
+      expect(backupsOfOrchard().length).toBeGreaterThan(0);
+      await catchUp.stop();
+    },
+    90_000,
+  );
 });
 
 describe("the catch-up of owed rewrites", () => {
