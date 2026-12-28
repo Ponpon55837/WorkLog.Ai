@@ -14,7 +14,7 @@ import {
 } from "../../packages/storage/src/projector/knowledge-waiting.js";
 import type { PathHash } from "../../packages/storage/src/projector/path-hash.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
-import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WaitingHistory } from "../helpers/knowledge-waiting-world.js";
 import { all } from "../helpers/projector-toy.js";
 import { capture, planFacts } from "../helpers/query-plan.js";
@@ -295,6 +295,27 @@ describe("the later Sessions of a record, counted", () => {
     expect(w.counted(rule)).toEqual({ sessions: 1, direct: 1 });
   });
 
+  it("are those of the record's project and path, where every path has one hash", () => {
+    hashes.count = 1;
+    const w = world();
+    const rule = w.rule(["src/a.ts"]);
+    const other = join(w.directory, "other");
+    mkdirSync(other);
+    w.store.updateProject(w.store.addProject("other", other).id, { status: "tracked" });
+    w.session(1, ["src/a.ts"]);
+    w.session(2, ["src/b.ts"]);
+    for (const [index, projectRoot] of [other, other, other].entries())
+      w.store.finalizeSession({
+        projectRoot,
+        idempotencyKey: `o${index}`,
+        title: "S",
+        summary: "S.",
+        changedFiles: ["src/a.ts"],
+        completedAt: w.at(3),
+      });
+    expect(w.counted(rule)).toEqual({ sessions: 1, direct: 1 });
+  });
+
   it("take in both spellings of one file and nothing of a broad Session", () => {
     const w = world();
     const rule = w.rule(["src/caf\u00e9/a.ts"]);
@@ -370,27 +391,71 @@ describe("the paths passed over before they are compared", () => {
   });
 });
 
-describe("the statements of the count", () => {
-  it("read `session_paths` through its index alone, but for paths that share a hash", () => {
+describe("the cost of the count", () => {
+  const stepsOf = (db: DatabaseSync, rule: string) =>
+    withReadProbe(db, () => countLaterSessions(db, rule)).totals.vmSteps;
+
+  /** As many Sessions more that changed the file of `like`, one after the other from `at` on, as the projection holds them. */
+  function manyMore(db: DatabaseSync, like: string, count: number, at: string): void {
+    const more = db.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+       INSERT INTO session_paths (id, project, path_exact, folded_key, key_hash, completed_at, key_head, changed, broad,
+         confirmed, status)
+       SELECT (SELECT MAX(id) >> 16 FROM session_paths) + n.i << 16, sp.project, sp.path_exact, sp.folded_key, sp.key_hash,
+         ? + n.i, sp.key_head, sp.changed, sp.broad, sp.confirmed, sp.status
+       FROM n CROSS JOIN session_paths AS sp WHERE sp.path_exact = ? AND sp.session_walk_seq = (
+         SELECT MIN(first.session_walk_seq) FROM session_paths AS first WHERE first.path_exact = sp.path_exact)`,
+    );
+    expect(more.run(count, Date.parse(at), like).changes).toBe(count);
+    db.prepare("UPDATE path_stats SET session_count = session_count + ? WHERE path_key = ?").run(count, like);
+  }
+
+  it.each([
+    ["of their own", Infinity],
+    ["they share", 1],
+  ])("does not follow the history before the baseline, the paths under hashes %s", (_, count) => {
+    hashes.count = count;
+    const w = world();
+    const rule = w.rule(["src/**"], "About src/a.ts.");
+    w.db.prepare("UPDATE knowledge SET created_at = ? WHERE id = ?").run(w.at(1_000), rule);
+    w.session(0, ["src/a.ts"]);
+    w.session(1_001, ["src/a.ts", "src/b.ts"]);
+    w.session(1_002, ["src/b.ts", "lib/c.ts"]);
+    const expected = w.counted(rule);
+    expect(expected).toEqual({ sessions: 2, direct: 1 });
+    const alone = stepsOf(w.db, rule);
+    if (vmStepsAvailable()) expect(alone).toBeGreaterThan(0);
+    for (const more of [10, 990, 99_000]) {
+      manyMore(w.db, "src/a.ts", more, w.at(1));
+      expect(countLaterSessions(w.db, rule)).toEqual(expected);
+      if (vmStepsAvailable()) expect(stepsOf(w.db, rule), `${more} more`).toBe(alone);
+    }
+  });
+
+  it("reads the rows of a path from the baseline on, whatever the Node", () => {
     const w = world();
     const rule = w.rule(["src/**"], "About src/a.ts.");
     w.session(1, ["src/a.ts", "src/b.ts"]);
-    w.session(2, ["src/b.ts"]);
-    /** Whether each statement takes a column from the table: SQLite moves there only then (`DeferredSeek`). */
-    const tableReads = () => {
-      settle(w.db, SESSION_PATHS);
-      const { rootpage } = w.db.prepare("SELECT rootpage FROM sqlite_schema WHERE name = 'session_paths'").get()!;
-      return capture(w.db, /session_paths/, () => void countLaterSessions(w.db, rule)).map(({ sql }) => {
-        const steps = all<{ opcode: string; p1: number; p2: number }>(w.db, `EXPLAIN ${sql}`);
-        const tables = steps.filter(({ opcode, p2 }) => opcode === "OpenRead" && p2 === rootpage).map(({ p1 }) => p1);
-        expect(tables.length).toBeGreaterThan(0);
-        const moves = ["Column", "FinishSeek", "SeekRowid", "NotExists", "Rowid"];
-        return steps.some(({ opcode, p1 }) => moves.includes(opcode) && tables.includes(p1));
-      });
-    };
-    expect(new Set(tableReads())).toEqual(new Set([false]));
-    expect(w.counted(rule)).toEqual({ sessions: 2, direct: 1 });
-    w.db.exec("UPDATE session_paths SET key_hash = (SELECT MIN(key_hash) FROM session_paths)");
-    expect(tableReads()).toContain(true);
+    w.counted(rule);
+    const reads = capture(w.db, /session_paths/, () => void countLaterSessions(w.db, rule));
+    expect(reads.map((read) => planFacts(w.db, read).ranges)).toEqual([
+      [{ table: "sp", index: "idx_session_paths_key", columns: ["key_hash", "counted", "completed_at"] }],
+    ]);
+  });
+
+  it("is as much for each Session since the baseline, and hands over one row a path", () => {
+    const w = world();
+    const rule = w.rule(["src/**"], "About src/a.ts.");
+    w.session(1, ["src/a.ts"]);
+    w.counted(rule);
+    const measured = [1_000, 1_000, 1_000].map((more, index) => {
+      manyMore(w.db, "src/a.ts", more, w.at(10 * (index + 1)));
+      const { value, totals } = withReadProbe(w.db, () => countLaterSessions(w.db, rule));
+      expect(value).toEqual({ sessions: 1_000 * (index + 1) + 1, direct: 1_000 * (index + 1) + 1 });
+      const rows = [...totals.bySql].filter(([sql]) => sql.includes("idx_session_paths_key"));
+      expect(rows.map(([, { rows: handed }]) => handed)).toEqual([1]);
+      return totals.vmSteps;
+    });
+    if (vmStepsAvailable()) expect(measured[2]! - measured[1]!).toBe(measured[1]! - measured[0]!);
   });
 });
