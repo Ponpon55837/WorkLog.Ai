@@ -5,7 +5,7 @@
 共用狀態：無（不新增存下的狀態）
 欄位讀者：無（資料表不變）
 先前 WI：S/wi-q/q-wguard-ctx.out、S/wi-q/q-wguard-rec.out、S/wi-q/q-wguard-kn.out
-前例研究：S/redesign/research-dispatch-3.md、S/redesign/advice-waste-guard.md（後者的顧問讀過 Prosopite、Bullet、nplusone、Django assertNumQueries、PostgreSQL 查詢指紋的原文）；裁決：S/redesign/ruling-waste-guard.md，需要的都在本檔
+不做前例研究：這題的前例已由顧問讀過原文（Prosopite、Bullet、nplusone、Django assertNumQueries、PostgreSQL 查詢指紋），見 S/redesign/advice-waste-guard.md；裁決：S/redesign/ruling-waste-guard.md，需要的都在本檔
 Agent 看得到的回應：不變（產品不改）
 
 基準：e967a0484338d1b4c995b839891d8fd055875bca（分支 claude/phase3-stack-7；它正在跑全套，之後若有小修，交回前用一般 merge 接進來）。
