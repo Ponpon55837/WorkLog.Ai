@@ -417,11 +417,11 @@ export class SessionRepository {
    * The newest of a report's Sessions, in one statement. Most Sessions of a period are its Sessions, so the list is read
    * in display order up to the limit (`display`). The Sessions that started or changed in a period but are listed apart,
    * and the ones in progress, are few among many: there the projects drive and the matches are sorted, as in
-   * `listReportIds`, which costs less than merging past every row that fails.
+   * `listReportIds`, which costs less than merging past every row that fails. `names`: as in `buildFilter`.
    */
-  public listForReport(options: SessionListOptions): WorkSessionRecord[] {
+  public listForReport(options: SessionListOptions, names = new Map<string, string | null>()): WorkSessionRecord[] {
     const few = options.startedIn !== undefined || options.updatedIn !== undefined || options.inProgress === "only";
-    const filter = this.buildFilter(options, few ? { tracked: "projects-driven" } : {});
+    const filter = this.buildFilter(options, { names, ...(few ? { tracked: "projects-driven" } : {}) });
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const read = few
       ? {
@@ -1068,10 +1068,11 @@ export class SessionRepository {
    * The WHERE of a list besides its words (`terms`). Every completion bound (`completedIn`, `completedAfter`, `completedBefore`) folds into one
    * range on `s.completed_at` (`completed`). `tracked` says how a statement that takes the whole WHERE checks the
    * project is tracked (`TrackedCheck`). A condition goes into the keys or into the row tests, and nowhere else.
+   * `names` holds the tracked projects the caller's snapshot has read, which are not read again.
    */
   private buildFilter(
     options: SessionListOptions,
-    { tracked = "row" }: { tracked?: TrackedCheck } = {},
+    { tracked = "row", names = new Map() }: { tracked?: TrackedCheck; names?: Map<string, string | null> } = {},
   ): SessionFilter {
     const keys = { clauses: [] as string[], parameters: [] as Array<string | number | null> };
     const rowTests = rowTestConditions(options);
@@ -1082,17 +1083,16 @@ export class SessionRepository {
     }
 
     if (options.agentClient) {
-      const names = storedCallerNames(options.agentClient);
-      keys.clauses.push(`s.agent_client IN (${names.map(() => "?").join(", ")})`);
-      keys.parameters.push(...names);
+      const clients = storedCallerNames(options.agentClient);
+      keys.clauses.push(`s.agent_client IN (${clients.map(() => "?").join(", ")})`);
+      keys.parameters.push(...clients);
     }
 
     // A list of tracked projects reads its one project here, once: the check is a clause (`0` when the project is not
     // tracked), and the name is a constant of the list. Any other list reads no project here: a name is read by need,
     // when a row or a weight asks for it (`readProjectNames`), so a walk of ids or an empty page reads none.
-    const names = new Map<string, string | null>();
     let inScope = true;
-    if (options.projectId && options.trackedOnly) {
+    if (options.projectId && options.trackedOnly && !names.has(options.projectId)) {
       const project = this.db.prepare("SELECT name, status FROM projects WHERE id = ?").get(options.projectId) as
         { name: string; status: string } | undefined;
       names.set(options.projectId, project?.name ?? null);

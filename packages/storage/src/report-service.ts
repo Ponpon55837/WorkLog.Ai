@@ -39,7 +39,12 @@ import {
 } from "@work-intelligence/core";
 import { createPageInfo } from "./pagination.js";
 import { windowScan } from "./query/scan-window.js";
-import { buildSourceReportEvidence, filterReportEvidence } from "./report-source-evidence.js";
+import {
+  buildSourceReportEvidence,
+  filterReportEvidence,
+  readEvidenceRows,
+  type ReportEvidenceRows,
+} from "./report-source-evidence.js";
 import { ReportBuilder } from "./report-builder.js";
 import { reportRisk, reportRiskFacts, type ReportRiskFact } from "./report-wording.js";
 import { REPORT_SUMMARY_TEXT } from "./report-summary-text.js";
@@ -51,22 +56,11 @@ import {
   compareReportMetric,
   getReportRange,
   getReportTrendGranularity,
-  type ReportEventRow,
   type ReportTimelineRow,
 } from "./report-utils.js";
-import { eventColumns } from "./session-record-codecs.js";
 import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
-import {
-  byIdList,
-  idListJson,
-  perTrackedProject,
-  PROJECT_NAME_SQL,
-  SESSION_EVENTS_FROM,
-  SESSION_TITLE_SQL,
-  GIVEN_PROJECT_TRACKED_SQL,
-  TRACKED_PROJECT_SQL,
-} from "./query/single-candidate.js";
+import { perTrackedProject, PROJECT_NAME_SQL, GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
 import { refusal } from "./policy-helper.js";
 
 /** A report's period: its days and the period before, and the calendar both are read from. */
@@ -134,23 +128,9 @@ export function reportPeriods(options: {
 
 interface ReportStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
-  listReportSessions(options: SessionListOptions): WorkSessionRecord[];
+  /** `names`: the tracked projects the caller's snapshot has read; the ones this reads are added. */
+  listReportSessions(options: SessionListOptions, names: Map<string, string | null>): WorkSessionRecord[];
 }
-
-type ReportAttachedEvidenceRow = {
-  id: string;
-  session_id: string;
-  kind: string;
-  reference: string;
-  summary: string | null;
-  session_title: string;
-  project_name: string | null;
-};
-
-type ReportSnapshotSummaryRow = {
-  session_id: string;
-  source_path: string | null;
-};
 
 interface WorkReportAgentDecisions {
   total: number;
@@ -242,6 +222,7 @@ export class ReportReadService {
     range: ClosedCalendarRange,
     sessions: WorkSessionRecord[],
     projectId: string | undefined,
+    names: Map<string, string | null>,
   ): ReportSpanningSessions {
     const limit = 20;
     const scope = { projectId, trackedOnly: true, limit, inProgress: "exclude" as const };
@@ -251,23 +232,19 @@ export class ReportReadService {
         .slice(0, limit)
         .map(digestSpanningSession),
       continuedLater: this.store
-        .listReportSessions({
-          ...scope,
-          startedIn: range,
-          completedAfter: range,
-        })
+        .listReportSessions({ ...scope, startedIn: range, completedAfter: range }, names)
         .map(digestSpanningSession),
       updatedInPeriod: this.store
-        .listReportSessions({
-          ...scope,
-          updatedIn: range,
-          completedBefore: range,
-        })
+        .listReportSessions({ ...scope, updatedIn: range, completedBefore: range }, names)
         .map(digestSpanningSession),
     };
   }
 
-  private getReportInProgress(range: ClosedCalendarRange, projectId?: string): ReportInProgressSessions {
+  private getReportInProgress(
+    range: ClosedCalendarRange,
+    projectId: string | undefined,
+    names: Map<string, string | null>,
+  ): ReportInProgressSessions {
     const filter = this.getReportSessionFilter(range, projectId, "in_progress");
     const total = this.db
       .prepare(`SELECT COUNT(*) AS count FROM ${filter.from} WHERE ${filter.sql}`)
@@ -278,26 +255,31 @@ export class ReportReadService {
     return {
       total: total.count,
       sessions: this.store
-        .listReportSessions({
-          completedIn: range,
-          projectId,
-          trackedOnly: true,
-          limit: REPORT_IN_PROGRESS_LIMIT,
-          inProgress: "only",
-        })
+        .listReportSessions(
+          {
+            completedIn: range,
+            projectId,
+            trackedOnly: true,
+            limit: REPORT_IN_PROGRESS_LIMIT,
+            inProgress: "only",
+          },
+          names,
+        )
         .map(digestSpanningSession),
     };
   }
 
   /**
    * The report, with what a caller needs beside it: the range it covers, for reading more of the same period (the store's
-   * hotspot risks), and the facts its data risks were worded from, for wording them again in another language. The
-   * period's dates come from one place: `resolveCalendarRange` with the report rule.
+   * hotspot risks), the facts its data risks were worded from, for wording them again in another language, and what the
+   * evidence of its listed Sessions was made of, for a page of the same Sessions. The period's dates come from one
+   * place: `resolveCalendarRange` with the report rule.
    */
   public readReport(options: ReportReadOptions): {
     report: ReportQueryResult | CalendarRangeIssue;
     range?: ClosedCalendarRange;
     risks?: ReportRiskFact[];
+    evidenceRows?: ReportEvidenceRows;
   } {
     const periods = options.calendar ? reportPeriodsFromCalendar(options.calendar) : reportPeriods(options);
     if (isCalendarRangeIssue(periods)) return { report: periods };
@@ -336,7 +318,7 @@ export class ReportReadService {
   private buildReport(
     options: ReportReadOptions,
     periods: ReportPeriods,
-  ): { report: ReportQueryResult; risks?: ReportRiskFact[] } {
+  ): { report: ReportQueryResult; risks?: ReportRiskFact[]; evidenceRows?: ReportEvidenceRows } {
     const tracked = this.trackedProject(options.projectId);
     if (tracked && "outcome" in tracked) return { report: tracked };
     const project = tracked;
@@ -344,43 +326,28 @@ export class ReportReadService {
     const { period, range, previous } = periods;
     const { timeZone } = range;
     const agentAutonomousDecisions = this.getAgentAutonomousDecisions(range, project?.id);
-    const sessions = this.store.listReportSessions({
-      completedIn: range,
-      projectId: project?.id,
-      trackedOnly: true,
-      limit: REPORT_SESSION_LIMIT,
-      inProgress: "exclude",
-    });
     // Counts cover the whole period; only the listed Sessions and what is derived from them stop at the limit.
     const currentMetrics = this.getReportPeriodMetrics(range, project?.id, { timeline: true });
     const previousMetrics = this.getReportPeriodMetrics(previous, project?.id, { timeline: false });
+    const names = new Map(currentMetrics.projects.map((summary) => [summary.projectId, summary.projectName]));
+    if (project) names.set(project.id, project.name);
+    const sessions = this.store.listReportSessions(
+      {
+        completedIn: range,
+        projectId: project?.id,
+        trackedOnly: true,
+        limit: REPORT_SESSION_LIMIT,
+        inProgress: "exclude",
+      },
+      names,
+    );
     const completeness = windowScan(REPORT_SESSION_WINDOW_ID, currentMetrics.sessions, REPORT_SESSION_LIMIT);
     const sessionTruncation = {
       currentPeriod: windowCut(completeness, REPORT_SESSION_WINDOW_ID) !== undefined,
       previousPeriod: previousMetrics.sessions > REPORT_SESSION_LIMIT,
     };
     const sessionIds = sessions.map((session) => session.id);
-    const eventRows = this.getReportEvents(sessionIds);
-    const snapshotRows = sessionIds.length
-      ? (this.db
-          .prepare(
-            `SELECT rs.session_id, rs.source_path
-             FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
-             WHERE ${TRACKED_PROJECT_SQL("rs")}
-             ORDER BY rs.captured_at ASC, rs.id ASC`,
-          )
-          .all(idListJson(sessionIds)) as ReportSnapshotSummaryRow[])
-      : [];
-    const attachedEvidenceRows = sessionIds.length
-      ? (this.db
-          .prepare(
-            `SELECT e.*, ${SESSION_TITLE_SQL("e")} AS session_title, ${PROJECT_NAME_SQL("e")} AS project_name
-             FROM ${byIdList("idx_evidence_session_live", "e")} ON e.session_id = ids.value
-             WHERE e.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("e")}
-             ORDER BY e.captured_at ASC, e.id ASC`,
-          )
-          .all(idListJson(sessionIds)) as ReportAttachedEvidenceRow[])
-      : [];
+    const evidenceRows = readEvidenceRows(this.db, sessions);
 
     const sourceIdsByProject = new Map<string, string[]>();
     for (const session of sessions) {
@@ -408,7 +375,7 @@ export class ReportReadService {
           limit: CHANGED_FILES_NORMAL,
         })
       : "";
-    const inProgress = this.getReportInProgress(range, project?.id);
+    const inProgress = this.getReportInProgress(range, project?.id, names);
     const inProgressNote = inProgress.total
       ? REPORT_SUMMARY_TEXT.inProgressNote[language]({ sessions: inProgress.total })
       : "";
@@ -426,23 +393,13 @@ export class ReportReadService {
         : REPORT_SUMMARY_TEXT.emptySummary[language]({ from: range.from, to: range.to })) + inProgressNote;
 
     const sessionById = new Map(sessions.map((session) => [session.id, session]));
-    const eventsBySession = new Map<string, ReportEventRow[]>();
-    for (const event of eventRows) {
-      const events = eventsBySession.get(event.session_id) ?? [];
-      events.push(event);
-      eventsBySession.set(event.session_id, events);
-    }
-    const snapshotsBySession = new Map<string, ReportSnapshotSummaryRow>();
-    for (const snapshot of snapshotRows) {
-      if (!snapshotsBySession.has(snapshot.session_id)) {
-        snapshotsBySession.set(snapshot.session_id, snapshot);
-      }
-    }
+    // The first of each.
+    const snapshotsBySession = new Map([...evidenceRows.snapshots].reverse().map((row) => [row.session_id, row]));
 
     const riskFacts = reportRiskFacts(sessions, (sessionId) => snapshotsBySession.has(sessionId));
     const risks = riskFacts.map((fact) => reportRisk(fact, "zh-TW"));
 
-    const decisions: ReportDecision[] = eventRows
+    const decisions: ReportDecision[] = evidenceRows.events
       .filter((event) => event.type === "note" || event.type === "closing")
       .sort((left, right) => {
         if (right.occurred_at !== left.occurred_at) {
@@ -466,13 +423,13 @@ export class ReportReadService {
           : [];
       });
 
-    const spanning = this.getReportSpanningSessions(range, sessions, project?.id);
+    const spanning = this.getReportSpanningSessions(range, sessions, project?.id, names);
     const trendGranularity = getReportTrendGranularity(period, range);
     const trends = buildReportTrends(trendGranularity, periods.calendar.days, currentMetrics.timeline);
     const timeSlots =
       period === "day" ? buildReportTimeSlots(periods.calendar.slotStarts, currentMetrics.timeline) : [];
 
-    const evidence = buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
+    const evidence = buildSourceReportEvidence(sessions, snapshotsBySession, evidenceRows);
 
     const filteredEvidence = filterReportEvidence(evidence, options);
     const evidencePageInfo = createPageInfo(
@@ -527,7 +484,7 @@ export class ReportReadService {
       evidence: pageEvidence,
       evidencePageInfo,
     };
-    return { report, risks: riskFacts };
+    return { report, risks: riskFacts, evidenceRows };
   }
 
   /**
@@ -724,20 +681,5 @@ export class ReportReadService {
       content,
       report,
     };
-  }
-
-  private getReportEvents(sessionIds: string[]): ReportEventRow[] {
-    if (!sessionIds.length) {
-      return [];
-    }
-
-    return this.db
-      .prepare(
-        `SELECT ${eventColumns("e")}, s.project_id
-         FROM ${SESSION_EVENTS_FROM}
-         WHERE ${TRACKED_PROJECT_SQL("s")}
-         ORDER BY e.occurred_at ASC, e.id ASC`,
-      )
-      .all(idListJson(sessionIds)) as unknown as ReportEventRow[];
   }
 }

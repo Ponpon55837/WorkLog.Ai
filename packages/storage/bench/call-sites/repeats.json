@@ -1,5 +1,5 @@
 {
-  "most": 58,
+  "most": 49,
   "scale": {
     "getAttention": {
       "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
@@ -47,15 +47,6 @@
       "packages/storage/src/knowledge-page-service.ts#KnowledgePageService.newSessionRows:61840c3f5f": 1,
       "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1,
       "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 1
-    },
-    "getReport": {
-      "packages/storage/src/hotspot-repository.ts#HotspotRepository.projectNames:d31cf10a53": 1,
-      "packages/storage/src/session-repository.ts#SessionRepository.buildFilter:0edef3b288": 3
-    },
-    "getReportSynthesisContext": {
-      "packages/storage/src/report-source-evidence.ts#getSourceReportEvidence:30650831a7": 1,
-      "packages/storage/src/report-source-evidence.ts#getSourceReportEvidence:97b4f537df": 1,
-      "packages/storage/src/session-repository.ts#SessionRepository.buildFilter:0edef3b288": 3
     },
     "getSessionVoidImpact": {
       "packages/storage/src/report-versions.ts#readReportGroup:73182b2bf1": 1,

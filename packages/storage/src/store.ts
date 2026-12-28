@@ -331,7 +331,7 @@ import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
 import { MetadataBackfillService, type MetadataBackfillObservation } from "./metadata-backfill-service.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
-import { reportSources } from "./report-source-evidence.js";
+import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
 import { REPORT_HOTSPOT_TEXT } from "./report-summary-text.js";
 import { reportInLanguage } from "./report-wording.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
@@ -962,7 +962,7 @@ export class WorkIntelligenceStore {
     this.reportReader = new ReportReadService(this.db, {
       getProjectById: (projectId) => this.getProjectById(projectId),
       // Inside the report's read transaction.
-      listReportSessions: (options) => this.sessions.listForReport(options),
+      listReportSessions: (options, names) => this.sessions.listForReport(options, names),
     });
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
@@ -1732,15 +1732,18 @@ export class WorkIntelligenceStore {
 
   public getReport(options: ReportReadOptions): ReportQueryResult {
     this.hotspots.catchUp(this.readOnly);
-    return this.readReport(options);
+    return this.readReport(options).report;
   }
 
-  private readReport(options: ReportReadOptions): ReportQueryResult {
+  private readReport(options: ReportReadOptions): { report: ReportQueryResult; evidenceRows?: ReportEvidenceRows } {
     return runReadTransaction(this.db, () => {
-      const { report, range, risks = [] } = this.reportReader.readReport(options);
-      if (report.outcome !== "report") return report;
+      const { report, range, risks = [], evidenceRows } = this.reportReader.readReport(options);
+      if (report.outcome !== "report") return { report };
       const { language } = options;
-      return this.withHotspotRisks(reportInLanguage(report, risks, language), range, language);
+      return {
+        report: this.withHotspotRisks(reportInLanguage(report, risks, language), range, language),
+        evidenceRows,
+      };
     });
   }
 
@@ -1750,13 +1753,10 @@ export class WorkIntelligenceStore {
    * so; unreadable, it adds no hotspot risk.
    */
   private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"], language: DisplayLanguage): WorkReport {
-    const hotspots = this.hotspots.hotspots({
-      projectId: report.project?.id,
-      range,
-      limit: REPORT_HOTSPOT_LIMIT,
-      groupBy: "file",
-      finishedOnly: true,
-    });
+    const hotspots = this.hotspots.hotspots(
+      { projectId: report.project?.id, range, limit: REPORT_HOTSPOT_LIMIT, groupBy: "file", finishedOnly: true },
+      new Map(report.projects.map((project) => [project.projectId, project.projectName])),
+    );
     const risks = hotspots.items
       .filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS)
       .map((hotspot): ReportInsight => ({
@@ -1807,17 +1807,20 @@ export class WorkIntelligenceStore {
     const scope = this.reportReader.reportScope(options);
     if ("outcome" in scope) return scope;
     let report: WorkReport | undefined;
+    let evidenceRows: ReportEvidenceRows | undefined;
     if (options.cursor === undefined) {
       const period = this.reportReader.readReport(options);
       if (period.report.outcome !== "report") return period.report;
       report = this.withHotspotRisks(period.report, period.range, "zh-TW");
+      ({ evidenceRows } = period);
     }
     const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
     // Each Session's sources are read once, whether a weight or the page reads them first.
     const sources = new Map<string, ReportSource>();
     const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
       const missing = sessions.filter((session) => !sources.has(session.id));
-      for (const source of reportSources(this.db, missing, filter)) sources.set(source.session.id, source);
+      for (const source of reportSources(this.db, missing, evidenceRows, filter))
+        sources.set(source.session.id, source);
       return sessions.map((session) => sources.get(session.id)!);
     };
     const { budget } = options;

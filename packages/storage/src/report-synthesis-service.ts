@@ -53,7 +53,7 @@ import type {
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
-import { reportSources } from "./report-source-evidence.js";
+import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
 import { failStalledRequests, readContext, type RequestQueue } from "./stalled-requests.js";
 import { redactFields } from "./secret-redaction.js";
@@ -107,7 +107,7 @@ interface ReportSynthesisStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
   checkProjectById(projectId: string): PolicyDecision;
   /** In the caller's transaction, after it tried to catch the path index up. */
-  readReport(options: ReportReaderOptions): ReportQueryResult;
+  readReport(options: ReportReaderOptions): { report: ReportQueryResult; evidenceRows?: ReportEvidenceRows };
   listReportIds(options: { completedIn: ClosedCalendarRange; projectId?: string }): string[];
   walkReportSources: SessionRepository["walkReportSources"];
   countReportSources: SessionRepository["countReportSources"];
@@ -1238,13 +1238,9 @@ export class ReportSynthesisService {
     if (request.status === "pending") return undefined;
 
     const scope = { projectId: request.projectId, requestedAt: request.requestedAt };
-    let frame: ReportSynthesisContextFrame = { request };
-    if (options.cursor === undefined) {
-      const first = this.firstPageFrame(request, calendar, scope);
-      if ("outcome" in first) return first;
-      frame = first;
-    }
-    return this.sourcePage(frame, scope, options);
+    if (options.cursor !== undefined) return this.sourcePage({ request }, scope, options);
+    const first = this.firstPageFrame(request, calendar, scope);
+    return "outcome" in first ? first : this.sourcePage(first.frame, scope, options, first.evidenceRows);
   }
 
   /** The request a context read names and its stored calendar, when its sources may be read. */
@@ -1299,8 +1295,10 @@ export class ReportSynthesisService {
     request: ReportSynthesisRequest,
     calendar: StoredReportCalendar,
     scope: ReportSourceScope,
-  ): ReportSynthesisContextFrame | Exclude<ReportQueryResult, { outcome: "report" }> {
-    const reportResult = this.store.readReport({
+  ):
+    | { frame: ReportSynthesisContextFrame; evidenceRows?: ReportEvidenceRows }
+    | Exclude<ReportQueryResult, { outcome: "report" }> {
+    const { report: reportResult, evidenceRows } = this.store.readReport({
       period: request.period === "custom" ? "week" : request.period,
       ...(request.period === "custom"
         ? { from: request.range.from, to: request.range.to }
@@ -1324,7 +1322,7 @@ export class ReportSynthesisService {
     } = reportResult;
     const requestedSessions = new Set(request.sourceSessionIds).size;
     const eligibleSessions = this.store.countReportSources(request.sourceSessionIds, scope);
-    return {
+    const frame = {
       request,
       report,
       coverage: {
@@ -1336,6 +1334,7 @@ export class ReportSynthesisService {
         currentPeriodSessions: reportResult.totals.sessions,
       },
     };
+    return { frame, evidenceRows };
   }
 
   /** One page of the request's sources from the cursor, with their evidence and handoffs, inside its frame. */
@@ -1343,13 +1342,14 @@ export class ReportSynthesisService {
     frame: ReportSynthesisContextFrame,
     scope: ReportSourceScope,
     options: ReportSynthesisContextQuery,
+    evidenceRows?: ReportEvidenceRows,
   ): ReportSynthesisContextQueryResult {
     const { request } = frame;
     // Each Session's sources are read once, whether a weight or the page reads them first.
     const sources = new Map<string, ReportSource>();
     const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
       const missing = sessions.filter((session) => !sources.has(session.id));
-      for (const source of reportSources(this.db, missing)) sources.set(source.session.id, source);
+      for (const source of reportSources(this.db, missing, evidenceRows)) sources.set(source.session.id, source);
       return sessions.map((session) => sources.get(session.id)!);
     };
     const { budget } = options;

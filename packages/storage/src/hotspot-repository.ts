@@ -229,8 +229,9 @@ export class HotspotRepository {
    *   files, a range       about 60 per R, then the same seek inside the range;
    *   folders, any range   about 120 per R (all of them without a range: a Session counts once per folder, which the
    *                        counts per file cannot give).
+   * `known` names the projects the caller's snapshot has read.
    */
-  public hotspots(options: HotspotOptions): HotspotAnswer {
+  public hotspots(options: HotspotOptions, known: ReadonlyMap<string, string> = new Map()): HotspotAnswer {
     const projects = options.projectId === undefined ? "tracked" : [options.projectId];
     const state = projectionReadState(this.db, [this.changedPaths], projects);
     if (!state.readable) return { items: [], completeness: state.completeness };
@@ -242,7 +243,7 @@ export class HotspotRepository {
       ranked = stored ? this.allTimeFiles(options) : this.rangeFiles(options);
       this.addNewest(ranked, range, finishedOnly);
     }
-    return { items: this.listed(ranked, groupBy), completeness: state.completeness };
+    return { items: this.listed(ranked, groupBy, known), completeness: state.completeness };
   }
 
   /**
@@ -435,20 +436,22 @@ export class HotspotRepository {
     return new Map(rows.map((fact) => [fact.walk_seq, fact]));
   }
 
-  private projectNames(ids: readonly string[]): Map<string, string> {
+  private projectNames(paths: readonly RankedPath[], known: ReadonlyMap<string, string>): Map<string, string> {
+    const ids = paths.map((path) => path.projectId).filter((id) => !known.has(id));
+    if (ids.length === 0) return new Map(known);
     const rows = this.db
       .prepare(`SELECT p.id, p.name FROM ${byIdList("sqlite_autoindex_projects_1", "p")} ON p.id = ids.value`)
       .all(idListJson(ids)) as unknown as Array<{ id: string; name: string }>;
-    return new Map(rows.map(({ id, name }) => [id, name]));
+    return new Map([...known, ...rows.map(({ id, name }) => [id, name] as const)]);
   }
 
   /**
    * The answer's items: each previewed Session from its own row, in one statement. A path is shown as its newest
    * listed Session spelled it, or as its key when none is listed (the index behind).
    */
-  private listed(ranked: readonly RankedPath[], groupBy: HotspotGroup): Hotspot[] {
+  private listed(ranked: readonly RankedPath[], groupBy: HotspotGroup, known: ReadonlyMap<string, string>): Hotspot[] {
     const facts = this.facts(ranked.flatMap((path) => path.preview.map((row) => row.session_walk_seq)));
-    const names = this.projectNames(ranked.map((path) => path.projectId));
+    const names = this.projectNames(ranked, known);
     // Of the folder's spellings in that Session, the first in byte order.
     const folderSpelling = this.db.prepare(
       `SELECT sp.path_exact FROM ${byRowid("session_paths", "sp")}
