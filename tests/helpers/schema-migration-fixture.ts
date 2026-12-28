@@ -160,6 +160,8 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     ALTER TABLE attention_preferences DROP COLUMN walk_seq;`);
     for (const operation of ["insert", "update"])
       db.exec(earlierDefinitionSql(db, version, "TRIGGER", `trg_data_revision_attention_preferences_${operation}`));
+    db.exec("DROP INDEX idx_report_synthesis_requests_scope");
+    db.exec(earlierDefinitionSql(db, version, "INDEX", "idx_report_synthesis_requests_scope"));
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

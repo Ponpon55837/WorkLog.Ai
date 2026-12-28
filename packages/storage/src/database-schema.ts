@@ -233,7 +233,9 @@ export const NAMED_READ_INDEXES = {
   },
   idx_report_synthesis_requests_scope: {
     table: "report_synthesis_requests",
-    sql: "CREATE INDEX idx_report_synthesis_requests_scope ON report_synthesis_requests(project_id, period, range_from, range_to, requested_at DESC)",
+    // A group of requests (`REPORT_GROUP_COLUMNS`) in its order: the later requests of one are one range.
+    sql: `CREATE INDEX idx_report_synthesis_requests_scope
+        ON report_synthesis_requests(project_id, period, range_from, range_to, calendar_key, requested_at, id)`,
   },
   idx_agent_read_audit_records_record: {
     table: "agent_read_audit_records",
