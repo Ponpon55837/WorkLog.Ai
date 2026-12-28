@@ -295,10 +295,15 @@ async function withExportScope(
   }
 }
 
+/** `{}` asks for the whole database. An empty list is a choice of nothing, and is refused as one. */
+function isEmptyObject(body: unknown): boolean {
+  return typeof body === "object" && body !== null && !Array.isArray(body) && Object.keys(body).length === 0;
+}
+
 async function exportData(context: RouteContext): Promise<void> {
   const { request, response, services } = context;
   const body = await readJsonBody(request);
-  if (typeof body === "object" && body !== null && Object.keys(body).length === 0) {
+  if (isEmptyObject(body)) {
     await sendDatabaseExport(services, response);
     return;
   }

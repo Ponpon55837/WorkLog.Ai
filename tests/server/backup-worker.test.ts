@@ -241,6 +241,7 @@ describe("backup worker", () => {
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
+    syntheticProject(store, join(root, "project"));
     const worker = new BackupWorkerClient(databasePath);
     const workerState = worker as unknown as {
       lifetime?: object;
@@ -279,6 +280,7 @@ describe("backup worker", () => {
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
+    syntheticProject(store, join(root, "project"));
     const worker = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION, { idleTimeoutMs: 25 });
     const workerState = worker as unknown as { lifetime?: { child: { pid?: number } } };
 
@@ -325,6 +327,7 @@ function createIdleFixture(options?: { idleTimeoutMs?: number }) {
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
+  syntheticProject(store, join(root, "project"));
   const worker = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION, options);
   const state = worker as unknown as IdleWorkerState;
   return { root, store, worker, state };

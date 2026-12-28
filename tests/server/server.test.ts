@@ -2876,7 +2876,9 @@ describe("Work Intelligence REST API", () => {
   }, 30_000);
 
   it("returns a fixed 500 response when project-data storage throws an internal error", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-transfer-error-"));
     const store = new WorkIntelligenceStore(":memory:");
+    store.addProject("Transfer error fixture", join(root, "project"));
     const bundle = store.exportProjectData(everyProject(store));
     const internalMessage = "UNIQUE constraint failed: sessions.idempotency_key";
     store.previewProjectDataImport = () => {
@@ -2886,7 +2888,7 @@ describe("Work Intelligence REST API", () => {
       throw new Error(internalMessage);
     };
     const { server, baseUrl } = await startApi(store);
-    resources.push({ server, store, root: mkdtempSync(join(tmpdir(), "work-intelligence-api-transfer-error-")) });
+    resources.push({ server, store, root });
 
     for (const path of ["/api/import/preview", "/api/import"]) {
       const result = await requestJson<{ error: string; code: string }>(baseUrl, path, {
