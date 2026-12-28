@@ -8,6 +8,10 @@ const text = (pattern, message) =>
     message,
   }));
 
+const TEMPORARY = "/^(TMPDIR|TEMP|TMP)$/";
+const TEMPORARY_MESSAGE =
+  "Use temporaryDirectoryEnvironment (tests/helpers/temporary-environment.ts): Windows reads TEMP, not TMPDIR.";
+
 const PROJECT_ROWS =
   "Write projects through tests/helpers/project-rows.ts: the product stores canonicalizeProjectRoot(root), so a root written raw is found on Linux only.";
 
@@ -24,6 +28,12 @@ export const projectRowGuards = [
 ];
 
 export const portabilityGuards = [
+  // A literal value is data handed to a function under test, not a folder a child is moved to.
+  ...[
+    `ObjectExpression > Property[key.name=${TEMPORARY}]:not([value.type='Literal'])`,
+    `AssignmentExpression > MemberExpression.left[property.name=${TEMPORARY}]`,
+    `CallExpression[callee.property.name='stubEnv'][arguments.0.value=${TEMPORARY}]`,
+  ].map((selector) => ({ selector, message: TEMPORARY_MESSAGE })),
   {
     // The JavaScript one keeps a Windows 8.3 short name (RUNNER~1), so a folder under it has two names.
     selector: "CallExpression[callee.name='realpathSync']",

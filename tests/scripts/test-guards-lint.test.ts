@@ -38,6 +38,19 @@ const EXAMPLES: Record<string, { refused: string[]; accepted: string[] }> = {
     refused: [`const root = realpathSync(mkdtempSync(join(tmpdir(), "a-")));`, `const real = realpathSync(root);`],
     accepted: [`const root = realpathSync.native(mkdtempSync(join(tmpdir(), "a-")));`],
   },
+  "a child's temporary directory is moved in all three variables": {
+    refused: [
+      `spawn(node, args, { env: { ...process.env, TMPDIR: folder, TMP: folder } });`,
+      `const env = { TEMP: folder };`,
+      `process.env.TMPDIR = folder;`,
+      `vi.stubEnv("TMPDIR", folder);`,
+    ],
+    accepted: [
+      `spawn(node, args, { env: { ...process.env, ...temporaryDirectoryEnvironment(folder) } });`,
+      `const input = { TMPDIR: "/synthetic/tmp" };`,
+      `const { TMPDIR } = process.env;`,
+    ],
+  },
 };
 
 describe.each(Object.entries(EXAMPLES))("%s", (_rule, { refused, accepted }) => {
