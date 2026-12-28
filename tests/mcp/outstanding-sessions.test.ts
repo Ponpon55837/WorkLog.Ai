@@ -3,6 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { AGENT_ANSWER_CHARACTERS } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
@@ -219,20 +220,15 @@ describe("work_list_outstanding_items: one dictionary of source Sessions per pag
   it("reads one Session's items through the index its source id leads, never the project's", async () => {
     const f = fixture();
     const owner = seed(f, "indexed", [["a"], ["b", "c"]]);
-    const statements: string[] = [];
-    const prepare = f.db.prepare.bind(f.db);
-    f.db.prepare = (sql: string) => {
-      statements.push(sql);
-      return prepare(sql);
-    };
-    for (const scope of [{ projectId: owner.id }, {}]) {
-      f.store.walkOutstandingItems({ ...scope, sourceSessionId: owner.sessionIds[1]! });
-      f.store.listOutstandingItems({ ...scope, sourceSessionId: owner.sessionIds[1]! });
-    }
-    f.db.prepare = prepare;
-    const reads = statements.filter((sql) => /FROM outstanding_items AS i|FROM outstanding_items i/.test(sql));
-    expect(reads).toHaveLength(8);
-    for (const sql of reads) {
+    const { totals } = withReadProbe(f.db, () => {
+      for (const scope of [{ projectId: owner.id }, {}]) {
+        f.store.walkOutstandingItems({ ...scope, sourceSessionId: owner.sessionIds[1]! });
+        f.store.listOutstandingItems({ ...scope, sourceSessionId: owner.sessionIds[1]! });
+      }
+    });
+    const reads = [...totals.bySql].filter(([sql]) => /FROM outstanding_items AS i|FROM outstanding_items i/.test(sql));
+    expect(reads.reduce((sum, [, { executions }]) => sum + executions, 0)).toBe(8);
+    for (const [sql] of reads) {
       const bound = (sql.match(/\?/g) ?? []).map(() => "x");
       const plan = f.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...bound) as Array<{ detail: string }>;
       const items = plan.filter(({ detail }) => /^(SCAN|SEARCH) i\b/.test(detail)).map(({ detail }) => detail);
