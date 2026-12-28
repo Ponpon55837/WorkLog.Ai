@@ -147,7 +147,11 @@ function totals(added: number, conflicts: number): string {
 }
 
 test.describe("large project import", () => {
-  test("shows the export refusal and the import refusal each with its own sentence", async ({ page }) => {
+  test("shows the export refusal and the import refusal each with its own sentence", async ({ page, request }) => {
+    // An export names its projects, so the button waits for one.
+    const rootPath = mkdtempSync(join(serverRoot, "project-"));
+    const created = await request.post(`${baseUrl}/api/projects`, { data: { name: "Export Refusal", rootPath } });
+    expect(created.ok()).toBe(true);
     const exportRefusal = "資料超過 200,000 筆，匯出的檔案會無法匯入。請改為一次匯出一個專案，或用整份備份。";
     const importRefusal = "匯入檔不可超過 256 MiB。";
     for (const [path, error] of [

@@ -32,12 +32,24 @@ const REQUEST_TABLES = [
   "agent_review_request_items",
 ];
 
+const databaseOf = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
+
+/** The rows of a file of an earlier version: the requests that a file no longer carries are read where they are. */
+function tablesOf(store: WorkIntelligenceStore, carried: Tables): Tables {
+  const db = databaseOf(store);
+  const requests = REQUEST_TABLES.filter((table) => !(table in carried));
+  // `walk_seq` belongs to the database that assigned it; no file ever named it.
+  const rowsOf = (table: string) =>
+    (db.prepare(`SELECT * FROM ${table}`).all() as Json[]).map(({ walk_seq: _seq, ...row }) => row);
+  return { ...carried, ...Object.fromEntries(requests.map((table) => [table, rowsOf(table)])) };
+}
+
 /**
- * The requests of the file that the import left out. An import carries no open request; an earlier version did, so a
- * database can still hold one as wide as its file had it.
+ * The requests that the import left out. An import carries no open request; an earlier version did, so a database can
+ * still hold one as wide as its file had it.
  */
 function keepOpenRequests(store: WorkIntelligenceStore, tables: Tables): void {
-  const { db } = store as unknown as { db: DatabaseSync };
+  const db = databaseOf(store);
   for (const table of REQUEST_TABLES) {
     for (const row of tables[table]!) {
       const columns = Object.keys(row);
@@ -82,12 +94,15 @@ async function imported(change: (tables: Tables) => void): Promise<Client> {
   store.requestReportSynthesis({ period: "day", date: "2026-01-01", projectRoot });
   if (store.requestAgentReview({ projectRoot }).outcome !== "agent_review_request") throw new Error("review");
   const bundle = store.exportProjectData({ projectIds: [world.projectId] });
-  change(bundle.tables as unknown as Tables);
+  const carried = bundle.tables as unknown as Tables;
+  const tables = tablesOf(store, carried);
+  change(tables);
+  for (const table of Object.keys(carried)) carried[table] = tables[table]!;
 
   const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-imported-row-")));
   const target = builtBeforeReads(new WorkIntelligenceStore(join(folder, "target.sqlite")));
   target.importProjectData({ bundle, remap: [] });
-  keepOpenRequests(target, bundle.tables as unknown as Tables);
+  keepOpenRequests(target, tables);
   for (const project of target.listProjects()) target.updateProject(project.id, { status: "tracked" });
   const client = await connect(target);
   cleanups.push(
