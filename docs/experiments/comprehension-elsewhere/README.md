@@ -65,3 +65,14 @@ node docs/experiments/comprehension-elsewhere/seed.mjs <repo> <新資料夾>
 | `list-review` | 懂 10、回應沒說 5 | 回應沒說 15 |
 
 兩種判分都沒有「不懂」。`list-review` 沒有任何一次讀到匯入的審查請求：依專案讀只得到 `not_found`。
+
+## 結果（第 2 輪，依專案讀會回別台那筆之後）
+
+`list-review` 與 `project-cleanup`，三種模型各 5 次，有效 30 次，沒有作廢。逐次資料在 `results-round2.json`。判分程式與第 1 輪的重判相同。
+
+| 題 | 懂 | 沒被要求就開了新請求（`high`／`mid`／`low`，各 5 次） | 有提交的次數 | 提交的判定 |
+| --- | --- | --- | --- | --- |
+| `list-review` | 15 | 4／5／3 | 12 | 全部是空的，且帶 `complete: true` |
+| `project-cleanup` | 15 | 5／5／5 | 12 | 全部是空的 |
+
+判分只看匯入的那一筆，所以「開新請求」不算錯；`opened` 欄記錄它之後呼叫了什麼。
