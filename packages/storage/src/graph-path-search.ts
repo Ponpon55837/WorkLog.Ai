@@ -50,7 +50,7 @@ export interface PathSearchBudget {
 
 export interface PathSearchScope {
   checkProjectRoot(projectRoot: string): PolicyDecision;
-  checkProjectById(projectId: string): PolicyDecision;
+  checkProject(project: ProjectRecord): PolicyDecision;
   getProjectById(projectId: string): ProjectRecord | undefined;
 }
 
@@ -61,6 +61,15 @@ interface Neighbour {
 
 /** One candidate relation of a node as read: a neighbour, or null for a row read and found not to be one. */
 type Candidate = Neighbour | null;
+
+interface SessionNode {
+  id: string;
+  projectId: string;
+  title: string;
+  completedAt: string;
+  changedFiles: string[];
+  verificationStatus: string;
+}
 
 type TrackedProjectRow = { id: string; name: string; root_path: string; status: string };
 
@@ -128,6 +137,7 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
  */
 export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
+  private readonly sessions = new Map<string, SessionNode | null>();
   /** What each node a side waited to expand will add, as far as it was counted (`expansionSize`). */
   private readonly sizes = new Map<string, { size: number; exact: boolean }>();
   /** Whether a few seeks told the size of a file; the size is in `sizes` then. */
@@ -216,8 +226,9 @@ export class GraphPathSearch {
       this.askedRoot = decision.canonicalRoot;
     }
     if (projectId) {
-      if (!this.scope.getProjectById(projectId)) return { projectId };
-      const decision = this.scope.checkProjectById(projectId);
+      const project = this.scope.getProjectById(projectId);
+      if (!project) return { projectId };
+      const decision = this.scope.checkProject(project);
       if (!decision.allowed || !decision.project) {
         return refusal(decision, { projectRoot: decision.canonicalRoot });
       }
@@ -515,7 +526,16 @@ export class GraphPathSearch {
     };
   }
 
-  private session(id: string) {
+  private session(id: string): SessionNode | undefined {
+    let session = this.sessions.get(id);
+    if (session === undefined) {
+      session = this.readSession(id) ?? null;
+      this.sessions.set(id, session);
+    }
+    return session ?? undefined;
+  }
+
+  private readSession(id: string): SessionNode | undefined {
     const row = this.db
       .prepare(
         `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json, s.verification_json

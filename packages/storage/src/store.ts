@@ -301,6 +301,7 @@ import { readRegularFileUtf8 } from "./regular-file-read.js";
 import { safeExistingProjectPath } from "./path-safety.js";
 import { createDatabaseFile, tightenDatabaseFiles } from "./database-file-permissions.js";
 import {
+  checkTrackedProject,
   checkTrackedProjectById,
   checkTrackedProjectByRoot,
   skippedByProjectId,
@@ -998,7 +999,7 @@ export class WorkIntelligenceStore {
       listTrackedProjects: () => this.projects.listTracked(),
       getProjectById: (projectId) => this.getProjectById(projectId),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
-      checkProjectById: (projectId) => this.checkProjectById(projectId),
+      checkProject: (project) => this.checkProject(project),
       readOnly: this.readOnly,
     });
     this.reportSynthesis = new ReportSynthesisService(this.db, {
@@ -1134,6 +1135,10 @@ export class WorkIntelligenceStore {
 
   private checkProjectById(projectId: string): PolicyDecision {
     return checkTrackedProjectById(this.policyGate, this, projectId);
+  }
+
+  private checkProject(project: ProjectRecord): PolicyDecision {
+    return checkTrackedProject(this.policyGate, project);
   }
 
   /**

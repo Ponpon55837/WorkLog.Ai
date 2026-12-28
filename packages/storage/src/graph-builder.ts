@@ -54,7 +54,7 @@ interface GraphBuilderDependencies {
   listTrackedProjects(): ProjectRecord[];
   getProjectById(projectId: string): ProjectRecord | undefined;
   checkProjectRoot(projectRoot: string): PolicyDecision;
-  checkProjectById(projectId: string): PolicyDecision;
+  checkProject(project: ProjectRecord): PolicyDecision;
   /** A read-only store writes nothing, so its reads do not catch a projection up. */
   readonly readOnly: boolean;
 }
@@ -416,7 +416,7 @@ export class GraphBuilder {
     if (projectId) {
       const project = this.dependencies.getProjectById(projectId);
       if (!project) return emptyGraph(nodeLimit, edgeLimit, sessionLimit);
-      const decision = this.dependencies.checkProjectById(project.id);
+      const decision = this.dependencies.checkProject(project);
       if (!decision.allowed || !decision.project) {
         return refusal(decision, { projectRoot: decision.canonicalRoot });
       }

@@ -1,10 +1,6 @@
 {
-  "most": 27,
+  "most": 23,
   "scale": {
-    "getGraphPath": {
-      "packages/storage/src/graph-path-search.ts#GraphPathSearch.session:2b1612c047": 1,
-      "packages/storage/src/project-repository.ts#ProjectRepository.getById:b6acedf26e": 1
-    },
     "recall": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
     }
@@ -23,10 +19,6 @@
     },
     "getContext": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
-    },
-    "getGraphPath": {
-      "packages/storage/src/graph-path-search.ts#GraphPathSearch.session:2b1612c047": 1,
-      "packages/storage/src/project-repository.ts#ProjectRepository.getById:b6acedf26e": 1
     },
     "getSessionVoidImpact": {
       "packages/storage/src/report-versions.ts#readReportGroup:73182b2bf1": 1,
