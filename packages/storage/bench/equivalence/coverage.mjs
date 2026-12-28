@@ -28,6 +28,12 @@ export const READ_PATHS_COVERAGE = {
   "exportReportPresentation (snapshot and Markdown)": {
     gap: 'the values the baseline passes (;locale="zh-TW",revision=1,summaryId=?) are not literals in the case "exportReportPresentation", the fixture decides them',
   },
+  "listProjectDataCounts (each project's Sessions, Knowledge and pages)": {
+    gap: "the numbers before an export, which the base version of this endpoint comparison does not have",
+  },
+  "previewProjectDataExport (one project's counts, left-out links and edited reports)": {
+    gap: "the numbers before an export, which the base version of this endpoint comparison does not have",
+  },
   "getReportPresentation (version and source gate)": { case: "report.presentationHistory" },
   "getRelatedWork (file overlap)": { case: "relatedWork" },
   "getAttention (mixed sources)": {

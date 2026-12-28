@@ -59,9 +59,9 @@ function leftBehind(reference: ProjectDataReference, projectIds: readonly string
   const { where, values } = rowsOfProjects(reference.parent, projectIds);
   const cited = citing(reference);
   return {
-    sql: `SELECT c.id FROM (SELECT id FROM ${reference.parent} WHERE ${where}) p
-          CROSS JOIN ${reference.table} c ON c.${reference.column} = p.id
-          WHERE c.project_id NOT IN ${JSON_IDS} AND ${cited.sql}`,
+    sql: `SELECT c.id FROM ${reference.table} c
+          WHERE c.${reference.column} IN (SELECT id FROM ${reference.parent} WHERE ${where})
+            AND c.project_id NOT IN ${JSON_IDS} AND ${cited.sql}`,
     values: [...values, JSON.stringify(projectIds), ...cited.values],
   };
 }
