@@ -336,18 +336,77 @@ describe("deletion record", () => {
     expect(naming.map((path) => basename(path)).sort()).toEqual(["deletion-record.ts", "schema-migrations.ts"]);
   });
 
-  it("turns the deletion audits of a 1.7.36 database into records, without a key", () => {
-    const { databasePath } = copySample(resolve(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite"));
-    const db = new DatabaseSync(databasePath);
-    connections.push(db);
-    const { id: still } = db.prepare("SELECT id FROM sessions LIMIT 1").get() as { id: string };
-    db.exec(`INSERT INTO session_deletion_audit VALUES ('1', '${AT}', 'gone-session', 'p', '{}');
-      INSERT INTO session_deletion_audit VALUES ('2', '${AT}', '${still}', 'p', '{}');
-      INSERT INTO knowledge_page_deletion_audit VALUES ('3', '${AT}', 'gone-page', 'p', '{}');`);
-    stores.push(new WorkIntelligenceStore(databasePath));
-    expect(db.prepare("SELECT tbl, id, with_project, key_hash FROM deletion_record ORDER BY tbl").all()).toEqual([
-      { tbl: "knowledge_pages", id: "gone-page", with_project: null, key_hash: null },
-      { tbl: "sessions", id: "gone-session", with_project: null, key_hash: null },
-    ]);
+  describe("after the upgrade of a 1.7.36 database", () => {
+    const FILE = resolve(import.meta.dirname, "../fixtures/release-export/release-1.7.36.json");
+
+    /** The sample database, upgraded once `audits` has said what was deleted in it before. */
+    function upgraded(audits: (db: DatabaseSync) => string): Machine {
+      const { databasePath, directory } = copySample(
+        resolve(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite"),
+      );
+      const db = new DatabaseSync(databasePath);
+      connections.push(db);
+      db.exec(audits(db));
+      const store = new WorkIntelligenceStore(databasePath);
+      stores.push(store);
+      return { store, db, directory };
+    }
+    const anyId = (db: DatabaseSync, table: string) => String(db.prepare(`SELECT id FROM ${table} LIMIT 1`).get()?.id);
+
+    it("has a record, without a key, of every audited row that is not here now", () => {
+      const { db } = upgraded(
+        (old) => `INSERT INTO session_deletion_audit VALUES
+            ('1', '${AT}', 'gone-session', 'p', '{}'), ('2', '${AT}', '${anyId(old, "sessions")}', 'p', '{}');
+          INSERT INTO knowledge_page_deletion_audit VALUES
+            ('3', '${AT}', 'gone-page', 'p', '{}'), ('4', '${AT}', '${anyId(old, "knowledge_pages")}', 'p', '{}');
+          INSERT INTO project_deletion_audit VALUES
+            ('5', '${AT}', 'gone-project', '{}'), ('6', '${AT}', 'gone-project', '{}'),
+            ('7', '${AT}', '${anyId(old, "projects")}', '{}');`,
+      );
+      expect(db.prepare("SELECT tbl, id, with_project, key_hash FROM deletion_record ORDER BY tbl").all()).toEqual([
+        { tbl: "knowledge_pages", id: "gone-page", with_project: null, key_hash: null },
+        { tbl: "projects", id: "gone-project", with_project: null, key_hash: null },
+        { tbl: "sessions", id: "gone-session", with_project: null, key_hash: null },
+      ]);
+    });
+
+    it("keeps a project deleted before it out, and puts it back when chosen", () => {
+      const file = JSON.parse(readFileSync(FILE, "utf8")) as ProjectDataExport;
+      const id = String(file.tables.projects[0]!.id);
+      const b = upgraded(() => `INSERT INTO project_deletion_audit VALUES ('1', '${AT}', '${id}', '{}');`);
+
+      expect(b.store.previewProjectDataImport({ bundle: structuredClone(file) })).toMatchObject({
+        writesData: false,
+        selectedProjects: [{ id, deletedHere: true }],
+      });
+      take(b, file);
+      expect(has(b, "projects", id)).toBe(false);
+
+      take(b, file, id);
+      const held = (table: string) =>
+        b.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE project_id = ?`).get(id)?.n;
+      expect([has(b, "projects", id), held("sessions"), held("knowledge"), held("knowledge_pages")]).toEqual([
+        true,
+        file.tables.sessions.length,
+        file.tables.knowledge.length,
+        file.tables.knowledge_pages.length,
+      ]);
+    });
+
+    it("takes further files of a project that was imported again after its deletion", () => {
+      let id = "";
+      const b = upgraded((old) => {
+        id = anyId(old, "projects");
+        return `INSERT INTO project_deletion_audit VALUES ('1', '${AT}', '${id}', '{}');`;
+      });
+      const file = all(b);
+      const gone = file.tables.raw_snapshots.find(({ project_id }) => project_id === id)!;
+      b.db.prepare("DELETE FROM raw_snapshots WHERE id = ?").run(String(gone.id));
+
+      const { selectedProjects } = b.store.previewProjectDataImport({ bundle: structuredClone(file) });
+      expect(selectedProjects.some(({ deletedHere }) => deletedHere)).toBe(false);
+      take(b, file);
+      expect(has(b, "raw_snapshots", String(gone.id))).toBe(true);
+    });
   });
 });
