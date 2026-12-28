@@ -10,6 +10,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { withoutChangeLabels } from "../helpers/staleness-labels.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -120,7 +121,7 @@ describe("Knowledge staleness index equivalence", () => {
     store.updateProject(alpha.id, { status: "tracked" });
     store.updateProject(beta.id, { status: "tracked" });
 
-    vi.useFakeTimers({ toFake: ["Date"] });
+    holdClock();
     vi.setSystemTime(Date.UTC(2030, 0, 1));
     const tick = () => vi.setSystemTime(Date.now() + 60_000);
     let counter = 0;

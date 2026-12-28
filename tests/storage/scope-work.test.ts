@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { ledgerKeyProblems } from "../helpers/ledger-key.js";
@@ -10,6 +10,7 @@ import { observeReads, type ObservedRead } from "../helpers/observe-reads.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 
 // E1 and E2 hold reads before and after rows are added: the ids follow creation order in every file (useSequentialIds).
 useSequentialIds();
@@ -687,6 +688,10 @@ function holdE1(read: string, grown: ObservedRead[], base: ObservedRead[]) {
     if (statement.rows !== before![index]!.rows || statement.vmSteps !== before![index]!.vmSteps) missed.add(key);
   });
 }
+
+// A read that runs out of time leaves its catch-up to the next one, and both would then do another's work.
+beforeEach(() => holdClock(["performance"]));
+afterEach(() => void vi.useRealTimers());
 
 describe("a read's work grows only with its scope (E1, E2)", () => {
   const P = 10;

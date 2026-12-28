@@ -7,7 +7,7 @@ import {
   MAX_LIST_SEARCH_TERMS,
   parseListSearchTerms,
 } from "../../packages/core/src/list-search-terms.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appliesToStrength,
   createAppliesToBudget,
@@ -24,6 +24,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
 import { buildProjections, builtBeforeReads, indexSearch } from "../helpers/build-projections.js";
+import { holdClock } from "../helpers/held-clock.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { stalenessPending } from "../helpers/staleness-pending.js";
 
@@ -104,7 +105,9 @@ function knowledgeBytes(db: DatabaseSync): { bytes: number; rows: number } {
     .get() as { bytes: number; rows: number };
 }
 
+beforeEach(() => holdClock(["performance"]));
 afterEach(() => {
+  vi.useRealTimers();
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
 
