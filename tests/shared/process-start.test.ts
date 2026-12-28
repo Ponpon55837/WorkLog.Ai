@@ -4,10 +4,7 @@ const START = Date.UTC(2026, 11, 27, 16, 50, 19);
 const PROCESS_ID = process.pid + 1;
 
 let answer: (script: string) => string = () => "";
-vi.mock("node:child_process", async (original) => ({
-  ...(await original<typeof import("node:child_process")>()),
-  execFileSync: (_command: string, args: readonly string[]) => answer(args.at(-1)!),
-}));
+const run = (_command: string, args: readonly string[]): string => answer(args.at(-1)!).trim();
 
 /** What Windows PowerShell prints of a start: a number as it is, a date in the calendar of the user's region. */
 function powerShell(locale: string): (script: string) => string {
@@ -39,8 +36,8 @@ describe("when a process started", () => {
     async (locale) => {
       answer = powerShell(locale.replace("-u-ca-islamic-umalqura", ""));
       const { isProcessFrom } = await import("../../packages/shared/src/process-start.js");
-      expect(isProcessFrom(PROCESS_ID, START / 1000)).toBe(true);
-      expect(isProcessFrom(PROCESS_ID, START / 1000 - 60)).toBe(false);
+      expect(isProcessFrom(PROCESS_ID, START / 1000, run)).toBe(true);
+      expect(isProcessFrom(PROCESS_ID, START / 1000 - 60, run)).toBe(false);
     },
   );
 
@@ -49,10 +46,10 @@ describe("when a process started", () => {
     answer = () => {
       throw new Error("There is no such process, or it is not ours to ask about.");
     };
-    expect(isProcessFrom(PROCESS_ID, START / 1000)).toBe(true);
+    expect(isProcessFrom(PROCESS_ID, START / 1000, run)).toBe(true);
     answer = () => "not a start";
-    expect(isProcessFrom(PROCESS_ID, START / 1000)).toBe(true);
+    expect(isProcessFrom(PROCESS_ID, START / 1000, run)).toBe(true);
     answer = powerShell("en-US");
-    expect(isProcessFrom(PROCESS_ID, UNKNOWN_START)).toBe(true);
+    expect(isProcessFrom(PROCESS_ID, UNKNOWN_START, run)).toBe(true);
   });
 });
