@@ -67,8 +67,6 @@ export const REQUEST_SELECT = `SELECT r.id, r.project_id, r.status, r.requested_
  */
 const LISTED_REQUESTS = throughIndex("idx_outstanding_cleanup_requests_date", "r");
 
-/** The statuses the unique partial index holds: a project has at most one request in them. */
-
 /**
  * Where a list of requests filtered by `status` reads them, and the filter's SQL terms (binding the status, if any).
  * An open status reads the open requests alone: at most one per project (the unique partial index), so the read costs
