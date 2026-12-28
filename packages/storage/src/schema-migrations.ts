@@ -30,6 +30,7 @@ import { clearDerived } from "./projector/derived-tables.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
 import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
+import { settleLinks, type LinkRow } from "./session-link-merge.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
@@ -3249,7 +3250,35 @@ const MIGRATIONS: SchemaMigration[] = [
     // The data revision of the last permanent deletion that the file still holds the content of (`file-rewrite.ts`).
     sql: "ALTER TABLE change_revisions ADD COLUMN rewrite_owed_revision INTEGER",
   },
+  {
+    version: 89,
+    name: "one-link-per-pair",
+    before: settleStoredLinks,
+    sql: `CREATE UNIQUE INDEX idx_session_links_pair
+      ON session_links(min(session_id, related_session_id), max(session_id, related_session_id))`,
+  },
 ];
+
+/** Leaves each pair of Sessions the one row `settleLinks` gives it, written under the row's own ID. */
+function settleStoredLinks(db: DatabaseSync): void {
+  const rows = db
+    .prepare(
+      `SELECT id, session_id, related_session_id, relation, source, created_at, removed_at, changed_at
+       FROM session_links ORDER BY id`,
+    )
+    .all() as LinkRow[];
+  const kept = new Map(settleLinks(rows).map((row) => [row.id, row]));
+  const remove = db.prepare("DELETE FROM session_links WHERE id = ?");
+  for (const { id } of rows) if (!kept.has(id)) remove.run(id);
+  // Nothing derived reads a link's decision time, so dating a row is no change to follow.
+  withoutTableTriggers(db, "session_links", () => {
+    const date = db.prepare("UPDATE session_links SET changed_at = ? WHERE id = ?");
+    for (const { id, changed_at } of rows) {
+      const row = kept.get(id);
+      if (row && row.changed_at !== changed_at) date.run(row.changed_at, id);
+    }
+  });
+}
 
 /**
  * Knowledge stops storing its answers (`knowledge-feedback.ts`): what the columns and reports say becomes reports, one

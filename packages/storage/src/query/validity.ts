@@ -40,6 +40,14 @@ export function isLiveLink(row: { removed_at?: StateValue }): boolean {
 }
 
 /**
+ * A Session link a person or an Agent's `work_link_sessions` decided, live or removed: `changed_at` is when. One a
+ * finalize made has none, and gives way to any decision.
+ */
+export function isDecidedLink(row: { changed_at?: StateValue }): boolean {
+  return row.changed_at !== null && row.changed_at !== undefined;
+}
+
+/**
  * Whether a Session counts as started before a bound, the one question a range rule asks of its start, in SQL. The
  * effective start (`effectiveStart`) is before a bound `e` exactly when `started_at < e OR completed_at < e`: a
  * completion before `e` puts the effective start, which is never after the completion, before it; a completion at or

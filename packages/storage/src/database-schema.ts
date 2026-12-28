@@ -469,6 +469,11 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_session_links_to_walk ON session_links(related_session_id, relation, walk_seq)
         WHERE removed_at IS NULL`,
   },
+  idx_session_links_pair: {
+    table: "session_links",
+    sql: `CREATE UNIQUE INDEX idx_session_links_pair
+      ON session_links(min(session_id, related_session_id), max(session_id, related_session_id))`,
+  },
   idx_knowledge_session_active: {
     table: "knowledge",
     sql: `CREATE INDEX idx_knowledge_session_active ON knowledge(session_id, updated_at DESC, walk_seq DESC)

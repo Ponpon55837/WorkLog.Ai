@@ -21,7 +21,7 @@ export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly stri
   outstanding_cleanup_proposals: ["created_at", "decided_at"],
   agent_review_requests: ["requested_at", "started_at", "completed_at"],
   agent_review_request_items: ["decided_at", "overturned_at"],
-  // A link or unlink sets changed_at; a row never changed since it was created is as old as created_at.
+  // changed_at is when the link was decided; one a finalize made has none and is as old as its creation.
   session_links: ["created_at", "changed_at"],
 };
 
