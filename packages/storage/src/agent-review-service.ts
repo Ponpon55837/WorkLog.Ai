@@ -358,14 +358,19 @@ function parseStoredPages(json: string | null): AgentReviewKnowledgePage[] | und
   }
 }
 
+/**
+ * `waiting.slugs` are pages known to need an update: all of them only when `waiting.state` is complete, so only then does
+ * a page missing from them count as checked or unchanged. A save after the review is its own evidence.
+ */
 function pageState(
   page: AgentReviewKnowledgePage,
-  queued: boolean,
+  waiting: ReturnType<KnowledgePageList["waitingOf"]>,
   savedAt: string | undefined,
   completedAt: string | undefined,
 ): AgentReviewPageState {
-  if (queued) return "pending";
+  if (waiting.slugs.has(page.slug)) return "pending";
   if (savedAt !== undefined && completedAt !== undefined && savedAt >= completedAt) return "updated";
+  if (waiting.state.state !== "complete") return "unconfirmed";
   return page.reasons.includes("queued_for_update") ? "checked" : "unchanged";
 }
 
@@ -1995,12 +2000,7 @@ export class AgentReviewService {
       const queued = waiting.get(request.projectId)!;
       const knowledgePages = pages.knowledgePages.map((page): AgentReviewRequestPage => ({
         ...page,
-        state: pageState(
-          page,
-          queued.slugs.has(page.slug),
-          savedAt.get(`${request.projectId}\u0000${page.slug}`),
-          request.completedAt,
-        ),
+        state: pageState(page, queued, savedAt.get(`${request.projectId}\u0000${page.slug}`), request.completedAt),
       }));
       const completeness = pages.completeness ?? (queued.state.state === "complete" ? undefined : queued.state);
       return { ...request, knowledgePages, ...(completeness ? { knowledgePagesCompleteness: completeness } : {}) };

@@ -1945,6 +1945,7 @@
     "agentReviewPageChecked": "已檢查",
     "agentReviewPagePending": "仍待更新",
     "agentReviewPageUnchanged": "未變動",
+    "agentReviewPageUnconfirmed": "整理中",
     "promotedToKnowledge": "已轉為 Knowledge",
     "supersededByAgent": "已取代",
     "acknowledgedLimitation": "記錄為已知限制"

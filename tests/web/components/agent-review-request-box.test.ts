@@ -151,6 +151,33 @@ describe("AgentReviewRequestBox Knowledge pages step", () => {
     expect(html).not.toContain(t("knowledge.agentReviewPagesProgress", { done: 0, total: 0 }));
   });
 
+  it("counts no unconfirmed page as done, and says the list is not confirmed yet", async () => {
+    latestCompletedRequest.value = {
+      ...completed([page("architecture", "updated"), page("operations", "unconfirmed")]),
+      knowledgePagesCompleteness: { state: "pending", projection: "knowledge_page_state", reason: "rebuilding" },
+    };
+    latestRequest.value = latestCompletedRequest.value;
+
+    const html = await render();
+
+    expect(html).toContain(t("knowledge.agentReviewPagesProgress", { done: 1, total: 2 }));
+    expect(html).toContain(t("status.agentReviewPageUnconfirmed"));
+    expect(html).toContain(t("common.indexRebuilding"));
+  });
+
+  it("does not say that no page was affected while the list is incomplete", async () => {
+    latestCompletedRequest.value = {
+      ...completed([]),
+      knowledgePagesCompleteness: { state: "pending", projection: "knowledge_page_state", reason: "behind" },
+    };
+    latestRequest.value = latestCompletedRequest.value;
+
+    const html = await render();
+
+    expect(html).not.toContain(t("knowledge.agentReviewPagesNone"));
+    expect(html).toContain(t("common.indexBehind"));
+  });
+
   it("shows no step without a completed request or without its pages", async () => {
     latestRequest.value = { ...completed(), status: "pending" };
     expect(await render()).not.toContain("agent-review-pages");
