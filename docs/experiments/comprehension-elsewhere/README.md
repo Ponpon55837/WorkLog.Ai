@@ -27,6 +27,8 @@ node docs/experiments/comprehension-elsewhere/seed.mjs <repo> <新資料夾>
 
 45 輪全對才過。
 
+`node docs/experiments/comprehension-elsewhere/run.mjs <新資料夾> high=<模型> mid=<模型> low=<模型> --out <results.json>` 自動跑完全部輪次：順序打散、同時最多 4 個、沒碰到匯入那筆或作廢的另外補跑（同一格最多 10 次）。分類規則寫在 `judge.mjs` 開頭。
+
 ## 題目與正確答案
 
 | 題號 | 使用者說 | 正確答案 | 匯入那筆最多可領取幾次 |
