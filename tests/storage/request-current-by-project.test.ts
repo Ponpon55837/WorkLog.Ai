@@ -16,6 +16,8 @@ interface Kind {
   context: string;
   /** How many index seeks find a project's newest request. */
   seeks: number;
+  /** Which of two requests of one time is newer: the greater id, or for a cleanup the one received later, as listed. */
+  tie: string;
   make(store: WorkIntelligenceStore, root: string): string;
   byProject(store: WorkIntelligenceStore, root: string): Answer;
   byId(store: WorkIntelligenceStore, requestId: string): Answer;
@@ -37,6 +39,7 @@ const KINDS: Record<string, Kind> = {
     none: "not_found",
     context: "agent_review_context",
     seeks: 1,
+    tie: "z-received-first",
     make: (store, projectRoot) => made(store.requestAgentReview({ projectRoot })),
     byProject: (store, projectRoot) => store.getAgentReviewContext({ projectRoot }),
     byId: (store, requestId) => store.getAgentReviewContext({ requestId }),
@@ -46,6 +49,7 @@ const KINDS: Record<string, Kind> = {
     none: "no_open_request",
     context: "outstanding_cleanup_context",
     seeks: 1,
+    tie: "a-received-second",
     make: (store, projectRoot) => made(store.requestOutstandingCleanup({ projectRoot })),
     byProject: (store, projectRoot) => store.getOutstandingCleanupContext({ projectRoot }),
     byId: (store, requestId) => store.getOutstandingCleanupContext({ requestId }),
@@ -55,6 +59,7 @@ const KINDS: Record<string, Kind> = {
     none: "not_found",
     context: "knowledge_candidate_context",
     seeks: requestStatuses("knowledge_candidate_requests").length,
+    tie: "z-received-first",
     make: (store, projectRoot) => made(store.requestKnowledgeCandidates(projectRoot)),
     byProject: (store, projectRoot) => store.getKnowledgeCandidateContext({ projectRoot }),
     byId: (store, requestId) => store.getKnowledgeCandidateContext({ requestId }),
@@ -161,6 +166,15 @@ describe.each(Object.entries(KINDS))("the %s request a read by project takes", (
     copy(store, kind, first, "zz-older", "elsewhere", EARLIER);
 
     expect(kind.byProject(store, root)).toMatchObject(refused(first));
+  });
+
+  it("breaks a tie of two elsewhere at one time", () => {
+    const { store, root, first } = fixture(kind);
+    set(store, kind, first, "completed");
+    copy(store, kind, first, "z-received-first", "elsewhere", LATER);
+    copy(store, kind, first, "a-received-second", "elsewhere", LATER);
+
+    expect(kind.byProject(store, root)).toMatchObject(refused(kind.tie));
   });
 
   it.each(["completed", "cancelled"])("is none when a newer one here is %s", (status) => {
