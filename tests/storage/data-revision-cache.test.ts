@@ -185,20 +185,18 @@ describe("inside a transaction", () => {
     expect(runReadTransaction(db, read)).toBe("Meadow,Project 1");
   });
 
-  it("reads the revision once for all caches of a snapshot, and anew for the next", () => {
-    const { db, read } = names();
-    const others = new DataRevisionCache<number>(db);
-    const revisionReads = () =>
-      withReadProbe(db, () =>
-        runReadTransaction(db, () => {
-          read();
-          others.get("n", () => 1);
-        }),
-      ).totals.bySql;
-    for (const bySql of [revisionReads(), revisionReads()])
-      expect(
-        [...bySql].filter(([sql]) => sql.includes("data_revision")).map(([, { executions }]) => executions),
-      ).toEqual([1]);
+  it("asks for the revision once in a read snapshot, however many caches and keys", () => {
+    const { db } = names();
+    const caches = [new DataRevisionCache<number>(db), new DataRevisionCache<number>(db)];
+    const asked = (run: () => void) =>
+      [...withReadProbe(db, run).totals.bySql]
+        .filter(([sql]) => sql.includes("data_revision AS dataRevision"))
+        .map(([, { executions }]) => executions);
+    const readAll = () => caches.forEach((cache) => ["a", "b"].forEach((key) => cache.get(key, () => 1)));
+    // The next snapshot asks anew.
+    for (let snapshot = 0; snapshot < 2; snapshot += 1)
+      expect(asked(() => runReadTransaction(db, readAll))).toEqual([1]);
+    expect(asked(readAll)).toEqual([4]);
   });
 
   it("neither serves nor keeps a value once the connection wrote in the transaction", () => {

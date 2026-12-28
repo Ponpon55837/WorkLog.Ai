@@ -69,20 +69,8 @@ export function prepared(db: DatabaseSync, sql: string): StatementSync {
   return statement;
 }
 
-/**
- * The rows of `sql` one at a time. While they are read the statement is no one else's. It is taken by the call, not by
- * the first row, so the caller that asks is the one seen compiling it.
- */
-export function rowsOf<Row>(
-  db: DatabaseSync,
-  sql: string,
-  parameters: readonly SQLInputValue[],
-): Generator<Row, void, undefined> {
-  const free = freeStatements(db);
-  return rowsFrom(free, sql, take(db, free, sql), parameters);
-}
-
-function* rowsFrom<Row>(
+/** Reads `statement` to its end or to where its reader stops, and only then gives it back. */
+function* readRows<Row>(
   free: KeptStatements["free"] | undefined,
   sql: string,
   statement: StatementSync,
@@ -93,4 +81,17 @@ function* rowsFrom<Row>(
   } finally {
     giveBack(free, sql, statement);
   }
+}
+
+/**
+ * The rows of `sql` one at a time. While they are read the statement is no one else's. It is taken out at the call, not
+ * at the first row, so the bench that counts work by call site sees who asked.
+ */
+export function rowsOf<Row>(
+  db: DatabaseSync,
+  sql: string,
+  parameters: readonly SQLInputValue[],
+): Generator<Row, void, undefined> {
+  const free = freeStatements(db);
+  return readRows(free, sql, take(db, free, sql), parameters);
 }

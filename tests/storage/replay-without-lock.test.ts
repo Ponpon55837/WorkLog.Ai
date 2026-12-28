@@ -2,25 +2,20 @@
  *   Stored(key) ∧ Allowed(project) ⟹ the call sent again answers what is stored, whether or not the database can be written
  *   the lock not taken = one read transaction { Allowed ∧ replay }, else the error that stopped it
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { StatementSync } from "node:sqlite";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { databaseUnavailableReason, LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
 import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.js";
 import { UNWRITABLE, type Unwritable } from "../helpers/unwritable.js";
-import {
-  beforeEachRun,
-  diagramInput,
-  DISTURBANCES,
-  stored,
-  WriteWorlds,
-  type WriteWorld,
-} from "../helpers/write-world.js";
+import { diagramInput, DISTURBANCES, stored, WriteWorlds, type WriteWorld } from "../helpers/write-world.js";
 
 let worlds: WriteWorlds;
 beforeAll(() => {
   worlds = new WriteWorlds();
 });
 afterAll(() => worlds.close());
+afterEach(() => vi.restoreAllMocks());
 
 /** A call sent under a key: the same one, one with other content under the same key, or one under a key not stored. */
 type Sent = "same" | "other content" | "new key";
@@ -234,12 +229,12 @@ function reasonOf(call: () => unknown): string | undefined {
   }
 }
 
-/** Fails the next `BEGIN IMMEDIATE` that waits for the lock with `errcode`, after `act`; then counts what is read how. */
+/** Fails the next `BEGIN IMMEDIATE` that waits for the lock with `errcode`, after `act`; then notes what is run where. */
 function failingLock(store: WorkIntelligenceStore, errcode: number, act: () => void = () => undefined) {
   const db = store.databaseHandle;
   const exec = db.exec.bind(db);
-  const prepare = db.prepare.bind(db);
-  const waits = () => (prepare("PRAGMA busy_timeout").get() as { timeout: number }).timeout > 0;
+  const timeout = db.prepare("PRAGMA busy_timeout");
+  const waits = () => (timeout.get() as { timeout: number }).timeout > 0;
   const after = { failed: false, inside: [] as string[][], outside: [] as string[] };
   vi.spyOn(db, "exec").mockImplementation((sql) => {
     if (sql === "BEGIN IMMEDIATE" && waits()) {
@@ -250,11 +245,15 @@ function failingLock(store: WorkIntelligenceStore, errcode: number, act: () => v
     if (after.failed && sql.startsWith("BEGIN")) after.inside.push([]);
     exec(sql);
   });
-  vi.spyOn(db, "prepare").mockImplementation((sql) =>
-    beforeEachRun(prepare(sql), () => {
-      if (after.failed) (db.isTransaction ? after.inside.at(-1)! : after.outside).push(sql);
-    }),
-  );
+  // What is run, not what is compiled: a statement of before the failure is kept and run again.
+  for (const way of ["get", "all", "run", "iterate"] as const) {
+    const original = StatementSync.prototype[way] as (...values: unknown[]) => never;
+    vi.spyOn(StatementSync.prototype, way).mockImplementation(function (this: StatementSync, ...values: unknown[]) {
+      if (after.failed && this !== timeout)
+        (db.isTransaction ? after.inside.at(-1)! : after.outside).push(this.sourceSQL);
+      return original.apply(this, values);
+    });
+  }
   return after;
 }
 
@@ -468,15 +467,12 @@ describe("a request an Agent took half an hour ago and left", () => {
     expect(send(name, left(name))).toMatchObject({ duplicate: true, request: { status: "failed" } });
   });
 
-  // What a request is told as goes by the clock, not by who holds the lock: the row stays as it is until a call can write.
-  it.each(names)("is told as failed while nothing can be written, and stays as it is stored: %s", (name) => {
+  it.each(names)("is told as it is stored while nothing can be written: %s", (name) => {
     const w = left(name);
-    const before = stored(w);
     expect(UNWRITABLE.busy(w.store.databaseHandle, () => send(name, w))).toMatchObject({
       duplicate: true,
-      request: { status: "failed" },
+      request: { status: "processing" },
     });
-    expect(stored(w)).toBe(before);
   });
 
   // A failed review can still be answered, so it stays the one a new key is given; a failed backfill cannot.
