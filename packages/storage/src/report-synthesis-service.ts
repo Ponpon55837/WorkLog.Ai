@@ -51,6 +51,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
+import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
 import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
@@ -67,7 +68,7 @@ import {
   SESSION_TITLE_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { OPEN_REQUEST_STATUSES, readRequestPage, type RequestListScope } from "./request-lists.js";
+import { readRequestPage, type RequestListScope } from "./request-lists.js";
 import { keysetFilterOf } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
 import {
@@ -558,7 +559,7 @@ export class ReportSynthesisService {
         `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
          FROM ${throughIndex("idx_report_synthesis_requests_scope", "r")}
          WHERE ${reportGroupParametersSql("r")}
-         ORDER BY r.status IN ('pending', 'processing') DESC, r.requested_at DESC, r.id DESC
+         ORDER BY r.status IN ${openStatusSql("report_synthesis_requests")} DESC, r.requested_at DESC, r.id DESC
          LIMIT 1`,
       )
       .get(...reportGroupParameters(group)) as ReportSynthesisRequestRow | undefined;
@@ -692,7 +693,7 @@ export class ReportSynthesisService {
       {
         projectId,
         withNoProject: true,
-        statuses: OPEN_REQUEST_STATUSES,
+        statuses: OPEN_STATUSES.report_synthesis_requests,
         checks: [],
         checkParameters: [],
         checkFilter: {},
@@ -924,7 +925,7 @@ export class ReportSynthesisService {
           `UPDATE report_synthesis_requests
          SET status = 'cancelled', failure_reason = ?,
            completed_at = ${advancedAtSql("report_synthesis_requests", "@now")}
-         WHERE id = ? AND status IN ('pending', 'processing')`,
+         WHERE id = ? AND status IN ${openStatusSql("report_synthesis_requests")}`,
         )
         .run({ now: nowIso() }, "使用者取消這次報告提煉；既有摘要與歷史版本保留。", requestId);
       const nextRow = this.db
@@ -1032,7 +1033,7 @@ export class ReportSynthesisService {
       this.db
         .prepare(
           `UPDATE report_synthesis_requests SET status = 'completed', completed_at = ?, failure_reason = NULL
-           WHERE id = ? AND status IN ('pending', 'processing')`,
+           WHERE id = ? AND status IN ${openStatusSql("report_synthesis_requests")}`,
         )
         .run(createdAt, request.id);
       const group = groupOf(

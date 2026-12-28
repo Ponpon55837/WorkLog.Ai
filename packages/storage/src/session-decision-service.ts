@@ -20,6 +20,7 @@ import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { refusal } from "./policy-helper.js";
 import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
+import { openStatusSql } from "./request-merge.js";
 
 export interface SessionDecisionDraft {
   text: string;
@@ -60,7 +61,7 @@ export function DECISION_VERDICT_SQL(alias: string): string {
     OR EXISTS (SELECT 1 FROM ${throughIndex("idx_agent_review_requests_open_project", "r")}
                CROSS JOIN ${throughIndex("sqlite_autoindex_agent_review_request_items_2", "i")}
                  ON i.request_id = r.id AND i.item_kind = 'decision' AND i.item_id = ${alias}.id
-               WHERE r.project_id = ${alias}.project_id AND r.status IN ('pending', 'processing', 'failed')))`;
+               WHERE r.project_id = ${alias}.project_id AND r.status IN ${openStatusSql("agent_review_requests")}))`;
 }
 
 type VerdictValue = string | number | null | undefined;

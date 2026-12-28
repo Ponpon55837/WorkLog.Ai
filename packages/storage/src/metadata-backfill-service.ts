@@ -33,6 +33,7 @@ import type {
 import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
@@ -44,7 +45,7 @@ import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
 import { keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
-import { OPEN_REQUEST_STATUSES, readRequestPage, type RequestListScope } from "./request-lists.js";
+import { readRequestPage, type RequestListScope } from "./request-lists.js";
 import {
   perTrackedProject,
   PROJECT_COLUMN_SQL,
@@ -469,7 +470,7 @@ export class MetadataBackfillService {
       }
       const open = this.readRequest(
         "idx_metadata_backfill_requests_scope",
-        "r.project_id IS ? AND r.status IN ('pending', 'processing') ORDER BY r.requested_at DESC, r.walk_seq DESC",
+        `r.project_id IS ? AND r.status IN ${openStatusSql("metadata_backfill_requests")} ORDER BY r.requested_at DESC, r.walk_seq DESC`,
         projectId,
       );
       if (open) {
@@ -539,7 +540,7 @@ export class MetadataBackfillService {
       {
         projectId,
         withNoProject: true,
-        statuses: OPEN_REQUEST_STATUSES,
+        statuses: OPEN_STATUSES.metadata_backfill_requests,
         checks: [],
         checkParameters: [],
         checkFilter: {},
@@ -652,7 +653,7 @@ export class MetadataBackfillService {
           `UPDATE metadata_backfill_requests
          SET status = 'cancelled', failure_reason = ?,
            completed_at = ${advancedAtSql("metadata_backfill_requests", "@now")}
-         WHERE id = ? AND status IN ('pending', 'processing')`,
+         WHERE id = ? AND status IN ${openStatusSql("metadata_backfill_requests")}`,
         )
         .run({ now: nowIso() }, "使用者取消這次 metadata 回補；Session 原有資料保留。", requestId);
       return {
