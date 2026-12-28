@@ -12,6 +12,11 @@ import { performance } from "node:perf_hooks";
 const KEY = "k";
 const COMPUTERS = ["A", "B", "C"];
 const HOME = { a: "A", b: "B" };
+/** Every call there is: a on any computer, b at home, each as a start or as a finish. */
+const CALLS = [
+  ...COMPUTERS.map((computer) => ({ work: "a", computer })),
+  { work: "b", computer: HOME.b },
+].flatMap((call) => [true, false].map((open) => ({ ...call, open })));
 
 /** What the rules differ in; everything else of the model is one code path. */
 const RULES = {
@@ -41,14 +46,17 @@ function holderOf(rule, database, row) {
   return database.rows.find((held) => held.key === row.key && rule.scope(held) === rule.scope(row));
 }
 
+/** Where a key is unique per source: the row this computer made, else the one start record that came in under it. */
+function meantBySource(rule, database, computer, project) {
+  const own = holderOf(rule, database, { key: KEY, source: computer, project });
+  if (own) return { row: own };
+  const started = database.rows.filter((row) => row.key === KEY && row.project === project && row.open);
+  return rule.takeover && started.length === 1 ? { row: started[0] } : {};
+}
+
 /** The row a call under KEY means on this computer, or why it is refused. */
 function meant(rule, database, computer, project) {
-  if (rule.bySource) {
-    const own = holderOf(rule, database, { key: KEY, source: computer, project });
-    if (own) return { row: own };
-    const started = database.rows.filter((row) => row.key === KEY && row.project === project && row.open);
-    return rule.takeover && started.length === 1 ? { row: started[0] } : {};
-  }
+  if (rule.bySource) return meantBySource(rule, database, computer, project);
   const held = holderOf(rule, database, { key: KEY, project });
   if (!held && rule.byName && !database.deletedKeys.includes(`${project} ${KEY}`)) {
     const named = database.rows.filter((row) => row.name === KEY && row.project === project);
@@ -117,62 +125,81 @@ function deleteRow(rule, database, id) {
 
 const idsOf = (database) => database.rows.map(({ id }) => id).join();
 
-/** The claims about one import: every row sent is here, unless this computer deleted that very row. */
-function lostRows(before, after, file) {
-  return file.filter(({ id }) => !before.deletedIds.includes(id) && !after.rows.some((row) => row.id === id));
+/** The claims one import breaks: every row sent is here, except those whose very row this computer deleted. */
+function importClaims(before, after, file) {
+  return file.flatMap(({ id }) => {
+    const here = after.rows.some((row) => row.id === id);
+    if (before.deletedIds.includes(id)) return here ? ["deleted row came back"] : [];
+    return here ? [] : ["row lost"];
+  });
+}
+
+const withDatabase = (state, computer, database, calls = state.calls) => ({
+  databases: { ...state.databases, [computer]: database },
+  calls,
+});
+
+/** Whether a work can make a call for the first time here: at home once, elsewhere to finish what was started. */
+function canCall(state, { work, computer, open }) {
+  if (computer === HOME[work]) return !open || !state.calls.some((made) => made.work === work);
+  const { rows, deletedIds } = state.databases[computer];
+  return !open && (rows.some((row) => row.id === "a@A" && row.open) || deletedIds.includes("a@A"));
+}
+
+/** The claim a call sent again breaks: it makes no row and reaches no other, whatever happened in between. */
+function resendClaim(database, call, result) {
+  if (result.outcome === "made") {
+    return database.deletedIds.includes(call.id) ? "deleted work made again" : "resend made a second row";
+  }
+  return result.id && result.id !== call.id ? "resend reached another record" : undefined;
+}
+
+function* callSteps(rule, projects, state) {
+  for (const { work, computer, open } of CALLS) {
+    const label = `${open ? "start" : "finish"} ${work} on ${computer}`;
+    const call = state.calls.find((made) => made.label === label);
+    if (call ? !call.id || call.outcome === "refused" : !canCall(state, { work, computer, open })) continue;
+    const database = state.databases[computer];
+    const project = projects[work];
+    const result = finalize(rule, database, computer, { work, open, project });
+    if (call) {
+      const claim = resendClaim(database, call, result);
+      yield [`resend: ${label}`, withDatabase(state, computer, result.database), claim ? [claim] : []];
+      continue;
+    }
+    const claim = firstCallClaim(database, result, { work, computer, project });
+    const made = { label, work, id: result.id, outcome: result.outcome };
+    const calls = [...state.calls, made].sort((l, r) => (l.label < r.label ? -1 : 1));
+    yield [label, withDatabase(state, computer, result.database, calls), claim ? [claim] : []];
+  }
+}
+
+function* importSteps(rule, state) {
+  for (const from of COMPUTERS) {
+    const file = state.databases[from].rows;
+    if (file.length === 0) continue;
+    for (const into of COMPUTERS.filter((computer) => computer !== from)) {
+      const before = state.databases[into];
+      const after = importFile(rule, before, file);
+      yield [`import ${from} -> ${into}`, withDatabase(state, into, after), importClaims(before, after, file)];
+    }
+  }
+}
+
+function* deleteSteps(rule, state) {
+  for (const computer of COMPUTERS) {
+    const database = state.databases[computer];
+    for (const { id } of database.rows) {
+      yield [`delete ${id} on ${computer}`, withDatabase(state, computer, deleteRow(rule, database, id)), []];
+    }
+  }
 }
 
 /** The next states: [label, state, the claims this step breaks]. */
 function* steps(rule, projects, state) {
-  const withDatabase = (computer, database, calls = state.calls) => ({
-    databases: { ...state.databases, [computer]: database },
-    calls,
-  });
-  for (const work of ["a", "b"]) {
-    for (const computer of work === "a" ? COMPUTERS : ["B"]) {
-      for (const open of [true, false]) {
-        const label = `${open ? "start" : "finish"} ${work} on ${computer}`;
-        const call = state.calls.find((made) => made.label === label);
-        const database = state.databases[computer];
-        // Work a is finished elsewhere only where its start record arrived, or was deleted after it did.
-        const started = database.rows.some((row) => row.id === "a@A" && row.open);
-        const deleted = database.deletedIds.includes("a@A");
-        if (computer !== HOME[work] && (open || !(started || deleted)) && !call) continue;
-        if (!call && open && state.calls.some((made) => made.work === work)) continue;
-        const result = finalize(rule, database, computer, { work, open, project: projects[work] });
-        const broken = [];
-        if (!call) {
-          const claim = firstCallClaim(database, result, { work, computer, project: projects[work] });
-          if (claim) broken.push(claim);
-          const made = { label, work, id: result.id, outcome: result.outcome };
-          const calls = [...state.calls, made].sort((l, r) => (l.label < r.label ? -1 : 1));
-          yield [label, withDatabase(computer, result.database, calls), broken];
-          continue;
-        }
-        if (call.outcome === "refused" || call.outcome === "deleted") continue;
-        // A call sent again makes no row, whatever happened in between.
-        if (result.outcome === "made") {
-          broken.push(database.deletedIds.includes(call.id) ? "deleted work made again" : "resend made a second row");
-        } else if (result.id && result.id !== call.id) broken.push("resend reached another record");
-        yield [`resend: ${label}`, withDatabase(computer, result.database), broken];
-      }
-    }
-  }
-  for (const from of COMPUTERS) {
-    const file = state.databases[from].rows;
-    if (file.length === 0) continue;
-    for (const into of COMPUTERS) {
-      if (into === from) continue;
-      const before = state.databases[into];
-      const after = importFile(rule, before, file);
-      yield [`import ${from} -> ${into}`, withDatabase(into, after), lostRows(before, after, file).map(() => "row lost")];
-    }
-  }
-  for (const computer of COMPUTERS) {
-    for (const { id } of state.databases[computer].rows) {
-      yield [`delete ${id} on ${computer}`, withDatabase(computer, deleteRow(rule, state.databases[computer], id)), []];
-    }
-  }
+  yield* callSteps(rule, projects, state);
+  yield* importSteps(rule, state);
+  yield* deleteSteps(rule, state);
 }
 
 /**
