@@ -23,6 +23,7 @@ import { bundleOptions } from "../../scripts/build-plugin.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { hookSandbox } from "../helpers/hook-sandbox.js";
 import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.js";
+import { temporaryDirectoryEnvironment } from "../helpers/temporary-environment.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const version = (JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")) as { version: string }).version;
@@ -385,12 +386,7 @@ describe("what a started entry has loaded", () => {
       const { database, input } = await followedWorktree(base);
       const temporary = join(base, "tmp");
       mkdirSync(temporary);
-      const env = environmentFor(base, {
-        WORK_INTELLIGENCE_DB: database,
-        TMPDIR: temporary,
-        TMP: temporary,
-        TEMP: temporary,
-      });
+      const env = environmentFor(base, { WORK_INTELLIGENCE_DB: database, ...temporaryDirectoryEnvironment(temporary) });
       const script = join(output, "work-intelligence/server/apps/mcp/dist/finalize-reminder.js");
       const run = spawnSync(process.execPath, [script], { input, env, encoding: "utf8", timeout: PROCESS_TIMEOUT_MS });
       expect(JSON.parse(run.stdout || "null")).toMatchObject({ decision: "block" });

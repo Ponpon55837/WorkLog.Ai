@@ -9,6 +9,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { spawnBounded } from "./bounded-process.js";
+import { temporaryDirectoryEnvironment } from "./temporary-environment.js";
 
 const SESSION_ID = "hook-sandbox-session";
 const WORK_INTELLIGENCE_LOCATIONS = new Set([
@@ -90,9 +91,7 @@ export function hookSandbox(): HookSandbox {
       WORK_INTELLIGENCE_DB: database,
       CODEX_HOME: join(base, ".codex"),
       CLAUDE_CONFIG_DIR: join(base, ".claude"),
-      TMPDIR: temporary,
-      TEMP: temporary,
-      TMP: temporary,
+      ...temporaryDirectoryEnvironment(temporary),
     };
   };
   const listed = (directory: string): string[] => {

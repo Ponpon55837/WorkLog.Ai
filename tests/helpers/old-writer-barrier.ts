@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { temporaryDirectoryEnvironment } from "./temporary-environment.js";
 
 export interface Waiter {
   readonly child: ChildProcess;
@@ -119,9 +120,7 @@ export class BarrierSandbox {
       ...inherited,
       HOME: home,
       USERPROFILE: home,
-      TMPDIR: childTemporaryDirectory(),
-      TEMP: childTemporaryDirectory(),
-      TMP: childTemporaryDirectory(),
+      ...temporaryDirectoryEnvironment(childTemporaryDirectory()),
       WORK_INTELLIGENCE_DB: this.databasePath,
       WORK_INTELLIGENCE_CONFIG_DIR: join(home, ".work-intelligence"),
       WORK_INTELLIGENCE_BACKUP: "off",
