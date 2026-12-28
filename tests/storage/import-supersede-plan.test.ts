@@ -198,6 +198,8 @@ describe.each(IMPORT_PATHS)("the preview of an import that archives superseded K
     b.db.exec("PRAGMA foreign_keys = OFF");
     b.db.prepare("DELETE FROM knowledge WHERE id = ?").run(first);
     b.db.exec("PRAGMA foreign_keys = ON");
+    // As on a computer that never had the item, not one that deleted it.
+    b.db.exec("DELETE FROM deletion_record");
     const bundle = bundleOf(a);
     const row = (bundle.tables.knowledge as ProjectDataRow[]).find((entry) => entry.id === first)!;
     row.status = "active";

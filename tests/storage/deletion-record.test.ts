@@ -1,0 +1,325 @@
+import { createHash } from "node:crypto";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ProjectDataExport } from "../../packages/core/src/index.js";
+import { REFERENCES } from "../../packages/storage/src/deletion-record.js";
+import { FIELD_TARGETS } from "../../packages/storage/src/project-data-fields.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { copySample } from "../helpers/sample-copy.js";
+
+const AT = "2026-09-26T00:00:00.000Z";
+const stores: WorkIntelligenceStore[] = [];
+const connections: DatabaseSync[] = [];
+const directories: string[] = [];
+
+interface Machine {
+  store: WorkIntelligenceStore;
+  db: DatabaseSync;
+  directory: string;
+}
+
+function machine(): Machine {
+  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-deletion-record-"));
+  directories.push(directory);
+  const path = join(directory, "work-intelligence.sqlite");
+  const store = new WorkIntelligenceStore(path);
+  stores.push(store);
+  const db = new DatabaseSync(path);
+  connections.push(db);
+  return { store, db, directory };
+}
+
+function project(on: Machine, name: string): { id: string; root: string } {
+  const root = join(on.directory, name);
+  mkdirSync(root);
+  const { id } = on.store.addProject(name, root);
+  on.store.updateProject(id, { status: "tracked" });
+  return { id, root };
+}
+
+function session(on: Machine, root: string, key: string): string {
+  const result = on.store.finalizeSession({
+    projectRoot: root,
+    idempotencyKey: key,
+    title: `Synthetic ${key}`,
+    summary: `Synthetic summary of ${key}.`,
+    workSummary: {
+      outcomes: [],
+      scope: [],
+      decisions: [{ text: `Decision of ${key}.`, origin: "agent_autonomous" }],
+      verification: [],
+      nextSteps: [],
+    },
+    handoffContent: `Synthetic handoff of ${key}.`,
+    changedFiles: ["src/fixture.ts"],
+    verification: { status: "passed" },
+  });
+  if (result.outcome !== "finalized") throw new Error("Expected a finalized Session");
+  return result.session.id;
+}
+
+function knowledge(on: Machine, root: string, sessionId: string): string {
+  const result = on.store.recordKnowledge({
+    projectRoot: root,
+    idempotencyKey: `knowledge-${sessionId}`,
+    kind: "gotcha",
+    title: "Smoke the hive first",
+    body: "Smoke calms the bees before inspection.",
+    sessionId,
+  });
+  if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
+  return result.knowledge.id;
+}
+
+const all = (on: Machine): ProjectDataExport => on.store.exportProjectData({ type: "all" });
+const take = (into: Machine, bundle: ProjectDataExport, ...takeBack: string[]) =>
+  into.store.importProjectData({ bundle: structuredClone(bundle), strategy: "newer-wins", takeBack });
+const has = (on: Machine, table: string, id: string) =>
+  on.db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) !== undefined;
+const cell = (on: Machine, table: string, column: string, id: string) =>
+  on.db.prepare(`SELECT ${column} AS value FROM ${table} WHERE id = ?`).get(id)?.value;
+const kept = (on: Machine) => on.db.prepare("SELECT tbl, id, col, value FROM cleared_refs ORDER BY 1, 2, 3").all();
+
+function deleteSession(on: Machine, sessionId: string): void {
+  // An import adds a project paused.
+  on.store.updateProject(String(cell(on, "sessions", "project_id", sessionId)), { status: "tracked" });
+  on.store.setSessionVoid({ sessionId, voided: true, reason: "Synthetic." });
+  on.store.deleteSession(sessionId);
+}
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+  for (const db of connections.splice(0)) db.close();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+describe("deletion record", () => {
+  it("covers every reference that can be emptied, and no other column", () => {
+    const { db } = machine();
+    const emptied = FIELD_TARGETS.filter(({ kind }) => kind === "ref").map(({ table, column }) => `${table}.${column}`);
+    expect(REFERENCES.map(({ table, column }) => `${table}.${column}`)).toEqual(emptied);
+    const triggers = db.prepare("SELECT sql FROM sqlite_master WHERE name LIKE 'trg_ref_set_%'").all() as Array<{
+      sql: string;
+    }>;
+    const text = triggers.map(({ sql }) => sql).join("\n");
+    for (const { table, column } of REFERENCES) {
+      expect(text).toMatch(new RegExp(`UPDATE OF [\\w, ]*\\b${column}\\b[\\w, ]* ON ${table}\\b`));
+    }
+  });
+
+  it("keeps a deleted project out, and what it held, until it is taken back", () => {
+    const a = machine();
+    const b = machine();
+    const hive = project(a, "hive");
+    const sessionId = session(a, hive.root, "one");
+    const itemId = knowledge(a, hive.root, sessionId);
+    const file = all(a);
+    take(b, file);
+    b.store.deleteProject(hive.id, "hive");
+
+    const refused = take(b, file);
+    expect(refused.changed).toBe(false);
+    expect(refused.selectedProjects.map(({ resolution }) => resolution)).toEqual(["conflict"]);
+    expect(refused.selectedProjects.map(({ deletedHere }) => deletedHere)).toEqual([true]);
+    expect(refused.conflicts).toMatchObject({ projects: 1, sessions: 1, knowledge: 1 });
+    expect(has(b, "projects", hive.id)).toBe(false);
+
+    const options = { bundle: file, strategy: "newer-wins", takeBack: [hive.id] } as const;
+    const preview = b.store.previewProjectDataImport({ ...options, takeBack: [...options.takeBack] });
+    expect(preview.additions).toMatchObject({ projects: 1, sessions: 1, knowledge: 1 });
+    // The preview changes nothing: without the choice the project is still kept out.
+    expect(take(b, file).changed).toBe(false);
+    take(b, file, hive.id);
+    expect(has(b, "sessions", sessionId) && has(b, "knowledge", itemId)).toBe(true);
+  });
+
+  it("leaves out after a taken back project only what was deleted by itself", () => {
+    const a = machine();
+    const b = machine();
+    const hive = project(a, "hive");
+    const gone = session(a, hive.root, "gone");
+    const stays = session(a, hive.root, "stays");
+    const file = all(a);
+    take(b, file);
+    deleteSession(b, gone);
+    b.store.deleteProject(hive.id, "hive");
+    take(b, file, hive.id);
+    expect([has(b, "sessions", gone), has(b, "sessions", stays)]).toEqual([false, true]);
+  });
+
+  it("keeps out at a second deletion only what was here then", () => {
+    const a = machine();
+    const b = machine();
+    const hive = project(a, "hive");
+    const first = session(a, hive.root, "first");
+    const old = all(a);
+    const later = session(a, hive.root, "later");
+    const file = all(a);
+    take(b, file);
+    b.store.deleteProject(hive.id, "hive");
+    take(b, old, hive.id);
+    b.store.deleteProject(hive.id, "hive");
+    const recorded = b.db.prepare("SELECT id FROM deletion_record WHERE tbl = 'sessions'").all();
+    expect(recorded).toEqual([{ id: first }]);
+    expect(recorded).not.toContainEqual({ id: later });
+  });
+
+  it("records a row deleted with a project again as deleted by itself", () => {
+    const { db } = machine();
+    db.exec("INSERT INTO deletion_record (tbl, id, with_project) VALUES ('sessions', 's', 'p')");
+    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('p', 'p', '/p', 'paused', '${AT}', '${AT}');
+      INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, updated_at)
+        VALUES ('s', 'p', 'k', 't', 's', 'finalized', '${AT}', '${AT}', '${AT}');
+      DELETE FROM sessions WHERE id = 's';`);
+    expect(db.prepare("SELECT with_project FROM deletion_record WHERE id = 's'").get()).toEqual({ with_project: null });
+  });
+
+  it("writes one record per row a cascade takes, under an outer statement with its own conflict policy", () => {
+    const { db } = machine();
+    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('p', 'p', '/p', 'paused', '${AT}', '${AT}');
+      INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, updated_at)
+        VALUES ('s', 'p', 'k', 't', 's', 'finalized', '${AT}', '${AT}', '${AT}');
+      INSERT INTO deletion_record (tbl, id, with_project) VALUES ('sessions', 's', 'old');
+      UPDATE deletion_scope SET project_id = 'p';
+      REPLACE INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('q', 'q', '/p', 'paused', '${AT}', '${AT}');`);
+    // REPLACE runs delete triggers only with recursive_triggers; the cascade of its delete always runs.
+    expect(db.prepare("SELECT with_project FROM deletion_record WHERE id = 's'").get()).toEqual({ with_project: "p" });
+  });
+
+  it("exports an emptied reference with its value and returns it when the target comes back", () => {
+    const a = machine();
+    const b = machine();
+    const c = machine();
+    const hive = project(a, "hive");
+    const sessionId = session(a, hive.root, "one");
+    const itemId = knowledge(a, hive.root, sessionId);
+    const file = all(a);
+    take(b, file);
+    deleteSession(b, sessionId);
+    expect(cell(b, "knowledge", "session_id", itemId)).toBeNull();
+    expect(kept(b)).toEqual([{ tbl: "knowledge", id: itemId, col: "session_id", value: sessionId }]);
+
+    const fromB = all(b);
+    expect(fromB.tables.knowledge.map((row) => row.session_id)).toEqual([sessionId]);
+    // A third computer gets the item without its Session, then the Session from the first one.
+    expect(take(c, fromB).conflicts.knowledge ?? 0).toBe(0);
+    expect([cell(c, "knowledge", "session_id", itemId), kept(c).length]).toEqual([null, 1]);
+    take(c, file);
+    expect([cell(c, "knowledge", "session_id", itemId), kept(c).length]).toEqual([sessionId, 0]);
+    // The first computer reads its own item as unchanged.
+    expect(take(a, fromB)).toMatchObject({ changed: false });
+    expect(cell(a, "knowledge", "session_id", itemId)).toBe(sessionId);
+  });
+
+  it("forgets the value of an emptied citation once a person reviews the row again", () => {
+    const a = machine();
+    const hive = project(a, "hive");
+    const sessionId = session(a, hive.root, "one");
+    const { id } = a.db.prepare("SELECT id FROM session_decisions WHERE session_id = ?").get(sessionId) as {
+      id: string;
+    };
+    a.db
+      .prepare("INSERT INTO cleared_refs VALUES ('session_decisions', ?, 'review_request_id', 'request-of-another')")
+      .run(id);
+    // The texts alone are what db:redact rewrites.
+    a.db.prepare("UPDATE session_decisions SET position = position, review_reason = 'Masked.' WHERE id = ?").run(id);
+    expect(kept(a)).toHaveLength(1);
+    a.db.prepare("UPDATE session_decisions SET reviewed_at = '2030-01-01T00:00:00.000Z' WHERE id = ?").run(id);
+    expect(kept(a)).toHaveLength(0);
+  });
+
+  it("puts back a project that was imported into one with an id of its own", () => {
+    const a = machine();
+    const b = machine();
+    const theirs = project(a, "hive");
+    const sessionId = session(a, theirs.root, "one");
+    const mine = project(b, "apiary");
+    const input = { bundle: all(a), strategy: "newer-wins", remap: [{ from: theirs.root, to: mine.root }] } as const;
+    const again = (takeBack: string[]) =>
+      b.store.importProjectData({ ...structuredClone(input), remap: [...input.remap], takeBack });
+    again([]);
+    expect(cell(b, "sessions", "project_id", sessionId)).toBe(mine.id);
+    b.store.deleteProject(mine.id, "apiary");
+
+    expect(again([]).selectedProjects.map(({ id, deletedHere }) => [id, deletedHere])).toEqual([[theirs.id, true]]);
+    expect(has(b, "sessions", sessionId)).toBe(false);
+    again([theirs.id]);
+    expect(has(b, "sessions", sessionId)).toBe(true);
+  });
+
+  it("applies only the choice that was previewed", () => {
+    const a = machine();
+    const b = machine();
+    const hive = project(a, "hive");
+    const sessionId = session(a, hive.root, "one");
+    const file = all(a);
+    take(b, file);
+    b.store.deleteProject(hive.id, "hive");
+    const input = { bundle: file, strategy: "newer-wins" } as const;
+    const { planDigest } = b.store.previewProjectDataImport({ ...input, takeBack: [hive.id] });
+    expect(() => b.store.importProjectData({ ...input, expectedPlanDigest: planDigest })).toThrow(
+      expect.objectContaining({ code: "import_plan_changed" }),
+    );
+    expect(has(b, "projects", hive.id)).toBe(false);
+    b.store.importProjectData({ ...input, takeBack: [hive.id], expectedPlanDigest: planDigest });
+    expect(has(b, "sessions", sessionId)).toBe(true);
+  });
+
+  it("goes by the id alone: the same key saved again elsewhere under another id is imported", () => {
+    const a = machine();
+    const b = machine();
+    const hive = project(a, "hive");
+    const first = session(a, hive.root, "one");
+    take(b, all(a));
+    deleteSession(b, first);
+    deleteSession(a, first);
+    const second = session(a, hive.root, "one");
+    expect(second).not.toBe(first);
+    take(b, all(a));
+    expect([has(b, "sessions", first), has(b, "sessions", second)]).toEqual([false, true]);
+  });
+
+  it("keeps the record in this database: no export, answer or other module has it", () => {
+    const a = machine();
+    const b = machine();
+    const hive = project(a, "hive");
+    const sessionId = session(a, hive.root, "one");
+    const file = all(a);
+    take(b, file);
+    deleteSession(b, sessionId);
+    const hash = createHash("sha256").update(`${hive.id}\none`).digest("hex");
+    expect(b.db.prepare("SELECT with_project, key_hash FROM deletion_record WHERE id = ?").get(sessionId)).toEqual({
+      with_project: null,
+      key_hash: hash,
+    });
+
+    const exported = JSON.stringify(all(b));
+    const answers = JSON.stringify([b.store.previewProjectDataImport({ bundle: file }), take(b, file)]);
+    expect(exported).not.toContain(sessionId);
+    for (const text of [exported, answers]) expect(text).not.toMatch(new RegExp(`${hash}|deletion_record|key_hash`));
+
+    const root = resolve(import.meta.dirname, "../..");
+    const naming = globSync("{packages,apps}/*/src/**/*.{ts,vue}", { cwd: root }).filter((path) =>
+      readFileSync(join(root, path), "utf8").includes("deletion_record"),
+    );
+    expect(naming.map((path) => basename(path)).sort()).toEqual(["deletion-record.ts", "schema-migrations.ts"]);
+  });
+
+  it("turns the deletion audits of a 1.7.36 database into records, without a key", () => {
+    const { databasePath } = copySample(resolve(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite"));
+    const db = new DatabaseSync(databasePath);
+    connections.push(db);
+    const { id: still } = db.prepare("SELECT id FROM sessions LIMIT 1").get() as { id: string };
+    db.exec(`INSERT INTO session_deletion_audit VALUES ('1', '${AT}', 'gone-session', 'p', '{}');
+      INSERT INTO session_deletion_audit VALUES ('2', '${AT}', '${still}', 'p', '{}');
+      INSERT INTO knowledge_page_deletion_audit VALUES ('3', '${AT}', 'gone-page', 'p', '{}');`);
+    stores.push(new WorkIntelligenceStore(databasePath));
+    expect(db.prepare("SELECT tbl, id, with_project, key_hash FROM deletion_record ORDER BY tbl").all()).toEqual([
+      { tbl: "knowledge_pages", id: "gone-page", with_project: null, key_hash: null },
+      { tbl: "sessions", id: "gone-session", with_project: null, key_hash: null },
+    ]);
+  });
+});

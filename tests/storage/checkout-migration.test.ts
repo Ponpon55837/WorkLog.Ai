@@ -55,7 +55,9 @@ function schema67(): DatabaseSync {
     -- Migration 88 adds a column to \`change_revisions\`, which an older schema has not.
     (88, 'file-rewrite-debt', 'fixture'),
     -- Migration 89 reads and indexes the links, which this fixture has not.
-    (89, 'one-link-per-pair', 'fixture')`);
+    (89, 'one-link-per-pair', 'fixture'),
+    -- Migration 91 puts triggers on tables and columns an older schema has not.
+    (91, 'deletion-record', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");

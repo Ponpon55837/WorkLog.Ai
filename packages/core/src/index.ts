@@ -5534,6 +5534,8 @@ export interface ProjectDataImportInput {
   projectId?: string;
   remap?: ProjectPathRemap[];
   strategy?: ProjectDataImportStrategy;
+  /** Projects of the file, by id, that were permanently deleted here and that the user chose to put back. */
+  takeBack?: string[];
   /** The `planDigest` of the preview the user confirmed; an import whose plan differs is refused with `import_plan_changed`. */
   expectedPlanDigest?: string;
 }
@@ -5591,6 +5593,8 @@ export interface ProjectDataImportPreview {
     sourceRootPath: string;
     rootPath: string;
     resolution: "existing" | "new" | "conflict";
+    /** Permanently deleted here: the project, or what it had, stays out unless `takeBack` names it. */
+    deletedHere?: true;
     folderStatus?: ProjectFolderStatus;
   }>;
   remappedPaths: ProjectDataPathRemapCount[];

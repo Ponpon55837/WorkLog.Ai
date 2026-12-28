@@ -4,6 +4,7 @@ import type { DeleteProjectResult, ProjectDeletionAuditRecord, ProjectDeletionCo
 import { nowIso } from "@work-intelligence/shared";
 import { citesSessionsSql } from "./cites-sessions.js";
 import type { BackupRetentionOptions } from "./backup.js";
+import { recordDeletionsWith } from "./deletion-record.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { deletePermanently } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
@@ -435,6 +436,7 @@ export class ProjectDeletionService {
         }
         const backupFileName = backUp();
         if (!backupFileName) throw new ProjectDeletionError("project_backup_failed");
+        recordDeletionsWith(this.db, projectId);
         // The number the projections have the project by; gone with its row.
         const { walk_seq: projectNumber } = this.db
           .prepare("SELECT walk_seq FROM projects WHERE id = ?")
@@ -548,6 +550,7 @@ export class ProjectDeletionService {
         counts.searchFts = searchCounts.fts;
         counts.searchPaths = searchCounts.paths;
         this.db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
+        recordDeletionsWith(this.db, null);
 
         const deletedAt = nowIso();
         this.db

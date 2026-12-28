@@ -393,6 +393,14 @@ Schema 33 只新增可為空的欄位與索引，不改寫既有資料列。`kno
 
 單筆 Session 的永久刪除（`session-deletion-service.ts`）只接受已作廢的 Session，且同樣只開放 Web UI 與 REST。刪除前寫入 `pre-session-delete-...` 快照，這類快照獨立保留 3 份，不佔用手動備份的額度。交易內重新確認仍為作廢、且沒有其他 Session 的待審清理建議引用它作為證據，接著先以一般 `UPDATE` 解除 Knowledge、Knowledge 候選與知識頁檢查游標對它的指向（FK 的 `SET NULL` 動作會讓搜尋 trigger 的 `OR IGNORE` 失效），刪除未結項，再刪除 Session 讓事件、Evidence、圖表、修改紀錄、關聯與清理快照依 FK 連帶刪除。migration v26 讓 `outstanding_item_events` 只在所屬未結項仍存在時維持 append-only，所以歷史會隨未結項一起刪除。報告、請求來源清單、Agent 讀取摘要與它解決過的未結項事件只保留 id；知識頁引用它時會標為來源缺失、需要核對。`session_deletion_audit` 只保存時間、Session id、project id 與筆數。
 
+刪除之後的匯入（#659，migration 91，`deletion-record.ts`）：
+- 不變量：使用者永久刪除過的專案、Session、知識頁與它們的下層，在刪除提交後的任何匯入都不以同一編號再建立，除非使用者放回整個專案或還原整份備份；沒刪過的列一筆不少。
+- 〔式〕`擋(x) ⟺ (表, id) ∈ deletion_record ∨ 擋(檔案裡 x 的上層)`。只記不會跟著別的列一起走的表；其餘由上層規則回答。AFTER DELETE trigger 寫入，所以 FK 連帶刪除也有紀錄。
+- 〔式〕`放回專案 P = 刪掉 (projects, P) 與 with_project = P 的紀錄`。單獨刪除的列 `with_project` 是空的，所以不跟著回來。
+- 〔式〕`引用的邏輯值 = 欄位 ?? cleared_refs`。對象不在這台時，外鍵欄位是 NULL，原值記在 `cleared_refs` 並隨匯出帶出；對象匯入後補回。使用者改了複查欄位而引用留空，表示那是複查的結果，記住的值就刪掉。
+- 〔限〕兩張表都不匯出（邏輯值除外），不進回應與紀錄檔。`deletion_record.key_hash` 是專案編號與鍵的 SHA-256，目前沒有讀取者；匯入只以編號判斷。
+- 〔限〕升級只從 Session 與知識頁的刪除稽核補紀錄；升級前刪除的專案沒有紀錄，匯入仍會加回。整份還原後，紀錄以備份裡的為準。
+
 刪掉的內容不留在資料庫檔裡（#659），分兩層：
 - 列層：事實與投影的列在刪除交易提交時就不含被刪內容，失敗就整筆回復。全文索引的刪除只在含有那筆字詞的每一段記上標記頁，字詞要到那一段被合併掉才離開；一次合併完是 O(索引大小)，不能放在刪除交易裡讓別的行程等；SQLite 在提交時自己做的合併也一樣（一次刪越多列做越多），所以這段期間關掉（`withoutAutomerge`）。所以刪除交易同時存下 `S = 這一刻有標記頁的段`（`projection_state.owed_segments`，JSON，還清是 NULL），提交後分段做：每段最多約 50 毫秒，做一步 `merge`，再 `S ← S ∩ 現在有標記頁的段`，段與段之間讓出一樣久。`還有字詞的段 ⊆ S`，所以 `S = ∅ ⟹ 全文索引不含被刪內容`；平常的寫入在中間開始的合併只會讓 S 更早變小，段的編號被重用只會讓它更晚變空。
 - 誰做：三種永久刪除與遮蔽都呼叫 `finishDeletion`（`projector/maintenance.ts`；遮蔽已把索引清空，沒有欠）。做到一半行程就結束、或資料庫一直忙，剩下的索引由任何行程的背景整理（`sweep.ts`）接著做，檔案重寫由下面的欠帳接著做。沒有別的行程要讓的時候不分段：S 還沒空時做的備份與匯出副本，以及獨占資料庫的 `db:maintain`，直接清空衍生資料再重寫（`clearOwedDerived`，不管索引是哪個版本建的），之後重建。

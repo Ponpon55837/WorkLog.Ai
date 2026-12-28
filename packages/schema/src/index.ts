@@ -3146,6 +3146,7 @@ const projectDataImportOptionsShape = {
   projectId: z.string().trim().min(1).max(200).optional(),
   remap: z.array(projectPathRemapSchema).max(20).optional(),
   strategy: z.enum(PROJECT_DATA_IMPORT_STRATEGIES).optional(),
+  takeBack: z.array(z.string().trim().min(1).max(200)).max(1_000).optional(),
   expectedPlanDigest: z
     .string()
     .regex(/^[0-9a-f]{64}$/)

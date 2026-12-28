@@ -207,7 +207,7 @@ describe("importing between two independent databases after a Session was perman
           expect.objectContaining({ table: "sessions", category: "deleted", count: 1, sampleIds: [sessionId] }),
           expect.objectContaining({ table: "agent_review_request_items", category: "deleted" }),
           expect.objectContaining({ table: "attention_preferences", category: "deleted" }),
-          expect.objectContaining({ table: "session_decisions", category: "dependency" }),
+          expect.objectContaining({ table: "session_decisions", category: "deleted" }),
         ]),
       );
       expectAgreement(result);
@@ -275,7 +275,7 @@ describe("importing between two independent databases after a Session was perman
     const result = previewAndApply(a, exportFile(b, projectId, "merge", "from-b"));
 
     const eventConflicts = result.preview.conflictGroups.filter((group) => group.table === "outstanding_item_events");
-    expect(eventConflicts).toEqual([expect.objectContaining({ category: "dependency", count: 1 })]);
+    expect(eventConflicts).toEqual([expect.objectContaining({ category: "deleted", count: 1 })]);
     expect(eventConflicts[0]?.sampleIds).not.toContain("actor-event");
     expect(result.preview.skipped.outstanding_item_events).toBeGreaterThan(0);
     expectAgreement(result);

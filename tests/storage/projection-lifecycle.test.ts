@@ -192,7 +192,7 @@ describe("permanent deletion", () => {
     expectProjectionsMatchFacts(w.db);
   });
 
-  // A permanently deleted Session or page stays deleted through an import; a deleted project is added again.
+  // What was permanently deleted stays deleted through an import; a project comes back when it is put back.
   it.each(DELETIONS)("importing the project again after deleting $name keeps the projections true", (deletion) => {
     const w = world();
     // The product's export refuses a list it cannot read, so the unreadable row is mended first.
@@ -200,6 +200,10 @@ describe("permanent deletion", () => {
     const bundle = JSON.parse(JSON.stringify(w.store.exportProjectData({ type: "project", projectId: w.one.id })));
     const [deleted] = deletion.remove(w);
     w.store.importProjectData({ bundle });
+    buildProjections(w.store);
+    expect(rowsNaming(w.db, [deleted === w.one.id ? w.session : deleted!])).toEqual([]);
+    expectProjectionsMatchFacts(w.db);
+    w.store.importProjectData({ bundle, takeBack: [w.one.id] });
     buildProjections(w.store);
     const back = deletion.name === "a project";
     expect(rowsNaming(w.db, [deleted === w.one.id ? w.session : deleted!]).length > 0).toBe(back);

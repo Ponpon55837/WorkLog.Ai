@@ -216,6 +216,9 @@ describe("schema 31 to 33 upgrade", () => {
       "agent_review_request_items",
       "agent_review_requests",
       "agent_review_submissions",
+      "cleared_refs",
+      "deletion_record",
+      "deletion_scope",
       "graph_file_totals",
       "knowledge_applies",
       "knowledge_page_counts",
@@ -244,8 +247,11 @@ describe("schema 31 to 33 upgrade", () => {
       "session_text_terms",
       "session_texts",
     ]);
-    // An empty full-text index holds its version and its structure; `open_sessions` is filled in from the facts.
-    const holdsNothing = created.filter((name) => !/^(session_text_fts_(config|data)|open_sessions)$/.test(name));
+    // An empty full-text index holds its version and its structure; `open_sessions` is filled in from the facts, and
+    // `deletion_scope` is one row that names no project.
+    const holdsNothing = created.filter(
+      (name) => !/^(session_text_fts_(config|data)|open_sessions|deletion_scope)$/.test(name),
+    );
     expect(holdsNothing.map((name) => afterTables[name]!.rows)).toEqual(holdsNothing.map(() => 0));
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
     // The search tables are built again, and the related-work ones went with migration 79.

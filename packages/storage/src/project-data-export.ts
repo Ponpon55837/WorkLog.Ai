@@ -13,6 +13,7 @@ import {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { citesSessionsSql } from "./cites-sessions.js";
+import { withClearedReferences } from "./deletion-record.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -451,12 +452,13 @@ export function rowsByIds(
 const EXPORTED_SEEN_REVISION = "0".repeat(64);
 
 /**
- * The rows of one table as a file carries them: a Knowledge page leaves with its position stopped (`exportedPageRow`), a
- * reminder preference without what was seen on this computer, a stalled request as failed.
+ * The rows of one table as a file carries them: emptied references with the value they had, a Knowledge page with its
+ * position stopped (`exportedPageRow`), a reminder preference without what was seen on this computer, a stalled request
+ * as failed.
  */
 export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
   const asMarked = rowsAsMarked(db, source.table);
-  for (const row of exportRows(db, source))
+  for (const row of withClearedReferences(db, source.table, exportRows(db, source)))
     if (source.table === "knowledge_pages") yield exportedPageRow(db, row);
     else if (source.table === "attention_preferences") yield { ...row, source_revision: EXPORTED_SEEN_REVISION };
     else yield asMarked(row);

@@ -1738,7 +1738,7 @@ describe("portable project data transfer", () => {
     ]);
   });
 
-  it("rejects supersedes and link references that are outside the selected scope", () => {
+  it("rejects a link reference outside the selected scope, and imports Knowledge without a predecessor nobody has", () => {
     const source = createSource();
     const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     const knowledge = bundle.tables.knowledge[1];
@@ -1752,18 +1752,25 @@ describe("portable project data transfer", () => {
     stores.push(destination);
 
     const preview = destination.previewProjectDataImport({ bundle });
-    expect(preview.conflicts.knowledge).toBe(2);
-    expect(preview.conflicts.knowledge_audit).toBe(1);
+    expect(preview.conflicts.knowledge ?? 0).toBe(0);
+    expect(preview.conflicts.knowledge_audit ?? 0).toBe(0);
     expect(preview.conflicts.session_links).toBe(1);
-    expect(preview.conflictDetails.map((item) => item.reason)).toContain(
-      "Knowledge 的 supersedes 關聯不在匯入範圍內。",
-    );
     expect(preview.conflictDetails.map((item) => item.reason)).toContain("Session 關聯的兩端都必須包含在匯入範圍內。");
 
     link.related_session_id = String(link.session_id);
     const selfLinkPreview = destination.previewProjectDataImport({ bundle });
     expect(selfLinkPreview.conflicts.session_links).toBe(1);
     expect(selfLinkPreview.conflictDetails.map((item) => item.reason)).toContain("Session 不可與自己建立關聯。");
+
+    link.related_session_id = String(bundle.tables.sessions.find(({ id }) => id !== link.session_id)!.id);
+    destination.importProjectData({ bundle });
+    const stored = destination.databaseHandle.prepare("SELECT supersedes_id FROM knowledge WHERE id = ?");
+    expect(stored.get(String(knowledge.id))).toEqual({ supersedes_id: null });
+    // The reference is kept beside the row, and exported with it.
+    expect(
+      destination.exportProjectData({ type: "all" }).tables.knowledge.find(({ id }) => id === knowledge.id)
+        ?.supersedes_id,
+    ).toBe("knowledge-outside-scope");
   });
 
   it("rejects an outstanding audit event assigned to a different project than its item", () => {
@@ -2231,9 +2238,10 @@ describe("two-machine portable sync", () => {
 
     source.store.deleteProject(source.projectId, "Portable project");
     expect(readRows(source.store, "SELECT id FROM report_summaries WHERE id = 'cross-report-summary'")).toEqual([]);
-    const preview = source.store.previewProjectDataImport({ bundle, projectId: source.projectId });
+    const putBack = { projectId: source.projectId, takeBack: [source.projectId] };
+    const preview = source.store.previewProjectDataImport({ bundle, ...putBack });
     expect(total(preview.conflicts)).toBe(0);
-    source.store.importProjectData({ bundle, projectId: source.projectId });
+    source.store.importProjectData({ bundle, ...putBack });
     expect(readRows(source.store, "SELECT id FROM report_summaries WHERE project_id IS NULL")).toEqual([
       { id: "cross-report-summary" },
     ]);
@@ -2310,7 +2318,7 @@ describe("report summary currency on import", () => {
     }
     const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     source.store.deleteProject(source.projectId, "Portable project");
-    source.store.importProjectData({ bundle, projectId: source.projectId });
+    source.store.importProjectData({ bundle, projectId: source.projectId, takeBack: [source.projectId] });
     const listed = source.store.listReportSummaries({ period: "week", date: "2026-09-17", scopeType: "all" });
     if (listed.outcome !== "report_summaries") throw new Error("Expected summaries.");
     expect(listed.summaries.map((summary) => summary.id).sort()).toEqual(["taipei-week-new", "utc-week"]);

@@ -43,6 +43,9 @@ const KEPT_AFTER_RESTORE: Record<string, string> = {
   session_deletion_audit: "content-free audit (ids, time, counts) that must outlive the deleted Session",
   knowledge_page_deletion_audit:
     "content-free audit (ids, time, counts) that outlives the deleted page so an import does not add it back",
+  deletion_record: "ids of rows deleted for good here, so an import does not add them back",
+  deletion_scope: "single row: the id of the project being deleted, empty outside that transaction",
+  cleared_refs: "ids an emptied reference named, for exports and for the target's return; goes with its row",
   project_location_audit: "content-free location-change audit that must not retain either path",
   database_maintenance_runs: "per-database maintenance history",
   agent_read_audit: "content-free passive log of Agent reads (ids and counts only), pruned by age and count",

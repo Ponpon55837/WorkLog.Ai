@@ -289,6 +289,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (89, 'one-link-per-pair', 'fixture')",
   ).run();
+  // Migration 91 puts triggers on tables these stubs lack; deletion-record.test.ts covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (91, 'deletion-record', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

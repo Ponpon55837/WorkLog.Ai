@@ -280,7 +280,7 @@ describe("the head function", () => {
 
 // Gate B13 (records).
 describe("report_summary_replacements", () => {
-  it("has no foreign key, only its three data-revision triggers, and no trigger writes to it", () => {
+  it("has no foreign key, only its data-revision and deletion-record triggers, and no trigger writes to it", () => {
     const m = machine(join(workspace(), "p"));
     expect(m.db.prepare("SELECT * FROM pragma_foreign_key_list('report_summary_replacements')").all()).toEqual([]);
     const triggers = (
@@ -292,6 +292,7 @@ describe("report_summary_replacements", () => {
       "trg_data_revision_report_summary_replacements_delete",
       "trg_data_revision_report_summary_replacements_insert",
       "trg_data_revision_report_summary_replacements_update",
+      "trg_deleted_report_summary_replacements",
     ]);
     const writers = m.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%report_summary_replacements%'")
@@ -413,15 +414,15 @@ describe("publish, delete and import (B13, B17, B26)", () => {
       remove(b, w2);
       expect(current(b)).toBe(w3);
     }
-    // D3: delete v2, import the machine's own older file: v2 returns (no deletion memory until Phase 4; stated).
+    // D3: delete v2, import the machine's own older file: v2 stays deleted.
     {
       const a = fresh();
-      publish(a, T0);
+      const v1 = publish(a, T0);
       const v2 = publish(a, T0 + DAY);
       const backup = a.store.exportProjectData({ type: "all" });
       remove(a, v2);
       merge(a, backup);
-      expect(current(a)).toBe(v2);
+      expect(current(a)).toBe(v1);
     }
   });
 

@@ -240,7 +240,7 @@ export class PageImport {
     const worlds = new Map<string, OrderedWorld<StoredSession>>();
     const update = this.db.prepare(
       `UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ?,
-         checked_through_session_id = ?, reviewed_through_revision = ?, review_basis_json = ?
+         checked_through_session_id = (SELECT id FROM sessions WHERE id = ?), reviewed_through_revision = ?, review_basis_json = ?
        WHERE id = ?`,
     );
     const raise = this.db.prepare(

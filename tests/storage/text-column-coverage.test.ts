@@ -63,6 +63,12 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "outstanding_cleanup_submissions.payload_hash",
     "project_data_import_audits.source_digest",
     "sessions.request_fingerprint",
+    "deletion_record.key_hash",
+  ],
+  "an id of a deleted record, or of one that is not here": [
+    "deletion_record.with_project",
+    "deletion_scope.project_id",
+    "cleared_refs.value",
   ],
   "from a caller: a key its next request is matched against as given": [
     "agent_review_requests.idempotency_key",

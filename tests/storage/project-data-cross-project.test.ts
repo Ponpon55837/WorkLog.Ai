@@ -421,12 +421,12 @@ describe("importing project data with cross-project references", () => {
     expect(JSON.parse(report.report)).toEqual({ knowledgeSessionCleared: removed });
   });
 
-  it("counts a removed citation only where the import takes one away from this database (graph red team r10 L4)", () => {
+  it("counts no removed citation where the import takes none away from this database (graph red team r10 L4)", () => {
     const { file, cleared, sessionIds } = legacyWorld();
     const destination = openStore(":memory:");
     expect(destination.importProjectData({ bundle: file }).knowledgeSessionCleared).toBe(2);
     // The same two rows, newer: here one cites nothing (its citation went with the first import), the other was since
-    // given a Session of its own project, which the newer row's removed citation replaces.
+    // given a Session of its own project. An origin is set once, so a newer row that lost its own leaves this one.
     const newer = structuredClone(file);
     for (const item of newer.tables.knowledge) {
       if (cleared.includes(String(item.id))) item.updated_at = "2099-01-01T00:00:00.000Z";
@@ -437,10 +437,13 @@ describe("importing project data with cross-project references", () => {
     const preview = destination.previewProjectDataImport({ bundle: newer, strategy: "newer-wins" });
     expect(total(preview.conflicts)).toBe(0);
     expect(preview.updates.knowledge).toBe(2);
-    expect(preview.knowledgeSessionCleared).toBe(1);
+    expect(preview.knowledgeSessionCleared).toBeUndefined();
     const result = destination.importProjectData({ bundle: newer, strategy: "newer-wins" });
-    expect(result.knowledgeSessionCleared).toBe(1);
-    expect(citations(destination.exportProjectData({ type: "all" }))[cleared[1]!]).toBeNull();
+    expect(result.knowledgeSessionCleared).toBeUndefined();
+    expect(cleared.map((id) => citations(destination.exportProjectData({ type: "all" }))[id])).toEqual([
+      null,
+      sessionIds[1][1],
+    ]);
   });
 
   it("changes only the column whose citation it removes: a column it keeps keeps the file's text (graph red team r11 L1)", () => {
@@ -459,6 +462,8 @@ describe("importing project data with cross-project references", () => {
     if (!item) throw new Error("The fixture has Beta Knowledge.");
     const at = "2026-01-01T00:00:00.000Z";
     Object.assign(item, { session_id: sessionIds[0][0], last_confirmed_session_id: odd, last_confirmed_at: at });
+    // Only the files of releases that could write such a citation have it removed.
+    file.schemaVersion = 59;
     const destination = openStore(":memory:");
     const preview = destination.previewProjectDataImport({ bundle: file });
     expect(preview.conflictDetails).toEqual([]);
@@ -502,6 +507,8 @@ describe("importing project data with cross-project references", () => {
     );
     db.prepare("DELETE FROM knowledge WHERE session_id = ?").run(sessionIds[0][0]);
     db.exec("PRAGMA foreign_keys = ON");
+    // As on a computer that never had the item, not one that deleted it.
+    db.exec("DELETE FROM deletion_record");
     const preview = destination.previewProjectDataImport({ bundle: file });
     expect(preview.knowledgeSessionCleared).toBeUndefined();
     expect(

@@ -486,6 +486,112 @@ function walkSeqBackfillSql(table: string, order: string): string {
   WHERE singleton = 1;`;
 }
 
+export const DELETION_RECORD_VERSION = 91;
+
+/** The tables whose rows are deleted by themselves or with a project; every other row goes with a parent the file names. */
+const RECORDED_TABLES = [
+  "projects",
+  "sessions",
+  "knowledge",
+  "knowledge_pages",
+  "knowledge_candidate_requests",
+  "report_synthesis_requests",
+  "metadata_backfill_requests",
+  "outstanding_cleanup_requests",
+  "agent_review_requests",
+  "report_summary_replacements",
+  "report_summaries",
+];
+
+/**
+ * The references a deletion can empty. `said`: those that belong to a review (what it promoted to, which request asked
+ * for it), with the columns every review writes: a review that leaves one empty says so, and the kept value goes.
+ * Not the texts, which `db:redact` rewrites without a review.
+ */
+const CLEARABLE_REFERENCES: ReadonlyArray<{
+  table: string;
+  stamps: readonly StampColumn[];
+  columns: readonly string[];
+  said?: { columns: readonly string[]; review: readonly string[] };
+}> = [
+  { table: "knowledge", stamps: ["walk_seq", "change_seq"], columns: ["session_id", "supersedes_id"] },
+  {
+    table: "session_decisions",
+    stamps: [],
+    columns: ["knowledge_id", "review_request_id"],
+    said: {
+      columns: ["knowledge_id", "review_request_id"],
+      review: ["review_status", "reviewed_by", "reviewed_at"],
+    },
+  },
+  {
+    table: "knowledge_candidates",
+    stamps: ["walk_seq"],
+    columns: ["session_id", "knowledge_id", "review_request_id"],
+    said: {
+      columns: ["knowledge_id", "review_request_id"],
+      review: ["status", "reviewed_by", "decided_at"],
+    },
+  },
+  { table: "knowledge_pages", stamps: ["walk_seq"], columns: ["checked_through_session_id"] },
+];
+
+/**
+ * `deletion_record` and `cleared_refs` (`deletion-record.ts`). An AFTER DELETE trigger writes the first, so a cascade
+ * records what it takes. It upserts rather than names a conflict policy: inside a foreign-key action SQLite takes the
+ * outer statement's instead. `deletion_scope` names the project being deleted while its rows go.
+ */
+const DELETION_RECORD_SQL = `
+  CREATE TABLE deletion_scope (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT);
+  INSERT INTO deletion_scope (singleton) VALUES (1);
+  CREATE TABLE deletion_record (
+    tbl TEXT NOT NULL, id TEXT NOT NULL, with_project TEXT, key_hash TEXT, PRIMARY KEY (tbl, id)
+  ) WITHOUT ROWID;
+  CREATE TABLE cleared_refs (
+    tbl TEXT NOT NULL, id TEXT NOT NULL, col TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (tbl, id, col)
+  ) WITHOUT ROWID;
+  INSERT INTO deletion_record (tbl, id)
+    SELECT DISTINCT 'sessions', session_id FROM session_deletion_audit WHERE session_id NOT IN (SELECT id FROM sessions)
+    UNION ALL
+    SELECT DISTINCT 'knowledge_pages', page_id FROM knowledge_page_deletion_audit
+      WHERE page_id NOT IN (SELECT id FROM knowledge_pages);
+  ${RECORDED_TABLES.map(
+    (table) => `CREATE TRIGGER trg_deleted_${table} AFTER DELETE ON ${table} BEGIN
+    INSERT INTO deletion_record (tbl, id, with_project)
+      VALUES ('${table}', OLD.id, ${table === "projects" ? "NULL" : "(SELECT project_id FROM deletion_scope)"})
+      ON CONFLICT (tbl, id) DO UPDATE SET with_project = excluded.with_project, key_hash = NULL;
+  END;`,
+  ).join("\n  ")}
+  ${CLEARABLE_REFERENCES.map(({ table, stamps, columns, said }) => {
+    const update = (kind: string, of: readonly string[], when: string, gone: string) => {
+      const sql = `CREATE TRIGGER trg_ref_${kind}_${table} AFTER UPDATE OF ${of.join(", ")} ON ${table} WHEN ${when} BEGIN
+    DELETE FROM cleared_refs WHERE tbl = '${table}' AND id = NEW.id AND (${gone});
+  END`;
+      return stamps.length > 0 ? businessTriggerSql(sql, stamps) : `${sql};`;
+    };
+    return [
+      `CREATE TRIGGER trg_ref_gone_${table} AFTER DELETE ON ${table} BEGIN
+    DELETE FROM cleared_refs WHERE tbl = '${table}' AND id = OLD.id;
+  END;`,
+      update(
+        "set",
+        columns,
+        columns.map((column) => `NEW.${column} IS NOT NULL`).join(" OR "),
+        columns.map((column) => `(col = '${column}' AND NEW.${column} IS NOT NULL)`).join(" OR "),
+      ),
+      ...(said
+        ? [
+            update(
+              "said",
+              said.review,
+              said.review.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR "),
+              said.columns.map((column) => `col = '${column}'`).join(" OR "),
+            ),
+          ]
+        : []),
+    ].join("\n  ");
+  }).join("\n  ")}`;
+
 interface StampedTable {
   readonly table: string;
   /** Every stamp the table carries after this migration. */
@@ -3256,6 +3362,11 @@ const MIGRATIONS: SchemaMigration[] = [
     before: settleStoredLinks,
     sql: `CREATE UNIQUE INDEX idx_session_links_pair
       ON session_links(min(session_id, related_session_id), max(session_id, related_session_id))`,
+  },
+  {
+    version: DELETION_RECORD_VERSION,
+    name: "deletion-record",
+    sql: DELETION_RECORD_SQL,
   },
 ];
 

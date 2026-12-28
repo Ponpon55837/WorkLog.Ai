@@ -153,8 +153,8 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     bring(a, b, path, file(b), "newer-wins");
     expect(rows(a, cited)).toEqual([{ review_status: "confirmed", review_request_id: asked.request.id }]);
 
-    // `merge` changes no row, and still fills the citation the row lacks.
-    expect(bring(b, a, path, file(a), "merge").updates.session_decisions).toBe(1);
+    // The rows are the same, and the citation comes back with the request it names.
+    expect(bring(b, a, path, file(a), "merge").updates.session_decisions ?? 0).toBe(0);
     expect(rows(b, cited)).toEqual([{ review_status: "confirmed", review_request_id: asked.request.id }]);
     expect(bring(b, a, path, file(a), "merge").changed).toBe(false);
   });

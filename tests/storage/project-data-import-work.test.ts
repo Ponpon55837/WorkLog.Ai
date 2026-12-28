@@ -78,12 +78,10 @@ afterAll(() => {
 
 // The same file twice as large, on one machine or another: these are counts, so a slow runner cannot move them.
 describe.each(OPERATIONS)("%s of a file already stored", (operation) => {
-  it("runs one more statement for each more Session of the file, and no other", () => {
+  it("runs no more statements for a larger file", () => {
     const [small, large] = pair(operation);
     expect(large.fileRows).toBeGreaterThan(1.9 * small.fileRows);
-    // The citation rule inserts each Session of the file into a temporary table, one statement each, to hold no list in
-    // memory.
-    expect(large.totals.executions - small.totals.executions).toBe(large.fileSessions - small.fileSessions);
+    expect(large.totals.executions).toBe(small.totals.executions);
   });
 
   it("reads each row of the file three times, and each Session once more", () => {

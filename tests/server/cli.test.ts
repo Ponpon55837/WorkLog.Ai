@@ -430,6 +430,27 @@ describe("database maintenance CLI", () => {
     expect(existsSync(newRoot)).toBe(false);
   });
 
+  it("names a project deleted here and puts it back with --take-back, by name or id", async () => {
+    const root = createRoot();
+    const source = createStore();
+    const { project, finalized } = createPortableProject(source, root);
+    const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+    writeFileSync(join(root, "portable.json"), JSON.stringify(bundle));
+    const destination = new WorkIntelligenceStore(join(root, "destination.sqlite"));
+    stores.push(destination);
+    destination.importProjectData({ bundle });
+    destination.deleteProject(project.id, project.name);
+
+    const messages = { log: [] as string[], error: [] as string[] };
+    const deps = dependencies(destination, root, messages, async () => true);
+    expect(await runDatabaseCli(["import", "portable.json", "--dry-run"], deps)).toBe(0);
+    expect(messages.log.join("\n")).toContain(`--take-back ${project.id}`);
+    expect(await runDatabaseCli(["import", "portable.json", "--take-back", "no such project"], deps)).toBe(1);
+    expect(destination.listProjects()).toEqual([]);
+    expect(await runDatabaseCli(["import", "portable.json", "--take-back", project.name], deps)).toBe(0);
+    expect(destination.getSessionById(finalized.session.id)?.id).toBe(finalized.session.id);
+  });
+
   it("imports with the newer-wins strategy, reuses the local root, and prints grouped counts", async () => {
     const root = createRoot();
     const source = createStore();

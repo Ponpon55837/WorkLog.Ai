@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { DeleteSessionResult, SessionDeletionCounts } from "@work-intelligence/core";
+import { keepReferencesTo, recordSessionKey } from "./deletion-record.js";
 import { shrinkReviewBases } from "./knowledge-page-progress.js";
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
@@ -30,7 +31,7 @@ export class SessionDeletionError extends Error {
   }
 }
 
-type SessionStateRow = { id: string; project_id: string; voided_at: string | null };
+type SessionStateRow = { id: string; project_id: string; idempotency_key: string; voided_at: string | null };
 type CountRow = { count: number };
 /** Closes an open request of a kind once its remaining items leave nothing to wait for. */
 type SettleRequest = (requestId: string, at: string) => void;
@@ -117,6 +118,7 @@ export class SessionDeletionService {
           .prepare("DELETE FROM agent_read_audit_records WHERE record_type = 'session' AND record_id = ?")
           .run(sessionId);
         this.db.prepare("DELETE FROM void_audit WHERE session_id = ?").run(sessionId);
+        keepReferencesTo(this.db, sessionId);
         // Clear references that keep their rows here, not through ON DELETE SET NULL: inside an FK action SQLite
         // drops the search triggers' OR IGNORE, so an already-dirty Knowledge row would abort the delete.
         this.db.prepare("UPDATE knowledge SET session_id = NULL WHERE session_id = ?").run(sessionId);
@@ -135,6 +137,7 @@ export class SessionDeletionService {
         shrinkReviewBases(this.db, session.project_id, sessionId);
         // Everything else cascades with the Session row.
         this.db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
+        recordSessionKey(this.db, sessionId, session.project_id, session.idempotency_key);
         forgetSeenSession(this.db, session.project_id, sessionId);
 
         const deletedAt = nowIso();
@@ -171,8 +174,9 @@ export class SessionDeletionService {
 
   /** Re-run inside the transaction: the Session may have been restored or cited since the first check. */
   private assertDeletable(sessionId: string): SessionStateRow {
-    const session = this.db.prepare("SELECT id, project_id, voided_at FROM sessions WHERE id = ?").get(sessionId) as
-      SessionStateRow | undefined;
+    const session = this.db
+      .prepare("SELECT id, project_id, idempotency_key, voided_at FROM sessions WHERE id = ?")
+      .get(sessionId) as SessionStateRow | undefined;
     if (!session) {
       throw new SessionDeletionError("session_not_found");
     }

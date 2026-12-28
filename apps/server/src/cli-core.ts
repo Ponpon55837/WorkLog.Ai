@@ -90,7 +90,7 @@ const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
     valued: ["--project", "--session", "--before", "--field"],
   },
   export: { flags: ["--all"], valued: ["--project", "--out"] },
-  import: { flags: ["--dry-run"], valued: ["--project", "--remap-root", "--strategy"] },
+  import: { flags: ["--dry-run"], valued: ["--project", "--remap-root", "--strategy", "--take-back"] },
   restore: { valued: ["--remap-root"] },
 };
 
@@ -294,6 +294,7 @@ function readPortableImport(source: string, directory: string, language: Display
 /** The import options as they were typed: a project is still a name or an id. */
 interface ImportChoices {
   project: string | undefined;
+  takeBack: readonly string[];
   strategy: ProjectDataImportStrategy | undefined;
   remap: ProjectPathRemap[];
 }
@@ -305,11 +306,11 @@ function importChoices(values: ReadonlyMap<string, readonly string[]>, language:
   const strategy = strategyValues[0] as ProjectDataImportStrategy | undefined;
   if (strategy && !PROJECT_DATA_IMPORT_STRATEGIES.includes(strategy)) fail(CLI_TEXT.strategyValues[language]());
   const remap = (values.get("--remap-root") ?? []).map((value) => parseRemap(value, language));
-  return { project: projectValues[0], strategy, remap };
+  return { project: projectValues[0], takeBack: values.get("--take-back") ?? [], strategy, remap };
 }
 
 function importOptions(
-  { project, strategy, remap }: ImportChoices,
+  { project, takeBack, strategy, remap }: ImportChoices,
   bundle: ProjectDataImportInput["bundle"],
   language: DisplayLanguage,
 ): Omit<ProjectDataImportInput, "bundle"> {
@@ -318,6 +319,7 @@ function importOptions(
     ...(project ? { projectId: findProjectId(fileProjects, project, language) } : {}),
     ...(remap.length > 0 ? { remap } : {}),
     ...(strategy ? { strategy } : {}),
+    ...(takeBack.length > 0 ? { takeBack: takeBack.map((value) => findProjectId(fileProjects, value, language)) } : {}),
   };
 }
 
@@ -351,6 +353,7 @@ function printImportPreview(
       ? CLI_TEXT.folderFound[language]()
       : CLI_TEXT.folderNotFound[language]();
     log(CLI_TEXT.projectLocation[language](project.name, project.sourceRootPath, project.rootPath, status));
+    if (project.deletedHere) log(CLI_TEXT.projectDeletedHere[language](project.name, project.id));
   }
   const { additions, skipped, conflicts, updates, keptLocal, renumbered } = preview;
   log(CLI_TEXT.importCounts[language](totalCounts(additions), totalCounts(skipped), totalCounts(conflicts)));

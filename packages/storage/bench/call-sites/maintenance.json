@@ -5,6 +5,7 @@
   "packages/storage/src/backup.ts": "Writing, checking and restoring a backup copy.",
   "packages/storage/src/database-lineage.ts": "Tells which copy of the database a backup came from, for its comparison and restore.",
   "packages/storage/src/database-maintenance.ts": "The repair command: integrity check, reindex, reclaiming space.",
+  "packages/storage/src/deletion-record.ts": "What a permanent deletion leaves behind, read and written by deletions, imports and exports alone.",
   "packages/storage/src/file-rewrite.ts": "Rewrites the file after a permanent deletion or a redaction, so removed text leaves it.",
   "packages/storage/src/knowledge-own-session.ts": "A repair of citations, run by the upgrade that needs it and by an import of older data.",
   "packages/storage/src/knowledge-page-deletion-service.ts": "Permanent deletion of a Knowledge page.",

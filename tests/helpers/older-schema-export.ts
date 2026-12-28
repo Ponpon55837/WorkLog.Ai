@@ -34,9 +34,19 @@ export function withExportColumnsOf<T>(db: DatabaseSync, read: () => T): T {
     "source_marks_json",
   ].filter((column) => !pageColumns.has(column));
   for (const column of added) db.exec(`ALTER TABLE knowledge_pages ADD COLUMN ${column} TEXT`);
+  const noRecord = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'cleared_refs'").get();
+  if (noRecord) db.exec("CREATE TABLE cleared_refs (tbl TEXT, id TEXT, col TEXT, value TEXT)");
   try {
-    return read();
+    const file = read();
+    // The release of that schema wrote its own version, which an import goes by.
+    if (file && typeof file === "object" && "schemaVersion" in file) {
+      file.schemaVersion = (
+        db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as { version: number }
+      ).version;
+    }
+    return file;
   } finally {
+    if (noRecord) db.exec("DROP TABLE cleared_refs");
     for (const column of added) db.exec(`ALTER TABLE knowledge_pages DROP COLUMN ${column}`);
     for (const [table, columns] of original) lists[table] = columns;
   }

@@ -62,7 +62,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 88 adds a column to \`change_revisions\`, which an older schema has not.
     (88, 'file-rewrite-debt', 'fixture'),
     -- Migration 89 reads and indexes the links, which this fixture has not.
-    (89, 'one-link-per-pair', 'fixture')`);
+    (89, 'one-link-per-pair', 'fixture'),
+    -- Migration 91 puts triggers on tables and columns an older schema has not.
+    (91, 'deletion-record', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);

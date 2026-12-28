@@ -98,7 +98,7 @@ const CLOSE_ARRAY = 0x5d;
 /** Some editors write it; JSON.parse of a decoded string never sees it. */
 const UTF8_BOM = [0xef, 0xbb, 0xbf];
 const KNOWN_TABLES: ReadonlySet<string> = new Set(PROJECT_DATA_TABLES);
-const REQUEST_KEY_ORDER = ["bundle", "projectId", "remap", "strategy"];
+const REQUEST_KEY_ORDER = ["bundle", "projectId", "remap", "strategy", "takeBack"];
 const BUNDLE_KEY_ORDER = ["format", "formatVersion", "schemaVersion", "exportedAt", "scope", "tables"];
 
 function isSpace(byte: number): boolean {

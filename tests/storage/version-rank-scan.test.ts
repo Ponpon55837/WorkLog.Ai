@@ -53,6 +53,7 @@ const LEDGER: Record<string, Classification[]> = {
   "database-redaction.ts ${table} text": [MASKING],
   "database-redaction.ts sessions redaction_count": [LOCAL],
   "database-redaction.ts sessions work_summary_json": [MASKING],
+  "deletion-record.ts ${table} $": [exempt("the citation the row had before its target was deleted: the same value")],
   "diagram-service.ts session_diagrams title": [advances("replace diagrams")],
   "diagram-service.ts session_diagrams voided_at": [advances("void diagram", "restore diagram")],
   "knowledge-candidates.ts knowledge_candidate_requests status": [

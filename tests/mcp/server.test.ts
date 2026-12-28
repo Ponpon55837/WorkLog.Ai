@@ -918,8 +918,8 @@ describe("Work Intelligence MCP server", () => {
     // Another process has the file for itself while this MCP server starts, and the first call has an upgrade to do.
     const old = new DatabaseSync(databasePath);
     // Migrations 58, 59, 82, 83 and 86 index migration 55's `walk_seq` columns, and a trigger of 85 names a table of 76,
-    // so they are undone first.
-    for (const version of [86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
+    // so they are undone first, as is 91, which names a column of 85.
+    for (const version of [91, 86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
     undoSchemaMigration(old, 76);
     undoSchemaMigration(old, 59);
     undoSchemaMigration(old, 58);

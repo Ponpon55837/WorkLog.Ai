@@ -112,11 +112,13 @@ export const CLI_TEXT = {
   --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
   --dry-run                         只顯示預覽，不寫入資料`,
     "en-US": () => `import options:
   --project <name or id>             import only this project from the file; all by default
   --remap-root <old path>=<new path> replace a path prefix when changing computers (repeatable); the same project ID keeps the local path automatically
   --strategy <merge|newer-wins>     merge only adds (default); newer-wins overwrites with the newer one when the same ID differs, and keeps the local one if it is newer
+  --take-back <name or id>          put back a project permanently deleted here (repeatable); records deleted by themselves stay out
   --dry-run                         only show the preview; write nothing`,
   },
   restoreOptions: {
@@ -242,6 +244,12 @@ The repair also updates the database, and this is not a place to update one: it 
       `位置：${name} | 匯出路徑 ${source} | 套用路徑 ${target} | ${status}`,
     "en-US": (name: string, source: string, target: string, status: string) =>
       `Location: ${name} | exported path ${source} | applied path ${target} | ${status}`,
+  },
+  projectDeletedHere: {
+    "zh-TW": (name: string, id: string) =>
+      `「${name}」已在這台永久刪除，不會匯入。要放回來，請加上 --take-back ${id}；單獨刪除的紀錄不會一起回來。`,
+    "en-US": (name: string, id: string) =>
+      `“${name}” was permanently deleted here and is not imported. To put it back, add --take-back ${id}; records deleted by themselves stay out.`,
   },
   importCounts: {
     "zh-TW": (added: number, skipped: number, conflicts: number) =>
