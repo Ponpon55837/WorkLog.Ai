@@ -3412,7 +3412,7 @@ export class WorkIntelligenceStore {
       // writes no fact; derived data is caught up at most once) looks them up again.
       runAfterImmediateTransaction(this.db, () => {
         try {
-          this.knowledgePageList.catchUp();
+          this.knowledgePageList.catchUpFor(session.projectId);
           if (somePageWaits(this.knowledgePageList, session.projectId))
             result.knowledgePageMaintenanceHint = PAGE_WAITS_HINT;
         } catch {

@@ -120,6 +120,28 @@ describe("the reminder of a finalize and the startup context's list of pages", (
     expect(opened.listed()).toEqual(waits ? [SLUG] : []);
   });
 
+  it("takes the write lock once in a project without a page, however far behind the page state is", () => {
+    const { store, db, source } = world();
+    store.setSessionVoid({ sessionId: source, voided: true, reason: "x" });
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-no-page-")));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const bare = store.addProject("Fictional Meadow", root);
+    store.updateProject(bare.id, { status: "tracked" });
+    const { value, totals } = withReadProbe(db, () =>
+      store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: "bare",
+        title: "Session bare",
+        summary: "Synthetic bare.",
+        changedFiles: [PATH],
+        verification: { status: "passed" },
+      }),
+    );
+    expect(value).toMatchObject({ outcome: "finalized", session: { projectId: bare.id } });
+    expect(value).not.toHaveProperty("knowledgePageMaintenanceHint");
+    expect(totals.writeLock?.transactions).toBe(1);
+  });
+
   it("costs a new Session the same whatever number of pages the project has", () => {
     const costOf = (pages: number) => {
       const { store, db, finalize } = world();

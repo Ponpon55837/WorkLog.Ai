@@ -198,6 +198,17 @@ export class KnowledgePageList {
     });
   }
 
+  /**
+   * The catch-up of an answer that says nothing but whether pages of this project wait. In a project without a page none
+   * does, however far behind the state is, so such a save does not ask for the write lock a second time.
+   */
+  public catchUpFor(projectId: string): void {
+    const page = this.db
+      .prepare(`SELECT 1 FROM ${throughIndex("idx_knowledge_pages_project_slug", "k")} WHERE k.project_id = ? LIMIT 1`)
+      .get(projectId);
+    if (page) this.catchUp();
+  }
+
   /** The pages that need an update as the startup context names them. */
   public pendingRequests(
     projectId: string | undefined,
