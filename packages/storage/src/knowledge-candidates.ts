@@ -68,9 +68,10 @@ import {
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
 import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
-import { failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
+import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
 import {
@@ -831,8 +832,7 @@ export class KnowledgeCandidateService {
       }
       projectId = decision.project.id;
     }
-    this.recoverStale();
-    const parameters = projectId ? [projectId] : [];
+    this.recoverStale(projectId);
     const page = readCandidatePage(
       this.db,
       { projectId, status: input.status ?? "proposed", ...(input.reviewedBy ? { reviewedBy: input.reviewedBy } : {}) },
@@ -843,11 +843,7 @@ export class KnowledgeCandidateService {
     const listed = { outcome: "knowledge_candidates" as const, items, completeness: page.completeness };
     // A cursor call continues the list alone; the total, the open requests and the backlog belong to the first page.
     if (input.cursor) return listed;
-    const openRequests = (
-      this.db
-        .prepare(`${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC`)
-        .all(...parameters) as RequestRow[]
-    ).map(toRequest);
+    const openRequests = this.toldOpenRequests(projectId);
     const backlog = this.listedBacklogs.get(projectId ?? "", () =>
       summarizeBacklogByProject(loadUncoveredBacklogSessions(this.db, projectId)).filter(
         (counts) => counts.highValueSessions > 0,
@@ -870,12 +866,19 @@ export class KnowledgeCandidateService {
   }
 
   public openRequests(projectId?: string, limit = 5): KnowledgeCandidateRequest[] {
-    this.recoverStale();
-    return (
-      this.db
-        .prepare(`${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC LIMIT ?`)
-        .all(...(projectId ? [projectId] : []), limit) as RequestRow[]
-    ).map(toRequest);
+    this.recoverStale(projectId);
+    return this.toldOpenRequests(projectId, limit);
+  }
+
+  /** The open requests, newest first by (requested_at, id). One that stalled is open still, so the marking moves none in or out. */
+  private toldOpenRequests(projectId?: string, limit = -1): KnowledgeCandidateRequest[] {
+    return runReadTransaction(this.db, () => {
+      const { row: asMarked } = asMarkedAt(this.db, CANDIDATE_REQUESTS, { projectId });
+      const rows = this.db
+        .prepare(`${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC, r.id DESC LIMIT ?`)
+        .all(...(projectId ? [projectId] : []), limit) as RequestRow[];
+      return rows.map((row) => toRequest(asMarked(row)));
+    });
   }
 
   public contextBacklog(projectId: string, now = Date.now()): KnowledgeCandidateBacklog | undefined {
@@ -1163,7 +1166,7 @@ export class KnowledgeCandidateService {
     return row ? toCandidate(row) : undefined;
   }
 
-  private recoverStale(): void {
-    failStalledRequests(this.db, CANDIDATE_REQUESTS);
+  private recoverStale(projectId?: string): void {
+    failStalledRequests(this.db, CANDIDATE_REQUESTS, { projectId });
   }
 }

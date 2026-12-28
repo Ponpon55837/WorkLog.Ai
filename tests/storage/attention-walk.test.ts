@@ -344,6 +344,28 @@ describe("the waiting list read page by page", () => {
     expect(walkAll(walk, { limit: 50, view: "suppressed" }).items).toHaveLength(5_000);
   });
 
+  it("reads for one kind only what is put away of it, however much is of others", () => {
+    const measured = [10, 1_000].map((others) => {
+      const world = new AttentionWorld(db, truth, 17);
+      const projectId = world.project();
+      world.project();
+      manyDecisions(projectId, others, 1);
+      const seen = seenRevisionOf({ own: [], related: [] });
+      db.prepare(
+        `INSERT INTO attention_preferences
+           (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
+         SELECT 'a' || id, project_id, 'decision', id, ?, 'hidden', 1, ? FROM session_decisions`,
+      ).run(seen, instant(900));
+      settleAttention(db);
+      return [{ projectId }, {}].map((scope) => {
+        const { value, totals } = withReadProbe(db, () => pageOf(walkAt(world), { ...scope, kind: "metadata" }));
+        expect(value).toMatchObject({ items: [], total: 0, suppressedCount: 0 });
+        return { rows: totals.rows, steps: totals.vmSteps };
+      });
+    });
+    expect(measured[1]).toEqual(measured[0]);
+  });
+
   it("lists 4,000 decisions of one millisecond once each, at the same work per page wherever it stands", () => {
     const world = new AttentionWorld(db, truth, 12);
     const query = { projectId: world.project(), kind: "decision" } as const;
