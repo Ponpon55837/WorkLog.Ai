@@ -33,7 +33,7 @@ import type {
 import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
-import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
+import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";

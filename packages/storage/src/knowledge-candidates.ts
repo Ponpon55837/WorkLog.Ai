@@ -67,7 +67,7 @@ import {
   resolveStoredOverlaps,
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
-import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
+import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";

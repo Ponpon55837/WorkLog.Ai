@@ -76,7 +76,7 @@ import {
   parseStoredOverlaps,
   resolveStoredOverlaps,
 } from "./knowledge-candidate-overlap.js";
-import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
+import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";

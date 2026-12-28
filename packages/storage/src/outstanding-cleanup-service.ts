@@ -39,7 +39,7 @@ import {
 } from "@work-intelligence/core";
 import { CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT, CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
-import { openStatusSql } from "./request-merge.js";
+import { openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { createPageInfo } from "./pagination.js";

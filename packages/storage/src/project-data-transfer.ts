@@ -109,8 +109,8 @@ import {
   planRequestEffects,
   REQUEST_DERIVED_FIELDS,
   type RequestEffect,
-  type RequestTable,
 } from "./request-merge.js";
+import type { RequestTable } from "./request-statuses.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
