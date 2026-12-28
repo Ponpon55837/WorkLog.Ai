@@ -144,6 +144,11 @@ describe("an export of requests that stalled", () => {
         const untouched = stored(store.databaseHandle);
 
         const direct = await exported(file, root, scope, "direct");
+        // The API's own connection can write, and its export must not either.
+        expect(JSON.stringify(store.exportProjectData(scope))).toBe(direct);
+        const written = join(root, "store.json");
+        store.writeProjectDataExport(scope, written);
+        expect(readFileSync(written, "utf8")).toBe(direct);
         expect(stored(store.databaseHandle)).toEqual(untouched);
 
         readEveryQueue(store, tracked.id);
