@@ -263,11 +263,7 @@ describe("the basic report's Markdown follows the language", () => {
       sourceSessionIds: [],
     };
 
-    const content = new ReportBuilder().toMarkdown(
-      cut,
-      [],
-      language,
-    );
+    const content = new ReportBuilder().toMarkdown(cut, [], language);
 
     for (const line of expected) expect(content).toContain(line);
   });

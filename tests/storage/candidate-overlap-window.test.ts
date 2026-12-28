@@ -243,7 +243,7 @@ describe("candidates.overlap (#659)", () => {
         },
       ],
     });
-    const compared = statements.findLastIndex((sql) => sql.includes("octet_length(k.body)"));
+    const compared = statements.map((sql) => sql.includes("octet_length(k.body)")).lastIndexOf(true);
     const locked = statements.findIndex((sql) => /BEGIN IMMEDIATE/i.test(sql));
     expect(compared).toBeGreaterThanOrEqual(0);
     expect(locked).toBeGreaterThan(compared);

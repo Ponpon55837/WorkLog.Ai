@@ -101,7 +101,7 @@ describe("a report of more Sessions than it lists", () => {
       expect(risk.sourceSessionIds).toHaveLength(200);
       expect(risk.detail).toMatch(/^201 個 Session/);
     }
-    expect(report.projects.map((project) => project.sessionCount).toSorted((a, b) => a - b)).toEqual([41, 160]);
+    expect(report.projects.map((project) => project.sessionCount).sort((a, b) => a - b)).toEqual([41, 160]);
 
     const exported = f.store.exportReport({ ...DAY, format: "markdown" });
     if (exported.outcome !== "report_export") throw new Error(exported.outcome);
@@ -126,12 +126,12 @@ describe("a report of more Sessions than it lists", () => {
       const counted = Object.fromEntries(
         report.risks
           .filter(({ kind }) => kind !== "hotspot")
-          .map((risk) => [risk.label, { count: risk.sourceSessionCount, ids: risk.sourceSessionIds.toSorted() }]),
+          .map((risk) => [risk.label, { count: risk.sourceSessionCount, ids: [...risk.sourceSessionIds].sort() }]),
       );
       const expected = Object.fromEntries(
         Object.entries(expectedRisks(seeded))
           .filter(([, ids]) => ids.length > 0)
-          .map(([label, ids]) => [label, { count: ids.length, ids: ids.filter((id) => listed.has(id)).toSorted() }]),
+          .map(([label, ids]) => [label, { count: ids.length, ids: ids.filter((id) => listed.has(id)).sort() }]),
       );
       expect(counted, `${total} Sessions`).toEqual(expected);
       for (const project of report.projects)
@@ -140,7 +140,7 @@ describe("a report of more Sessions than it lists", () => {
         seeded
           .filter((session) => session.startedEarlier)
           .map(({ id }) => id)
-          .toReversed(),
+          .reverse(),
       );
     }
   });
