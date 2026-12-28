@@ -14,7 +14,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
+import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+// @ts-expect-error the bundler options live in a plain .mjs script with no declaration file
+import { bundleOptions } from "../../scripts/build-plugin.mjs";
 import { hookSandbox } from "../helpers/hook-sandbox.js";
 import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.js";
 
@@ -37,6 +40,10 @@ const SKILL_GUIDES = readdirSync(join(repositoryRoot, ".agents/skills/work-intel
   .sort()
   .map((name) => `references/${name}`);
 const REPORT_WRITING_FILES = ["SKILL.md", "references/en.md", "references/zh-TW.md"];
+/** A hook is a new process for every message, so what it loads is what it costs: the gate and the database read. */
+const NOT_FOR_A_HOOK =
+  /node_modules\/|packages\/schema\/src\/(?!git-facts\.ts)|packages\/core\/src\/index\.ts|packages\/storage\/src\/(?:store|[^/]*-service)\.ts/;
+const HOOK_CEILING_BYTES = 170_000;
 let output: string;
 
 function testTemporaryRoot(): string {
@@ -107,6 +114,37 @@ function zipEntry(zip: Buffer, name: string): Buffer {
   const compressedSize = zip.readUInt32LE(headerAt + 18);
   const dataAt = nameAt + zip.readUInt16LE(headerAt + 26) + zip.readUInt16LE(headerAt + 28);
   return inflateRawSync(zip.subarray(dataAt, dataAt + compressedSize));
+}
+
+/** The source modules a process has loaded once the entry's shell has imported its main: every static import from there. */
+async function loadedAtStart(entry: string): Promise<{ modules: string[]; bytes: number }> {
+  const options = bundleOptions as Record<string, unknown>;
+  const { metafile } = await build({
+    ...options,
+    absWorkingDir: repositoryRoot,
+    entryPoints: [`apps/mcp/src/${entry}.ts`],
+    outdir: join(repositoryRoot, "virtual"),
+    write: false,
+    metafile: true,
+    logLevel: "silent",
+  });
+  const outputs = metafile.outputs;
+  const shell = Object.keys(outputs).find((path) => outputs[path]?.entryPoint === `apps/mcp/src/${entry}.ts`)!;
+  const loaded = new Set<string>();
+  const waiting = [shell];
+  while (waiting.length > 0) {
+    const path = waiting.pop()!;
+    if (loaded.has(path)) continue;
+    loaded.add(path);
+    for (const next of outputs[path]!.imports) {
+      if (!next.external && (next.kind === "import-statement" || path === shell)) waiting.push(next.path);
+    }
+  }
+  const chunks = [...loaded].map((path) => outputs[path]!);
+  return {
+    modules: chunks.flatMap((chunk) => Object.keys(chunk.inputs)),
+    bytes: chunks.reduce((sum, chunk) => sum + chunk.bytes, 0),
+  };
 }
 
 function copyPlugin(home: string): string {
@@ -291,4 +329,17 @@ describe("pnpm build:plugin", () => {
       rmSync(home, { recursive: true, force: true });
     }
   }, 60_000);
+});
+
+describe("what a started entry has loaded", () => {
+  it.each(["finalize-reminder", "codex-finalize-reminder"])(
+    "%s loads no validation library, schema, core barrel or service",
+    async (entry) => {
+      const { modules, bytes } = await loadedAtStart(entry);
+      expect(modules).toContain("packages/storage/src/database-open.ts");
+      expect(modules.filter((module) => NOT_FOR_A_HOOK.test(module))).toEqual([]);
+      expect(bytes).toBeLessThan(HOOK_CEILING_BYTES);
+    },
+    60_000,
+  );
 });

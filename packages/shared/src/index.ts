@@ -1,4 +1,5 @@
-import { localTimeZone, sliceWholeCharacters } from "@work-intelligence/core";
+import { localTimeZone } from "@work-intelligence/core/day-boundaries";
+import { sliceWholeCharacters } from "@work-intelligence/core/whole-characters";
 import { readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 export * from "./backup-name.js";
 export * from "./rename-retry.js";

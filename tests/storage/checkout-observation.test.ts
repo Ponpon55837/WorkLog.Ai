@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { locateFolder, worktreeNames } from "../../packages/storage/src/checkout-location.js";
 import { namedCommit, standingOf } from "../helpers/git-scope.js";
-import { isWorktreeName } from "../../packages/schema/src/index.js";
+import { isWorktreeName } from "../../packages/schema/src/git-facts.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 

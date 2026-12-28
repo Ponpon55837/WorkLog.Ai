@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from "n
 import { tmpdir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readInstant } from "@work-intelligence/core";
+import { readInstant } from "@work-intelligence/core/instant";
 import { truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import { openAttached } from "@work-intelligence/storage/database-open";
 import { followedCheckout } from "@work-intelligence/storage/followed-checkout";

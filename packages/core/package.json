@@ -10,6 +10,18 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./day-boundaries": {
+      "types": "./dist/day-boundaries.d.ts",
+      "import": "./dist/day-boundaries.js"
+    },
+    "./instant": {
+      "types": "./dist/instant.d.ts",
+      "import": "./dist/instant.js"
+    },
+    "./whole-characters": {
+      "types": "./dist/whole-characters.d.ts",
+      "import": "./dist/whole-characters.js"
     }
   },
   "scripts": {

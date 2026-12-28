@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { resolve, sep } from "node:path";
-import { readInstant } from "@work-intelligence/core";
+import { readInstant } from "@work-intelligence/core/instant";
 import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
   compactedSessionReminder,
