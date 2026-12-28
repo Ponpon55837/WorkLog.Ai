@@ -33,6 +33,8 @@ const destination = computed(() => {
       return t("attention.detail.toMetadata");
     case "knowledge_page":
       return t("attention.detail.toPage");
+    case "knowledge":
+      return answer.value?.kind === "knowledge_fork" ? t("attention.detail.openKnowledge") : "";
     case "outstanding":
       return answer.value?.kind === "outstanding" && answer.value.total > 1
         ? t("attention.detail.toProjectOutstanding", { count: answer.value.total })
@@ -117,6 +119,11 @@ onBeforeUnmount(() => detailStore.show(null));
         />
       </section>
     </template>
+
+    <section v-else-if="answer?.kind === 'knowledge_fork'" class="attention-detail__panel" data-testid="attention-fork">
+      <h3>{{ t("attention.detail.written") }}</h3>
+      <p class="attention-detail__text">{{ answer.replaced.body }}</p>
+    </section>
 
     <template v-else-if="answer?.kind === 'knowledge_page'">
       <p class="attention-detail__text">{{ answer.page.question }}</p>

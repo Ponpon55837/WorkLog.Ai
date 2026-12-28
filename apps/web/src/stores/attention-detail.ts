@@ -31,6 +31,8 @@ type AttentionContent =
       /** Why it is not told yet whether later work put it in doubt. */
       pending?: PendingReason;
     }
+  /** What several rules replaced: an archived record, which nobody confirms or rewrites. */
+  | { kind: "knowledge_fork"; replaced: KnowledgeRecord }
   | { kind: "knowledge_page"; page: KnowledgePageRecord }
   | { kind: "outstanding"; items: OutstandingItem[]; total: number; source?: SessionDetail }
   | { kind: "synthesis"; request: ReportSynthesisRequest }
@@ -62,7 +64,8 @@ function isOpen(status: string): boolean {
 
 /** One entry per pointer, shared by the reader and by a list row that reads ahead for its title. */
 export function attentionDetailKey(item: AttentionItem | null): string[] {
-  return [...queryKeys.attention.detail, item?.kind ?? "", item?.sourceId ?? "", item?.projectId ?? ""];
+  const { kind = "", sourceId = "", projectId = "", reason = "" } = item ?? {};
+  return [...queryKeys.attention.detail, kind, sourceId, projectId, reason];
 }
 
 async function read(item: AttentionItem, projectRoot: string, signal: AbortSignal): Promise<AttentionAnswer> {
@@ -76,8 +79,10 @@ async function read(item: AttentionItem, projectRoot: string, signal: AbortSigna
   if (kind === "knowledge") {
     const result = await client.getKnowledgeHistory(sourceId, { projectRoot, limit: 1 }, signal);
     if (result.outcome === "skipped") return off;
-    if (result.outcome !== "knowledge_history" || result.knowledge.status !== "active") return gone;
+    if (result.outcome !== "knowledge_history") return gone;
     const { knowledge } = result;
+    if (item.reason === "forked") return { kind: "knowledge_fork", replaced: knowledge };
+    if (knowledge.status !== "active") return gone;
     const laterId = knowledge.review?.sessionId ?? knowledge.possiblyStale?.sessionId;
     const [later, source] = await Promise.all([
       laterId ? readWork(laterId, signal) : undefined,
