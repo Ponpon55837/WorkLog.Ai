@@ -279,4 +279,15 @@ describe("the counts of every project", () => {
     for (const [index, { sql, vmSteps }] of after.reads.entries())
       expect(Math.abs((vmSteps ?? 0) - (before.reads[index]!.vmSteps ?? 0)), sql).toBeLessThanOrEqual(4);
   });
+
+  // Both ends of a link are conditions an index could answer, and by both of them it is asked for every pair of Sessions.
+  it("finds the links by one lookup for each Session, and none for each pair", () => {
+    const { reads } = observeReads(store.databaseHandle, () => store.exportProjectData({ projectIds }));
+    const links = reads.filter(({ sql }) => / FROM session_links /.test(sql));
+    expect(links.length).toBeGreaterThan(0);
+    for (const { sql, plan } of links) {
+      expect(plan, sql).toMatch(/SEARCH session_links USING .*\(session_id=\?\)/);
+      expect(plan, sql).not.toContain("related_session_id=?");
+    }
+  });
 });

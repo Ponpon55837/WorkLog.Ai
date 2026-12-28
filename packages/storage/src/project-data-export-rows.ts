@@ -49,8 +49,9 @@ export function isFoundBy(table: ProjectDataTable, column: string): boolean {
 
 function conditionOf(table: ProjectDataTable): string {
   if (table === "projects") return `id IN ${JSON_IDS}`;
+  // `+` leaves one index lookup for each Session and none for each pair of them.
   if (table === "session_links")
-    return `session_id IN ${SESSIONS_OF_PROJECTS} AND related_session_id IN ${SESSIONS_OF_PROJECTS}`;
+    return `session_id IN ${SESSIONS_OF_PROJECTS} AND +related_session_id IN ${SESSIONS_OF_PROJECTS}`;
   if (OF_SESSION.has(table)) return `session_id IN ${SESSIONS_OF_PROJECTS}`;
   const by = FOUND_BY[table];
   return by
