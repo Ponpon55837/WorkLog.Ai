@@ -3,6 +3,15 @@
  * Each function takes the case input and returns a projection with the same ids as the case's own projection.
  */
 import { taskContextTruth } from "./context-truth.mjs";
+import {
+  agentReviewTruth,
+  attentionTruth,
+  compactKnowledgeTruth,
+  foundKnowledgeTruth,
+  groupedAttentionTruth,
+  knowledgeListTruth,
+  unfocusedContextTruth,
+} from "./waiting-truth.mjs";
 
 /** The store's own day bounds (hotspot-repository.ts), computed here so the truth does not import the code it checks. */
 function localDayStartIso(date) {
@@ -190,6 +199,9 @@ const target = (db, input) => ({ ids: [input.knowledgeId] });
 /** The question is a path the target names itself, and at most two others do: it is listed, and a path match is certain. */
 const targetByPath = (db, input) => ({ ...target(db, input), facts: { knowledgeConfidence: 2 } });
 
+/** How many records the compact list is asked for (cases.mjs). */
+export const COMPACT_LIMIT = 20;
+
 export const TRUTH = {
   "knowledgePage.versions": (db, input) => {
     const ids = db
@@ -213,7 +225,10 @@ export const TRUTH = {
     const feedback = db
       .prepare("SELECT id FROM knowledge_feedback WHERE knowledge_id = ? ORDER BY occurred_at DESC, id DESC")
       .all(input.knowledgeId);
-    return { ids: [...audit.map((row) => `a:${row.id}`), ...feedback.map((row) => `f:${row.id}`)] };
+    const { ids: marked } = foundKnowledgeTruth(db, input);
+    return {
+      ids: [...audit.map((row) => `a:${row.id}`), ...feedback.map((row) => `f:${row.id}`), ...marked.slice(1)],
+    };
   },
   // The newest applied, not overturned verdict per Knowledge that still exists, latest first.
   "agentReview.reviewedKnowledge": (db) => {
@@ -233,6 +248,12 @@ export const TRUTH = {
       .map((row) => row.item_id);
     return { ids, facts: { total: ids.length } };
   },
+  "knowledge.list": knowledgeListTruth,
+  searchKnowledgeCompactForAgent: (db, input) => compactKnowledgeTruth(db, input, COMPACT_LIMIT),
+  attention: attentionTruth,
+  "attention (grouped)": groupedAttentionTruth,
+  "agentReview.pending": agentReviewTruth,
+  "getContext (no focus)": unfocusedContextTruth,
   "getContext (task)": taskContextTruth,
   "getContext (task, a week after the last candidate request)": taskContextTruth,
   timeline: timelineTruth,
@@ -247,8 +268,8 @@ export const TRUTH = {
   "hotspots (directory)": hotspotTruth("directory"),
   "knowledge.appliesTo (file history)": target,
   "knowledge.appliesTo (recall)": targetByPath,
-  "knowledge.appliesTo (getContext)": targetByPath,
-  "knowledge.appliesTo (search)": target,
+  "knowledge.appliesTo (getContext)": (db, input) => ({ ...targetByPath(db, input), covers: ["target"] }),
+  "knowledge.appliesTo (search)": foundKnowledgeTruth,
   "candidates.overlap": target,
   "outstanding.selectAll": (db, input) => ({
     ids: db

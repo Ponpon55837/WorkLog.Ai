@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { extractClaudeLine, isClaudeLine } from "./claude.js";
-import { isCodexLine } from "./codex.js";
+import { isCodexLine, type CodexLine } from "./codex.js";
 import { checkScanLimits, UsageScanAbortedError, UsageScanTimeoutError } from "./errors.js";
 import { isRecord } from "./metrics.js";
 import { normalizePath } from "./paths.js";
@@ -26,7 +26,7 @@ interface ExtractOptions {
   evidence?: boolean;
   signal?: AbortSignal;
   deadlineMs?: number;
-  onCodexLine?: (line: Record<string, any>) => void;
+  onCodexLine?: (line: CodexLine) => void;
 }
 
 const NEWLINE = 0x0a;

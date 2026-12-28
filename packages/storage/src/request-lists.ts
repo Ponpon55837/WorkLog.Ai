@@ -84,9 +84,6 @@ const REQUEST_LISTS = {
   },
 } as const;
 
-/** The statuses of a request an Agent still has to finish, both tables' (a context block lists only these). */
-export const OPEN_REQUEST_STATUSES = ["pending", "processing"] as const;
-
 /** What a request list reads: its project, status and request filters, and the checks on each row it finds. */
 export interface RequestListScope {
   /** A project the caller checked; without it, the requests of every tracked project and those of no project. */

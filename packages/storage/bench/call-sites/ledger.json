@@ -1,5 +1,5 @@
 {
-  "most": 243,
+  "most": 244,
   "sites": {
     "apps/mcp/src/finalize-reminder-core.ts#readTrackedRoots:10bd035128": "the finalize reminder hook, when an Agent stops",
     "apps/server/src/database-inspection.ts#readOnlyTableExists:0aa42807a8": "the settings page and the doctor command: state of the database file",
@@ -22,7 +22,7 @@
     "packages/storage/src/agent-review-service.ts#AgentReviewService.openItemFingerprints:fc319c427c": "updateSessionMetadata, when the Session has an item in an open review",
     "packages/storage/src/agent-review-service.ts#AgentReviewService.currentRows:e4ff1871d0": "getAgentReviewContext and submitAgentReviewVerdicts with a candidate in the review",
     "packages/storage/src/agent-review-service.ts#AgentReviewService.candidateRow:6ae0aed3bc": "overturnAgentReview of a candidate verdict",
-    "packages/storage/src/agent-review-service.ts#AgentReviewService.resolve:597154572e": "getAgentReviewContext by project instead of by request",
+    "packages/storage/src/agent-review-service.ts#AgentReviewService.resolve:6067d7aca3": "getAgentReviewContext by project instead of by request",
     "packages/storage/src/agent-review-service.ts#AgentReviewService.withKnowledgePages:61c9646a59": "listAgentReviewRequests, when a finished review names pages",
     "packages/storage/src/agent-reviewed-knowledge-pages.ts#readReviewedKnowledgePage:0653e86c3e": "listAgentReviewedKnowledge over all projects",
     "packages/storage/src/attention-sources.ts#AttentionSources.streamCounts:8eaaabd39d": "getAttention over all projects",
@@ -233,6 +233,7 @@
     "packages/storage/src/sqlite-transaction.ts#runImmediateTransaction:da25480fb4": "every write, when its transaction fails or waits",
     "packages/storage/src/sqlite-transaction.ts#runReadTransaction:da25480fb4": "every write, when its transaction fails or waits",
     "packages/storage/src/stalled-requests.ts#failStalledRequests:672d579bba": "the lists of requests, when an Agent left one open too long; a write, its triggers unmeasured",
+    "packages/storage/src/stalled-requests.ts#rowsAsMarked:75c6d7c55b": "exporting projects: the stalled requests a file carries as failed",
     "packages/storage/src/store.ts#WorkIntelligenceStore.countKnowledgeBySession:8b7b89cc77": "countKnowledgeBySession",
     "packages/storage/src/store.ts#WorkIntelligenceStore.finalizeSession:8787aad794": "finalizeSession that completes a Session with a handoff; a write, its triggers unmeasured",
     "packages/storage/src/stored-times.ts#existingColumns:c03ef611d9": "opening the database: upgrading it",

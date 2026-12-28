@@ -81,6 +81,41 @@ describe("equivalence classifier", () => {
     expect(classify({ base: rows(["a", "b"]), branch: rows(["b", "a"]), compare: "set" }).equal).toBe(1);
   });
 
+  it("lets an ordered truth decide the order, also where both builds agree on another", () => {
+    const [right, wrong] = [rows(["a", "b", "c"]), rows(["b", "a", "c"])];
+    const truth = rows(["a", "b", "c"], { ordered: true });
+    const classes = (base: Projection, branch: Projection, compare: "set" | "sequence" = "sequence") =>
+      classify({ base, branch, truth, compare });
+    expect(classes(wrong, right)).toMatchObject({ order_corrected: 2, order_changed: 0, equal: 0 });
+    expect(classes(right, wrong)).toMatchObject({ order_corrected: 0, order_changed: 2 });
+    expect(classes(wrong, wrong)).toMatchObject({ order_corrected: 0, order_changed: 2 });
+    expect(classes(right, wrong, "set")).toMatchObject({ order_changed: 2 });
+    expect(classes(right, right).equal).toBe(1);
+    // Ties do not excuse a place the truth decides.
+    const tied = { groups: ["g", "g", "g"] };
+    expect(classes({ ...right, ...tied }, { ...wrong, ...tied })).toMatchObject({ tie_reorder: 0, order_changed: 2 });
+    expect(classify({ base: wrong, branch: right, truth: rows(right.ids), compare: "sequence" })).toMatchObject({
+      order_corrected: 0,
+      order_changed: 2,
+    });
+  });
+
+  it("judges by a truth of some sections only what they list, and the rest by the other build", () => {
+    const truth = rows(["a", "b"], { ordered: true, covers: ["own"] });
+    const answer = (own: string[], beside: string[]) =>
+      rows([...own, ...beside], { sections: [...own.map(() => "own"), ...beside.map(() => "beside")] });
+    const classes = (base: Projection, branch: Projection) => classify({ base, branch, truth, compare: "sequence" });
+    const right = answer(["a", "b"], ["x", "y"]);
+    expect(classes(right, right).equal).toBe(1);
+    expect(classes(right, answer(["a", "b"], ["y", "x"]))).toMatchObject({ order_changed: 2 });
+    expect(classes(right, answer(["a", "b"], ["x"]))).toMatchObject({ new_dropped: 1, old_extra: 0 });
+    expect(classes(right, answer(["a", "b"], ["x", "y", "z"]))).toMatchObject({ new_extra: 1 });
+    expect(classes(right, answer(["b", "a"], ["x", "y"]))).toMatchObject({ order_changed: 2 });
+    expect(classes(answer(["a", "b", "c"], []), answer(["a", "b", "c"], []))).toMatchObject({
+      truth_disagrees_base: 1,
+    });
+  });
+
   it("compares numbers against the truth", () => {
     const base = rows([], { facts: { total: 3 } });
     expect(

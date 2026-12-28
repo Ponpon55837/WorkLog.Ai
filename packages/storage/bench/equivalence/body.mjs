@@ -80,6 +80,7 @@ export const VOLATILE = {
   "knowledge.appliesTo (getContext)": { "[].clock.serverTime": "instant of this read" },
   "getContext (task)": { "[].clock.serverTime": "instant of this read" },
   "getContext (paths)": { "[].clock.serverTime": "instant of this read" },
+  "getContext (no focus)": { "[].clock.serverTime": "instant of this read" },
   "getContext (task, a week after the last candidate request)": { "[].clock.serverTime": "instant of this read" },
   // The review token binds the instant of the read, in its field `t` only (knowledge-page-service.ts, `kpr2.`); every
   // other field of the token is compared (DECODED opens the token).
@@ -108,6 +109,19 @@ export const DECODERS = {
       return undefined;
     }
   },
+  // A list's cursor (query/cursor-codec.ts) whose last value is the instant of the read. Only a list with a next page has
+  // one, so that instant cannot be a VOLATILE path, which every tier must have: it is checked here and left out.
+  "cursor with an instant": (value) => {
+    try {
+      const fields = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+      const instant = Array.isArray(fields) ? fields.at(-1) : undefined;
+      return typeof instant === "string" && new Date(instant).toISOString() === instant
+        ? { fields: fields.slice(0, -1) }
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  },
 };
 
 /**
@@ -117,6 +131,8 @@ export const DECODERS = {
 export const DECODED = {
   getKnowledgePageContext: { "[].reviewToken": "review token" },
   "getKnowledgePageContext (review only)": { "[].reviewToken": "review token" },
+  attention: { "[].completeness.nextCursor": "cursor with an instant" },
+  "attention (grouped)": { "[].completeness.nextCursor": "cursor with an instant" },
 };
 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;

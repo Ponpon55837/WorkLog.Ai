@@ -76,6 +76,7 @@ import {
   parseStoredOverlaps,
   resolveStoredOverlaps,
 } from "./knowledge-candidate-overlap.js";
+import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
 import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
@@ -83,7 +84,7 @@ import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
 import type { GaveUp } from "./read-upkeep.js";
-import { failStalledRequests, markActive, readContext, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, markActive, readContext, AGENT_REVIEW_REQUESTS } from "./stalled-requests.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
@@ -284,15 +285,8 @@ const REVIEW_CONTEXT_ITEMS: KeysetSpec<Pick<ItemRow, "position">> = {
   defaultLimit: REVIEW_CONTEXT_PAGE_LIMIT,
   maxLimit: REVIEW_CONTEXT_PAGE_LIMIT,
 };
-const AGENT_REVIEW_REQUESTS: RequestQueue = {
-  table: "agent_review_requests",
-  from: "agent_review_requests r",
-  failureReason: "Agent 審查超過 30 分鐘仍未完成，可重新處理。",
-};
 const MAX_COMPLETION_PAGES = 12;
-const OPEN_STATUSES = "('pending', 'processing', 'failed')";
-/** The request statuses whose undecided items are still open (and whose fingerprints migration 57 carries). */
-export const OPEN_STATUS_LIST: readonly AgentReviewRequestStatus[] = ["pending", "processing", "failed"];
+const OPEN_SQL = openStatusSql("agent_review_requests");
 /** Why a request was cancelled by itself: deleting Sessions left it no item, so it has no verdict to complete with. */
 const NO_ITEMS_LEFT_REASON = "要審查的項目都已隨來源 Session 刪除，沒有留下任何審查結果。";
 const SESSION_TITLE_LIMIT = 160;
@@ -523,7 +517,7 @@ function skippedById(projectId: string, decision: PolicyDecision): AgentReviewSk
 }
 
 function isOpen(status: AgentReviewRequestStatus): boolean {
-  return OPEN_STATUS_LIST.includes(status);
+  return OPEN_STATUSES.agent_review_requests.includes(status);
 }
 
 function itemState(item: ItemRow, rows: CurrentRows): AgentReviewItemState {
@@ -682,7 +676,7 @@ export class AgentReviewService {
       this.db
         .prepare(
           `UPDATE agent_review_requests SET status = 'processing', started_at = ?, failure_reason = NULL
-           WHERE id = ? AND status IN ${OPEN_STATUSES}`,
+           WHERE id = ? AND status IN ${OPEN_SQL}`,
         )
         .run(now, requestId);
     };
@@ -982,7 +976,7 @@ export class AgentReviewService {
   /** The request the project has open, once the stale ones are recovered: one read before would be told as it was. */
   private openRequestOf(projectId: string): CreateAgentReviewRequestResult | undefined {
     const open = this.db
-      .prepare(`SELECT id FROM agent_review_requests WHERE project_id = ? AND status IN ${OPEN_STATUSES}`)
+      .prepare(`SELECT id FROM agent_review_requests WHERE project_id = ? AND status IN ${OPEN_SQL}`)
       .get(projectId) as { id: string } | undefined;
     return open && { outcome: "agent_review_request", request: this.request(open.id)!, duplicate: true };
   }
@@ -1497,7 +1491,7 @@ export class AgentReviewService {
       .prepare(
         `UPDATE agent_review_requests
          SET status = ?, completed_at = ?, failure_reason = ?, completion_pages_json = ?
-         WHERE id = ? AND status IN ${OPEN_STATUSES}`,
+         WHERE id = ? AND status IN ${OPEN_SQL}`,
       )
       .run(
         status,
@@ -1788,7 +1782,7 @@ export class AgentReviewService {
          JOIN agent_review_requests r ON r.id = i.request_id AND r.status IN (SELECT value FROM json_each(?))
          WHERE i.outcome IS NULL`,
       )
-      .all(JSON.stringify(OPEN_STATUS_LIST)) as ItemRow[];
+      .all(JSON.stringify(OPEN_STATUSES.agent_review_requests)) as ItemRow[];
     const fingerprints = new Map<string, { stored: string; current: string }>();
     for (const projectId of new Set(itemRows.map((item) => item.project_id))) {
       const items = itemRows.filter((item) => item.project_id === projectId);
@@ -1931,7 +1925,7 @@ export class AgentReviewService {
     const open = this.db
       .prepare(
         `${requestSelect(throughIndex("idx_agent_review_requests_open_project", "r"))}
-         WHERE r.project_id = ? AND r.status IN ${OPEN_STATUSES}`,
+         WHERE r.project_id = ? AND r.status IN ${OPEN_SQL}`,
       )
       .get(policy.project.id) as RequestRow | undefined;
     return open ? { requestId: open.id, scope: forFolder(policy) } : { outcome: "not_found", requestId: undefined };

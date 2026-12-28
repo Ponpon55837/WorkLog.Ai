@@ -67,7 +67,8 @@ import {
   resolveStoredOverlaps,
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
-import { failStalledRequests, readContext, type RequestQueue } from "./stalled-requests.js";
+import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
+import { failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
@@ -101,13 +102,7 @@ const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = [
 /** The sections a Session shows, in the order its share is filled. */
 const CONTEXT_SECTIONS = ["decisions", "outcomes", "nextSteps"] as const satisfies readonly KnowledgeCandidateSection[];
 const SUMMARY_PREVIEW_LIMIT = 240;
-const CANDIDATE_REQUESTS: RequestQueue = {
-  table: "knowledge_candidate_requests",
-  from: throughIndex("idx_knowledge_candidate_requests_processing", "r"),
-  failureReason: "Knowledge 候選整理超過 30 分鐘仍未完成，可重新處理。",
-};
-const OPEN_STATUSES: readonly KnowledgeCandidateRequestStatus[] = ["pending", "processing", "failed"];
-const OPEN_STATUSES_SQL = `(${OPEN_STATUSES.map((status) => `'${status}'`).join(", ")})`;
+const OPEN_SQL = openStatusSql("knowledge_candidate_requests");
 const CLOSED_REASON = "This request is already completed or cancelled.";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -564,7 +559,7 @@ const PROJECT_REQUESTS_SQL = `${REQUEST_COLUMNS} FROM ${throughIndex("idx_knowle
  * (`OP_SeekScan`). Cost: a seek per status and project, and the open requests.
  */
 function trackedOpenRequestsSql(given: boolean): string {
-  return `${REQUEST_COLUMNS} FROM json_each('["pending","processing","failed"]') open_status
+  return `${REQUEST_COLUMNS} FROM json_each('${JSON.stringify(OPEN_STATUSES.knowledge_candidate_requests)}') open_status
     CROSS JOIN ${perTrackedProject("idx_knowledge_candidate_requests_project", "r", given)}
       AND r.status = open_status.value`;
 }
@@ -721,7 +716,8 @@ export class KnowledgeCandidateService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    if (!OPEN_STATUSES.includes(request.status)) return this.closedAnswer(request, input.candidates);
+    if (!OPEN_STATUSES.knowledge_candidate_requests.includes(request.status))
+      return this.closedAnswer(request, input.candidates);
     const sources = new Set(request.sourceSessionIds);
     const outside = input.candidates.flatMap(({ sourceSessionId }, index) =>
       sources.has(sourceSessionId) ? [] : [{ sourceSessionId, index }],
@@ -753,7 +749,7 @@ export class KnowledgeCandidateService {
         .prepare(
           `UPDATE knowledge_candidate_requests
            SET status = 'completed', completed_at = ?, candidate_count = ?, failure_reason = NULL
-           WHERE id = ? AND status IN ${OPEN_STATUSES_SQL} RETURNING id`,
+           WHERE id = ? AND status IN ${OPEN_SQL} RETURNING id`,
         )
         .get(createdAt, kept.length, request.id);
       if (!completed) {
@@ -1058,7 +1054,7 @@ export class KnowledgeCandidateService {
   private openRequestOf(projectId: string): RequestRow | undefined {
     return this.db
       .prepare(
-        `${PROJECT_REQUESTS_SQL} AND r.status IN ('pending', 'processing', 'failed')
+        `${PROJECT_REQUESTS_SQL} AND r.status IN ${OPEN_SQL}
          ORDER BY r.requested_at DESC LIMIT 1`,
       )
       .get(projectId) as RequestRow | undefined;
@@ -1078,7 +1074,7 @@ export class KnowledgeCandidateService {
       const row = this.db
         .prepare(
           `SELECT MAX(requested_at) AS last_requested_at,
-                  COALESCE(MAX(status IN ('pending', 'processing', 'failed')), 0) AS has_open
+                  COALESCE(MAX(status IN ${OPEN_SQL}), 0) AS has_open
            FROM ${throughIndex("idx_knowledge_candidate_requests_project", "r")} WHERE r.project_id = ?`,
         )
         .get(projectId) as { last_requested_at: string | null; has_open: number };
@@ -1113,7 +1109,7 @@ export class KnowledgeCandidateService {
     this.db
       .prepare(
         `UPDATE knowledge_candidate_requests SET status = 'processing', started_at = ?, failure_reason = NULL
-         WHERE id = ? AND status IN ${OPEN_STATUSES_SQL}`,
+         WHERE id = ? AND status IN ${OPEN_SQL}`,
       )
       .run(now, requestId);
   }
@@ -1126,7 +1122,7 @@ export class KnowledgeCandidateService {
       return { ...missing, ...answerId("requestId", id) };
     }
     if (request.status !== "processing") {
-      if (OPEN_STATUSES.includes(request.status)) return undefined;
+      if (OPEN_STATUSES.knowledge_candidate_requests.includes(request.status)) return undefined;
       return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
     }
     return {

@@ -33,10 +33,11 @@ import type {
 import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
-import { failStalledRequests, markActive, readContext, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { parseJson } from "./stored-json.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
@@ -44,13 +45,12 @@ import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
 import { keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
-import { OPEN_REQUEST_STATUSES, readRequestPage, type RequestListScope } from "./request-lists.js";
+import { readRequestPage, type RequestListScope } from "./request-lists.js";
 import {
   perTrackedProject,
   PROJECT_COLUMN_SQL,
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_IDS_SQL,
-  TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
 import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
@@ -273,13 +273,6 @@ function toMetadataBackfillItem(
   };
 }
 
-const BACKFILL_REQUESTS: RequestQueue = {
-  table: "metadata_backfill_requests",
-  from: throughIndex("idx_metadata_backfill_requests_status", "r"),
-  failureReason: "Metadata 回補超過 30 分鐘仍未完成，已標記為可重試；原有 Session 資料未被清除。",
-  only: `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`,
-};
-
 export class MetadataBackfillService {
   private readonly followUpCounts: DataRevisionCache<MetadataBackfillScan>;
 
@@ -497,7 +490,7 @@ export class MetadataBackfillService {
       const scopeType = project ? "project" : "all";
       const open = this.readRequest(
         "idx_metadata_backfill_requests_scope",
-        "r.project_id IS ? AND r.status IN ('pending', 'processing') ORDER BY r.requested_at DESC, r.walk_seq DESC",
+        `r.project_id IS ? AND r.status IN ${openStatusSql("metadata_backfill_requests")} ORDER BY r.requested_at DESC, r.walk_seq DESC`,
         projectId,
       );
       if (open) {
@@ -567,7 +560,7 @@ export class MetadataBackfillService {
       {
         projectId,
         withNoProject: true,
-        statuses: OPEN_REQUEST_STATUSES,
+        statuses: OPEN_STATUSES.metadata_backfill_requests,
         checks: [],
         checkParameters: [],
         checkFilter: {},
@@ -680,7 +673,7 @@ export class MetadataBackfillService {
           `UPDATE metadata_backfill_requests
          SET status = 'cancelled', failure_reason = ?,
            completed_at = ${advancedAtSql("metadata_backfill_requests", "@now")}
-         WHERE id = ? AND status IN ('pending', 'processing')`,
+         WHERE id = ? AND status IN ${openStatusSql("metadata_backfill_requests")}`,
         )
         .run({ now: nowIso() }, "使用者取消這次 metadata 回補；Session 原有資料保留。", requestId);
       return {

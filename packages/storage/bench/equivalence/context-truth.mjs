@@ -340,6 +340,7 @@ export function taskContextTruth(db, input) {
       ...newestWithTies(pending, PENDING_PAGE).map((id) => `o:${id}`),
     ],
     matched: { s: sessions, k: knowledge },
+    covers: ["s", "k", "r", "o"],
     facts: {
       pendingTotal: pending.length,
       pendingShownOrPopped: Math.min(PENDING_PAGE, pending.length),
