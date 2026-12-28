@@ -320,7 +320,7 @@
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "status": "open",
     "regression": true,
@@ -329,7 +329,7 @@
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "status": "open",
     "file": "tests/redesign/open/issue-659-applies-to-write-redaction.test.ts",
@@ -337,7 +337,7 @@
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "status": "open",
     "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
@@ -345,7 +345,7 @@
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "status": "open",
     "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
@@ -353,7 +353,7 @@
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "status": "open",
     "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
@@ -361,7 +361,7 @@
   },
   {
     "issue": 659,
-    "phase": 3,
+    "phase": 4,
     "kind": "test",
     "status": "open",
     "file": "tests/redesign/open/issue-659-write-bounds.test.ts",

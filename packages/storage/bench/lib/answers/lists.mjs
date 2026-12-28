@@ -24,7 +24,7 @@ const DASHBOARD_SESSIONS = 5;
  * @param {string} projectId
  * @returns {AnswerFacts}
  */
-function projectFacts(db, projectId) {
+export function projectFacts(db, projectId) {
   return {
     sessions: countOf(db, "SELECT COUNT(*) FROM sessions WHERE project_id = ? AND voided_at IS NULL", projectId),
     knowledge: countOf(db, "SELECT COUNT(*) FROM knowledge WHERE project_id = ? AND status = 'active'", projectId),
@@ -42,7 +42,7 @@ function projectFacts(db, projectId) {
  * @param {DatabaseSync} db
  * @returns {AnswerFacts}
  */
-function storeFacts(db) {
+export function storeFacts(db) {
   const ofState = `FROM sessions WHERE project_id IN ${TRACKED} AND voided_at IS`;
   const sessions = countOf(db, `SELECT COUNT(*) ${ofState} NULL`);
   return {

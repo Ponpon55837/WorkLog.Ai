@@ -17,6 +17,7 @@ import {
 } from "../../packages/storage/bench/lib/answer-costs.mjs";
 import type { ScaleCase } from "../../packages/storage/bench/lib/scale-gates.mjs";
 import { toleranceOf } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { ANSWERS } from "../helpers/read-budget-answers.js";
 
 /** The engine the recorded numbers were counted on (`(measuredWith)` of scale-answer-costs.json). */
 const ENGINE = { node: "v26.15.1", sqlite: "3.54.1" };
@@ -370,6 +371,11 @@ describe("scale-answer-costs.json", () => {
       ["finalizeSession (call): related pending items", "rows"],
       ["finalizeSession (call): related pending items' Session files", "growth"],
       ["finalizeSession (call): related pending items' Session files", "rows"],
+      ["read budget: agentReads.list", "growth"],
+      ["read budget: agentReads.list", "aggregated"],
+      ["read budget: knowledge.list", "growth"],
+      ["read budget: knowledge.list", "rows"],
+      ["read budget: knowledge.history", "growth"],
     ]);
   });
 
@@ -399,7 +405,10 @@ describe("scale-answer-costs.json", () => {
   });
 
   it("names cases of scale-cases.json, with an issue and a reason for each gate and a reason for each statement", () => {
-    const cases = (read("scale-cases.json") as Array<{ name: string }>).map(({ name }) => name);
+    const cases = [
+      ...(read("scale-cases.json") as Array<{ name: string }>).map(({ name }) => name),
+      ...Object.keys(ANSWERS).map((path) => `read budget: ${path}`),
+    ];
     for (const [name, { gates, statements }] of Object.entries(costs)) {
       expect(cases).toContain(name);
       for (const gate of Object.values(gates)) {

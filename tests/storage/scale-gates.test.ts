@@ -16,7 +16,7 @@ import {
   type ScaleCase,
   type ScaleTierResult,
 } from "../../packages/storage/bench/lib/scale-gates.mjs";
-import { toleranceOf } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { CURRENT_PHASE, toleranceOf } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -122,7 +122,7 @@ describe("scale verdicts by tier", () => {
   it("holds an onlyAt L entry to L: it is not judged stale at M, and stale at L when the case passes", () => {
     const entry = {
       gate: "rows",
-      excuse: [{ to: { phase: 3, onlyAt: "L" }, issue, reason: "shown at L only" }],
+      excuse: [{ to: { phase: CURRENT_PHASE, onlyAt: "L" }, issue, reason: "shown at L only" }],
       at: { M: [event({ rows: 25 })], L: [event({ rows: 500 })] },
     };
     const results = clean();
@@ -142,7 +142,7 @@ describe("scale verdicts by tier", () => {
   it("bounds a listed violation at the tier it was seen at, in a run with several tiers", () => {
     const entry = {
       gate: "rows",
-      excuse: [{ to: { phase: 3 }, issue, reason: "listed" }],
+      excuse: [{ to: { phase: CURRENT_PHASE }, issue, reason: "listed" }],
       at: { M: [event({ rows: 400 })], L: [event({ rows: 400 })] },
     };
     const results = clean();
