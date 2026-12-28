@@ -80,7 +80,7 @@ function written(): Written {
       : status === "failed" || status === "in_progress" || status === "not_run"
         ? status
         : "not_supplied";
-  const carries = state === "passed" || state === "partial" || state === "failed";
+  const carries = state !== "not_supplied";
   return {
     json: `{${pairs.map(([key, value]) => `"${key}":${JSON.stringify(value)}`).join(",")}}`,
     state,
