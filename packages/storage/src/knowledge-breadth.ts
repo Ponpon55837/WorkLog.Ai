@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { pathKey, type KnowledgeAppliesToBreadth, type KnowledgeWriteBreadth } from "@work-intelligence/core";
+import type { KnowledgeAppliesToBreadth, KnowledgeWriteBreadth } from "@work-intelligence/core";
 import { appliesToAnchor, segmentsOf } from "./applies-to-keys.js";
 import {
   chargeAppliesTo,
@@ -11,6 +11,7 @@ import {
   type AppliesToBudget,
 } from "./applies-to-match.js";
 import { throughIndex } from "./database-schema.js";
+import { filesHolding, listedFiles, type ListedFiles } from "./listed-files.js";
 import { prepared } from "./prepared-statements.js";
 import { subjectOf, type Subject } from "./projector/knowledge-waiting.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
@@ -53,14 +54,6 @@ export function isBroadAppliesTo(touching: number, sessions: number): boolean {
   return sessions >= MIN_BREADTH_SESSIONS && touching / sessions > BROAD_APPLIES_TO_SHARE;
 }
 
-/** The changed files a Session of the window lists. */
-interface ListedFiles {
-  /** The whole list as one path key. Absent where an escape may hide a file's text, and then nothing is ruled out. */
-  readonly folded?: string;
-  /** Each file as `folded` holds it, else as stored; read at the first use. */
-  readonly files: () => readonly string[];
-}
-
 /** The files of one Session, by its place in the window, that hold an anchor. */
 interface Holder {
   readonly session: number;
@@ -80,20 +73,6 @@ export interface BreadthWindow {
   readonly holders: Map<string, readonly Holder[]>;
   /** By pattern, the Sessions that changed a file it matches, each once. */
   readonly touching: Map<string, readonly number[]>;
-}
-
-/**
- * `folded` holds the key of each file, since `pathKey` maps every segment by itself and neither a quote nor a comma
- * composes with what is beside it.
- */
-function listedFiles(text: string): ListedFiles {
-  const folded = text.includes("\\") ? undefined : pathKey(text);
-  let files: string[] | undefined;
-  return {
-    ...(folded === undefined ? {} : { folded }),
-    files: () =>
-      (files ??= (JSON.parse(folded ?? text) as unknown[]).filter((file): file is string => typeof file === "string")),
-  };
 }
 
 /** `undefined` when the stored lists are too long to read within the budget. */
@@ -136,10 +115,9 @@ function comparedAs({ compared, context }: BreadthWindow, file: string, budget: 
 
 /** The Sessions whose lists hold `anchor`, found in the text of each. */
 function holdersInText({ lists }: BreadthWindow, anchor: string): Holder[] {
-  return lists.flatMap(({ folded, files }, session) => {
-    if (folded === undefined) return [{ session, files: [...files()] }];
-    if (!folded.includes(anchor)) return [];
-    return [{ session, files: files().filter((file) => file.includes(anchor)) }];
+  return lists.flatMap((list, session) => {
+    const files = filesHolding(list, [anchor]);
+    return files.length > 0 ? [{ session, files }] : [];
   });
 }
 

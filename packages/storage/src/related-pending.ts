@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { COMPLETE, type ScanCompleteness } from "@work-intelligence/core";
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
+import { segmentsOf } from "./applies-to-keys.js";
 import { throughIndex } from "./database-schema.js";
+import { filesHolding, filesIn, listedFiles } from "./listed-files.js";
 import {
   compareBinary,
   identifiersIn,
@@ -86,6 +88,9 @@ const RELATED_PENDING_LIMIT = 5;
 const MAX_LEADING_DUPLICATES = 3;
 const CHANGED_FILES_WINDOW_ID = "outstanding.changedFiles";
 
+/** With more last segments than this, the key of every file costs less than a search for each of them. */
+const SEGMENTS_IN_TEXT = 12;
+
 const TASK_CHARACTERS = 2_000;
 const MAX_TERMS = 24;
 const MAX_PATHS = 20;
@@ -123,16 +128,10 @@ function relatedPendingQuestion(db: DatabaseSync, input: OutstandingItemFocus): 
     : undefined;
 }
 
-function storedPaths(json: string): string[] {
-  try {
-    const value: unknown = JSON.parse(json);
-    return Array.isArray(value) ? value.filter((path): path is string => typeof path === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-/** The facts of every live source Session with a pending item in scope; a Session left out takes its items with it. */
+/**
+ * The facts of every live source Session with a pending item in scope; a Session left out takes its items with it. A path
+ * asked for and a stored one match only where both have the last segment of the first, so the other files get no key.
+ */
 function readSources(
   db: DatabaseSync,
   input: OutstandingItemFocus,
@@ -140,6 +139,9 @@ function readSources(
 ): Map<string, SourceFacts> {
   const countTerms = createTermCounter(terms);
   const countPaths = createPathQueryCounter(paths);
+  const segments = [...new Set(paths.map((path) => segmentsOf(path).at(-1) ?? ""))];
+  const filesOf = (json: string) =>
+    segments.length > SEGMENTS_IN_TEXT ? filesIn(json) : filesHolding(listedFiles(json), segments);
   const recalled = new Map(sources.map((id, index) => [id, (SOURCE_WEIGHT_STEPS - index) / SOURCE_WEIGHT_STEPS]));
   const rows = rowsOf<SourceRow>(
     db,
@@ -166,7 +168,7 @@ function readSources(
       completedAt: row.completed_at,
       words: countTerms(row.title) * TITLE_WEIGHT + countTerms(row.summary) * SUMMARY_WEIGHT,
       recalled: recalled.get(row.id) ?? 0,
-      paths: row.files === null ? 0 : countPaths(storedPaths(row.files).map(keyOf)) * PATH_WEIGHT,
+      paths: row.files === null ? 0 : countPaths(filesOf(row.files).map(keyOf)) * PATH_WEIGHT,
       filesSkipped: row.files === null,
     });
   return facts;
