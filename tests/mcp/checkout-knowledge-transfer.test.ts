@@ -363,9 +363,9 @@ describe("one project, followed into two linked worktrees", () => {
   it("the reminder hook counts a followed worktree as a tracked folder", async () => {
     const { wtA, sandbox, store, project } = await world();
     vi.stubEnv("WORK_INTELLIGENCE_DB", sandbox.databasePath);
-    expect(findTrackedRoot(wtA, readTrackedRoots(wtA))).not.toBeNull();
+    expect(findTrackedRoot(wtA, await readTrackedRoots(wtA))).not.toBeNull();
     await store.setProjectFollowWorktrees(project, false);
-    expect(findTrackedRoot(wtA, readTrackedRoots(wtA))).toBeNull();
+    expect(findTrackedRoot(wtA, await readTrackedRoots(wtA))).toBeNull();
   });
 });
 

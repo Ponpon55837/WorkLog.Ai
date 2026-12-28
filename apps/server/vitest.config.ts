@@ -53,7 +53,17 @@ export const serverAliases = {
     new URL("../../packages/shared/src/storage-risk-node.ts", import.meta.url),
   ),
   "@work-intelligence/agent-setup": fileURLToPath(new URL("../../packages/agent-setup/src/index.ts", import.meta.url)),
+  "@work-intelligence/core/day-boundaries": fileURLToPath(
+    new URL("../../packages/core/src/day-boundaries.ts", import.meta.url),
+  ),
+  "@work-intelligence/core/instant": fileURLToPath(new URL("../../packages/core/src/instant.ts", import.meta.url)),
+  "@work-intelligence/core/whole-characters": fileURLToPath(
+    new URL("../../packages/core/src/whole-characters.ts", import.meta.url),
+  ),
   "@work-intelligence/core": fileURLToPath(new URL("../../packages/core/src/index.ts", import.meta.url)),
+  "@work-intelligence/schema/git-facts": fileURLToPath(
+    new URL("../../packages/schema/src/git-facts.ts", import.meta.url),
+  ),
   "@work-intelligence/schema": fileURLToPath(new URL("../../packages/schema/src/index.ts", import.meta.url)),
   "@work-intelligence/shared": fileURLToPath(new URL("../../packages/shared/src/index.ts", import.meta.url)),
   "@work-intelligence/storage": fileURLToPath(new URL("../../packages/storage/src/index.ts", import.meta.url)),

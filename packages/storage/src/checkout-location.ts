@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProjectGrant, ProjectRecord } from "@work-intelligence/core";
-import { isWorktreeName } from "@work-intelligence/schema";
+import { isWorktreeName } from "@work-intelligence/schema/git-facts";
 import { stampOf, type Stamped } from "./observation-stamp.js";
 
 /*

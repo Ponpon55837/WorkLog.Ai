@@ -10,8 +10,14 @@ export const sqliteTimingSetup = fileURLToPath(new URL("../../tests/helpers/sqli
 const namedIndexGuardSetup = fileURLToPath(new URL("../../tests/helpers/named-index-guard.ts", import.meta.url));
 
 export const storageAliases = {
+  "@work-intelligence/core/day-boundaries": fileURLToPath(new URL("../core/src/day-boundaries.ts", import.meta.url)),
+  "@work-intelligence/core/instant": fileURLToPath(new URL("../core/src/instant.ts", import.meta.url)),
+  "@work-intelligence/core/whole-characters": fileURLToPath(
+    new URL("../core/src/whole-characters.ts", import.meta.url),
+  ),
   "@work-intelligence/core": fileURLToPath(new URL("../core/src/index.ts", import.meta.url)),
   "@work-intelligence/project-policy": fileURLToPath(new URL("../project-policy/src/index.ts", import.meta.url)),
+  "@work-intelligence/schema/git-facts": fileURLToPath(new URL("../schema/src/git-facts.ts", import.meta.url)),
   "@work-intelligence/schema": fileURLToPath(new URL("../schema/src/index.ts", import.meta.url)),
   "@work-intelligence/shared/mcp-runtime": fileURLToPath(new URL("../shared/src/mcp-runtime.ts", import.meta.url)),
   "@work-intelligence/shared/sqlite-version": fileURLToPath(
