@@ -180,8 +180,14 @@ export function templateRow(database, sql, ...parameters) {
  * The rows that hold a hash over stored time text (B32 round 6, S-g), written through `store` on a file the base build
  * opens: per tracked project, an open cleanup request with its snapshot and an open Agent review request. Written after
  * a variant's respelling, each hash is over the spelling the file holds, as 1.7 took it, so migration 57 has every one of
- * them to carry. Returns the rows per holder, in the order of the storage's `STORED_TIME_HASHES`: cleanup snapshot rows,
- * review items.
+ * them to read. Returns the rows per holder, in the order of the storage's `STORED_TIME_HASHES` (cleanup snapshot rows,
+ * review items): `held`, and of those `carried`, the ones still current after the upgrade.
+ *
+ *   carried(snapshot row) always;  carried(review item) <=> not (kind = knowledge and later > 0)
+ *
+ * `later` is how many Sessions changed what the Knowledge covers. 1.7 hashed that number, this build each of those
+ * Sessions, and the two agree on none only. A request takes a Knowledge that is contradicted or has `later > 0`, so one
+ * that is not contradicted has it.
  */
 export function addHashHolders(store, database) {
   const projects = database.prepare("SELECT id, root_path FROM projects WHERE status = 'tracked' ORDER BY id").all();
@@ -190,12 +196,16 @@ export function addHashHolders(store, database) {
     store.requestAgentReview({ projectRoot: project.root_path, idempotencyKey: `holder-review-${project.id}` });
   }
   const count = (sql) => database.prepare(sql).get().n;
-  return [
-    count(`SELECT count(*) AS n FROM outstanding_cleanup_request_items ci JOIN outstanding_cleanup_requests r
-      ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review')`),
-    count(`SELECT count(*) AS n FROM agent_review_request_items i JOIN agent_review_requests r
-      ON r.id = i.request_id AND r.status IN ('pending', 'processing', 'failed') WHERE i.outcome IS NULL`),
-  ];
+  const snapshotRows = count(`SELECT count(*) AS n FROM outstanding_cleanup_request_items ci
+    JOIN outstanding_cleanup_requests r ON r.id = ci.request_id AND r.status IN ('pending', 'awaiting_review')`);
+  const reviewItems = `SELECT count(*) AS n FROM agent_review_request_items i JOIN agent_review_requests r
+    ON r.id = i.request_id AND r.status IN ('pending', 'processing', 'failed') WHERE i.outcome IS NULL`;
+  const forLaterWork = `i.item_kind = 'knowledge'
+    AND (SELECT review_json FROM knowledge WHERE id = i.item_id) IS NULL`;
+  return {
+    held: [snapshotRows, count(reviewItems)],
+    carried: [snapshotRows, count(`${reviewItems} AND NOT (${forLaterWork})`)],
+  };
 }
 
 /**
