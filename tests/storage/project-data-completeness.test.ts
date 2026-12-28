@@ -58,10 +58,10 @@ interface Planted {
 function citeWhatTheWorldDoesNot(): void {
   const [[first, second, third]] = world.sessionIds;
   for (const voided of [true, false]) world.store.setSessionVoid({ sessionId: third, voided, reason: "Fictional." });
-  const decision = db.prepare("SELECT id FROM session_decisions WHERE session_id = ?").get(first)!.id;
+  const decision = db.prepare("SELECT id FROM session_decisions WHERE session_id = ?").get(first)!.id as string;
   const knowledge = db
     .prepare("SELECT id FROM knowledge WHERE session_id = ? AND supersedes_id IS NOT NULL")
-    .get(first)!;
+    .get(first) as { id: string };
   const review = fixtureId("agent-review-request");
   const at = "2026-09-28T12:00:00.000Z";
   db.prepare("UPDATE knowledge SET last_confirmed_session_id = ?, last_confirmed_at = ? WHERE id = ?").run(
@@ -160,7 +160,7 @@ function exportStops({ table, id, column, value, parents }: Planted, projectIds:
 const named = PROJECT_DATA_REFERENCES.map((reference) => {
   const { table, column, when } = reference;
   return [`${table}.${column}${when ? ` (${when.value})` : ""}`, reference] as const;
-}).filter(([, { table }]) => PROJECT_DATA_EXPORT_COLUMNS[table].includes("project_id"));
+}).filter(([, { table }]) => (PROJECT_DATA_EXPORT_COLUMNS[table] as readonly string[]).includes("project_id"));
 
 describe("an export and an import judge the same rows by one list", () => {
   it("and both take the world as the product wrote it", () => {

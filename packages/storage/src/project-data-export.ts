@@ -220,7 +220,7 @@ export class SessionRedactionTally {
  * A list is masked as one field and each item row by itself, which can hide less. A row holding the item at its own
  * place takes the words that item has in the masked list, so a file's rows and lists agree. The Sessions come first.
  */
-export class ListProjection {
+class ListProjection {
   private readonly lists = new Map<string, { before: string[]; after: string[] }>();
 
   public session(input: ProjectDataRow, output: ProjectDataRow): void {
@@ -394,11 +394,6 @@ export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
     }
     throw error;
   }
-}
-
-export function existingRow(db: DatabaseSync, table: ProjectDataTable, id: string): ProjectDataRow | undefined {
-  const columns = PROJECT_DATA_EXPORT_COLUMNS[table].join(", ");
-  return db.prepare(`SELECT ${columns} FROM ${table} WHERE id = ?`).get(id) as unknown as ProjectDataRow | undefined;
 }
 
 type CarriedRows = Record<ProjectDataCarriedTable, ProjectDataRow[]>;

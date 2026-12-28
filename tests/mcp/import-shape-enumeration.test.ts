@@ -10,11 +10,10 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { apiRoutes } from "../../apps/server/src/routes/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import {
+  PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_EXPORT_COLUMNS,
-  PROJECT_DATA_TABLES,
-  previousReportRange,
+  type ProjectDataCarriedTable,
   type ProjectDataExport,
-  type ProjectDataTable,
 } from "../../packages/core/src/index.js";
 import { importedTextListSchema, storedKnowledgeCandidateOverlapsSchema } from "../../packages/schema/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -32,29 +31,19 @@ import { everyProject } from "../helpers/every-project.js";
 type Tables = ProjectDataExport["tables"];
 type Answers = Map<string, string>;
 
-const DAY_MS = 86_400_000;
 const WEEK = { from: "2026-09-14", to: "2026-09-27" };
-
-/** A calendar's values are the days of its own row (`reportCalendarIssue`): the days in UTC, and the furthest zones. */
-function calendars(): string[] {
-  const from = Date.parse(WEEK.from);
-  const days = Array.from({ length: 14 }, (_day, index) => from + index * DAY_MS);
-  const instants = [Date.parse(previousReportRange("week", WEEK).from), ...days, from + 14 * DAY_MS];
-  return [0, -DAY_MS, DAY_MS].map((shift) => JSON.stringify(instants.map((instant) => instant + shift)));
-}
 
 /** The columns `createProjectDataRowChecker` checks: their shapes are there, and none has a value outside its schema. */
 const ROW_CHECKED: Record<string, () => string[]> = {
   "knowledge_feedback.seen_json": () => boundaryValues(importedTextListSchema),
   "knowledge_candidates.overlaps_json": () => boundaryValues(storedKnowledgeCandidateOverlapsSchema),
-  "report_synthesis_requests.calendar_json": calendars,
 };
 
 /** An import makes this value from the usage reports of the file, so the export is not compared with the file's. */
 const COMPUTED = "knowledge.review_json";
 
 interface Column {
-  table: ProjectDataTable;
+  table: ProjectDataCarriedTable;
   column: string;
   place: string;
   values: string[];
@@ -69,27 +58,21 @@ function columnsWithValues(): Column[] {
       const values = make
         ? make()
         : boundaryValues(typeof shape === "string" ? z.unknown() : (shape.schema as z.ZodType));
-      return { table: table as ProjectDataTable, column, place, values };
+      return { table: table as ProjectDataCarriedTable, column, place, values };
     }),
   );
 }
 
-const ids = (tables: Tables, table: ProjectDataTable): string[] => tables[table].map((row) => String(row.id));
+const ids = (tables: Tables, table: ProjectDataCarriedTable): string[] => tables[table].map((row) => String(row.id));
 const PATH_PARAMETERS: Record<string, (tables: Tables, pattern: string) => string[]> = {
   sessionId: (tables) => ids(tables, "sessions"),
   knowledgeId: (tables) => ids(tables, "knowledge"),
   pageId: (tables) => ids(tables, "knowledge_pages"),
   versionId: (tables) => ids(tables, "knowledge_page_versions"),
-  summaryId: (tables) => ids(tables, "report_summaries"),
+  // An import brings no report and no report or backfill request.
+  summaryId: () => [],
   requestId: (tables, pattern) =>
-    ids(
-      tables,
-      pattern.includes("/outstanding-cleanup/")
-        ? "outstanding_cleanup_requests"
-        : pattern.includes("/backfill/")
-          ? "metadata_backfill_requests"
-          : "report_synthesis_requests",
-    ),
+    pattern.includes("/outstanding-cleanup/") ? ids(tables, "outstanding_cleanup_requests") : [],
 };
 
 /** The project that has a row in every table. */
@@ -129,7 +112,6 @@ const QUERIES: Record<string, (tables: Tables) => string[]> = {
   "/api/reports/export": () => [`${REPORT}&format=markdown`],
   "/api/reports/synthesis-state": () => [REPORT],
   "/api/reports/summaries": () => ["", "currentOnly=false"],
-  "/api/reports/summaries/:summaryId/presentation/export": () => ["revision=1", "revision=0"],
   "/api/backfill/metadata/preview": (tables) => ["", `projectRoot=${root(tables)}`],
   "/api/imports/handoffs/preview": (tables) => [`projectRoot=${root(tables)}`],
   "/api/outstanding-items": () => ["", "status=completed"],
@@ -203,12 +185,11 @@ const OPERATIONS: Record<string, (tables: Tables) => Array<Record<string, unknow
   work_preview_metadata_backfill: () => [{}],
   work_list_metadata_backfill_requests: () => [{}],
   work_preview_handoff_import: (tables) => [{ projectRoot: projectRoot(tables) }],
-  work_get_report_context: (tables) => ids(tables, "report_synthesis_requests").map((requestId) => ({ requestId })),
+  work_get_report_context: () => [],
   work_get_knowledge_candidate_context: (tables) =>
     ids(tables, "knowledge_candidate_requests").map((requestId) => ({ requestId })),
   work_get_agent_review_context: (tables) => ids(tables, "agent_review_requests").map((requestId) => ({ requestId })),
-  work_get_metadata_backfill_context: (tables) =>
-    ids(tables, "metadata_backfill_requests").map((requestId) => ({ requestId })),
+  work_get_metadata_backfill_context: () => [],
 };
 
 /** What an answer says it is: its outcome or its error, and nothing of what it holds. */
@@ -302,8 +283,6 @@ function imported(path: ImportPath, bundle: ProjectDataExport): WorkIntelligence
 beforeAll(async () => {
   const { store } = seedProjectDataWorld(directory);
   world = store.exportProjectData(everyProject(store));
-  for (const row of world.tables.report_synthesis_requests)
-    Object.assign(row, { time_zone: "UTC", calendar_json: calendars()[0] });
   store.close();
   unedited = await readEverything(imported("bundle", world), world.tables);
 });
@@ -323,7 +302,6 @@ function edgeOf(columns: Column[], turn: number): ProjectDataExport {
 }
 
 const TURNS = 16;
-const UNREADABLE_REPORT = "409 report_unreadable";
 
 /** The project data of a store, with one time for all projects in place of when `imported` began to track them. */
 function projectRows(store: WorkIntelligenceStore): Tables {
@@ -332,14 +310,14 @@ function projectRows(store: WorkIntelligenceStore): Tables {
 }
 
 /** One column of the rows by their ids. JSON null of a column that may be SQL NULL is stored as that. */
-const valuesById = (rows: Tables[ProjectDataTable], column: string): Record<string, unknown> =>
+const valuesById = (rows: Tables[ProjectDataCarriedTable], column: string): Record<string, unknown> =>
   Object.fromEntries(rows.map((row) => [String(row.id), row[column] === "null" ? null : row[column]]));
 
 const columns = columnsWithValues();
 
 describe("every value at the edge of a column's shape is read (#659)", () => {
   it("has values for each exported JSON column, and a row to put them in", () => {
-    const exported = PROJECT_DATA_TABLES.flatMap((table) =>
+    const exported = PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
       PROJECT_DATA_EXPORT_COLUMNS[table].filter((column) => column.endsWith("_json")).map((name) => `${table}.${name}`),
     );
     expect(columns.map(({ place }) => place).sort()).toEqual(exported.sort());
@@ -366,11 +344,7 @@ describe("every value at the edge of a column's shape is read (#659)", () => {
       expect(projectRows(imported("stream", { ...file, tables: exported }))).toEqual(exported);
 
       const answers = await readEverything(store!, file.tables);
-      const changed = [...unedited].filter(([read, answer]) => answers.get(read) !== answer);
-      // A report with a block that cites a Session outside its own sources says so; nothing else answers in another way.
-      expect(
-        changed.filter(([read]) => !/\/presentation/.test(read) || answers.get(read) !== UNREADABLE_REPORT),
-      ).toEqual([]);
+      expect([...unedited].filter(([read, answer]) => answers.get(read) !== answer)).toEqual([]);
     },
   );
 });

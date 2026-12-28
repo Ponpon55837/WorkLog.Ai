@@ -417,7 +417,7 @@ describe("project data transfer schemas", () => {
     expect(projectPathRemapSchema.safeParse({ from: "C:\\same", to: "C:\\same" }).success).toBe(false);
     expect(projectPathRemapSchema.safeParse({ from: "relative", to: "/absolute" }).success).toBe(false);
 
-    const bundle = validBundle("all");
+    const bundle = validBundle();
     const baseInput = { bundle };
     expect(projectDataImportInputSchema.safeParse(baseInput).success).toBe(true);
     expect(

@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDataExport, ProjectDataImportResult } from "../../packages/core/src/index.js";
+import type {
+  ProjectDataCarriedTable,
+  ProjectDataExport,
+  ProjectDataImportResult,
+} from "../../packages/core/src/index.js";
 import { listDatabaseBackups } from "../../packages/storage/src/backup.js";
 import {
   ProjectDataTransferError,
@@ -49,7 +53,7 @@ function fileOfBoth(first: ProjectDataExport, second: ProjectDataExport): Projec
   const projectIds = [first, second].flatMap((file) => file.tables.projects.map((project) => String(project.id)));
   const tables = Object.entries(first.tables).map(([table, rows]) => [
     table,
-    [...rows, ...second.tables[table as keyof ProjectDataExport["tables"]]],
+    [...rows, ...second.tables[table as ProjectDataCarriedTable]],
   ]);
   return { ...first, scope: { projectIds: projectIds.sort() }, tables: Object.fromEntries(tables) };
 }

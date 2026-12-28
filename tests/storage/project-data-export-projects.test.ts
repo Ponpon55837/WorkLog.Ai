@@ -111,7 +111,7 @@ describe("a file of the chosen projects", () => {
     const [, chosen] = choices[index]!;
     const preview = store.previewProjectDataExport({ projectIds: chosen });
     const file = store.exportProjectData({ projectIds: chosen });
-    expect(preview.projectIds).toEqual(file.scope.projectIds);
+    expect({ projectIds: preview.projectIds }).toEqual(file.scope);
     expect(preview.counts).toEqual({
       sessions: file.tables.sessions.length,
       knowledge: file.tables.knowledge.length,
@@ -203,10 +203,8 @@ describe("the preview of a choice", () => {
     const folder = mkdtempSync(join(directory, "changes-"));
     const target = new WorkIntelligenceStore(join(folder, "here.db"), { backup: { directory: join(folder, "b") } });
     stores.push(target);
-    const [one, two] = ["one", "two"].map((name) => addProject(target, folder, name)) as [
-      { id: string },
-      { id: string },
-    ];
+    const one = addProject(target, folder, "one");
+    const two = addProject(target, folder, "two");
     const asked = { projectIds: [one.id, two.id] };
     const before = target.previewProjectDataExport(asked);
     target.updateProject(one.id, { name: "Renamed", status: "paused" });

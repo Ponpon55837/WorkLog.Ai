@@ -2,7 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { PROJECT_DATA_FORMAT_VERSION, type ProjectDataExport } from "../../packages/core/src/index.js";
+import {
+  PROJECT_DATA_FORMAT_VERSION,
+  type ProjectDataCarriedTable,
+  type ProjectDataExport,
+} from "../../packages/core/src/index.js";
 import { projectDataExportSchema } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
@@ -67,7 +71,8 @@ function asVersionOne(bundle: ProjectDataExport): ProjectDataExport {
   const copy = structuredClone(bundle);
   copy.formatVersion = 1;
   for (const [table, columns] of Object.entries({ ...NEW_COLUMNS, ...SEQUENCE_COLUMNS })) {
-    for (const row of copy.tables[table as keyof typeof copy.tables]) for (const column of columns) delete row[column];
+    for (const row of copy.tables[table as ProjectDataCarriedTable] ?? [])
+      for (const column of columns) delete row[column];
   }
   return copy;
 }

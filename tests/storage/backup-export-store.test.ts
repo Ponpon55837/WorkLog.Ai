@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDataExport, ProjectDataTable } from "../../packages/core/src/index.js";
+import type { ProjectDataExport, ProjectDataExportScope, ProjectDataTable } from "../../packages/core/src/index.js";
 import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -188,7 +188,7 @@ function sha256(exported: ProjectDataExport): string {
   return createHash("sha256").update(JSON.stringify(exported)).digest("hex");
 }
 
-async function writtenExport(store: BackupExportStore, scope: ProjectDataExport["scope"]): Promise<string> {
+async function writtenExport(store: BackupExportStore, scope: ProjectDataExportScope): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-stream-"));
   roots.push(root);
   const target = join(root, "export.json");
