@@ -775,8 +775,8 @@ export class AgentReviewService {
    * standing answers `decision_changed`; a Knowledge record changed since it was read answers `knowledge_changed`.
    * Only that one decision is marked overturned, so the decision before it stands again and can be reversed in turn.
    * Three seeks and one row write besides the undo itself.
-   * An import does not bring a request that is still open on the computer it came from, so a decision or candidate may
-   * say that an Agent judged it and name no request. That row alone is what is reversed then, while it still says so.
+   * A file can lack the request of a verdict it holds, so a decision or candidate may say that an Agent judged it and
+   * name no request. That row alone is what is reversed then, while it still says so.
    */
   public overturn(input: OverturnAgentReviewInput): OverturnAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);

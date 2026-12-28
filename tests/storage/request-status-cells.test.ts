@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ProjectDataRow } from "../../packages/core/src/index.js";
 import { loadUncoveredBacklogSessions } from "../../packages/storage/src/knowledge-candidate-backlog.js";
-import { dropOpenRequests, mergeOutcome } from "../../packages/storage/src/request-merge.js";
+import { projectFileRequests, requestMerge } from "../../packages/storage/src/request-merge.js";
 import { SessionDeletionError } from "../../packages/storage/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -113,14 +114,19 @@ function cancelCell(table: Table, status: string): string {
   return `${said(CANCEL[table](w))} -> ${statusOfR(w, table)}`;
 }
 
-/** `level`: whether an import carries the row, and which closed copies of it win over it. */
+/** What a file's row becomes here, and which copies win over a row held in that status. */
 function mergeCell(table: Table, status: string): string {
-  const w = world();
   const row = (value: string) => ({ id: "r", status: value, requested_at: AT, completed_at: AT, started_at: null });
-  const file = { [table]: [row(status)] } as unknown as Parameters<typeof dropOpenRequests>[2];
-  const carried = Object.keys(dropOpenRequests(w.db, [table], file)).length === 0;
-  const newer = TABLES[table].filter((theirs) => mergeOutcome(table, row(status), row(theirs)) === "newer");
-  return `${carried ? "carried" : "left out"}; loses to ${newer.join(",") || "none"}`;
+  const none = <Rows>(rows: () => Rows) =>
+    Object.fromEntries(Object.keys(TABLES).map((name) => [name, rows()])) as Record<Table, Rows>;
+  const file = { ...none((): ProjectDataRow[] => []), [table]: [row(status)] };
+  projectFileRequests(file);
+  const merge = requestMerge(
+    none(() => new Map<string, ProjectDataRow>()),
+    none((): ProjectDataRow[] => []),
+  );
+  const newer = TABLES[table].filter((theirs) => merge(table, row(status), row(theirs)) === "newer");
+  return `${file[table][0]?.status ?? "left out"}; loses to ${newer.join(",") || "none"}`;
 }
 
 function retryCell(status: string): string {
@@ -227,73 +233,73 @@ describe("what each request status can still do", () => {
         "agent_review_requests": {
           "cancelled": {
             "cancel": "agent_review_request_cancelled (duplicate) -> cancelled",
-            "merge": "carried; loses to completed",
+            "merge": "cancelled; loses to completed",
           },
           "completed": {
             "cancel": "rejected -> completed",
-            "merge": "carried; loses to none",
+            "merge": "completed; loses to none",
           },
           "elsewhere": {
             "cancel": "rejected -> elsewhere",
-            "merge": "carried; loses to pending,processing,completed,failed,cancelled",
+            "merge": "elsewhere; loses to pending,processing,completed,failed,cancelled",
           },
           "failed": {
             "cancel": "agent_review_request_cancelled -> cancelled",
-            "merge": "left out; loses to pending,processing,completed,cancelled",
+            "merge": "elsewhere; loses to pending,processing,completed,cancelled",
           },
           "pending": {
             "cancel": "agent_review_request_cancelled -> cancelled",
-            "merge": "left out; loses to processing,completed,cancelled",
+            "merge": "elsewhere; loses to processing,completed,cancelled",
           },
           "processing": {
             "cancel": "agent_review_request_cancelled -> cancelled",
-            "merge": "left out; loses to completed,cancelled",
+            "merge": "elsewhere; loses to completed,cancelled",
           },
         },
         "knowledge_candidate_requests": {
           "cancelled": {
             "cancel": "knowledge_candidate_request_cancelled (duplicate) -> cancelled",
             "covered": "false/false; open false; asked 2030-01-01T00:00:00.000Z",
-            "merge": "carried; loses to completed",
+            "merge": "cancelled; loses to completed",
           },
           "completed": {
             "cancel": "request_not_open -> completed",
             "covered": "true/true; open false; asked 2030-01-01T00:00:00.000Z",
-            "merge": "carried; loses to none",
+            "merge": "completed; loses to none",
           },
           "elsewhere": {
             "cancel": "request_not_open -> elsewhere",
             "covered": "false/false; open false; asked never",
-            "merge": "carried; loses to pending,processing,completed,failed,cancelled",
+            "merge": "elsewhere; loses to pending,processing,completed,failed,cancelled",
           },
           "failed": {
             "cancel": "knowledge_candidate_request_cancelled -> cancelled",
             "covered": "true/true; open true; asked 2030-01-01T00:00:00.000Z",
-            "merge": "left out; loses to pending,processing,completed,cancelled",
+            "merge": "elsewhere; loses to pending,processing,completed,cancelled",
           },
           "pending": {
             "cancel": "knowledge_candidate_request_cancelled -> cancelled",
             "covered": "true/true; open true; asked 2030-01-01T00:00:00.000Z",
-            "merge": "left out; loses to processing,completed,cancelled",
+            "merge": "elsewhere; loses to processing,completed,cancelled",
           },
           "processing": {
             "cancel": "knowledge_candidate_request_cancelled -> cancelled",
             "covered": "true/true; open true; asked 2030-01-01T00:00:00.000Z",
-            "merge": "left out; loses to completed,cancelled",
+            "merge": "elsewhere; loses to completed,cancelled",
           },
         },
         "metadata_backfill_requests": {
           "cancelled": {
             "cancel": "metadata_backfill_request_cancelled (duplicate) -> cancelled",
-            "merge": "carried; loses to completed,failed",
+            "merge": "cancelled; loses to completed,failed",
           },
           "completed": {
             "cancel": "metadata_backfill_cancel_rejected -> completed",
-            "merge": "carried; loses to none",
+            "merge": "completed; loses to none",
           },
           "failed": {
             "cancel": "metadata_backfill_cancel_rejected -> failed",
-            "merge": "carried; loses to completed",
+            "merge": "failed; loses to completed",
           },
           "pending": {
             "cancel": "metadata_backfill_request_cancelled -> cancelled",
@@ -308,43 +314,43 @@ describe("what each request status can still do", () => {
           "awaiting_review": {
             "cancel": "outstanding_cleanup_request_cancelled -> cancelled",
             "deletion": "session_cited_by_pending_cleanup",
-            "merge": "left out; loses to pending,completed,cancelled",
+            "merge": "elsewhere; loses to pending,completed,cancelled",
           },
           "cancelled": {
             "cancel": "outstanding_cleanup_request_cancelled (duplicate) -> cancelled",
             "deletion": "deleted",
-            "merge": "carried; loses to completed",
+            "merge": "cancelled; loses to completed",
           },
           "completed": {
             "cancel": "rejected -> completed",
             "deletion": "session_cited_by_pending_cleanup",
-            "merge": "carried; loses to none",
+            "merge": "completed; loses to none",
           },
           "elsewhere": {
             "cancel": "rejected -> elsewhere",
             "deletion": "deleted",
-            "merge": "carried; loses to pending,awaiting_review,completed,cancelled",
+            "merge": "elsewhere; loses to pending,awaiting_review,completed,cancelled",
           },
           "pending": {
             "cancel": "outstanding_cleanup_request_cancelled -> cancelled",
             "deletion": "session_cited_by_pending_cleanup",
-            "merge": "left out; loses to completed,cancelled",
+            "merge": "elsewhere; loses to completed,cancelled",
           },
         },
         "report_synthesis_requests": {
           "cancelled": {
             "cancel": "report_synthesis_request_cancelled (duplicate) -> cancelled",
-            "merge": "carried; loses to completed,failed",
+            "merge": "cancelled; loses to completed,failed",
             "retry": "report_synthesis_request_retried",
           },
           "completed": {
             "cancel": "report_synthesis_cancel_rejected -> completed",
-            "merge": "carried; loses to none",
+            "merge": "completed; loses to none",
             "retry": "report_synthesis_retry_rejected",
           },
           "failed": {
             "cancel": "report_synthesis_cancel_rejected -> failed",
-            "merge": "carried; loses to completed",
+            "merge": "failed; loses to completed",
             "retry": "report_synthesis_request_retried",
           },
           "pending": {

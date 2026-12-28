@@ -104,12 +104,14 @@ import {
 import {
   applyRequestEffects,
   completeFileRequests,
-  dropOpenRequests,
   isRequestTable,
-  mergeOutcome,
   planRequestEffects,
+  projectFileRequests,
   REQUEST_DERIVED_FIELDS,
-  SETTLED_TABLES,
+  requestMerge,
+  type RequestMerge,
+  FACT_TABLES,
+  MERGED_CHILDREN,
   type RequestEffect,
 } from "./request-merge.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
@@ -286,7 +288,7 @@ const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> =
   // The reading start belongs to the machine that made the version; the same version keeps the local one.
   knowledge_page_versions: ["version", "read_from_completed_at", "read_from_session_id"],
   knowledge_audit: ["sequence"],
-  agent_review_request_items: ["decision_sequence"],
+  agent_review_request_items: MERGED_CHILDREN.agent_review_request_items.reassigned,
 };
 /** A page's body travels with its history; every other page column is maintenance state or the row's identity. */
 const PAGE_BODY_COLUMNS: readonly string[] = ["sections_json", "sourced_through", "last_author"];
@@ -573,7 +575,6 @@ interface TransferPlan {
   conventionsWithdrawn: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
-  openRequestsNotCarried: ProjectDataCounts;
   pages: PagePlan;
   digest: string;
 }
@@ -2425,6 +2426,7 @@ function planExistingRow(
   citations: readonly string[] = [],
   corrections: () => ReadonlySet<string> = () => new Set(),
   decisionsAlike: () => boolean = () => false,
+  mergeRequest: RequestMerge = () => undefined,
 ): void {
   addPlan = namingCorrectionNotTaken(table, current, row, addPlan, corrections);
   // Before the identical-row skip: a page both machines store alike can still have progress to take from the file.
@@ -2455,13 +2457,17 @@ function planExistingRow(
     addPlan(table, row, "keep");
     return;
   }
-  // A request that is not open on both sides is the larger of its two copies: a finished one stays finished.
-  const merged = isRequestTable(table) ? mergeOutcome(table, importedForm(table, current).row, full) : undefined;
+  // The larger copy of a request or of its row is the answer under either strategy, so it is never a conflict.
+  const merged = mergeRequest(table, current, full);
   if (merged === "keep") {
     addPlan(table, row, "keep");
     return;
   }
-  const standing = voidOrder === "update" || merged === "newer" ? "newer" : versionStanding(order, followsSession);
+  if (merged === "newer") {
+    planNewerRow(db, table, { current, row, full }, { addPlan, onConventionWithdrawn, releasedIds });
+    return;
+  }
+  const standing = voidOrder === "update" ? "newer" : versionStanding(order, followsSession);
   if (standing === "older" || (voidOrder === "update" && strategy !== "newer-wins")) {
     addPlan(table, row, "keep");
     return;
@@ -2647,8 +2653,8 @@ function makePlan(
     }));
   normalizeLegacyCleanupRows(selectedBundle.tables);
   completeFileRequests(selectedBundle.tables);
-  // Before anything read from this database, so the count is the same for every machine that reads the file.
-  const openRequestsNotCarried = dropOpenRequests(db, TABLE_ORDER, selectedBundle.tables);
+  // After the completions: an open request whose items are all concluded is a finished one, not work elsewhere.
+  projectFileRequests(selectedBundle.tables);
   selectedBundle.tables.knowledge_pages = normalizePagePositions(selectedBundle.tables.knowledge_pages);
   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
   // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
@@ -2712,6 +2718,7 @@ function makePlan(
       ),
     ]),
   ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
+  const mergeRequest = requestMerge(existingRowsById, selectedBundle.tables);
   const references = requestReferences(db);
   // The citations this plan writes differently from the file, for the digest.
   const chosenCitations: Array<[ProjectDataTable, string, string | null]> = [];
@@ -3254,6 +3261,7 @@ function makePlan(
             }
             return sameDecisions(db, id, (fileDecisions.get(id) ?? []).map(hydrateRow));
           },
+          mergeRequest,
         );
         continue;
       }
@@ -3427,7 +3435,6 @@ function makePlan(
     knowledgeSessionCleared: rows.knowledge.filter(({ row, disposition }) =>
       takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
     ).length,
-    openRequestsNotCarried,
     pages,
   };
 }
@@ -3619,7 +3626,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     }
   };
   countWritten("knowledge", [...plan.supersededKnowledge, ...plan.doubtedConventions]);
-  for (const table of SETTLED_TABLES) {
+  for (const table of FACT_TABLES) {
     countWritten(
       table,
       plan.requestEffects.flatMap((effect) => (effect.table === table ? [effect.id] : [])),
@@ -3647,9 +3654,6 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     ...(plan.knowledgeForks > 0 ? { knowledgeForks: plan.knowledgeForks } : {}),
     ...(plan.instantsRewritten > 0 ? { instantsRewritten: plan.instantsRewritten } : {}),
     ...(plan.knowledgeSessionCleared > 0 ? { knowledgeSessionCleared: plan.knowledgeSessionCleared } : {}),
-    ...(Object.keys(plan.openRequestsNotCarried).length > 0
-      ? { openRequestsNotCarried: plan.openRequestsNotCarried }
-      : {}),
   };
 }
 

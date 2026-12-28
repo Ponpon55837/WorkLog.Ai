@@ -51,7 +51,7 @@ const open = (db: DatabaseSync) =>
     .get() as { n: number };
 
 describe.each(["project", "all"] as const)("open backfill requests of one scope (%s) across an import", (scope) => {
-  it.each(IMPORT_PATHS)("carries neither of two open ones in a file and counts them (%s path)", (path) => {
+  it.each(IMPORT_PATHS)("carries neither of two open ones in a file (%s path)", (path) => {
     const { store } = setup(scope);
     const bundle = withSecondRequest(store.exportProjectData({ type: "all" }));
     const target = new WorkIntelligenceStore(":memory:");
@@ -60,12 +60,11 @@ describe.each(["project", "all"] as const)("open backfill requests of one scope 
     expect(result).toMatchObject({
       outcome: "project_data_imported",
       conflicts: { metadata_backfill_requests: 0 },
-      openRequestsNotCarried: { metadata_backfill_requests: 2 },
     });
     expect(open((target as unknown as { db: DatabaseSync }).db)).toEqual({ n: 0 });
   });
 
-  it.each(IMPORT_PATHS)("keeps the local one and counts the file's (%s path)", (path) => {
+  it.each(IMPORT_PATHS)("keeps the local one and leaves the file's (%s path)", (path) => {
     const { store, db } = setup(scope);
     const bundle = store.exportProjectData({ type: "all" });
     const requests = bundle.tables.metadata_backfill_requests as unknown as ProjectDataRow[];
@@ -74,14 +73,13 @@ describe.each(["project", "all"] as const)("open backfill requests of one scope 
     expect(result).toMatchObject({
       outcome: "project_data_imported",
       conflicts: { metadata_backfill_requests: 0 },
-      openRequestsNotCarried: { metadata_backfill_requests: 1 },
     });
     expect(open(db)).toEqual({ n: 1 });
   });
 });
 
 describe.each(IMPORT_PATHS)("a report request an Agent has taken, in a file (%s path)", (path) => {
-  it("is not carried, and the result counts it", () => {
+  it("is not carried", () => {
     const { store } = setup("project");
     const projectId = store.listProjects()[0]!.id;
     const created = store.createReportSynthesisRequest({ projectId, period: "week" });
@@ -94,7 +92,6 @@ describe.each(IMPORT_PATHS)("a report request an Agent has taken, in a file (%s 
 
     expect(importThrough(path, target, bundle)).toMatchObject({
       outcome: "project_data_imported",
-      openRequestsNotCarried: { report_synthesis_requests: 1 },
     });
     expect(
       (target as unknown as { db: DatabaseSync }).db.prepare("SELECT * FROM report_synthesis_requests").all(),

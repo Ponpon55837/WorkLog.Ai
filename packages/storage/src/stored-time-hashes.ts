@@ -10,8 +10,8 @@ import type { StoredTimeHashCarrier } from "./schema-migrations.js";
  * Two hashes are stored over the text of stored times and kept by this module: a cleanup snapshot row's
  * `source_fingerprint` and an Agent review item's `fingerprint` (the item turns stale once either differs). Respelling a source time keeps its instant, so a hash that was current
  * before the respelling is set to the value its sources give after it, in the same transaction (B32 round 3, item 8).
- * A hash that was already out of date stays as it was. Only the upgrade needs this: an import carries no open request
- * (`dropOpenRequests`), and both hashes belong to one.
+ * A hash that was already out of date stays as it was. Only the upgrade needs this: both hashes are read of a
+ * request workable here alone, and no import makes one of those (`projectFileRequests`).
  */
 
 type Hashes = Map<string, { stored: string; current: string }>;

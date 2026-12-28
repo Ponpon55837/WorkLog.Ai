@@ -983,14 +983,10 @@ describe("portable project data transfer", () => {
       expect(destination.importProjectData(input).changed).toBe(preview.writesData);
       const result = destination.exportProjectData({ type: "all" });
       const events = result.tables.outstanding_item_events.filter((event) => event.id === "cleanup-sync-event");
-      if (strategy === "newer-wins") {
-        expect(result.tables.outstanding_cleanup_proposals[0]?.review_status).toBe("accepted");
-        expect(events).toHaveLength(1);
-      } else {
-        expect(result.tables.outstanding_cleanup_proposals[0]?.review_status).toBe("rejected");
-        expect(events).toHaveLength(0);
-        expect(total(preview.conflicts)).toBeGreaterThan(0);
-      }
+      // The request's own rows take the later copy under either strategy; the item it changed is content.
+      expect(result.tables.outstanding_cleanup_proposals[0]?.review_status).toBe("accepted");
+      expect(events).toHaveLength(1);
+      expect(preview.conflicts.outstanding_items).toBe(strategy === "merge" ? 1 : 0);
     }
   });
 
@@ -1094,7 +1090,7 @@ describe("portable project data transfer", () => {
       throw new Error("Expected complete synthetic cleanup review records for both projects.");
     }
 
-    // An open request is left where the file was written, however many the file holds for one project.
+    // An open request is work of the other computer, however many the file holds for one project.
     const openRequest = {
       ...otherRequest,
       status: "pending",
@@ -1245,7 +1241,7 @@ describe("portable project data transfer", () => {
       null;
 
     const preview = destination.previewProjectDataImport({ bundle });
-    expect(preview.openRequestsNotCarried).toEqual({ outstanding_cleanup_requests: 1 });
+    expect(preview.conflictDetails.map(({ id }) => id)).not.toContain(openRequest.id);
     expect(preview.conflictDetails).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

@@ -1,31 +1,42 @@
 /**
- * The one definition of how two copies of a request merge, of what its own child rows prove about it and of which
- * requests of a file an import never carries. Nothing else defines a level.
+ * The one definition of how two copies of a request, or of a row it owns, merge, of what a file's request is on this
+ * computer and of what the child rows of a request prove about it. Nothing else defines a level.
  *
- *   level(r) = its status's in `REQUEST_STATUS_LEVELS`: 0 (some local call moves the row on under its id) < 1 < 2
- *   key(r)   = (level, rank, the row's text without the derived columns)        rank = completed_at for a completed
- *              row, else max(requested_at, started_at, completed_at)
- *   merge    = the larger key: a max over a total order, so commutative, associative and idempotent
+ *   level(r)  = its status's in `REQUEST_STATUS_LEVELS`: -1 (elsewhere) < 0 (workable here) < 1 (ended) < 2 (completed)
+ *   pi(r)     = the file's r as this computer holds it: workable becomes elsewhere
+ *   key(r)    = (level, rank, text)                    rank = completed_at for a completed one, else its version rank
+ *   key(c)    = (rank, level of its request, text)     c = a review item, cleanup item or cleanup proposal
+ *   merge     = max(local, pi(file)) by key: a total order, so commutative, associative and idempotent
  *
- * An import carries no request of level 0 and nothing that would be deleted with one: that work goes on where it was
- * started. A review or candidate request that failed is started again under its own id, so it is of level 0. The rank of a
- * completed request is its completion alone: a later read cannot make a completion newer.
+ * `text` leaves out what each computer has for itself. The level in key(c) keeps a hash as the computer the request is
+ * workable on spells it. The rank of a completed request is its completion alone: a later read cannot make it newer.
  */
 import type { DatabaseSync } from "node:sqlite";
 import {
+  isWorkableStatus,
+  requestStatuses,
   requestStatusLevel,
-  type ProjectDataCounts,
   type ProjectDataRow,
   type ProjectDataTable,
   type RequestStatusLevel,
   type RequestTable,
 } from "@work-intelligence/core";
 import { projectDataColumnValue, projectDataExportTableColumns } from "@work-intelligence/schema";
+import { importedForm } from "./project-data-stored-lists.js";
 import { OPEN_STATUSES } from "./request-statuses.js";
 import { versionRank } from "./version-rank.js";
 
-/** Columns computed from child rows: they are not facts of the request, so neither compared nor part of its key. */
-export const REQUEST_DERIVED_FIELDS = { knowledge_candidate_requests: ["candidate_count"] } as const;
+/** Columns each computer has for itself, a count of child rows: never compared. */
+export const REQUEST_DERIVED_FIELDS = {
+  knowledge_candidate_requests: ["candidate_count"],
+} as const;
+
+/** The rows of a request that change after they are made, with the request table and the columns an import assigns. */
+export const MERGED_CHILDREN = {
+  agent_review_request_items: { requests: "agent_review_requests", reassigned: ["decision_sequence"] },
+  outstanding_cleanup_request_items: { requests: "outstanding_cleanup_requests", reassigned: [] },
+  outstanding_cleanup_proposals: { requests: "outstanding_cleanup_requests", reassigned: [] },
+} as const satisfies Partial<Record<ProjectDataTable, { requests: RequestTable; reassigned: readonly string[] }>>;
 
 export function isRequestTable(table: ProjectDataTable): table is RequestTable {
   return Object.hasOwn(OPEN_STATUSES, table);
@@ -36,66 +47,89 @@ function requestLevel(table: RequestTable, row: ProjectDataRow): RequestStatusLe
   return requestStatusLevel(table, String(row.status))!;
 }
 
-function requestKey(table: RequestTable, row: ProjectDataRow): [number, number, string] {
-  const level = requestLevel(table, row);
-  const derived: readonly string[] = table === "knowledge_candidate_requests" ? REQUEST_DERIVED_FIELDS[table] : [];
-  const rank =
-    level === 2 ? Date.parse(String(row.completed_at)) || Number.NEGATIVE_INFINITY : versionRank(table, row)!;
-  const text = JSON.stringify(
+const byId = (rows: readonly ProjectDataRow[]) => new Map(rows.map((row) => [String(row.id), row]));
+
+type MergeKey = [number, number, string];
+
+const isMergedChild = (table: ProjectDataTable): table is keyof typeof MERGED_CHILDREN =>
+  Object.hasOwn(MERGED_CHILDREN, table);
+
+const localColumns = (table: RequestTable): readonly string[] =>
+  Object.hasOwn(REQUEST_DERIVED_FIELDS, table)
+    ? REQUEST_DERIVED_FIELDS[table as keyof typeof REQUEST_DERIVED_FIELDS]
+    : [];
+
+function rowText(table: ProjectDataTable, row: ProjectDataRow, without: readonly string[]): string {
+  return JSON.stringify(
     projectDataExportTableColumns[table]
-      .filter((column) => !derived.includes(column))
+      .filter((column) => !without.includes(column))
       .map((column) => projectDataColumnValue(table, row, column) ?? null),
   );
-  return [level, rank, text];
+}
+
+function requestKey(table: RequestTable, row: ProjectDataRow): MergeKey {
+  const level = requestLevel(table, row);
+  const rank =
+    level === 2 ? Date.parse(String(row.completed_at)) || Number.NEGATIVE_INFINITY : versionRank(table, row)!;
+  return [level, rank, rowText(table, row, localColumns(table))];
+}
+
+export type RequestMerge = (
+  table: ProjectDataTable,
+  current: ProjectDataRow,
+  theirs: ProjectDataRow,
+) => "keep" | "newer" | undefined;
+
+/** Whether the file's copy has the larger key. */
+function largerCopy(local: MergeKey, theirs: MergeKey): "keep" | "newer" {
+  const at = local.findIndex((part, index) => part !== theirs[index]);
+  return at >= 0 && theirs[at]! > local[at]! ? "newer" : "keep";
 }
 
 /**
- * What the merge makes of a row already here (`local`) and a different copy of it (`theirs`), both as they are stored;
- * `theirs` is never of level 0, since an import carries no open request.
+ * What an import makes of a row already here (`current`) and the file's different copy of it (`theirs`, projected);
+ * undefined for a table that is not merged by key. A child row reads the level of its request on each side: `stored`
+ * are the requests here, `file` those of the file. O(columns) per row after one pass of the file's.
  */
-export function mergeOutcome(table: RequestTable, local: ProjectDataRow, theirs: ProjectDataRow): "keep" | "newer" {
-  const left = requestKey(table, local);
-  const right = requestKey(table, theirs);
-  const at = left.findIndex((part, index) => part !== right[index]);
-  return at >= 0 && right[at]! > left[at]! ? "newer" : "keep";
+export function requestMerge(
+  stored: Record<RequestTable, ReadonlyMap<string, ProjectDataRow>>,
+  file: Record<RequestTable, readonly ProjectDataRow[]>,
+): RequestMerge {
+  const inFile = new Map<RequestTable, Map<string, ProjectDataRow>>();
+  const fileRequest = (requests: RequestTable, id: string) => {
+    if (!inFile.has(requests)) inFile.set(requests, byId(file[requests]));
+    return inFile.get(requests)!.get(id);
+  };
+  return (table, current, theirs) => {
+    if (!isRequestTable(table) && !isMergedChild(table)) return undefined;
+    const local = importedForm(table, current).row;
+    if (isRequestTable(table)) return largerCopy(requestKey(table, local), requestKey(table, theirs));
+    const { requests, reassigned } = MERGED_CHILDREN[table];
+    const key = (row: ProjectDataRow, request: ProjectDataRow | undefined): MergeKey => [
+      versionRank(table, row)!,
+      request ? requestLevel(requests, request) : -1,
+      rowText(table, row, reassigned),
+    ];
+    const id = String(local.request_id);
+    return largerCopy(key(local, stored[requests].get(id)), key(theirs, fileRequest(requests, id)));
+  };
+}
+
+/** `pi`: undefined for an open request of a table that has no status for work elsewhere. */
+function requestFromFile(table: RequestTable, row: ProjectDataRow): ProjectDataRow | undefined {
+  if (!isWorkableStatus(table, String(row.status))) return row;
+  const [elsewhere] = requestStatuses(table, (level) => level === -1);
+  return elsewhere === undefined ? undefined : { ...row, status: elsewhere };
 }
 
 /**
- * Takes out of a file's rows each request of level 0 and every row declared to be deleted with one (`ON DELETE
- * CASCADE`, read from the schema, through any number of parents). -> how many rows of each table: a function of the
- * file alone. `order` lists parents before their children, so one pass over the rows is enough.
+ * Applies `pi` to every request of a file. A report or backfill request still open is left out: a project's file never
+ * holds one, no other row of a file is deleted with it, and what cites it is planned without the citation.
  */
-export function dropOpenRequests(
-  db: DatabaseSync,
-  order: readonly ProjectDataTable[],
-  tables: Record<ProjectDataTable, ProjectDataRow[]>,
-): ProjectDataCounts {
-  const dropped = new Map<string, Set<string>>();
-  const counts: ProjectDataCounts = {};
-  for (const table of order) {
-    const request = isRequestTable(table);
-    const parents = request
-      ? []
-      : (db.prepare(`PRAGMA foreign_key_list(${table})`).all() as Array<Record<string, string>>).filter(
-          (key) => key.on_delete === "CASCADE" && key.to === "id" && dropped.has(key.table!),
-        );
-    if (!request && parents.length === 0) continue;
-    const goes = (row: ProjectDataRow) =>
-      request
-        ? requestLevel(table, row) === 0
-        : parents.some((key) => dropped.get(key.table!)!.has(String(row[key.from!])));
-    const ids = new Set<string>();
-    const kept = tables[table].filter((row) => {
-      if (!goes(row)) return true;
-      ids.add(String(row.id));
-      return false;
-    });
-    if (ids.size === 0) continue;
-    counts[table] = tables[table].length - kept.length;
-    dropped.set(table, ids);
-    tables[table] = kept;
+export function projectFileRequests(tables: Record<RequestTable, ProjectDataRow[]>): void {
+  for (const table of Object.keys(OPEN_STATUSES) as RequestTable[]) {
+    tables[table] = tables[table].map((row) => requestFromFile(table, row)).filter((row) => row !== undefined);
   }
-  return counts;
 }
 
 /** A child row that says something about its request: a candidate, a summary, or an item and its conclusion time. */
@@ -107,7 +141,8 @@ interface ChildFact {
 /**
  * `completion(r) = completed_at` the request's own rows prove, or undefined. A candidate or a summary is a result, so
  * one proves that some machine finished. An item of a review or cleanup is an input of the request, so only all of
- * them concluded proves it, and not for a cancelled one (its undecided items can be deleted away).
+ * them concluded proves it, and only for a workable one: an ended one may have lost its undecided items to a deletion,
+ * and one elsewhere is completed there.
  *
  * The time is the last child's minus 1 ms: an inferred completion ranks before every real one, which is never earlier
  * than the rows it produced.
@@ -115,7 +150,7 @@ interface ChildFact {
 function provenCompletion(table: RequestTable, status: unknown, children: readonly ChildFact[]): string | undefined {
   if (status === "completed" || children.length === 0) return undefined;
   if (table === "agent_review_requests" || table === "outstanding_cleanup_requests") {
-    if (status === "cancelled" || !children.every((child) => child.concluded)) return undefined;
+    if (!isWorkableStatus(table, String(status)) || !children.every((child) => child.concluded)) return undefined;
   }
   let latest = Number.NEGATIVE_INFINITY;
   for (const { at } of children) {
@@ -166,8 +201,8 @@ const FACT_ROWS = {
   >
 >;
 type FactTable = keyof typeof FACT_ROWS;
-
-const byId = (rows: readonly ProjectDataRow[]) => new Map(rows.map((row) => [String(row.id), row]));
+/** The tables whose requests an import can settle. */
+export const FACT_TABLES = Object.keys(FACT_ROWS) as FactTable[];
 
 const submissionTimes = (submissions: readonly ProjectDataRow[]) =>
   new Map(submissions.map((row) => [String(row.id), textOrNull(row.created_at)]));
@@ -201,7 +236,7 @@ function completedColumns(table: FactTable, completedAt: string): Record<string,
 /** The completions a file's own rows prove, written onto its request rows before they are planned. */
 export function completeFileRequests(tables: Record<ProjectDataTable, ProjectDataRow[]>): void {
   const submittedAt = submissionTimes(tables.outstanding_cleanup_submissions);
-  for (const table of Object.keys(FACT_ROWS) as FactTable[]) {
+  for (const table of FACT_TABLES) {
     const facts = factsByRequest(table, tables[FACT_ROWS[table].children], submittedAt);
     tables[table] = tables[table].map((row) => {
       const completedAt = provenCompletion(table, row.status, facts.get(String(row.id)) ?? []);
@@ -210,12 +245,9 @@ export function completeFileRequests(tables: Record<ProjectDataTable, ProjectDat
   }
 }
 
-/** The tables whose requests an import can settle. */
-export const SETTLED_TABLES = ["knowledge_candidate_requests", "report_synthesis_requests"] as const;
-
 /** What an import's new child rows make of their requests, beyond the planned rows. */
 export interface RequestEffect {
-  table: (typeof SETTLED_TABLES)[number];
+  table: FactTable;
   id: string;
   /** Set when the request is not completed as planned. */
   completedAt?: string;
@@ -241,7 +273,7 @@ function storedRows(
 }
 
 function requestEffect(
-  table: RequestEffect["table"],
+  table: FactTable,
   row: ProjectDataRow,
   stored: ProjectDataRow | undefined,
   facts: readonly ChildFact[],
@@ -262,7 +294,7 @@ function requestEffect(
 }
 
 /** The effects on one table's requests: those the plan writes and those it writes a child row of. */
-function tableEffects(db: DatabaseSync, table: RequestEffect["table"], rows: PlannedRows): RequestEffect[] {
+function tableEffects(db: DatabaseSync, table: FactTable, rows: PlannedRows): RequestEffect[] {
   const { children, columns } = FACT_ROWS[table];
   const planned = byId(rows(table));
   const plannedChildren = rows(children);
@@ -270,7 +302,14 @@ function tableEffects(db: DatabaseSync, table: RequestEffect["table"], rows: Pla
   const stored = byId(storedRows(db, table, projectDataExportTableColumns[table], "id", ids));
   // The planned copy of a child row stands over the stored one.
   const childRows = byId([...storedRows(db, children, columns, "request_id", ids), ...plannedChildren]);
-  const facts = factsByRequest(table, childRows.values(), new Map());
+  const submittedAt =
+    table === "outstanding_cleanup_requests"
+      ? submissionTimes([
+          ...storedRows(db, "outstanding_cleanup_submissions", ["id", "created_at"], "request_id", ids),
+          ...rows("outstanding_cleanup_submissions"),
+        ])
+      : new Map<string, string | null>();
+  const facts = factsByRequest(table, childRows.values(), submittedAt);
   return ids.flatMap((id) => {
     const row = planned.get(id) ?? stored.get(id);
     return row ? requestEffect(table, row, stored.get(id), facts.get(id) ?? []) : [];
@@ -283,7 +322,7 @@ function tableEffects(db: DatabaseSync, table: RequestEffect["table"], rows: Pla
  */
 export function planRequestEffects(db: DatabaseSync, rows: PlannedRows): RequestEffect[] {
   // By code units, not by locale: the order is part of the plan digest.
-  return SETTLED_TABLES.flatMap((table) => tableEffects(db, table, rows)).sort((left, right) => {
+  return FACT_TABLES.flatMap((table) => tableEffects(db, table, rows)).sort((left, right) => {
     const [a, b] = [`${left.table} ${left.id}`, `${right.table} ${right.id}`];
     return a < b ? -1 : a > b ? 1 : 0;
   });
