@@ -390,6 +390,19 @@ function evidenceOf(
   };
 }
 
+type SanitizedKnowledge = ReturnType<typeof sanitizedKnowledge>;
+
+/** The content of a record request, cleaned and masked as it is stored. */
+function sanitizedKnowledge(input: RecordKnowledgeInput) {
+  return redactFields({
+    title: input.title.trim(),
+    body: input.body.trim(),
+    tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
+    references: [...new Set((input.references ?? []).map((reference) => reference.trim()).filter(Boolean))],
+    appliesTo: cleanList(input.appliesTo),
+  });
+}
+
 export class KnowledgeService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -676,13 +689,7 @@ export class KnowledgeService {
     }
     const project = decision.project;
     const write = (): RecordKnowledgeResult => {
-      const sanitizedContent = redactFields({
-        title: input.title.trim(),
-        body: input.body.trim(),
-        tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
-        references: [...new Set((input.references ?? []).map((reference) => reference.trim()).filter(Boolean))],
-        appliesTo: cleanList(input.appliesTo),
-      });
+      const sanitizedContent = sanitizedKnowledge(input);
       if (input.sessionId) {
         const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
           { project_id?: string } | undefined;
@@ -691,29 +698,8 @@ export class KnowledgeService {
         }
       }
 
-      const existing = this.db
-        .prepare(
-          `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
-           FROM ${throughIndex("sqlite_autoindex_knowledge_2", "k")}
-           WHERE k.project_id = ? AND k.idempotency_key = ?`,
-        )
-        .get(project.id, input.idempotencyKey) as KnowledgeRow | undefined;
-      if (existing) {
-        const asked = { ...sanitizedContent.value, sessionId: input.sessionId, kind: input.kind };
-        if (!this.asksAsCreated(existing.id, project.id, asked, input.supersedesId)) {
-          return {
-            outcome: "idempotency_conflict",
-            reason:
-              "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
-          };
-        }
-        return this.trustedOnceCommitted({
-          outcome: "knowledge_recorded" as const,
-          duplicate: true,
-          knowledge: toKnowledge(existing),
-          redactions: sanitizedContent.redactions,
-        });
-      }
+      const repeated = this.repeatedRecord(input, project.id, sanitizedContent);
+      if (repeated) return repeated;
 
       const createdAt = nowIso();
       const knowledge: KnowledgeRecord = {
@@ -801,6 +787,35 @@ export class KnowledgeService {
       return recorded;
     };
     return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
+  }
+
+  /** What a record under this key already answers: the record it made, or a conflict when it holds other content. */
+  private repeatedRecord(
+    input: RecordKnowledgeInput,
+    projectId: string,
+    sanitizedContent: SanitizedKnowledge,
+  ): RecordKnowledgeResult | undefined {
+    const existing = this.db
+      .prepare(
+        `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
+           FROM ${throughIndex("sqlite_autoindex_knowledge_2", "k")}
+           WHERE k.project_id = ? AND k.idempotency_key = ?`,
+      )
+      .get(projectId, input.idempotencyKey) as KnowledgeRow | undefined;
+    if (!existing) return undefined;
+    const asked = { ...sanitizedContent.value, sessionId: input.sessionId, kind: input.kind };
+    if (!this.asksAsCreated(existing.id, projectId, asked, input.supersedesId)) {
+      return {
+        outcome: "idempotency_conflict",
+        reason: "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
+      };
+    }
+    return this.trustedOnceCommitted({
+      outcome: "knowledge_recorded" as const,
+      duplicate: true,
+      knowledge: toKnowledge(existing),
+      redactions: sanitizedContent.redactions,
+    });
   }
 
   /**

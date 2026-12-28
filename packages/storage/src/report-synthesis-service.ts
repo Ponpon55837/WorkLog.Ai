@@ -232,6 +232,8 @@ function summaryListWalk(options: { projectId?: string; requestId?: string }): s
   );
 }
 
+type ResolvedSynthesisRange = { period: WorkReportPeriod; range: ClosedCalendarRange; instants: number[] };
+
 /**
  * The period a synthesis request covers: a custom one needs both ends; otherwise the named period around `date`. The days
  * come from the same resolver as the report (`reportPeriods`), so a request and its report read the same range.
@@ -239,7 +241,7 @@ function summaryListWalk(options: { projectId?: string; requestId?: string }): s
 function resolveSynthesisRange(
   input: { period: WorkReportPeriod; date?: string; from?: string; to?: string },
   timeZone: string,
-): { period: WorkReportPeriod; range: ClosedCalendarRange; instants: number[] } | CalendarRangeIssue {
+): ResolvedSynthesisRange | CalendarRangeIssue {
   if ((input.from === undefined) !== (input.to === undefined) || (input.period === "custom" && !input.from)) {
     return calendarRangeIssue(
       "missing",
@@ -538,7 +540,7 @@ export class ReportSynthesisService {
   private sameStatedRequest(
     existing: ReportSynthesisRequestRow,
     input: CreateReportSynthesisRequestInput,
-    resolved: { period: WorkReportPeriod; range: ClosedCalendarRange },
+    resolved: ResolvedSynthesisRange,
   ): boolean {
     if (existing.period !== resolved.period) return false;
     const statedDates = input.date !== undefined || input.from !== undefined || input.to !== undefined;
@@ -626,6 +628,30 @@ export class ReportSynthesisService {
     };
   }
 
+  /** The request this key opened before, or a conflict when it names another one; undefined for a new key. */
+  private requestOfKey(
+    idempotencyKey: string,
+    projectId: string | null,
+    input: CreateReportSynthesisRequestInput,
+    resolved: ResolvedSynthesisRange,
+  ): CreateReportSynthesisRequestResult | undefined {
+    const existingRow = this.readRequestByKey(idempotencyKey);
+    if (!existingRow) return undefined;
+    // A key names one request; another scope, period, date or calendar is neither returned nor a duplicate.
+    if (existingRow.project_id !== projectId || !this.sameStatedRequest(existingRow, input, resolved)) {
+      return {
+        outcome: "idempotency_conflict",
+        idempotencyKey,
+        reason: "這個 idempotencyKey 已被其他範圍、期間或日曆的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
+      };
+    }
+    return {
+      outcome: "report_synthesis_request",
+      duplicate: true,
+      request: toReportSynthesisRequest(existingRow),
+    };
+  }
+
   public createReportSynthesisRequest(input: CreateReportSynthesisRequestInput): CreateReportSynthesisRequestResult {
     const scope = this.writeScope(input.projectId);
     if ("outcome" in scope) return scope;
@@ -640,23 +666,8 @@ export class ReportSynthesisService {
       const { period, range, instants } = resolved;
       const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
 
-      const existingRow = this.readRequestByKey(idempotencyKey);
-      if (existingRow) {
-        // A key names one request; another scope, period, date or calendar is neither returned nor a duplicate.
-        if (existingRow.project_id !== projectId || !this.sameStatedRequest(existingRow, input, resolved)) {
-          return {
-            outcome: "idempotency_conflict",
-            idempotencyKey,
-            reason:
-              "這個 idempotencyKey 已被其他範圍、期間或日曆的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
-          };
-        }
-        return {
-          outcome: "report_synthesis_request",
-          duplicate: true,
-          request: toReportSynthesisRequest(existingRow),
-        };
-      }
+      const repeated = this.requestOfKey(idempotencyKey, projectId, input, resolved);
+      if (repeated) return repeated;
       const row = this.insertRequest({
         id: randomUUID(),
         idempotencyKey,

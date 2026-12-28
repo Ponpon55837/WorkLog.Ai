@@ -1493,6 +1493,39 @@ export class SessionRecordService {
     return result;
   }
 
+  /** What a save under this key already answers: the save it made, or a conflict when it names another request. */
+  private repeatedSave(input: SaveSessionEditsInput, fingerprint: string): SaveSessionEditsResult | undefined {
+    const existing = this.db
+      .prepare(
+        `SELECT session_id, summary AS entry, resulting_summary <> '' AS kept_copies
+             FROM session_summary_updates WHERE idempotency_key = ?`,
+      )
+      .get(input.idempotencyKey) as { session_id: string; entry: string; kept_copies: number } | undefined;
+    if (!existing) return undefined;
+    const logged = readUpdateLogEntry(existing.entry, existing.kept_copies === 1);
+    const session = this.dependencies.getSessionById(input.sessionId);
+    if (existing.session_id !== input.sessionId || logged?.fingerprint !== fingerprint || !session) {
+      return {
+        outcome: "session_edits_idempotency_conflict",
+        sessionId: input.sessionId,
+        idempotencyKey: input.idempotencyKey,
+        // A row with no print is of a summary update of an earlier version, which no save can repeat.
+        ...keyConflict(
+          "conflict",
+          "這個儲存的 idempotencyKey 已經用於不同的 Session 或內容，這次沒有寫入任何內容；請使用新的 idempotencyKey。",
+        ),
+      };
+    }
+    return {
+      outcome: "session_edits_saved",
+      duplicate: true,
+      session,
+      idempotencyKey: input.idempotencyKey,
+      ...(logged.redactions ? { redactions: logged.redactions } : {}),
+      ...(logged.warnings ? { privateTagWarnings: logged.warnings } : {}),
+    };
+  }
+
   /**
    * One save of a Session's text from an editor, as one transaction: every part given is stored, or none is. A part
    * sends its field whole, so nothing in it is authorised but the blocks selected; a save that only selects sends the
@@ -1565,36 +1598,8 @@ export class SessionRecordService {
       const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
         { voided_at: string | null } | undefined;
       if (!current) return { outcome: "not_found", sessionId: input.sessionId };
-      const existing = this.db
-        .prepare(
-          `SELECT session_id, summary AS entry, resulting_summary <> '' AS kept_copies
-             FROM session_summary_updates WHERE idempotency_key = ?`,
-        )
-        .get(input.idempotencyKey) as { session_id: string; entry: string; kept_copies: number } | undefined;
-      if (existing) {
-        const logged = readUpdateLogEntry(existing.entry, existing.kept_copies === 1);
-        const session = this.dependencies.getSessionById(input.sessionId);
-        if (existing.session_id !== input.sessionId || logged?.fingerprint !== fingerprint || !session) {
-          return {
-            outcome: "session_edits_idempotency_conflict",
-            sessionId: input.sessionId,
-            idempotencyKey: input.idempotencyKey,
-            // A row with no print is of a summary update of an earlier version, which no save can repeat.
-            ...keyConflict(
-              "conflict",
-              "這個儲存的 idempotencyKey 已經用於不同的 Session 或內容，這次沒有寫入任何內容；請使用新的 idempotencyKey。",
-            ),
-          };
-        }
-        return {
-          outcome: "session_edits_saved",
-          duplicate: true,
-          session,
-          idempotencyKey: input.idempotencyKey,
-          ...(logged.redactions ? { redactions: logged.redactions } : {}),
-          ...(logged.warnings ? { privateTagWarnings: logged.warnings } : {}),
-        };
-      }
+      const repeated = this.repeatedSave(input, fingerprint);
+      if (repeated) return repeated;
       if (current.voided_at) {
         return refusal(
           { projectStatus: project.status, reason: "已作廢的 Session 不可修改；請先還原。", cause: "session_voided" },

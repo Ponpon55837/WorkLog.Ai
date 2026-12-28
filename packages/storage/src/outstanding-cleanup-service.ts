@@ -670,15 +670,8 @@ export class OutstandingCleanupService {
     return runImmediateTransaction(this.db, () => {
       const currentDenied = this.denied(input.projectId);
       if (currentDenied) return currentDenied;
-      const previous = this.db
-        .prepare("SELECT id, project_id FROM outstanding_cleanup_requests WHERE idempotency_key = ?")
-        .get(input.idempotencyKey) as { id: string; project_id: string } | undefined;
-      if (previous) {
-        if (previous.project_id !== input.projectId) return { outcome: "rejected", reason: "idempotency_conflict" };
-        const request = this.request(previous.id);
-        if (request)
-          return { outcome: "outstanding_cleanup_request_created", request: toRequest(request), duplicate: true };
-      }
+      const repeated = this.requestOfKey(input);
+      if (repeated) return repeated;
       const active = this.db
         .prepare(`SELECT r.id FROM ${OPEN_CLEANUP_REQUESTS} WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ?`)
         .get(input.projectId) as { id: string } | undefined;
@@ -794,15 +787,8 @@ export class OutstandingCleanupService {
     return runImmediateTransaction(this.db, () => {
       const currentDenied = this.denied(request.project_id);
       if (currentDenied) return currentDenied;
-      const previous = this.db
-        .prepare(
-          "SELECT id, payload_hash FROM outstanding_cleanup_submissions WHERE request_id = ? AND idempotency_key = ?",
-        )
-        .get(request.id, input.idempotencyKey) as { id: string; payload_hash: string } | undefined;
-      if (previous) {
-        if (previous.payload_hash !== hash) return { outcome: "rejected", reason: "idempotency_conflict" };
-        return this.submissionResult(request.id, previous.id, true);
-      }
+      const repeated = this.submissionOfKey(request.id, input.idempotencyKey, hash);
+      if (repeated) return repeated;
       const current = this.request(request.id);
       if (!current || current.status !== "pending") {
         return { outcome: "rejected", reason: "request_closed", hint: REQUEST_CLOSED_HINT };
@@ -931,6 +917,36 @@ export class OutstandingCleanupService {
       if (!updated) throw new Error("Missing cleanup request");
       return { outcome: "outstanding_cleanup_request_cancelled", request: toRequest(updated), duplicate };
     });
+  }
+
+  /** The request this key opened before; undefined for a new key. */
+  private requestOfKey({
+    projectId,
+    idempotencyKey,
+  }: CreateOutstandingCleanupRequestInput): CreateOutstandingCleanupRequestResult | undefined {
+    const previous = this.db
+      .prepare("SELECT id, project_id FROM outstanding_cleanup_requests WHERE idempotency_key = ?")
+      .get(idempotencyKey) as { id: string; project_id: string } | undefined;
+    if (!previous) return undefined;
+    if (previous.project_id !== projectId) return { outcome: "rejected", reason: "idempotency_conflict" };
+    const request = this.request(previous.id);
+    return request && { outcome: "outstanding_cleanup_request_created", request: toRequest(request), duplicate: true };
+  }
+
+  /** What the submission under this key already answers; undefined for a new key. */
+  private submissionOfKey(
+    requestId: string,
+    idempotencyKey: string,
+    hash: string,
+  ): SubmitOutstandingCleanupProposalsResult | undefined {
+    const previous = this.db
+      .prepare(
+        "SELECT id, payload_hash FROM outstanding_cleanup_submissions WHERE request_id = ? AND idempotency_key = ?",
+      )
+      .get(requestId, idempotencyKey) as { id: string; payload_hash: string } | undefined;
+    if (!previous) return undefined;
+    if (previous.payload_hash !== hash) return { outcome: "rejected", reason: "idempotency_conflict" };
+    return this.submissionResult(requestId, previous.id, true);
   }
 
   /**
