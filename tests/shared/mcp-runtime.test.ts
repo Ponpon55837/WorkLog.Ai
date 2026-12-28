@@ -305,6 +305,22 @@ describe("MCP runtime build identity and process leases", () => {
       expect(seen).not.toEqual(build);
     });
 
+    // Marks read after the files would already include this build's, and the next check would look no further.
+    it("looks at the files again after a build left its marks while they were being read", () => {
+      const root = createFixture();
+      utimesSync(root, new Date(0), new Date(0));
+      vi.mocked(fs.readdirSync).mockImplementationOnce((...args) => {
+        const marker = join(root, ".work-intelligence-build-in-progress");
+        writeFileSync(marker, "building");
+        rmSync(marker);
+        return actualFs.readdirSync(...args);
+      });
+      expect(readMcpBuildIdentity(root)).toBeDefined();
+      vi.mocked(fs.readdirSync).mockClear();
+      readMcpBuildIdentity(root, "marks");
+      expect(fs.readdirSync).toHaveBeenCalled();
+    });
+
     // The one difference: nothing marks an edit by hand, so only the check before a write looks for it.
     it("sees a file edited by hand only after the next full check, and then until it is put back", () => {
       const { root, build, quick } = known();
