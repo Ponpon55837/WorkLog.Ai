@@ -15,6 +15,8 @@
  * @property {string[]} [sections]
  * @property {Record<string, number>} [popped]
  * @property {Record<string, { named: string[], more: number }>} [omitted]
+ * @property {boolean} [ordered] of a truth: the order of its `ids` is the order the answer must have
+ * @property {string[]} [covers] of a truth: the sections it answers for; the ids of any other section have no truth
  */
 
 /**
@@ -35,6 +37,7 @@ export const CLASSES = [
   "old_extra",
   "old_duplicated",
   "tie_reorder",
+  "order_corrected",
   "fact_corrected",
   "marker_added",
   "budget_moved",
@@ -163,6 +166,63 @@ function budgetMovedIds(base, branch) {
   return moved;
 }
 
+/**
+ * Whether the truth answers for an id: always, unless it `covers` some sections only and the id is listed in another.
+ * @param {{ base: Projection, branch: Projection, truth?: Projection }} sides
+ * @returns {(id: string) => boolean}
+ */
+function judgedByTruth({ base, branch, truth }) {
+  if (!truth) return () => false;
+  if (!truth.covers) return () => true;
+  const covered = new Set(truth.covers);
+  const elsewhere = new Set(
+    [base, branch].flatMap(({ ids, sections }) => ids.filter((_, index) => !covered.has(sections?.[index] ?? ""))),
+  );
+  return (id) => !elsewhere.has(id);
+}
+
+/**
+ * How many places of two orders differ, over the ids both hold.
+ * @param {string[]} left
+ * @param {string[]} right
+ */
+function displaced(left, right) {
+  const inLeft = new Set(left);
+  const common = new Set(right.filter((id) => inLeft.has(id)));
+  const others = firstOccurrences(right, common);
+  return firstOccurrences(left, common).filter((id, index) => id !== others[index]).length;
+}
+
+/**
+ * The differences in order. An `ordered` truth decides alone for the ids it answers for: what the branch puts elsewhere
+ * is `order_changed`, also where both builds agree. For the others only rows tied on every key (`groups`) may change
+ * places, where the case compares a sequence.
+ * @param {{ base: Projection, branch: Projection, truth?: Projection, compare: "set" | "sequence" }} sides
+ * @param {(id: string) => boolean} judged
+ * @returns {{ tie_reorder: number, order_corrected: number, order_changed: number }}
+ */
+function orderCounts({ base, branch, truth, compare }, judged) {
+  const result = { tie_reorder: 0, order_corrected: 0, order_changed: 0 };
+  const decided = truth?.ordered ? judged : () => false;
+  if (truth?.ordered) {
+    result.order_changed = displaced(branch.ids, truth.ids);
+    if (result.order_changed === 0) result.order_corrected = displaced(base.ids.filter(decided), branch.ids);
+  }
+  if (compare !== "sequence") return result;
+  const baseIds = base.ids.filter((id) => !decided(id));
+  const differing = displaced(baseIds, branch.ids);
+  if (differing === 0) return result;
+  const inBase = new Set(baseIds);
+  const common = new Set(branch.ids.filter((id) => inBase.has(id)));
+  const branchOrder = firstOccurrences(branch.ids, common);
+  const tied =
+    base.groups !== undefined &&
+    branch.groups !== undefined &&
+    firstOccurrences(baseIds, common).every((id, index) => groupOf(base, id) === groupOf(branch, branchOrder[index]));
+  result[tied ? "tie_reorder" : "order_changed"] += differing;
+  return result;
+}
+
 function emptyCounts() {
   return Object.fromEntries(CLASSES.map((name) => [name, 0]));
 }
@@ -182,13 +242,14 @@ export function classify({ base, branch, truth, compare = "set" }) {
   const inBranch = counts(branch.ids);
   const truthCounts = truth ? counts(truth.ids) : undefined;
   const inTruth = truthCounts ? new Set(truthCounts.keys()) : undefined;
+  const judged = judgedByTruth({ base, branch, truth });
   const moved = budgetMovedIds(base, branch);
   for (const id of new Set([...inBase.keys(), ...inBranch.keys(), ...(inTruth ?? [])])) {
     const b = inBase.get(id) ?? 0;
     const n = inBranch.get(id) ?? 0;
     const t = inTruth?.has(id) ?? false;
     // The mirror of old_dropped: the old path returned an id the truth says must not be there, and the branch does not.
-    const oldExtra = b > 0 && n === 0 && inTruth !== undefined && !t;
+    const oldExtra = b > 0 && n === 0 && judged(id) && !t;
     if (oldExtra) result.old_extra += 1;
     else if (b > 0 && n === 0) {
       if (moved.has(id)) result.budget_moved += 1;
@@ -200,7 +261,7 @@ export function classify({ base, branch, truth, compare = "set" }) {
       else result.new_extra += 1;
     }
     if (b === 0 && n === 0 && t) result.both_missed += 1;
-    if (b > 0 && inTruth !== undefined && !t && !oldExtra) result.truth_disagrees_base += 1;
+    if (b > 0 && judged(id) && !t && !oldExtra) result.truth_disagrees_base += 1;
     if (b > 1 && n === 1) result.old_duplicated += b - 1;
     // Without a truth projection the same multiplicity on both sides is `equal`; a duplicate is only wrong when the truth holds the id once.
     const truthOnce = truthCounts?.get(id) === 1;
@@ -208,20 +269,7 @@ export function classify({ base, branch, truth, compare = "set" }) {
     if (n > 1 && n > b && !(b > 1 && truthOnce)) result.new_duplicated += n - Math.max(b, 1);
   }
 
-  if (compare === "sequence") {
-    const common = new Set([...inBase.keys()].filter((id) => inBranch.has(id)));
-    const baseOrder = firstOccurrences(base.ids, common);
-    const branchOrder = firstOccurrences(branch.ids, common);
-    const differing = baseOrder.filter((id, index) => id !== branchOrder[index]).length;
-    if (differing > 0) {
-      const tied =
-        base.groups !== undefined &&
-        branch.groups !== undefined &&
-        baseOrder.every((id, index) => groupOf(base, id) === groupOf(branch, branchOrder[index]));
-      if (tied) result.tie_reorder += differing;
-      else result.order_changed += differing;
-    }
-  }
+  Object.assign(result, orderCounts({ base, branch, truth, compare }, judged));
 
   const baseFacts = base.facts ?? {};
   const branchFacts = branch.facts ?? {};

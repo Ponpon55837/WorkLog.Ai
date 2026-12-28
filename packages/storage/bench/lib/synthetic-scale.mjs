@@ -217,8 +217,8 @@ export async function listTheirOwnRows({ store, databasePath, repositoryRoot }) 
        CREATE INDEX temp.place_session ON place(session_id, idx);
        UPDATE outstanding_items SET position = place.idx
          FROM temp.place WHERE place.id = outstanding_items.id AND place.idx <> outstanding_items.position;
-       UPDATE sessions SET work_summary_json = json_set(work_summary_json, '$.nextSteps', (
-         SELECT json_group_array(text) FROM (SELECT text FROM temp.place WHERE session_id = sessions.id ORDER BY idx)))
+       UPDATE sessions SET work_summary_json = json_set(work_summary_json, '$.nextSteps', json((
+         SELECT json_group_array(text) FROM (SELECT text FROM temp.place WHERE session_id = sessions.id ORDER BY idx))))
          WHERE json_array_length(work_summary_json, '$.nextSteps') > 0;
        UPDATE change_revisions SET data_revision = (SELECT value FROM temp.revision) WHERE singleton = 1;
        COMMIT`,

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import {
+  COMPACT_LIMIT,
   GRAPH_EDGE_KINDS,
   GRAPH_NODE_KINDS,
   TRUTH,
@@ -38,8 +39,10 @@ import {
   projectWithMostPending,
   relatedWorkSession,
   reviewedDecisionSession,
+  sessionsMatching,
   walkableSessionProject,
 } from "./selectors.mjs";
+import { knowledgeMarks, reminderRow } from "./waiting-truth.mjs";
 
 /**
  * @typedef {import("./classify.mjs").Projection} Projection
@@ -163,6 +166,73 @@ function walkCandidates(store, filter, groupOf) {
   };
 }
 
+/** What an answer says stands for and against one Knowledge, as the truth names it (waiting-truth.mjs). */
+function marksOf({ id, lastConfirmedAt, lastConfirmedSessionId, review, possiblyStale }) {
+  return knowledgeMarks({
+    id,
+    last: lastConfirmedAt && { session_id: lastConfirmedSessionId, at: lastConfirmedAt },
+    doubt: review && { session_id: review.sessionId, at: review.at },
+    change: possiblyStale && { id: possiblyStale.sessionId, at: possiblyStale.completedAt },
+  });
+}
+
+/**
+ * The lists a context cuts to its byte budget beside the ranked ones, each a section of its own that carries what the
+ * answer says the budget popped: the omission's count less the records another list already shows. A page's omission
+ * counts paragraphs, so it proves a pop only by the page's name; the pending page's count also holds the items never
+ * read, so its pops are the ids it lists or counts. Every total is what is shown plus what is said to be left out.
+ */
+function budgetedLists(result) {
+  const omissionOf = (section) => (result.omitted ?? []).find((omission) => omission.section === section) ?? {};
+  const outstanding = result.relevant?.outstandingItems ?? { items: [], omitted: 0 };
+  const lists = {
+    "relevant.decisions": (result.relevant?.decisions ?? []).map((item) => `${item.sessionId}|${item.text}`),
+    "relevant.outstandingItems": outstanding.items.map((item) => item.id),
+    "relevant.knowledgePages": (result.relevant?.knowledgePages ?? []).map((page) => page.slug),
+    recentDecisions: result.recentDecisions.map((item) => `${item.sessionId}|${item.text}`),
+    recentKnowledge: result.recentKnowledge.map((item) => item.id),
+    recentSessions: result.recentSessions.map((item) => item.id),
+    pendingOutstandingItems: result.pendingOutstandingItems.map((item) => item.id),
+    knowledgePages: (result.knowledgePages ?? []).map((page) => page.slug),
+  };
+  const listed = Object.entries(lists).flatMap(([section, ids]) =>
+    numbered(ids.map((id) => `${section}:${id}`)).map((id) => [section, id]),
+  );
+  const popped = Object.fromEntries(
+    Object.keys(lists)
+      .filter((section) => section !== "relevant.knowledgePages")
+      .map((section) => {
+        const { count = 0, duplicates = 0, ids = [], moreIds = 0 } = omissionOf(section);
+        return [section, section === "pendingOutstandingItems" ? ids.length + moreIds : count - duplicates];
+      }),
+  );
+  const pages = (omissionOf("relevant.knowledgePages").ids ?? []).map((slug) => `relevant.knowledgePages:${slug}`);
+  return {
+    ids: listed.map(([, id]) => id),
+    sections: listed.map(([section]) => section),
+    popped,
+    omitted: { "relevant.knowledgePages": { named: pages, more: 0 } },
+    facts: {
+      pendingItemsAccounted: lists.pendingOutstandingItems.length + result.pendingOutstandingItemsOmitted,
+      relevantItemsAccounted: outstanding.items.length + outstanding.omitted,
+    },
+  };
+}
+
+/** A context projection with the lists of `budgetedLists` it does not hold already. */
+function withBudgetedLists(projection, result, held = []) {
+  const lists = budgetedLists(result);
+  const kept = lists.sections.map((section) => !held.includes(section));
+  return {
+    ...projection,
+    ids: [...projection.ids, ...lists.ids.filter((_, index) => kept[index])],
+    sections: [...projection.sections, ...lists.sections.filter((_, index) => kept[index])],
+    popped: { ...lists.popped, ...projection.popped },
+    omitted: { ...lists.omitted, ...projection.omitted },
+    facts: { ...lists.facts, ...projection.facts },
+  };
+}
+
 /** The sections the projection lists, each with the prefix its IDs carry. */
 const CONTEXT_SECTION_PREFIXES = {
   "relevant.knowledge": "k",
@@ -212,7 +282,7 @@ function taskContextProjection(store, input) {
     );
   const leftOut = (section) => (result.omitted ?? []).find((omission) => omission.section === section)?.count ?? 0;
   const shownOrPopped = (section) => listed.filter(([prefix]) => prefix === section).length + popped[section];
-  return {
+  const projection = {
     ids: listed.map(([, id]) => id),
     sections: listed.map(([prefix]) => prefix),
     popped,
@@ -234,6 +304,7 @@ function taskContextProjection(store, input) {
       knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
     },
   };
+  return withBudgetedLists(projection, result, ["recentSessions", "pendingOutstandingItems"]);
 }
 
 function standingVerdictCount(db) {
@@ -431,12 +502,19 @@ const knowledgeCases = [
       const project = largestKnowledgeProject(db);
       return project ? { projectId: project.id } : undefined;
     },
-    (store, input, context) =>
-      walkPages(
-        (page) => store.searchKnowledge({ projectId: input.projectId, page, pageSize: PAGE }),
+    (store, input, context) => {
+      const marks = [];
+      const list = walkPages(
+        (page) => {
+          const result = rows(store.searchKnowledge({ projectId: input.projectId, page, pageSize: PAGE }));
+          marks.push(...result.items.flatMap(marksOf));
+          return result;
+        },
         (item) => item.id,
         capOf(context, WALK_LIMIT),
-      ),
+      );
+      return { ...list, ids: [...list.ids, ...marks] };
+    },
   ),
   both(
     "knowledgePage.versions",
@@ -531,10 +609,15 @@ const knowledgeCases = [
           state = next.completeness;
         }
       }
+      const marks = marksOf(first.knowledge);
       // Rows that share a timestamp form one group: audit rows keep their write order (the sequence), feedback rows the ID.
       return {
-        ids: [...audit.map((row) => `a:${row.id}`), ...feedback.map((row) => `f:${row.id}`)],
-        groups: [...audit.map((row) => `a:${row.occurredAt}`), ...feedback.map((row) => `f:${row.occurredAt}`)],
+        ids: [...audit.map((row) => `a:${row.id}`), ...feedback.map((row) => `f:${row.id}`), ...marks],
+        groups: [
+          ...audit.map((row) => `a:${row.occurredAt}`),
+          ...feedback.map((row) => `f:${row.occurredAt}`),
+          ...marks,
+        ],
       };
     },
   ),
@@ -723,6 +806,10 @@ const fileHistoryCases = ["hot", "cold"].map((kind) =>
 // On a tier that omits the window's tail row (both builds miss it, both_missed), the answer has one row fewer on both sides;
 // on a tier where the row is missing altogether, neither side has a hit. The hit is read from the answer's rows (I').
 const appliesToSelect = (db) => appliesToTarget(db);
+const appliesToContextSelect = (db) => {
+  const target = appliesToTarget(db);
+  return target && { ...target, matching: sessionsMatching(db, target, [target.path]) };
+};
 const appliesToCases = [
   both("knowledge.appliesTo (file history)", 1, "set", appliesToSelect, (store, input) => {
     const result = rows(store.getFileHistory({ projectRoot: input.root, paths: [input.path] }));
@@ -738,21 +825,30 @@ const appliesToCases = [
       facts: { partial: partialOf(result), knowledgeConfidence: CONFIDENCE[result.knowledgeConfidence] ?? -1 },
     };
   }),
-  both("knowledge.appliesTo (getContext)", 1, "set", appliesToSelect, (store, input) => {
+  both("knowledge.appliesTo (getContext)", 1, "sequence", appliesToContextSelect, (store, input) => {
     const result = rows(store.getContext(input.root, { paths: [input.path] }));
     const items = result.relevant?.knowledge ?? [];
-    return {
-      ids: items.map((entry) => (entry.item ?? entry).id).filter((id) => id === input.knowledgeId),
+    const listed = [
+      ...items.flatMap((entry) =>
+        (entry.item ?? entry).id === input.knowledgeId ? [["target", input.knowledgeId]] : [],
+      ),
+      ...(result.relevant?.sessions ?? []).map((entry) => ["sessions", `s:${(entry.item ?? entry).id}`]),
+    ];
+    const projection = {
+      ids: listed.map(([, id]) => id),
+      sections: listed.map(([section]) => section),
+      popped: { sessions: poppedSessions(result, input.matching) },
       facts: {
         partial: partialOf(result),
         knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
       },
     };
+    return withBudgetedLists(projection, result);
   }),
   both("knowledge.appliesTo (search)", 1, "set", appliesToSelect, (store, input) => {
     const result = rows(store.searchKnowledgeForAgent({ projectRoot: input.root, q: input.path, limit: 20 }));
     return {
-      ids: result.items.map((item) => item.id).filter((id) => id === input.knowledgeId),
+      ids: result.items.flatMap((item) => (item.id === input.knowledgeId ? [item.id, ...marksOf(item)] : [])),
       facts: { partial: partialOf(result), match: MATCH[result.match ?? "none"] ?? -1 },
     };
   }),
@@ -798,33 +894,38 @@ function poppedSessions(result, matching) {
 }
 
 /**
- * Every Session and Knowledge a context answer ranks, in its order: listed, then left out by id, then pointed to. With
- * the number of Sessions that match, the answer can prove which of them its budget popped.
+ * Every Session and Knowledge a context answer ranks, in its order: listed, then pointed to. The Knowledge it leaves out
+ * by id continues the listed ones, so both together are the `ranked` section, whose order holds wherever the budget
+ * cuts it; a listed one the other answer only names is a pop. With the number of Sessions that match, the answer can
+ * prove which of them its budget popped.
  */
 function rankedContextProjection(answer, matching) {
   const result = rows(answer);
+  const shown = (result.relevant?.knowledge ?? []).map((entry) => (entry.item ?? entry).id);
   const omitted = (result.omitted ?? [])
     .filter((omission) => omission.section === "relevant.knowledge")
     .flatMap((omission) => [...(omission.ids ?? []), ...(omission.entries ?? []).map((entry) => entry.id)]);
   const listed = [
     ...(result.relevant?.sessions ?? []).map((entry) => ["sessions", `s:${(entry.item ?? entry).id}`]),
-    ...(result.relevant?.knowledge ?? []).map((entry) => ["knowledge", `k:${(entry.item ?? entry).id}`]),
-    ...omitted.map((id) => ["omitted", `omitted:${id}`]),
+    ...shown.map((id) => ["knowledge", `k:${id}`]),
+    ...[...shown, ...omitted].map((id) => ["ranked", `ranked:${id}`]),
     ...(result.relevant?.supplements ?? []).map((entry) => [
       "supplements",
       `${entry.includedBecause.kind}:${entry.id}`,
     ]),
   ];
-  return {
+  const projection = {
     ids: listed.map(([, id]) => id),
     sections: listed.map(([section]) => section),
     ...(matching === undefined ? {} : { popped: { sessions: poppedSessions(result, matching) } }),
+    omitted: { knowledge: { named: omitted.map((id) => `k:${id}`), more: 0 } },
     facts: {
       partial: partialOf(result),
       confidence: CONFIDENCE[result.relevant?.confidence] ?? -1,
       knowledgeConfidence: CONFIDENCE[result.relevant?.knowledgeConfidence] ?? -1,
     },
   };
+  return withBudgetedLists(projection, result);
 }
 
 const pathRankingCases = [
@@ -935,6 +1036,11 @@ const taskText = (db) => {
   return text ? { root: text.root, projectId: text.projectId, task: text.title, word: text.word } : undefined;
 };
 
+const largestSessionProjectInput = (db) => {
+  const project = largestSessionProject(db);
+  return project ? { projectId: project.id, root: project.root } : undefined;
+};
+
 const laterPhaseCases = [
   both("recall", 2, "sequence", taskText, (store, input) => {
     const result = rows(store.recall({ q: input.task, projectRoot: input.root, limit: 8 }));
@@ -993,6 +1099,54 @@ const laterPhaseCases = [
       return { ids, facts: { total: rows(store.getAttention({ limit: 50 })).total ?? -1 } };
     },
   ),
+  both(
+    "attention (grouped)",
+    3,
+    "sequence",
+    () => ({}),
+    (store, _input, context) => {
+      const items = [];
+      let result;
+      let total;
+      // As above: the base goes by page number, the branch by cursor and with its total on the first page only. A row that
+      // is one reminder may count its own items.
+      for (let page = 1; page <= capOf(context, 20); page += 1) {
+        result = rows(store.getAttention({ page, pageSize: 50, limit: 50, cursor: result?.completeness?.nextCursor }));
+        total ??= result.total;
+        items.push(...result.items);
+        if (!result.completeness?.nextCursor && !result.pageInfo?.hasNext) break;
+      }
+      return {
+        ids: items.map(({ id, count, preview }) =>
+          reminderRow({ id, count, preview: preview?.map((member) => member.id) }),
+        ),
+        facts: {
+          total: total ?? -1,
+          reminders: items.reduce((sum, { count, preview }) => sum + (preview ? count : 1), 0),
+        },
+      };
+    },
+  ),
+  // The base listed every page that waits; this build lists the first ten and counts the rest.
+  both("getContext (no focus)", 3, "sequence", largestSessionProjectInput, (store, input) => {
+    const result = rows(store.getContext(input.root, {}));
+    const pages = result.pendingRequests?.knowledgePages ?? [];
+    // An unfinished item is seen under its Session or in the column beside them, which leaves out the first kind (#737).
+    const items = new Set([
+      ...result.recentSessions.flatMap(({ id, openItems }) => (openItems ?? []).map((text) => `o:${id}|${text}`)),
+      ...result.pendingOutstandingItems.map((item) => `o:${item.sourceSessionId}|${item.text}`),
+    ]);
+    const listed = [...pages.map((page) => ["waiting", `p:${page.slug}`]), ...[...items].map((id) => ["items", id])];
+    const projection = {
+      ids: listed.map(([, id]) => id),
+      sections: listed.map(([section]) => section),
+      facts: {
+        waiting: pages.length + (result.pendingRequests?.morePagesWaiting ?? 0),
+        pendingColumn: result.pendingOutstandingItems.length,
+      },
+    };
+    return withBudgetedLists(projection, result, ["pendingOutstandingItems"]);
+  }),
   both(
     "knowledgePages.list",
     3,
@@ -1218,8 +1372,11 @@ const coverageCases = [
     }),
   ),
   both("searchKnowledgeCompactForAgent", 4, "sequence", largestKnowledgeProject, (store, input) => {
-    const result = rows(store.searchKnowledgeCompactForAgent({ projectRoot: input.root, limit: 20 }));
-    return { ids: result.items.map((item) => item.id) };
+    const result = rows(store.searchKnowledgeCompactForAgent({ projectRoot: input.root, limit: COMPACT_LIMIT }));
+    return {
+      ids: result.items.map((item) => item.id),
+      facts: { needsReview: result.items.filter((item) => item.needsReview).length },
+    };
   }),
   both("getKnowledgePageContext", 4, "set", knowledgePageTarget, (store, input) => {
     const result = rows(store.getKnowledgePageContext({ projectRoot: input.root, slug: input.slug }));

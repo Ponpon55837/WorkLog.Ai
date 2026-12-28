@@ -329,6 +329,27 @@ describe("the judgement of a body against its expected differences", () => {
   });
 });
 
+describe("a cursor that holds the instant of its read", () => {
+  const cursor = (...values: unknown[]) => Buffer.from(JSON.stringify(values)).toString("base64url");
+  const open = DECODERS["cursor with an instant"];
+  const decoded = { "[].nextCursor": "cursor with an instant" };
+  const read = (nextCursor: string) => columnsOf({ answers: [{ nextCursor }], salt, decoded, window });
+
+  it("is the same column at another instant, and another one when any other field moves", () => {
+    const answer = read(cursor(1, "attention", 7, "2026-12-01T12:00:01.100Z"));
+    expect(answer.bodyShape).toEqual([]);
+    expect(read(cursor(1, "attention", 7, "2026-12-01T12:00:01.900Z")).body).toEqual(answer.body);
+    expect(read(cursor(1, "attention", 8, "2026-12-01T12:00:01.100Z")).body).not.toEqual(answer.body);
+  });
+
+  it("is a wrong shape without a canonical instant at its end, or when it does not open", () => {
+    for (const value of [cursor(1, "attention", 7), cursor(1, "2026-12-01"), cursor(1, "soon"), cursor(), "page-0"]) {
+      expect(open(value)).toBeUndefined();
+      expect(read(value).bodyShape).toEqual(["[].nextCursor"]);
+    }
+  });
+});
+
 describe("the digest of a subtree", () => {
   const body = (answer: unknown) => side([answer]).body;
   const rows = {

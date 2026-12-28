@@ -1,9 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
-  ProjectRecord,
   ScanCompleteness,
   SessionVoidImpactResult,
-  SetSessionVoidResult,
   VoidImpactPage,
   VoidImpactReport,
   WorkSessionRecord,
@@ -12,6 +10,7 @@ import { citesSessionsSql } from "./cites-sessions.js";
 import { windowHit } from "./query/scan-window.js";
 import { ReportPresentationError, type ReportPresentationService } from "./report-presentation-service.js";
 import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from "./report-versions.js";
+import type { SessionAdmission } from "./session-record-service.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface VoidImpactBudget {
@@ -20,10 +19,7 @@ export interface VoidImpactBudget {
 }
 
 export interface VoidImpactDependencies {
-  writeAdmission: (
-    sessionId: string,
-  ) =>
-    { project: ProjectRecord; voided: boolean } | Extract<SetSessionVoidResult, { outcome: "not_found" | "skipped" }>;
+  writeAdmission: (sessionId: string) => SessionAdmission;
   getSessionById: (sessionId: string) => WorkSessionRecord | undefined;
   pagesCitingSessions: (projectId: string, sessionIds: ReadonlySet<string>) => VoidImpactPage[];
   /** The check the report presentation makes before it shows a report. */
@@ -77,11 +73,11 @@ export function readSessionVoidImpact(
 ): SessionVoidImpactResult {
   return runReadTransaction(db, () => {
     const admission = dependencies.writeAdmission(sessionId);
-    if ("outcome" in admission) return admission;
-    if (admission.voided) {
+    if ("refused" in admission) return admission.refused;
+    if (admission.found.voided) {
       return { outcome: "session_void_updated", duplicate: true, session: dependencies.getSessionById(sessionId)! };
     }
-    const projectId = admission.project.id;
+    const projectId = admission.found.project.id;
     const pages = dependencies.pagesCitingSessions(projectId, new Set([sessionId]));
     const reports = citingReports(db, dependencies.reportBase, projectId, sessionId, budget);
     return {

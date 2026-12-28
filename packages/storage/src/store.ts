@@ -315,7 +315,17 @@ import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
 import { wellFormed } from "./outstanding-item-membership.js";
-import { EVERY_PROJECT, forFolder, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
+import {
+  admitting,
+  type Admission,
+  EVERY_PROJECT,
+  forFolder,
+  forProject,
+  UNDER_LOCK,
+  writeAdmitted,
+  writeFor,
+  type WriteScope,
+} from "./observation-stamp.js";
 import { repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
@@ -345,12 +355,7 @@ import {
 import { owesFileRewrite } from "./file-rewrite.js";
 import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
-import {
-  runAfterImmediateTransaction,
-  runImmediateTransaction as runImmediateSqlTransaction,
-  runReadTransaction,
-  setImmediateTransactionGate,
-} from "./sqlite-transaction.js";
+import { runAfterImmediateTransaction, runReadTransaction, setImmediateTransactionGate } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
 import { finishOwedDeletion } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
@@ -765,6 +770,55 @@ function maskedSummary(summary: string | null | undefined): ReturnType<typeof re
   return summary?.trim() ? redactText(wellFormed(summary.trim())) : undefined;
 }
 
+/** The record a finalize key holds in its project, if it holds one. */
+type StandingCall = ReturnType<SessionRepository["getByIdempotencyKeyWithCall"]>;
+
+const summaryAsCompared = (summary: string | null | undefined) => maskedSummary(summary)?.value || undefined;
+
+/** The summary a call corrects a voided record with: it names the void it saw and says something else. */
+function correctionOf(input: AttachEvidenceInput, existing: EvidenceRow, summary: string | undefined) {
+  if (!existing.voided_at || summary === undefined) return undefined;
+  // One instant has several spellings; both are read into the stored one before they are compared.
+  const named = parseInstant(input.correctsVoidedAt ?? "");
+  const seen = named !== undefined && named === parseInstant(existing.voided_at);
+  return seen && summary !== summaryAsCompared(existing.summary) ? summary : undefined;
+}
+
+/** What a call under a reference already stored answers, when it corrects nothing. */
+function repeatedEvidence(
+  existing: EvidenceRow,
+  summary: string | undefined,
+  redactions: RedactionSummary,
+): AttachEvidenceResult {
+  if (existing.voided_at) {
+    return {
+      outcome: "evidence_voided",
+      evidence: toEvidence(existing),
+      reason:
+        "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；要更正請帶 correctsVoidedAt 與正確摘要；新的觀察請用不同的 reference。",
+    };
+  }
+  // Both sides are masked alike: a row an older version or a file wrote may be stored as it was sent.
+  if (summary !== summaryAsCompared(existing.summary)) {
+    return {
+      outcome: "idempotency_conflict",
+      reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
+    };
+  }
+  return { outcome: "evidence_attached", duplicate: true, evidence: toEvidence(existing), redactions };
+}
+
+/**
+ * What the receipt says of where the request stands: the kind of checkout it names, and whether the record is stored as
+ * having been made in another one (a record of `linked:a` answered to a request in `linked:b`).
+ */
+function placementOf(standing: Standing, stored: string | undefined) {
+  return {
+    position: standing.checkout.kind ?? ("none" as const),
+    ...(stored !== undefined && stored !== standing.checkout.label ? { elsewhere: true as const } : {}),
+  };
+}
+
 export class WorkIntelligenceStore {
   private readonly db: DatabaseSync;
   private readonly schemaWriteGate: SchemaWriteGate;
@@ -1037,7 +1091,7 @@ export class WorkIntelligenceStore {
       },
       readOnly: this.readOnly,
       doubt: this.knowledgeDoubt,
-      pages: () => this.knowledgePages.remindersById(),
+      pages: (revision) => this.knowledgePages.remindersById(revision),
       explainFailure: (error) => this.explainFailure(error),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
@@ -2521,63 +2575,38 @@ export class WorkIntelligenceStore {
     );
     const kind = kindResult.value;
     const reference = referenceResult.value;
-    return runImmediateSqlTransaction(this.db, () => {
-      // Read again under the write lock: the Session or the project may have changed since the read above.
-      const session = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
+    const { sessionId } = input;
+    // Read again: the Session or the project may have changed since the read above.
+    const admit = (): Admission<
+      { project: ProjectRecord; existing: EvidenceRow | undefined },
+      AttachEvidenceResult
+    > => {
+      const session = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(sessionId) as
         { voided_at: string | null } | undefined;
-      if (!session) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
+      if (!session) return { refused: { outcome: "not_found", sessionId } };
       const current = this.checkProjectById(row.project_id);
-      if (!current.allowed || !current.project) {
-        return refusal(current, { sessionId: input.sessionId });
-      }
-      const project = current.project;
+      if (!current.allowed) return { refused: refusal(current, { sessionId }) };
+      const { project } = current;
       if (session.voided_at) {
-        return refusal(
-          {
-            projectStatus: project.status,
-            reason: "已作廢的 Session 不可附加證據；請先還原。",
-            cause: "session_voided",
-          },
-          { sessionId: input.sessionId },
-        );
+        const reason = "已作廢的 Session 不可附加證據；請先還原。";
+        const voided = { projectStatus: project.status, reason, cause: "session_voided" } as const;
+        return { refused: refusal(voided, { sessionId }) };
       }
       const existing = this.db
         .prepare("SELECT * FROM evidence WHERE session_id = ? AND kind = ? AND reference = ?")
-        .get(input.sessionId, kind, reference) as EvidenceRow | undefined;
-      if (existing) {
-        const summary = summaryResult?.value || undefined;
-        // Both sides are masked alike: a row an older version or a file wrote may be stored as it was sent.
-        const sameSummary = summary === (maskedSummary(existing.summary)?.value || undefined);
-        if (existing.voided_at) {
-          // A summary left out or blank is not a wish for an empty one.
-          // One instant has several spellings; both are read into the stored one before they are compared.
-          const named = parseInstant(input.correctsVoidedAt ?? "");
-          if (
-            named !== undefined &&
-            named === parseInstant(existing.voided_at) &&
-            summary !== undefined &&
-            !sameSummary
-          ) {
-            const evidence = this.sessionRecords.correctVoidedEvidence(existing, summary, redactions);
-            return { outcome: "evidence_attached", duplicate: false, evidence, redactions };
-          }
-          return {
-            outcome: "evidence_voided",
-            evidence: toEvidence(existing),
-            reason:
-              "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；要更正請帶 correctsVoidedAt 與正確摘要；新的觀察請用不同的 reference。",
-          };
-        }
-        // The same reference with another summary is another observation.
-        if (!sameSummary) {
-          return {
-            outcome: "idempotency_conflict",
-            reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
-          };
-        }
-        return { outcome: "evidence_attached", duplicate: true, evidence: toEvidence(existing), redactions };
+        .get(sessionId, kind, reference) as EvidenceRow | undefined;
+      return { found: { project, existing } };
+    };
+    const summary = summaryResult?.value || undefined;
+    const replay = ({ existing }: { existing: EvidenceRow | undefined }) =>
+      existing && correctionOf(input, existing, summary) === undefined
+        ? repeatedEvidence(existing, summary, redactions)
+        : undefined;
+    return writeAdmitted(this.db, admit, replay, ({ project, existing }): AttachEvidenceResult => {
+      const correction = existing && correctionOf(input, existing, summary);
+      if (existing && correction !== undefined) {
+        const evidence = this.sessionRecords.correctVoidedEvidence(existing, correction, redactions);
+        return { outcome: "evidence_attached", duplicate: false, evidence, redactions };
       }
       // A correction names a record that must be here: a new one under the reference would never merge with it.
       if (input.correctsVoidedAt !== undefined) {
@@ -2594,7 +2623,7 @@ export class WorkIntelligenceStore {
         projectId: project.id,
         kind,
         reference,
-        summary: summaryResult?.value || undefined,
+        summary,
         capturedAt: nowIso(),
       };
       this.db
@@ -2876,12 +2905,6 @@ export class WorkIntelligenceStore {
             }),
           );
     };
-    // What the receipt says of where this request stands: the kind of checkout it names, and whether the record is
-    // stored as having been made in another one (a record of `linked:a` answered to a request in `linked:b`).
-    const placement = (stored: string | undefined) => ({
-      position: standing.checkout.kind ?? ("none" as const),
-      ...(stored !== undefined && stored !== standing.checkout.label ? { elsewhere: true as const } : {}),
-    });
     let sessionId: string = randomUUID();
     const createdAt = nowIso();
     const completedAt = given ?? createdAt;
@@ -2894,26 +2917,16 @@ export class WorkIntelligenceStore {
     ];
 
     // Git ran since the gate: whether the project still takes this write is asked before anything else.
-    const result = writeFor(this.db, forFolder(decision), UNDER_LOCK, (holds): FinalizeSessionResult => {
-      const stored = this.sessions.getByIdempotencyKeyWithCall(input.idempotencyKey, project.id);
-      const existing = stored?.record;
-      if (!existing && this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) {
-        // The column is unique across projects: say the key is taken, and nothing about whose it is.
-        return {
-          outcome: "idempotency_conflict",
-          idempotencyKey: input.idempotencyKey,
-          reason: "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
-        };
-      }
-      // What the call is to the record, told again from the row this transaction holds and before anything is masked
-      // for storing.
-      const asNew = this.maskSessionText(input, text, "new");
-      const asUpdate = existing ? this.maskSessionText(input, text, { selected: selection.blocks }) : undefined;
-      const verdict = this.callVerdict(
-        fingerprint,
-        stored && { fingerprint: stored.fingerprint, verification: stored.record.verification },
+    const admit = () =>
+      admitting(this.db, forFolder(decision), () =>
+        this.sessions.getByIdempotencyKeyWithCall(input.idempotencyKey, project.id),
       );
-      const rewritten = verdict === "rewrite" ? existing : undefined;
+    const replay = ({ read }: { read: StandingCall }) => this.repeatedCall(input, text, observed, read);
+    const result = writeAdmitted(this.db, admit, replay, ({ holds, read: stored }): FinalizeSessionResult => {
+      // Past those answers a record under the key is a start record, which this call completes in place.
+      const rewritten = stored?.record;
+      const asNew = this.maskSessionText(input, text, "new");
+      const asUpdate = rewritten ? this.maskSessionText(input, text, { selected: selection.blocks }) : undefined;
       const startRecordStart =
         rewritten && rewritten.startedAt === undefined && !given && !input.startedAt
           ? {
@@ -2926,40 +2939,6 @@ export class WorkIntelligenceStore {
           ? undefined
           : earliestObservedStart(completedAt, context.observedStartedAt, startRecordStart);
       const resolvedStart = resolveStartedAtWithSource(input.startedAt, input.events, completedAt, observedCandidate);
-      if (existing && !rewritten) {
-        if (verdict === "differs") {
-          const unconfirmed = stored?.fingerprint === null;
-          return {
-            outcome: "idempotency_conflict",
-            idempotencyKey: input.idempotencyKey,
-            sessionId: existing.id,
-            existingSummary: existing.summary,
-            ...(unconfirmed ? { cause: "unconfirmed" as const } : {}),
-            reason: unconfirmed
-              ? "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。"
-              : "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
-            // That tool replaces the summary: an unconfirmed record may hold a later correction of it.
-            ...(unconfirmed || this.sameSummaryText(input, text, existing.summary)
-              ? {}
-              : { suggestedTool: "work_update_session_summary" as const }),
-          };
-        }
-        return {
-          outcome: "finalized",
-          duplicate: true,
-          session: existing,
-          ...placement(existing.checkout),
-          ...(decision.member ? { attributed: true as const } : {}),
-          ...firstWriteAnswer(input, stored!.entry!, existing, this.leftOutNow(input, stored!.entry!, existing)),
-          verificationFollowUp: getVerificationFollowUp(existing),
-          ...(this.hasConfirmedChangedFilesForSession(existing.id)
-            ? {}
-            : { changedFilesFollowUp: getChangedFilesFollowUp(existing) }),
-          ...changedFileChangesFollowUpEntry(existing),
-          workSummaryFollowUp: getWorkSummaryFollowUp(existing),
-        };
-      }
-
       useSessionText(rewritten ? asUpdate! : asNew);
       const contradiction = findFinalizeRequestContradiction(input, (normalizedWorkSummary?.nextSteps.length ?? 0) > 0);
       if (contradiction) return contradiction;
@@ -3099,7 +3078,7 @@ export class WorkIntelligenceStore {
       // request names; `ref` and `headCommit` are one observation, and `local` is the identity of the checkout named now.
       const claimedSegmentBase =
         startRecordInput &&
-        !existing &&
+        !rewritten &&
         segmentHead?.commitSha !== undefined &&
         isCommitSha(segmentHead.commitSha) &&
         isConfirmedLocation(standing.checkout) &&
@@ -3391,7 +3370,7 @@ export class WorkIntelligenceStore {
         outcome: "finalized",
         duplicate: false,
         session,
-        ...placement(session.checkout),
+        ...placementOf(standing, session.checkout),
         ...(decision.member ? { attributed: true as const } : {}),
         ...firstWriteAnswer(input, entry, session, undefined, { startedAtSource: effectiveStart?.source }),
         verificationFollowUp: getVerificationFollowUp(session),
@@ -3638,14 +3617,12 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    return writeFor(this.db, scope.write, UNDER_LOCK, () =>
-      this.createReportSynthesisRequest({
-        period: input.period,
-        ...(input.date ? { date: input.date } : {}),
-        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-        ...(scope.projectId ? { projectId: scope.projectId } : {}),
-      }),
-    );
+    return this.reportSynthesis.createRequestFor(scope.write, {
+      period: input.period,
+      ...(input.date ? { date: input.date } : {}),
+      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+      ...(scope.projectId ? { projectId: scope.projectId } : {}),
+    });
   }
 
   public requestMetadataBackfill(
@@ -3655,12 +3632,7 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
-    return writeFor(this.db, scope.write, UNDER_LOCK, () =>
-      this.createMetadataBackfillRequest({
-        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-        ...(scope.projectId ? { projectId: scope.projectId } : {}),
-      }),
-    );
+    return this.metadataBackfillService.createRequestFor(scope.write, input.idempotencyKey);
   }
 
   /** A cursor read answers with the list it continues: the next page of the Session's links alone. */
@@ -3888,6 +3860,64 @@ export class WorkIntelligenceStore {
     const text = this.finalizeText(input);
     if ("reason" in text.selection) throw new Error("A handoff request selects no private text.");
     return this.callVerdict(this.fingerprintOf(input, text, text.selection.blocks), stored);
+  }
+
+  /**
+   * What the record under the key already answers: the call is one it stored, or another one the key cannot hold;
+   * undefined when it makes a new record or completes a start record. It writes nothing.
+   */
+  private repeatedCall(
+    input: FinalizeSessionInput,
+    text: FinalizeText,
+    { decision, project, standing, fingerprint }: Exclude<FinalizeObservation, { answer: unknown }>,
+    stored: StandingCall,
+  ): FinalizeSessionResult | undefined {
+    if (!stored) {
+      if (!this.sessions.keyHeldByOtherProject(input.idempotencyKey, project.id)) return undefined;
+      // The column is unique across projects: say the key is taken, and nothing about whose it is.
+      return {
+        outcome: "idempotency_conflict",
+        idempotencyKey: input.idempotencyKey,
+        reason: "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
+      };
+    }
+    const { record: existing, entry } = stored;
+    const verdict = this.callVerdict(fingerprint, {
+      fingerprint: stored.fingerprint,
+      verification: existing.verification,
+    });
+    if (verdict === "rewrite") return undefined;
+    if (verdict === "differs") {
+      const unconfirmed = stored.fingerprint === null;
+      return {
+        outcome: "idempotency_conflict",
+        idempotencyKey: input.idempotencyKey,
+        sessionId: existing.id,
+        existingSummary: existing.summary,
+        ...(unconfirmed ? { cause: "unconfirmed" as const } : {}),
+        reason: unconfirmed
+          ? "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。"
+          : "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
+        // That tool replaces the summary: an unconfirmed record may hold a later correction of it.
+        ...(unconfirmed || this.sameSummaryText(input, text, existing.summary)
+          ? {}
+          : { suggestedTool: "work_update_session_summary" as const }),
+      };
+    }
+    return {
+      outcome: "finalized",
+      duplicate: true,
+      session: existing,
+      ...placementOf(standing, existing.checkout),
+      ...(decision.member ? { attributed: true as const } : {}),
+      ...firstWriteAnswer(input, entry!, existing, this.leftOutNow(input, entry!, existing)),
+      verificationFollowUp: getVerificationFollowUp(existing),
+      ...(this.hasConfirmedChangedFilesForSession(existing.id)
+        ? {}
+        : { changedFilesFollowUp: getChangedFilesFollowUp(existing) }),
+      ...changedFileChangesFollowUpEntry(existing),
+      workSummaryFollowUp: getWorkSummaryFollowUp(existing),
+    };
   }
 
   /**

@@ -11,6 +11,7 @@ import {
   isGroupedAttentionKind,
   type AttentionEntry,
   type AttentionItem,
+  type AttentionKind,
 } from "@work-intelligence/core";
 import { attentionItemId } from "./attention-items.js";
 import type { AttentionCount, AttentionSources } from "./attention-sources.js";
@@ -29,6 +30,8 @@ const attentionGroupId = ({ kind, reason, projectId }: Pick<AttentionCount, "kin
 /** The groups of one snapshot, without what is in `away` (by item id). */
 export class AttentionGroups {
   private readonly awayCounts = new Map<string, number>();
+  /** How many of each group wait, put away or not, of the kinds asked for so far. */
+  private readonly waiting = new Map<AttentionKind, ReadonlyMap<string, number>>();
 
   public constructor(
     private readonly sources: AttentionSources,
@@ -57,8 +60,15 @@ export class AttentionGroups {
 
   private count(head: AttentionRow): number {
     const id = attentionGroupId(head);
-    const waiting = this.sources.counts(head.kind).find((group) => attentionGroupId(group) === id)?.count ?? 0;
-    return waiting - (this.awayCounts.get(id) ?? 0);
+    return (this.waitingOf(head.kind).get(id) ?? 0) - (this.awayCounts.get(id) ?? 0);
+  }
+
+  private waitingOf(kind: AttentionKind): ReadonlyMap<string, number> {
+    const known = this.waiting.get(kind);
+    if (known) return known;
+    const waiting = new Map(this.sources.counts(kind).map((group) => [attentionGroupId(group), group.count]));
+    this.waiting.set(kind, waiting);
+    return waiting;
   }
 }
 

@@ -261,27 +261,27 @@ describe("getContext (task) projection under a byte budget", () => {
       vi.spyOn(service, "list").mockImplementation((input) => list({ ...input, pageSize: input.pageSize - 1 }));
     });
     expect([shownIn(base, "o"), shownIn(branch, "o")]).toEqual([5, 4]);
-    expect(base.popped).toEqual({ s: 0, r: 0, o: 0 });
+    expect(Object.values(base.popped!).every((count) => count === 0)).toBe(true);
     const counts = classify({ base, branch, compare: TASK_CASE.compare });
     expect(counts).toMatchObject({ budget_moved: 0, new_dropped: 1, fact_wrong: 1 });
   });
 });
 
 describe("getContext (paths) projection under a byte budget", () => {
-  /** What a build answers whose count of the Sessions left out is `off` from the one of this build. */
+  /** What a build answers whose count of what it left out of a section is `off` from the one of this build. */
   function pathWorld() {
     const { databasePath, copyWithLongerTitles } = setup(1, undefined, (index) => [
       "app/weir/gate/main.ts",
       `app/sluice/log/${index}.ts`,
     ]);
-    const read = (path: string, off = 0): Projection => {
+    const read = (path: string, off = 0, section = "relevant.sessions"): Projection => {
       const reader = builtBeforeReads(new WorkIntelligenceStore(path));
       try {
         const getContext = reader.getContext.bind(reader);
         vi.spyOn(reader, "getContext").mockImplementation((root, focus) => {
           const result = getContext(root, focus);
           if (result.outcome !== "context") return result;
-          const omission = result.omitted?.find((candidate) => candidate.section === "relevant.sessions");
+          const omission = result.omitted?.find((candidate) => candidate.section === section);
           if (omission) omission.count += off;
           return result;
         });
@@ -295,23 +295,43 @@ describe("getContext (paths) projection under a byte budget", () => {
     return { base: read(databasePath), longTitles: copyWithLongerTitles(2_000), read };
   }
 
-  const sessionsOf = (projection: Projection) => shownIn(projection, "sessions");
+  const pushedOf = (section: string, base: Projection, branch: Projection) =>
+    shownIn(base, section) - shownIn(branch, section);
+  /** Rows of every section but one that only the answer without the longer titles shows. */
+  const pushedBeside = (section: string, base: Projection, branch: Projection) =>
+    [...new Set(base.sections)]
+      .filter((name) => name !== section)
+      .reduce((sum, name) => sum + pushedOf(name, base, branch), 0);
 
   it("counts the relevant Sessions longer titles push out as budget_moved when the answer counts them", () => {
     const { base, longTitles, read } = pathWorld();
     const branch = read(longTitles);
-    const pushed = sessionsOf(base) - sessionsOf(branch);
+    const pushed = pushedOf("sessions", base, branch);
     expect(pushed).toBeGreaterThan(0);
-    expect([base.popped, branch.popped]).toEqual([{ sessions: 0 }, { sessions: pushed }]);
-    expect(verdict(base, branch)).toEqual({ budget_moved: pushed, forbidden: 0 });
+    expect([base.popped!.sessions, branch.popped!.sessions]).toEqual([0, pushed]);
+    expect(verdict(base, branch)).toEqual({
+      budget_moved: pushed + pushedBeside("sessions", base, branch),
+      forbidden: 0,
+    });
   });
 
   it.each([-1, 1])("forbids them when its count of the Sessions left out is off by %i", (off) => {
     const { base, longTitles, read } = pathWorld();
     const branch = read(longTitles, off);
-    const pushed = sessionsOf(base) - sessionsOf(branch);
+    const pushed = pushedOf("sessions", base, branch);
     expect(classify({ base, branch, compare: PATHS_CASE.compare })).toMatchObject({
-      budget_moved: 0,
+      budget_moved: pushedBeside("sessions", base, branch),
+      new_dropped: pushed,
+    });
+  });
+
+  it.each([-1, 1])("forbids a recent Session pushed out when the count of those left out is off by %i", (off) => {
+    const { base, longTitles, read } = pathWorld();
+    const branch = read(longTitles, off, "recentSessions");
+    const pushed = pushedOf("recentSessions", base, branch);
+    expect(pushed).toBeGreaterThan(0);
+    expect(classify({ base, branch, compare: PATHS_CASE.compare })).toMatchObject({
+      budget_moved: pushedBeside("recentSessions", base, branch),
       new_dropped: pushed,
     });
   });
