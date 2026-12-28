@@ -67,6 +67,7 @@ const {
   sessions,
   sessionsLoading,
   sessionsLoaded,
+  sessionsListId,
   sessionsAppliedScope,
   sessionsError,
   sessionsSkippedRecords,
@@ -193,13 +194,6 @@ const tab = computed<SessionsTab>({
       params: { tab: value === "sessions" ? undefined : value },
       query: route.query,
     }),
-});
-// The list on screen: its filters and its page. A refresh keeps it; anything else is another list.
-const listKey = computed<string>((previous) => {
-  const applied = sessionsAppliedScope.value;
-  return applied
-    ? JSON.stringify([applied, dateFrom.value, dateTo.value, sessionPage.value, sessionPageSize.value])
-    : (previous ?? "");
 });
 const agentItems = computed(() => [
   { value: "", label: t("common.allAgents") },
@@ -335,11 +329,11 @@ watch(
 );
 
 // On a narrow screen the column scrolls, not the list: another list starts at its top there too.
-watch(listKey, () => listTop.value?.parentElement?.scrollTo?.({ top: 0 }));
+watch(sessionsListId, () => listTop.value?.parentElement?.scrollTo?.({ top: 0 }));
 watchKeyHints(() => (tab.value === "sessions" && sessions.value.length > 0 ? ["read"] : []));
 watchListPreview({
   active: () => tab.value === "sessions",
-  listKey: () => (sessionsAppliedScope.value ? listKey.value : null),
+  listKey: () => (sessionsAppliedScope.value ? sessionsListId.value : null),
   firstId: () => sessions.value[0]?.id,
 });
 
@@ -439,7 +433,7 @@ onBeforeUnmount(() => {
         v-else-if="sessions.length > 0"
         :items="sessions"
         :item-key="(item) => item.id"
-        :list-id="listKey"
+        :list-id="sessionsListId"
         :enabled="!narrow"
         max-height="100%"
         :label="t('sessions.workHistoryList')"

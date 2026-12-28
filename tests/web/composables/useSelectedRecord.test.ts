@@ -195,4 +195,19 @@ describe("useSelectedRecord", () => {
     await nextTick();
     expect(record.shownId.value).toBe("");
   });
+
+  it("takes the list to its top when the scope changes, and not when the list is read again", async () => {
+    const { record, ids, page } = mount(["a", "b"]);
+    const scrollTo = vi.fn();
+    record.list.value = {
+      closest: (selector: string) => (selector === ".workbench__body" ? { scrollTo } : null),
+    } as unknown as HTMLElement;
+    ids.value = ["new", "a", "b"];
+    await nextTick();
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    page.value = 2;
+    // At once: the rows of the new scope may take a while, and a scroll made until then has to stay.
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0 });
+  });
 });

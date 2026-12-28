@@ -342,6 +342,8 @@ export const useSessionsStore = defineStore("sessions", () => {
   const sessionsCreatedKnowledge = computed(() => sessionsQuery.data.value?.createdKnowledge ?? {});
   const sessionsLoading = computed(() => sessionsQuery.isLoading.value);
   const sessionsLoaded = computed(() => sessionsQuery.data.value !== undefined);
+  /** Names the list the filters ask for, before it is answered: another one starts at its top. */
+  const sessionsListId = computed(() => JSON.stringify(sessionListScope()));
   /** Null while the list still shows placeholder data; consumers comparing against the list use this, not the typed filters. */
   const sessionsAppliedScope = computed(() => {
     if (sessionsQuery.isPlaceholderData.value || sessionsQuery.data.value === undefined) return null;
@@ -703,6 +705,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     sessionsCreatedKnowledge,
     sessionsLoading,
     sessionsLoaded,
+    sessionsListId,
     sessionsAppliedScope,
     sessionsSkippedRecords,
     sessionsError,

@@ -71,6 +71,8 @@ export function useSelectedRecord(options: {
     () => {
       refusal.value = "";
       heldId.value = "";
+      // Before the new list has answered, so a scroll made while waiting is kept.
+      list.value?.closest(".workbench__body")?.scrollTo?.({ top: 0 });
     },
     { flush: "sync" },
   );
