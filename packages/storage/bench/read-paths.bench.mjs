@@ -15,7 +15,6 @@ import { historyProblem } from "./lib/ledger-history.mjs";
 import { workClock } from "./lib/work-gates.mjs";
 import { observeCallSites } from "./lib/call-site-observer.mjs";
 import { observationProblems, readCallSiteLists } from "./lib/call-site-lists.mjs";
-import { dailyCases } from "./lib/daily-cases.mjs";
 import { projectionSettler } from "./lib/settle-projections.mjs";
 import { databaseFiles, fixtureHash, seedDatabaseId } from "./lib/work-result.mjs";
 import {
@@ -1756,6 +1755,8 @@ try {
   };
   const dailyRoot = join(root, "daily");
   mkdirSync(dailyRoot);
+  // It needs the built packages, which a copy of this directory does not have when it only asks for its history.
+  const { dailyCases } = await import("./lib/daily-cases.mjs");
   const daily = dailyCases({
     open: () => openStore(join(root, "daily.sqlite")),
     projectRoot: dailyRoot,
