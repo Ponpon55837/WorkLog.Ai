@@ -373,9 +373,9 @@ describe("the waiting list read page by page", () => {
     settleAttention(db);
     const rows = new Map(truth.rows().map((row) => [row.sourceId, row]));
     const newestFirst = ["d3", "d1", "d5", "d2", "d4"];
-    for (const [index, id] of newestFirst.toReversed().entries()) {
+    for (const [index, id] of newestFirst.entries()) {
       const row = rows.get(id)!;
-      world.choose(row, "hidden", instant(900 + index), 0, seenRevisionOf(row.facts));
+      world.choose(row, "hidden", instant(900 - index), 0, seenRevisionOf(row.facts));
     }
 
     const { items } = walkAll(walkAt(world), query);
