@@ -2,7 +2,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { KNOWLEDGE_PAGE_DEFAULTS, type KnowledgePageRecord, type KnowledgePageSection } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
-import { keptCounts } from "./knowledge-page-counts.js";
+import { isKept, keptCounts } from "./knowledge-page-counts.js";
 import { digestKnowledgePages, type KnowledgePageDigests, type LeftOutKnowledgePage } from "./knowledge-page-digest.js";
 import {
   PAGE_BODY_COLUMNS,
@@ -85,14 +85,15 @@ export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow
 
 /**
  * Which of `rows` have a source to check: from the kept state, or from the sources while it is behind, which `sourcesOf`
- * gives.
+ * gives. `isCurrent` is `isKept` of their projects, from a caller that has read it.
  */
 function pagesToReview<Row extends PageKey>(
   db: DatabaseSync,
   rows: readonly Row[],
   sourcesOf: (rows: readonly Row[]) => readonly PageSourceRow[],
+  isCurrent?: boolean,
 ): (row: Row) => boolean {
-  const kept = keptCounts(db, rows);
+  const kept = keptCounts(db, rows, isCurrent);
   if (kept) return (row) => kept.get(row.id)?.stale === true;
   const sources = sourcesOf(rows);
   const sections = new Map(sources.map((row) => [row.id, parseStoredSections(row.sections_json)]));
@@ -107,7 +108,10 @@ export class KnowledgeContextPages {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly readScope: ReadScope,
-    private readonly pages: { catchUp(): void; records(rows: readonly PageBodyRow[]): KnowledgePageRecord[] },
+    private readonly pages: {
+      catchUp(): void;
+      records(rows: readonly PageBodyRow[], kept?: boolean): KnowledgePageRecord[];
+    },
   ) {}
 
   /**
@@ -117,13 +121,14 @@ export class KnowledgeContextPages {
    */
   public digests(projectId: string): KnowledgePageDigests {
     this.pages.catchUp();
-    return runReadTransaction(this.db, () =>
-      digestKnowledgePages(
+    return runReadTransaction(this.db, () => {
+      const kept = isKept(this.db, [projectId]);
+      return digestKnowledgePages(
         this.inTurn(projectId),
-        (shown) => this.pages.records(shown),
-        (shown) => this.leftOut(projectId, shown),
-      ),
-    );
+        (shown) => this.pages.records(shown, kept),
+        (shown) => this.leftOut(projectId, shown, kept),
+      );
+    });
   }
 
   /** The default pages in their order, then the others by the number of their row, read as they are asked for. */
@@ -149,7 +154,7 @@ export class KnowledgeContextPages {
   }
 
   /** The written pages of a project that are not among `shown`, in the order `inTurn` gives them. */
-  private leftOut(projectId: string, shown: readonly PageBodyRow[]): LeftOutKnowledgePage[] {
+  private leftOut(projectId: string, shown: readonly PageBodyRow[], kept: boolean): LeftOutKnowledgePage[] {
     const rows = prepared(
       this.db,
       `SELECT k.id, k.project_id, k.slug FROM ${throughIndex("idx_knowledge_pages_project_walk", "k")}
@@ -158,12 +163,12 @@ export class KnowledgeContextPages {
     ).all(projectId, idListJson(shown.map(({ id }) => id))) as Array<PageKey & { slug: string }>;
     if (rows.length === 0) return [];
     rows.sort((left, right) => defaultPlace(left.slug) - defaultPlace(right.slug));
-    const needsReview = pagesToReview(this.db, rows, (behind) =>
+    const readSources = (behind: readonly PageKey[]) =>
       readPagesById(
         this.db,
         behind.map(({ id }) => id),
-      ),
-    );
+      );
+    const needsReview = pagesToReview(this.db, rows, readSources, kept);
     return rows.map((row) => ({ slug: row.slug, needsReview: needsReview(row) }));
   }
 
