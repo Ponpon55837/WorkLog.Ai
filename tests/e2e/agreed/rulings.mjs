@@ -105,6 +105,31 @@ export const RULINGS = [
     },
   },
   {
+    name: "waiting-count-only",
+    by: "裁定",
+    reason: "知識的三個分頁只有「待確認」帶數字：那是等人處理的筆數，條目與知識頁的總數不是。",
+    screens: ["know", "pages", "pending"],
+    after() {
+      for (const tab of document.querySelectorAll('.tabs a:not([href="#pending"])'))
+        tab.querySelector(".badge").remove();
+    },
+  },
+  {
+    name: "list-total",
+    by: "裁定",
+    reason: "條目與知識頁的總數寫在清單標題；有篩選時寫「符合 n 筆，共 N 筆」。",
+    screens: ["know", "pages"],
+    after({ screen }) {
+      const body = document.querySelector(".list-body");
+      const title = { know: "條目", pages: "知識頁" }[screen];
+      const line = "display:flex;justify-content:space-between;padding:8px 8px 0;font-size:13px";
+      body.insertAdjacentHTML(
+        "afterbegin",
+        `<h2 style="${line};font-weight:500"><span>${title}</span><span style="color:var(--fg-muted);font-weight:400">共 ${body.querySelectorAll(".row").length} 筆</span></h2>`,
+      );
+    },
+  },
+  {
     name: "unchecked-notice",
     by: "裁定",
     reason: "定案檔把「有 1 條這次沒完成過時檢查」寫死在畫面上；產品沒有這種條目，整份清單還在判斷時才說。",
