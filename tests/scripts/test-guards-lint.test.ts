@@ -51,6 +51,27 @@ const EXAMPLES: Record<string, { refused: string[]; accepted: string[] }> = {
       `const { TMPDIR } = process.env;`,
     ],
   },
+  "a wait is named": {
+    refused: [
+      `await new Promise((resolve) => setTimeout(resolve, 200));`,
+      `await new Promise<void>((wake) => setTimeout(wake, 0));`,
+      `await delay(50);`,
+    ],
+    accepted: [
+      `await betweenPolls(5);`,
+      `await letPass(200, "nothing reports it");`,
+      `await new Promise((resolve) => setTimeout(resolve, LOCK_HOLD_MS));`,
+      `const timer = setTimeout(() => reject(new Error("no answer")), 5_000);`,
+    ],
+  },
+  "a bound on a wait only ends a hang": {
+    refused: [
+      `await vi.waitFor(check, 4_000);`,
+      `await vi.waitFor(check, { timeout: 5_000, interval: 50 });`,
+      `await expect.poll(read, { timeout: 10_000 }).toBe(true);`,
+    ],
+    accepted: [`await vi.waitFor(check, 20_000);`, `await vi.waitFor(check, { interval: 1 });`],
+  },
 };
 
 describe.each(Object.entries(EXAMPLES))("%s", (_rule, { refused, accepted }) => {

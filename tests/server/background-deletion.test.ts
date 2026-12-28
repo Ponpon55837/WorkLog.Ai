@@ -444,7 +444,7 @@ describe("the catch-up of owed rewrites", () => {
     debt.close();
     const reader = lingeringReader(made);
     catchUp.start();
-    await vi.waitFor(() => expect(isLongWriteAnnounced(databaseName(made.world.databasePath))).toBe(true), 10_000);
+    await vi.waitFor(() => expect(isLongWriteAnnounced(databaseName(made.world.databasePath))).toBe(true), 20_000);
     const deleting = ask("DELETE", made.paths.session, CONFIRMED.session);
     await vi.waitFor(async () => expect((await ask("GET", made.paths.session)).status).toBe(404), 20_000);
     reader.end();

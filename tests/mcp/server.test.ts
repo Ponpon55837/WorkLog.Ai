@@ -3477,7 +3477,7 @@ describe("Work Intelligence MCP server", () => {
       const answer = await findPath();
       expect(answer.completeness).toBeUndefined();
       return answer;
-    }, 10_000);
+    }, 20_000);
     expect(path.found).toBe(true);
     expect(path.steps.at(-1)?.reason).toBe("Session「Build」修改了 src/build.ts");
 

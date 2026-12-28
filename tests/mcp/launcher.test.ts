@@ -180,7 +180,7 @@ describe("McpSupervisor", () => {
     await test.supervisor.start();
     await test.initialize();
     test.publish("B");
-    await expect.poll(() => test.supervisor.runningBuildId(), { timeout: 5_000 }).toBe("B");
+    await expect.poll(() => test.supervisor.runningBuildId(), { timeout: 20_000 }).toBe("B");
   });
 
   it("finishes requests in flight on the old build before switching, and loses none", async () => {

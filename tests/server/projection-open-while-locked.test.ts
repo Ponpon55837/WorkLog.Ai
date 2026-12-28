@@ -106,7 +106,7 @@ describe("a process opened while another holds the write lock until it has answe
       // Rolled back: the release commits nothing, so no change tells the process to look again.
       holder.exec("ROLLBACK");
 
-      await expect.poll(current, { timeout: 10_000, interval: 50 }).toBe(true);
+      await expect.poll(current, { timeout: 20_000, interval: 50 }).toBe(true);
       const caughtUp = await search();
       expect([...caughtUp.ids].sort()).toEqual([kept, retitled].sort());
       expect(caughtUp.completeness ?? { state: "complete" }).toEqual({ state: "complete" });

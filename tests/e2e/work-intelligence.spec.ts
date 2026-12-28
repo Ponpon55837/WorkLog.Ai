@@ -228,9 +228,12 @@ async function expectUserScrollsListInternally(page: Page, name: string): Promis
   await list.getByRole("listitem").first().hover();
   const pageScrollTop = await pageScroller.evaluate((element) => element.scrollTop);
   // Chromium can drop a wheel sent right after a viewport resize and reload, so send it again until the list scrolls.
+  const wheelLandsWithinMs = 1_000; // Not a hang bound: a short look, so that a dropped wheel is soon sent again.
   await expect(async () => {
     await page.mouse.wheel(0, 240);
-    await expect.poll(() => list.evaluate((element) => element.scrollTop), { timeout: 1000 }).toBeGreaterThan(0);
+    await expect
+      .poll(() => list.evaluate((element) => element.scrollTop), { timeout: wheelLandsWithinMs })
+      .toBeGreaterThan(0);
   }).toPass({ timeout: 8000 });
   await expect(pageScroller).toHaveJSProperty("scrollTop", pageScrollTop);
 
@@ -1815,7 +1818,7 @@ test.describe("Work Intelligence browser regression", () => {
     const failedRequestCount = dashboardRequestCount;
 
     await page.unroute("**/api/**");
-    await expect.poll(() => dashboardRequestCount, { timeout: 15_000 }).toBeGreaterThan(failedRequestCount);
+    await expect.poll(() => dashboardRequestCount, { timeout: 20_000 }).toBeGreaterThan(failedRequestCount);
     await expect(offlineBanner).toBeHidden({ timeout: 15_000 });
     await expect(page.getByRole("heading", { name: tt("nav.workOverview") })).toBeVisible();
   });

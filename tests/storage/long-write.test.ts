@@ -197,7 +197,7 @@ describe("a save while another process writes for long", () => {
       memory.close();
     }
     const db = store.databaseHandle;
-    await vi.waitFor(() => runImmediateTransaction(db, () => undefined), 10_000);
+    await vi.waitFor(() => runImmediateTransaction(db, () => undefined), 20_000);
     let entered: Promise<void> | undefined;
     const statements = vi.spyOn(DatabaseSync.prototype, "exec");
     runImmediateTransaction(db, () => {
