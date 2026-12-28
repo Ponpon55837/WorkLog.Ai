@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
 import { readFor, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import type { Refusal } from "./policy-helper.js";
-import { runReadUpkeep } from "./read-upkeep.js";
+import { type GaveUp, runReadUpkeep } from "./read-upkeep.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 
 const PROCESSING_TIMEOUT_MS = 30 * 60 * 1000;
@@ -33,26 +33,29 @@ const cutoffAt = (now: number): string => new Date(now - PROCESSING_TIMEOUT_MS).
  *
  * A stalled request is marked failed, so it can be tried again. Every read of a queue asks for this first, so with none
  * stalled it takes no lock, and it never waits for one: the next read finds what another writer kept this one from
- * marking. A write that decides by a request's status, and the read of a context, ask inside the transaction that
+ * marking, which the answer tells. A write that decides by a request's status, and the read of a context, ask inside the transaction that
  * writes: there the lock is held, so nothing is passed over.
  */
-export function failStalledRequests(db: DatabaseSync, queue: RequestQueue, now = Date.now()): void {
+export function failStalledRequests(db: DatabaseSync, queue: RequestQueue, now = Date.now()): GaveUp {
   const { table, failureReason } = queue;
   const cutoff = cutoffAt(now);
   const stalled = stalledSql(queue);
-  if (!db.prepare(`${stalled} LIMIT 1`).get(cutoff)) return;
+  if (!db.prepare(`${stalled} LIMIT 1`).get(cutoff)) return undefined;
   const fail = `UPDATE ${table} SET status = 'failed', failure_reason = ?, completed_at = NULL WHERE id IN (${stalled})`;
-  runReadUpkeep(() =>
+  return runReadUpkeep(() =>
     withoutBusyWait(db, () => runImmediateTransaction(db, () => db.prepare(fail).run(failureReason, cutoff))),
   );
 }
 
-/** The Agent wrote into the request or read its context: only a processing row moves, so no status changes. */
+/**
+ * The Agent wrote into the request or read its context, in the caller's write transaction: only a processing row moves,
+ * so no status changes.
+ */
 export function markActive(db: DatabaseSync, { table }: RequestQueue, requestId: string, now = nowIso()): void {
-  runImmediateTransaction(db, () =>
-    db
-      .prepare(`UPDATE ${table} SET started_at = ? WHERE id = ? AND status = 'processing' AND started_at < ?`)
-      .run(now, requestId, now),
+  db.prepare(`UPDATE ${table} SET started_at = ? WHERE id = ? AND status = 'processing' AND started_at < ?`).run(
+    now,
+    requestId,
+    now,
   );
 }
 

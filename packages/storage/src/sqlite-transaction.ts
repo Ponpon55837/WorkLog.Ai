@@ -52,13 +52,14 @@ export function assertWriteGate(db: DatabaseSync): void {
 }
 
 /**
- * Runs `operation` once the immediate transaction open on this connection commits, or now when none is open. When the
+ * Runs `operation` once the immediate transaction open on this connection commits, or once the read transaction
+ * `runReadTransaction` has open ends, or now when neither is open. When the
  * write that registered it (the transaction, or a nested write in it) throws instead, `abandoned` runs (to let go of
  * what `operation` would have settled); after a nested write the outer transaction may still commit.
  */
 export function runAfterImmediateTransaction(db: DatabaseSync, operation: () => void, abandoned?: () => void): void {
   const operations = afterCommitOperations.get(db);
-  if (!immediateTransactions.has(db) || !operations) {
+  if (!operations) {
     operation();
     return;
   }
@@ -225,18 +226,24 @@ export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
   if (db.isTransaction) return operation();
   db.exec("BEGIN");
   readSnapshots.set(db, {});
+  const afterCommit: AfterCommit[] = [];
+  afterCommitOperations.set(db, afterCommit);
+  let result: T;
   try {
-    const result = operation();
+    result = operation();
     db.exec("COMMIT");
-    return result;
   } catch (error) {
     try {
       db.exec("ROLLBACK");
     } catch {
       // Keep the original error.
     }
+    abandon(afterCommit);
     throw error;
   } finally {
     readSnapshots.delete(db);
+    afterCommitOperations.delete(db);
   }
+  afterCommit.forEach(({ committed }) => committed());
+  return result;
 }

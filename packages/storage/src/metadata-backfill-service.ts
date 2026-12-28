@@ -446,35 +446,55 @@ export class MetadataBackfillService {
     };
   }
 
+  /** The request this key opened before, or a conflict when it is another scope's; undefined for a new key. */
+  private requestOfKey(
+    idempotencyKey: string,
+    projectId: string | null,
+  ): CreateMetadataBackfillRequestResult | undefined {
+    const named = this.readRequest(
+      "sqlite_autoindex_metadata_backfill_requests_2",
+      "r.idempotency_key = ?",
+      idempotencyKey,
+    );
+    if (!named) return undefined;
+    // A key names a request of one scope; another scope's request is neither returned nor treated as a duplicate.
+    if (named.project_id !== projectId) {
+      return {
+        outcome: "idempotency_conflict",
+        idempotencyKey: named.idempotency_key,
+        reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
+      };
+    }
+    return { outcome: "metadata_backfill_request", duplicate: true, request: toMetadataBackfillRequest(named) };
+  }
+
   public createMetadataBackfillRequest(input: CreateMetadataBackfillRequestInput): CreateMetadataBackfillRequestResult {
     const scope = this.writeScope(input.projectId);
     if ("outcome" in scope) return scope;
+    return this.createRequestFor(scope, input.idempotencyKey);
+  }
+
+  /** A request for a scope the caller has decided. */
+  public createRequestFor<Identity extends object>(
+    scope: WriteScope<Identity>,
+    key: string | undefined,
+  ): CreateMetadataBackfillRequestResult | Refusal<Identity> {
     const project = "decision" in scope ? scope.decision.project : undefined;
-    return writeFor(this.db, scope, UNDER_LOCK, (): CreateMetadataBackfillRequestResult => {
-      failStalledRequests(this.db, BACKFILL_REQUESTS);
+    const projectId = project?.id ?? null;
+    const givenKey = key?.trim();
+    // Before the replay, which writes nothing and so tells a request as it is stored.
+    const gaveUp = failStalledRequests(this.db, BACKFILL_REQUESTS);
+    const replay = () => (givenKey ? this.requestOfKey(givenKey, projectId) : undefined);
+    // A resent key, then the scope's open request, then a new one, under one write lock: one open request per scope.
+    return writeFor(this.db, scope, replay, (): CreateMetadataBackfillRequestResult => {
+      // A stalled request is not open: one that another writer kept from being failed above is failed here.
+      if (gaveUp) failStalledRequests(this.db, BACKFILL_REQUESTS);
       const preview = this.previewMetadataBackfill({ projectRoot: project?.rootPath, limit: 500 });
       if (preview.outcome !== "backfill_preview") {
         return preview;
       }
       const sourceSessionIds = preview.items.map((item) => item.sessionId);
       const scopeType = project ? "project" : "all";
-      const projectId = project?.id ?? null;
-      const givenKey = input.idempotencyKey?.trim();
-      // A resent key, then the scope's open request, then a new one, under one write lock: one open request per scope.
-      const named = givenKey
-        ? this.readRequest("sqlite_autoindex_metadata_backfill_requests_2", "r.idempotency_key = ?", givenKey)
-        : undefined;
-      if (named) {
-        // A key names a request of one scope; another scope's request is neither returned nor treated as a duplicate.
-        if (named.project_id !== projectId) {
-          return {
-            outcome: "idempotency_conflict",
-            idempotencyKey: named.idempotency_key,
-            reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
-          };
-        }
-        return { outcome: "metadata_backfill_request", duplicate: true, request: toMetadataBackfillRequest(named) };
-      }
       const open = this.readRequest(
         "idx_metadata_backfill_requests_scope",
         "r.project_id IS ? AND r.status IN ('pending', 'processing') ORDER BY r.requested_at DESC, r.walk_seq DESC",
