@@ -1,5 +1,6 @@
 /** The reminders of the attention list about Knowledge pages: which pages ask for a person, and what each is about. */
 import type { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import type { KnowledgePageRecord } from "@work-intelligence/core";
 import type { ReminderFacts } from "./attention-facts.js";
 import { throughIndex } from "./database-schema.js";
@@ -40,6 +41,8 @@ interface TakenPages {
   take(pageIds: readonly string[]): { rows: PageRow[]; asked: KnowledgePageRecord[] };
   late: Map<string, string[]>;
   basis: Map<string, PageBasis>;
+  /** Of the snapshot, when the caller has read it. */
+  revision: number | undefined;
 }
 
 /** What the reminders take of the page service: the records of rows and the passed Sessions that came back to it. */
@@ -56,6 +59,8 @@ export interface ReminderPageReader {
 export interface PageRecordDetails {
   late?: Map<string, string[]>;
   basis?: Map<string, PageBasis>;
+  /** Not filled: of the snapshot, when the caller has read it. */
+  revision?: number;
 }
 
 /** What a page's reminder shows. */
@@ -125,8 +130,8 @@ export class KnowledgePageReminders {
     private readonly pages: ReminderPageReader,
   ) {}
 
-  /** The pages by id: each is read when it is first asked for. */
-  public byId(): PageReminders {
+  /** The pages by id: each is read when it is first asked for. `revision` is that of the snapshot, once it is read. */
+  public byId(revision?: number): PageReminders {
     const basis = new Map<string, PageBasis>();
     const late = new Map<string, string[]>();
     const rowsById = new Map<string, PageRow>();
@@ -137,22 +142,22 @@ export class KnowledgePageReminders {
       if (unread.length > 0) {
         const read = readPagesById(this.db, unread);
         for (const row of read) rowsById.set(row.id, row);
-        for (const page of this.pages.records(read, { late, basis })) recordsById.set(page.id, page);
+        for (const page of this.pages.records(read, { late, basis, revision })) recordsById.set(page.id, page);
       }
       return {
         rows: wanted.flatMap((id) => rowsById.get(id) ?? []),
         asked: wanted.flatMap((id) => recordsById.get(id) ?? []),
       };
     };
-    return this.answers({ take, late, basis });
+    return this.answers({ take, late, basis, revision });
   }
 
-  private answers({ take, late, basis }: TakenPages): PageReminders {
+  private answers({ take, late, basis, revision }: TakenPages): PageReminders {
     return {
       itemsOf: (pageIds) => take(pageIds).asked,
       factsOf: (pageIds) => {
         const { rows: askedRows, asked } = take(pageIds);
-        const waiting = this.waitingOf(askedRows, basis);
+        const waiting = this.waitingOf(askedRows, basis, revision ?? currentDataRevision(this.db));
         const occurrences = this.sourceOccurrences(asked.flatMap(flaggedSources));
         const marks = new Map(askedRows.map((row) => [row.id, sectionChecks(row)]));
         return new Map(
@@ -200,7 +205,8 @@ export class KnowledgePageReminders {
 
   /**
    * How many readable Sessions follow each page's position, and the newest write among them: one aggregate per gap
-   * between a project's sorted positions, added up from the newest gap. Each Session after the earliest is read once.
+   * between a project's sorted positions, added up from the newest gap; pages at one position have none between them.
+   * Each Session after the earliest is read once.
    */
   private sessionsAfterPositions(rows: readonly PageRow[]): Map<string, [count: number, latest: number]> {
     const found = new Map<string, [number, number]>();
@@ -229,17 +235,19 @@ export class KnowledgePageReminders {
       let latest = 0;
       let above: PagePoint | undefined;
       for (const { row, position } of newestFirst) {
-        const gap = statement.get(
-          projectId,
-          position.completedAt,
-          // Without an id, nothing of the instant itself is after the position: no id follows this one.
-          position.id ?? LAST_ID,
-          above?.completedAt ?? null,
-          above?.id ?? null,
-        ) as { count: number; latest: number | null };
-        count += gap.count;
-        latest = Math.max(latest, gap.latest ?? 0);
-        above = position;
+        if (!isDeepStrictEqual(position, above)) {
+          const gap = statement.get(
+            projectId,
+            position.completedAt,
+            // Without an id, nothing of the instant itself is after the position: no id follows this one.
+            position.id ?? LAST_ID,
+            above?.completedAt ?? null,
+            above?.id ?? null,
+          ) as { count: number; latest: number | null };
+          count += gap.count;
+          latest = Math.max(latest, gap.latest ?? 0);
+          above = position;
+        }
         found.set(row.id, [count, latest]);
       }
     }
@@ -263,9 +271,12 @@ export class KnowledgePageReminders {
    * No list is cut, so a voided Session never lets one behind a limit in. Cost: the Sessions of each project after its
    * earliest position once, the arrivals of each page, and the Sessions that share a page's files.
    */
-  private waitingOf(rows: readonly PageRow[], bases: ReadonlyMap<string, PageBasis>): Map<string, PageWaiting> {
+  private waitingOf(
+    rows: readonly PageRow[],
+    bases: ReadonlyMap<string, PageBasis>,
+    revision: number,
+  ): Map<string, PageWaiting> {
     const waiting = new Map<string, PageWaiting>();
-    const revision = currentDataRevision(this.db);
     const readable = new Map<string, ProgressSession[]>();
     const columns = `s.id, s.completed_at, s.receipt_revision, s.changed_files_json, s.changed_files_confirmed,
       s.voided_at, 1 AS visible`;

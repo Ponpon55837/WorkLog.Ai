@@ -57,8 +57,8 @@ const ATTENTION_EXAMINE_LIMIT = 5_000;
 
 export interface AttentionWalkDependencies {
   doubt: KnowledgeDoubtReader;
-  /** The pages by id, read in the transaction it is called in. */
-  pages(): PageReminders;
+  /** The pages by id, read in the transaction it is called in; `revision` is that of its snapshot, once it is read. */
+  pages(revision?: number): PageReminders;
   explainFailure(error: unknown): unknown;
 }
 
@@ -235,7 +235,7 @@ class AttentionReading {
   ) {
     this.extent = extentOf(query, examine);
     this.sources = new AttentionSources(db, (projectId) => doubt.doubted(projectId), { ...query, ...known });
-    this.items = new AttentionItems(db, { doubt, forks: () => this.sources.forks(), pages: pages() });
+    this.items = new AttentionItems(db, { doubt, forks: () => this.sources.forks(), pages: pages(known.revision) });
     this.unread = bitsOf(known.failed);
     this.grouped = query.view !== "suppressed" && !(query.projectId && query.kind);
     if (known.constants && !this.preparing()) this.resume(known.constants);

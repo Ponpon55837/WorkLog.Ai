@@ -1233,8 +1233,8 @@ export class KnowledgePageService {
   }
 
   /** For a caller whose transaction has the snapshot. */
-  public remindersById(): PageReminders {
-    return this.reminders.byId();
+  public remindersById(revision?: number): PageReminders {
+    return this.reminders.byId(revision);
   }
 
   public listPages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
@@ -1845,7 +1845,7 @@ export class KnowledgePageService {
     counts: ReadonlyMap<string, PageCounts>,
     out: PageRecordDetails,
   ): void {
-    const revision = currentDataRevision(this.db);
+    const revision = out.revision ?? currentDataRevision(this.db);
     const sessionsByProject = new Map<string, ProgressSession[]>();
     for (const row of rows) {
       const position = sessionCoverage(row);
