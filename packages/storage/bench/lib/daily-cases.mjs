@@ -97,8 +97,25 @@ export function dailyCases({ open, projectRoot, settle }) {
     workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [], ...lists },
   });
   const agentDecision = (/** @type {string} */ text) => ({ text, origin: /** @type {const} */ ("agent_autonomous") });
-  const pageToken = () =>
-    expectOutcome(store.getKnowledgePageContext({ projectRoot, slug: "build" }), "knowledge_page_context").reviewToken;
+  const pageToken = (page = { projectRoot, slug: "build" }) =>
+    expectOutcome(store.getKnowledgePageContext(page), "knowledge_page_context").reviewToken;
+
+  const crowdedRoot = `${projectRoot}-crowded`;
+  /** A project of four pages, any three of which fill what a context shows of them. */
+  const fillPages = () => {
+    store.updateProject(store.addProject("Grove", crowdedRoot).id, { status: "tracked" });
+    for (const slug of ["harvest", "nets", "paths", "water"]) {
+      const page = { projectRoot: crowdedRoot, slug };
+      const sessionId = finalize(slug, { projectRoot: crowdedRoot });
+      store.requestKnowledgePageUpdate({ ...page, title: `Orchard ${slug}`, question: `What is known of ${slug}?` });
+      store.saveKnowledgePage({
+        ...page,
+        idempotencyKey: key(`page-${slug}`),
+        sections: [{ heading: slug, content: "。".repeat(2_000), sourceSessionIds: [sessionId] }],
+        reviewToken: pageToken(page),
+      });
+    }
+  };
 
   /** @type {Record<string, () => unknown>} */
   const cases = {
@@ -314,6 +331,12 @@ export function dailyCases({ open, projectRoot, settle }) {
       const context = store.getKnowledgePageContext({ ...page, query: "orchard" });
       return { versions, earlier: earlier.outcome, context: context.outcome };
     },
+    "daily: context of more Knowledge pages than it shows": () => {
+      const { knowledgePages, omitted = [] } = expectOutcome(store.getContext(crowdedRoot), "context");
+      if (knowledgePages.length !== 3 || !omitted.some(({ section }) => section === "knowledgePages"))
+        throw new Error(`Expected a page left out: ${JSON.stringify(omitted).slice(0, 500)}`);
+      return omitted;
+    },
     "daily: report written": () => {
       const sessionId = finalize("report");
       const summary = store.getSessionDetail(sessionId);
@@ -439,6 +462,7 @@ export function dailyCases({ open, projectRoot, settle }) {
         store = answering(open());
         projectId = store.addProject("Orchard", projectRoot).id;
         store.updateProject(projectId, { status: "tracked" });
+        fillPages();
       }
       settle(store);
     },

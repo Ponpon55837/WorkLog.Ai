@@ -24,6 +24,9 @@ const TRANSACTION = /^\s*(?:BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
 const WRITE_IN_WITH =
   /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE\s+\w+\s+(?:AS\s+\w+\s+)?SET)\b/i;
 
+/** Reads a counter of the connection and no table, to tell whether what is kept still stands: it is made to be asked again. */
+const CHANGE_COUNT = "SELECT total_changes() AS changes";
+
 /** The key the read probe counts a statement under. */
 const textKey = (/** @type {string} */ sql) => sql.replace(/\s+/g, " ").trim();
 const isRead = (/** @type {string} */ sql) => READ.test(sql) && !WRITE_IN_WITH.test(sql);
@@ -119,7 +122,7 @@ export function observeCallSites({ scan: { sites, passages }, entries, root = re
    * @param {{ site: string, caller: string }} from @param {string} sql @param {unknown[]} values @param {string} snapshot
    */
   const execute = ({ site, caller }, sql, values, snapshot) => {
-    if (TRANSACTION.test(sql)) return;
+    if (TRANSACTION.test(sql) || sql === CHANGE_COUNT) return;
     const request = current ?? loose.get(caller) ?? opened(caller);
     if (!current) loose.set(caller, request);
     if (!isRead(sql)) {

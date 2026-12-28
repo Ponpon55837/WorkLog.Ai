@@ -460,7 +460,7 @@ pnpm exec node packages/storage/bench/read-paths.bench.mjs 5000 --work --update-
 兩條規則讓新的白工變紅。工具在 `packages/storage/bench/`，名單在 `bench/call-sites/`。
 
 - **規則一**：`Sites(原始碼) − Measured ⊆ PointRead ∪ Maintenance ∪ Ledger`。每個把 SQL 交給 SQLite 的呼叫處，不是有情境量它，就要登記原因。
-- **規則二**：`repeats(要求) = Σ(n − 1)`，問題 =（句子、參數、快照、這個要求到目前的寫入次數），只算讀取。大於 0 的呼叫處都要登記。
+- **規則二**：`repeats(要求) = Σ(n − 1)`，問題 =（句子、參數、快照、這個要求到目前的寫入次數），只算讀取。大於 0 的呼叫處都要登記。只有 `SELECT total_changes() AS changes` 這一句（逐字相同）不算：它讀連線的計數，不讀任何資料表，用來判斷留著的結果還能不能用。
 
 名單只能變短：`ledger.json` 與 `repeats.json` 各寫著自己的大小（`most`），多一筆就要連 `most` 一起改，diff 看得到。
 
