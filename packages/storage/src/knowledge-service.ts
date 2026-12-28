@@ -403,6 +403,70 @@ function sanitizedKnowledge(input: RecordKnowledgeInput) {
   });
 }
 
+/** The fields an edit can change, as an audit names them. */
+const EDITED_FIELDS = ["kind", "title", "body", "tags", "references", "status", "appliesTo"] as const;
+
+/** The record with the edit in it, both masked; `before` is the stored one, masked. */
+function editedKnowledge(
+  current: KnowledgeRecord,
+  input: UpdateKnowledgeInput,
+  updatedAt: string,
+): { next: KnowledgeRecord; before: KnowledgeRecord; redactions: ReturnType<typeof combineRedactionSummaries> } {
+  const currentSanitized = redactFields({
+    title: current.title,
+    body: current.body,
+    tags: current.tags,
+    references: current.references,
+    appliesTo: current.appliesTo,
+  });
+  const inputSanitized = redactFields({
+    title: input.title?.trim(),
+    body: input.body?.trim(),
+    tags: input.tags?.map((tag) => tag.trim()).filter(Boolean),
+    references: input.references?.map((reference) => reference.trim()).filter(Boolean),
+    appliesTo: input.appliesTo ? cleanList(input.appliesTo) : undefined,
+  });
+  const redactions = combineRedactionSummaries(currentSanitized.redactions, inputSanitized.redactions);
+  const before = { ...current, ...currentSanitized.value };
+  const next: KnowledgeRecord = {
+    ...before,
+    kind: input.kind ?? current.kind,
+    title: inputSanitized.value.title || before.title,
+    body: inputSanitized.value.body || before.body,
+    tags: input.tags ? [...new Set(inputSanitized.value.tags ?? [])] : before.tags,
+    references: input.references ? [...new Set(inputSanitized.value.references ?? [])] : before.references,
+    status: input.status ?? current.status,
+    updatedAt,
+    appliesTo: input.appliesTo ? (inputSanitized.value.appliesTo ?? []) : before.appliesTo,
+  };
+  return { next, before, redactions };
+}
+
+/** Ends the convention mark when the edit archives the record, or when an Agent rewrites its text. */
+function withdrawnByEdit(
+  next: KnowledgeRecord,
+  before: KnowledgeRecord,
+  input: UpdateKnowledgeInput,
+  actor: KnowledgeConventionActor,
+): boolean {
+  const textEdited =
+    (input.title !== undefined && next.title !== before.title) ||
+    (input.body !== undefined && next.body !== before.body);
+  const reason: KnowledgeConventionWithdrawalReason | undefined =
+    next.status === "archived" && before.status !== "archived"
+      ? "archived"
+      : actor === "agent" && textEdited
+        ? "agent_edit"
+        : undefined;
+  return reason ? withdrawConvention(next, reason, actor, next.updatedAt) : false;
+}
+
+/** What an audit calls the edit. */
+function actionOf(current: KnowledgeRecord, next: KnowledgeRecord): KnowledgeAuditAction {
+  if (current.status === next.status) return "updated";
+  return next.status === "archived" ? "archived" : "restored";
+}
+
 export class KnowledgeService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -860,6 +924,73 @@ export class KnowledgeService {
     );
   }
 
+  /** The Knowledge in force that replaced this one, directly or through others. */
+  private successorInForce(knowledgeId: string, projectId: string): { id: string } | undefined {
+    return this.db
+      .prepare(
+        `${SUCCESSORS_CTE}
+         SELECT later.id FROM later CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = later.id
+         WHERE k.status = 'active' AND k.id <> @knowledgeId LIMIT 1`,
+      )
+      .get({ knowledgeId, projectId }) as { id: string } | undefined;
+  }
+
+  /** Stores what a person or an Agent edited, and gives `next` the time the row took. */
+  private storeEdited(next: KnowledgeRecord): void {
+    const written = this.db
+      .prepare(
+        `UPDATE knowledge
+         SET kind = @kind,
+             title = @title,
+             body = @body,
+             tags_json = @tags,
+             references_json = @references,
+             status = @status,
+             updated_at = ${advancedAtSql("knowledge", "@updatedAt")},
+             applies_to_json = @appliesTo,
+             convention_confirmed_at = @conventionConfirmedAt,
+             convention_withdrawal_json = @conventionWithdrawal
+         WHERE id = @id AND project_id = @projectId RETURNING updated_at`,
+      )
+      .get({
+        id: next.id,
+        projectId: next.projectId,
+        kind: next.kind,
+        title: next.title,
+        body: next.body,
+        tags: JSON.stringify(next.tags),
+        references: JSON.stringify(next.references),
+        status: next.status,
+        updatedAt: next.updatedAt,
+        appliesTo: JSON.stringify(next.appliesTo),
+        conventionConfirmedAt: next.conventionConfirmedAt ?? null,
+        conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
+      }) as { updated_at: string };
+    next.updatedAt = written.updated_at;
+  }
+
+  /** The person's own confirmation of the text they saved, with what the record says of itself after it. */
+  private confirmEdited(next: KnowledgeRecord, auditId: string, updatedAt: string): void {
+    insertPersonsReport(this.db, {
+      id: auditId,
+      knowledgeId: next.id,
+      projectId: next.projectId,
+      at: personsReportTime(this.db, next.id, updatedAt),
+    });
+    const confirmed = toKnowledge(knowledgeRowById(this.db, next.id)!);
+    delete next.lastConfirmedSessionId;
+    delete next.review;
+    if (confirmed.lastConfirmedSessionId) next.lastConfirmedSessionId = confirmed.lastConfirmedSessionId;
+    if (confirmed.lastConfirmedAt) next.lastConfirmedAt = confirmed.lastConfirmedAt;
+    if (confirmed.review) next.review = confirmed.review;
+  }
+
+  /** Archives again what a restored record replaced; how many conventions that ends. */
+  private archiveReplaced(current: KnowledgeRecord, next: KnowledgeRecord, updatedAt: string): number {
+    if (current.status === "active" || next.status !== "active") return 0;
+    return archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn;
+  }
+
   public updateKnowledge(
     input: UpdateKnowledgeInput,
     actor: KnowledgeConventionActor = "agent",
@@ -879,13 +1010,7 @@ export class KnowledgeService {
       // Restoring a replaced item would leave two active versions of one rule. Checked here, under the write lock,
       // because the successor may have been recorded since the caller last looked.
       if (input.status === "active" && row.status !== "active") {
-        const successor = this.db
-          .prepare(
-            `${SUCCESSORS_CTE}
-             SELECT later.id FROM later CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = later.id
-             WHERE k.status = 'active' AND k.id <> @knowledgeId LIMIT 1`,
-          )
-          .get({ knowledgeId: input.knowledgeId, projectId: project.id }) as { id: string } | undefined;
+        const successor = this.successorInForce(input.knowledgeId, project.id);
         if (successor) {
           return {
             outcome: "rejected",
@@ -897,118 +1022,30 @@ export class KnowledgeService {
       }
 
       const current = toKnowledge(row);
-      const currentSanitized = redactFields({
-        title: current.title,
-        body: current.body,
-        tags: current.tags,
-        references: current.references,
-        appliesTo: current.appliesTo,
-      });
-      const inputSanitized = redactFields({
-        title: input.title?.trim(),
-        body: input.body?.trim(),
-        tags: input.tags?.map((tag) => tag.trim()).filter(Boolean),
-        references: input.references?.map((reference) => reference.trim()).filter(Boolean),
-        appliesTo: input.appliesTo ? cleanList(input.appliesTo) : undefined,
-      });
-      const redactions = combineRedactionSummaries(currentSanitized.redactions, inputSanitized.redactions);
-      const cleanCurrent = { ...current, ...currentSanitized.value };
       const updatedAt = nowIso();
-      const next: KnowledgeRecord = {
-        ...cleanCurrent,
-        kind: input.kind ?? current.kind,
-        title: inputSanitized.value.title || cleanCurrent.title,
-        body: inputSanitized.value.body || cleanCurrent.body,
-        tags: input.tags ? [...new Set(inputSanitized.value.tags ?? [])] : cleanCurrent.tags,
-        references: input.references ? [...new Set(inputSanitized.value.references ?? [])] : cleanCurrent.references,
-        status: input.status ?? current.status,
-        updatedAt,
-        appliesTo: input.appliesTo ? (inputSanitized.value.appliesTo ?? []) : cleanCurrent.appliesTo,
-      };
-      const textEdited =
-        (input.title !== undefined && next.title !== cleanCurrent.title) ||
-        (input.body !== undefined && next.body !== cleanCurrent.body);
-      const conventionReason: KnowledgeConventionWithdrawalReason | undefined =
-        next.status === "archived" && current.status !== "archived"
-          ? "archived"
-          : actor === "agent" && textEdited
-            ? "agent_edit"
-            : undefined;
-      const conventionWithdrawn = conventionReason
-        ? withdrawConvention(next, conventionReason, actor, updatedAt)
-        : false;
+      const { next, before: cleanCurrent, redactions } = editedKnowledge(current, input, updatedAt);
+      const conventionWithdrawn = withdrawnByEdit(next, cleanCurrent, input, actor);
       const changedFields = [
-        ...(current.kind !== next.kind ? ["kind"] : []),
-        ...(current.title !== next.title ? ["title"] : []),
-        ...(current.body !== next.body ? ["body"] : []),
-        ...(JSON.stringify(current.tags) !== JSON.stringify(next.tags) ? ["tags"] : []),
-        ...(JSON.stringify(current.references) !== JSON.stringify(next.references) ? ["references"] : []),
-        ...(current.status !== next.status ? ["status"] : []),
-        ...(JSON.stringify(current.appliesTo) !== JSON.stringify(next.appliesTo) ? ["appliesTo"] : []),
+        ...EDITED_FIELDS.filter((field) => !isDeepStrictEqual(current[field], next[field])),
         ...(conventionWithdrawn ? ["convention"] : []),
       ];
-      const action: KnowledgeAuditAction =
-        current.status !== next.status ? (next.status === "archived" ? "archived" : "restored") : "updated";
 
-      const written = this.db
-        .prepare(
-          `UPDATE knowledge
-           SET kind = @kind,
-               title = @title,
-               body = @body,
-               tags_json = @tags,
-               references_json = @references,
-               status = @status,
-               updated_at = ${advancedAtSql("knowledge", "@updatedAt")},
-               applies_to_json = @appliesTo,
-               convention_confirmed_at = @conventionConfirmedAt,
-               convention_withdrawal_json = @conventionWithdrawal
-           WHERE id = @id AND project_id = @projectId RETURNING updated_at`,
-        )
-        .get({
-          id: next.id,
-          projectId: next.projectId,
-          kind: next.kind,
-          title: next.title,
-          body: next.body,
-          tags: JSON.stringify(next.tags),
-          references: JSON.stringify(next.references),
-          status: next.status,
-          updatedAt: next.updatedAt,
-          appliesTo: JSON.stringify(next.appliesTo),
-          conventionConfirmedAt: next.conventionConfirmedAt ?? null,
-          conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
-        }) as { updated_at: string };
-      next.updatedAt = written.updated_at;
+      this.storeEdited(next);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       const auditId = randomUUID();
       if (input.confirm) {
-        insertPersonsReport(this.db, {
-          id: auditId,
-          knowledgeId: next.id,
-          projectId: next.projectId,
-          at: personsReportTime(this.db, next.id, updatedAt),
-        });
-        const confirmed = toKnowledge(knowledgeRowById(this.db, next.id)!);
-        delete next.lastConfirmedSessionId;
-        delete next.review;
-        if (confirmed.lastConfirmedSessionId) next.lastConfirmedSessionId = confirmed.lastConfirmedSessionId;
-        if (confirmed.lastConfirmedAt) next.lastConfirmedAt = confirmed.lastConfirmedAt;
-        if (confirmed.review) next.review = confirmed.review;
+        this.confirmEdited(next, auditId, updatedAt);
         changedFields.push("lastConfirmedAt", ...(current.review && !next.review ? ["review"] : []));
       }
       this.insertKnowledgeAudit({
         id: auditId,
         knowledge: next,
         before: cleanCurrent,
-        action,
+        action: actionOf(current, next),
         changedFields,
         occurredAt: updatedAt,
       });
-      const restored = current.status !== "active" && next.status === "active";
-      const predecessorConventions = restored
-        ? archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn
-        : 0;
+      const predecessorConventions = this.archiveReplaced(current, next, updatedAt);
 
       const updated = this.trustedOnceCommitted<UpdatedKnowledgeResult>({
         outcome: "knowledge_updated",

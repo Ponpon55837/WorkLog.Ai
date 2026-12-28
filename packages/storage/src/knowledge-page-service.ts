@@ -468,9 +468,12 @@ function nearestSlug(slug: string, candidates: readonly string[]): string | unde
 /** How far the read behind a write went back, and to which change (`ReviewTokenContent.shownThrough`). */
 type FirstRead = Pick<CheckedReviewToken, "readStart" | "shownThrough">;
 
-type WrittenVersion<Refusal> =
-  | { redactions: ReturnType<typeof combineRedactionSummaries>; read?: FirstRead; held?: NotAdvanced }
-  | { refusal: Refusal };
+interface WrittenContent {
+  redactions: ReturnType<typeof combineRedactionSummaries>;
+  read?: FirstRead;
+  held?: NotAdvanced;
+}
+type WrittenVersion<Refusal> = WrittenContent | { refusal: Refusal };
 
 interface ShownWindow {
   fromId: string;
@@ -1411,25 +1414,35 @@ export class KnowledgePageService {
         ...(token ? { baseVersion: token.version, token } : { keepReviewedPoint: true }),
       });
       if ("refusal" in written) return written.refusal;
-      const page = this.recordFor(this.findPageById(row.id)!);
-      const unread = this.firstVersionUnread(row, written.read);
-      const warnings: PageWarning[] = [
-        ...(token ? [] : [["missing_review_token", MISSING_REVIEW_TOKEN_WARNING] as const]),
-        ...(written.held ? [NOT_ADVANCED_WARNINGS[written.held]] : []),
-        ...unreadHistoryWarnings(unread),
-        ...droppedSourceWarnings(limited.dropped),
-      ];
-      return {
-        outcome: "knowledge_page_saved",
-        duplicate: false,
-        page,
-        ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
-        ...codedWarnings(warnings),
-        ...(unread > 0 ? { unreadHistory: unread } : {}),
-        ...(limited.dropped.length > 0 ? { droppedSourceSessionIds: limited.dropped } : {}),
-        ...nearLimitFields(knowledgePageLimits(page.sections)),
-      };
+      return this.savedVersionAnswer(row, written, token === undefined, limited.dropped);
     });
+  }
+
+  /** The answer to a save of the whole page, read from the page as it now is. */
+  private savedVersionAnswer(
+    row: PageRow,
+    written: WrittenContent,
+    withoutToken: boolean,
+    dropped: DroppedSourceSessionIds,
+  ): SaveKnowledgePageResult {
+    const page = this.recordFor(this.findPageById(row.id)!);
+    const unread = this.firstVersionUnread(row, written.read);
+    const warnings: PageWarning[] = [
+      ...(withoutToken ? [["missing_review_token", MISSING_REVIEW_TOKEN_WARNING] as const] : []),
+      ...(written.held ? [NOT_ADVANCED_WARNINGS[written.held]] : []),
+      ...unreadHistoryWarnings(unread),
+      ...droppedSourceWarnings(dropped),
+    ];
+    return {
+      outcome: "knowledge_page_saved",
+      duplicate: false,
+      page,
+      ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),
+      ...codedWarnings(warnings),
+      ...(unread > 0 ? { unreadHistory: unread } : {}),
+      ...(dropped.length > 0 ? { droppedSourceSessionIds: dropped } : {}),
+      ...nearLimitFields(knowledgePageLimits(page.sections)),
+    };
   }
 
   public markChecked(input: MarkKnowledgePageCheckedInput): MarkKnowledgePageCheckedResult {
@@ -1919,6 +1932,24 @@ export class KnowledgePageService {
     };
   }
 
+  /** The Session a save says the page is checked through, when it says so; it must be in what the read showed. */
+  private cursorWithinRead(
+    page: PageRow,
+    sessionId: string | undefined,
+    read: CheckedReviewToken,
+  ): CompletedSessionCursor | InvalidCursorResult | undefined {
+    if (sessionId === undefined) return undefined;
+    const cursor = this.checkedCursor(page.project_id, sessionId);
+    return "outcome" in cursor || withinRead(read, cursor) ? cursor : CURSOR_PAST_READ_RESULT;
+  }
+
+  /** The progress of a page whose content the save leaves as it is. */
+  private progressWithoutChange(page: PageRow, read: CheckedReviewToken, cursor: CompletedSessionCursor | undefined) {
+    const sections = publicSections(page);
+    if (cursor) return this.advance(page, read, { cursor, move: true, sections });
+    return this.isStale(page, read, readPageBasis(this.db, page.project_id, sections)) ? "stale" : undefined;
+  }
+
   /** Writes the update into the page as it is now, and moves the progress it asks for; or the answer that refuses it. */
   private applySectionUpdate(
     row: PageRow,
@@ -1948,13 +1979,8 @@ export class KnowledgePageService {
     }
     const exceeded = pageLimitExceeded(merged.sections);
     if (exceeded) return exceeded;
-    let checked: CompletedSessionCursor | undefined;
-    if (update.checkedThroughSessionId !== undefined) {
-      const cursor = this.checkedCursor(current.project_id, update.checkedThroughSessionId);
-      if ("outcome" in cursor) return cursor;
-      if (!withinRead(read, cursor)) return CURSOR_PAST_READ_RESULT;
-      checked = cursor;
-    }
+    const checked = this.cursorWithinRead(current, update.checkedThroughSessionId, read);
+    if (checked && "outcome" in checked) return checked;
     const redacted = storedSections(merged.sections);
     const stored = parseStoredSections(current.sections_json);
     const unread = this.unreadSources(current, maskedHeadings(stored, read.hidden));
@@ -1965,11 +1991,7 @@ export class KnowledgePageService {
       !hasContentChange(merged.changes) &&
       !this.clearsSourceCheck(current, merged.sections, stale, { k, unshownUnknown })
     ) {
-      const progress = checked
-        ? this.advance(current, read, { cursor: checked, move: true, sections: publicSections(current) })
-        : this.isStale(current, read, readPageBasis(this.db, current.project_id, publicSections(current)))
-          ? "stale"
-          : undefined;
+      const progress = this.progressWithoutChange(current, read, checked);
       return {
         changes: merged.changes,
         redactions: redacted.redactions,
@@ -2524,6 +2546,36 @@ export class KnowledgePageService {
     return sessionCoverage(row) ?? { completedAt: "" };
   }
 
+  /** Moves the page's progress to what a version written whole was checked against; why it stays, when it does. */
+  private progressOfVersion(
+    current: PageRow,
+    read: CheckedReviewToken | undefined,
+    saved: readonly KnowledgePageSection[],
+    { now, byWeb, keepReviewedPoint }: { now: string; byWeb: boolean; keepReviewedPoint: boolean },
+  ): NotAdvanced | undefined {
+    if (current.version === 0) {
+      this.startProgress(current, {
+        position: byWeb
+          ? { completedAt: now }
+          : read
+            ? this.firstPosition(current.project_id, read.readStart, read.through)
+            : { completedAt: "" },
+        revision: read
+          ? this.revisionAfterMove(current, read.revision)
+          : keepReviewedPoint
+            ? current.reviewed_through_revision
+            : this.revisionWithoutToken(current),
+        known: this.knownByWrite(read?.revision),
+        sections: saved,
+      });
+    } else if (read) {
+      return heldBy(this.advance(current, read, { move: true, through: read.through, sections: saved }));
+    } else if (!keepReviewedPoint) {
+      this.moveByWebEdit(current, now, saved);
+    }
+    return undefined;
+  }
+
   private writeVersion(
     row: PageRow,
     title: string,
@@ -2548,7 +2600,6 @@ export class KnowledgePageService {
     const redactedTitle = redactText(title);
     const redactedSections = storedSections(sections);
     const now = nowIso();
-    let held: NotAdvanced | undefined;
     const current = this.findPageById(row.id)!;
     if (options.baseVersion !== undefined && current.version !== options.baseVersion) {
       return {
@@ -2616,28 +2667,11 @@ export class KnowledgePageService {
         JSON.stringify(marks),
         row.id,
       );
-    const saved = redactedSections.value;
-    if (current.version === 0) {
-      this.startProgress(current, {
-        position:
-          author === "web"
-            ? { completedAt: now }
-            : read
-              ? this.firstPosition(current.project_id, read.readStart, read.through)
-              : { completedAt: "" },
-        revision: read
-          ? this.revisionAfterMove(current, read.revision)
-          : options.keepReviewedPoint
-            ? current.reviewed_through_revision
-            : this.revisionWithoutToken(current),
-        known: this.knownByWrite(read?.revision),
-        sections: saved,
-      });
-    } else if (read) {
-      held = heldBy(this.advance(current, read, { move: true, through: read.through, sections: saved }));
-    } else if (!options.keepReviewedPoint) {
-      this.moveByWebEdit(current, now, saved);
-    }
+    const held = this.progressOfVersion(current, read, redactedSections.value, {
+      now,
+      byWeb: author === "web",
+      keepReviewedPoint: options.keepReviewedPoint === true,
+    });
     return {
       redactions: combineRedactionSummaries(redactedTitle.redactions, redactedSections.redactions),
       ...(read ? { read } : {}),
