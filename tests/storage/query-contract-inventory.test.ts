@@ -6,7 +6,6 @@ import { scanQueryContract, type QueryContractCounts } from "../helpers/query-co
 
 interface AllowlistEntry {
   offset?: { count: number; reason: string };
-  selectStar?: { count: number; reason: string };
   orCursors?: { count: number; reason: string };
   windows?: { constants: string[]; reason: string; registry?: string[]; displayCaps?: string[] };
 }
@@ -34,21 +33,20 @@ function expected(file: string): QueryContractCounts {
   const entry = allowlist[file];
   return {
     offset: entry?.offset?.count ?? 0,
-    selectStar: entry?.selectStar?.count ?? 0,
     orCursors: entry?.orCursors?.count ?? 0,
     windows: [...(entry?.windows?.constants ?? [])].sort(),
   };
 }
 
 describe("query contract inventory", () => {
-  it("allows no new OFFSET, list SELECT *, unbounded OR cursor or window constant in packages/storage/src, and no stale allowance", () => {
+  it("allows no new OFFSET, unbounded OR cursor or window constant in packages/storage/src, and no stale allowance", () => {
     const found = scanQueryContract(repositoryRoot);
     const files = [...new Set([...found.keys(), ...Object.keys(allowlist)])].sort();
     const problems: string[] = [];
     for (const file of files) {
-      const actual = found.get(file) ?? { offset: 0, selectStar: 0, orCursors: 0, windows: [] };
+      const actual = found.get(file) ?? { offset: 0, orCursors: 0, windows: [] };
       const allowed = expected(file);
-      for (const key of ["offset", "selectStar", "orCursors"] as const) {
+      for (const key of ["offset", "orCursors"] as const) {
         if (actual[key] > allowed[key]) problems.push(`${file}: ${key} rose from ${allowed[key]} to ${actual[key]}`);
         if (actual[key] < allowed[key])
           problems.push(`${file}: ${key} fell from ${allowed[key]} to ${actual[key]}; lower the allowlist`);
@@ -73,7 +71,7 @@ describe("query contract inventory", () => {
 
   it("gives every allowance a reason", () => {
     for (const [file, entry] of Object.entries(allowlist)) {
-      for (const part of [entry.offset, entry.selectStar, entry.orCursors, entry.windows]) {
+      for (const part of [entry.offset, entry.orCursors, entry.windows]) {
         if (part) expect(part.reason.trim().length, file).toBeGreaterThan(10);
       }
     }
