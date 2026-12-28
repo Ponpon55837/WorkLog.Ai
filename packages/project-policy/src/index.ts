@@ -44,13 +44,15 @@ function rootMatch(path: string, candidate: RegisteredRootCandidate): { rank: nu
 /**
  * The canonical form of a project root: the stored comparison key. On Windows the file system ignores case, so
  * the key is case-folded and is NOT the spelling the user typed; anything shown to a person must keep the original
- * spelling (the platform argument exists so both spellings can be unit-tested on any host).
+ * spelling (the platform argument exists so both spellings can be unit-tested on any host). The form of a form is
+ * itself, so white space, which a folder's name may end with, is taken off where a person's input is read and not here.
  */
 export function canonicalizeProjectRoot(input: string, platform: NodeJS.Platform = process.platform): string {
   const pathApi = platform === "win32" ? win32 : posix;
-  const normalized = pathApi.normalize(pathApi.resolve(input.trim()));
+  const normalized = pathApi.normalize(pathApi.resolve(input));
   const root = pathApi.parse(normalized).root;
-  const withoutTrailingSeparator = normalized.length > root.length ? normalized.replace(/[\\/]$/, "") : normalized;
+  const withoutTrailingSeparator =
+    normalized.length > root.length && normalized.endsWith(pathApi.sep) ? normalized.slice(0, -1) : normalized;
   return platform === "win32" ? withoutTrailingSeparator.toLowerCase() : withoutTrailingSeparator;
 }
 

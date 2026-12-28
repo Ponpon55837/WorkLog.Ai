@@ -60,6 +60,8 @@ describe("statements kept between calls", () => {
     const { db } = database();
     keepStatements(db);
     const pairs: string[] = [];
+    // Kept before the first read, so that the outer rows hold the statement the inner ones would share.
+    prepared(db, NUMBERS);
     for (const outer of rowsOf<{ value: number }>(db, NUMBERS, [])) {
       expect(prepared(db, NUMBERS).all()).toHaveLength(3);
       for (const inner of rowsOf<{ value: number }>(db, NUMBERS, [])) pairs.push(`${outer.value}${inner.value}`);
@@ -69,6 +71,20 @@ describe("statements kept between calls", () => {
     expect(values(rowsOf(db, NUMBERS, []))).toEqual([1, 2, 3]);
     // A read left early holds no lock on the table.
     db.exec("DROP TABLE numbers");
+  });
+
+  it("tells a failed read once, and reads whole the next time", () => {
+    const { db } = database();
+    keepStatements(db);
+    let failing = true;
+    db.function("checked", (value) => {
+      if (failing && value === 2) throw new Error("synthetic");
+      return value;
+    });
+    const read = () => values(rowsOf(db, "SELECT checked(value) AS value FROM numbers ORDER BY value", []));
+    expect(read).toThrow("synthetic");
+    failing = false;
+    expect(read()).toEqual([1, 2, 3]);
   });
 
   it("compiles in the call that asks for rows, not at the first of them", () => {

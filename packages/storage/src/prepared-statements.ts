@@ -90,6 +90,10 @@ function* rowsFrom<Row>(
 ): Generator<Row, void, undefined> {
   try {
     yield* statement.iterate(...parameters) as Iterable<Row>;
+  } catch (error) {
+    // SQLite tells the error of a failed read once more when the statement is reset, so the next reader compiles its own.
+    free = undefined;
+    throw error;
   } finally {
     giveBack(free, sql, statement);
   }
