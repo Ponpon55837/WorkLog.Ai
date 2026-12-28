@@ -1063,11 +1063,13 @@ export class WorkIntelligenceStore {
       recordKnowledge: (input) => this.recordKnowledge(input),
       updateKnowledge: (input, actor) => this.updateKnowledge(input, actor),
       pages: this.knowledgePageList,
-      withKnowledgeTrustMany: (items, scans) => this.knowledgeService.withKnowledgeTrustMany(items, scans),
+      withKnowledgeTrustMany: (items, scans, staleness) =>
+        this.knowledgeService.withKnowledgeTrustMany(items, scans, staleness),
       trustedOnceCommitted: (answer) => this.knowledgeService.trustedOnceCommitted(answer),
       catchUpStaleness: () => catchUpStaleness(this.db, this.readOnly),
       doubt: this.knowledgeDoubt,
-      laterSessionsOf: (items, scans, shown) => this.knowledgeService.laterSessionsOf(items, scans, shown),
+      laterSessionsOf: (items, scans, staleness, shown) =>
+        this.knowledgeService.laterSessionsOf(items, scans, staleness, shown),
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince),
     });

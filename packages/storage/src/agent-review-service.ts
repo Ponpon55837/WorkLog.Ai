@@ -99,7 +99,7 @@ import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import { IN_DOUBT_COUNTS_SQL, type KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import type { LaterSessions, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
-import { flagsTold, WIDEST_LATER_CHANGE_PENDING } from "./knowledge-staleness.js";
+import { flagsTold, stalenessOnce, WIDEST_LATER_CHANGE_PENDING, type StalenessOnce } from "./knowledge-staleness.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { runKeyset, type KeysetSpec } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
@@ -130,7 +130,11 @@ interface Dependencies {
   recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult;
   updateKnowledge(input: UpdateKnowledgeInput, actor?: "user" | "agent"): UpdateKnowledgeResult;
   pages: Pick<KnowledgePageList, "catchUp" | "ofReview" | "waitingOf">;
-  withKnowledgeTrustMany(items: KnowledgeRecord[], scans: PendingCompleteness[]): KnowledgeRecord[];
+  withKnowledgeTrustMany(
+    items: KnowledgeRecord[],
+    scans: PendingCompleteness[],
+    staleness?: StalenessOnce,
+  ): KnowledgeRecord[];
   trustedOnceCommitted<Answer extends KnowledgeWithTrust>(answer: Answer): Answer;
   /** Before a read of what later work changed, and outside its transaction. */
   catchUpStaleness(): GaveUp;
@@ -138,6 +142,7 @@ interface Dependencies {
   laterSessionsOf(
     items: readonly KnowledgeRecord[],
     scans: PendingCompleteness[],
+    staleness: StalenessOnce,
     shown?: number,
   ): Map<string, LaterSessions>;
   withdrawConfirmation(
@@ -727,7 +732,7 @@ export class AgentReviewService {
     const { completion } = answer;
     const caughtUp = () => {
       this.dependencies.pages.catchUp();
-      return this.completionOf(row.id);
+      return this.completionOf(this.requestRow(row.id)!);
     };
     return { ...answer, completion: supplement(caughtUp, completion) };
   }
@@ -1002,10 +1007,11 @@ export class AgentReviewService {
          ORDER BY c.created_at ASC, c.id ASC LIMIT ?`,
       )
       .all(projectId, Math.max(MAX_SNAPSHOT_ITEMS - decisions.length, 0)) as CandidateRow[];
-    const { rows: knowledge, pending } = this.knowledgeInDoubt(projectId);
+    const staleness = stalenessOnce(this.db, [projectId]);
+    const { rows: knowledge, pending } = this.knowledgeInDoubt(projectId, staleness);
     const unchecked = uncheckedOf(pending);
     const doubted = knowledge.slice(0, Math.max(MAX_SNAPSHOT_ITEMS - decisions.length - candidates.length, 0));
-    const later = this.dependencies.laterSessionsOf(doubted.map(toKnowledge), []);
+    const later = this.dependencies.laterSessionsOf(doubted.map(toKnowledge), [], staleness);
     const items = [
       ...decisions.map((row) => ({
         kind: "decision" as const,
@@ -1038,8 +1044,11 @@ export class AgentReviewService {
    * per ID and one for its project, so no statistics can turn `k.id IN (...)` into a walk of the Knowledge table. The
    * sort is over those IDs only.
    */
-  private knowledgeInDoubt(projectId: string): { rows: KnowledgeRow[]; pending?: PendingCompleteness } {
-    const { answer: ids, pending } = this.dependencies.doubt.inDoubt(projectId);
+  private knowledgeInDoubt(
+    projectId: string,
+    staleness: StalenessOnce,
+  ): { rows: KnowledgeRow[]; pending?: PendingCompleteness } {
+    const { answer: ids, pending } = this.dependencies.doubt.inDoubt(projectId, staleness);
     if (ids.length === 0) return { rows: [], pending };
     const rows = this.db
       .prepare(
@@ -1052,8 +1061,12 @@ export class AgentReviewService {
     return { rows, pending };
   }
 
-  private trusted(rows: readonly KnowledgeRow[], scans: PendingCompleteness[]): Map<string, TrustedKnowledge> {
-    const records = this.dependencies.withKnowledgeTrustMany(rows.map(toKnowledge), scans);
+  private trusted(
+    rows: readonly KnowledgeRow[],
+    scans: PendingCompleteness[],
+    staleness: StalenessOnce,
+  ): Map<string, TrustedKnowledge> {
+    const records = this.dependencies.withKnowledgeTrustMany(rows.map(toKnowledge), scans, staleness);
     return new Map(rows.map((row, index) => [row.id, { row, record: records[index]! }]));
   }
 
@@ -1096,6 +1109,7 @@ export class AgentReviewService {
           WIDEST_LATER_CHANGE_PENDING,
         ),
       }) satisfies ContextResult;
+    const staleness = stalenessOnce(this.db, [request.projectId]);
     const built = new Map<number, BuiltItem>();
     const sessions = new Map<string, AgentReviewSessionContext>();
     const shown = new Set<string>();
@@ -1116,7 +1130,7 @@ export class AgentReviewService {
         )
         .all(request.id, position, batch) as ItemRow[];
       batch *= 2;
-      this.buildItems(request, rows, built, sessions);
+      this.buildItems(request, rows, staleness, built, sessions);
       for (const row of answer.fit ? rows : []) {
         const entry = built.get(row.position)!;
         const item = answer.fit!(entry.item, room - excerptWidth(entry));
@@ -1197,10 +1211,11 @@ export class AgentReviewService {
   private buildItems(
     request: AgentReviewRequest,
     itemRows: readonly ItemRow[],
+    staleness: StalenessOnce,
     built: Map<number, BuiltItem>,
     sessionContexts: Map<string, AgentReviewSessionContext>,
   ): void {
-    const rows = this.currentRows(request.projectId, itemRows, LATER_SESSIONS_SHOWN);
+    const rows = this.currentRows(request.projectId, itemRows, staleness, LATER_SESSIONS_SHOWN);
     const states = itemRows.map((item) => itemState(item, rows));
     const openIndexes = itemRows.flatMap((_, index) => (states[index] === "open" ? [index] : []));
     const openKnowledge = openIndexes
@@ -1627,14 +1642,15 @@ export class AgentReviewService {
 
   /** The answer of a submission from the request as the transaction that stored or found it leaves it. */
   private submitted(requestId: string, results: AgentReviewVerdictResult[], duplicate: boolean) {
-    const request = this.request(requestId)!;
+    const row = this.requestRow(requestId)!;
+    const request = this.toRequests([row])[0]!;
     return {
       outcome: "agent_review_verdicts_submitted" as const,
       request,
       results,
       duplicate,
       ...conventionWarnings(results),
-      ...(request.status === "completed" ? { completion: this.completionOf(request.id) } : {}),
+      ...(request.status === "completed" ? { completion: this.completionOf(row) } : {}),
     };
   }
 
@@ -1642,8 +1658,7 @@ export class AgentReviewService {
    * A request has no stored list when it was completed before schema 40, or while the state of the pages was behind: it
    * is then computed.
    */
-  private completionOf(requestId: string): CompletionPages {
-    const row = this.requestRow(requestId)!;
+  private completionOf(row: RequestRow): CompletionPages {
     const stored = parseStoredPages(row.completion_pages_json);
     return stored ? { knowledgePages: stored } : this.completionPages(row.id, row.project_id);
   }
@@ -1754,7 +1769,7 @@ export class AgentReviewService {
       .all(request.id, JSON.stringify(itemIds)) as ItemRow[];
     return {
       items: new Map(itemRows.map((item) => [itemKey(item.item_kind, item.item_id), item])),
-      ...this.currentRows(request.project_id, itemRows),
+      ...this.currentRows(request.project_id, itemRows, stalenessOnce(this.db, [request.project_id])),
     };
   }
 
@@ -1773,7 +1788,7 @@ export class AgentReviewService {
     const fingerprints = new Map<string, { stored: string; current: string }>();
     for (const projectId of new Set(itemRows.map((item) => item.project_id))) {
       const items = itemRows.filter((item) => item.project_id === projectId);
-      const rows = this.currentRows(projectId, items);
+      const rows = this.currentRows(projectId, items, stalenessOnce(this.db, [projectId]));
       for (const item of items) {
         const current = currentOf(item, rows);
         if (current) fingerprints.set(item.id, { stored: item.fingerprint, current: current.fingerprint });
@@ -1783,7 +1798,12 @@ export class AgentReviewService {
   }
 
   /** With `shown` later Sessions of each Knowledge in full, when that is given. */
-  private currentRows(projectId: string, itemRows: readonly ItemRow[], shown?: number): CurrentRows {
+  private currentRows(
+    projectId: string,
+    itemRows: readonly ItemRow[],
+    staleness: StalenessOnce,
+    shown?: number,
+  ): CurrentRows {
     const idsOf = (kind: AgentReviewItemKind): string[] =>
       itemRows.filter((item) => item.item_kind === kind).map((item) => item.item_id);
     const decisionIds = idsOf("decision");
@@ -1803,7 +1823,7 @@ export class AgentReviewService {
           .all(projectId, JSON.stringify(candidateIds)) as CandidateRow[])
       : [];
     const scans: PendingCompleteness[] = [];
-    const knowledge = this.trusted(this.knowledgeRows(projectId, idsOf("knowledge")), scans);
+    const knowledge = this.trusted(this.knowledgeRows(projectId, idsOf("knowledge")), scans, staleness);
     const undecided = itemRows.flatMap((item) =>
       item.item_kind === "knowledge" && item.outcome === null ? (knowledge.get(item.item_id) ?? []) : [],
     );
@@ -1812,6 +1832,7 @@ export class AgentReviewService {
       later: this.dependencies.laterSessionsOf(
         undecided.map(({ record }) => record),
         scans,
+        staleness,
         shown,
       ),
       decisions: new Map(decisions.map((row) => [row.id, row])),

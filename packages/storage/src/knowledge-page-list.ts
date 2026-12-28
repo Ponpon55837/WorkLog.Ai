@@ -176,26 +176,7 @@ export class KnowledgePageList {
    * projects also the entries of projects that are not tracked in between.
    */
   public waiting(projectId: string | undefined, limit: number): WaitingPages {
-    return this.reading(projectId ? [projectId] : "tracked", ({ readable, state }) => {
-      if (!readable) return { items: this.requested(projectId, limit), state };
-      const rows = this.db
-        .prepare(
-          `SELECT ${SUMMARY_COLUMNS}, ${STATE_COLUMNS}
-           FROM ${throughIndex(projectId ? "idx_knowledge_page_state_project_waiting" : "idx_knowledge_page_state_waiting", "st")}
-             ${TRACKED_PROJECT_OF}
-             ${PAGE_OF("st.page_id")}
-             ${READABLE_OF}
-           WHERE ${projectId ? `st.project = ${PROJECT_NUMBER_SQL} AND ` : ""}st.reason IS NOT NULL
-           ORDER BY st.reason, st.at, st.walk_seq LIMIT ?`,
-        )
-        .all(...(projectId ? [projectId] : []), limit) as unknown as SummaryRow[];
-      const counted = state.state === "complete";
-      return {
-        items: rows.map((row) => summary(row, counted ? row : undefined)),
-        ...(counted ? { total: this.totals(projectId).waiting } : {}),
-        state,
-      };
-    });
+    return this.reading(projectId ? [projectId] : "tracked", (standing) => this.waitingIn(standing, projectId, limit));
   }
 
   /** The pages that need an update as the startup context names them. */
@@ -232,10 +213,11 @@ export class KnowledgePageList {
     sessionIds: ReadonlySet<string>,
     limit: number,
   ): { pages: ReviewPage[]; state: Completeness } {
-    return this.reading([projectId], ({ readable, state }) => {
+    return this.reading([projectId], (standing) => {
+      const { readable, state } = standing;
       const citing = readable ? this.citing(projectId, sessionIds, limit) : [];
       const cited = new Set(citing.map(({ slug }) => slug));
-      const waiting = this.waiting(projectId, limit).items.filter(({ slug }) => !cited.has(slug));
+      const waiting = this.waitingIn(standing, projectId, limit).items.filter(({ slug }) => !cited.has(slug));
       const pages = [
         ...citing.map(({ slug, title, waits }) => ({ slug, title, cites: true, waits: waits === 1 })),
         ...waiting.map(({ slug, title }) => ({ slug, title, cites: false, waits: true })),
@@ -261,6 +243,28 @@ export class KnowledgePageList {
         .all(idListJson(slugs), projectId) as Array<{ slug: string }>;
       return { slugs: new Set(rows.map(({ slug }) => slug)), state };
     });
+  }
+
+  /** `waiting`, for a reader whose snapshot has the state. */
+  private waitingIn({ readable, state }: Standing, projectId: string | undefined, limit: number): WaitingPages {
+    if (!readable) return { items: this.requested(projectId, limit), state };
+    const rows = this.db
+      .prepare(
+        `SELECT ${SUMMARY_COLUMNS}, ${STATE_COLUMNS}
+         FROM ${throughIndex(projectId ? "idx_knowledge_page_state_project_waiting" : "idx_knowledge_page_state_waiting", "st")}
+           ${TRACKED_PROJECT_OF}
+           ${PAGE_OF("st.page_id")}
+           ${READABLE_OF}
+         WHERE ${projectId ? `st.project = ${PROJECT_NUMBER_SQL} AND ` : ""}st.reason IS NOT NULL
+         ORDER BY st.reason, st.at, st.walk_seq LIMIT ?`,
+      )
+      .all(...(projectId ? [projectId] : []), limit) as unknown as SummaryRow[];
+    const counted = state.state === "complete";
+    return {
+      items: rows.map((row) => summary(row, counted ? row : undefined)),
+      ...(counted ? { total: this.totals(projectId).waiting } : {}),
+      state,
+    };
   }
 
   private citing(projectId: string, sessionIds: ReadonlySet<string>, limit: number) {

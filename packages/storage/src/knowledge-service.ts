@@ -50,6 +50,8 @@ import {
   shownChanges,
   type LaterChange,
   type LaterCount,
+  type StalenessOnce,
+  type StalenessState,
 } from "./knowledge-staleness.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
 import { runAfterImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
@@ -605,12 +607,17 @@ export class KnowledgeService {
 
   /**
    * Each record with its evidence and whether later work put it in doubt, the newest change alone. While that cannot be
-   * told nothing is flagged, and `scans` takes why; without `scans` the caller answers for it otherwise.
+   * told nothing is flagged, and `scans` takes why; without `scans` the caller answers for it otherwise. `staleness` is the
+   * state of the items' projects in the caller's snapshot.
    */
-  public withKnowledgeTrustMany(items: readonly KnowledgeRecord[], scans: PendingCompleteness[]): KnowledgeRecord[] {
+  public withKnowledgeTrustMany(
+    items: readonly KnowledgeRecord[],
+    scans: PendingCompleteness[],
+    staleness?: StalenessOnce,
+  ): KnowledgeRecord[] {
     const forks = forkMarksOf(this.db, items);
     const evidence = this.evidenceFor(items);
-    const stale = this.staleOf(items, scans);
+    const stale = this.staleOf(items, scans, staleness);
     return items.map((item) => {
       const possiblyStale = stale.get(item.id);
       const counts = evidence.get(item.id);
@@ -624,11 +631,14 @@ export class KnowledgeService {
     });
   }
 
-  private staleOf(items: readonly KnowledgeRecord[], scans: PendingCompleteness[]): Map<string, KnowledgeStaleness> {
+  private staleOf(
+    items: readonly KnowledgeRecord[],
+    scans: PendingCompleteness[],
+    staleness?: StalenessOnce,
+  ): Map<string, KnowledgeStaleness> {
     const compared = items.filter((item) => item.appliesTo.length > 0);
     if (compared.length === 0) return new Map();
-    const projects = [...new Set(compared.map((item) => item.projectId))];
-    return readStaleness(this.db, projects, ({ pending, told }) => {
+    const read = ({ pending, told }: StalenessState): Map<string, KnowledgeStaleness> => {
       if (pending) scans.push(pending);
       return told
         ? newestChanges(
@@ -637,7 +647,10 @@ export class KnowledgeService {
             this.readScope,
           )
         : new Map();
-    });
+    };
+    return staleness
+      ? read(staleness())
+      : readStaleness(this.db, [...new Set(compared.map((item) => item.projectId))], read);
   }
 
   /** What later work says against a record opened by itself: also how many Sessions, and how direct their changes are. */
@@ -701,29 +714,27 @@ export class KnowledgeService {
 
   /**
    * What later work changed under each stale record of a few, with `shown` Sessions of each in full when that is given.
-   * While it cannot be told there is none, and `scans` takes why.
+   * While it cannot be told there is none, and `scans` takes why. `staleness` as in `withKnowledgeTrustMany`.
    */
   public laterSessionsOf(
     items: readonly KnowledgeRecord[],
     scans: PendingCompleteness[],
+    staleness: StalenessOnce,
     shown?: number,
   ): Map<string, LaterSessions> {
     const compared = items.filter((item) => item.appliesTo.length > 0);
     if (compared.length === 0) return new Map();
-    const projects = [...new Set(compared.map((item) => item.projectId))];
     const ids = compared.map((item) => item.id);
-    return readStaleness(this.db, projects, ({ pending, told }): Map<string, LaterSessions> => {
-      if (pending) scans.push(pending);
-      if (!told) return new Map();
-      if (shown === undefined)
-        return new Map([...laterChanges(this.db, ids)].map(([id, changes]) => [id, { changes }]));
-      return new Map(
-        [...shownChanges(this.db, ids, shown)].map(([id, { changes, direct, newest }]) => [
-          id,
-          { changes, shown: { sessions: newest, counts: countsOf({ sessions: changes.length, direct }) } },
-        ]),
-      );
-    });
+    const { pending, told } = staleness();
+    if (pending) scans.push(pending);
+    if (!told) return new Map();
+    if (shown === undefined) return new Map([...laterChanges(this.db, ids)].map(([id, changes]) => [id, { changes }]));
+    return new Map(
+      [...shownChanges(this.db, ids, shown)].map(([id, { changes, direct, newest }]) => [
+        id,
+        { changes, shown: { sessions: newest, counts: countsOf({ sessions: changes.length, direct }) } },
+      ]),
+    );
   }
 
   /** The evidence of each listed Knowledge that has any: one range of the feedback index per ID. */

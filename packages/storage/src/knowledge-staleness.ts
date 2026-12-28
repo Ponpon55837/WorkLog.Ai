@@ -68,6 +68,9 @@ export interface StalenessState {
   readonly told: boolean;
 }
 
+/** See `stalenessOnce`. */
+export type StalenessOnce = () => StalenessState;
+
 /** A later Session that changed what a Knowledge covers. */
 export interface LaterChange {
   readonly id: string;
@@ -164,6 +167,12 @@ export function readStaleness<T>(db: DatabaseSync, projects: ProjectsAsked, read
     if (completeness.state !== "pending") return read({ told: true });
     return read({ pending: completeness, told: flagsTold(completeness) });
   });
+}
+
+/** The state for several reads in the caller's one snapshot: read by the first of them that asks, if one does. */
+export function stalenessOnce(db: DatabaseSync, projects: ProjectsAsked): StalenessOnce {
+  let state: StalenessState | undefined;
+  return () => (state ??= readStaleness(db, projects, (found) => found));
 }
 
 /** Whether later work can put any active Knowledge in doubt, of one tracked project or of every one. */

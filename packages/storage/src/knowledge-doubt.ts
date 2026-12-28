@@ -18,6 +18,7 @@ import {
   laterSessions,
   readStaleness,
   STALE_SQL,
+  type StalenessOnce,
   type StalenessState,
 } from "./knowledge-staleness.js";
 import {
@@ -123,21 +124,23 @@ function changeText({ newestChange }: InDoubtKnowledge): string | undefined {
 export class KnowledgeDoubtReader {
   public constructor(private readonly db: DatabaseSync) {}
 
-  /** The ids of those of one tracked project, or of every one, in no order; one may be there twice. */
-  public inDoubt(projectId?: string): DoubtRead<string[]> {
-    return this.readDoubt(projectId, (told) => [
+  /**
+   * The ids of those of one tracked project, or of every one, in no order; one may be there twice. `staleness` is the state of
+   * those projects in the caller's snapshot.
+   */
+  public inDoubt(projectId?: string, staleness?: StalenessOnce): DoubtRead<string[]> {
+    const read = (told: boolean) => [
       ...this.doubted(projectId).map(({ id }) => id),
       ...(told ? this.stale(projectId) : []),
-    ]);
+    ];
+    return staleness ? this.doubtIn(staleness(), projectId, read) : this.readDoubt(projectId, read);
   }
 
   /** `read` runs in one snapshot, given whether later work may be told in it (`StalenessState.told`). */
   public readDoubt<T>(projectId: string | undefined, read: (told: boolean) => T): DoubtRead<T> {
-    return readStaleness(this.db, projectId === undefined ? "tracked" : [projectId], ({ told, pending }) => ({
-      answer: read(told),
-      // Without one there is nothing that could be missing.
-      ...(pending && hasKnowledgeWithAppliesTo(this.db, projectId) ? { pending } : {}),
-    }));
+    return readStaleness(this.db, projectId === undefined ? "tracked" : [projectId], (state) =>
+      this.doubtIn(state, projectId, read),
+    );
   }
 
   /** The active Knowledge among `ids`, for a caller whose transaction has the snapshot, after its own try to catch up. */
@@ -153,6 +156,18 @@ export class KnowledgeDoubtReader {
          ${CONTRADICTED_SQL} ${projectId === undefined ? "" : "AND k.project_id = ?"}`,
       )
       .all(...(projectId === undefined ? [] : [projectId])) as DoubtedKnowledge[];
+  }
+
+  private doubtIn<T>(
+    { told, pending }: StalenessState,
+    projectId: string | undefined,
+    read: (told: boolean) => T,
+  ): DoubtRead<T> {
+    return {
+      answer: read(told),
+      // Without one there is nothing that could be missing.
+      ...(pending && hasKnowledgeWithAppliesTo(this.db, projectId) ? { pending } : {}),
+    };
   }
 
   private stale(projectId: string | undefined): string[] {

@@ -1,5 +1,5 @@
 {
-  "most": 74,
+  "most": 58,
   "scale": {
     "getAttention": {
       "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
@@ -26,9 +26,6 @@
       "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 1,
       "packages/storage/src/projector/projector.ts#replaceRows:2a6b78e08d": 1,
       "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 1
-    },
-    "getAgentReviewContext": {
-      "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 9
     },
     "getAttention": {
       "packages/storage/src/attention-items.ts#Overturnable.counting:5913ee97c3": 1,
@@ -68,9 +65,6 @@
       "packages/storage/src/project-repository.ts#ProjectRepository.getById:b6acedf26e": 1,
       "packages/storage/src/project-repository.ts#ProjectRepository.readByRootPath:7d0797422e": 1
     },
-    "listAgentReviewRequests": {
-      "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 2
-    },
     "markKnowledgePageChecked": {
       "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 1,
       "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 1,
@@ -78,9 +72,6 @@
     },
     "recall": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
-    },
-    "requestAgentReview": {
-      "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
     },
     "runProjectionSlice()": {
       "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 2,
@@ -103,10 +94,6 @@
     },
     "setKnowledgeConvention": {
       "packages/storage/src/projector/projector.ts#replaceRows:2a6b78e08d": 1
-    },
-    "submitAgentReviewVerdicts": {
-      "packages/storage/src/agent-review-service.ts#AgentReviewService.requestRow:bc4bce15ee": 1,
-      "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 3
     },
     "updateAttentionPreference": {
       "packages/storage/src/attention-items.ts#Overturnable.counting:5913ee97c3": 1
