@@ -1,5 +1,5 @@
 {
-  "most": 243,
+  "most": 242,
   "sites": {
     "apps/mcp/src/finalize-reminder-core.ts#readTrackedRoots:10bd035128": "the finalize reminder hook, when an Agent stops",
     "apps/server/src/database-inspection.ts#readOnlyTableExists:0aa42807a8": "the settings page and the doctor command: state of the database file",
@@ -209,7 +209,6 @@
     "packages/storage/src/search-repository.ts#SearchRepository.projectRowCounts:d97413111f": "deleteProject",
     "packages/storage/src/search-repository.ts#SearchRepository.countRowsOfPaths:eb60bc292e": "recall and search by file path",
     "packages/storage/src/server-facts.ts#insertServerFacts:9f8e113ed9": "importProjectData; a write, its triggers unmeasured",
-    "packages/storage/src/session-record-service.ts#SessionRecordService.linkSessions:8c5dd4bf3b": "linkSessions on a link that was removed; a write, its triggers unmeasured",
     "packages/storage/src/session-record-service.ts#SessionRecordService.updateSessionMetadata:e356eac720": "updateSessionMetadata that corrects a time; a write, its triggers unmeasured",
     "packages/storage/src/session-record-service.ts#SessionRecordService.updateSessionMetadata:cd4dd1f8ae": "updateSessionMetadata that corrects a time; a write, its triggers unmeasured",
     "packages/storage/src/session-record-service.ts#SessionRecordService.pruneWorkSummaryUpdateHistory:2502dda5d0": "pruneWorkSummaryUpdateHistory, once a day; a write, its triggers unmeasured",
