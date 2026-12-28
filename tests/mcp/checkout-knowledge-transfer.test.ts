@@ -10,6 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { findTrackedRoot, readTrackedRoots } from "../../apps/mcp/src/finalize-reminder-core.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { git, sameFolder } from "../helpers/monorepo.js";
 import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
 
@@ -366,4 +367,80 @@ describe("one project, followed into two linked worktrees", () => {
     await store.setProjectFollowWorktrees(project, false);
     expect(findTrackedRoot(wtA, readTrackedRoots(wtA))).toBeNull();
   });
+});
+
+describe("a record made in one worktree and sent again from another, whose link was not saved", () => {
+  it.each([
+    { joined: "nothing", duplicate: false, relation: "related" },
+    { joined: "the other Session, as its continuation,", duplicate: true, relation: "continued_by" },
+  ])(
+    "stays the first one's, names what it lacks and is completed once, with $joined joined to it meanwhile",
+    { timeout: 120_000 },
+    async ({ duplicate, relation }) => {
+      const { directory, top, wtA, wtB, store, db, add, count, agent } = await world();
+      const elsewhere = join(directory, "elsewhere");
+      mkdirSync(elsewhere);
+      const other = await add("Elsewhere", elsewhere, false);
+      const source = (projectRoot: string, idempotencyKey: string): string => {
+        const input = { projectRoot, idempotencyKey, title: idempotencyKey, summary: idempotencyKey, changedFiles: [] };
+        const result = store.finalizeSession(input);
+        if (result.outcome !== "finalized") throw new Error(result.outcome);
+        return result.session.id;
+      };
+      const asked = { parentSessionId: source(top, "before"), relatedSessionIds: [source(elsewhere, "beside")] };
+      const [beside] = asked.relatedSessionIds;
+      const links = () => db.prepare("SELECT * FROM session_links ORDER BY id").all();
+      const record = () => db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'k'").get();
+      const [a, b] = await Promise.all([agent(), agent()]);
+      const sentAgain = async (folder: string): Promise<Any> => {
+        const stored = fingerprintConnection(db);
+        const answer = await b.finalize(folder, "k", asked);
+        expect(fingerprintConnection(db)).toEqual(stored);
+        return answer;
+      };
+
+      store.updateProject(other, { status: "paused" });
+      const first = await a.finalize(wtA, "k", asked);
+      const sessionId = first.session.id as string;
+      expect(first).toMatchObject({
+        duplicate: false,
+        position: "linked",
+        unresolved: { items: [{ list: "relatedSessionIds", code: "related_not_tracked", index: 0 }] },
+      });
+      store.updateProject(other, { status: "tracked" });
+      expect(record()).toMatchObject({ checkout: "linked:wt-a", commit_sha: head(wtA) });
+      expect(head(wtB)).not.toBe(head(wtA));
+      const sessions = count("sessions");
+
+      const lacks = { id: beside, list: "relatedSessionIds", code: "not_saved", tool: "work_link_sessions" };
+      for (const [folder, position] of [
+        [wtB, "linked"],
+        [top, "main"],
+      ] as const) {
+        const answer = await sentAgain(folder);
+        expect(answer).toMatchObject({
+          duplicate: true,
+          position,
+          session: { id: sessionId, checkout: "linked", elsewhere: true },
+        });
+        expect(answer.unresolved).toEqual({ items: [lacks] });
+      }
+
+      if (duplicate) {
+        store.linkSessions(
+          { sessionId: beside!, relatedSessionId: sessionId, relation: "continues", linked: true },
+          "web",
+        );
+      }
+      const joined = links();
+      const saved = await b.call("work_write_overwrite", lacks.tool, { sessionId, relatedSessionId: lacks.id });
+      expect(saved).toMatchObject({ outcome: "session_link_updated", duplicate, relation });
+      if (duplicate) expect(links()).toEqual(joined);
+      else expect(links()).toHaveLength(joined.length + 1);
+
+      expect(await sentAgain(wtB)).not.toHaveProperty("unresolved");
+      expect(record()).toMatchObject({ id: sessionId, checkout: "linked:wt-a", commit_sha: head(wtA) });
+      expect(count("sessions")).toBe(sessions);
+    },
+  );
 });
