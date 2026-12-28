@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -31,7 +32,8 @@ const temporaryDirectories: string[] = [];
 
 function temporaryDirectory(): string {
   const root = process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir();
-  const directory = mkdtempSync(join(root, "work-intelligence-launcher-"));
+  // The launcher answers with real paths; on macOS the temporary folder is reached through a link.
+  const directory = realpathSync.native(mkdtempSync(join(root, "work-intelligence-launcher-")));
   temporaryDirectories.push(directory);
   return directory;
 }
