@@ -76,6 +76,14 @@ export interface LaterChange {
   readonly paths: readonly string[];
 }
 
+/** Which later Sessions there are, each told once however many Knowledge it is later work for. */
+export interface LaterSessions {
+  /** By `walk_seq`. */
+  readonly sessions: ReadonlyMap<number, Pick<LaterChange, "id" | "completedAt">>;
+  /** Of each Knowledge, the `walk_seq` of its own. */
+  readonly of: ReadonlyMap<string, ReadonlySet<number>>;
+}
+
 /** The later Sessions of one Knowledge with what a reader is shown of them. */
 export interface ShownChanges {
   /** Every one, the newest first. */
@@ -116,6 +124,14 @@ interface LaterRow {
   readonly at: number;
   readonly seq: number;
   readonly exact: string;
+}
+
+/** One path of one Session. */
+interface LaterPath extends Omit<LaterRow, "asked"> {
+  /** As the patterns are compared with it. */
+  readonly path: string;
+  /** Those that match it and are older than the Session. */
+  readonly subjects: readonly Subject[];
 }
 
 /** The changes of one later Session, by its `walk_seq`. */
@@ -279,10 +295,10 @@ function* inBatches<T>(items: Iterable<T>, size: number): Generator<T[]> {
 }
 
 /**
- * Per subject of one group, each later Session with the paths of it that match. One walk serves the group, and one
- * statement each `PATHS_PER_READ` of the paths that match.
+ * Of one group, each path a Session changed with the subjects it is later work for, a path of a Session once. One walk
+ * serves the group, and one statement each `PATHS_PER_READ` of the paths that match.
  */
-function changesOf(db: DatabaseSync, group: readonly Subject[]): Map<Subject, Map<number, SessionChange>> {
+function* laterPaths(db: DatabaseSync, group: readonly Subject[]): Generator<LaterPath, void, undefined> {
   const { project, projectId } = group[0]!;
   const since = group.reduce((least, { baseline }) => Math.min(least, baseline), Infinity);
   const laterOf = db.prepare(
@@ -291,21 +307,28 @@ function changesOf(db: DatabaseSync, group: readonly Subject[]): Map<Subject, Ma
        ON sp.key_hash = json_extract(asked.value, '$[0]') AND sp.counted = 1 AND sp.completed_at > ? AND sp.project = ?
          AND sp.path_key = json_extract(asked.value, '$[1]')`,
   );
-  const found = new Map(group.map((subject) => [subject, new Map<number, SessionChange>()]));
   const matching = matchedPaths(db, group, ({ baseline }, bound) => bound > baseline, since);
   for (const batch of inBatches(matching, PATHS_PER_READ)) {
     const keys = JSON.stringify(batch.map(({ key }) => [pathHash(projectId, key), key]));
     for (const { asked, at, seq, exact } of laterOf.iterate(keys, since, project) as unknown as Iterable<LaterRow>) {
       const { path, matched } = batch[asked]!;
-      for (const subject of matched) {
-        if (at <= subject.baseline || seq === subject.ownSeq) continue;
-        const sessions = found.get(subject)!;
-        const change = sessions.get(seq);
-        if (!change) sessions.set(seq, { at, seq, shown: [exact], paths: [path] });
-        else {
-          change.shown.push(exact);
-          change.paths.push(path);
-        }
+      const subjects = matched.filter(({ baseline, ownSeq }) => at > baseline && seq !== ownSeq);
+      yield { at, seq, exact, path, subjects };
+    }
+  }
+}
+
+/** Per subject of one group, each later Session with the paths of it that match. */
+function changesOf(db: DatabaseSync, group: readonly Subject[]): Map<Subject, Map<number, SessionChange>> {
+  const found = new Map(group.map((subject) => [subject, new Map<number, SessionChange>()]));
+  for (const { at, seq, exact, path, subjects } of laterPaths(db, group)) {
+    for (const subject of subjects) {
+      const sessions = found.get(subject)!;
+      const change = sessions.get(seq);
+      if (!change) sessions.set(seq, { at, seq, shown: [exact], paths: [path] });
+      else {
+        change.shown.push(exact);
+        change.paths.push(path);
       }
     }
   }
@@ -430,7 +453,26 @@ export function laterChanges(db: DatabaseSync, ids: readonly string[]): Map<stri
   return new Map(changesFound(db, subjectsOf(db, ids)).map(([{ id }, changes]) => [id, changes.map(toLaterChange)]));
 }
 
-/** The same with how direct they are and `shown` of each in full. */
+/** As `laterChanges`, without their paths and in no order. */
+export function laterSessions(db: DatabaseSync, ids: readonly string[]): LaterSessions {
+  const completed = new Map<number, number>();
+  const of = new Map<string, Set<number>>();
+  for (const group of walkGroups(subjectsOf(db, ids))) {
+    const found = new Map(group.map((subject) => [subject, new Set<number>()]));
+    for (const { at, seq, subjects } of laterPaths(db, group)) {
+      if (subjects.length > 0) completed.set(seq, at);
+      for (const subject of subjects) found.get(subject)!.add(seq);
+    }
+    for (const [{ id }, seqs] of found) of.set(id, seqs);
+  }
+  const sessionOf = sessionsBySeq(db, completed.keys());
+  const sessions = new Map(
+    [...completed].map(([seq, at]) => [seq, { id: sessionOf.get(seq)!.id, completedAt: new Date(at).toISOString() }]),
+  );
+  return { sessions, of };
+}
+
+/** As `laterChanges`, with how direct they are and `shown` of each in full. */
 export function shownChanges(db: DatabaseSync, ids: readonly string[], shown: number): Map<string, ShownChanges> {
   const subjects = subjectsOf(db, ids);
   const texts = new Map<string, KnowledgeTextRow>();

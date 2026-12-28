@@ -39,12 +39,24 @@ export function seenRevisionOf(facts: ReminderFacts): string {
   return `${SEEN_PREFIX}${ownDigest(facts)}:${records.join("")}`;
 }
 
+/** The digest of a record, worked out once however many reminders of one read are about it. */
+export function digestsOfOneRead(): (record: string) => string {
+  const digests = new Map<string, string>();
+  return (record) => {
+    const known = digests.get(record);
+    if (known !== undefined) return known;
+    const digest = recordDigest(record);
+    digests.set(record, digest);
+    return digest;
+  };
+}
+
 /** Whether nothing in `facts` is new to who stored `seen`. */
-export function isSeen(seen: string, facts: ReminderFacts): boolean {
+export function isSeen(seen: string, facts: ReminderFacts, digestOf = recordDigest): boolean {
   if (!seen.startsWith(`${SEEN_PREFIX}${ownDigest(facts)}:`)) return false;
   const records = new Set<string>();
   for (let at = RECORDS_START; at < seen.length; at += RECORD_LENGTH) records.add(seen.slice(at, at + RECORD_LENGTH));
-  return facts.related.every((record) => records.has(recordDigest(record)));
+  return facts.related.every((record) => records.has(digestOf(record)));
 }
 
 /**
