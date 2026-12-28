@@ -46,6 +46,7 @@ import {
   serializedLength,
   SERVER_STATUS_RESERVE,
   WIDEST_INTEGER,
+  isWorkableStatus,
 } from "@work-intelligence/core";
 import { nowIso, truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 import { DataRevisionCache } from "./data-revision-cache.js";
@@ -68,7 +69,7 @@ import {
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
 import { prepared } from "./prepared-statements.js";
-import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
+import { OPEN_STATUSES, openStatusSql, unpacedStatusSql } from "./request-statuses.js";
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -718,7 +719,7 @@ export class KnowledgeCandidateService {
     if (!decision.allowed) {
       return skipped(decision);
     }
-    if (!OPEN_STATUSES.knowledge_candidate_requests.includes(request.status))
+    if (!isWorkableStatus("knowledge_candidate_requests", request.status))
       return this.closedAnswer(request, input.candidates);
     const sources = new Set(request.sourceSessionIds);
     const outside = input.candidates.flatMap(({ sourceSessionId }, index) =>
@@ -806,10 +807,10 @@ export class KnowledgeCandidateService {
     return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): CancelKnowledgeCandidateRequestResult => {
       const current = this.getRequest(requestId);
       if (!current) return requestNotFound(requestId);
-      if (current.status === "completed") {
+      const duplicate = current.status === "cancelled";
+      if (!duplicate && !isWorkableStatus("knowledge_candidate_requests", current.status)) {
         return { outcome: "request_not_open", request: current, reason: "This request is already completed." };
       }
-      const duplicate = current.status === "cancelled";
       if (!duplicate) {
         this.db
           .prepare(
@@ -1080,7 +1081,8 @@ export class KnowledgeCandidateService {
         .prepare(
           `SELECT MAX(requested_at) AS last_requested_at,
                   COALESCE(MAX(status IN ${OPEN_SQL}), 0) AS has_open
-           FROM ${throughIndex("idx_knowledge_candidate_requests_project", "r")} WHERE r.project_id = ?`,
+           FROM ${throughIndex("idx_knowledge_candidate_requests_project", "r")}
+           WHERE r.project_id = ? AND r.status NOT IN ${unpacedStatusSql("knowledge_candidate_requests")}`,
         )
         .get(projectId) as { last_requested_at: string | null; has_open: number };
       return { hasOpenRequest: row.has_open === 1, lastRequestedAt: row.last_requested_at ?? undefined };
@@ -1127,7 +1129,7 @@ export class KnowledgeCandidateService {
       return { ...missing, ...answerId("requestId", id) };
     }
     if (request.status !== "processing") {
-      if (OPEN_STATUSES.knowledge_candidate_requests.includes(request.status)) return undefined;
+      if (isWorkableStatus("knowledge_candidate_requests", request.status)) return undefined;
       return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
     }
     return {

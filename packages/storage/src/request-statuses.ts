@@ -1,23 +1,30 @@
-/** Which requests are open. It imports nothing: the worker that writes a backup reads it too. */
-export type RequestTable =
-  | "metadata_backfill_requests"
-  | "agent_review_requests"
-  | "outstanding_cleanup_requests"
-  | "knowledge_candidate_requests"
-  | "report_synthesis_requests";
+/** The statuses of each table by what `REQUEST_STATUS_LEVELS` says of them, and their SQL. */
+import {
+  isCoveringLevel,
+  isPacingLevel,
+  openRequestStatuses,
+  requestStatuses,
+  type RequestTable,
+} from "@work-intelligence/core";
 
-/**
- * The statuses of level 0 (`request-merge.ts`), the open ones. The partial indexes in database-schema.ts repeat them as literals, which a test
- * compares.
- */
+/** The partial indexes in database-schema.ts repeat them as literals, which a test compares. */
 export const OPEN_STATUSES: Record<RequestTable, readonly string[]> = {
-  metadata_backfill_requests: ["pending", "processing"],
-  agent_review_requests: ["pending", "processing", "failed"],
-  outstanding_cleanup_requests: ["pending", "awaiting_review"],
-  knowledge_candidate_requests: ["pending", "processing", "failed"],
-  report_synthesis_requests: ["pending", "processing"],
+  metadata_backfill_requests: openRequestStatuses("metadata_backfill_requests"),
+  agent_review_requests: openRequestStatuses("agent_review_requests"),
+  outstanding_cleanup_requests: openRequestStatuses("outstanding_cleanup_requests"),
+  knowledge_candidate_requests: openRequestStatuses("knowledge_candidate_requests"),
+  report_synthesis_requests: openRequestStatuses("report_synthesis_requests"),
 };
 
+const listSql = (statuses: readonly string[]): string => `(${statuses.map((status) => `'${status}'`).join(", ")})`;
+
 /** A table's open statuses as the list of an `IN`. */
-export const openStatusSql = (table: RequestTable): string =>
-  `(${OPEN_STATUSES[table].map((status) => `'${status}'`).join(", ")})`;
+export const openStatusSql = (table: RequestTable): string => listSql(OPEN_STATUSES[table]);
+
+/** For a `NOT IN`: the statuses whose request covers nothing. */
+export const uncoveringStatusSql = (table: RequestTable): string =>
+  listSql(requestStatuses(table, (level) => !isCoveringLevel(level)));
+
+/** For a `NOT IN`: the statuses whose request does not pace the next reminder; none today. */
+export const unpacedStatusSql = (table: RequestTable): string =>
+  listSql(requestStatuses(table, (level) => !isPacingLevel(level)));

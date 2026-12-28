@@ -21,6 +21,7 @@ import {
   type ProjectPathRemap,
   type ProjectDataExportScope,
   type RedactionSummary,
+  type RequestTable,
 } from "@work-intelligence/core";
 import {
   projectDataImportInputSchema,
@@ -110,7 +111,6 @@ import {
   REQUEST_DERIVED_FIELDS,
   type RequestEffect,
 } from "./request-merge.js";
-import type { RequestTable } from "./request-statuses.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 

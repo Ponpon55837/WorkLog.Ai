@@ -2,7 +2,7 @@
  * The one definition of how two copies of a request merge, of what its own child rows prove about it and of which
  * requests of a file an import never carries. Nothing else defines a level.
  *
- *   level(r) = 0 (some local call moves the row on under its id) < {failed, cancelled} < completed
+ *   level(r) = its status's in `REQUEST_STATUS_LEVELS`: 0 (some local call moves the row on under its id) < 1 < 2
  *   key(r)   = (level, rank, the row's text without the derived columns)        rank = completed_at for a completed
  *              row, else max(requested_at, started_at, completed_at)
  *   merge    = the larger key: a max over a total order, so commutative, associative and idempotent
@@ -12,9 +12,16 @@
  * completed request is its completion alone: a later read cannot make a completion newer.
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataCounts, ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
+import {
+  requestStatusLevel,
+  type ProjectDataCounts,
+  type ProjectDataRow,
+  type ProjectDataTable,
+  type RequestStatusLevel,
+  type RequestTable,
+} from "@work-intelligence/core";
 import { projectDataColumnValue, projectDataExportTableColumns } from "@work-intelligence/schema";
-import { OPEN_STATUSES, type RequestTable } from "./request-statuses.js";
+import { OPEN_STATUSES } from "./request-statuses.js";
 import { versionRank } from "./version-rank.js";
 
 /** Columns computed from child rows: they are not facts of the request, so neither compared nor part of its key. */
@@ -24,10 +31,9 @@ export function isRequestTable(table: ProjectDataTable): table is RequestTable {
   return Object.hasOwn(OPEN_STATUSES, table);
 }
 
-function requestLevel(table: RequestTable, row: ProjectDataRow): 0 | 1 | 2 {
-  const status = String(row.status);
-  if (status === "completed") return 2;
-  return OPEN_STATUSES[table].includes(status) ? 0 : 1;
+/** A stored or parsed row holds only statuses of its table (CHECK, schema). */
+function requestLevel(table: RequestTable, row: ProjectDataRow): RequestStatusLevel {
+  return requestStatusLevel(table, String(row.status))!;
 }
 
 function requestKey(table: RequestTable, row: ProjectDataRow): [number, number, string] {

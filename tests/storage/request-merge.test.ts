@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDataExport, ProjectDataImportStrategy } from "../../packages/core/src/index.js";
+import {
+  REQUEST_STATUS_LEVELS,
+  type ProjectDataExport,
+  type ProjectDataImportStrategy,
+} from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
-import { NAMED_READ_INDEXES } from "../../packages/storage/src/database-schema.js";
 import { openStatusSql } from "../../packages/storage/src/request-statuses.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
@@ -414,12 +417,41 @@ describe.each(IMPORT_PATHS)("open requests in a %s import", (path) => {
   });
 });
 
-// A partial index's condition must be a literal, so it repeats the list the queries are built from.
-describe("the partial indexes on open requests", () => {
-  it.each([
-    ["idx_outstanding_cleanup_active_project", "outstanding_cleanup_requests"],
-    ["idx_agent_review_requests_open_project", "agent_review_requests"],
-  ] as const)("%s covers the open statuses", (index, table) => {
-    expect(NAMED_READ_INDEXES[index].sql).toContain(`WHERE status IN ${openStatusSql(table)}`);
+// The schema and its migrations write statuses as literals, which the status table must agree with.
+describe("the statuses the schema repeats", () => {
+  const tables = Object.keys(REQUEST_STATUS_LEVELS) as Array<keyof typeof REQUEST_STATUS_LEVELS>;
+  const literals = (list: string) => [...list.matchAll(/'(\w+)'/g)].map((match) => match[1]!).sort();
+  const sqlOf = (where: string) =>
+    open()
+      .db.prepare(`SELECT sql FROM sqlite_master WHERE ${where} AND sql IS NOT NULL`)
+      .all()
+      .map((row) => String(row.sql));
+
+  it.each(tables)("%s: CHECK allows exactly its statuses", (table) => {
+    const [sql] = sqlOf(`name = '${table}'`);
+    const allowed = /status TEXT NOT NULL CHECK \(status IN \(([^)]*)\)/.exec(sql!)![1]!;
+    expect(literals(allowed)).toEqual(Object.keys(REQUEST_STATUS_LEVELS[table]).sort());
+  });
+
+  it("every partial index on open requests covers the open statuses", () => {
+    const covered = tables.flatMap((table) =>
+      sqlOf(`type = 'index' AND tbl_name = '${table}'`)
+        .filter((sql) => sql.includes("WHERE status IN "))
+        .map((sql) => {
+          expect(sql).toContain(`WHERE status IN ${openStatusSql(table)}`);
+          return table;
+        }),
+    );
+    expect(covered.sort()).toEqual([
+      "agent_review_requests",
+      "knowledge_candidate_requests",
+      "metadata_backfill_requests",
+      "outstanding_cleanup_requests",
+    ]);
+  });
+
+  it("an open report request needs a calendar", () => {
+    const [sql] = sqlOf("name = 'report_synthesis_requests'");
+    expect(sql).toContain(`status NOT IN ${openStatusSql("report_synthesis_requests")}`);
   });
 });

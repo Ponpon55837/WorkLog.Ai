@@ -18,6 +18,7 @@ import {
   SESSION_VERIFICATION_FILTERS,
   KNOWLEDGE_KINDS,
   KNOWLEDGE_STATUSES,
+  KNOWLEDGE_CANDIDATE_REQUEST_STATUSES,
   METADATA_BACKFILL_REQUEST_STATUSES,
   METADATA_BACKFILL_SCOPE_TYPES,
   PROJECT_STATUSES,
@@ -2419,7 +2420,7 @@ const projectDataImportStatusValues: Partial<
   knowledge_audit: { action: ["created", "updated", "archived", "restored"] },
   knowledge_feedback: { kind: KNOWLEDGE_FEEDBACK_KINDS },
   session_diagrams: { kind: SESSION_DIAGRAM_KINDS },
-  knowledge_candidate_requests: { status: METADATA_BACKFILL_REQUEST_STATUSES },
+  knowledge_candidate_requests: { status: KNOWLEDGE_CANDIDATE_REQUEST_STATUSES },
   knowledge_candidates: {
     kind: KNOWLEDGE_KINDS,
     status: ["proposed", "accepted", "rejected"],

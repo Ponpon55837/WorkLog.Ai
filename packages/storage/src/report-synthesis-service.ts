@@ -10,6 +10,7 @@ import {
   serializeReportCalendar,
   type CalendarRangeIssue,
   type ClosedCalendarRange,
+  isWorkableStatus,
 } from "@work-intelligence/core";
 import type {
   CancelReportSynthesisRequestResult,
@@ -952,7 +953,7 @@ export class ReportSynthesisService {
       if (request.status === "cancelled") {
         return { outcome: "report_synthesis_request_cancelled", duplicate: true, request };
       }
-      if (request.status !== "pending" && request.status !== "processing") {
+      if (!isWorkableStatus("report_synthesis_requests", request.status)) {
         return {
           outcome: "report_synthesis_cancel_rejected",
           requestId,
@@ -1044,7 +1045,7 @@ export class ReportSynthesisService {
         reportBlockShapes(),
       );
 
-      if (row.status !== "pending" && row.status !== "processing") {
+      if (!isWorkableStatus("report_synthesis_requests", row.status)) {
         return this.publishedAnswer(row, sanitizedInput.redactions);
       }
 

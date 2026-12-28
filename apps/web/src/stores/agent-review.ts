@@ -1,6 +1,7 @@
 import { computed, ref } from "vue";
 import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
+import { openRequestStatuses } from "@work-intelligence/core";
 import type {
   AgentReviewedKnowledge,
   AgentReviewedKnowledgeListResult,
@@ -22,7 +23,7 @@ import { t } from "../i18n";
 
 export type AgentReviewListFilter = "pending" | "agent";
 
-const OPEN_STATUSES: readonly AgentReviewRequest["status"][] = ["pending", "processing", "failed"];
+const OPEN_STATUSES: readonly AgentReviewRequest["status"][] = openRequestStatuses("agent_review_requests");
 
 export const useAgentReviewStore = defineStore("agent-review", () => {
   const queryCache = useQueryCache();

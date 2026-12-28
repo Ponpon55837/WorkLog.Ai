@@ -14,6 +14,7 @@ import {
   serializedLength,
   widestCompleteness,
   type ScanCompleteness,
+  isWorkableStatus,
 } from "@work-intelligence/core";
 import { REVIEW_CONTEXT_PAGE_LIMIT } from "@work-intelligence/schema";
 import type {
@@ -529,7 +530,7 @@ function skippedById(projectId: string, decision: PolicyDecision): AgentReviewSk
 }
 
 function isOpen(status: AgentReviewRequestStatus): boolean {
-  return OPEN_STATUSES.agent_review_requests.includes(status);
+  return isWorkableStatus("agent_review_requests", status);
 }
 
 function itemState(item: ItemRow, rows: CurrentRows): AgentReviewItemState {
@@ -767,8 +768,9 @@ export class AgentReviewService {
     return writeFor(this.db, forProject(policy), UNDER_LOCK, (): CancelAgentReviewRequestResult => {
       const current = this.requestRow(requestId);
       if (!current) return { outcome: "not_found", requestId };
-      if (current.status === "completed") return { outcome: "rejected", reason: "request_closed", requestId };
       const duplicate = current.status === "cancelled";
+      if (!duplicate && !isWorkableStatus("agent_review_requests", current.status))
+        return { outcome: "rejected", reason: "request_closed", requestId };
       if (!duplicate) {
         this.db
           .prepare(
