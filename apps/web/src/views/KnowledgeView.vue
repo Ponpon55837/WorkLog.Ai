@@ -64,6 +64,7 @@ const knowledgeStore = useKnowledgeStore();
 const narrow = useMediaQuery("(max-width: 639px)");
 const {
   knowledgeItems,
+  knowledgeListId,
   knowledgePage,
   knowledgePageSize,
   knowledgePageInfo,
@@ -540,6 +541,7 @@ onBeforeUnmount(() => {
         <VirtualList
           v-else-if="knowledgeItems.length > 0"
           :items="knowledgeItems"
+          :list-id="knowledgeListId"
           :item-key="(item) => item.id"
           :enabled="!narrow"
           :fit-viewport="!narrow"

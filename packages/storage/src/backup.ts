@@ -1532,7 +1532,7 @@ function moveProjectRoots(db: DatabaseSync, remap: readonly RestorePathRemap[]):
     const [first, second] = collision.roots;
     throw new RestoreDatabaseError(
       "RESTORE_PROJECT_ROOTS_COLLIDE",
-      `Two projects would get the same folder ${collision.target}: ${first} and ${second}. Give each its own --remap-root. Nothing was changed.`,
+      `Two projects would get the same folder ${collision.target}: ${first} and ${second}. Give each its own --remap-root. They are applied in the order written, each to what the ones before it gave: to swap two folders, move one to a temporary folder first. Nothing was changed.`,
     );
   }
   const update = db.prepare("UPDATE projects SET root_path = ? WHERE id = ?");

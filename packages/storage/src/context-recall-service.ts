@@ -652,8 +652,9 @@ function contextSupplementOmission(supplements: ContextSupplementIndicator[], in
  * `JSON.stringify(context).length`, the length of the longest form any caller receives: REST sends this object as compact
  * JSON, and the Agent form MCP sends only leaves out complete completeness fields, so it is never longer. Every field is
  * counted, including ones whose length depends on the machine (the project root, the zone name).
+ * @internal test-only outside this module.
  */
-function servedLength(context: ContextResult): number {
+export function servedLength(context: ContextResult): number {
   let length = JSON.stringify({ ...context, knowledgePages: [], recentDecisions: [] }).length;
   for (const list of WHOLE_ITEM_LISTS) {
     for (const item of context[list]) {

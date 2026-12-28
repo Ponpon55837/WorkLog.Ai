@@ -47,6 +47,7 @@ const rows = computed(() => {
   <div class="changed-files">
     <VirtualList
       :items="rows"
+      :list-id="session.id"
       :enabled="rows.length > 10"
       :estimate-item-height="40"
       max-height="min(40vh, 400px)"

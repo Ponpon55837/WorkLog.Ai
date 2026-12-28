@@ -506,12 +506,11 @@ export class AttentionWalk {
       query.cursor,
     );
     const failed = new Set([...unread, ...leftOut]);
-    const kept = this.keptForks(query);
     // A revision read inside a transaction of the caller can be taken back, and then be that of other data.
     const committed = !this.db.isTransaction;
     return runReadTransaction(this.db, () => {
       const revision = currentDataRevision(this.db);
-      const forks = kept?.revision === revision ? kept.forks : undefined;
+      const forks = this.keptForks(query);
       for (;;) {
         const of = JSON.stringify([revision, query.projectId, query.kind, bitsOf(failed), asOf]);
         const constants = committed && this.last?.of === of ? this.last.constants : undefined;
@@ -531,18 +530,13 @@ export class AttentionWalk {
     });
   }
 
-  /**
-   * The undecided forks and the revision they are of: finding them walks every replacement, and pages follow each other
-   * at one revision. The cache answers outside a transaction only, so the snapshot of a page takes them when it is of
-   * that revision and reads its own when something was written since.
-   */
-  private keptForks({ kind, projectId }: AttentionQuery): { revision: number; forks: UndecidedFork[] } | undefined {
+  /** The undecided forks: finding them walks every replacement, and pages follow each other at one revision. */
+  private keptForks({ kind, projectId }: AttentionQuery): UndecidedFork[] | undefined {
     if (kind !== undefined && kind !== "knowledge") return undefined;
-    const revision = currentDataRevision(this.db);
     try {
-      return { revision, forks: this.forks.get(projectId ?? "*", () => openForks(this.db, projectId)) };
+      return this.forks.get(projectId ?? "*", () => openForks(this.db, projectId));
     } catch {
-      // Read again in the snapshot, where a kind that cannot be read is named.
+      // Read again by the page, where a kind that cannot be read is named.
       return undefined;
     }
   }
