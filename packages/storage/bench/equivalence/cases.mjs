@@ -1107,9 +1107,12 @@ const laterPhaseCases = [
     (store, _input, context) => {
       const items = [];
       let result;
-      // As above: the base goes by page number, the branch by cursor. A row that is one reminder may count its own items.
+      let total;
+      // As above: the base goes by page number, the branch by cursor and with its total on the first page only. A row that
+      // is one reminder may count its own items.
       for (let page = 1; page <= capOf(context, 20); page += 1) {
         result = rows(store.getAttention({ page, pageSize: 50, limit: 50, cursor: result?.completeness?.nextCursor }));
+        total ??= result.total;
         items.push(...result.items);
         if (!result.completeness?.nextCursor && !result.pageInfo?.hasNext) break;
       }
@@ -1118,7 +1121,7 @@ const laterPhaseCases = [
           reminderRow({ id, count, preview: preview?.map((member) => member.id) }),
         ),
         facts: {
-          total: result.total ?? -1,
+          total: total ?? -1,
           reminders: items.reduce((sum, { count, preview }) => sum + (preview ? count : 1), 0),
         },
       };

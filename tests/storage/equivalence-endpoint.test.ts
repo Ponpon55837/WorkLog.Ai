@@ -1475,6 +1475,14 @@ describe("a projection's ids are rows of the answer (EP-HIT-1, I')", () => {
       ids: ['["g",2,["a","b"]]', "c"],
       facts: { total: 3, reminders: 3 },
     });
+    // Only the first page gives the total.
+    const pages = {
+      getAttention: ({ cursor }: { cursor?: string }) =>
+        cursor
+          ? { items: [{ id: "c" }], completeness: {} }
+          : { items: [grouped], total: 3, completeness: { nextCursor: "next" } },
+    };
+    expect(await project(name, pages)).toMatchObject({ facts: { total: 3, reminders: 3 } });
   });
 
   it("getContext (no focus): the rows are the pages asked for, the unfinished items wherever shown, and the lists", async () => {

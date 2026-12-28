@@ -418,7 +418,7 @@
     "phase": 3
   },
   "attention (grouped)": {
-    "allowed": ["old_dropped", "old_extra", "fact_corrected", "both_fact_wrong"],
+    "allowed": ["old_dropped", "old_extra", "fact_corrected"],
     "issue": "#659",
     "why": "The list as a person opens it: reminders of one kind, reason and project are one row with their count and first three (docs/rest-api.md, reminder order; e78cd1c0a, 4e29767c7). The base build listed single ones, page by page; this walk stops at its 20th page. Truth (waiting-truth.mjs): with A the reminders and g(a) = (kind, reason, project), the rows are the classes of A under g, each named by (id, count, first three) at the place of its first member. So every reminder stands in exactly one row and the counts sum to |A|: the facts total and reminders are both |A|. old_extra are the single rows now held by a group, old_dropped the group rows.",
     "exact": {
@@ -431,8 +431,7 @@
       "M": {
         "old_dropped": 100,
         "old_extra": 1000,
-        "fact_corrected": 1,
-        "both_fact_wrong": 1
+        "fact_corrected": 2
       }
     },
     "phase": 3
