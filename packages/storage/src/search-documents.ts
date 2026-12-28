@@ -5,6 +5,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
 import type { RecallField } from "@work-intelligence/core";
+import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import type { PrepareOnce } from "./projector/projector.js";
 import { hasWord, normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
 
@@ -34,18 +35,21 @@ export interface SearchDocument {
   paths: string[];
 }
 
-interface SearchedProject {
-  number: number | null;
-  contexts: PathContext[];
+/** The columns of a record's project; NULL when it has none. */
+interface ProjectColumns {
+  project: number | null;
+  project_name: string | null;
+  root_path: string | null;
 }
+
+type StoredRecord<DateColumn extends string> = Record<string, string | null> &
+  Record<"project_id" | DateColumn, string> & { walk_seq: number | null } & ProjectColumns;
 
 export interface SearchFactReads {
   session: StatementSync;
   events: StatementSync;
   snapshots: StatementSync;
   knowledge: StatementSync;
-  project: StatementSync;
-  projects: Map<string, SearchedProject>;
 }
 
 /** A chunk of one column's text. */
@@ -291,37 +295,35 @@ function storedPaths(paths: string[]): string[] {
   return [...new Set(paths.map(wellFormed))];
 }
 
+/** One record by its id, as `r`, with its project's row: `searchDocument` reads one record a call, so also one project. */
+function recordSql(index: NamedReadIndex, columns: readonly string[]): string {
+  return `SELECT r.project_id, r.walk_seq, ${columns.map((column) => `r.${column}`).join(", ")},
+      p.walk_seq AS project, p.name AS project_name, p.root_path
+    FROM ${throughIndex(index, "r")}
+    LEFT JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = r.project_id
+    WHERE r.id = ?`;
+}
+
 export function prepareSearchFactReads(db: DatabaseSync): SearchFactReads {
   return {
     session: db.prepare(
-      `SELECT project_id, walk_seq, completed_at, ${columnsOf("session", "sessions").join(", ")}
-       FROM sessions WHERE id = ? AND voided_at IS NULL`,
+      `${recordSql("sqlite_autoindex_sessions_1", ["completed_at", ...columnsOf("session", "sessions")])}
+       AND r.voided_at IS NULL`,
     ),
     events: db.prepare(orderedRowsSql(EVENT_ORDER, columnsOf("session", "work_events").join(", "))),
     snapshots: db.prepare(orderedRowsSql(SNAPSHOT_ORDER, columnsOf("session", "raw_snapshots").join(", "))),
     knowledge: db.prepare(
-      `SELECT project_id, walk_seq, updated_at, ${columnsOf("knowledge", "knowledge").join(", ")}
-       FROM knowledge WHERE id = ?`,
+      recordSql("sqlite_autoindex_knowledge_1", ["updated_at", ...columnsOf("knowledge", "knowledge")]),
     ),
-    project: db.prepare("SELECT walk_seq, name, root_path FROM projects WHERE id = ?"),
-    projects: new Map(),
   };
 }
 
-function searchedProject(reads: SearchFactReads, projectId: string): SearchedProject {
-  let project = reads.projects.get(projectId);
-  if (!project) {
-    const row = reads.project.get(projectId) as
-      { walk_seq: number | null; name: string; root_path: string } | undefined;
-    project = { number: row?.walk_seq ?? null, contexts: row ? [{ name: row.name, rootPath: row.root_path }] : [] };
-    reads.projects.set(projectId, project);
-  }
-  return project;
+function contextsOf({ project_name: name, root_path: rootPath }: ProjectColumns): PathContext[] {
+  return name === null || rootPath === null ? [] : [{ name, rootPath }];
 }
 
 function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocument | undefined {
-  const row = reads.session.get(sessionId) as
-    (Record<string, string | null> & { project_id: string; walk_seq: number | null; completed_at: string }) | undefined;
+  const row = reads.session.get(sessionId) as StoredRecord<"completed_at"> | undefined;
   if (!row) {
     return undefined;
   }
@@ -335,10 +337,10 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
       : [row[column] ?? null],
   );
   const changedFiles = parseStringArray(row.changed_files_json);
-  const { number: project, contexts } = searchedProject(reads, row.project_id);
+  const contexts = contextsOf(row);
   return {
     projectId: row.project_id,
-    project,
+    project: row.project,
     walkSeq: row.walk_seq,
     date: row.completed_at,
     fileWeight: changedFilesWeight(changedFiles),
@@ -348,20 +350,19 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
 }
 
 function knowledgeDocument(reads: SearchFactReads, knowledgeId: string): SearchDocument | undefined {
-  const row = reads.knowledge.get(knowledgeId) as
-    (Record<string, string | null> & { project_id: string; walk_seq: number | null; updated_at: string }) | undefined;
+  const row = reads.knowledge.get(knowledgeId) as StoredRecord<"updated_at"> | undefined;
   if (!row) {
     return undefined;
   }
   const chunks = documentChunks("knowledge", ({ column }) => [row[column] ?? null]);
-  const { number: project, contexts } = searchedProject(reads, row.project_id);
+  const contexts = contextsOf(row);
   const paths = parseStringArray(row.references_json)
     .flatMap((reference) => normalizeReference(reference, contexts))
     .filter((reference) => reference.kind === "path")
     .map((reference) => reference.value);
   return {
     projectId: row.project_id,
-    project,
+    project: row.project,
     walkSeq: row.walk_seq,
     date: row.updated_at,
     fileWeight: 1,

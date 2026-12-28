@@ -1,5 +1,5 @@
 {
-  "most": 129,
+  "most": 82,
   "scale": {
     "getAttention": {
       "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
@@ -102,9 +102,6 @@
       "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 1,
       "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 1,
       "packages/storage/src/session-receipt.ts#currentDataRevision:98168d3107": 1
-    },
-    "searchForAgent": {
-      "packages/storage/src/search-documents.ts#prepareSearchFactReads:f7c2bf2f6b": 47
     },
     "searchKnowledge": {
       "packages/storage/src/project-repository.ts#ProjectRepository.readByRootPath:7d0797422e": 1,
