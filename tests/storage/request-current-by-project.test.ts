@@ -7,6 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requestStatuses } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { insertShared } from "../helpers/shared-request.js";
 
@@ -209,7 +210,7 @@ describe.each(Object.entries(KINDS))("the %s request a read by project takes", (
     const { root, projectId } = addProject(home, "orchard");
     const requestId = kind.make(home, root);
     const away = openStore("away");
-    away.importProjectData({ bundle: home.exportProjectData({ type: "all" }), strategy: "merge" });
+    away.importProjectData({ bundle: home.exportProjectData(everyProject(home)), strategy: "merge" });
     away.updateProject(projectId, { status: "tracked" });
 
     const answer = kind.byProject(away, root);
