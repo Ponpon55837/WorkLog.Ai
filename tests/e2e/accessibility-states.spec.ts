@@ -191,7 +191,8 @@ for (const locale of locales) {
     test(`has no critical or serious axe violations in the Knowledge editor dialog ${locale} @accessibility`, async ({
       page,
     }) => {
-      await page.goto("/knowledge/list");
+      // The list has pages, and other specs add Knowledge to the same database.
+      await page.goto(`/knowledge/list?q=${encodeURIComponent(knowledgeTitle)}`);
       const row = page.getByTestId("knowledge-row").filter({ hasText: knowledgeTitle }).first();
       await expect(row).toBeVisible();
       await row.getByRole("button", { name: textIn(locale, "knowledge.more") }).click();
