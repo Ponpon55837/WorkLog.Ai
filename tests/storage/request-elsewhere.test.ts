@@ -133,6 +133,7 @@ describe("a request in progress on another computer", () => {
       store.getKnowledgeCandidateContext({ requestId: ids.candidates }),
       store.submitKnowledgeCandidates({ requestId: ids.candidates, candidates: [] }),
       store.cancelKnowledgeCandidateRequest(ids.candidates),
+      store.getOutstandingCleanupContext({ requestId: ids.cleanup }),
     ];
     for (const answer of told) {
       expect(answer).toMatchObject({
@@ -142,14 +143,14 @@ describe("a request in progress on another computer", () => {
       });
       expect(JSON.stringify(answer)).not.toMatch(/completed or cancelled|already completed/u);
     }
-    const item = store.getOutstandingCleanupContext({ requestId: ids.cleanup });
-    if (item.outcome !== "outstanding_cleanup_context") throw new Error(item.outcome);
-    expect(item.request.status).toBe("elsewhere");
+    const item = db
+      .prepare("SELECT item_id FROM outstanding_cleanup_request_items WHERE request_id = ? LIMIT 1")
+      .get(ids.cleanup) as { item_id: string };
     expect(
       store.submitOutstandingCleanupProposals({
         requestId: ids.cleanup,
         idempotencyKey: "fictional",
-        examinedItemIds: [item.items[0]!.id],
+        examinedItemIds: [item.item_id],
         proposals: [],
       }),
     ).toMatchObject({ reason: "request_closed", hint: expect.stringContaining("另一台電腦") as string });
