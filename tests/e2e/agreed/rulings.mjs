@@ -107,10 +107,9 @@ export const RULINGS = [
   {
     name: "unchecked-notice",
     by: "裁定",
-    reason: "定案檔把「有 1 條這次沒完成過時檢查」寫死在畫面上；沒有這種條目時不說這句話。",
+    reason: "定案檔把「有 1 條這次沒完成過時檢查」寫死在畫面上；產品沒有這種條目，整份清單還在判斷時才說。",
     screens: ["know"],
-    after({ values }) {
-      if (Object.values(values.X.know).some((k) => k.unchecked)) return;
+    after() {
       for (const note of document.querySelectorAll(".list .caution"))
         if (note.textContent.includes("沒完成過時檢查")) note.remove();
     },

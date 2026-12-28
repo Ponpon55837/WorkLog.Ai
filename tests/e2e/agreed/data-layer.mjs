@@ -115,7 +115,6 @@ function knowledgeValues(item, idOf, titles, history) {
     extra: {
       tags: item.tags.length ? item.tags : undefined,
       convention: Boolean(item.conventionConfirmedAt),
-      unchecked: Boolean(item.stalenessUnchecked && !stale),
       used: reports.length ? reports : undefined,
       old: history.find((entry) => entry.action === "updated")?.before.body,
     },

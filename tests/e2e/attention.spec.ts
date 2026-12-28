@@ -207,7 +207,7 @@ test("while a source is still being prepared, the overview card says the count m
   await page.goto("/dashboard");
   await openOverview(page);
 
-  await expect(page.getByRole("dialog")).toContainText(tt("attention.waitingForYouIncomplete", { count: 2 }));
+  await expect(page.getByTestId("today-overview")).toContainText(tt("attention.waitingForYouIncomplete", { count: 2 }));
 });
 
 test("a later page that could not read a kind is said so, beside how much of the list is shown @cross-browser", async ({
