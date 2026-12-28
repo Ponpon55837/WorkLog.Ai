@@ -358,6 +358,18 @@ interface Step {
   readonly writing: boolean;
 }
 
+/** `statement`, calling `before` ahead of each run of it. A statement kept compiled is prepared once and run many times. */
+export function beforeEachRun(statement: StatementSync, before: () => void): StatementSync {
+  for (const method of ["get", "all", "run", "iterate"] as const) {
+    const run = statement[method].bind(statement) as (...values: unknown[]) => unknown;
+    statement[method] = ((...values: unknown[]) => {
+      before();
+      return run(...values);
+    }) as StatementSync[typeof method] as never;
+  }
+  return statement;
+}
+
 /** Calls `before` ahead of every statement of the connection, from now on. */
 function watch(db: DatabaseSync, before: (step: Step) => void): void {
   const exec = db.exec.bind(db);
@@ -369,17 +381,7 @@ function watch(db: DatabaseSync, before: (step: Step) => void): void {
     if (sql === "BEGIN IMMEDIATE") writing = true;
     if (!db.isTransaction) writing = false;
   };
-  db.prepare = (sql) => {
-    const statement = prepare(sql);
-    for (const method of ["get", "all", "run", "iterate"] as const) {
-      const run = statement[method].bind(statement) as (...values: unknown[]) => unknown;
-      statement[method] = ((...values: unknown[]) => {
-        before({ sql, writing });
-        return run(...values);
-      }) as StatementSync[typeof method] as never;
-    }
-    return statement;
-  };
+  db.prepare = (sql) => beforeEachRun(prepare(sql), () => before({ sql, writing }));
 }
 
 /** The part of an answer that says what became of the write. */

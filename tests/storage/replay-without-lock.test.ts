@@ -7,7 +7,14 @@ import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js"
 import { databaseUnavailableReason, LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
 import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.js";
 import { UNWRITABLE, type Unwritable } from "../helpers/unwritable.js";
-import { diagramInput, DISTURBANCES, stored, WriteWorlds, type WriteWorld } from "../helpers/write-world.js";
+import {
+  beforeEachRun,
+  diagramInput,
+  DISTURBANCES,
+  stored,
+  WriteWorlds,
+  type WriteWorld,
+} from "../helpers/write-world.js";
 
 let worlds: WriteWorlds;
 beforeAll(() => {
@@ -243,10 +250,11 @@ function failingLock(store: WorkIntelligenceStore, errcode: number, act: () => v
     if (after.failed && sql.startsWith("BEGIN")) after.inside.push([]);
     exec(sql);
   });
-  vi.spyOn(db, "prepare").mockImplementation((sql) => {
-    if (after.failed) (db.isTransaction ? after.inside.at(-1)! : after.outside).push(sql);
-    return prepare(sql);
-  });
+  vi.spyOn(db, "prepare").mockImplementation((sql) =>
+    beforeEachRun(prepare(sql), () => {
+      if (after.failed) (db.isTransaction ? after.inside.at(-1)! : after.outside).push(sql);
+    }),
+  );
   return after;
 }
 
