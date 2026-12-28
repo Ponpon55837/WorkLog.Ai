@@ -2532,6 +2532,43 @@
         "reason": "Run once per word when there are several and the project holds a text with one of them, for the word's weight: one row per word, with the list of its matches as one text (8 steps a match). The work inside the full-text index is no VM step."
       },
       {
+        "statement": "feedback of the ranked Knowledge",
+        "match": ["AS confirmed FROM json_each("],
+        "perRow": [
+          {
+            "fact": "rankedKnowledge",
+            "steps": 7
+          },
+          {
+            "fact": "sessionConfirmations",
+            "steps": 72
+          },
+          {
+            "fact": "personConfirmations",
+            "steps": 40
+          },
+          {
+            "fact": "contradictions",
+            "steps": 109
+          },
+          {
+            "fact": "voidedConfirmations",
+            "steps": 50
+          },
+          {
+            "fact": "withdrawnFeedback",
+            "steps": 35
+          },
+          {
+            "fact": "knowledgeWithFeedback",
+            "steps": 0,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 14,
+        "reason": "A seek per ranked Knowledge, and the reports of those that have any, withdrawn or not: a confirmation by a Session (and that Session's row), one by a person, a contradiction, which is held against the confirmations, a report of a voided Session. The row per Knowledge with a report is counted here and costs no step of its own."
+      },
+      {
         "statement": "paths of the closest files",
         "match": ["SELECT d.doc_id, sp.path, d.file_weight AS weight"],
         "perRow": [

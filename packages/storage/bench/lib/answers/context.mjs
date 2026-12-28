@@ -3,7 +3,7 @@
  * the tables a person's writes fill, and the shapes it is asked in (lib/answer-shapes.mjs).
  */
 import { JUDGED_WORD, RARE_WORD, WITHDRAWN_WORD, CROWDED_WORD } from "../answer-controls.mjs";
-import { countOf, heldTexts, oncePerState, recallFacts } from "../answer-facts.mjs";
+import { countOf, feedbackFacts, heldTexts, oncePerState, recallFacts } from "../answer-facts.mjs";
 import { BROAD_CHANGE_FILES, anchorOf, knowledgeOf } from "./judgements.mjs";
 
 /**
@@ -116,9 +116,13 @@ function taskContextFacts(store, project, words) {
   const listed = words.length > 1 && own.length > 0;
   const pending = `FROM outstanding_items i JOIN sessions s ON s.id = i.source_session_id
     WHERE i.project_id = ? AND i.status = 'pending' AND s.voided_at IS NULL`;
+  const knowledgeTexts = own.filter(({ kind }) => kind === "knowledge");
+  const ranked = [...new Set(knowledgeTexts.map(({ id }) => id))];
   return {
-    sessionTexts: own.filter(({ kind }) => kind === "session").length,
-    knowledgeTexts: own.filter(({ kind }) => kind === "knowledge").length,
+    sessionTexts: own.length - knowledgeTexts.length,
+    knowledgeTexts: knowledgeTexts.length,
+    rankedKnowledge: ranked.length,
+    ...feedbackFacts(db, ranked),
     otherTexts: texts.length - own.length,
     listedWords: listed ? words.length : 0,
     listedMatches: listed ? texts.reduce((sum, { held }) => sum + held, 0) : 0,

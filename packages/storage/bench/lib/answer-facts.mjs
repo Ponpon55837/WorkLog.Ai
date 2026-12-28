@@ -463,7 +463,7 @@ export function recallFacts(db, { words }) {
  * @param {string[]} ids
  * @returns {AnswerFacts}
  */
-function feedbackFacts(db, ids) {
+export function feedbackFacts(db, ids) {
   return /** @type {AnswerFacts} */ (
     /** @type {unknown} */ (
       db
