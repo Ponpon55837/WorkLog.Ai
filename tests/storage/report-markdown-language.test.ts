@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkReport } from "../../packages/core/src/index.js";
 import { ReportBuilder } from "../../packages/storage/src/report-builder.js";
-import { reportRiskFacts } from "../../packages/storage/src/report-wording.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 
@@ -241,7 +240,6 @@ describe("the basic report's Markdown follows the language", () => {
       "zh-TW",
       [
         "本期符合條件的 Session 超過 200 筆，部分資料未納入報告。",
-        "比較期間符合條件的 Session 超過 200 筆，部分資料未納入比較。",
         "Session 明細：顯示 4／共 4。",
         "- 另有 1 筆未列出",
         "來源 Session IDs：無",
@@ -251,7 +249,6 @@ describe("the basic report's Markdown follows the language", () => {
       "en-US",
       [
         "More than 200 Sessions match this period, so the report leaves some data out.",
-        "More than 200 Sessions match the previous period, so the comparison leaves some data out.",
         "Session details: 4 of 4 shown.",
         "- 1 more not listed",
         "Source Session IDs: none",
@@ -261,14 +258,14 @@ describe("the basic report's Markdown follows the language", () => {
     const report = download(setup(), "zh-TW").report;
     const cut: WorkReport = {
       ...report,
-      sessionTruncation: { currentPeriod: true, previousPeriod: true },
+      sessionTruncation: { currentPeriod: true },
       inProgress: { ...report.inProgress, total: report.inProgress.total + 1 },
       sourceSessionIds: [],
     };
 
     const content = new ReportBuilder().toMarkdown(
       cut,
-      reportRiskFacts(cut.sessions, () => false),
+      [],
       language,
     );
 

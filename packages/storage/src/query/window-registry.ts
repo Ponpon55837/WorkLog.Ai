@@ -40,7 +40,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 4,
     reason:
-      "A report lists its newest 200 Sessions of a period; a cut is said by `completeness` (window) and `sessionTruncation`. The totals count the whole period, so they are exact. The rest of the list cannot be read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A report lists its newest 200 Sessions of a period; a cut is said by `completeness` (window) and `sessionTruncation`. Every number, the risks and each project's sources included, counts the whole period, so the total of the list is exact. An Agent reads every source by cursor (`work_get_report`); what remains is reading on over REST and in the Web.",
   },
   {
     id: "page.lateSessions",

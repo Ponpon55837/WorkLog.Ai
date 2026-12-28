@@ -116,7 +116,7 @@ function shareSwatch(index: number): string {
         </VirtualList>
         <template v-if="report.sessions.length > dayLimit" #footer>
           <UiButton variant="invisible" size="sm" @click="emit('showAll')">
-            {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
+            {{ t("reports.seeAllSessionsInRaw", { length: report.totals.sessions }) }}
           </UiButton>
         </template>
       </UiBox>

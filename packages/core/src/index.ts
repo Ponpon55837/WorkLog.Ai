@@ -1768,6 +1768,7 @@ export interface ReportProjectSummary {
   projectName: string;
   sessionCount: number;
   eventCount: number;
+  /** The project's Sessions among the listed ones; `sessionCount` counts all of the period's. */
   sourceSessionIds: string[];
 }
 
@@ -1803,6 +1804,8 @@ export interface ReportInsight {
   kind: ReportInsightKind;
   label: string;
   detail: string;
+  /** Every Session of the period the insight counts; `sourceSessionIds` names those among the listed ones. */
+  sourceSessionCount: number;
   sourceSessionIds: string[];
 }
 
@@ -1864,10 +1867,9 @@ export interface WorkReport {
   periodSummary: string;
   sourceSessionIds: string[];
   sessions: WorkSessionRecord[];
-  /** Legacy for the Web: `currentPeriod` is derived from `completeness`; `previousPeriod` compares the count only. */
+  /** Legacy for the Web, derived from `completeness`. */
   sessionTruncation: {
     currentPeriod: boolean;
-    previousPeriod: boolean;
   };
   /** Partial (window report.sessions) when the period has more Sessions than the listed newest 200. */
   completeness: ScanCompleteness;

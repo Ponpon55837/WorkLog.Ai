@@ -384,13 +384,11 @@ export function toFullReport(
   return report;
 }
 
-function boundSourceIds<T extends { sourceSessionIds: string[] }>(item: T): BoundedSourceIds<T> {
-  if (item.sourceSessionIds.length <= BLOCK_SOURCE_ID_LIMIT) return item;
-  return {
-    ...item,
-    sourceSessionIds: item.sourceSessionIds.slice(0, BLOCK_SOURCE_ID_LIMIT),
-    sourceSessionIdsOmittedCount: item.sourceSessionIds.length - BLOCK_SOURCE_ID_LIMIT,
-  };
+/** The first ids, and how many of the item's `total` sources they leave out. */
+function boundSourceIds<T extends { sourceSessionIds: string[] }>(item: T, total: number): BoundedSourceIds<T> {
+  const sourceSessionIds = item.sourceSessionIds.slice(0, BLOCK_SOURCE_ID_LIMIT);
+  const omitted = total - sourceSessionIds.length;
+  return { ...item, sourceSessionIds, ...(omitted > 0 ? { sourceSessionIdsOmittedCount: omitted } : {}) };
 }
 
 /** `value` with each field named in `shown` given in its place by what `shown` has for it. */
@@ -422,8 +420,8 @@ function contextBlock(report: ReportBlock): AgentReportBlock {
   const { project } = report;
   const block = {
     ...blockCopy(report),
-    projects: report.projects.map(boundSourceIds),
-    risks: report.risks.map(boundSourceIds),
+    projects: report.projects.map((project) => boundSourceIds(project, project.sessionCount)),
+    risks: report.risks.map((risk) => boundSourceIds(risk, risk.sourceSessionCount)),
   };
   return withShown(block, {
     ...(project

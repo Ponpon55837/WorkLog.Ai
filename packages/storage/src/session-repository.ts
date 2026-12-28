@@ -174,6 +174,8 @@ export type SessionListOptions = {
   commitSha?: string;
   /** Started within these days. */
   startedIn?: CalendarRange;
+  /** Started before the first day of this range. */
+  startedBefore?: ClosedCalendarRange;
   /** Completed after the last day of this range. */
   completedAfter?: ClosedCalendarRange;
   /** Completed before the first day of this range. */
@@ -187,7 +189,7 @@ export type SessionListOptions = {
 /** A Sessions list as a caller asks for it: calendar dates of one zone, resolved by the store into `completedIn`. */
 export type SessionListQuery = Omit<
   SessionListOptions,
-  "completedIn" | "startedIn" | "completedAfter" | "completedBefore" | "updatedIn"
+  "completedIn" | "startedIn" | "startedBefore" | "completedAfter" | "completedBefore" | "updatedIn"
 > & {
   from?: string;
   to?: string;
@@ -299,6 +301,7 @@ function rowTestConditions(options: SessionListOptions) {
   }
   for (const bound of [
     rangeClauses("s.started_at", options.startedIn),
+    instantClauses("s.started_at", { before: options.startedBefore?.start }),
     rangeClauses("s.updated_at", options.updatedIn),
   ]) {
     clauses.push(...bound.clauses);
@@ -326,7 +329,14 @@ type PageInfoBuilder = (
   maxPageSize?: number,
 ) => PageInfo;
 
-const RANGE_FILTERS = ["completedIn", "startedIn", "completedAfter", "completedBefore", "updatedIn"] as const;
+const RANGE_FILTERS = [
+  "completedIn",
+  "startedIn",
+  "startedBefore",
+  "completedAfter",
+  "completedBefore",
+  "updatedIn",
+] as const;
 
 /** The zone the date filters were read in, echoed only when the list had one. */
 function zoneEcho(options: SessionListOptions): { timeZone?: string } {
@@ -421,7 +431,9 @@ export class SessionRepository {
    * `listReportIds`, which costs less than merging past every row that fails. `names`: as in `buildFilter`.
    */
   public listForReport(options: SessionListOptions, names = new Map<string, string | null>()): WorkSessionRecord[] {
-    const few = options.startedIn !== undefined || options.updatedIn !== undefined || options.inProgress === "only";
+    const few =
+      [options.startedIn, options.startedBefore, options.updatedIn].some((range) => range !== undefined) ||
+      options.inProgress === "only";
     const filter = this.buildFilter(options, { names, ...(few ? { tracked: "projects-driven" } : {}) });
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const read = few

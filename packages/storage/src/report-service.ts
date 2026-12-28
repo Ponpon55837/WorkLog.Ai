@@ -146,7 +146,10 @@ interface ReportPeriodMetrics {
   verification: Record<ReportVerificationStatus, number>;
   passedWithGaps: number;
   projects: Array<{ projectId: string; projectName: string; sessionCount: number; eventCount: number }>;
-  /** Each Session of the period, when the read asked for them. */
+  noFiles: number;
+  /** With `detail`: the Sessions without a raw handoff snapshot. */
+  noHandoff: number;
+  /** With `detail`: each Session of the period. */
   timeline: ReportTimelineRow[];
 }
 
@@ -163,10 +166,14 @@ type ReportProjectMetricsRow = {
   in_progress: number;
   not_run: number;
   not_supplied: number;
+  no_files: number;
+  no_handoff: number;
   /** JSON: a [completed_at, events] pair per Session. */
   timeline: string;
 };
 
+/** 1 for a Session `s` without a raw handoff snapshot. */
+const NO_HANDOFF_SQL = `NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)`;
 const REPORT_SESSION_LIMIT = 200;
 const REPORT_SESSION_WINDOW_ID = "report.sessions";
 const REPORT_PENDING_DECISION_LIMIT = 20;
@@ -185,6 +192,12 @@ function digestSpanningSession(session: WorkSessionRecord): ReportSpanningSessio
     completedAt: session.completedAt,
     updatedAt: session.updatedAt,
   };
+}
+
+/** How many Sessions of the period each data risk holds for. */
+function riskCounts({ verification, passedWithGaps, noHandoff, noFiles }: ReportPeriodMetrics) {
+  const { not_supplied, not_run, failed } = verification;
+  return { not_supplied, not_run, failed, gaps: passedWithGaps, no_handoff: noHandoff, no_files: noFiles };
 }
 
 export interface ReportReadOptions {
@@ -220,16 +233,14 @@ export class ReportReadService {
 
   private getReportSpanningSessions(
     range: ClosedCalendarRange,
-    sessions: WorkSessionRecord[],
     projectId: string | undefined,
     names: Map<string, string | null>,
   ): ReportSpanningSessions {
     const limit = 20;
     const scope = { projectId, trackedOnly: true, limit, inProgress: "exclude" as const };
     return {
-      startedEarlier: sessions
-        .filter((session) => session.startedAt && session.startedAt < range.start)
-        .slice(0, limit)
+      startedEarlier: this.store
+        .listReportSessions({ ...scope, startedBefore: range, completedIn: range }, names)
         .map(digestSpanningSession),
       continuedLater: this.store
         .listReportSessions({ ...scope, startedIn: range, completedAfter: range }, names)
@@ -327,8 +338,8 @@ export class ReportReadService {
     const { timeZone } = range;
     const agentAutonomousDecisions = this.getAgentAutonomousDecisions(range, project?.id);
     // Counts cover the whole period; only the listed Sessions and what is derived from them stop at the limit.
-    const currentMetrics = this.getReportPeriodMetrics(range, project?.id, { timeline: true });
-    const previousMetrics = this.getReportPeriodMetrics(previous, project?.id, { timeline: false });
+    const currentMetrics = this.getReportPeriodMetrics(range, project?.id, { detail: true });
+    const previousMetrics = this.getReportPeriodMetrics(previous, project?.id, { detail: false });
     const names = new Map(currentMetrics.projects.map((summary) => [summary.projectId, summary.projectName]));
     if (project) names.set(project.id, project.name);
     const sessions = this.store.listReportSessions(
@@ -344,7 +355,6 @@ export class ReportReadService {
     const completeness = windowScan(REPORT_SESSION_WINDOW_ID, currentMetrics.sessions, REPORT_SESSION_LIMIT);
     const sessionTruncation = {
       currentPeriod: windowCut(completeness, REPORT_SESSION_WINDOW_ID) !== undefined,
-      previousPeriod: previousMetrics.sessions > REPORT_SESSION_LIMIT,
     };
     const sessionIds = sessions.map((session) => session.id);
     const evidenceRows = readEvidenceRows(this.db, sessions);
@@ -396,7 +406,9 @@ export class ReportReadService {
     // The first of each.
     const snapshotsBySession = new Map([...evidenceRows.snapshots].reverse().map((row) => [row.session_id, row]));
 
-    const riskFacts = reportRiskFacts(sessions, (sessionId) => snapshotsBySession.has(sessionId));
+    const riskFacts = reportRiskFacts(riskCounts(currentMetrics), sessions, (sessionId) =>
+      snapshotsBySession.has(sessionId),
+    );
     const risks = riskFacts.map((fact) => reportRisk(fact, "zh-TW"));
 
     const decisions: ReportDecision[] = evidenceRows.events
@@ -423,7 +435,7 @@ export class ReportReadService {
           : [];
       });
 
-    const spanning = this.getReportSpanningSessions(range, sessions, project?.id, names);
+    const spanning = this.getReportSpanningSessions(range, project?.id, names);
     const trendGranularity = getReportTrendGranularity(period, range);
     const trends = buildReportTrends(trendGranularity, periods.calendar.days, currentMetrics.timeline);
     const timeSlots =
@@ -509,14 +521,14 @@ export class ReportReadService {
 
   /**
    * The counts of a period over every Session of it, not only the listed ones, from one walk: per project, and with
-   * `timeline` each Session's completion and events, so the totals and the buckets made of them add up the same reads.
-   * Cost: the period's Sessions and their events once, and the name of each project once; `LIMIT -1` keeps the inner
+   * `detail` the data risks and each Session's completion and events, so the totals and what is made of them add up the
+   * same reads. Cost: the period's Sessions, their events and one snapshot seek each, and the name of each project once; `LIMIT -1` keeps the inner
    * read apart, or each expression would run once for every sum that uses it.
    */
   private getReportPeriodMetrics(
     range: ClosedCalendarRange,
     projectId: string | undefined,
-    read: { timeline: boolean },
+    read: { detail: boolean },
   ): ReportPeriodMetrics {
     const { from: sessions, sql: sessionFilter, parameters } = this.getReportSessionFilter(range, projectId);
     const rows = this.db
@@ -526,14 +538,15 @@ export class ReportReadService {
                 SUM(files > ${CHANGED_FILES_NORMAL}) AS oversized,
                 SUM(status IN ('passed', 'partial')) AS passed, SUM(status = 'partial') AS passed_with_gaps, SUM(status = 'failed') AS failed,
                 SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied,
-                ${read.timeline ? "json_group_array(json_array(completed_at, events))" : "'[]'"} AS timeline
+                SUM(files = 0) AS no_files, SUM(no_handoff) AS no_handoff,
+                ${read.detail ? "json_group_array(json_array(completed_at, events))" : "'[]'"} AS timeline
          FROM (
            SELECT s.project_id, s.completed_at,
                   (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id)
                     AS events,
                   json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
                     AS files,
-                  ${SESSION_VERIFICATION_SQL("s")} AS status
+                  ${read.detail ? NO_HANDOFF_SQL : "0"} AS no_handoff, ${SESSION_VERIFICATION_SQL("s")} AS status
            FROM ${sessions}
            WHERE ${sessionFilter} LIMIT -1
          ) period
@@ -548,6 +561,8 @@ export class ReportReadService {
       changedFilesOversizedSessions: 0,
       verification: { passed: 0, failed: 0, in_progress: 0, not_run: 0, not_supplied: 0 },
       passedWithGaps: 0,
+      noFiles: 0,
+      noHandoff: 0,
       projects: [],
       timeline: [],
     };
@@ -568,6 +583,8 @@ export class ReportReadService {
         sessionCount: row.sessions,
         eventCount: row.events,
       });
+      metrics.noHandoff += row.no_handoff;
+      metrics.noFiles += row.no_files;
       for (const [completedAt, events] of JSON.parse(row.timeline) as Array<[string, number]>)
         metrics.timeline.push({ completedAt, events });
     }

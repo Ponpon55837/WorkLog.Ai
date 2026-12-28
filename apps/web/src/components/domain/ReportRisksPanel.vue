@@ -43,9 +43,9 @@ const emit = defineEmits<{
         >
           <template #default="{ item: insight }">
             <UiBoxRow
-              clickable
+              :clickable="insight.sourceSessionIds.length > 0"
               :title="insight.label"
-              :meta="t('reports.sourceSessionCount', { length: insight.sourceSessionIds.length })"
+              :meta="t('reports.sourceSessionCount', { length: insight.sourceSessionCount })"
               @select="emit('open-report-session', insight.sourceSessionIds[0])"
             >
               <template #labels
