@@ -79,14 +79,13 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
   {
     id: "candidates.overlap",
     file: "packages/storage/src/knowledge-candidate-overlap.ts",
-    constant: "OVERLAP_SCAN_LIMIT",
-    limit: 1000,
+    constant: "OVERLAP_BYTE_BUDGET",
+    limit: 134_217_728,
     signal: "completeness",
     resumable: false,
-    removedIn: 4,
-    markerIn: 1,
+    removedIn: "kept",
     reason:
-      "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `completeness` partial on the submit result, its replay and the Agent review context (#551). There is no total and no way to read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A candidate is compared with every Knowledge and candidate in scope. The bytes compared (a title and at most 4,000 characters of a body each) stop at a budget that more than 10,000 records of the greatest size fit in; past it the answer is `work_budget` partial (#659).",
   },
   {
     id: "sessions.list.tests",

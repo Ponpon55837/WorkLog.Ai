@@ -3436,7 +3436,7 @@ export type SubmitKnowledgeCandidatesResult =
       candidates: KnowledgeCandidate[];
       /** Sent candidates not stored because their source Session was void, or no longer in the project, at the write. */
       skippedCandidates?: SkippedKnowledgeCandidate[];
-      /** Partial when the overlap check left Knowledge or candidates beyond the newest 1,000 unread (#551, window `candidates.overlap`); `overlaps` is then not exhaustive. */
+      /** Partial when the overlap check stopped at its work budget (window `candidates.overlap`); `overlaps` is then not exhaustive. */
       completeness: Completeness;
       redactions?: RedactionSummary;
       next?: { requestId: string; sourceSessions: number; remaining: KnowledgeCandidateBacklogCounts };
@@ -4657,7 +4657,7 @@ export interface AgentReviewContext {
   hint: string;
   /**
    * Partial with `nextCursor` while the snapshot goes on past this page; `unresumable` when an overlap comparison of this
-   * page (live for decisions, at submission for candidates) left records unread (#551, window `candidates.overlap`).
+   * page (live for decisions, at submission for candidates) stopped at its work budget (window `candidates.overlap`).
    */
   completeness: Completeness;
 }

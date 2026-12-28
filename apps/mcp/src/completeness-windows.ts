@@ -12,7 +12,7 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "knowledge.appliesTo.match":
     "The match budget ran out on stored appliesTo entries of an extraordinary cost, and the Knowledge after them was not compared. Find it by title with work_search_knowledge.",
   "candidates.overlap":
-    "The overlap check compared only the newest 1,000 Knowledge or candidates. Search the title with work_search_knowledge before proposing.",
+    "The overlap check ran out of its work budget and left Knowledge or candidates uncompared. Search the title with work_search_knowledge before proposing.",
   "graph.pathSearch":
     "The relation search ran out of budget: found: false is not evidence. Try endpoints closer together.",
   "context.supplementLinks":

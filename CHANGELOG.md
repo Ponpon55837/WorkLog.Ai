@@ -142,6 +142,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A Knowledge candidate, and a decision in an Agent review, is compared with every Knowledge and candidate of its project, where only the newest 1,000 of each were compared before and an older duplicate went unseen (#659). Only past a work budget, which more than 10,000 records of the greatest size fit in, does the answer say that some were not compared (`work_budget`). A page of an Agent review reads the records once, not once per batch of its items. / 送出的 Knowledge 候選，以及 Agent 複查裡的決策，現在會和專案裡的每一筆 Knowledge 與候選比對；以前只比最新的各 1,000 筆，更舊的重複看不到。只有超過工作量上限（1 萬筆寫入上限大小的記錄碰不到）才會說有記錄沒有比對。Agent 複查的一頁只把記錄讀一次。
 - A context asked with a task no longer says a Knowledge page it matched but had no room for is not relevant; it gives the budget as the reason (#659). / 帶任務讀開工脈絡時，命中但放不下的知識頁不再說「本次不相關」，改成預算限制。
 - While the state of the Knowledge pages is being rebuilt, a finished review no longer counts a page as checked: it is shown as being prepared, and an empty list is not said to mean that no page was affected (#659). / 知識頁狀態重建中時，已完成的審查不再把頁面算成已檢查，改顯示「整理中」；清單是空的也不會說這次審查沒有影響任何知識頁。
 - A Session named both as the parent and among the related Sessions of one finalize is now linked once, as the parent; before, the plain link overwrote it. Links already stored as `related` are not changed, since a mistake cannot be told apart from a choice (#659). / 同一次存檔把同一個工作列為父工作又列在相關工作時，現在只連一次、算父工作；之前會被一般關聯蓋掉。已經存成 `related` 的舊關聯不改，因為分不出是錯誤還是使用者的意思。

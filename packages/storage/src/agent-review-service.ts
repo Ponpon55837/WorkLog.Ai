@@ -43,6 +43,7 @@ import type {
   CancelAgentReviewRequestResult,
   CreateAgentReviewRequestInput,
   CreateAgentReviewRequestResult,
+  KnowledgeCandidateOverlap,
   KnowledgeRecord,
   KnowledgeStatus,
   AgentReviewFailure,
@@ -268,6 +269,15 @@ interface BuiltItem {
   /** The item is not whole: it was cut to fit a page (`fit`). */
   cut?: true;
 }
+
+/** What each decision of a request overlaps, by position, and how far the comparison got. */
+interface DecisionOverlaps {
+  hints: ReadonlyMap<number, KnowledgeCandidateOverlap[]>;
+  scan: ScanCompleteness;
+}
+
+/** Made for the first decision of a page that asks, and shared by the page's batches. */
+type DecisionOverlapsOnce = () => DecisionOverlaps;
 
 const ITEM_TABLES: Record<AgentReviewItemKind, string> = {
   knowledge: "knowledge",
@@ -1126,6 +1136,8 @@ export class AgentReviewService {
         ),
       }) satisfies ContextResult;
     const staleness = stalenessOnce(this.db, [request.projectId]);
+    let compared: DecisionOverlaps | undefined;
+    const decisionOverlaps: DecisionOverlapsOnce = () => (compared ??= this.decisionOverlaps(request));
     const built = new Map<number, BuiltItem>();
     const sessions = new Map<string, AgentReviewSessionContext>();
     const shown = new Set<string>();
@@ -1146,7 +1158,7 @@ export class AgentReviewService {
         )
         .all(request.id, position, batch) as ItemRow[];
       batch *= 2;
-      this.buildItems(request, rows, staleness, built, sessions);
+      this.buildItems(request, rows, { staleness, decisionOverlaps }, built, sessions);
       for (const row of answer.fit ? rows : []) {
         const entry = built.get(row.position)!;
         const item = answer.fit!(entry.item, room - excerptWidth(entry));
@@ -1227,7 +1239,7 @@ export class AgentReviewService {
   private buildItems(
     request: AgentReviewRequest,
     itemRows: readonly ItemRow[],
-    staleness: StalenessOnce,
+    { staleness, decisionOverlaps }: { staleness: StalenessOnce; decisionOverlaps: DecisionOverlapsOnce },
     built: Map<number, BuiltItem>,
     sessionContexts: Map<string, AgentReviewSessionContext>,
   ): void {
@@ -1253,12 +1265,6 @@ export class AgentReviewService {
       if (context) sessionContexts.set(id, context);
     }
 
-    const openDecisions = openIndexes.filter((index) => itemRows[index]!.item_kind === "decision");
-    const { overlaps: decisionHints, scan: decisionScan } = findKnowledgeCandidateOverlaps(
-      this.db,
-      { projectId: request.projectId, requestId: request.id, createdAtOrBefore: nowIso() },
-      openDecisions.map((index) => ({ title: rows.decisions.get(itemRows[index]!.item_id)!.text, body: "" })),
-    );
     const openCandidates = openIndexes.filter((index) => itemRows[index]!.item_kind === "candidate");
     const candidateHints = resolveStoredOverlaps(
       this.db,
@@ -1277,7 +1283,6 @@ export class AgentReviewService {
     const scopeScans = new Map(
       overlapScansOf(this.db, candidateScopes).map((scan, index) => [[...new Set(scopeKeys)][index]!, scan]),
     );
-    const decisionHintByIndex = new Map(openDecisions.map((index, position) => [index, decisionHints[position] ?? []]));
     const candidateByIndex = new Map(
       openCandidates.map((index, position) => [
         index,
@@ -1304,15 +1309,16 @@ export class AgentReviewService {
           item.source_session_id && sessionContexts.has(item.source_session_id) ? item.source_session_id : undefined;
         if (item.item_kind === "decision") {
           const text = bounded(rows.decisions.get(item.item_id)!.text, BODY_LIMIT);
+          const { hints, scan } = decisionOverlaps();
           result = entry(
             {
               ...base,
               ...(sourceSessionId ? { sourceSessionId } : {}),
               text: text.text,
               ...(text.truncated ? { textTruncated: true } : {}),
-              overlaps: decisionHintByIndex.get(index) ?? [],
+              overlaps: hints.get(item.position) ?? [],
             },
-            [decisionScan],
+            [scan],
           );
         } else {
           const candidate = rows.candidates.get(item.item_id)!;
@@ -1342,6 +1348,26 @@ export class AgentReviewService {
       }
       built.set(item.position, result);
     });
+  }
+
+  /**
+   * What the request's decisions overlap. All of them at once (at most `MAX_SNAPSHOT_ITEMS`), as a
+   * comparison reads every record in scope however few decisions ask.
+   */
+  private decisionOverlaps(request: AgentReviewRequest): DecisionOverlaps {
+    const decisions = this.db
+      .prepare(
+        `SELECT i.position, d.text FROM ${SNAPSHOT_ITEMS}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_session_decisions_1", "d")} ON d.id = i.item_id
+         WHERE i.request_id = ? AND i.item_kind = 'decision'`,
+      )
+      .all(request.id) as Array<{ position: number; text: string }>;
+    const { overlaps, scan } = findKnowledgeCandidateOverlaps(
+      this.db,
+      { projectId: request.projectId, requestId: request.id, createdAtOrBefore: nowIso() },
+      decisions.map(({ text }) => ({ title: text, body: "" })),
+    );
+    return { hints: new Map(decisions.map(({ position }, index) => [position, overlaps[index]!])), scan };
   }
 
   private knowledgeContext(
