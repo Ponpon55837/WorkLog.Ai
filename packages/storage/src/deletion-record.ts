@@ -18,18 +18,10 @@ export type Reference = FieldTarget & { kind: "ref" };
 
 /** @internal test-only */
 export const REFERENCES = FIELD_TARGETS.filter((field): field is Reference => field.kind === "ref");
-const PARENTS = groupedBy(
+const PARENTS = groupedBy<FieldTarget, ProjectDataTable>(
   FIELD_TARGETS.filter(({ kind }) => kind === "parent"),
   ({ table }) => table,
 );
-/** What a preference is about, by its kind: it goes with it, and no foreign key says so. */
-const PREFERENCE_SOURCES: Readonly<Record<string, ProjectDataTable>> = {
-  decision: "session_decisions",
-  knowledge: "knowledge",
-  knowledge_page: "knowledge_pages",
-  synthesis: "report_synthesis_requests",
-  backfill: "metadata_backfill_requests",
-};
 /** Given when the row is made and never emptied by a person: a side without the value only lost it. */
 const WRITE_ONCE: ReadonlySet<string> = new Set([
   "knowledge.session_id",
@@ -50,11 +42,11 @@ function groupedBy<Item, Key>(items: Iterable<Item>, keyOf: (item: Item) => Key)
 
 const nameOf = ({ table, column }: Pick<FieldTarget, "table" | "column">) => `${table}.${column}`;
 
-export const referencesOf = (table: ProjectDataTable): readonly Reference[] =>
+const clearableOf = (table: ProjectDataTable): readonly Reference[] =>
   REFERENCES.filter((reference) => reference.table === table);
 
 export const writeOnceColumns = (table: ProjectDataTable): readonly string[] =>
-  referencesOf(table).flatMap((reference) => (WRITE_ONCE.has(nameOf(reference)) ? [reference.column] : []));
+  clearableOf(table).flatMap((reference) => (WRITE_ONCE.has(nameOf(reference)) ? [reference.column] : []));
 
 interface ParentColumn {
   column: string;
@@ -66,11 +58,6 @@ interface ParentColumn {
 function parentsOf(table: ProjectDataTable): readonly ParentColumn[] {
   const named: ParentColumn[] = (PARENTS.get(table) ?? []).map(({ column, target }) => ({ column, target }));
   if (table !== "projects") named.push({ column: "project_id", target: "projects" });
-  if (table === "attention_preferences") {
-    for (const [value, target] of Object.entries(PREFERENCE_SOURCES)) {
-      named.push({ column: "source_id", target, when: { column: "kind", value } });
-    }
-  }
   // The Session's deletion deletes the items about its decisions by this column.
   if (table === "agent_review_request_items") {
     named.push({ column: "source_session_id", target: "sessions", when: { column: "item_kind", value: "decision" } });
@@ -213,7 +200,7 @@ export function* withClearedReferences(
   rows: Iterable<ProjectDataRow>,
 ): Generator<ProjectDataRow> {
   const kept =
-    referencesOf(table).length === 0
+    clearableOf(table).length === 0
       ? []
       : (db.prepare("SELECT id, col, value FROM cleared_refs WHERE tbl = ?").all(table) as Array<{
           id: string;
@@ -258,12 +245,12 @@ export function storableRows(
   table: ProjectDataTable,
   rows: readonly ProjectDataRow[],
 ): (row: ProjectDataRow) => StorableRow {
-  const references = referencesOf(table);
+  const references = clearableOf(table);
   if (references.length === 0 || rows.length === 0) return (row) => ({ row, keep: () => undefined });
   // As SQLite stores a text: a lone surrogate becomes U+FFFD.
   const text = (value: unknown) => Buffer.from(String(value)).toString();
   const place = (id: unknown, projectId: unknown) => JSON.stringify([text(id), text(projectId)]);
-  const here = new Map(
+  const here = new Map<ProjectDataTable, Set<string>>(
     [...groupedBy(references, ({ target }) => target)].map(([target, columns]) => {
       const ids = new Set(rows.flatMap((row) => columns.map(({ column }) => text(row[column] ?? ""))));
       const found = db

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
+import { PROJECT_DATA_CARRIED_TABLES } from "../../packages/core/src/index.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { FIELD_TARGETS, PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fields.js";
 
@@ -9,13 +9,14 @@ const WITHOUT_FOREIGN_KEY = [
   "agent_review_request_items.source_session_id sessions names",
   "knowledge.last_confirmed_session_id sessions derived",
   "knowledge.supersedes_id knowledge ref",
+  "outstanding_item_events.actor_session_id sessions names",
   "void_audit.session_id sessions parent",
 ];
 
 describe("the field table", () => {
   const db = new DatabaseSync(":memory:");
   initializeWorkIntelligenceDatabase(db, ":memory:");
-  const foreignKeys = PROJECT_DATA_TABLES.flatMap((table) =>
+  const foreignKeys = PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
     (
       db
         .prepare(
@@ -28,8 +29,8 @@ describe("the field table", () => {
       .map((key) => ({ table, ...key })),
   );
 
-  it("classifies every exported table", () => {
-    expect(Object.keys(PROJECT_DATA_FIELDS).sort()).toEqual([...PROJECT_DATA_TABLES].sort());
+  it("classifies every table a file carries", () => {
+    expect(Object.keys(PROJECT_DATA_FIELDS).sort()).toEqual([...PROJECT_DATA_CARRIED_TABLES].sort());
   });
 
   it("names exactly the targets the foreign keys name, and the ones without a key", () => {

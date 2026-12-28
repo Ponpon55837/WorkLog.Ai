@@ -1678,8 +1678,7 @@ describe("Work Intelligence MCP server", () => {
     expect(unknownField.isError).toBe(true);
     expect(JSON.stringify(unknownField.content)).toContain("Unknown argument(s)");
 
-    const beforeEvents = store.exportProjectData({ type: "project", projectId: project.id }).tables
-      .outstanding_item_events;
+    const beforeEvents = store.exportProjectData({ projectIds: [project.id] }).tables.outstanding_item_events;
     const proposalInput = {
       requestId: created.request.id,
       idempotencyKey: "mcp-cleanup-submit",
@@ -1739,8 +1738,7 @@ describe("Work Intelligence MCP server", () => {
     expect(store.listOutstandingItems({ projectId: project.id, status: "completed", pageSize: 10 })).toMatchObject({
       items: [expect.objectContaining({ id: itemId, status: "completed" })],
     });
-    const afterEvents = store.exportProjectData({ type: "project", projectId: project.id }).tables
-      .outstanding_item_events;
+    const afterEvents = store.exportProjectData({ projectIds: [project.id] }).tables.outstanding_item_events;
     expect(afterEvents).toHaveLength(beforeEvents.length + 1);
     expect(afterEvents.at(-1)).toMatchObject({
       item_id: itemId,

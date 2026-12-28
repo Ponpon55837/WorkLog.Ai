@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_TABLES,
   type ProjectDataExport,
@@ -16,6 +17,8 @@ import { copyRows } from "../helpers/repro-fixture.js";
 import { withExportColumnsOf } from "../helpers/older-schema-export.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
+import { uncheckedExport } from "../helpers/unchecked-export.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -48,7 +51,7 @@ function total(counts: Record<string, number | undefined>): number {
 }
 
 function rowCounts(bundle: ProjectDataExport): Record<string, number> {
-  return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, bundle.tables[table].length]));
+  return Object.fromEntries(PROJECT_DATA_CARRIED_TABLES.map((table) => [table, bundle.tables[table].length]));
 }
 
 function crossProjectLinkCount(bundle: ProjectDataExport): number {
@@ -61,10 +64,10 @@ function crossProjectLinkCount(bundle: ProjectDataExport): number {
 describe("importing project data with cross-project references", () => {
   it("seeds every project-data table and a cross-project link in both directions", () => {
     const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     expect(Object.keys(projectDataExportTableColumns).sort()).toEqual([...PROJECT_DATA_TABLES].sort());
     expect(
-      PROJECT_DATA_TABLES.filter((table) => bundle.tables[table].length === 0),
+      PROJECT_DATA_TABLES.filter((table) => !store.databaseHandle.prepare(`SELECT 1 FROM ${table}`).get()),
       "every project-data table needs a row so a new table cannot escape the round trip",
     ).toEqual([]);
     expect(crossProjectLinkCount(bundle)).toBe(3);
@@ -75,7 +78,7 @@ describe("importing project data with cross-project references", () => {
 
   it("round-trips an all-project export into an empty database with no conflicts and equal row counts", () => {
     const { store } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     const destination = openStore(":memory:");
 
     for (const strategy of PROJECT_DATA_IMPORT_STRATEGIES) {
@@ -86,7 +89,7 @@ describe("importing project data with cross-project references", () => {
     const result = destination.importProjectData({ bundle });
     expect(total(result.conflicts)).toBe(0);
 
-    const imported = destination.exportProjectData({ type: "all" });
+    const imported = destination.exportProjectData(everyProject(destination));
     expect(rowCounts(imported)).toEqual(rowCounts(bundle));
     expect(crossProjectLinkCount(imported)).toBe(crossProjectLinkCount(bundle));
     expect(imported.tables.session_links.map((link) => link.id).sort()).toEqual(
@@ -98,10 +101,10 @@ describe("importing project data with cross-project references", () => {
     "imports the rest of an all-project export into a database that already holds one project (%s)",
     (strategy) => {
       const { store, projectIds } = seedWorld();
-      const bundle = store.exportProjectData({ type: "all" });
+      const bundle = store.exportProjectData(everyProject(store));
       const destination = openStore(":memory:");
-      destination.importProjectData({ bundle: store.exportProjectData({ type: "project", projectId: projectIds[0] }) });
-      const before = destination.exportProjectData({ type: "all" });
+      destination.importProjectData({ bundle: store.exportProjectData({ projectIds: [projectIds[0]] }) });
+      const before = destination.exportProjectData(everyProject(destination));
       expect(crossProjectLinkCount(before)).toBe(0);
 
       const preview = destination.previewProjectDataImport({ bundle, strategy });
@@ -109,7 +112,7 @@ describe("importing project data with cross-project references", () => {
       const result = destination.importProjectData({ bundle, strategy });
       expect(total(result.conflicts)).toBe(0);
 
-      const imported = destination.exportProjectData({ type: "all" });
+      const imported = destination.exportProjectData(everyProject(destination));
       expect(rowCounts(imported)).toEqual(rowCounts(bundle));
       expect(crossProjectLinkCount(imported)).toBe(crossProjectLinkCount(bundle));
 
@@ -121,33 +124,33 @@ describe("importing project data with cross-project references", () => {
 
   it("exports and imports one project as before: links to a Session outside the project are left out", () => {
     const { store, projectIds, sessionIds } = seedWorld();
-    const full = store.exportProjectData({ type: "all" });
-    const bundle = store.exportProjectData({ type: "project", projectId: projectIds[1] });
+    const full = store.exportProjectData(everyProject(store));
+    const bundle = store.exportProjectData({ projectIds: [projectIds[1]] });
     expect(bundle.tables.session_links).toEqual([]);
     const destination = openStore(":memory:");
     const preview = destination.previewProjectDataImport({ bundle });
     expect(total(preview.conflicts)).toBe(0);
     destination.importProjectData({ bundle });
-    expect(destination.exportProjectData({ type: "all" }).tables.sessions).toHaveLength(sessionIds[1].length);
+    expect(destination.exportProjectData(everyProject(destination)).tables.sessions).toHaveLength(sessionIds[1].length);
     expect(full.tables.session_links.length).toBeGreaterThan(0);
   });
 
-  it("still refuses a single-project file whose link points outside the exported Sessions", () => {
+  it("still refuses a link to a Session that is neither in the file nor here", () => {
     const { store, projectIds, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "project", projectId: projectIds[0] });
+    const bundle = store.exportProjectData({ projectIds: [projectIds[0]] });
     const link = bundle.tables.session_links[0];
     if (!link) throw new Error("Project Alpha has an internal link.");
     link.related_session_id = sessionIds[1][0];
     const preview = openStore(":memory:").previewProjectDataImport({ bundle });
     expect(preview.conflicts.session_links).toBe(1);
     expect(preview.conflictDetails.map((detail) => detail.reason)).toContain(
-      "Session 關聯的兩端都必須包含在匯入範圍內。",
+      "關聯的其中一端 Session 發生衝突或不存在。",
     );
   });
 
   it("still refuses rows that attach one project's history to another project's parent", () => {
     const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     const betaKnowledge = bundle.tables.knowledge.find((item) => item.session_id === sessionIds[1][0]);
     const alphaKnowledge = bundle.tables.knowledge.find((item) => item.supersedes_id !== null);
     const decision = bundle.tables.session_decisions.find((item) => item.session_id === sessionIds[0][0]);
@@ -170,7 +173,7 @@ describe("importing project data with cross-project references", () => {
     const world = seedWorld();
     const { store, sessionIds } = world;
     const db = store.databaseHandle;
-    const knowledge = store.exportProjectData({ type: "all" }).tables.knowledge;
+    const knowledge = store.exportProjectData(everyProject(store)).tables.knowledge;
     const replaced = knowledge.find((item) => knowledge.some((other) => other.supersedes_id === item.id));
     const beta = knowledge.find((item) => item.session_id === sessionIds[1][0]);
     if (!replaced || !beta) throw new Error("The fixture has replaced Alpha Knowledge and cited Beta Knowledge.");
@@ -180,13 +183,13 @@ describe("importing project data with cross-project references", () => {
     db.prepare("UPDATE knowledge SET session_id = 'no-such-session' WHERE id = ?").run(String(beta.id));
     db.exec("PRAGMA foreign_keys = ON");
     // The file the release of schema 59 wrote: its exporter named the columns that schema had.
-    const file = withExportColumnsOf(db, () => store.exportProjectData({ type: "all" }));
+    const file = withExportColumnsOf(db, () => uncheckedExport(db));
     const upgrade = () => {
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db, { timeHashes: null });
       db.exec("COMMIT");
       const row = db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
-      return { bundle: store.exportProjectData({ type: "all" }), report: JSON.parse(row.report) as unknown };
+      return { bundle: store.exportProjectData(everyProject(store)), report: JSON.parse(row.report) as unknown };
     };
     return { ...world, file, upgrade, cleared: [String(replaced.id), String(beta.id)] };
   }
@@ -203,7 +206,7 @@ describe("importing project data with cross-project references", () => {
     expect(preview.knowledgeSessionCleared).toBe(2);
     const result = destination.importProjectData({ bundle: file, expectedPlanDigest: preview.planDigest });
     expect(result.knowledgeSessionCleared).toBe(2);
-    const imported = destination.exportProjectData({ type: "all" });
+    const imported = destination.exportProjectData(everyProject(destination));
     const { bundle: upgraded, report } = upgrade();
     expect(report).toEqual({ knowledgeSessionCleared: 2 });
     // The same Knowledge, the same citations, the same replacement chain and audit on both paths.
@@ -251,7 +254,7 @@ describe("importing project data with cross-project references", () => {
     // Round 9 M1 (`rtg9/lastconf.mjs`): the column names a Session too, and 1.7.31 refused such rows on import.
     const { store, projectIds, sessionIds } = seedWorld();
     const db = store.databaseHandle;
-    const knowledge = store.exportProjectData({ type: "all" }).tables.knowledge;
+    const knowledge = store.exportProjectData(everyProject(store)).tables.knowledge;
     const replaced = knowledge.find((item) => knowledge.some((other) => other.supersedes_id === item.id));
     const beta = knowledge.find((item) => item.project_id === projectIds[1]);
     if (!replaced || !beta) throw new Error("The fixture has replaced Alpha Knowledge and Beta Knowledge.");
@@ -267,10 +270,8 @@ describe("importing project data with cross-project references", () => {
       "UPDATE knowledge SET last_confirmed_session_id = 'no-such-session', last_confirmed_at = ? WHERE id = ?",
     ).run(at, String(beta.id));
     db.exec("PRAGMA foreign_keys = ON");
-    const file = withExportColumnsOf(db, () => store.exportProjectData({ type: "all" }));
-    const alphaFile = withExportColumnsOf(db, () =>
-      store.exportProjectData({ type: "project", projectId: projectIds[0] }),
-    );
+    const file = withExportColumnsOf(db, () => uncheckedExport(db));
+    const alphaFile = withExportColumnsOf(db, () => uncheckedExport(db, [projectIds[0]]));
     const cleared = [String(replaced.id), String(beta.id)];
 
     // (a) The 1.7.x file into a new database: everything imports, both citations and their times are gone.
@@ -279,7 +280,7 @@ describe("importing project data with cross-project references", () => {
     expect(total(preview.conflicts)).toBe(0);
     expect(preview.knowledgeSessionCleared).toBe(2);
     fromFile.importProjectData({ bundle: file });
-    const imported = confirmations(fromFile.exportProjectData({ type: "all" }).tables.knowledge);
+    const imported = confirmations(fromFile.exportProjectData(everyProject(fromFile)).tables.knowledge);
     for (const id of cleared) expect(imported[id]?.slice(1)).toEqual([null, null]);
     // (a') One project's file.
     const fromAlpha = openStore(":memory:");
@@ -293,7 +294,7 @@ describe("importing project data with cross-project references", () => {
     db.exec("COMMIT");
     const report = db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
     expect(JSON.parse(report.report)).toEqual({ knowledgeSessionCleared: 2 });
-    const upgraded = store.exportProjectData({ type: "all" });
+    const upgraded = store.exportProjectData(everyProject(store));
     expect(confirmations(upgraded.tables.knowledge)).toEqual(imported);
     const moved = openStore(":memory:");
     const movedPreview = moved.previewProjectDataImport({ bundle: upgraded });
@@ -302,7 +303,7 @@ describe("importing project data with cross-project references", () => {
     moved.importProjectData({ bundle: upgraded });
     expect(
       moved
-        .exportProjectData({ type: "all" })
+        .exportProjectData(everyProject(moved))
         .tables.knowledge.map((item) => item.id)
         .sort(),
     ).toEqual(knowledge.map((item) => item.id).sort());
@@ -382,13 +383,11 @@ describe("importing project data with cross-project references", () => {
         expect(total(preview.conflicts)).toBe(0);
         expect(preview.knowledgeSessionCleared).toBe(count);
         destination.importProjectData(input);
-        const { tables } = destination.exportProjectData({ type: "all" });
+        const { tables } = destination.exportProjectData(everyProject(destination));
         return held(tables.knowledge, tables.knowledge_feedback);
       });
-    const all = withExportColumnsOf(db, () => store.exportProjectData({ type: "all" }));
-    const perProject = projectIds.map((projectId) =>
-      withExportColumnsOf(db, () => store.exportProjectData({ type: "project", projectId })),
-    );
+    const all = withExportColumnsOf(db, () => uncheckedExport(db));
+    const perProject = projectIds.map((projectId) => withExportColumnsOf(db, () => uncheckedExport(db, [projectId])));
     const removedIn = (projectId: string) =>
       Object.keys(expected).filter(
         (id) =>
@@ -440,7 +439,7 @@ describe("importing project data with cross-project references", () => {
     expect(preview.knowledgeSessionCleared).toBeUndefined();
     const result = destination.importProjectData({ bundle: newer, strategy: "newer-wins" });
     expect(result.knowledgeSessionCleared).toBeUndefined();
-    expect(cleared.map((id) => citations(destination.exportProjectData({ type: "all" }))[id])).toEqual([
+    expect(cleared.map((id) => citations(destination.exportProjectData(everyProject(destination)))[id])).toEqual([
       null,
       sessionIds[1][1],
     ]);
@@ -451,7 +450,7 @@ describe("importing project data with cross-project references", () => {
     // Session's or a citation's. The row's origin cites Alpha (removed); its last confirmation cites that Beta Session
     // (kept). Writing back what SQLite returns for the kept column, rather than leaving it, made it name no Session.
     const { store, projectIds, sessionIds } = seedWorld();
-    const file = structuredClone(store.exportProjectData({ type: "all" }));
+    const file = structuredClone(store.exportProjectData(everyProject(store)));
     const odd = `s\ud800x-${sessionIds[1][0]}`;
     for (const rows of Object.values(file.tables)) {
       for (const row of rows) {
@@ -483,19 +482,19 @@ describe("importing project data with cross-project references", () => {
   it("imports a 1.4-1.7.x single-project file whose Knowledge cites another project's Session the same way", () => {
     const { store, projectIds, cleared } = legacyWorld();
     const file = withExportColumnsOf(store.databaseHandle, () =>
-      store.exportProjectData({ type: "project", projectId: projectIds[0] }),
+      uncheckedExport(store.databaseHandle, [projectIds[0]]),
     );
     const destination = openStore(":memory:");
     const preview = destination.previewProjectDataImport({ bundle: file });
     expect(total(preview.conflicts)).toBe(0);
     expect(preview.knowledgeSessionCleared).toBe(1);
     destination.importProjectData({ bundle: file });
-    expect(citations(destination.exportProjectData({ type: "all" }))[cleared[0]!]).toBeNull();
+    expect(citations(destination.exportProjectData(everyProject(destination)))[cleared[0]!]).toBeNull();
   });
 
   it("still refuses Knowledge whose Session this database holds under another project (an ID clash, not old data)", () => {
     const { store, sessionIds } = seedWorld();
-    const file = store.exportProjectData({ type: "all" });
+    const file = store.exportProjectData(everyProject(store));
     const destination = openStore(":memory:");
     destination.importProjectData({ bundle: file });
     // The same Session ID now belongs to Beta here: the file's Alpha Knowledge citing it is consistent in the file.
@@ -520,7 +519,7 @@ describe("importing project data with cross-project references", () => {
 
   it("does not let a same-ID link move to another owning Session", () => {
     const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     const destination = openStore(":memory:");
     destination.importProjectData({ bundle });
     const moved = structuredClone(bundle);

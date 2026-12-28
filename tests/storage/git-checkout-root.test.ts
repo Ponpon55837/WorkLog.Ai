@@ -186,7 +186,7 @@ describe("a grant is this machine's: export and import (M17)", () => {
     source.store.updateProject(project.id, { status: "tracked" });
     grant(source.store);
     expect(stored(source.store)).toEqual([{ status: "tracked", root: GRANTED, follow: 1 }]);
-    return { source, project, bundle: source.store.exportProjectData({ type: "project", projectId: project.id }) };
+    return { source, project, bundle: source.store.exportProjectData({ projectIds: [project.id] }) };
   }
 
   it("(a) an export names neither grant", () => {

@@ -80,7 +80,7 @@ describe("a report attachment's identity", () => {
 
   it("is kept by export and import, and a voided attachment leaves the report but keeps its id in the Session", () => {
     const { store, projectId, sessionId, ids } = twoAttachments();
-    const bundle = store.exportProjectData({ type: "project", projectId });
+    const bundle = store.exportProjectData({ projectIds: [projectId] });
     const directory = mkdtempSync(join(tmpdir(), "work-intelligence-evidence-identity-import-"));
     tempDirs.push(directory);
     const target = open(join(directory, "target.sqlite"));

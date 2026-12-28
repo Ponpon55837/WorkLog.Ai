@@ -11,7 +11,7 @@
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -50,7 +50,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -112,7 +112,7 @@ repair-instants 選項：
 用法：
   pnpm db:export <檔案>                     把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]               匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]  匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]  匯出選的專案為可攜式 JSON（--project 可重複）
 
 export 選項：
   --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
@@ -176,7 +176,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   work-intelligence db backups --delete <檔名>                               確認後刪除一份備份
   work-intelligence db export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   work-intelligence db export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  work-intelligence db export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  work-intelligence db export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   work-intelligence db import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   work-intelligence db restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   work-intelligence track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -224,7 +224,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -278,7 +278,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 用法：
   pnpm db:export <檔案>                     把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]               匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]  匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]  匯出選的專案為可攜式 JSON（--project 可重複）
 
 export 選項：
   --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
@@ -300,7 +300,7 @@ export 選項：
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -345,7 +345,7 @@ doctor 已記錄最近一次維護結果。
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -386,7 +386,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -428,7 +428,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -470,7 +470,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -512,7 +512,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -554,7 +554,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -603,7 +603,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -644,7 +644,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -685,7 +685,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -726,7 +726,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -797,7 +797,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -848,7 +848,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -889,7 +889,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -932,7 +932,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -978,7 +978,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1019,7 +1019,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1060,7 +1060,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1101,7 +1101,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1128,7 +1128,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
 ## cli export --out=a.json --out=b.json -> 1
-[stderr] 錯誤：--project 與 --out 各只能指定一次。
+[stderr] 錯誤：--out 只能指定一次。
 
 用法：
   pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
@@ -1142,7 +1142,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1183,7 +1183,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1228,7 +1228,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1269,7 +1269,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1310,7 +1310,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1351,7 +1351,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1392,7 +1392,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1433,7 +1433,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1488,7 +1488,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1542,6 +1542,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 將以匯入資料更新 6 筆、保留本機較新 6 筆、知識頁版本重新編號 6 筆。
 取代本機過時決策：6 筆（以 Session 摘要的決策為準）
 進行中的請求：1 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。
+1.8 起不再匯入的資料：2 筆不帶入（report_summaries 2）。報告可以重新產生；要保留手動改過的報告，請改用完整備份還原。
 專案慣例：1 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。
 規則分岔：匯入後有 1 筆 Knowledge 被不只一條規則取代；這些規則都保留有效，請到待處理清單決定。
 Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。
@@ -1567,6 +1568,7 @@ Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，
 將以匯入資料更新 6 筆、保留本機較新 6 筆、知識頁版本重新編號 6 筆。
 取代本機過時決策：6 筆（以 Session 摘要的決策為準）
 進行中的請求：1 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。
+1.8 起不再匯入的資料：2 筆不帶入（report_summaries 2）。報告可以重新產生；要保留手動改過的報告，請改用完整備份還原。
 專案慣例：1 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。
 規則分岔：匯入後有 1 筆 Knowledge 被不只一條規則取代；這些規則都保留有效，請到待處理清單決定。
 Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。
@@ -1595,7 +1597,7 @@ Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
@@ -1636,7 +1638,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   pnpm db:backups --delete <檔名>                               確認後刪除一份備份
   pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
   pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
-  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:export --project <名稱或 id> [選項]                      匯出選的專案為可攜式 JSON（--project 可重複）
   pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
   pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
   pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中

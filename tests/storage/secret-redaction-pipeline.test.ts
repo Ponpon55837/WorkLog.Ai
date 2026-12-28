@@ -15,6 +15,7 @@ import { REDACTABLE_FIELDS, redactRow } from "../../packages/storage/src/project
 import { redactCallerName, redactText } from "../../packages/storage/src/secret-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // Fictional data only; credential-shaped text is joined at runtime. Every write API stores each field as its own
 // document: bait split across two fields must not mask either field, and every stored row must already be what
@@ -566,7 +567,7 @@ describe("caller text on every Session write path", () => {
     expect(imported).toMatchObject({ outcome: "imported", failures: [], skipped: [] });
     expect(pending()).toBe(0);
 
-    const exported = store.exportProjectData({ type: "all" });
+    const exported = store.exportProjectData(everyProject(store));
     const portable = JSON.stringify(exported, (key, value: unknown) =>
       key === "source_path" || key === "external_session_id" ? undefined : value,
     );
@@ -576,7 +577,7 @@ describe("caller text on every Session write path", () => {
       expect(JSON.stringify(store.getSessionById(sessionId))).not.toContain(token);
     }
     const counts = (bundle: typeof exported) => bundle.tables.sessions.map((session) => session.redaction_count);
-    expect(counts(store.exportProjectData({ type: "all" }))).toEqual(counts(exported));
+    expect(counts(store.exportProjectData(everyProject(store)))).toEqual(counts(exported));
   });
 
   it("keeps a path as written, still matching its file", () => {

@@ -13,6 +13,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -844,7 +845,7 @@ describe("Agent review verdicts", () => {
     expect(replay.results).toEqual(first.results);
     expect(replay.duplicate).toBe(true);
     expect(JSON.stringify(fixture.db.prepare("SELECT * FROM agent_review_submissions").all())).not.toContain(token);
-    expect(JSON.stringify(fixture.store.exportProjectData({ type: "all" }))).not.toContain(token);
+    expect(JSON.stringify(fixture.store.exportProjectData(everyProject(fixture.store)))).not.toContain(token);
   });
 
   it("replays an identical submission and rejects the same key with another payload", () => {
@@ -1206,7 +1207,7 @@ describe("Agent review data lifecycle", () => {
       decisionVerdict(decisionIds[0]!, "confirm"),
       decisionVerdict(decisionIds[1]!, "confirm"),
     ]);
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(bundle.tables.agent_review_requests).toHaveLength(1);
     expect(bundle.tables.agent_review_submissions).toHaveLength(1);
     expect(bundle.tables.agent_review_request_items).toHaveLength(2);
@@ -1219,7 +1220,7 @@ describe("Agent review data lifecycle", () => {
     expect(target.importProjectData(input).conflicts).toEqual(
       expect.not.objectContaining({ agent_review_requests: 1 }),
     );
-    const imported = target.exportProjectData({ type: "all" });
+    const imported = target.exportProjectData(everyProject(target));
     expect(imported.tables.agent_review_requests).toHaveLength(1);
     expect(imported.tables.agent_review_request_items).toHaveLength(2);
     const decision = imported.tables.session_decisions.find((row) => row.id === decisionIds[0]);

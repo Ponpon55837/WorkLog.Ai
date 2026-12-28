@@ -217,7 +217,7 @@ describe("1. the operation decides what a write may hide", () => {
     f.db.prepare("UPDATE session_diagrams SET source = ? WHERE title = 'Arch'").run(arch);
     f.db.prepare("UPDATE session_diagrams SET kind = 'mermaid', source = ? WHERE title = 'Flow'").run(flow);
     f.db.prepare("UPDATE sessions SET summary = ? WHERE id = ?").run(`Old ${NOTE}`, made.session.id);
-    const bundle = f.store.exportProjectData({ type: "project", projectId: owner.id });
+    const bundle = f.store.exportProjectData({ projectIds: [owner.id] });
     const exported = JSON.stringify(bundle);
     expect(exported.split("synthetic vault phrase tango-7741").length - 1).toBe(4);
     expect(exported).not.toContain(token);

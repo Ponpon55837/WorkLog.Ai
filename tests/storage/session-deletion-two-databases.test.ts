@@ -59,10 +59,7 @@ function finalize(on: Machine, key: string): string {
 
 function exportFile(from: Machine, projectId: string, strategy: ProjectDataImportStrategy, name: string) {
   const path = join(from.directory, `${name}.json`);
-  writeFileSync(
-    path,
-    JSON.stringify({ bundle: from.store.exportProjectData({ type: "project", projectId }), strategy }),
-  );
+  writeFileSync(path, JSON.stringify({ bundle: from.store.exportProjectData({ projectIds: [projectId] }), strategy }));
   return path;
 }
 
@@ -121,10 +118,6 @@ function seedChildren(a: Machine, projectId: string, sessionId: string, keptId: 
     `INSERT INTO agent_review_request_items (id, request_id, project_id, item_kind, item_id, source_session_id, position, fingerprint)
      VALUES ('review-item', 'review-request', ?, 'decision', ?, ?, 0, ?)`,
   ).run(projectId, decision.id, sessionId, "c".repeat(64));
-  db.prepare(
-    `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
-     VALUES ('attention-1', ?, 'decision', ?, '${"a".repeat(64)}', 'hidden', 1, ?)`,
-  ).run(projectId, decision.id, AT);
   const item = db.prepare("SELECT id FROM outstanding_items WHERE source_session_id = ?").get(keptId) as { id: string };
   db.prepare(
     `INSERT INTO outstanding_item_events (id, item_id, project_id, from_status, to_status, source, actor_session_id, created_at)
@@ -195,7 +188,6 @@ describe("importing between two independent databases after a Session was perman
         sessions: 1,
         session_decisions: 1,
         agent_review_request_items: 1,
-        attention_preferences: 1,
         outstanding_items: 1,
       });
       expect(preview.conflicts.knowledge ?? 0).toBe(0);
@@ -206,7 +198,6 @@ describe("importing between two independent databases after a Session was perman
         expect.arrayContaining([
           expect.objectContaining({ table: "sessions", category: "deleted", count: 1, sampleIds: [sessionId] }),
           expect.objectContaining({ table: "agent_review_request_items", category: "deleted" }),
-          expect.objectContaining({ table: "attention_preferences", category: "deleted" }),
           expect.objectContaining({ table: "session_decisions", category: "deleted" }),
         ]),
       );

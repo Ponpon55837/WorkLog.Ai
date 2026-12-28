@@ -12,6 +12,7 @@ import { OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION } from "../../packages/storage/
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659: a file is judged by its version before anything else in it, wherever its keys stand. Synthetic data only.
 
@@ -62,7 +63,7 @@ function refusal(path: ImportPath, bundle: ProjectDataExport): string | undefine
 
 beforeAll(() => {
   const seeded = seedProjectDataWorld(directory);
-  world = seeded.store.exportProjectData({ type: "all" });
+  world = seeded.store.exportProjectData(everyProject(seeded.store));
   seeded.store.close();
   store = new WorkIntelligenceStore(":memory:");
 });

@@ -674,7 +674,7 @@ class ProjectDataImportStreamReader {
     let totalRows = 0;
     for (const state of this.tableStates.values()) totalRows += state.count;
     checkProjectDataBundleSummary(
-      { totalRows, scope: data.bundle.scope, hasProject: (id) => projects?.ids.has(id) === true },
+      { totalRows, scope: data.bundle.scope, projectIds: projects?.ids ?? new Set() },
       (issue) => {
         throw invalidFormat({ ...issue, path: ["bundle", ...issue.path] });
       },

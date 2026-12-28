@@ -6,6 +6,7 @@ import type { ContextResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { indexSearch } from "../helpers/build-projections.js";
 import { sizedRoot } from "../helpers/sized-root.js";
+import { everyProject } from "../helpers/every-project.js";
 
 type Context = Extract<ContextResult, { outcome: "context" }>;
 
@@ -256,7 +257,7 @@ describe("context pending column", () => {
     expect(changes()).toBe(before);
 
     const copy = openStore();
-    copy.importProjectData({ bundle: made.store.exportProjectData({ type: "all" }), remap: [] });
+    copy.importProjectData({ bundle: made.store.exportProjectData(everyProject(made.store)), remap: [] });
     for (const project of [first, second]) copy.updateProject(project.id, { status: "tracked" });
     check(copy);
 

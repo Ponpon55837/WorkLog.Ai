@@ -54,7 +54,7 @@ describe("project repository URL", () => {
   it("travels with portable exports, and an unsafe imported URL is dropped", () => {
     const { store, project } = setup();
     store.updateProject(project.id, { repositoryUrl: "https://github.com/owner/apiary" });
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     expect(bundle.tables.projects[0]?.repository_url).toBe("https://github.com/owner/apiary");
 
     const destination = new WorkIntelligenceStore(":memory:");

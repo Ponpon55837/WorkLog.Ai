@@ -8,6 +8,7 @@ import { SessionContentTimeError } from "../../packages/storage/src/session-cont
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 /*
  * C is the compared columns of a Session and its decision rows. A write of its own dates the content when C changed and
@@ -45,7 +46,7 @@ const version = (store: WorkIntelligenceStore, id: string) => {
   return String(stored.content_updated_at ?? stored.updated_at);
 };
 const exportOf = (store: WorkIntelligenceStore): ProjectDataExport =>
-  structuredClone(store.exportProjectData({ type: "all" }));
+  structuredClone(store.exportProjectData(everyProject(store)));
 
 /** Two computers holding the same two Sessions of one fictional project. */
 function computers() {

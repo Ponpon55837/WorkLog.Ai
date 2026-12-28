@@ -8,6 +8,7 @@ import { BOUNDED_MESSAGE_UNITS, type ProjectDataExport } from "../../packages/co
 import { MAX_PROJECT_DATA_VALUE_LENGTH } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 type Rows = Array<Record<string, unknown>>;
 
@@ -26,7 +27,7 @@ function exportedBundle(sessions: number): ProjectDataExport {
       events: [{ type: "execution", summary: `Synthetic event ${index}` }],
     });
   }
-  return source.exportProjectData({ type: "all" });
+  return source.exportProjectData(everyProject(source));
 }
 
 const rowsOf = (bundle: ProjectDataExport, table: string): Rows =>

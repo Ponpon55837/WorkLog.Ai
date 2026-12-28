@@ -19,6 +19,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { buildProjections } from "../helpers/build-projections.js";
 import { world, type World } from "../helpers/file-history-world.js";
 import { all, run } from "../helpers/projector-toy.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const worlds: World[] = [];
 afterEach(() => {
@@ -597,7 +598,9 @@ describe("file history over the path tables: the longest path a write takes (#59
   it("finds one an import brought", () => {
     const from = setup();
     from.finalize([lower]);
-    const bundle = JSON.parse(JSON.stringify(from.w.store.exportProjectData({ type: "all" }))) as ProjectDataExport;
+    const bundle = JSON.parse(
+      JSON.stringify(from.w.store.exportProjectData(everyProject(from.w.store))),
+    ) as ProjectDataExport;
     const to = world();
     worlds.push(to);
     to.store.importProjectData({ bundle, strategy: "newer-wins" });

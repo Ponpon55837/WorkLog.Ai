@@ -11,6 +11,7 @@ import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { compareRanks, snapshotRanked } from "../helpers/version-rank.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -713,7 +714,7 @@ describe("a decision that leaves the list on both computers", () => {
     stores.push(second);
     const secondDb = (second as unknown as { db: DatabaseSync }).db;
     const options = { strategy: "newer-wins" as const };
-    importThrough(path, second, store.exportProjectData({ type: "all" }), options);
+    importThrough(path, second, store.exportProjectData(everyProject(store)), options);
     second.updateProject(projectId, { status: "tracked" });
     tick();
     const decisionId = second.getSessionDetail(sessionId)!.decisions![0]!.id;
@@ -730,7 +731,7 @@ describe("a decision that leaves the list on both computers", () => {
     });
     tick();
     store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true });
-    const [here, there] = [store, second].map((side) => side.exportProjectData({ type: "all" }));
+    const [here, there] = [store, second].map((side) => side.exportProjectData(everyProject(side)));
     importThrough(path, store, there!, options);
     importThrough(path, second, here!, options);
     const rows = (side: DatabaseSync) =>
@@ -853,7 +854,7 @@ describe("the remaining public writes", () => {
       return () => store.updateAttentionPreference(intent);
     };
     step(fixture, "hide pointer", [], prefer("hide"));
-    step(fixture, "restore pointer", ["attention_preferences"], prefer("restore"));
+    step(fixture, "restore pointer", [], prefer("restore"));
   });
 
   it("backfill read and apply, report read and save", () => {
@@ -1022,7 +1023,7 @@ describe("an overturned review", () => {
     const items = reviewed(fixture);
     tick();
     items.submit(items.open());
-    const older = store.exportProjectData({ type: "project", projectId });
+    const older = store.exportProjectData({ projectIds: [projectId] });
     items.overturn("decision", items.decisionId);
     items.overturn("candidate", items.candidateId);
     const state = () => ({

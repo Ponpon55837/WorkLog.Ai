@@ -139,7 +139,7 @@ describe("idempotency keys belong to one owner (#660)", () => {
     const source = from.project("source");
     const exported = from.store.finalizeSession(input(source.root, "shared", "Imported summary."));
     if (exported.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-    const bundle = from.store.exportProjectData({ type: "project", projectId: source.id });
+    const bundle = from.store.exportProjectData({ projectIds: [source.id] });
 
     const into = fixture();
     const holder = into.project("holder");

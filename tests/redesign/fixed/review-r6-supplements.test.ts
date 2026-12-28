@@ -7,6 +7,7 @@ import type { ContextResult } from "../../../packages/core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { fixture } from "../../helpers/repro-fixture.js";
+import { everyProject } from "../../helpers/every-project.js";
 
 const targets: WorkIntelligenceStore[] = [];
 
@@ -32,7 +33,7 @@ function importedTriangle(relationAB: "related" | "continues") {
   if (a.outcome !== "finalized") throw new Error("Could not finalize a.");
   f.store.linkSessions({ sessionId: a.session.id, relatedSessionId: b, relation: relationAB, linked: true });
   f.store.linkSessions({ sessionId: a.session.id, relatedSessionId: c, relation: "related", linked: true });
-  const bundle = f.store.exportProjectData({ type: "all" });
+  const bundle = f.store.exportProjectData(everyProject(f.store));
   const ab = bundle.tables.session_links.find((row) => row.related_session_id === b)!;
   const ac = bundle.tables.session_links.find((row) => row.related_session_id === c)!;
   bundle.tables.session_links = [

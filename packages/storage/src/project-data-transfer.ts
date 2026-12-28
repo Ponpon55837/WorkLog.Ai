@@ -3,8 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   isSafeRepositoryUrl,
   KNOWLEDGE_CONVENTION_LIMIT,
+  PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_TABLES,
-  serializeReportCalendar,
+  PROJECT_DATA_TABLES_NOT_CARRIED,
+  type ProjectDataCarriedTable,
   type ProjectDataCounts,
   type ProjectDataExport,
   type ProjectDataAutoRemap,
@@ -34,13 +36,6 @@ import type { BackupRetentionOptions } from "./backup.js";
 import { parseStoredSections, sectionsText } from "./knowledge-page-row.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import {
-  REPORT_GROUP_COLUMNS,
-  legacyReportReplacements,
-  legacyReportRequest,
-  reportCalendarKey,
-  reportReplacementId,
-} from "./report-versions.js";
-import {
   buildProjectDataExport,
   ProjectDataTransferError,
   readProjectDataRows,
@@ -58,11 +53,12 @@ import {
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
+import { linksOfSelection } from "./project-data-import-links.js";
+import { ImportParents, parentIssue } from "./project-data-import-parents.js";
+import { UNAVAILABLE_KNOWLEDGE_REASON } from "./project-data-references.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
-import { FIELD_TARGETS } from "./project-data-fields.js";
 import {
   projectsDeletedHere,
-  referencesOf,
   returnReferences,
   storableRows,
   takeBackProject,
@@ -108,7 +104,11 @@ import {
   standsInDoubt,
   storedSameReport,
 } from "./knowledge-feedback.js";
-import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
+import {
+  clearFileForeignConfirmations,
+  clearFileForeignSessionCitations,
+  KNOWLEDGE_CITATION_RULE_COLUMNS,
+} from "./knowledge-own-session.js";
 import { archiveKnowledge, withdrawConventionsInDoubt, supersededKnowledge } from "./knowledge-service.js";
 import { MIGRATION_77_SESSION_CLASSES } from "./schema-migrations.js";
 import { sameDecisions } from "./session-content-time.js";
@@ -136,7 +136,7 @@ import { DELETION_RECORD_VERSION, LATEST_SCHEMA_VERSION } from "./schema-migrati
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
 
 /** @internal test-only */
-export const TABLE_ORDER: readonly ProjectDataTable[] = [
+export const TABLE_ORDER: readonly ProjectDataCarriedTable[] = [
   "projects",
   // Before the decisions and candidates that cite a request in review_request_id.
   "agent_review_requests",
@@ -154,12 +154,6 @@ export const TABLE_ORDER: readonly ProjectDataTable[] = [
   "knowledge_feedback",
   "knowledge_candidate_requests",
   "knowledge_candidates",
-  "report_synthesis_requests",
-  "report_summaries",
-  "report_summary_replacements",
-  "report_presentations",
-  "attention_preferences",
-  "metadata_backfill_requests",
   "session_summary_updates",
   "session_work_summary_updates",
   "outstanding_items",
@@ -180,10 +174,6 @@ export const UNIQUE_FIELDS: Partial<Record<ProjectDataTable, readonly (readonly 
   sessions: [["idempotency_key"]],
   evidence: [["session_id", "kind", "reference"]],
   knowledge: [["project_id", "idempotency_key"]],
-  report_synthesis_requests: [["idempotency_key"]],
-  report_presentations: [["summary_id", "revision"]],
-  attention_preferences: [["project_id", "kind", "source_id"]],
-  metadata_backfill_requests: [["idempotency_key"]],
   session_summary_updates: [["idempotency_key"]],
   session_work_summary_updates: [["idempotency_key"]],
   outstanding_items: [["source_session_id", "position", "id"]],
@@ -258,7 +248,6 @@ const IMMUTABLE_PARENT_COLUMNS: Partial<Record<ProjectDataTable, readonly string
   session_decisions: ["session_id"],
   session_diagrams: ["session_id"],
   knowledge_candidates: ["request_id"],
-  report_summaries: ["request_id"],
   outstanding_items: ["source_session_id"],
   outstanding_cleanup_request_items: ["request_id", "item_id", "source_session_id"],
   outstanding_cleanup_proposals: ["request_id", "request_item_id"],
@@ -283,10 +272,6 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   knowledge_feedback: ["reversed_at"],
   // The whole row: it is merged with the row its pair has here.
   session_links: projectDataExportTableColumns.session_links,
-  // Read before the plan: the calendar is validated and its key computed, and a request without one is converted.
-  report_synthesis_requests: ["time_zone", "calendar_json", "calendar_key", "failure_reason"],
-  report_summaries: ["calendar_key"],
-  report_summary_replacements: ["calendar_key"],
   // Read and written by the rule that removes a citation of another project's Session, whatever else reads them.
   knowledge: KNOWLEDGE_CITATION_RULE_COLUMNS,
 };
@@ -323,13 +308,6 @@ const PLANNER_VALUE_COLUMNS: ReadonlySet<string> = new Set([
   "target_status",
   "review_status",
   "to_status",
-  "scope_type",
-  "source_session_ids_json",
-  "period",
-  "range_from",
-  "range_to",
-  "state",
-  "snoozed_until",
   "redaction_count",
   "source",
 ]);
@@ -341,14 +319,8 @@ const CONFLICT_GROUP_SAMPLE_LIMIT = 5;
 const FORK_REASON = "匯入後會有多條規則取代這一筆，它們都保留有效，請到待處理清單決定。";
 const OPPOSED_REASON =
   "兩台電腦對這組規則的決定相反，這一組這次不匯入。請在其中一台封存或恢復後再匯入。 The two computers decided opposite things about this group of rules, so it was not imported. Archive or restore one of them on either computer, then import again.";
-const UNAVAILABLE_KNOWLEDGE_REASON = "關聯的 Knowledge 發生衝突或不存在。";
-const PARENT_OTHER_PROJECT_REASON = "上層資料屬於另一個專案。";
-const VOID_SESSION_MISMATCH_REASON = "作廢紀錄的 Session 與它的目標所屬的 Session 不一致。";
-const REVIEW_SESSION_MISMATCH_REASON = "Agent 審查項目的來源 Session 與它引用的決策所屬的 Session 不一致。";
 const MISSING_PROJECT_REASON = "所屬專案不在匯入檔中。";
 const MISSING_SESSION_REASON = "所屬 Session 不在匯入檔中。";
-const MISSING_REQUEST_REASON = "報告所屬的請求不在匯入檔中。";
-const MISSING_SUMMARY_REASON = "報告呈現的原始版本不在匯入檔中。";
 const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加回。";
 const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
 /** Why a row of the file is not imported, by the deleted row it is or belonged to. */
@@ -570,6 +542,7 @@ interface TransferPlan {
   instantsRewritten: number;
   knowledgeSessionCleared: number;
   openRequestsNotCarried: ProjectDataCounts;
+  notCarried: ProjectDataCounts;
   pages: PagePlan;
   digest: string;
 }
@@ -583,10 +556,10 @@ function emptyCounts(): Record<ProjectDataTable, number> {
   return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, 0])) as Record<ProjectDataTable, number>;
 }
 
-function emptyRows(): Record<ProjectDataTable, PlannedRow[]> {
+function emptyTables<Row>(): Record<ProjectDataTable, Row[]> {
   return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, []])) as unknown as Record<
     ProjectDataTable,
-    PlannedRow[]
+    Row[]
   >;
 }
 
@@ -620,143 +593,23 @@ function dropDeletedConfirmations(
   );
 }
 
-function citesAnySession(value: ProjectDataValue | undefined, sessionIds: ReadonlySet<string>): boolean {
-  if (typeof value !== "string") return false;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) && parsed.some((id) => typeof id === "string" && sessionIds.has(id));
-  } catch {
-    return false;
-  }
-}
-
-/** A row's report group, as one comparable text. */
-function reportGroupKey(row: ProjectDataRow): string {
-  return JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => row[column] ?? null));
-}
-
-/** What a request's id stands for on every machine. Its project may be mapped to another local id. */
-const REPORT_DATE_COLUMNS = ["period", "range_from", "range_to"] as const;
-
-/** The part of a report group a version or record takes from its request as the file holds both; the key is derived. */
-function reportScopeKey(row: ProjectDataRow): string {
-  return JSON.stringify(
-    REPORT_GROUP_COLUMNS.filter((column) => column !== "calendar_key").map((column) => row[column] ?? null),
+/** How many rows of the kinds no import takes the file holds. */
+function countNotCarried(tables: ProjectDataExport["tables"]): ProjectDataCounts {
+  return Object.fromEntries(
+    PROJECT_DATA_TABLES_NOT_CARRIED.flatMap((table) => {
+      const count = tables[table]?.length ?? 0;
+      return count > 0 ? [[table, count]] : [];
+    }),
   );
 }
 
-/**
- * The report rows of a file as this version stores them, before the scope is chosen. A request's calendar is stored as
- * the one serialiser writes it and its key is computed from it; a request without a calendar is converted as the
- * upgrade converts it (`legacyReportRequest`). A summary takes its request's calendar key (the file's request, else
- * the local one). A record of the file takes the calendar key of the version that wrote it (`replaced_by_id`, else the
- * replaced one). A summary whose period, dates or project differ from its request's, or a record whose differ from a
- * version it names, refuses the whole file: accept(row) <=> row.c = parent.c for every group column but the derived
- * key. A request stored here under the same id with other dates refuses it too: whichever of the two the import kept,
- * summaries of the other would no longer match it. A file that still carries 1.7's `is_current` flag gets, per group of its own summaries, the records the upgrade
- * writes (`legacyReportReplacements`), and the flag is dropped. No input row is changed.
- */
-function normalizeReportRows(db: DatabaseSync, bundle: ProjectDataExport): ProjectDataExport {
-  const requests = bundle.tables.report_synthesis_requests.map((row): ProjectDataRow => {
-    if (row.calendar_json === null || row.calendar_json === undefined) return legacyReportRequest(row);
-    const text = serializeReportCalendar(JSON.parse(String(row.calendar_json)) as number[]);
-    return { ...row, calendar_json: text, calendar_key: reportCalendarKey(text) };
-  });
-  const fileKeys = new Map(requests.map((row) => [String(row.id), row.calendar_key ?? null]));
-  const scopes = new Map(requests.map((row) => [String(row.id), reportScopeKey(row)]));
-  const local = db
-    .prepare(
-      `SELECT id, ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_synthesis_requests
-       WHERE id IN (SELECT value FROM json_each(?))`,
-    )
-    .all(
-      JSON.stringify([
-        ...new Set([...fileKeys.keys(), ...bundle.tables.report_summaries.map((row) => String(row.request_id))]),
-      ]),
-    ) as Array<ProjectDataRow & { id: string; calendar_key: string | null }>;
-  const localKeys = new Map(local.map((row) => [row.id, row.calendar_key]));
-  const fileRequests = new Map(requests.map((row) => [String(row.id), row]));
-  for (const row of local) {
-    const inFile = fileRequests.get(row.id);
-    if (!inFile) scopes.set(row.id, reportScopeKey(row));
-    else if (REPORT_DATE_COLUMNS.some((column) => inFile[column] !== row[column]))
-      throw new ProjectDataTransferError(
-        "invalid_input",
-        `報告請求 ${row.id} 的期間或日期範圍與本機同一筆請求不同；沒有匯入任何資料。`,
-      );
-  }
-  for (const row of bundle.tables.report_summaries) {
-    const scope = scopes.get(String(row.request_id));
-    if (scope !== undefined && scope !== reportScopeKey(row))
-      throw new ProjectDataTransferError(
-        "invalid_input",
-        `報告摘要 ${String(row.id)} 的期間、日期範圍或專案與它的請求 ${String(row.request_id)} 不同；沒有匯入任何資料。`,
-      );
-  }
-  const legacyGroups = new Map<
-    string,
-    Array<{ id: string; created_at: string; is_current: number; row: ProjectDataRow }>
-  >();
-  const summaries = bundle.tables.report_summaries.map((row): ProjectDataRow => {
-    const { is_current: flag, ...rest } = row;
-    const requestId = String(row.request_id);
-    const converted = { ...rest, calendar_key: fileKeys.get(requestId) ?? localKeys.get(requestId) ?? null };
-    if (flag !== undefined) {
-      // The 1.7 conversion reads the file alone: the group's key is its file request's.
-      const groupRow = { ...converted, calendar_key: fileKeys.get(requestId) ?? null };
-      const key = reportGroupKey(groupRow);
-      const entry = { id: String(row.id), created_at: String(row.created_at), is_current: Number(flag), row: groupRow };
-      const members = legacyGroups.get(key);
-      if (members) members.push(entry);
-      else legacyGroups.set(key, [entry]);
-    }
-    return converted;
-  });
-  const versions = new Map(summaries.map((row) => [String(row.id), row]));
-  const records = bundle.tables.report_summary_replacements.map((record): ProjectDataRow => {
-    const named = [record.replaced_by_id, record.replaced_id].flatMap((id): ProjectDataRow[] => {
-      const version = versions.get(String(id));
-      return version ? [version] : [];
-    });
-    const differing = named.find((version) => reportScopeKey(version) !== reportScopeKey(record));
-    if (differing)
-      throw new ProjectDataTransferError(
-        "invalid_input",
-        `報告取代紀錄 ${String(record.id)} 的期間、日期範圍或專案與它指向的版本 ${String(differing.id)} 不同；沒有匯入任何資料。`,
-      );
-    // A version whose request is unknown has no key to give.
-    const writer = named.find((version) => scopes.has(String(version.request_id)));
-    return writer ? { ...record, calendar_key: writer.calendar_key ?? null } : record;
-  });
-  const recordIds = new Set(records.map((row) => String(row.id)));
-  for (const members of legacyGroups.values()) {
-    for (const record of legacyReportReplacements(members)) {
-      const id = reportReplacementId(record.replaced_id, record.replaced_by_id);
-      if (recordIds.has(id)) continue;
-      recordIds.add(id);
-      records.push({
-        id,
-        replaced_id: record.replaced_id,
-        replaced_by_id: record.replaced_by_id,
-        ...Object.fromEntries(REPORT_GROUP_COLUMNS.map((column) => [column, members[0]!.row[column] ?? null])),
-      });
-    }
-  }
-  return {
-    ...bundle,
-    tables: {
-      ...bundle.tables,
-      report_synthesis_requests: requests,
-      report_summaries: summaries,
-      report_summary_replacements: records,
-    },
-  };
-}
+type FileRows = Record<ProjectDataTable, ProjectDataRow[]>;
 
 function bundleForScope(
+  db: DatabaseSync,
   bundle: ProjectDataExport,
   projectId?: string,
-): { bundle: ProjectDataExport; missingParents: MissingParentRow[] } {
+): { tables: FileRows; missingParents: MissingParentRow[] } {
   const selectedIds = new Set(
     (projectId ? [projectId] : bundle.tables.projects.map((project) => String(project.id))).filter(
       (id) => id.length > 0,
@@ -765,24 +618,19 @@ function bundleForScope(
   if (selectedIds.size === 0) {
     throw new ProjectDataTransferError("invalid_bundle", "匯入檔中沒有可匯入的專案。");
   }
-  if (bundle.scope.type === "project" && !selectedIds.has(bundle.scope.projectId)) {
-    throw new ProjectDataTransferError("invalid_bundle", "所選專案不在這份單一專案匯出檔中。");
-  }
   const selectedProjects = bundle.tables.projects.filter((project) => selectedIds.has(String(project.id)));
   if (selectedProjects.length !== selectedIds.size) {
     throw new ProjectDataTransferError("invalid_bundle", "所選專案不在匯入檔中。");
   }
 
   const missingParents: MissingParentRow[] = [];
-  const missingRows = new Set<ProjectDataRow>();
   const reportMissing = (table: ProjectDataTable, row: ProjectDataRow, reason: string): void => {
     missingParents.push({ table, row, reason });
-    missingRows.add(row);
   };
   const fileProjectIds = new Set(bundle.tables.projects.map((project) => String(project.id)));
   const unselectedProject = (id: ProjectDataValue | undefined) =>
     fileProjectIds.has(String(id)) && !selectedIds.has(String(id));
-  const byProject = (table: ProjectDataTable): ProjectDataRow[] =>
+  const byProject = (table: ProjectDataCarriedTable): ProjectDataRow[] =>
     bundle.tables[table].filter((row) => {
       if (selectedIds.has(String(row.project_id))) return true;
       if (!unselectedProject(row.project_id)) reportMissing(table, row, MISSING_PROJECT_REASON);
@@ -802,57 +650,15 @@ function bundleForScope(
       if (!unselectedSession(row.session_id)) reportMissing(table, row, MISSING_SESSION_REASON);
       return false;
     });
-  const byRequestScope = (table: "report_synthesis_requests" | "metadata_backfill_requests"): ProjectDataRow[] =>
-    bundle.tables[table].filter((item) => {
-      if (item.scope_type === "all") {
-        return projectId === undefined || citesAnySession(item.source_session_ids_json, sessionIds);
-      }
-      if (selectedIds.has(String(item.project_id))) return true;
-      if (!unselectedProject(item.project_id)) {
-        reportMissing(table, item, MISSING_PROJECT_REASON);
-      }
-      return false;
-    });
-
-  const knowledge = byProject("knowledge");
-  const candidateRequests = byProject("knowledge_candidate_requests");
-  const reportRequests = byRequestScope("report_synthesis_requests");
-  const reportRequestIds = new Set(reportRequests.map((item) => String(item.id)));
-  const fileReportRequestIds = new Set(
-    bundle.tables.report_synthesis_requests.filter((item) => !missingRows.has(item)).map((item) => String(item.id)),
-  );
-  const metadataRequests = byRequestScope("metadata_backfill_requests");
-  const filterSessionChildrenByScope = bundle.scope.type === "all" && projectId !== undefined;
-  const sessionChildren = (table: ProjectDataTable): ProjectDataRow[] =>
+  const filterSessionChildrenByScope = selectedIds.size < fileProjectIds.size;
+  const sessionChildren = (table: ProjectDataCarriedTable): ProjectDataRow[] =>
     filterSessionChildrenByScope ? bySession(table, bundle.tables[table]) : bundle.tables[table];
-  const reportSummaries =
-    projectId === undefined
-      ? bundle.tables.report_summaries
-      : bundle.tables.report_summaries.filter((row) => {
-          if (reportRequestIds.has(String(row.request_id))) return true;
-          if (!fileReportRequestIds.has(String(row.request_id))) {
-            reportMissing("report_summaries", row, MISSING_REQUEST_REASON);
-          }
-          return false;
-        });
-  const scopedSummaryIds = new Set(reportSummaries.map((summary) => String(summary.id)));
-  // A record travels with its group: it is kept when the group has a selected version.
-  const scopedReportGroups = new Set(reportSummaries.map(reportGroupKey));
-  const fileSummaryIds = new Set(
-    bundle.tables.report_summaries.filter((summary) => !missingRows.has(summary)).map((summary) => String(summary.id)),
-  );
-  const sessionLinks = bundle.tables.session_links.filter((row) => {
-    const linked =
-      sessionIds.has(String(row.session_id)) &&
-      (!filterSessionChildrenByScope || sessionIds.has(String(row.related_session_id)));
-    if (linked) return true;
-    const endpoints = filterSessionChildrenByScope ? [row.session_id, row.related_session_id] : [row.session_id];
-    if (endpoints.some((id) => !sessionIds.has(String(id)) && !unselectedSession(id))) {
-      reportMissing("session_links", row, MISSING_SESSION_REASON);
-    }
-    return false;
+  const links = linksOfSelection(db, bundle.tables.session_links, {
+    selected: sessionIds,
+    unselected: unselectedSession,
   });
-  const tables: Record<ProjectDataTable, ProjectDataRow[]> = {
+  for (const row of links.missing) reportMissing("session_links", row, MISSING_SESSION_REASON);
+  const carried: Record<ProjectDataCarriedTable, ProjectDataRow[]> = {
     projects: selectedProjects,
     sessions,
     work_events: sessionChildren("work_events"),
@@ -860,35 +666,16 @@ function bundleForScope(
     evidence: byProject("evidence"),
     void_audit: byProject("void_audit"),
     session_verification_updates: sessionChildren("session_verification_updates"),
-    session_links: sessionLinks,
-    knowledge,
+    session_links: links.taken,
+    knowledge: byProject("knowledge"),
     session_decisions: byProject("session_decisions"),
     knowledge_pages: byProject("knowledge_pages"),
     knowledge_page_versions: byProject("knowledge_page_versions"),
     knowledge_audit: byProject("knowledge_audit"),
     knowledge_feedback: byProject("knowledge_feedback"),
     session_diagrams: byProject("session_diagrams"),
-    knowledge_candidate_requests: candidateRequests,
+    knowledge_candidate_requests: byProject("knowledge_candidate_requests"),
     knowledge_candidates: byProject("knowledge_candidates"),
-    report_synthesis_requests: reportRequests,
-    // Portable source identities cannot prove that a hidden issue is still the same problem.
-    attention_preferences: byProject("attention_preferences").map((row) => ({
-      ...row,
-      state: "visible",
-      snoozed_until: null,
-    })),
-    report_presentations: bundle.tables.report_presentations.filter((row) => {
-      if (scopedSummaryIds.has(String(row.summary_id))) return true;
-      if (!fileSummaryIds.has(String(row.summary_id))) {
-        reportMissing("report_presentations", row, MISSING_SUMMARY_REASON);
-      }
-      return false;
-    }),
-    report_summaries: reportSummaries,
-    report_summary_replacements: bundle.tables.report_summary_replacements.filter((row) =>
-      scopedReportGroups.has(reportGroupKey(row)),
-    ),
-    metadata_backfill_requests: metadataRequests,
     session_summary_updates: sessionChildren("session_summary_updates"),
     session_work_summary_updates: sessionChildren("session_work_summary_updates"),
     outstanding_items: byProject("outstanding_items"),
@@ -903,11 +690,9 @@ function bundleForScope(
     agent_review_request_items: byProject("agent_review_request_items"),
   };
 
-  for (const table of PROJECT_DATA_TABLES) {
-    tables[table] = tables[table].map((row) => ({ ...row }));
-  }
-
-  return { bundle: { ...bundle, scope: { type: "all" }, tables }, missingParents };
+  const tables = emptyTables<ProjectDataRow>();
+  for (const table of PROJECT_DATA_CARRIED_TABLES) tables[table] = carried[table].map((row) => ({ ...row }));
+  return { tables, missingParents };
 }
 
 function applyPathRemaps(
@@ -1150,635 +935,6 @@ function countPlan(plan: TransferPlan): Record<PlannedRow["disposition"], Projec
     }
   }
   return counts;
-}
-
-function isAvailable(
-  table: ProjectDataTable,
-  id: string,
-  selectedIds: Set<string>,
-  availableIds: Record<ProjectDataTable, Set<string>>,
-  conflictIds: Record<ProjectDataTable, Set<string>>,
-): boolean {
-  if (selectedIds.has(id) && conflictIds[table].has(id)) {
-    return false;
-  }
-  return availableIds[table].has(id);
-}
-
-type CleanupRequestReference = { projectId: string };
-type CleanupSubmissionReference = { requestId: string; projectId: string };
-type CleanupRequestItemReference = {
-  requestId: string;
-  projectId: string;
-  itemId: string;
-  sourceSessionId: string;
-  examinedSubmissionId: string | null;
-};
-type CleanupProposalReference = {
-  requestId: string;
-  projectId: string;
-  requestItemId: string;
-  submissionId: string;
-  targetStatus: string;
-  reviewStatus: string;
-};
-
-type OwnedParentTable =
-  | "sessions"
-  | "evidence"
-  | "knowledge"
-  | "knowledge_pages"
-  | "knowledge_candidate_requests"
-  | "agent_review_requests"
-  | "report_synthesis_requests"
-  | "report_summaries";
-
-type ParentOwnerMap = Record<OwnedParentTable, Map<string, string | null>>;
-/** A table whose row belongs to one Session, cited by id from rows that repeat that Session in a column of their own. */
-type SessionOwnedTable = "evidence" | "session_decisions";
-type ParentOwners = {
-  effective: ParentOwnerMap;
-  inFile: ParentOwnerMap;
-  /** Each cited row's Session, as the database has it, else as the file has it (as `effective` is read). */
-  sessionOf: Record<SessionOwnedTable, Map<string, string>>;
-};
-
-const OWNED_PARENT_TABLES: ReadonlySet<ProjectDataTable> = new Set<OwnedParentTable>([
-  "sessions",
-  "evidence",
-  "knowledge",
-  "knowledge_pages",
-  "knowledge_candidate_requests",
-  "agent_review_requests",
-  "report_synthesis_requests",
-  "report_summaries",
-]);
-/** Checked by `dependencyIssue`, which names the reason: the cleanup tables' Session, and a page's position. */
-const OWN_PROJECT_CHECK: ReadonlySet<string> = new Set([
-  "knowledge_pages.checked_through_session_id",
-  "outstanding_items.source_session_id",
-  "outstanding_cleanup_request_items.source_session_id",
-  "outstanding_cleanup_proposal_evidence.session_id",
-]);
-/** The one column the product lets point into another project: checked for existence, not ownership. */
-const CROSS_PROJECT_COLUMN = "session_links.related_session_id";
-
-/** A child must sit in the same project as each parent it cites, by the field table. */
-const PARENT_REFERENCES = FIELD_TARGETS.flatMap(({ table, column, target }) => {
-  const name = `${table}.${column}`;
-  return OWNED_PARENT_TABLES.has(target) && !OWN_PROJECT_CHECK.has(name) && name !== CROSS_PROJECT_COLUMN
-    ? [{ table, column, parent: target as OwnedParentTable }]
-    : [];
-});
-
-const PROJECTLESS_TABLES: readonly ProjectDataTable[] = [
-  "work_events",
-  "session_verification_updates",
-  "session_links",
-  "session_summary_updates",
-  "session_work_summary_updates",
-  "report_presentations",
-];
-
-function collectParentOwners(
-  db: DatabaseSync,
-  tables: Record<ProjectDataTable, ProjectDataRow[]>,
-  projectIds: ReadonlyMap<string, string>,
-): ParentOwners {
-  const emptyOwners = (): ParentOwnerMap => ({
-    sessions: new Map(),
-    evidence: new Map(),
-    knowledge: new Map(),
-    knowledge_pages: new Map(),
-    knowledge_candidate_requests: new Map(),
-    agent_review_requests: new Map(),
-    report_synthesis_requests: new Map(),
-    report_summaries: new Map(),
-  });
-  const owners: ParentOwners = {
-    effective: emptyOwners(),
-    inFile: emptyOwners(),
-    sessionOf: { evidence: new Map(), session_decisions: new Map() },
-  };
-  for (const parent of Object.keys(owners.effective) as OwnedParentTable[]) {
-    const cited = new Set<string>();
-    for (const reference of PARENT_REFERENCES) {
-      if (reference.parent !== parent) continue;
-      for (const row of tables[reference.table]) {
-        const value = row[reference.column];
-        if (typeof value === "string") cited.add(value);
-      }
-    }
-    if (parent === "evidence") {
-      for (const row of tables.void_audit) {
-        if (row.target_type !== "session" && typeof row.target_id === "string") cited.add(row.target_id);
-      }
-    }
-    if (parent === "sessions") {
-      for (const row of tables.void_audit) {
-        if (row.target_type === "session" && typeof row.target_id === "string") cited.add(row.target_id);
-      }
-    }
-    for (const row of tables[parent]) {
-      const projectId = typeof row.project_id === "string" ? row.project_id : null;
-      owners.inFile[parent].set(String(row.id), projectId === null ? null : (projectIds.get(projectId) ?? projectId));
-    }
-    if (cited.size === 0) continue;
-    for (const local of db
-      .prepare(`SELECT id, project_id FROM ${parent} WHERE id IN (SELECT value FROM json_each(?))`)
-      .all(JSON.stringify([...cited])) as Array<{ id: string; project_id: string | null }>) {
-      owners.effective[parent].set(local.id, local.project_id);
-    }
-    for (const [id, projectId] of owners.inFile[parent]) {
-      if (!owners.effective[parent].has(id)) owners.effective[parent].set(id, projectId);
-    }
-  }
-  // A row that repeats its target's Session in a column of its own (a void record's `session_id`, a review item's
-  // `source_session_id`) is deleted by that column when the Session is deleted: the two must name the same Session.
-  const sessionOwned: Array<[SessionOwnedTable, Set<string>]> = [
-    [
-      "evidence",
-      new Set(
-        tables.void_audit.flatMap((row) =>
-          row.target_type !== "session" && typeof row.target_id === "string" ? [row.target_id] : [],
-        ),
-      ),
-    ],
-    [
-      "session_decisions",
-      new Set(
-        tables.agent_review_request_items.flatMap((row) =>
-          row.item_kind === "decision" && typeof row.item_id === "string" ? [row.item_id] : [],
-        ),
-      ),
-    ],
-  ];
-  for (const [table, cited] of sessionOwned) {
-    if (cited.size === 0) continue;
-    for (const row of tables[table]) {
-      if (cited.has(String(row.id)) && typeof row.session_id === "string") {
-        owners.sessionOf[table].set(String(row.id), row.session_id);
-      }
-    }
-    for (const local of db
-      .prepare(`SELECT id, session_id FROM ${table} WHERE id IN (SELECT value FROM json_each(?))`)
-      .all(JSON.stringify([...cited])) as Array<{ id: string; session_id: string }>) {
-      owners.sessionOf[table].set(local.id, local.session_id);
-    }
-  }
-  return owners;
-}
-
-function parentOwnerIssue(table: ProjectDataTable, row: ProjectDataRow, owners: ParentOwners): string | undefined {
-  // A parent stored only here proves nothing about which project the file meant.
-  const projectless = PROJECTLESS_TABLES.includes(table);
-  let expected: string | null | undefined = projectless
-    ? undefined
-    : typeof row.project_id === "string"
-      ? row.project_id
-      : null;
-  const check = (parent: OwnedParentTable, value: ProjectDataValue | undefined): string | undefined => {
-    if (typeof value !== "string") return undefined;
-    if (expected === undefined) {
-      const declared = owners.inFile[parent].get(value);
-      if (declared === undefined) return PARENT_OTHER_PROJECT_REASON;
-      expected = declared;
-    }
-    const actual = owners.effective[parent].get(value);
-    // Missing parents are reported by the availability checks.
-    if (actual === undefined) return undefined;
-    return actual === expected ? undefined : PARENT_OTHER_PROJECT_REASON;
-  };
-  // Named before the general reason below, which a Session of another project would also give.
-  if (table === "agent_review_request_items" && row.item_kind === "decision") {
-    const owner = owners.sessionOf.session_decisions.get(String(row.item_id));
-    if (owner !== undefined && row.source_session_id !== owner) return REVIEW_SESSION_MISMATCH_REASON;
-  }
-  for (const reference of PARENT_REFERENCES) {
-    if (reference.table !== table) continue;
-    const issue = check(reference.parent, row[reference.column]);
-    if (issue) return issue;
-  }
-  if (table === "void_audit") {
-    const issue = check(row.target_type === "session" ? "sessions" : "evidence", row.target_id);
-    if (issue) return issue;
-    // The Session a record belongs to is its target's: the Session itself, or the one that holds the Evidence.
-    const owner = row.target_type === "session" ? row.target_id : owners.sessionOf.evidence.get(String(row.target_id));
-    return owner !== undefined && row.session_id !== owner ? VOID_SESSION_MISMATCH_REASON : undefined;
-  }
-  return undefined;
-}
-
-/** The references of a row whose target is neither here nor in the file. */
-function absentReferences(
-  table: ProjectDataTable,
-  row: ProjectDataRow,
-  selectedIds: Record<ProjectDataTable, Set<string>>,
-  availableIds: Record<ProjectDataTable, Set<string>>,
-): string[] {
-  return referencesOf(table).flatMap(({ column, target }) => {
-    const id = row[column];
-    return typeof id === "string" && !selectedIds[target].has(id) && !availableIds[target].has(id) ? [column] : [];
-  });
-}
-
-/** Judges a row as if the `absent` references were empty: it is stored without them (`storableRows`). */
-function issueWithout(
-  row: ProjectDataRow,
-  absent: readonly string[],
-  judge: () => string | undefined,
-): string | undefined {
-  const values = Object.fromEntries(absent.map((column) => [column, row[column]!]));
-  for (const column of absent) row[column] = null;
-  const issue = judge();
-  Object.assign(row, values);
-  return issue;
-}
-
-function dependencyIssue(
-  table: ProjectDataTable,
-  row: ProjectDataRow,
-  projectIds: Map<string, string>,
-  selectedIds: Record<ProjectDataTable, Set<string>>,
-  availableIds: Record<ProjectDataTable, Set<string>>,
-  conflictIds: Record<ProjectDataTable, Set<string>>,
-  sessionProjectIds: Map<string, string>,
-  outstandingItemProjectIds: Map<string, string>,
-  outstandingItemSourceSessionIds: Map<string, string>,
-  cleanupRequestReferences: Map<string, CleanupRequestReference>,
-  cleanupSubmissionReferences: Map<string, CleanupSubmissionReference>,
-  cleanupRequestItemReferences: Map<string, CleanupRequestItemReference>,
-  cleanupProposalReferences: Map<string, CleanupProposalReference>,
-  parentOwners: ParentOwners,
-): string | undefined {
-  if (table !== "projects" && typeof row.project_id === "string") {
-    const mappedProjectId = projectIds.get(row.project_id);
-    if (
-      !mappedProjectId ||
-      !isAvailable("projects", mappedProjectId, selectedIds.projects, availableIds, conflictIds)
-    ) {
-      return "所屬專案發生衝突或不存在。";
-    }
-    row.project_id = mappedProjectId;
-  }
-
-  const parentOwnerProblem = parentOwnerIssue(table, row, parentOwners);
-  if (parentOwnerProblem) {
-    return parentOwnerProblem;
-  }
-
-  const sessionId = typeof row.session_id === "string" ? row.session_id : undefined;
-  if (sessionId && !isAvailable("sessions", sessionId, selectedIds.sessions, availableIds, conflictIds)) {
-    return "關聯的 Session 發生衝突或不存在。";
-  }
-  if (table === "session_links") {
-    const relatedSessionId = String(row.related_session_id);
-    if (sessionId === relatedSessionId) {
-      return "Session 不可與自己建立關聯。";
-    }
-    if (!selectedIds.sessions.has(sessionId ?? "") || !selectedIds.sessions.has(relatedSessionId)) {
-      return "Session 關聯的兩端都必須包含在匯入範圍內。";
-    }
-    if (!isAvailable("sessions", relatedSessionId, selectedIds.sessions, availableIds, conflictIds)) {
-      return "關聯的另一端 Session 發生衝突或不存在。";
-    }
-  }
-
-  if (table === "knowledge") {
-    const lastConfirmedSessionId =
-      typeof row.last_confirmed_session_id === "string" ? row.last_confirmed_session_id : undefined;
-    if (
-      lastConfirmedSessionId &&
-      !isAvailable("sessions", lastConfirmedSessionId, selectedIds.sessions, availableIds, conflictIds)
-    ) {
-      return "Knowledge 的最後確認 Session 發生衝突或不存在。";
-    }
-    const supersedesId = typeof row.supersedes_id === "string" ? row.supersedes_id : undefined;
-    if (supersedesId && !isAvailable("knowledge", supersedesId, selectedIds.knowledge, availableIds, conflictIds)) {
-      return "Knowledge 的 supersedes 目標發生衝突或不存在。";
-    }
-  }
-
-  if (table === "session_decisions") {
-    const knowledgeId = typeof row.knowledge_id === "string" ? row.knowledge_id : undefined;
-    if (knowledgeId && !isAvailable("knowledge", knowledgeId, selectedIds.knowledge, availableIds, conflictIds)) {
-      return "決策引用的 Knowledge 發生衝突或不存在。";
-    }
-  }
-
-  if (table === "agent_review_submissions" || table === "agent_review_request_items") {
-    const requestId = String(row.request_id);
-    if (
-      !isAvailable("agent_review_requests", requestId, selectedIds.agent_review_requests, availableIds, conflictIds)
-    ) {
-      return "Agent 審查資料對應的請求發生衝突或不存在。";
-    }
-  }
-
-  if (table === "agent_review_request_items") {
-    const knowledgeId = typeof row.knowledge_id === "string" ? row.knowledge_id : undefined;
-    if (knowledgeId && !isAvailable("knowledge", knowledgeId, selectedIds.knowledge, availableIds, conflictIds)) {
-      return "Agent 審查項目引用的 Knowledge 發生衝突或不存在。";
-    }
-  }
-
-  if (table === "outstanding_items") {
-    const sourceSessionId = String(row.source_session_id);
-    if (
-      !isAvailable("sessions", sourceSessionId, selectedIds.sessions, availableIds, conflictIds) ||
-      sessionProjectIds.get(sourceSessionId) !== row.project_id
-    ) {
-      return "待結項必須關聯同一專案中可用的來源 Session。";
-    }
-  }
-
-  if (table === "outstanding_item_events") {
-    const itemId = String(row.item_id);
-    if (!isAvailable("outstanding_items", itemId, selectedIds.outstanding_items, availableIds, conflictIds)) {
-      return "待結項稽核事件對應的項目發生衝突或不存在。";
-    }
-    if (outstandingItemProjectIds.get(itemId) !== row.project_id) {
-      return "待結項稽核事件必須屬於對應項目的專案。";
-    }
-    const actorSessionId = typeof row.actor_session_id === "string" ? row.actor_session_id : undefined;
-    if (
-      actorSessionId &&
-      sessionProjectIds.has(actorSessionId) &&
-      (!isAvailable("sessions", actorSessionId, selectedIds.sessions, availableIds, conflictIds) ||
-        sessionProjectIds.get(actorSessionId) !== row.project_id)
-    ) {
-      return "待結項稽核事件的 actor Session 必須位於同一專案。";
-    }
-
-    const hasCleanupRequestId = typeof row.cleanup_request_id === "string";
-    const hasCleanupProposalId = typeof row.cleanup_proposal_id === "string";
-    const cleanupRequestId = hasCleanupRequestId ? String(row.cleanup_request_id) : undefined;
-    const cleanupProposalId = hasCleanupProposalId ? String(row.cleanup_proposal_id) : undefined;
-    if (hasCleanupRequestId !== hasCleanupProposalId) {
-      return "清理稽核事件必須同時引用請求與提案。";
-    }
-    if (hasCleanupRequestId && hasCleanupProposalId) {
-      const requestId = cleanupRequestId ?? "";
-      const proposalId = cleanupProposalId ?? "";
-      const request = cleanupRequestReferences.get(requestId);
-      const proposal = cleanupProposalReferences.get(proposalId);
-      const requestItem = proposal ? cleanupRequestItemReferences.get(proposal.requestItemId) : undefined;
-      if (
-        !isAvailable(
-          "outstanding_cleanup_requests",
-          requestId,
-          selectedIds.outstanding_cleanup_requests,
-          availableIds,
-          conflictIds,
-        ) ||
-        !isAvailable(
-          "outstanding_cleanup_proposals",
-          proposalId,
-          selectedIds.outstanding_cleanup_proposals,
-          availableIds,
-          conflictIds,
-        ) ||
-        !request ||
-        !proposal ||
-        !requestItem
-      ) {
-        return "清理稽核事件引用的請求或提案發生衝突或不存在。";
-      }
-      if (
-        request.projectId !== row.project_id ||
-        proposal.projectId !== row.project_id ||
-        proposal.requestId !== requestId ||
-        requestItem.projectId !== row.project_id ||
-        requestItem.requestId !== requestId ||
-        requestItem.itemId !== itemId
-      ) {
-        return "清理稽核事件的請求、提案、項目必須屬於同一專案與請求。";
-      }
-      if (
-        (row.source !== "web" && row.source !== "agent") ||
-        proposal.reviewStatus !== "accepted" ||
-        proposal.targetStatus !== row.to_status
-      ) {
-        return "清理稽核事件必須對應已接受且狀態一致的提案。";
-      }
-    }
-  }
-
-  if (table === "outstanding_cleanup_submissions") {
-    const requestId = String(row.request_id);
-    const request = cleanupRequestReferences.get(requestId);
-    if (
-      !isAvailable(
-        "outstanding_cleanup_requests",
-        requestId,
-        selectedIds.outstanding_cleanup_requests,
-        availableIds,
-        conflictIds,
-      ) ||
-      !request
-    ) {
-      return "清理提案提交對應的請求發生衝突或不存在。";
-    }
-    if (request.projectId !== row.project_id) {
-      return "清理提案提交與請求必須屬於同一專案。";
-    }
-  }
-
-  if (table === "outstanding_cleanup_request_items") {
-    const requestId = String(row.request_id);
-    const request = cleanupRequestReferences.get(requestId);
-    const itemId = String(row.item_id);
-    const sourceSessionId = String(row.source_session_id);
-    if (
-      !isAvailable(
-        "outstanding_cleanup_requests",
-        requestId,
-        selectedIds.outstanding_cleanup_requests,
-        availableIds,
-        conflictIds,
-      ) ||
-      !request
-    ) {
-      return "清理快照項目對應的請求發生衝突或不存在。";
-    }
-    if (request.projectId !== row.project_id) {
-      return "清理快照項目與請求必須屬於同一專案。";
-    }
-    if (
-      !isAvailable("outstanding_items", itemId, selectedIds.outstanding_items, availableIds, conflictIds) ||
-      outstandingItemProjectIds.get(itemId) !== row.project_id
-    ) {
-      return "清理快照項目必須引用同一專案中可用的待結項。";
-    }
-    if (outstandingItemSourceSessionIds.get(itemId) !== sourceSessionId) {
-      return "清理快照項目的來源 Session 必須與待結項來源一致。";
-    }
-    if (
-      !isAvailable("sessions", sourceSessionId, selectedIds.sessions, availableIds, conflictIds) ||
-      sessionProjectIds.get(sourceSessionId) !== row.project_id
-    ) {
-      return "清理快照項目的來源 Session 必須位於同一專案。";
-    }
-    const examinedSubmissionId =
-      typeof row.examined_submission_id === "string" ? row.examined_submission_id : undefined;
-    if (examinedSubmissionId !== undefined) {
-      const submission = cleanupSubmissionReferences.get(examinedSubmissionId);
-      if (
-        !isAvailable(
-          "outstanding_cleanup_submissions",
-          examinedSubmissionId,
-          selectedIds.outstanding_cleanup_submissions,
-          availableIds,
-          conflictIds,
-        ) ||
-        !submission
-      ) {
-        return "清理快照項目的提交紀錄發生衝突或不存在。";
-      }
-      if (submission.projectId !== row.project_id || submission.requestId !== requestId) {
-        return "清理快照項目的提交紀錄必須屬於同一專案與請求。";
-      }
-    }
-  }
-
-  if (table === "outstanding_cleanup_proposals") {
-    const requestId = String(row.request_id);
-    const requestItemId = String(row.request_item_id);
-    const submissionId = String(row.submission_id);
-    const request = cleanupRequestReferences.get(requestId);
-    const requestItem = cleanupRequestItemReferences.get(requestItemId);
-    const submission = cleanupSubmissionReferences.get(submissionId);
-    if (
-      !isAvailable(
-        "outstanding_cleanup_requests",
-        requestId,
-        selectedIds.outstanding_cleanup_requests,
-        availableIds,
-        conflictIds,
-      ) ||
-      !isAvailable(
-        "outstanding_cleanup_request_items",
-        requestItemId,
-        selectedIds.outstanding_cleanup_request_items,
-        availableIds,
-        conflictIds,
-      ) ||
-      !isAvailable(
-        "outstanding_cleanup_submissions",
-        submissionId,
-        selectedIds.outstanding_cleanup_submissions,
-        availableIds,
-        conflictIds,
-      ) ||
-      !request ||
-      !requestItem ||
-      !submission
-    ) {
-      return "清理提案關聯的請求、快照項目或提交紀錄發生衝突或不存在。";
-    }
-    if (
-      request.projectId !== row.project_id ||
-      requestItem.projectId !== row.project_id ||
-      submission.projectId !== row.project_id ||
-      requestItem.requestId !== requestId ||
-      submission.requestId !== requestId
-    ) {
-      return "清理提案及其關聯資料必須屬於同一專案與請求。";
-    }
-    if (requestItem.examinedSubmissionId === null) {
-      return "清理提案對應的快照項目必須已被檢視。";
-    }
-  }
-
-  if (table === "outstanding_cleanup_proposal_evidence") {
-    const proposalId = String(row.proposal_id);
-    const sessionId = String(row.session_id);
-    const proposal = cleanupProposalReferences.get(proposalId);
-    if (
-      !isAvailable(
-        "outstanding_cleanup_proposals",
-        proposalId,
-        selectedIds.outstanding_cleanup_proposals,
-        availableIds,
-        conflictIds,
-      ) ||
-      !proposal
-    ) {
-      return "清理提案證據對應的提案發生衝突或不存在。";
-    }
-    if (
-      proposal.projectId !== row.project_id ||
-      !isAvailable("sessions", sessionId, selectedIds.sessions, availableIds, conflictIds) ||
-      sessionProjectIds.get(sessionId) !== row.project_id
-    ) {
-      return "清理提案證據 Session 必須位於提案所屬專案。";
-    }
-  }
-
-  if (table === "knowledge_page_versions") {
-    const pageId = String(row.page_id);
-    if (!selectedIds.knowledge_pages.has(pageId)) {
-      return "知識頁版本對應的頁面不在匯入範圍內。";
-    }
-    if (!isAvailable("knowledge_pages", pageId, selectedIds.knowledge_pages, availableIds, conflictIds)) {
-      return "知識頁版本對應的頁面發生衝突或不存在。";
-    }
-  }
-
-  if (table === "knowledge_pages") {
-    const checkedThroughSessionId =
-      typeof row.checked_through_session_id === "string" ? row.checked_through_session_id : undefined;
-    if (checkedThroughSessionId) {
-      if (
-        !isAvailable("sessions", checkedThroughSessionId, selectedIds.sessions, availableIds, conflictIds) ||
-        sessionProjectIds.get(checkedThroughSessionId) !== row.project_id
-      ) {
-        return "知識頁的已檢查游標必須指向同一專案中可用的 Session。";
-      }
-    }
-  }
-
-  if (table === "knowledge_feedback") {
-    const knowledgeId = String(row.knowledge_id);
-    if (!selectedIds.knowledge.has(knowledgeId)) {
-      return "Knowledge 回饋對應的 Knowledge 不在匯入範圍內。";
-    }
-    if (!isAvailable("knowledge", knowledgeId, selectedIds.knowledge, availableIds, conflictIds)) {
-      return "Knowledge 回饋對應的 Knowledge 發生衝突或不存在。";
-    }
-  }
-
-  if (table === "knowledge_audit" || table === "knowledge_candidates") {
-    const knowledgeId = typeof row.knowledge_id === "string" ? row.knowledge_id : undefined;
-    if (knowledgeId && !isAvailable("knowledge", knowledgeId, selectedIds.knowledge, availableIds, conflictIds)) {
-      return UNAVAILABLE_KNOWLEDGE_REASON;
-    }
-  }
-
-  if (table === "report_presentations") {
-    const summaryId = String(row.summary_id);
-    if (
-      !selectedIds.report_summaries.has(summaryId) ||
-      !isAvailable("report_summaries", summaryId, selectedIds.report_summaries, availableIds, conflictIds)
-    )
-      return "報告呈現的原始版本發生衝突或不在匯入範圍。";
-  }
-
-  const requestId = typeof row.request_id === "string" ? row.request_id : undefined;
-  const requestTable = table === "report_summaries" ? "report_synthesis_requests" : "knowledge_candidate_requests";
-  if (requestId && (table === "report_summaries" || table === "knowledge_candidates")) {
-    if (!isAvailable(requestTable, requestId, selectedIds[requestTable], availableIds, conflictIds)) {
-      return "關聯的請求發生衝突或不存在。";
-    }
-  }
-
-  if (table === "void_audit") {
-    const targetTable = row.target_type === "session" ? "sessions" : "evidence";
-    if (!isAvailable(targetTable, String(row.target_id), selectedIds[targetTable], availableIds, conflictIds)) {
-      return "作廢紀錄的目標發生衝突或不存在。";
-    }
-  }
-  return undefined;
 }
 
 /** Each item after the one it replaces. Every row is walked once, without recursion: a file can hold a chain of any length. */
@@ -2521,14 +1677,12 @@ function planPageVersionNumbers(
 }
 
 /** Schema 43 applies cleanup verdicts directly: an older file's unapplied proposals and review state are closed as the migration does. */
-function normalizeLegacyCleanupRows(tables: ProjectDataExport["tables"]): void {
+function normalizeLegacyCleanupRows(tables: FileRows): void {
   tables.outstanding_cleanup_requests = tables.outstanding_cleanup_requests.map((row) =>
     row.status === "awaiting_review"
       ? { ...row, status: "completed", completed_at: row.completed_at ?? row.requested_at ?? null }
       : row,
   );
-  // Review reminders for these requests no longer exist, and the attention kind was removed with them.
-  tables.attention_preferences = tables.attention_preferences.filter((row) => row.kind !== "cleanup");
   tables.outstanding_cleanup_proposals = tables.outstanding_cleanup_proposals.map((row) =>
     row.review_status === "pending" ? { ...row, review_status: "rejected" } : row,
   );
@@ -2580,43 +1734,40 @@ function makePlan(
 ): TransferPlan {
   const { input } = validated;
   const strategy: ProjectDataImportStrategy = input.strategy ?? "merge";
-  const { bundle: selectedBundle, missingParents } = bundleForScope(
-    normalizeReportRows(db, input.bundle),
-    input.projectId,
-  );
-  const sourceRootPaths = new Map(
-    selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
-  );
+  const notCarried = countNotCarried(input.bundle.tables);
+  const { tables: fileRows, missingParents } = bundleForScope(db, input.bundle, input.projectId);
+  const sourceRootPaths = new Map(fileRows.projects.map((project) => [String(project.id), String(project.root_path)]));
   // Before anything is planned, digested or written from a Session row.
   if (input.bundle.schemaVersion < CONTENT_TIME_SCHEMA_VERSION)
-    selectedBundle.tables.sessions = selectedBundle.tables.sessions.map((row) => ({
+    fileRows.sessions = fileRows.sessions.map((row) => ({
       ...row,
       content_updated_at: null,
     }));
-  normalizeLegacyCleanupRows(selectedBundle.tables);
-  completeFileRequests(selectedBundle.tables);
+  normalizeLegacyCleanupRows(fileRows);
+  completeFileRequests(fileRows);
   // Before anything read from this database, so the count is the same for every machine that reads the file.
-  const openRequestsNotCarried = dropOpenRequests(db, TABLE_ORDER, selectedBundle.tables);
-  selectedBundle.tables.knowledge_pages = normalizePagePositions(selectedBundle.tables.knowledge_pages);
+  const openRequestsNotCarried = dropOpenRequests(db, TABLE_ORDER, fileRows);
+  fileRows.knowledge_pages = normalizePagePositions(fileRows.knowledge_pages);
   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
   // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
-  // A file with the deletion record's version names such a Session on purpose: the reference kept its value.
+  // A file with the deletion record's version keeps the Session an item came from after its deletion, on purpose; a
+  // confirmation goes with its Session, so no version keeps one of a Session that is not there.
   const citationsEmptied = new Map(
-    (input.bundle.schemaVersion < DELETION_RECORD_VERSION
-      ? clearFileForeignSessionCitations(db, selectedBundle.tables.knowledge, input.bundle.tables.sessions)
-      : []
+    (input.bundle.schemaVersion >= DELETION_RECORD_VERSION
+      ? clearFileForeignConfirmations(fileRows.knowledge, input.bundle.tables.sessions)
+      : clearFileForeignSessionCitations(db, fileRows.knowledge, input.bundle.tables.sessions)
     ).map(({ item, emptied }) => [String(item.id), emptied]),
   );
-  const fileProjects = selectedBundle.tables.projects;
-  const { blocked, takenBack } = takeBlockedRows(db, selectedBundle.tables, input.takeBack);
+  const fileProjects = fileRows.projects;
+  const { blocked, takenBack } = takeBlockedRows(db, fileRows, input.takeBack);
   const deletedHere = projectsDeletedHere(blocked);
-  dropDeletedConfirmations(selectedBundle.tables, blocked);
+  dropDeletedConfirmations(fileRows, blocked);
   // After the citations of deleted and foreign Sessions are gone, so no report is made from one.
-  convertFileReports(selectedBundle.tables, hydrateRow);
-  dropDeletedSeen(db, selectedBundle.tables.knowledge_feedback);
-  const remappedPaths = applyPathRemaps(selectedBundle.tables, input.remap ?? []);
+  convertFileReports(fileRows, hydrateRow);
+  dropDeletedSeen(db, fileRows.knowledge_feedback);
+  const remappedPaths = applyPathRemaps(fileRows, input.remap ?? []);
   // A repository link from another machine is kept only if it is still a safe https URL.
-  for (const row of selectedBundle.tables.projects) {
+  for (const row of fileRows.projects) {
     if (typeof row.repository_url === "string" && !isSafeRepositoryUrl(row.repository_url)) {
       row.repository_url = null;
     }
@@ -2626,17 +1777,17 @@ function makePlan(
   let fileCorrections: Set<string> | undefined;
   const importedCorrections = () => (fileCorrections ??= correctionsInFile(input.bundle.tables.work_events));
   for (const table of ["evidence", "session_diagrams"] as const) {
-    for (const row of selectedBundle.tables[table]) fillStateChangedAt(table, row, importedVoidEvents);
+    for (const row of fileRows[table]) fillStateChangedAt(table, row, importedVoidEvents);
   }
   const overturns = latestOverturns(input.bundle.tables.agent_review_request_items);
   for (const table of ["session_decisions", "knowledge_candidates"] as const) {
-    for (const row of selectedBundle.tables[table]) {
+    for (const row of fileRows[table]) {
       fillOverturnedTime(table, row, overturns);
       fillDecidedAt(table, row);
     }
   }
-  selectedBundle.tables.session_links = settleLinks(selectedBundle.tables.session_links.map(linkRowOf));
-  const rows = emptyRows();
+  fileRows.session_links = settleLinks(fileRows.session_links.map(linkRowOf));
+  const rows = emptyTables<PlannedRow>();
   const conflictIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, new Set<string>()])) as Record<
     ProjectDataTable,
     Set<string>
@@ -2649,11 +1800,12 @@ function makePlan(
     Set<string>
   >;
   const existingRowsById = Object.fromEntries(
-    PROJECT_DATA_TABLES.map((table) => [table, storedRowsById(db, table, selectedBundle.tables[table])]),
+    PROJECT_DATA_TABLES.map((table) => [table, storedRowsById(db, table, fileRows[table])]),
   ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
-  addPairLinks(db, selectedBundle.tables.session_links, existingRowsById.session_links);
+  addPairLinks(db, fileRows.session_links, existingRowsById.session_links);
   const reported: Array<{ table: ProjectDataTable; entry: PlannedRow }> = [];
-  let onProposalStored: (row: ProjectDataRow) => void = () => undefined;
+  const projectIds = new Map<string, string>();
+  const parents = new ImportParents(db, fileRows, projectIds);
   const addPlan = (
     table: ProjectDataTable,
     row: ProjectDataRow,
@@ -2664,9 +1816,6 @@ function makePlan(
     const entry: PlannedRow =
       disposition === "conflict" ? { row, disposition, reason, category } : { row, disposition };
     rows[table].push(entry);
-    if (table === "outstanding_cleanup_proposals" && (disposition === "add" || disposition === "update")) {
-      onProposalStored(row);
-    }
     if (disposition === "conflict") {
       reported.push({ table, entry });
       // A page whose content conflicts keeps blocking its versions, so history never runs ahead of the page.
@@ -2674,6 +1823,7 @@ function makePlan(
         conflictIds[table].add(String(row.id));
       }
     } else if (disposition === "add" || disposition === "update") {
+      parents.write(table, row);
       // Only a row the import writes takes its keys; the database holds those of the rows it leaves.
       for (const key of plannedUniqueKeysForRow(table, row)) {
         plannedUniqueKeys[table].add(key);
@@ -2681,10 +1831,6 @@ function makePlan(
     }
   };
 
-  const selectedIds = Object.fromEntries(
-    PROJECT_DATA_TABLES.map((table) => [table, new Set(selectedBundle.tables[table].map((row) => String(row.id)))]),
-  ) as Record<ProjectDataTable, Set<string>>;
-  const projectIds = new Map<string, string>();
   const existingProjects = db.prepare("SELECT id, root_path FROM projects ORDER BY id").all() as Array<{
     id: string;
     root_path: string;
@@ -2702,6 +1848,7 @@ function makePlan(
   const selectedProjects: ProjectDataImportPreview["selectedProjects"] = [];
   const autoRemaps: ProjectDataAutoRemap[] = [];
 
+  const deletedProjects = new Set(blocked.flatMap(({ table, row }) => (table === "projects" ? [String(row.id)] : [])));
   for (const { table, row, by } of blocked) {
     addPlan(table, row, "conflict", DELETED_REASONS[by.tbl] ?? DELETED_REASON, "deleted");
   }
@@ -2722,7 +1869,7 @@ function makePlan(
       ...(deletedHere.has(sourceId) ? { deletedHere: true as const } : {}),
     };
 
-    if (!selectedIds.projects.has(sourceId)) {
+    if (deletedProjects.has(sourceId)) {
       selectedProjects.push({ ...selected, resolution: "conflict" });
       continue;
     }
@@ -2732,7 +1879,7 @@ function makePlan(
       if (!equalProjectRoot(byId.root_path, rootPath)) {
         const mapping = { from: rootPath, to: byId.root_path };
         let snapshots = 0;
-        for (const snapshot of selectedBundle.tables.raw_snapshots) {
+        for (const snapshot of fileRows.raw_snapshots) {
           if (snapshot.project_id !== sourceId || typeof snapshot.source_path !== "string") {
             continue;
           }
@@ -2776,153 +1923,6 @@ function makePlan(
     selectedProjects.push({ ...selected, resolution: "new" });
   }
 
-  const checkedCursorIds = selectedBundle.tables.knowledge_pages.flatMap((row) =>
-    typeof row.checked_through_session_id === "string" ? [row.checked_through_session_id] : [],
-  );
-  const cleanupReferencedSessionIds = [
-    ...selectedBundle.tables.outstanding_cleanup_request_items.map((row) => String(row.source_session_id)),
-    ...selectedBundle.tables.outstanding_cleanup_proposal_evidence.map((row) => String(row.session_id)),
-    ...selectedBundle.tables.outstanding_item_events.flatMap((row) =>
-      typeof row.actor_session_id === "string" ? [row.actor_session_id] : [],
-    ),
-  ];
-  const referencedSessionIds = [...new Set([...checkedCursorIds, ...cleanupReferencedSessionIds])];
-  const sessionProjectIds = new Map<string, string>();
-  if (referencedSessionIds.length > 0) {
-    const existingSessionRows = db
-      .prepare("SELECT id, project_id FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
-      .all(JSON.stringify(referencedSessionIds)) as Array<{ id: string; project_id: string }>;
-    for (const session of existingSessionRows) sessionProjectIds.set(session.id, session.project_id);
-  }
-  for (const session of selectedBundle.tables.sessions) {
-    const projectId = String(session.project_id);
-    sessionProjectIds.set(String(session.id), projectIds.get(projectId) ?? projectId);
-  }
-  const referencedOutstandingItemIds = [
-    ...selectedBundle.tables.outstanding_cleanup_request_items.map((row) => String(row.item_id)),
-    ...selectedBundle.tables.outstanding_item_events.map((row) => String(row.item_id)),
-  ];
-  const outstandingItemProjectIds = new Map<string, string>();
-  const outstandingItemSourceSessionIds = new Map<string, string>();
-  if (referencedOutstandingItemIds.length > 0) {
-    const existingItemRows = db
-      .prepare(
-        "SELECT id, project_id, source_session_id FROM outstanding_items WHERE id IN (SELECT value FROM json_each(?))",
-      )
-      .all(JSON.stringify([...new Set(referencedOutstandingItemIds)])) as Array<{
-      id: string;
-      project_id: string;
-      source_session_id: string;
-    }>;
-    for (const item of existingItemRows) {
-      outstandingItemProjectIds.set(item.id, item.project_id);
-      outstandingItemSourceSessionIds.set(item.id, item.source_session_id);
-    }
-  }
-  for (const item of selectedBundle.tables.outstanding_items) {
-    const projectId = String(item.project_id);
-    outstandingItemProjectIds.set(String(item.id), projectIds.get(projectId) ?? projectId);
-    outstandingItemSourceSessionIds.set(String(item.id), String(item.source_session_id));
-  }
-
-  const cleanupRequestReferences = new Map<string, CleanupRequestReference>(
-    (
-      db.prepare("SELECT id, project_id FROM outstanding_cleanup_requests").all() as Array<{
-        id: string;
-        project_id: string;
-      }>
-    ).map((row) => [row.id, { projectId: row.project_id }]),
-  );
-  for (const row of selectedBundle.tables.outstanding_cleanup_requests) {
-    const sourceProjectId = String(row.project_id);
-    cleanupRequestReferences.set(String(row.id), {
-      projectId: projectIds.get(sourceProjectId) ?? sourceProjectId,
-    });
-  }
-
-  const cleanupSubmissionReferences = new Map<string, CleanupSubmissionReference>(
-    (
-      db.prepare("SELECT id, request_id, project_id FROM outstanding_cleanup_submissions").all() as Array<{
-        id: string;
-        request_id: string;
-        project_id: string;
-      }>
-    ).map((row) => [row.id, { requestId: row.request_id, projectId: row.project_id }]),
-  );
-  for (const row of selectedBundle.tables.outstanding_cleanup_submissions) {
-    const sourceProjectId = String(row.project_id);
-    cleanupSubmissionReferences.set(String(row.id), {
-      requestId: String(row.request_id),
-      projectId: projectIds.get(sourceProjectId) ?? sourceProjectId,
-    });
-  }
-
-  const cleanupRequestItemReferences = new Map<string, CleanupRequestItemReference>(
-    (
-      db
-        .prepare(
-          `SELECT id, request_id, project_id, item_id, source_session_id, examined_submission_id
-         FROM outstanding_cleanup_request_items`,
-        )
-        .all() as Array<{
-        id: string;
-        request_id: string;
-        project_id: string;
-        item_id: string;
-        source_session_id: string;
-        examined_submission_id: string | null;
-      }>
-    ).map((row) => [
-      row.id,
-      {
-        requestId: row.request_id,
-        projectId: row.project_id,
-        itemId: row.item_id,
-        sourceSessionId: row.source_session_id,
-        examinedSubmissionId: row.examined_submission_id,
-      },
-    ]),
-  );
-  for (const row of selectedBundle.tables.outstanding_cleanup_request_items) {
-    const sourceProjectId = String(row.project_id);
-    cleanupRequestItemReferences.set(String(row.id), {
-      requestId: String(row.request_id),
-      projectId: projectIds.get(sourceProjectId) ?? sourceProjectId,
-      itemId: String(row.item_id),
-      sourceSessionId: String(row.source_session_id),
-      examinedSubmissionId: typeof row.examined_submission_id === "string" ? row.examined_submission_id : null,
-    });
-  }
-
-  const cleanupProposalReferences = new Map<string, CleanupProposalReference>(
-    (
-      db
-        .prepare(
-          `SELECT id, request_id, project_id, request_item_id, submission_id, target_status, review_status
-         FROM outstanding_cleanup_proposals`,
-        )
-        .all() as Array<{
-        id: string;
-        request_id: string;
-        project_id: string;
-        request_item_id: string;
-        submission_id: string;
-        target_status: string;
-        review_status: string;
-      }>
-    ).map((row) => [
-      row.id,
-      {
-        requestId: row.request_id,
-        projectId: row.project_id,
-        requestItemId: row.request_item_id,
-        submissionId: row.submission_id,
-        targetStatus: row.target_status,
-        reviewStatus: row.review_status,
-      },
-    ]),
-  );
-
   const conventionCounts = new Map(
     (
       db
@@ -2934,40 +1934,17 @@ function makePlan(
   );
   const conventionsWithdrawn: string[] = [];
   const pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
-  const parentOwners = collectParentOwners(db, selectedBundle.tables, projectIds);
-  // An audit event depends on the proposal as it will be stored, so a kept local proposal keeps its local state.
-  onProposalStored = (row) => {
-    const sourceProjectId = String(row.project_id);
-    cleanupProposalReferences.set(String(row.id), {
-      requestId: String(row.request_id),
-      projectId: projectIds.get(sourceProjectId) ?? sourceProjectId,
-      requestItemId: String(row.request_item_id),
-      submissionId: String(row.submission_id),
-      targetStatus: String(row.target_status),
-      reviewStatus: String(row.review_status),
-    });
+  const available = (table: ProjectDataTable, id: string) => existingIds[table].has(id) && !conflictIds[table].has(id);
+  const issueOf = (table: ProjectDataTable, row: ProjectDataRow): string | undefined => {
+    if (typeof row.project_id === "string") {
+      const projectId = projectIds.get(row.project_id);
+      if (!projectId || !available("projects", projectId)) return "所屬專案發生衝突或不存在。";
+      row.project_id = projectId;
+    }
+    return parentIssue(table, row, parents, available);
   };
-  const issueOf = (table: ProjectDataTable, row: ProjectDataRow) =>
-    issueWithout(row, absentReferences(table, row, selectedIds, existingIds), () =>
-      dependencyIssue(
-        table,
-        row,
-        projectIds,
-        selectedIds,
-        existingIds,
-        conflictIds,
-        sessionProjectIds,
-        outstandingItemProjectIds,
-        outstandingItemSourceSessionIds,
-        cleanupRequestReferences,
-        cleanupSubmissionReferences,
-        cleanupRequestItemReferences,
-        cleanupProposalReferences,
-        parentOwners,
-      ),
-    );
   const importedPageVersions = new Map<string, ProjectDataRow[]>();
-  for (const version of selectedBundle.tables.knowledge_page_versions) {
+  for (const version of fileRows.knowledge_page_versions) {
     const pageId = String(version.page_id);
     const list = importedPageVersions.get(pageId);
     if (list) list.push(version);
@@ -3003,41 +1980,21 @@ function makePlan(
       continue;
     }
     if (table === "session_decisions") {
-      decisionSets = planDecisionSets(
-        db,
-        selectedBundle.tables.session_decisions,
-        rows.sessions,
-        validated.lists,
-        (row) => issueOf(table, row),
-        new Set(
-          selectedBundle.tables.attention_preferences.flatMap((preference) =>
-            preference.kind === "decision" ? [String(preference.source_id)] : [],
-          ),
-        ),
+      decisionSets = planDecisionSets(db, fileRows.session_decisions, rows.sessions, validated.lists, (row) =>
+        issueOf(table, row),
       );
     }
     if (table === "outstanding_items") {
-      itemSets = planItemSets(db, selectedBundle.tables.outstanding_items, rows.sessions, validated.lists, (row) =>
+      itemSets = planItemSets(db, fileRows.outstanding_items, rows.sessions, validated.lists, (row) =>
         issueOf(table, row),
       );
-      for (const item of itemSets.create) {
-        outstandingItemProjectIds.set(
-          String(item.row.id),
-          projectIds.get(String(item.row.project_id)) ?? String(item.row.project_id),
-        );
-        outstandingItemSourceSessionIds.set(String(item.row.id), String(item.row.source_session_id));
-      }
-      selectedBundle.tables.outstanding_items = [
-        ...selectedBundle.tables.outstanding_items,
-        ...itemSets.create.map((item) => item.row),
-      ];
-      selectedBundle.tables.outstanding_item_events = [
-        ...selectedBundle.tables.outstanding_item_events,
+      fileRows.outstanding_items = [...fileRows.outstanding_items, ...itemSets.create.map((item) => item.row)];
+      fileRows.outstanding_item_events = [
+        ...fileRows.outstanding_item_events,
         ...itemSets.create.map((item) => item.event),
       ];
     }
-    const sourceRows =
-      table === "knowledge" ? orderKnowledgeRows(selectedBundle.tables.knowledge) : selectedBundle.tables[table];
+    const sourceRows = table === "knowledge" ? orderKnowledgeRows(fileRows.knowledge) : fileRows[table];
     for (const sourceRow of sourceRows) {
       const sets = table === "session_decisions" ? decisionSets : table === "outstanding_items" ? itemSets : undefined;
       const placement = sets?.place.get(String(sourceRow.id));
@@ -3105,11 +2062,6 @@ function makePlan(
         }
         continue;
       }
-      // A choice made here is about what was seen here, so this computer's row stays whole.
-      if (table === "attention_preferences" && (current || existingUniqueRow(db, table, row))) {
-        addPlan(table, row, "skip");
-        continue;
-      }
       if (table === "knowledge_feedback") {
         const full = hydrateRow(row);
         const local = current ? (sameReportRow(current, full) ? current : undefined) : storedSameReport(db, full);
@@ -3162,7 +2114,7 @@ function makePlan(
           () => {
             if (!fileDecisions) {
               fileDecisions = new Map();
-              for (const entry of selectedBundle.tables.session_decisions) {
+              for (const entry of fileRows.session_decisions) {
                 const key = String(entry.session_id);
                 const rows = fileDecisions.get(key);
                 if (rows) rows.push(entry);
@@ -3341,6 +2293,7 @@ function makePlan(
       ),
     ).length,
     openRequestsNotCarried,
+    notCarried,
     pages,
   };
 }
@@ -3532,12 +2485,10 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     }
   };
   countWritten("knowledge", [...plan.supersededKnowledge, ...plan.doubtedConventions]);
-  for (const table of ["knowledge_candidate_requests", "report_synthesis_requests"] as const) {
-    countWritten(
-      table,
-      plan.requestEffects.flatMap((effect) => (effect.table === table ? [effect.id] : [])),
-    );
-  }
+  countWritten(
+    "knowledge_candidate_requests",
+    plan.requestEffects.map((effect) => effect.id),
+  );
   return {
     outcome: "project_data_import_preview",
     planDigest: plan.digest,
@@ -3563,6 +2514,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     ...(Object.keys(plan.openRequestsNotCarried).length > 0
       ? { openRequestsNotCarried: plan.openRequestsNotCarried }
       : {}),
+    ...(Object.keys(plan.notCarried).length > 0 ? { notCarried: plan.notCarried } : {}),
   };
 }
 
@@ -3726,7 +2678,7 @@ export class ProjectDataTransferService {
   ) {}
 
   public export(scope: ProjectDataExportScope): ProjectDataExport {
-    return buildProjectDataExport(readProjectDataRows(this.db, scope), scope, redactArchitectureDiagramSource);
+    return buildProjectDataExport(readProjectDataRows(this.db, scope), redactArchitectureDiagramSource);
   }
 
   public writeExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {
@@ -3796,13 +2748,6 @@ export class ProjectDataTransferService {
         ]),
       ]);
       applyRequestEffects(this.db, plan.requestEffects);
-      // A summary from the file was not read here, so what its request's Agent read on this database says nothing of it.
-      this.db
-        .prepare(
-          `UPDATE report_synthesis_requests SET read_revision = NULL
-           WHERE read_revision IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
-        )
-        .run(JSON.stringify(written("report_summaries").map(({ row }) => String(row.request_id))));
       withdrawConventionsInDoubt(this.db, plan.doubtedConventions, nowIso());
       // After every planned row is in place and before nothing else moves a receipt revision.
       const transferred = plan.pages.imports.settle(plan.pages.transfers);

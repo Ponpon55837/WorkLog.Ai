@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { vi } from "vitest";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
@@ -81,6 +81,38 @@ interface Computer {
   store: WorkIntelligenceStore;
 }
 
+interface SavedReport {
+  request: Record<string, SQLOutputValue>;
+  summary: Record<string, SQLOutputValue>;
+}
+
+function savedReports(db: DatabaseSync): SavedReport[] {
+  return db
+    .prepare("SELECT * FROM report_summaries")
+    .all()
+    .map((summary) => ({
+      request: db.prepare("SELECT * FROM report_synthesis_requests WHERE id = ?").get(summary.request_id!)!,
+      summary,
+    }));
+}
+
+/** No file brings a report since 1.8, but a database may hold those an import of 1.7 left, with no read of their own. */
+function landReports(db: DatabaseSync, reports: readonly SavedReport[]): void {
+  const put = (table: string, whole: Record<string, SQLOutputValue>) => {
+    // The numbers the database gives by itself.
+    const { walk_seq: _walk, change_seq: _change, content_seq: _content, ...row } = whole;
+    const columns = Object.keys(row);
+    db.prepare(
+      `INSERT OR REPLACE INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    ).run(...Object.values(row));
+  };
+  for (const { request, summary } of reports) {
+    if (db.prepare("SELECT 1 FROM report_summaries WHERE id = ?").get(summary.id!)) continue;
+    put("report_synthesis_requests", { ...request, read_revision: null });
+    put("report_summaries", summary);
+  }
+}
+
 /** Computers A, B and C, a database file each, each with its own clock; only the product's export and import pass between them. */
 export class World {
   readonly history = new History();
@@ -92,6 +124,7 @@ export class World {
   private readonly summaries = new Map<string, string>();
   private readonly cursors = new Map<string, string | undefined>();
   private readonly bundles = new Map<string, string>();
+  private readonly reports = new Map<string, SavedReport[]>();
   private readonly snapshots = new Map<string, string>();
   private readonly projectId: string;
   private keys = 0;
@@ -243,16 +276,15 @@ export class World {
         return;
       }
       case "export":
-        this.bundles.set(
-          first,
-          JSON.stringify(store.exportProjectData({ type: "project", projectId: this.projectId })),
-        );
+        this.bundles.set(first, JSON.stringify(store.exportProjectData({ projectIds: [this.projectId] })));
+        this.reports.set(first, savedReports(store.databaseHandle));
         return;
       case "import": {
         const bundle = JSON.parse(this.bundles.get(first)!);
         expectOutcome(store.importProjectData({ bundle, remap: [], strategy: "newer-wins" }), "project_data_imported");
         if (store.getProjectById(this.projectId)?.status !== "tracked")
           store.updateProject(this.projectId, { status: "tracked" });
+        landReports(store.databaseHandle, this.reports.get(first)!);
         return;
       }
       case "backup": {

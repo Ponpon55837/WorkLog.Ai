@@ -64,7 +64,7 @@ const statuses = (m: Machine, ids: string[]) =>
 
 function importInto(to: Machine, from: Machine, path: ImportPath) {
   vi.setSystemTime(Date.now() + 60_000);
-  const bundle = from.store.exportProjectData({ type: "project", projectId: from.projectId });
+  const bundle = from.store.exportProjectData({ projectIds: [from.projectId] });
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
   const result = importThrough(path, to.store, bundle, { remap, strategy: "newer-wins" });
   to.store.updateProject(to.projectId, { status: "tracked" });

@@ -12,6 +12,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections, builtBeforeReads } from "./build-projections.js";
 import { importThrough, type ImportPath } from "./import-paths.js";
+import { everyProject } from "./every-project.js";
 
 const START = Date.UTC(2031, 0, 1);
 const KEY = "Work that every computer finishes";
@@ -134,7 +135,7 @@ export class ExchangedRecord {
 
   take(to: Computer, from: Computer, path: ImportPath = "bundle", strategy: ProjectDataImportStrategy = "newer-wins") {
     this.tick();
-    return importThrough(path, to.store, from.store.exportProjectData({ type: "all" }), { strategy });
+    return importThrough(path, to.store, from.store.exportProjectData(everyProject(from.store)), { strategy });
   }
 
   /** The notes earlier imports left, by field in the order they were made. */

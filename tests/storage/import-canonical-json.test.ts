@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   PROJECT_DATA_EXPORT_COLUMNS,
-  PROJECT_DATA_TABLES,
+  PROJECT_DATA_CARRIED_TABLES,
   type ProjectDataExport,
   type ProjectDataRow,
 } from "../../packages/core/src/index.js";
@@ -15,6 +15,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659: every JSON column is stored as `canon(v) = JSON.stringify(JSON.parse(v))`, so SQLite and `JSON.parse` read one
 // value. Synthetic data only.
@@ -45,7 +46,7 @@ function imported(path: ImportPath, edit: (tables: ProjectDataExport["tables"]) 
 
 /** Every stored JSON text of the database that `canon` would write another way. */
 function otherSpellings(store: WorkIntelligenceStore): string[] {
-  return PROJECT_DATA_TABLES.flatMap((table) =>
+  return PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
     PROJECT_DATA_EXPORT_COLUMNS[table]
       .filter((column) => column.endsWith("_json"))
       .flatMap((column) =>
@@ -68,7 +69,7 @@ const counts = (result: { additions: object; updates: object; conflicts: object 
 beforeAll(() => {
   const { store } = seedProjectDataWorld(directory);
   stores.push(store);
-  world = store.exportProjectData({ type: "all" });
+  world = store.exportProjectData(everyProject(store));
 });
 
 afterAll(() => {
@@ -78,7 +79,7 @@ afterAll(() => {
 
 describe.each(IMPORT_PATHS)("an import stores JSON in one spelling (%s)", (path) => {
   const spaced = (tables: ProjectDataExport["tables"]): void => {
-    for (const table of PROJECT_DATA_TABLES)
+    for (const table of PROJECT_DATA_CARRIED_TABLES)
       for (const row of tables[table] as ProjectDataRow[])
         for (const [column, value] of Object.entries(row))
           if (column.endsWith("_json") && typeof value === "string" && value !== "null")
@@ -93,15 +94,15 @@ describe.each(IMPORT_PATHS)("an import stores JSON in one spelling (%s)", (path)
     spaced(file.tables);
     for (const again of [importThrough(path, store, file), importThrough(path, store, world)])
       expect(counts(again)).toEqual([0, 0, 0]);
-    const exported = store.exportProjectData({ type: "all" });
+    const exported = store.exportProjectData(everyProject(store));
     // A fresh import leaves tracking off, so the projects' own tracking columns are not the file's.
     const other = open();
     importThrough(path, other, exported);
     const { projects: _exported, ...tables } = exported.tables;
-    const { projects: _again, ...taken } = other.exportProjectData({ type: "all" }).tables;
+    const { projects: _again, ...taken } = other.exportProjectData(everyProject(other)).tables;
     expect(taken).toEqual(tables);
     expect(exported.tables.sessions.map((row) => row.verification_json)).toEqual(
-      plain.exportProjectData({ type: "all" }).tables.sessions.map((row) => row.verification_json),
+      plain.exportProjectData(everyProject(plain)).tables.sessions.map((row) => row.verification_json),
     );
   });
 

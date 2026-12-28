@@ -1,4 +1,5 @@
 import {
+  isCarriedProjectDataTable,
   readStoredJsonTimes,
   readStoredTime,
   TIME_COLUMNS,
@@ -183,9 +184,11 @@ export function importedForm(table: ProjectDataTable, input: ProjectDataRow): Re
  * (`importedGitFacts`), stored times (`storedTimesForm`), JSON nulls and masking (`maskedForm`), then `storedRowIssue`
  * on exactly the row that will be stored. `redactions` counts what that masking hid. The spellings come first so that
  * masking and the refusal bounds see the stored text: a respelled baseline lengthens a page's sections by seven
- * characters each.
+ * characters each. A row of a kind no import takes is passed on as read: it only counts in the file's digest.
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
+  if (!isCarriedProjectDataTable(table))
+    return { row: input, redactions: { total: 0, byKind: {} }, instantsRewritten: 0 };
   const timed = storedTimesForm(table, importedGitFacts(table, canonicalJsonColumns(table, input)));
   const stored = maskedForm(table, timed.row);
   const issue = storedRowIssue(table, stored.row, index);

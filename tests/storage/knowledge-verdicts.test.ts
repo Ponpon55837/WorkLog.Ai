@@ -25,7 +25,7 @@ function carry(
   to: Machine,
   path: ImportPath = "bundle",
   strategy: ProjectDataImportStrategy = "newer-wins",
-  file = from.store.exportProjectData({ type: "project", projectId: from.projectId }),
+  file = from.store.exportProjectData({ projectIds: [from.projectId] }),
 ): ProjectDataImportResult {
   const input = () => importInputThrough(path, file, { strategy, remap: [{ from: from.root, to: to.root }] });
   const preview = to.store.previewProjectDataImport(input());
@@ -34,7 +34,7 @@ function carry(
   return result;
 }
 
-const fileOf = (m: Machine) => m.store.exportProjectData({ type: "project", projectId: m.projectId });
+const fileOf = (m: Machine) => m.store.exportProjectData({ projectIds: [m.projectId] });
 const later = <T>(act: () => T): T => {
   nextMillisecond();
   return act();

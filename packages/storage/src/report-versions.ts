@@ -25,7 +25,7 @@ export interface ReportReplacement {
 }
 
 /** SQL: the group columns of `left` equal those of `right` (aliases), every one compared with `IS`. */
-export function sameReportGroupSql(left: string, right: string): string {
+function sameReportGroupSql(left: string, right: string): string {
   return REPORT_GROUP_COLUMNS.map((column) => `${left}.${column} IS ${right}.${column}`).join(" AND ");
 }
 
@@ -66,11 +66,6 @@ export function answeredReportRequestSql(request: string): string {
 /** The key of a stored calendar text: the group column a request and its versions carry. */
 export function reportCalendarKey(calendarJson: string): string {
   return `c1:${createHash("sha256").update(calendarJson).digest("hex")}`;
-}
-
-/** A record's ID: the JSON array of its two ends, as SQL `json_array(replaced_id, replaced_by_id)` writes it. */
-export function reportReplacementId(replacedId: string, replacedById: string): string {
-  return JSON.stringify([replacedId, replacedById]);
 }
 
 /**

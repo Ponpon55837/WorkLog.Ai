@@ -17,11 +17,9 @@ export const importCountKinds: readonly ImportCountKind[] = [
 ];
 
 const REQUEST_TABLES: readonly ProjectDataTable[] = [
-  "metadata_backfill_requests",
   "agent_review_requests",
   "outstanding_cleanup_requests",
   "knowledge_candidate_requests",
-  "report_synthesis_requests",
 ];
 
 /** How many requests of the file are still open where it was written, so the import leaves them there. */
@@ -31,6 +29,11 @@ export function openRequestCount(preview: ProjectDataImportPreview): number {
 
 export function totalCount(counts: ProjectDataCounts): number {
   return Object.values(counts).reduce((total, count) => total + (count ?? 0), 0);
+}
+
+/** The record types that have a count, in the canonical table order. */
+export function countedTables(counts: ProjectDataCounts): Array<{ table: ProjectDataTable; count: number }> {
+  return PROJECT_DATA_TABLES.flatMap((table) => (counts[table] ? [{ table, count: counts[table] }] : []));
 }
 
 /** `null` when the counts were not recorded, which is not the same as zero. */

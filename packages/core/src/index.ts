@@ -70,6 +70,7 @@ export const API_ERROR_CODES = [
   "project_name_mismatch",
   "project_backup_failed",
   "import_plan_changed",
+  "export_incomplete",
   "project_delete_failed",
   "session_not_found",
   "session_not_voided",
@@ -5460,6 +5461,10 @@ export interface SystemStatus {
 
 /** Rows of all tables together: an import refuses a larger file, so an export must not write one. */
 export const MAX_PROJECT_DATA_ROWS = 200_000;
+/** Characters of one value: an import refuses the whole file for a longer one, so an export must not write one. */
+export const MAX_PROJECT_DATA_VALUE_LENGTH = 2_000_000;
+/** An import reads at most 1 MiB for one value of a file's header, and the ids of the projects are one value. */
+export const MAX_EXPORT_PROJECTS = 5_000;
 export const PROJECT_DATA_TABLES = [
   "projects",
   "sessions",
@@ -5499,11 +5504,67 @@ export const PROJECT_DATA_TABLES = [
 ] as const;
 
 export type ProjectDataTable = (typeof PROJECT_DATA_TABLES)[number];
+
+/**
+ * Kinds that only files of 1.7.x and before hold: an export writes none and an import skips and counts them. A report
+ * can be made again, and a request to fill in metadata or the choice made about a reminder is state of one computer.
+ */
+export const PROJECT_DATA_TABLES_NOT_CARRIED = [
+  "report_synthesis_requests",
+  "report_summaries",
+  "report_presentations",
+  "report_summary_replacements",
+  "metadata_backfill_requests",
+  "attention_preferences",
+] as const satisfies readonly ProjectDataTable[];
+
+export type ProjectDataTableNotCarried = (typeof PROJECT_DATA_TABLES_NOT_CARRIED)[number];
+export type ProjectDataCarriedTable = Exclude<ProjectDataTable, ProjectDataTableNotCarried>;
+
+export function isCarriedProjectDataTable(table: ProjectDataTable): table is ProjectDataCarriedTable {
+  return !(PROJECT_DATA_TABLES_NOT_CARRIED as readonly ProjectDataTable[]).includes(table);
+}
+
+export const PROJECT_DATA_CARRIED_TABLES: readonly ProjectDataCarriedTable[] =
+  PROJECT_DATA_TABLES.filter(isCarriedProjectDataTable);
+
 export type ProjectDataValue = string | number | null;
 
 export type ProjectDataRow = Record<string, ProjectDataValue>;
 
-export type ProjectDataExportScope = { type: "all" } | { type: "project"; projectId: string };
+/** The projects one export takes. "All projects" is every id there is when the export is asked for. */
+export interface ProjectDataExportScope {
+  projectIds: string[];
+}
+
+/** The records people ask about before an export: how many of each one or several projects have. */
+export interface ProjectDataContentCounts {
+  sessions: number;
+  knowledge: number;
+  knowledgePages: number;
+}
+
+export interface ProjectDataProjectCounts extends ProjectDataContentCounts {
+  projectId: string;
+}
+
+/** Links in use between the projects of an export and a project that is not in it. */
+export interface ProjectDataLeftOutLinks {
+  projectId: string;
+  links: number;
+}
+
+/** What an export of the projects would hold, and what of them it would leave out. */
+export interface ProjectDataExportPreview {
+  projectIds: string[];
+  counts: ProjectDataContentCounts;
+  linksLeftOut: ProjectDataLeftOutLinks[];
+  /** Reports whose words were changed by hand; only a full backup keeps those. */
+  editedReports: number;
+}
+
+/** What a file's header says it holds; 1.7.x wrote the last two forms. */
+export type ProjectDataFileScope = ProjectDataExportScope | { type: "all" } | { type: "project"; projectId: string };
 
 /** Version 2 (1.8.0) adds columns 1.7.x refuses; a 1.8 build imports versions 1 and 2. */
 export const PROJECT_DATA_FORMAT_VERSION = 2;
@@ -5513,8 +5574,9 @@ export interface ProjectDataExport {
   formatVersion: 1 | 2;
   schemaVersion: number;
   exportedAt: string;
-  scope: ProjectDataExportScope;
-  tables: Record<ProjectDataTable, ProjectDataRow[]>;
+  scope: ProjectDataFileScope;
+  tables: Record<ProjectDataCarriedTable, ProjectDataRow[]> &
+    Partial<Record<ProjectDataTableNotCarried, ProjectDataRow[]>>;
 }
 
 export interface ProjectPathRemap {
@@ -5626,12 +5688,14 @@ export interface ProjectDataImportPreview {
    * would be deleted with them); an import never carries them. Counted from the file alone, so not part of `planDigest`.
    */
   openRequestsNotCarried?: ProjectDataCounts;
+  /** Rows of the file, per table, of the kinds no import takes (`PROJECT_DATA_TABLES_NOT_CARRIED`). */
+  notCarried?: ProjectDataCounts;
 }
 
 export interface ProjectDataImportStagedHeader {
   schemaVersion: number;
   exportedAt: string;
-  scope: ProjectDataExportScope;
+  scope: ProjectDataFileScope;
   projects: Array<{ id: string; name: string }>;
 }
 

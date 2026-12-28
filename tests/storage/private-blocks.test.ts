@@ -102,7 +102,7 @@ describe("private blocks", () => {
     expect(JSON.stringify(recall)).not.toContain(SECRET);
     expect(JSON.stringify(store.searchForAgent("parser", root))).not.toContain(SECRET);
     expect(searchChunkHits(databasePath)).toBe(0);
-    expect(JSON.stringify(store.exportProjectData({ type: "project", projectId: project.id }))).not.toContain(SECRET);
+    expect(JSON.stringify(store.exportProjectData({ projectIds: [project.id] }))).not.toContain(SECRET);
   });
 
   // #675 (D-K1): db:redact re-reads what is stored. No write authorised these tags, so they are text; what to do

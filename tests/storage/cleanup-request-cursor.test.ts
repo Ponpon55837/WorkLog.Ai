@@ -19,6 +19,7 @@ import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
+import { everyProject } from "../helpers/every-project.js";
 
 type Listed = Extract<OutstandingCleanupRequestCursorResult, { outcome: "outstanding_cleanup_requests" }>;
 type Store = Fixture["store"];
@@ -427,7 +428,7 @@ describe("cleanup requests across export, import and deletion", () => {
   it("leaves walk_seq out of an export, renumbers an import as it arrives and lists it by cursor", () => {
     const source = fixture();
     const { owner } = seed(source, 9);
-    const bundle = source.store.exportProjectData({ type: "all" });
+    const bundle = source.store.exportProjectData(everyProject(source.store));
     expect(bundle.tables.outstanding_cleanup_requests).toHaveLength(9);
     for (const row of bundle.tables.outstanding_cleanup_requests) expect(row).not.toHaveProperty("walk_seq");
 

@@ -200,7 +200,7 @@ describe("which stored text is masked", () => {
     expect(REDACTED_TEXT_FIELDS.report_summaries).toEqual(
       expect.arrayContaining(["generated_by_agent", "generated_by_model", "prompt_version"]),
     );
-    // Export and import mask the same columns of the tables they carry.
+    // Export and import mask the same columns as db:redact.
     for (const [table, fields] of Object.entries(REDACTABLE_FIELDS)) {
       expect(fields, table).toEqual((REDACTED_TEXT_FIELDS as Record<string, readonly string[]>)[table]);
     }

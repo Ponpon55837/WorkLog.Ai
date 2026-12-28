@@ -6,6 +6,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, type ImportPath, importThrough } from "../helpers/import-paths.js";
 import { insertShared } from "../helpers/shared-request.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { everyProject } from "../helpers/every-project.js";
 
 /*
  * #659 red team p1b M-m1. The import carries a hash over the file's time spellings only when the state it reads with
@@ -104,7 +105,7 @@ function file(offset: boolean, sibling = false): { bundle: ProjectDataExport; re
     store.updateProject(other.id, { status: "tracked" });
     laterWork(store, siblingRoot);
   }
-  const bundle = JSON.parse(JSON.stringify(store.exportProjectData({ type: "all" }))) as ProjectDataExport;
+  const bundle = JSON.parse(JSON.stringify(store.exportProjectData(everyProject(store)))) as ProjectDataExport;
   // Matched by id: the stored root is the platform's canonical spelling, which on Windows is not what `resolve` gives.
   const stored = bundle.tables.projects.find((row) => row.id === project.id)?.root_path;
   for (const row of bundle.tables.projects) if (row.id === siblingId) row.root_path = `${String(stored)}/`;

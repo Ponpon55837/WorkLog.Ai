@@ -76,7 +76,7 @@ describe("a read of sessions.checkout", () => {
     expect("checkout" in listed.get(ids.get("none")!)!).toBe(false);
     expect(listed.get(ids.get("main")!)!.checkout).toBe("main");
     const projectId = [...listed.values()][0]!.projectId;
-    const exported = store.exportProjectData({ type: "project", projectId }).tables.sessions;
+    const exported = store.exportProjectData({ projectIds: [projectId] }).tables.sessions;
     // The export carries the commit and the branch, never where this computer saw them.
     expect(exported).toHaveLength(3);
     for (const row of exported) expect(row).not.toHaveProperty("checkout");

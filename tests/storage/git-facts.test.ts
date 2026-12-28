@@ -571,7 +571,7 @@ describe("an imported commit prefix", () => {
       git: { commitSha: "d".repeat(40) },
     });
     if (made.outcome !== "finalized") throw new Error("expected finalized");
-    const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = source.exportProjectData({ projectIds: [project.id] });
     bundle.tables.sessions![0]!.commit_sha = "FeEd5Ee";
     const destination = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-git-import-to-")));
     directories.push(destination);

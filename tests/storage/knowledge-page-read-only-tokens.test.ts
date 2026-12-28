@@ -110,7 +110,7 @@ function page(sections: (s: string, x: string) => KnowledgePageSection[]) {
     stores.push(to);
     const projectId = store.listProjects()[0]!.id;
     tick();
-    to.importProjectData({ bundle: store.exportProjectData({ type: "project", projectId }), strategy: "newer-wins" });
+    to.importProjectData({ bundle: store.exportProjectData({ projectIds: [projectId] }), strategy: "newer-wins" });
     to.updateProject(projectId, { status: "tracked" });
     const result = to.listKnowledgePages({ projectRoot });
     if (result.outcome !== "knowledge_pages") throw new Error(result.outcome);
@@ -306,7 +306,7 @@ describe("a token is of the database that issued it", () => {
     const to = new WorkIntelligenceStore(":memory:");
     stores.push(to);
     tick();
-    to.importProjectData({ bundle: store.exportProjectData({ type: "project", projectId }), strategy: "newer-wins" });
+    to.importProjectData({ bundle: store.exportProjectData({ projectIds: [projectId] }), strategy: "newer-wins" });
     to.updateProject(projectId, { status: "tracked" });
 
     const result = to.saveKnowledgePage({

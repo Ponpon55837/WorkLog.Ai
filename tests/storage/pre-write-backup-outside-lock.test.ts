@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { everyProject } from "../helpers/every-project.js";
 
 // The copy a deletion or an import is backed up with is made before its write lock and only compared and named under
 // it. `chmodSync` on the staged file is called once per copy, right after VACUUM INTO has read the database: there
@@ -199,7 +200,7 @@ describe("the copy made before the write lock", () => {
 
   it("is not made for an import that changes nothing", () => {
     const target = place();
-    const bundle = target.store.exportProjectData({ type: "all" });
+    const bundle = target.store.exportProjectData(everyProject(target.store));
     target.store.importProjectData({ bundle, remap: [] });
     expect(copies).toBe(0);
     expect(entries(target.backupDirectory).map((name) => basename(name))).toEqual([]);

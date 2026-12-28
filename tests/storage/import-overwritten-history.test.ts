@@ -16,6 +16,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const START = Date.UTC(2031, 0, 1);
 /** The clock of both computers, in minutes. */
@@ -60,7 +61,7 @@ function computer(name: string) {
 type Computer = ReturnType<typeof computer>;
 
 function take(to: Computer, from: Computer, options: Options = {}) {
-  return to.store.importProjectData(input(to, from, from.store.exportProjectData({ type: "all" }), options));
+  return to.store.importProjectData(input(to, from, from.store.exportProjectData(everyProject(from.store)), options));
 }
 
 interface Options {
@@ -302,7 +303,7 @@ describe("a value an import replaced", () => {
     const { here, there, session, knowledge } = pair();
     at(20);
     correct(there, "there", { session, knowledge });
-    const file = there.store.exportProjectData({ type: "all" }).tables;
+    const file = there.store.exportProjectData(everyProject(there.store)).tables;
     at(30);
     take(here, there);
     const ids = (rows: ReadonlyArray<{ id?: unknown }>) => rows.map(({ id }) => String(id)).sort();
@@ -576,7 +577,7 @@ describe("a choice made on a preview that is out of date", () => {
     edit(here, "here");
     at(1000);
     edit(there, "there");
-    const bundle = there.store.exportProjectData({ type: "all" });
+    const bundle = there.store.exportProjectData(everyProject(there.store));
     at(20);
     return { here, there, sessions, rules, bundle };
   }

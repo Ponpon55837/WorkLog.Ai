@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // A write refused because another process upgraded the file leaves no backup behind, and pushes none out of its kept
 // count: the copy is judged by its own schema version, before it takes a name and before anything older is pruned.
@@ -89,7 +90,7 @@ function bundleWithProject(target: Place, name: string): ReturnType<WorkIntellig
     mkdirSync(projectRoot);
     const project = source.addProject(name, projectRoot);
     source.updateProject(project.id, { status: "tracked" });
-    return source.exportProjectData({ type: "all" });
+    return source.exportProjectData(everyProject(source));
   } finally {
     source.close();
   }

@@ -9,8 +9,9 @@ import type { ProjectDataExport, ProjectDataImportResult } from "../../packages/
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
-type RequestTable = "metadata_backfill_requests" | "agent_review_requests" | "outstanding_cleanup_requests";
+type RequestTable = "agent_review_requests" | "outstanding_cleanup_requests";
 const REVIEW = "agent_review_requests";
 
 const undo: Array<() => void> = [];
@@ -37,7 +38,7 @@ function pair() {
   const a = machine();
   const b = machine();
   const remap = [{ from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(b.root) }];
-  const file = () => structuredClone(a.store.exportProjectData({ type: "all" }));
+  const file = () => structuredClone(a.store.exportProjectData(everyProject(a.store)));
   const input = (bundle: ProjectDataExport, path: ImportPath = "bundle") =>
     importInputThrough(path, bundle, { remap, strategy: "newer-wins" });
   return { a, b, remap, file, input };
@@ -54,9 +55,7 @@ function put(m: Machine, table: RequestTable, id: string, status: string, minute
     completed_at: closed ? at(minute) : null,
   };
   if (table !== "outstanding_cleanup_requests") row.started_at = closed ? null : at(minute);
-  if (table === "metadata_backfill_requests")
-    Object.assign(row, { scope_type: "project", source_session_ids_json: "[]" });
-  else row.item_count = 1;
+  row.item_count = 1;
   if (table === REVIEW) row.omitted_count = 0;
   const columns = Object.keys(row);
   m.db
@@ -72,8 +71,6 @@ const second = (file: ProjectDataExport) => ({ ...file.tables[REVIEW][0]!, id: "
 
 describe("the open request of a scope", () => {
   it.each([
-    ["metadata_backfill_requests", "pending"],
-    ["metadata_backfill_requests", "processing"],
     [REVIEW, "pending"],
     [REVIEW, "processing"],
     [REVIEW, "failed"],

@@ -14,6 +14,7 @@ import {
   readProjectDataImportFile,
   type ProjectDataImportEnvelope,
 } from "../../packages/storage/src/index.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // Fictional data only. The reader scans bytes in 1 MiB chunks, so a token that straddles a chunk boundary is the
 // risky case. The API only takes whole buffers and files, so each case is shifted by leading whitespace until the
@@ -49,7 +50,7 @@ function exportedBundle(): ProjectDataExport {
     completedAt: "2026-04-01T00:00:00.000Z",
   });
   if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-  return source.exportProjectData({ type: "all" });
+  return source.exportProjectData(everyProject(source));
 }
 
 function requestWithTitle(
@@ -611,7 +612,7 @@ describe("streaming import reader, void order columns", () => {
     const evidence = source.attachEvidence({ sessionId: result.session.id, kind: "test", reference: "ci://run/1" });
     if (evidence.outcome !== "evidence_attached") throw new Error("Expected evidence.");
     source.setEvidenceVoid({ evidenceId: evidence.evidence.id, voided: true, reason: "Synthetic." });
-    return source.exportProjectData({ type: "all" });
+    return source.exportProjectData(everyProject(source));
   }
 
   it("keeps the void-order columns inline and plans a file written before the column the way a parsed bundle is planned", () => {
@@ -641,7 +642,7 @@ describe("streaming import reader, void order columns", () => {
     target.importProjectData(
       readProjectDataImportFile(path, { envelope: "request", spillPath: join(directory, "c.spill") }),
     );
-    const stored = target.exportProjectData({ type: "all" });
+    const stored = target.exportProjectData(everyProject(target));
     expect(stored.tables.evidence.map((row) => row.state_changed_at)).toEqual(
       bundle.tables.evidence.map((row) => row.state_changed_at),
     );

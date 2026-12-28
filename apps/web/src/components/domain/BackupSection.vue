@@ -10,6 +10,7 @@ import { useSystemStatusStore } from "../../stores/system-status";
 import { formatBytes, formatDate, formatRelative } from "../../utils/format";
 import { databaseBackupKindLabels, projectDataTableLabels } from "../../utils/labels";
 import {
+  countedTables,
   deletedOnlyConflictCount,
   importBreakdown,
   importCountKinds,
@@ -104,6 +105,10 @@ const restoreCommand = t("projects.pnpmDbRestoreExportFile");
 const exportProjectOptions = computed(() =>
   projects.value.map((project) => ({ value: project.id, label: project.name })),
 );
+const exportProjectIds = computed(() => {
+  if (exportScope.value === "all") return projects.value.map((project) => project.id);
+  return exportProjectId.value ? [exportProjectId.value] : [];
+});
 const importProjectOptions = computed(() => [
   { value: "", label: t("projects.allProjects") },
   ...importProjects.value.map((project) => ({ value: project.id, label: project.name })),
@@ -118,6 +123,10 @@ const previewSummary = computed(() => {
     renumbered: totalCount(preview.renumbered),
     replacedLocal: totalCount(preview.replacedLocal),
     openRequests: openRequestCount(preview),
+    notCarried: totalCount(preview.notCarried ?? {}),
+    notCarriedKinds: countedTables(preview.notCarried ?? {})
+      .map(({ table, count }) => `${projectDataTableLabels[table]} ${count}`)
+      .join(t("common.listSeparator")),
     skipped: totalCount(preview.skipped),
     conflicts: totalCount(preview.conflicts),
     breakdown: importBreakdown(preview),
@@ -185,15 +194,6 @@ const remappedSnapshotCount = computed(
 const autoRemappedSnapshotCount = computed(
   () => importPreview.value?.autoRemaps.reduce((total, item) => total + item.snapshots, 0) ?? 0,
 );
-
-function exportPortableData(): Promise<void> {
-  if (exportScope.value === "project") {
-    return exportProjectId.value
-      ? exportProjectData({ type: "project", projectId: exportProjectId.value })
-      : Promise.resolve();
-  }
-  return exportProjectData({ type: "all" });
-}
 
 function breakdownCounts(row: ImportBreakdownRow): string {
   return importCountKinds
@@ -399,8 +399,8 @@ onBeforeUnmount(() => {
           class="transfer-controls__action"
           :icon="Download"
           :loading="portableExporting"
-          :disabled="exportScope === 'project' && !exportProjectId"
-          @click="exportPortableData"
+          :disabled="exportProjectIds.length === 0"
+          @click="exportProjectData({ projectIds: exportProjectIds })"
         >
           {{ t("common.exportJson") }}
         </UiButton>
@@ -613,6 +613,14 @@ onBeforeUnmount(() => {
         </p>
         <p v-if="previewSummary.openRequests > 0" class="backup-section__hint">
           {{ t("projects.openRequestsNotImported", { count: previewSummary.openRequests }) }}
+        </p>
+        <p v-if="previewSummary.notCarried > 0" class="backup-section__hint">
+          {{
+            t("projects.notCarriedOnImport", {
+              count: previewSummary.notCarried,
+              kinds: previewSummary.notCarriedKinds,
+            })
+          }}
         </p>
         <p v-if="importPreview.conventionsWithdrawn" class="backup-section__hint">
           {{ t("projects.conventionsWithdrawnOnImport", { count: importPreview.conventionsWithdrawn }) }}

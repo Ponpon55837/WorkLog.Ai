@@ -207,7 +207,7 @@ describe("what a Knowledge page's reviewToken vouches for", () => {
     const { projectRoot, projectId } = source;
     const sessionId = source.finalize();
     const pageId = source.write(sessionId);
-    const bundle = JSON.stringify(source.store.exportProjectData({ type: "project", projectId }));
+    const bundle = JSON.stringify(source.store.exportProjectData({ projectIds: [projectId] }));
     const versionId = (
       databaseOf(source.store).prepare("SELECT id FROM knowledge_page_versions").get() as {
         id: string;

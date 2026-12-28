@@ -1,7 +1,7 @@
-import type { PROJECT_DATA_EXPORT_COLUMNS, ProjectDataTable } from "@work-intelligence/core";
+import type { PROJECT_DATA_EXPORT_COLUMNS, ProjectDataCarriedTable } from "@work-intelligence/core";
 
 /**
- * What a column of an exported table is:
+ * What a column of a table that a file carries is:
  *
  * - `id`, `project`: the row's identity and the project it belongs to (the file's own id; an import may map it).
  * - `parent`: the row goes when the target goes.
@@ -16,9 +16,9 @@ import type { PROJECT_DATA_EXPORT_COLUMNS, ProjectDataTable } from "@work-intell
  */
 type FieldKind =
   "id" | "project" | "parent" | "ref" | "names" | "content" | "state" | "place" | "time" | "local" | "derived";
-type Field = FieldKind | { kind: FieldKind; target: ProjectDataTable };
+type Field = FieldKind | { kind: FieldKind; target: ProjectDataCarriedTable };
 type FieldTable = {
-  [Table in ProjectDataTable]: Record<(typeof PROJECT_DATA_EXPORT_COLUMNS)[Table][number], Field>;
+  [Table in ProjectDataCarriedTable]: Record<(typeof PROJECT_DATA_EXPORT_COLUMNS)[Table][number], Field>;
 };
 
 /**
@@ -260,78 +260,6 @@ export const PROJECT_DATA_FIELDS = {
     created_at: "time",
     decided_at: "time",
   },
-  report_synthesis_requests: {
-    id: "id",
-    project_id: "project",
-    idempotency_key: "content",
-    scope_type: "content",
-    period: "content",
-    range_from: "content",
-    range_to: "content",
-    time_zone: "content",
-    calendar_json: "content",
-    calendar_key: "content",
-    status: "content",
-    failure_reason: "content",
-    source_session_ids_json: "content",
-    requested_at: "time",
-    started_at: "time",
-    completed_at: "time",
-  },
-  report_presentations: {
-    id: "id",
-    summary_id: { kind: "parent", target: "report_summaries" },
-    revision: "content",
-    state_json: "content",
-    actor: "content",
-    created_at: "time",
-  },
-  attention_preferences: {
-    id: "id",
-    project_id: "project",
-    source_id: "names",
-    kind: "content",
-    source_revision: "content",
-    revision: "content",
-    state: "local",
-    snoozed_until: "local",
-    updated_at: "time",
-  },
-  report_summaries: {
-    id: "id",
-    request_id: { kind: "parent", target: "report_synthesis_requests" },
-    project_id: "project",
-    period: "content",
-    range_from: "content",
-    range_to: "content",
-    title: "content",
-    executive_summary: "content",
-    themes_json: "content",
-    highlights_json: "content",
-    verification_json: "content",
-    comparison_json: "content",
-    risks_json: "content",
-    decisions_json: "content",
-    next_steps_json: "content",
-    source_session_ids_json: "content",
-    generated_by_agent: "content",
-    generated_by_model: "content",
-    prompt_version: "content",
-    calendar_key: "content",
-    created_at: "time",
-  },
-  metadata_backfill_requests: {
-    id: "id",
-    project_id: "project",
-    idempotency_key: "content",
-    scope_type: "content",
-    status: "content",
-    failure_reason: "content",
-    source_session_ids_json: "content",
-    requested_at: "time",
-    started_at: "time",
-    completed_at: "time",
-  },
   session_summary_updates: {
     id: "id",
     session_id: { kind: "parent", target: "sessions" },
@@ -369,7 +297,7 @@ export const PROJECT_DATA_FIELDS = {
     cleanup_request_id: { kind: "parent", target: "outstanding_cleanup_requests" },
     cleanup_proposal_id: { kind: "parent", target: "outstanding_cleanup_proposals" },
     project_id: "project",
-    actor_session_id: "names",
+    actor_session_id: { kind: "names", target: "sessions" },
     from_status: "content",
     to_status: "content",
     source: "content",
@@ -468,28 +396,18 @@ export const PROJECT_DATA_FIELDS = {
     decided_at: "time",
     overturned_at: "time",
   },
-  report_summary_replacements: {
-    id: "id",
-    replaced_id: "names",
-    replaced_by_id: "names",
-    project_id: "project",
-    period: "content",
-    range_from: "content",
-    range_to: "content",
-    calendar_key: "content",
-  },
 } as const satisfies FieldTable;
 
 export interface FieldTarget {
-  table: ProjectDataTable;
+  table: ProjectDataCarriedTable;
   column: string;
   kind: FieldKind;
-  target: ProjectDataTable;
+  target: ProjectDataCarriedTable;
 }
 
 /** Every column that holds the id of a row of a known table, in table and column order. */
 export const FIELD_TARGETS: readonly FieldTarget[] = Object.entries(PROJECT_DATA_FIELDS).flatMap(([table, fields]) =>
   Object.entries(fields as Record<string, Field>).flatMap(([column, field]) =>
-    typeof field === "string" ? [] : [{ table: table as ProjectDataTable, column, ...field }],
+    typeof field === "string" ? [] : [{ table: table as ProjectDataCarriedTable, column, ...field }],
   ),
 );

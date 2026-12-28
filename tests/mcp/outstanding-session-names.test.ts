@@ -5,6 +5,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { at, fixture } from "../helpers/repro-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 it("an item of the Session `__proto__` finds its Session in the dictionary", async () => {
   const f = fixture(),
@@ -12,7 +13,7 @@ it("an item of the Session `__proto__` finds its Session in the dictionary", asy
   const id = f.finalize(o, "one", { completedAt: at(1), files: [], nextSteps: ["step one"] });
   const target = new WorkIntelligenceStore(":memory:");
   target.importProjectData({
-    bundle: JSON.parse(JSON.stringify(f.store.exportProjectData({ type: "all" })).replaceAll(id, "__proto__")),
+    bundle: JSON.parse(JSON.stringify(f.store.exportProjectData(everyProject(f.store))).replaceAll(id, "__proto__")),
   });
   target.updateProject(o.id, { status: "tracked" });
   const client = new Client({ name: "t", version: "1.0.0" }),

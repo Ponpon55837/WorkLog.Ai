@@ -6,11 +6,11 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { withProcessReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { insertSyntheticSessions } from "../helpers/synthetic-project-export.js";
+import { everyProject } from "../helpers/every-project.js";
 
 /** The work of one export of one project, beside a second project in the same database. */
 interface Measured {
   fileRows: number;
-  fileSessions: number;
   totals: ReadProbeTotals;
 }
 
@@ -46,11 +46,11 @@ async function measure([sessions, otherSessions]: readonly [number, number]): Pr
   try {
     const target = join(directory, "export.json");
     const { totals } = await withProcessReadProbe(() =>
-      store.writeProjectDataExport({ type: "project", projectId: projectIds[0]! }, target),
+      store.writeProjectDataExport({ projectIds: [projectIds[0]!] }, target),
     );
     const { tables } = JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport;
     const fileRows = Object.values(tables).reduce((sum, rows) => sum + rows.length, 0);
-    return { fileRows, fileSessions: tables.sessions.length, totals };
+    return { fileRows, totals };
   } finally {
     store.close();
   }
@@ -72,11 +72,10 @@ describe("export of one project", () => {
     expect(large.totals.executions).toBe(small.totals.executions);
   });
 
-  it("reads each row of the file twice, and each Session once more", () => {
+  it("reads each row of the file twice", () => {
     const [small, large] = [measured.get("small")!, measured.get("large")!];
-    // Per row: the walk that checks its table's order, then the row. Per Session: the list of the project's Session ids.
-    const perFile = ({ fileRows, fileSessions }: Measured) => 2 * fileRows + fileSessions;
-    expect(large.totals.rows - small.totals.rows).toBe(perFile(large) - perFile(small));
+    // The walk that checks its table's order, then the row. The checks before them answer with no row.
+    expect(large.totals.rows - small.totals.rows).toBe(2 * (large.fileRows - small.fileRows));
   });
 
   it("does the same work when another project grows", () => {
@@ -86,10 +85,12 @@ describe("export of one project", () => {
     expect(other.totals.rows).toBe(small.totals.rows);
   });
 
-  it("finds the project's Sessions and work events by an index", () => {
+  it("finds the project's rows of every kind, and what they cite, by an index", () => {
     for (const { totals } of measured.values()) {
+      // One index holds the open review requests of every project, at most one each: whether one stalled is read there.
       const walks = totals.unbounded
-        .filter(({ steps }) => steps.some((step) => /\bSCAN (?:sessions|work_events)\b/.test(step)))
+        .filter(({ sql }) => !sql.includes("INDEXED BY idx_agent_review_requests_open_project"))
+        .filter(({ steps }) => steps.some((step) => /\bSCAN (?!json_each|SUBQUERY|CONSTANT)/.test(step)))
         .map(({ sql }) => sql);
       expect(walks).toEqual([]);
     }
@@ -115,9 +116,9 @@ describe("Sessions longer than the export's buffer", () => {
           summary: "字".repeat(length),
         });
       const target = join(directory, "export.json");
-      store.writeProjectDataExport({ type: "all" }, target);
+      store.writeProjectDataExport(everyProject(store), target);
       const written = JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport;
-      expect(written.tables).toEqual(store.exportProjectData({ type: "all" }).tables);
+      expect(written.tables).toEqual(store.exportProjectData(everyProject(store)).tables);
     } finally {
       store.close();
     }

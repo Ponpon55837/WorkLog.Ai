@@ -229,7 +229,7 @@ function world(seed: number) {
       return;
     }
     const bundle = JSON.parse(
-      JSON.stringify(store.exportProjectData({ type: "project", projectId })),
+      JSON.stringify(store.exportProjectData({ projectIds: [projectId] })),
     ) as ProjectDataExport;
     for (const row of bundle.tables.sessions) {
       if (row.id !== id) continue;

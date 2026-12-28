@@ -8,6 +8,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { REFERENCES } from "../../packages/storage/src/deletion-record.js";
 import { FIELD_TARGETS } from "../../packages/storage/src/project-data-fields.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 import { copySample } from "../helpers/sample-copy.js";
 
 const AT = "2026-09-26T00:00:00.000Z";
@@ -74,7 +75,7 @@ function knowledge(on: Machine, root: string, sessionId: string): string {
   return result.knowledge.id;
 }
 
-const all = (on: Machine): ProjectDataExport => on.store.exportProjectData({ type: "all" });
+const all = (on: Machine): ProjectDataExport => on.store.exportProjectData(everyProject(on.store));
 const take = (into: Machine, bundle: ProjectDataExport, ...takeBack: string[]) =>
   into.store.importProjectData({ bundle: structuredClone(bundle), strategy: "newer-wins", takeBack });
 const has = (on: Machine, table: string, id: string) =>

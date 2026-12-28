@@ -199,7 +199,7 @@ describe("verification gaps in the search index", () => {
     const source = fixture();
     const id = finalize(source.store, source.root, ["gadwall untested"]);
     const project = source.store.getSessionById(id)!.projectId;
-    const bundle = source.store.exportProjectData({ type: "project", projectId: project });
+    const bundle = source.store.exportProjectData({ projectIds: [project] });
     const target = new WorkIntelligenceStore(":memory:");
     stores.push(target);
     indexSearch(target.databaseHandle);

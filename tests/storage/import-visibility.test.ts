@@ -60,9 +60,7 @@ function setup() {
   };
   const target = open();
   const exportSource = () =>
-    JSON.parse(
-      JSON.stringify(source.exportProjectData({ type: "project", projectId: project.id })),
-    ) as ProjectDataExport;
+    JSON.parse(JSON.stringify(source.exportProjectData({ projectIds: [project.id] }))) as ProjectDataExport;
   const importIntoTarget = (bundle = exportSource()) => {
     vi.advanceTimersByTime(1);
     const imported = target.importProjectData({ bundle, strategy: "newer-wins" });

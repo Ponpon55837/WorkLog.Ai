@@ -18,8 +18,11 @@ const allowlist = JSON.parse(
 /** Product reads of `session_links` go through query/link-candidates.ts; each other file is here for its own reason. */
 const SESSION_LINK_FILES = [
   "database-schema.ts", // index definitions
-  "project-data-export.ts", // the export copies the table
+  "project-data-export-preview.ts", // counts the links an export leaves out
+  "project-data-export-rows.ts", // the export copies the table
   "project-data-fields.ts", // classifies the table's columns
+  "project-data-import-parents.ts", // the import planner reads the rows it is about to write
+  "project-data-references.ts", // the parents of a row
   "project-data-transfer.ts", // the import writes the table
   "project-deletion-service.ts", // counts and deletes the rows of a project
   "query/link-candidates.ts",

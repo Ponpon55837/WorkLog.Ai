@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
+import { PROJECT_DATA_CARRIED_TABLES } from "../../packages/core/src/index.js";
 import type { ProjectDataExport, ProjectDataImportResult } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const START = Date.parse("2026-09-01T00:00:00.000Z");
 const COUNT_FIELDS = [
@@ -69,7 +70,7 @@ function sourceBundle(root: string, name = "History alpha"): ProjectDataExport {
       summary: "Synthetic Session for the import history.",
     });
   }
-  return source.exportProjectData({ type: "all" });
+  return source.exportProjectData(everyProject(source));
 }
 
 function recordedByResult(result: ProjectDataImportResult) {
@@ -231,8 +232,8 @@ describe("import history", () => {
     const path = join(root, "destination.sqlite");
     const destination = open(path);
     destination.importProjectData({ bundle: sourceBundle(root) });
-    const exported = destination.exportProjectData({ type: "all" });
-    expect(Object.keys(exported.tables).sort()).toEqual([...PROJECT_DATA_TABLES].sort());
+    const exported = destination.exportProjectData(everyProject(destination));
+    expect(Object.keys(exported.tables).sort()).toEqual([...PROJECT_DATA_CARRIED_TABLES].sort());
     const db = new DatabaseSync(path, { readOnly: true });
     const { source_digest: digest } = db.prepare("SELECT source_digest FROM project_data_import_audits").get() as {
       source_digest: string;

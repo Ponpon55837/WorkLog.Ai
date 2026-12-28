@@ -31,6 +31,7 @@ import type { ProjectDataImportUpload } from "../../apps/server/src/routes/route
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
+import { everyProjectIn } from "../helpers/every-project.js";
 
 const roots: string[] = [];
 
@@ -60,7 +61,7 @@ function upload(root: string, content: string): ProjectDataImportUpload {
 async function exportedText(worker: BackupWorkerClient, root: string): Promise<{ text: string; bytes: number }> {
   const directory = mkdtempSync(join(root, "export-"));
   const target = join(directory, "export.json");
-  const { bytes } = await worker.exportProjectData({ type: "all" }, target);
+  const { bytes } = await worker.exportProjectData(everyProjectIn(join(root, "work-intelligence.sqlite")), target);
   return { text: readFileSync(target, "utf8"), bytes };
 }
 
@@ -131,7 +132,7 @@ describe("backup worker", () => {
       expect(withoutStamp(again.text)).toEqual(withoutStamp(exportedData.text));
       expect((await worker.createBackup()).outcome).toBe("database_backups");
       const limited = join(mkdtempSync(join(root, "export-")), "limited.json");
-      await expect(worker.exportProjectData({ type: "all" }, limited, 10)).rejects.toMatchObject({
+      await expect(worker.exportProjectData(everyProjectIn(databasePath), limited, 10)).rejects.toMatchObject({
         name: "ProjectDataTransferError",
         code: "export_too_large",
       });
@@ -240,6 +241,7 @@ describe("backup worker", () => {
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
+    syntheticProject(store, join(root, "project"));
     const worker = new BackupWorkerClient(databasePath);
     const workerState = worker as unknown as {
       lifetime?: object;
@@ -278,6 +280,7 @@ describe("backup worker", () => {
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
+    syntheticProject(store, join(root, "project"));
     const worker = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION, { idleTimeoutMs: 25 });
     const workerState = worker as unknown as { lifetime?: { child: { pid?: number } } };
 
@@ -324,6 +327,7 @@ function createIdleFixture(options?: { idleTimeoutMs?: number }) {
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
+  syntheticProject(store, join(root, "project"));
   const worker = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION, options);
   const state = worker as unknown as IdleWorkerState;
   return { root, store, worker, state };
@@ -486,7 +490,9 @@ describe("backup worker watchdog", () => {
     const state = worker as unknown as { lifetime?: { child: { pid?: number; exitCode: number | null } } };
     try {
       const target = join(mkdtempSync(join(root, "export-")), "export.json");
-      const failure = await worker.exportProjectData({ type: "all" }, target).catch((error: unknown) => error);
+      const failure = await worker
+        .exportProjectData(everyProjectIn(databasePath), target)
+        .catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(BackupWorkerTimeoutError);
       expect((failure as Error).message).not.toContain(root);
       const stopped = state.lifetime?.child;

@@ -6,6 +6,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // A row that repeats its target's Session in a column of its own (`void_audit.session_id`, a review item's
 // `source_session_id`) is deleted by that column when the Session is deleted for good. A file that makes the two differ
@@ -43,7 +44,7 @@ const voidRow = (bundle: ProjectDataExport) => {
 describe.each(IMPORT_PATHS)("an import (%s) of a void record", (path) => {
   it("accepts the records a store writes: a Session's own, and a piece of Evidence of its Session", () => {
     const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     bundle.tables.void_audit.push({
       ...voidRow(bundle),
       id: "void-own",
@@ -55,12 +56,12 @@ describe.each(IMPORT_PATHS)("an import (%s) of a void record", (path) => {
     const destination = emptyStore();
     const result = importThrough(path, destination, bundle);
     expect(result.conflicts.void_audit ?? 0).toBe(0);
-    expect(destination.exportProjectData({ type: "all" }).tables.void_audit).toHaveLength(2);
+    expect(destination.exportProjectData(everyProject(destination)).tables.void_audit).toHaveLength(2);
   });
 
   it("refuses a Session record held by another Session", () => {
     const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     const added = {
       ...voidRow(bundle),
       id: "void-mismatch",
@@ -77,14 +78,14 @@ describe.each(IMPORT_PATHS)("an import (%s) of a void record", (path) => {
     );
     const result = importThrough(path, destination, bundle);
     expect(result.conflicts.void_audit).toBe(1);
-    expect(destination.exportProjectData({ type: "all" }).tables.void_audit.map((row) => row.id)).not.toContain(
-      "void-mismatch",
-    );
+    expect(
+      destination.exportProjectData(everyProject(destination)).tables.void_audit.map((row) => row.id),
+    ).not.toContain("void-mismatch");
   });
 
   it("refuses an Evidence record held by a Session other than the Evidence's", () => {
     const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     voidRow(bundle).session_id = sessionIds[0][1];
     const preview = emptyStore().previewProjectDataImport({ bundle });
     expect(preview.conflicts.void_audit).toBe(1);
@@ -95,7 +96,7 @@ describe.each(IMPORT_PATHS)("an import (%s) of a void record", (path) => {
 
   it("takes the Evidence's Session from the database that already holds it, not from the file", () => {
     const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     const destination = emptyStore();
     importThrough(path, destination, bundle);
     // The file now says the Evidence belongs to the other Session, and the record agrees with the file.
@@ -115,7 +116,7 @@ describe.each(IMPORT_PATHS)("an import (%s) of a void record", (path) => {
 describe.each(IMPORT_PATHS)("an import (%s) of an Agent review item", (path) => {
   it("refuses a decision item whose source Session is not its decision's Session", () => {
     const { store, sessionIds } = seedWorld();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     const decision = bundle.tables.session_decisions.find((row) => row.session_id === sessionIds[0][0]);
     const item = bundle.tables.agent_review_request_items[0];
     if (!decision || !item) throw new Error("The fixture has a decision and a review item.");

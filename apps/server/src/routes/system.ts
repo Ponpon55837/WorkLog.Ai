@@ -276,25 +276,45 @@ async function deleteBackup({ store, request, response, params }: RouteContext):
   }
 }
 
-async function exportData({ request, response, services, language }: RouteContext): Promise<void> {
-  const body = await readJsonBody(request);
-  if (typeof body === "object" && body !== null && Object.keys(body).length === 0) {
-    await sendDatabaseExport(services, response);
-    return;
-  }
+/** Runs `work` for the projects the body names, and answers a refusal of the export the same way for each of its routes. */
+async function withExportScope(
+  { response, language }: RouteContext,
+  body: unknown,
+  work: (scope: ProjectDataExportScope) => Promise<void> | void,
+): Promise<void> {
   const parsed = parseRequestInput(projectDataExportRequestSchema, body);
   if (!parsed.success) {
     sendError(response, 400, "匯出範圍無效。", flattenInputError(parsed.error));
     return;
   }
-  const scope: ProjectDataExportScope =
-    parsed.data.scope === "all" ? { type: "all" } : { type: "project", projectId: parsed.data.projectId ?? "" };
   try {
-    await sendProjectDataExport(services, scope, response);
+    await work(parsed.data);
   } catch (error) {
-    const exported = { scope: scope.type, language };
+    const exported = { projects: parsed.data.projectIds.length, language };
     if (!sendProjectDataTransferError(response, error, exported)) throw error;
   }
+}
+
+/** `{}` asks for the whole database. An empty list is a choice of nothing, and is refused as one. */
+function isEmptyObject(body: unknown): boolean {
+  return typeof body === "object" && body !== null && !Array.isArray(body) && Object.keys(body).length === 0;
+}
+
+async function exportData(context: RouteContext): Promise<void> {
+  const { request, response, services } = context;
+  const body = await readJsonBody(request);
+  if (isEmptyObject(body)) {
+    await sendDatabaseExport(services, response);
+    return;
+  }
+  await withExportScope(context, body, (scope) => sendProjectDataExport(services, scope, response));
+}
+
+async function previewExport(context: RouteContext): Promise<void> {
+  const { request, response, store } = context;
+  await withExportScope(context, await readJsonBody(request), (scope) =>
+    sendJson(response, 200, store.previewProjectDataExport(scope)),
+  );
 }
 
 async function previewImport(context: RouteContext): Promise<void> {
@@ -382,6 +402,12 @@ export const systemRoutes: Route[] = [
   },
   { method: "DELETE", pattern: "/api/backups/:fileName*", handler: deleteBackup },
   { method: "POST", pattern: "/api/export", handler: exportData },
+  {
+    method: "GET",
+    pattern: "/api/export/projects",
+    handler: ({ store, response }) => sendJson(response, 200, { projects: store.listProjectDataCounts() }),
+  },
+  { method: "POST", pattern: "/api/export/preview", handler: previewExport },
   {
     method: "GET",
     pattern: "/api/import/history",

@@ -256,7 +256,7 @@ class SearchHistory {
       this.finalize(other.store, root);
       this.finalize(other.store, root);
       this.store.importProjectData({
-        bundle: JSON.parse(JSON.stringify(other.store.exportProjectData({ type: "project", projectId: id }))),
+        bundle: JSON.parse(JSON.stringify(other.store.exportProjectData({ projectIds: [id] }))),
         remap: [{ from: root, to: this.pick(this.projects).root }],
         strategy: "newer-wins",
       });

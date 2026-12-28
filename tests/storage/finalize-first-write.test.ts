@@ -126,7 +126,7 @@ function world() {
   const [lateItem] = itemsOf(there, elsewhere);
   const lateRule = rule(there, elsewhere, "late-rule");
   const arrive = () => {
-    const bundle = there.store.exportProjectData({ type: "project", projectId: elsewhere.id });
+    const bundle = there.store.exportProjectData({ projectIds: [elsewhere.id] });
     here.store.importProjectData({ bundle, remap: [{ from: elsewhere.root, to: owner.root }] } as never);
     expect(here.store.getSessionById(session)).toBeDefined();
   };
@@ -703,7 +703,7 @@ describe("a record with no readable entry", () => {
     const { here, owner, late } = world();
     const input = request(owner, { relatedSessionIds: [late.session] });
     const first = send(here.store, input);
-    const bundle = here.store.exportProjectData({ type: "project", projectId: owner.id });
+    const bundle = here.store.exportProjectData({ projectIds: [owner.id] });
     expect(JSON.stringify(bundle)).not.toContain("wiUpdateLog");
     const target = fixture();
     const there = target.project("copy");

@@ -34,6 +34,7 @@ import {
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const resources: Array<{
   server: Server;
@@ -536,7 +537,7 @@ describe("Work Intelligence REST API", () => {
     try {
       await readSseUntil(reader, ": connected");
       const sourceProject = source.addProject("Synthetic imported project", join(root, "imported-project"));
-      const bundle = source.exportProjectData({ type: "project", projectId: sourceProject.id });
+      const bundle = source.exportProjectData({ projectIds: [sourceProject.id] });
       const before = store.getChangeToken();
       const writer = new WorkIntelligenceStore(databasePath);
       try {
@@ -1343,8 +1344,7 @@ describe("Work Intelligence REST API", () => {
     expect((await requestJson(baseUrl, "/api/outstanding-items/ids?limit=5001")).status).toBe(400);
     expect((await requestJson(baseUrl, "/api/outstanding-items/ids?cursor=bad%20cursor")).status).toBe(400);
 
-    const beforeBatchEvents = store.exportProjectData({ type: "project", projectId: project.id }).tables
-      .outstanding_item_events;
+    const beforeBatchEvents = store.exportProjectData({ projectIds: [project.id] }).tables.outstanding_item_events;
     const batch = await requestJson<{
       outcome: string;
       duplicate: boolean;
@@ -1366,8 +1366,7 @@ describe("Work Intelligence REST API", () => {
         ],
       },
     });
-    const afterBatchEvents = store.exportProjectData({ type: "project", projectId: project.id }).tables
-      .outstanding_item_events;
+    const afterBatchEvents = store.exportProjectData({ projectIds: [project.id] }).tables.outstanding_item_events;
     expect(afterBatchEvents).toHaveLength(beforeBatchEvents.length + 1);
 
     const repeatedBatch = await requestJson<{ outcome: string; duplicate: boolean }>(
@@ -1379,9 +1378,9 @@ describe("Work Intelligence REST API", () => {
       status: 200,
       body: { outcome: "outstanding_items_updated", duplicate: true },
     });
-    expect(
-      store.exportProjectData({ type: "project", projectId: project.id }).tables.outstanding_item_events,
-    ).toHaveLength(afterBatchEvents.length);
+    expect(store.exportProjectData({ projectIds: [project.id] }).tables.outstanding_item_events).toHaveLength(
+      afterBatchEvents.length,
+    );
 
     const conflict = await requestJson(baseUrl, "/api/outstanding-items/batch", {
       method: "PATCH",
@@ -2609,24 +2608,26 @@ describe("Work Intelligence REST API", () => {
     const bytes = Buffer.from(await exported.arrayBuffer());
     expect(bytes.subarray(0, 15).toString("utf8")).toBe("SQLite format 3");
 
-    const portable = await requestJson<{ format: string; scope: { type: string }; tables: { projects: unknown[] } }>(
-      baseUrl,
-      "/api/export",
-      { method: "POST", body: { scope: "all" } },
-    );
+    const post = (body: unknown) => requestJson(baseUrl, "/api/export", { method: "POST", body });
+    const kept = store.addProject("Portable fixture", join(root, "portable"));
+    const portable = await post({ projectIds: [kept.id, kept.id] });
     expect(portable.status).toBe(200);
     expect(portable.body).toMatchObject({
       format: "work-intelligence-export",
-      scope: { type: "all" },
-      tables: { projects: [] },
+      scope: { projectIds: [kept.id] },
+      tables: { projects: [{ id: kept.id }] },
     });
+
+    // `{}` alone is the whole database: a list that ended up empty must not become it.
+    for (const body of [{ projectIds: [] }, { projectIds: [""] }, { scope: "all" }, []])
+      expect(await post(body)).toMatchObject({ status: 400, body: { code: "invalid_input" } });
 
     const missingProject = await requestJson<{ error: string; code: string }>(baseUrl, "/api/export", {
       method: "POST",
-      body: { scope: "project", projectId: "missing-project" },
+      body: { projectIds: ["missing-1", kept.id, "missing-2"] },
     });
     expect(missingProject.status).toBe(404);
-    expect(missingProject.body.error).toContain("找不到要匯出的專案");
+    expect(missingProject.body.error).toContain("找不到要匯出的專案：missing-1、missing-2。");
     expect(missingProject.body.code).toBe("project_not_found");
   });
 
@@ -2635,7 +2636,7 @@ describe("Work Intelligence REST API", () => {
     const databasePath = join(root, "work-intelligence.sqlite");
     const source = new WorkIntelligenceStore(databasePath);
     source.addProject("Worker export fixture", join(root, "project"));
-    const expectedContent = JSON.stringify(source.exportProjectData({ type: "all" }));
+    const expectedContent = JSON.stringify(source.exportProjectData(everyProject(source)));
     const store = new WorkIntelligenceStore(":memory:");
     const backgroundStore = new BackupWorkerClient(databasePath);
     const { server, baseUrl } = await startApi(store, { backgroundStore });
@@ -2645,7 +2646,7 @@ describe("Work Intelligence REST API", () => {
       const response = await fetch(`${baseUrl}/api/export`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ scope: "all" }),
+        body: JSON.stringify(everyProject(source)),
       });
       const bytes = new Uint8Array(await response.arrayBuffer());
       const content = new TextDecoder().decode(bytes);
@@ -2683,7 +2684,7 @@ describe("Work Intelligence REST API", () => {
       title: "Synthetic memory Session",
       summary: "Gives the export one Session to import.",
     });
-    const bundle = source.exportProjectData({ type: "all" });
+    const bundle = source.exportProjectData(everyProject(source));
     const bundleFile = join(root, "large-export.json");
     writeSyntheticProjectExport(bundleFile, 4_000);
     const largeRequest = join(root, "large-request.json");
@@ -2775,7 +2776,7 @@ describe("Work Intelligence REST API", () => {
     if (finalized.outcome !== "finalized") {
       throw new Error(`Expected a finalized source Session, got ${finalized.outcome}.`);
     }
-    const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = source.exportProjectData({ projectIds: [project.id] });
     const destination = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(destination);
     resources.push({ server, store: destination, root });
@@ -2875,8 +2876,10 @@ describe("Work Intelligence REST API", () => {
   }, 30_000);
 
   it("returns a fixed 500 response when project-data storage throws an internal error", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-transfer-error-"));
     const store = new WorkIntelligenceStore(":memory:");
-    const bundle = store.exportProjectData({ type: "all" });
+    store.addProject("Transfer error fixture", join(root, "project"));
+    const bundle = store.exportProjectData(everyProject(store));
     const internalMessage = "UNIQUE constraint failed: sessions.idempotency_key";
     store.previewProjectDataImport = () => {
       throw new Error(internalMessage);
@@ -2885,7 +2888,7 @@ describe("Work Intelligence REST API", () => {
       throw new Error(internalMessage);
     };
     const { server, baseUrl } = await startApi(store);
-    resources.push({ server, store, root: mkdtempSync(join(tmpdir(), "work-intelligence-api-transfer-error-")) });
+    resources.push({ server, store, root });
 
     for (const path of ["/api/import/preview", "/api/import"]) {
       const result = await requestJson<{ error: string; code: string }>(baseUrl, path, {
@@ -3003,7 +3006,7 @@ describe("Work Intelligence REST API", () => {
         "Portable location fixture",
         canonicalizeProjectRoot(join(root, "old-portable-root")),
       );
-      const bundle = source.exportProjectData({ type: "project", projectId: sourceProject.id });
+      const bundle = source.exportProjectData({ projectIds: [sourceProject.id] });
       const preview = await requestJson<{
         selectedProjects: Array<{ sourceRootPath: string; rootPath: string; folderStatus: string }>;
       }>(baseUrl, "/api/import/preview", {

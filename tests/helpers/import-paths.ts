@@ -8,8 +8,6 @@ import type {
   ProjectDataExport,
   ProjectDataImportInput,
   ProjectDataImportResult,
-  ProjectDataImportStrategy,
-  ProjectPathRemap,
 } from "../../packages/core/src/index.js";
 import {
   readProjectDataImportBytes,
@@ -32,7 +30,7 @@ afterEach(() => {
 export function importInputThrough(
   path: ImportPath,
   bundle: ProjectDataExport,
-  options: { remap?: ProjectPathRemap[]; strategy?: ProjectDataImportStrategy } = {},
+  options: Omit<ProjectDataImportInput, "bundle"> = {},
 ): ProjectDataImportInput | ValidatedProjectDataImport {
   if (path === "bundle") return { bundle, ...options };
   const directory = mkdtempSync(join(tmpdir(), "wi-import-path-"));
@@ -47,7 +45,7 @@ export function importThrough(
   path: ImportPath,
   store: WorkIntelligenceStore,
   bundle: ProjectDataExport,
-  options: { remap?: ProjectPathRemap[]; strategy?: ProjectDataImportStrategy } = {},
+  options: Omit<ProjectDataImportInput, "bundle"> = {},
 ): ProjectDataImportResult {
   return store.importProjectData(importInputThrough(path, bundle, options));
 }

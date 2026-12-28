@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -7,6 +8,7 @@ import { pathsUnder } from "../helpers/listed-files.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { apiRoutes } from "../../apps/server/src/routes/index.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const PROBE_FIELD = "unexpectedProbeField";
 const ROUTES_DIRECTORY = fileURLToPath(new URL("../../apps/server/src/routes/", import.meta.url));
@@ -48,6 +50,7 @@ function concretePath(pattern: string): string {
 
 beforeAll(async () => {
   store = new WorkIntelligenceStore(":memory:");
+  store.addProject("Strict input fixture", join(tmpdir(), "strict-input-fixture"));
   server = createServer(createApiHandler(store));
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -128,9 +131,9 @@ describe("strict REST input", () => {
     const keys = Array.from({ length: 500 }, (_, index) => `${"k".repeat(1_500)}${index}`);
     const flood = Object.fromEntries(keys.map((key) => [key, 1]));
     for (const [path, body] of [
-      ["/api/export", { scope: "all", ...flood }],
+      ["/api/export", { projectIds: ["p"], ...flood }],
       ["/api/sessions/probe-id/work-summary", { workSummary: { outcomes: ["Fictional outcome."] }, ...flood }],
-      ["/api/import/preview", { bundle: store.exportProjectData({ type: "all" }), ...flood }],
+      ["/api/import/preview", { bundle: store.exportProjectData(everyProject(store)), ...flood }],
     ] as const) {
       const response = await fetch(`${baseUrl}${path}`, {
         method: path === "/api/sessions/probe-id/work-summary" ? "PATCH" : "POST",

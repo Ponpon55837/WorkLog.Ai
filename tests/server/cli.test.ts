@@ -15,6 +15,7 @@ import {
 } from "../../packages/storage/src/index.js";
 import { storedTimeRepairCommand } from "../../packages/storage/src/stored-times.js";
 import { isolatedEnvironment } from "../helpers/isolated-environment.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -385,10 +386,10 @@ describe("database maintenance CLI", () => {
 
     expect(await runDatabaseCli(["export", "--all", "--out", "exports/all.json"], deps)).toBe(0);
     const allBundle = JSON.parse(readFileSync(join(root, "exports/all.json"), "utf8")) as {
-      scope: { type: string };
+      scope: unknown;
       tables: { sessions: Array<{ id: string }> };
     };
-    expect(allBundle.scope.type).toBe("all");
+    expect(allBundle.scope).toEqual({ projectIds: [project.id] });
     expect(allBundle.tables.sessions.map((session) => session.id)).toContain(finalized.session.id);
 
     expect(await runDatabaseCli(["export", "--project", project.name], deps)).toBe(0);
@@ -396,12 +397,31 @@ describe("database maintenance CLI", () => {
       (name) => name.startsWith("work-intelligence-project-") && name.endsWith(".json"),
     );
     expect(projectFile).toBeDefined();
-    const projectBundle = JSON.parse(readFileSync(join(root, projectFile ?? ""), "utf8")) as {
-      scope: { type: string; projectId: string };
-    };
-    expect(projectBundle.scope).toEqual({ type: "project", projectId: project.id });
+    const projectBundle = JSON.parse(readFileSync(join(root, projectFile ?? ""), "utf8")) as { scope: unknown };
+    expect(projectBundle.scope).toEqual({ projectIds: [project.id] });
     expect(messages.log).toHaveLength(2);
     expect(messages.log.join("\n")).toContain("JSON 未加密");
+  });
+
+  it("exports the projects named, each once, and never every project when no name was given", async () => {
+    const root = createRoot();
+    const store = createStore();
+    const messages = { log: [] as string[], error: [] as string[] };
+    const deps = dependencies(store, root, messages);
+    expect(await runDatabaseCli(["export", "--all"], deps)).toBe(1);
+    expect(messages.error.join("\n")).toContain("沒有可以匯出的專案。");
+
+    const [alpha, beta] = ["Alpha", "Beta", "Gamma"].map((name) => store.addProject(name, join(root, name)));
+    const written = () => readdirSync(root).filter((name) => name.endsWith(".json"));
+    expect(await runDatabaseCli(["export", "--project="], deps)).toBe(1);
+    expect(await runDatabaseCli(["export", "--project", "Alpha", "--project", "Delta"], deps)).toBe(1);
+    expect(written()).toEqual([]);
+
+    const chosen = ["--project", "Beta", "--project", alpha!.id, "--project", "Alpha"];
+    expect(await runDatabaseCli(["export", ...chosen], deps)).toBe(0);
+    expect(written()).toEqual([expect.stringMatching(/^work-intelligence-2-projects-\d{8}\.json$/)]);
+    const bundle = JSON.parse(readFileSync(join(root, written()[0]!), "utf8")) as { scope: unknown };
+    expect(bundle.scope).toEqual({ projectIds: [alpha!.id, beta!.id].sort() });
   });
 
   it("previews imports without writing, then imports only after confirmation", async () => {
@@ -409,7 +429,7 @@ describe("database maintenance CLI", () => {
     const source = createStore();
     const { project, finalized } = createPortableProject(source, root);
     const bundleFile = join(root, "portable.json");
-    writeFileSync(bundleFile, JSON.stringify(source.exportProjectData({ type: "project", projectId: project.id })));
+    writeFileSync(bundleFile, JSON.stringify(source.exportProjectData({ projectIds: [project.id] })));
 
     const destination = createStore();
     const messages = { log: [] as string[], error: [] as string[] };
@@ -434,7 +454,7 @@ describe("database maintenance CLI", () => {
     const root = createRoot();
     const source = createStore();
     const { project, finalized } = createPortableProject(source, root);
-    const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = source.exportProjectData({ projectIds: [project.id] });
     writeFileSync(join(root, "portable.json"), JSON.stringify(bundle));
     const destination = new WorkIntelligenceStore(join(root, "destination.sqlite"));
     stores.push(destination);
@@ -456,7 +476,7 @@ describe("database maintenance CLI", () => {
     const source = createStore();
     const { project, finalized } = createPortableProject(source, root);
     const bundleFile = join(root, "portable.json");
-    const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = source.exportProjectData({ projectIds: [project.id] });
     writeFileSync(bundleFile, JSON.stringify(bundle));
 
     const destination = createStore();
@@ -494,7 +514,7 @@ describe("database maintenance CLI", () => {
     const source = createStore();
     const { project, finalized } = createPortableProject(source, root);
     const bundleFile = join(root, "portable.json");
-    const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = source.exportProjectData({ projectIds: [project.id] });
     const session = bundle.tables.sessions.find((item) => item.id === finalized.session.id);
     if (!session) throw new Error("Expected the finalized Session in the export.");
     session.work_summary_json = JSON.stringify({
@@ -543,7 +563,7 @@ describe("database maintenance CLI", () => {
     const source = createStore();
     const { project } = createPortableProject(source, root);
     const bundleFile = join(root, "portable.json");
-    writeFileSync(bundleFile, JSON.stringify(source.exportProjectData({ type: "project", projectId: project.id })));
+    writeFileSync(bundleFile, JSON.stringify(source.exportProjectData({ projectIds: [project.id] })));
 
     const destination = createStore();
     const messages = { log: [] as string[], error: [] as string[] };
@@ -571,7 +591,7 @@ describe("database maintenance CLI", () => {
     const store = createStore();
     const { project } = createPortableProject(store, root);
     const bundleFile = join(root, "portable.json");
-    writeFileSync(bundleFile, JSON.stringify(store.exportProjectData({ type: "project", projectId: project.id })));
+    writeFileSync(bundleFile, JSON.stringify(store.exportProjectData({ projectIds: [project.id] })));
     const messages = { log: [] as string[], error: [] as string[] };
     const deps = dependencies(store, root, messages);
 
@@ -849,13 +869,13 @@ describe("database CLI export and valued-option safety", () => {
   it.each([[["export", "--out", "x.json"]], [["export", "--out=x.json"]], [["export", "--out", "x.json", "--all"]]])(
     "treats %j as a portable JSON export of all projects, never a SQLite copy",
     async (argv) => {
-      const { root, messages, deps } = exportSetup();
+      const { root, store, messages, deps } = exportSetup();
 
       expect(await runDatabaseCli(argv, deps)).toBe(0);
 
       const content = readFileSync(join(root, "x.json"), "utf8");
       expect(content.startsWith(SQLITE_MAGIC)).toBe(false);
-      expect((JSON.parse(content) as { scope: { type: string } }).scope.type).toBe("all");
+      expect(JSON.parse(content)).toMatchObject({ scope: everyProject(store) });
       expect(readdirSync(root)).not.toContain("--out");
       expect(readdirSync(root)).not.toContain("--out=x.json");
       expect(messages.error).toEqual([]);

@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   PROJECT_DATA_LOCAL_ONLY_COLUMNS,
+  PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_TABLES,
   type ProjectDataExport,
 } from "../../packages/core/src/index.js";
@@ -18,6 +19,7 @@ import { OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION } from "../../packages/storage/
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const FIXTURES = [
   { schemaVersion: 31, file: "project-data-export-schema-31.json", root: "/tmp/wi-fixture-31" },
@@ -40,8 +42,9 @@ function columnsOf(db: DatabaseSync): Map<string, Set<string>> {
   return columns;
 }
 
+/** Rows of the kinds an import takes; the file's reports are left. */
 function counts(tables: Partial<ProjectDataExport["tables"]>): Record<string, number> {
-  return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, tables[table]?.length ?? 0]));
+  return Object.fromEntries(PROJECT_DATA_CARRIED_TABLES.map((table) => [table, tables[table]?.length ?? 0]));
 }
 
 function total(values: Record<string, number | undefined>): number {
@@ -54,7 +57,7 @@ afterEach(() => {
 });
 
 describe("portable import of older exports", () => {
-  it("gives every column and table added after the import floor an import default", () => {
+  it("gives every carried column and table added after the import floor an import default", () => {
     const db = new DatabaseSync(":memory:");
     try {
       initializeWorkIntelligenceDatabase(db, ":memory:");
@@ -72,7 +75,8 @@ describe("portable import of older exports", () => {
           table,
           columns: [...exported].sort(),
         });
-        for (const column of exported) {
+        const carried = (PROJECT_DATA_CARRIED_TABLES as readonly string[]).includes(table);
+        for (const column of carried ? exported : []) {
           if (!floor.get(table)?.has(column) && !Object.hasOwn(projectDataColumnDefaults[table] ?? {}, column)) {
             missing.push(`${table}.${column}`);
           }
@@ -107,7 +111,8 @@ describe("portable import of older exports", () => {
         const result = store.importProjectData(input);
         expect(total(result.conflicts)).toBe(0);
         expect(total(result.additions)).toBe(total(counts(bundle.tables)));
-        const stored = store.exportProjectData({ type: "all" });
+        expect(result.notCarried).toEqual({ report_synthesis_requests: 1, report_summaries: 1 });
+        const stored = store.exportProjectData(everyProject(store));
         expect(counts(stored.tables)).toEqual(counts(bundle.tables));
         for (const evidence of bundle.tables.evidence) {
           expect(stored.tables.evidence.find((entry) => entry.id === evidence.id)?.state_changed_at).toBe(
@@ -121,7 +126,7 @@ describe("portable import of older exports", () => {
         const again = store.importProjectData(input);
         expect(total(again.additions)).toBe(0);
         expect(total(again.conflicts)).toBe(0);
-        expect(counts(store.exportProjectData({ type: "all" }).tables)).toEqual(counts(bundle.tables));
+        expect(counts(store.exportProjectData(everyProject(store)).tables)).toEqual(counts(bundle.tables));
       }
     },
   );

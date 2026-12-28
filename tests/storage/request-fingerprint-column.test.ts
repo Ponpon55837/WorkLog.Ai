@@ -43,7 +43,7 @@ describe("the request fingerprint column", () => {
   it("is not exported, and a file that carries one is refused", () => {
     const f = fixture();
     const { owner } = recorded(f, "a");
-    const bundle = f.store.exportProjectData({ type: "project", projectId: owner.id });
+    const bundle = f.store.exportProjectData({ projectIds: [owner.id] });
     expect(JSON.stringify(bundle)).not.toContain("request_fingerprint");
     expect(JSON.stringify(bundle)).not.toContain(LOCAL);
 
@@ -64,7 +64,7 @@ describe("the request fingerprint column", () => {
   it("keeps this database's value when a newer file row updates the record", () => {
     const f = fixture();
     const { owner, id } = recorded(f, "a");
-    const bundle = f.store.exportProjectData({ type: "project", projectId: owner.id });
+    const bundle = f.store.exportProjectData({ projectIds: [owner.id] });
     bundle.tables.sessions[0] = {
       ...bundle.tables.sessions[0]!,
       title: "Fictional newer title",

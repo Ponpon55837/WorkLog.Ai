@@ -338,7 +338,7 @@ describe("the call an entry or the guide names for a code", () => {
     const found = JSON.stringify(await read("work_search_knowledge", { projectRoot: here.root }));
     expect([known, used, wrong].map((id) => found.includes(id))).toEqual([true, false, false]);
 
-    const bundle = elsewhere.store.exportProjectData({ type: "project", projectId: there.id });
+    const bundle = elsewhere.store.exportProjectData({ projectIds: [there.id] });
     store.importProjectData({ bundle, remap: [{ from: there.root, to: here.root }] } as never);
     const now = entries(await finalize(input));
     expect(now).toEqual([

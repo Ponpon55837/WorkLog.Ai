@@ -10,6 +10,7 @@ import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "../../packages/storage/
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 interface Machine {
   store: WorkIntelligenceStore;
@@ -435,7 +436,7 @@ describe("decision verdicts across computers", () => {
     const sessionId = finalize(a, name, ["Confirm on A.", "Shared."]);
     const b = machine(`${name}-b`);
     b.store.importProjectData({
-      bundle: a.store.exportProjectData({ type: "project", projectId: a.projectId }),
+      bundle: a.store.exportProjectData({ projectIds: [a.projectId] }),
       remap: [{ from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(b.root) }],
     });
     return { a, b, sessionId };
@@ -447,7 +448,7 @@ describe("decision verdicts across computers", () => {
     review(a, confirmed.id, "confirmed");
     rewrite(b, sessionId, "reword-on-b", ["Reworded on B.", "Shared."]);
 
-    const result = importThrough(path, a.store, b.store.exportProjectData({ type: "all" }), {
+    const result = importThrough(path, a.store, b.store.exportProjectData(everyProject(b.store)), {
       remap: [{ from: canonicalizeProjectRoot(b.root), to: canonicalizeProjectRoot(a.root) }],
       strategy: "newer-wins",
     });
@@ -471,7 +472,7 @@ describe("decision verdicts across computers", () => {
     rewrite(a, sessionId, "drop-on-a", ["Shared."]);
     const before = rows(a, sessionId);
 
-    const legacy = b.store.exportProjectData({ type: "all" });
+    const legacy = b.store.exportProjectData(everyProject(b.store));
     legacy.formatVersion = 1;
     for (const row of legacy.tables.session_decisions) delete row.retired_at;
     importThrough(path, a.store, legacy, {
@@ -489,10 +490,10 @@ describe("decision verdicts across computers", () => {
     const fresh = new WorkIntelligenceStore(":memory:");
     stores.push(fresh);
 
-    importThrough(path, fresh, a.store.exportProjectData({ type: "project", projectId: a.projectId }));
+    importThrough(path, fresh, a.store.exportProjectData({ projectIds: [a.projectId] }));
 
-    expect(fresh.exportProjectData({ type: "all" }).tables.session_decisions).toEqual(
-      a.store.exportProjectData({ type: "all" }).tables.session_decisions,
+    expect(fresh.exportProjectData(everyProject(fresh)).tables.session_decisions).toEqual(
+      a.store.exportProjectData(everyProject(a.store)).tables.session_decisions,
     );
   });
 });

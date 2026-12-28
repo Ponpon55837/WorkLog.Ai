@@ -93,7 +93,7 @@ describe("Session diagrams", () => {
     expect(store.setDiagramVoid({ diagramId: diagram.id, voided: true, reason: "Old snapshot" })).toMatchObject({
       outcome: "diagram_void_updated",
     });
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     expect(bundle.tables.session_diagrams[0]?.format_version).toBe(1);
     const sourceRow = bundle.tables.session_diagrams[0]!;
     sourceRow.source = JSON.stringify({
@@ -131,7 +131,7 @@ describe("Session diagrams", () => {
   it("imports older Mermaid bundles without a version column", () => {
     const { store, project, finalize } = setup();
     const sessionId = finalize("old", [{ title: "Flow", ...native, source: flow }]).session.id;
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     for (const row of bundle.tables.session_diagrams) {
       delete row.format_version;
       row.kind = "mermaid";
@@ -147,8 +147,8 @@ describe("Session diagrams", () => {
       source: bundle.tables.session_diagrams[0]?.source,
     });
     expect(
-      destination.exportProjectData({ type: "project", projectId: destination.listProjects()[0]!.id }).tables
-        .session_diagrams[0]?.source,
+      destination.exportProjectData({ projectIds: [destination.listProjects()[0]!.id] }).tables.session_diagrams[0]
+        ?.source,
     ).toBe(bundle.tables.session_diagrams[0]?.source);
     const legacy = destination.getSessionDetail(sessionId)!.diagrams[0]!;
     destination.setDiagramVoid({ diagramId: legacy.id, voided: true, reason: "Historic" });
@@ -394,7 +394,7 @@ describe("Session diagrams", () => {
   it("travels with portable exports and is removed with its project", () => {
     const { store, project, finalize } = setup(true);
     finalize("one", [{ title: "Flow", ...native, source: flow }]);
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     expect(bundle.tables.session_diagrams).toHaveLength(1);
     const destination = new WorkIntelligenceStore(":memory:");
     stores.push(destination);

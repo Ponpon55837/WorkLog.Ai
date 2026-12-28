@@ -22,6 +22,7 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectBoundedPlan } from "../helpers/query-plan.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // One effective Agent decision per item (review F1): the list, its count, the reversal read and the reversal write
 // agree on it, a reversal undoes exactly the decision the person saw, and only while it and the record still stand.
@@ -403,7 +404,7 @@ describe("one effective Agent decision", () => {
       const { knowledgeId } = f.doubtful("imported");
       f.decide(knowledgeId, "confirm");
       const seen = f.reviewed()[0]!;
-      const bundle = f.store.exportProjectData({ type: "all" });
+      const bundle = f.store.exportProjectData(everyProject(f.store));
       const row = bundle.tables.knowledge.find((entry) => entry.id === knowledgeId)!;
       row.title = "Orchard imported from another computer";
       row.updated_at = new Date(Date.parse(String(row.updated_at)) + 3_600_000).toISOString();
@@ -443,7 +444,7 @@ describe("Knowledge change stamp", () => {
   it("is local: not in an export", () => {
     const f = setup();
     f.doubtful("local");
-    const bundle = f.store.exportProjectData({ type: "all" });
+    const bundle = f.store.exportProjectData(everyProject(f.store));
     expect(Object.keys(bundle.tables.knowledge[0]!)).not.toContain("change_seq");
   });
 });
@@ -509,7 +510,7 @@ describe("decision sequence in export and import", () => {
     f.decide(knowledgeId, "confirm");
     // Each decision by its ID, in the order it was written; the export lists rows in no promised order.
     const [first, second] = f.decisions(knowledgeId).map((row) => row.id);
-    const bundle = f.store.exportProjectData({ type: "all" });
+    const bundle = f.store.exportProjectData(everyProject(f.store));
     const exported = Object.fromEntries(
       bundle.tables.agent_review_request_items.map((row) => [row.id, row.decision_sequence]),
     );

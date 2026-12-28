@@ -61,7 +61,7 @@ function machine(name: string, projectId?: string): Machine {
 }
 
 function exportOf(m: Machine) {
-  return m.store.exportProjectData({ type: "project", projectId: m.projectId });
+  return m.store.exportProjectData({ projectIds: [m.projectId] });
 }
 
 function importInto(to: Machine, from: Machine, path: ImportPath, bundle = exportOf(from)) {
@@ -101,8 +101,8 @@ function advance(table: (typeof RANKED_TABLES)[number], values: (string | null)[
 }
 
 describe("the advanced version time", () => {
-  it("covers the 18 portable tables that have a version time", () => {
-    expect(RANKED_TABLES).toHaveLength(18);
+  it("covers the 17 tables that have a version time", () => {
+    expect(RANKED_TABLES).toHaveLength(17);
   });
 
   it.each(RANKED_TABLES)("of %s is now, or one millisecond after the rank the row had", (table) => {

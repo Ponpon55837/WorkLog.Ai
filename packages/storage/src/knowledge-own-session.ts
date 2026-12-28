@@ -107,3 +107,19 @@ export function clearFileForeignSessionCitations<Item extends CitingRow>(
     db.prepare("DROP TABLE IF EXISTS temp.import_cited_sessions").run();
   }
 }
+
+/**
+ * The same for a file whose `session_id` may name a deleted Session on purpose: only the confirmation is judged. It
+ * runs no statement, as every import of a current file comes through here.
+ */
+export function clearFileForeignConfirmations<Item extends CitingRow>(
+  items: readonly Item[],
+  sessions: readonly CitedRow[],
+): Array<{ item: Item; emptied: CitationColumn[] }> {
+  const projectOf = new Map(sessions.map(({ id, project_id }) => [id, project_id]));
+  const foreign = items.filter(
+    ({ project_id, last_confirmed_session_id: by }) => by != null && projectOf.get(by) !== project_id,
+  );
+  for (const item of foreign as CitingRow[]) item.last_confirmed_session_id = item.last_confirmed_at = null;
+  return foreign.map((item) => ({ item, emptied: ["last_confirmed_session_id"] }));
+}

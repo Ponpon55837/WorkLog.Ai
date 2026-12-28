@@ -48,7 +48,6 @@ const SETTLED_ELSEWHERE: Readonly<Record<string, string>> = {
   "knowledge_feedback(knowledge_id,occurred_at)": "a person's reports of one time are one report (joinReports)",
   "knowledge_page_versions(page_id,version)": "versions are numbered again by time",
   "outstanding_items(source_session_id,position)": "the list's membership places the rows",
-  "metadata_backfill_requests(open)": "one open request a scope (request-merge)",
   "knowledge_candidate_requests(open)": "one open request a scope (request-merge)",
   "outstanding_cleanup_requests(open)": "one open request a scope (request-merge)",
   "agent_review_requests(open)": "one open request a scope (request-merge)",
@@ -104,7 +103,7 @@ describe("unique keys of an import", () => {
     if (recorded.outcome !== "knowledge_recorded" || finalized.outcome !== "finalized") throw new Error("not set up");
     const send = (from: Machine, to: Machine) => {
       const input: ProjectDataImportInput = {
-        bundle: from.store.exportProjectData({ type: "project", projectId: project.id }),
+        bundle: from.store.exportProjectData({ projectIds: [project.id] }),
         strategy: "newer-wins",
         remap: [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }],
       };

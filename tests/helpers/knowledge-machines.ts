@@ -63,7 +63,7 @@ export function setStatus(m: Machine, knowledgeId: string, status: "active" | "a
 }
 
 export function carry(from: Machine, to: Machine, path: ImportPath = "bundle"): ReturnType<typeof importThrough> {
-  return importThrough(path, to.store, from.store.exportProjectData({ type: "project", projectId: from.projectId }), {
+  return importThrough(path, to.store, from.store.exportProjectData({ projectIds: [from.projectId] }), {
     strategy: "newer-wins",
     remap: [{ from: from.root, to: to.root }],
   });

@@ -19,6 +19,7 @@ export const OUTSIDE: Readonly<Record<string, string>> = {
   "POST /api/backups": "writes a backup file",
   "DELETE /api/backups/:fileName*": "removes a backup file",
   "POST /api/export": "reads",
+  "POST /api/export/preview": "reads",
   "POST /api/import/preview": "reads",
   "POST /api/import": "imports whole projects by its own policy, in a worker",
   "POST /api/import/staged": "keeps an uploaded file",

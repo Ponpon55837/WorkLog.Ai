@@ -6,6 +6,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // The minimal repro of the red team of #659, whole: each file it found refused, or taken and then failing a read.
 // Synthetic data only.
@@ -66,7 +67,7 @@ let file: ProjectDataExport;
 beforeAll(() => {
   const { store } = seedProjectDataWorld(directory);
   stores.push(store);
-  file = store.exportProjectData({ type: "all" });
+  file = store.exportProjectData(everyProject(store));
 });
 
 afterAll(() => {

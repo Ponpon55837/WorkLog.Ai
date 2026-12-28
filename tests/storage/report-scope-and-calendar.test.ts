@@ -1,16 +1,16 @@
-// Gate B rows that had no test (C4 list): B12 (restart in another zone), B14 (import work), B22 (calendar number forms),
-// B23 (a summary's scope is its request's, and a replacement record's is its versions'), B24 (source list without zone
-// rules), B25 (the upgrade is a function of the file; a 1.7 backup into its own upgraded database).
+// Gate B rows that had no test (C4 list): B12 (restart in another zone), B23 (a summary's scope is its request's), B24
+// (source list without zone rules), B25 (the upgrade is a function of the file; a 1.7 backup into its own upgraded
+// database).
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
-import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { copyOf17Database, export17 } from "../helpers/time-hash-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -73,23 +73,6 @@ function publish(store: WorkIntelligenceStore, projectId: string, date: string, 
   return saved.summary.id;
 }
 
-/** `bundle` as 1.7 wrote it: no calendar, no records, one `is_current` flag per summary. */
-function asLegacy(bundle: ProjectDataExport): ProjectDataExport {
-  const copy = structuredClone(bundle);
-  const tables = rowsOf(copy);
-  tables.report_summary_replacements = [];
-  for (const request of tables.report_synthesis_requests!) {
-    delete request.calendar_json;
-    delete request.calendar_key;
-    delete request.time_zone;
-  }
-  for (const summary of tables.report_summaries!) {
-    delete summary.calendar_key;
-    summary.is_current = 1;
-  }
-  return copy;
-}
-
 const dump = (db: DatabaseSync, tables: readonly string[]) =>
   Object.fromEntries(
     tables.map((table) => [
@@ -116,13 +99,13 @@ describe("reports without a recorded zone (B12)", () => {
   it("gives the same summary after a restart in another zone, and writes nothing", () => {
     const here = workspace();
     const root = join(here, "orchard");
-    const source = tracked(root);
-    const id = publish(source.store, source.projectId, "2026-03-08", "UTC");
     const path = join(here, "data.sqlite");
-    const target = open(path);
-    importThrough("bundle", target, asLegacy(source.store.exportProjectData({ type: "all" })));
-    // An imported project starts paused.
-    for (const project of target.listProjects()) target.updateProject(project.id, { status: "tracked" });
+    const { store: target, projectId } = tracked(root, path);
+    const id = publish(target, projectId, "2026-03-08", "UTC");
+    // As the upgrade leaves a report of 1.7.
+    handle(target)
+      .exec(`UPDATE report_synthesis_requests SET calendar_json = NULL, calendar_key = NULL, time_zone = NULL;
+      UPDATE report_summaries SET calendar_key = NULL;`);
     const tables = ["report_synthesis_requests", "report_summaries", "report_summary_replacements"];
     const before = JSON.stringify(dump(handle(target), tables));
     const revision = JSON.stringify(handle(target).prepare("SELECT * FROM change_revisions").all());
@@ -143,107 +126,7 @@ describe("reports without a recorded zone (B12)", () => {
   });
 });
 
-describe("importing many versions (B14)", () => {
-  /** A file of `n` summaries over `n / 2` days in two zones, each its own request. */
-  function file(root: string, n: number): ProjectDataExport {
-    const source = tracked(root);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    for (let index = 0; index < n; index += 1) {
-      vi.setSystemTime(T0 + index);
-      const day = new Date(Date.UTC(2020, 0, 1) + Math.floor(index / 2) * 86_400_000).toISOString().slice(0, 10);
-      const request = source.store.createReportSynthesisRequest({
-        period: "day",
-        date: day,
-        timeZone: index % 2 ? "Asia/Taipei" : "UTC",
-        projectId: source.projectId,
-      });
-      if (request.outcome !== "report_synthesis_request") throw new Error(request.outcome);
-      source.db
-        .prepare("UPDATE report_synthesis_requests SET status = 'completed', completed_at = requested_at WHERE id = ?")
-        .run(request.request.id);
-      source.db
-        .prepare(
-          `INSERT INTO report_summaries (id, request_id, period, range_from, range_to, project_id, calendar_key, title,
-             executive_summary, generated_by_agent, prompt_version, created_at)
-           SELECT 's-' || r.id, r.id, r.period, r.range_from, r.range_to, r.project_id, r.calendar_key, 't', 's', 'a',
-             'v', r.requested_at FROM report_synthesis_requests r WHERE r.id = ?`,
-        )
-        .run(request.request.id);
-    }
-    vi.useRealTimers();
-    return source.store.exportProjectData({ type: "all" });
-  }
-
-  it.skipIf(!vmStepsAvailable())("runs VM steps in proportion to the rows, and no statement picks a winner", () => {
-    const root = join(workspace(), "orchard");
-    const steps = [100, 1_000].map((n) => {
-      const bundle = file(root, n);
-      const target = open();
-      const probe = withReadProbe(handle(target), () => importThrough("bundle", target, bundle));
-      expect(handle(target).prepare("SELECT count(*) AS n FROM report_summaries").get()).toEqual({ n });
-      const statements = [...probe.totals.bySql.keys()].filter((sql) => /report_summar/.test(sql));
-      expect(statements.length).toBeGreaterThan(0);
-      for (const sql of statements) {
-        expect(sql).not.toMatch(/is_current/);
-        expect(sql, "no statement orders versions to pick one").not.toMatch(/ORDER BY [^)]*created_at DESC/i);
-      }
-      return probe.totals.vmSteps!;
-    });
-    // Ten times the rows: at most ten times the steps (the fixed part only lowers the ratio); 5% for B-tree depth.
-    expect(steps[1]! / steps[0]!).toBeLessThanOrEqual(10.5);
-  });
-});
-
-describe("a request's stored calendar (B22, B24)", () => {
-  it("imports [1, 2], 1e3 and like number forms as the one stored text, and refuses dates more than a day off", () => {
-    const root = join(workspace(), "orchard");
-    const source = tracked(root);
-    const id = publish(source.store, source.projectId, "2026-01-02", "Asia/Taipei");
-    const bundle = source.store.exportProjectData({ type: "all" });
-    const request = rowsOf(bundle).report_synthesis_requests![0]!;
-    const stored = String(request.calendar_json);
-    const instants = JSON.parse(stored) as number[];
-    const forms = [
-      `[ ${instants.join(" , ")} ]`,
-      `[${instants.map((value) => `${value / 1000}e3`).join(",")}]`,
-      `[${instants.map((value) => `${value}.0`).join(",\n")}]`,
-    ];
-    for (const path of IMPORT_PATHS)
-      for (const form of forms) {
-        const copy = structuredClone(bundle);
-        rowsOf(copy).report_synthesis_requests![0]!.calendar_json = form;
-        rowsOf(copy).report_synthesis_requests![0]!.calendar_key = "c1:not-the-key";
-        const target = open();
-        importThrough(path, target, copy);
-        expect(
-          handle(target).prepare("SELECT calendar_json, calendar_key FROM report_synthesis_requests").get(),
-        ).toEqual({ calendar_json: stored, calendar_key: request.calendar_key });
-        expect(handle(target).prepare("SELECT id, calendar_key FROM report_summaries").get()).toEqual({
-          id,
-          calendar_key: request.calendar_key,
-        });
-      }
-    // Every instant moved alike keeps the days in step; the second is the start of the date itself.
-    const DAY = 86_400_000;
-    const offset = Date.UTC(2026, 0, 2) - instants[1]!;
-    for (const [shift, accepted] of [
-      [-DAY + offset, true],
-      [DAY + offset, true],
-      [-DAY + offset - 1000, false],
-      [DAY + offset + 1000, false],
-    ] as const)
-      for (const path of IMPORT_PATHS) {
-        const copy = structuredClone(bundle);
-        rowsOf(copy).report_synthesis_requests![0]!.calendar_json = JSON.stringify(
-          instants.map((value) => value + shift),
-        );
-        const target = open();
-        const run = () => importThrough(path, target, copy);
-        if (accepted) expect(run, String(shift)).not.toThrow();
-        else expect(run, String(shift)).toThrow();
-      }
-  });
-
+describe("a request's stored calendar (B24)", () => {
   it("lists a request's sources without a zone rule", () => {
     const root = join(workspace(), "orchard");
     const { store, projectId } = tracked(root);
@@ -280,87 +163,6 @@ describe("a request's stored calendar (B22, B24)", () => {
 });
 
 describe("a summary's scope is its request's (B23)", () => {
-  const CHANGES = [
-    ["range", { range_from: "2026-01-05", range_to: "2026-01-05" }],
-    ["period", { period: "week" }],
-    ["project", { project_id: null }],
-  ] as const;
-  it.each(IMPORT_PATHS.flatMap((path) => CHANGES.map(([name, change]) => [path, name, change] as const)))(
-    "refuses a summary row whose scope differs from its request's, naming it (%s, %s)",
-    (path, _name, change) => {
-      const source = tracked(join(workspace(), "orchard"));
-      const id = publish(source.store, source.projectId, "2026-01-02", "UTC");
-      const bundle = structuredClone(source.store.exportProjectData({ type: "all" }));
-      Object.assign(rowsOf(bundle).report_summaries![0]!, change);
-      const target = open();
-      let message = "";
-      try {
-        importThrough(path, target, bundle);
-      } catch (error) {
-        message = (error as Error).message;
-      }
-      const stored = handle(target)
-        .prepare("SELECT period, range_from, range_to, project_id FROM report_summaries WHERE id = ?")
-        .get(id);
-      expect({ stored, message }).toMatchObject({ stored: undefined, message: expect.stringContaining(id) });
-    },
-  );
-
-  /** A file with two versions of one day, so it holds one replacement record. */
-  function replaced(): ProjectDataExport {
-    const source = tracked(join(workspace(), "orchard"));
-    vi.useFakeTimers({ toFake: ["Date"], now: T0 });
-    publish(source.store, source.projectId, "2026-01-02", "UTC");
-    vi.setSystemTime(T0 + 1);
-    publish(source.store, source.projectId, "2026-01-02", "UTC");
-    vi.useRealTimers();
-    return structuredClone(source.store.exportProjectData({ type: "all" }));
-  }
-
-  it.each(IMPORT_PATHS.flatMap((path) => CHANGES.map(([name, change]) => [path, name, change] as const)))(
-    "refuses a replacement record whose scope differs from its versions', naming it (%s, %s)",
-    (path, _name, change) => {
-      const bundle = replaced();
-      const record = rowsOf(bundle).report_summary_replacements![0]!;
-      Object.assign(record, change);
-      const target = open();
-      expect(() => importThrough(path, target, bundle)).toThrow(String(record.id));
-      expect(dump(handle(target), ["projects", "report_summaries", "report_summary_replacements"])).toEqual({
-        projects: [],
-        report_summaries: [],
-        report_summary_replacements: [],
-      });
-    },
-  );
-
-  it.each(IMPORT_PATHS)("keeps a record under the calendar key derived for its versions (%s)", (path) => {
-    const bundle = replaced();
-    const tables = rowsOf(bundle);
-    const key = tables.report_synthesis_requests![0]!.calendar_key;
-    for (const table of ["report_synthesis_requests", "report_summaries", "report_summary_replacements"])
-      for (const row of tables[table]!) row.calendar_key = "c1:not-the-key";
-    const target = open();
-    importThrough(path, target, bundle);
-    expect(handle(target).prepare("SELECT calendar_key FROM report_summary_replacements").all()).toEqual([
-      { calendar_key: key },
-    ]);
-  });
-
-  it.each(IMPORT_PATHS)("checks a summary against a request only this database holds (%s)", (path) => {
-    const source = tracked(join(workspace(), "orchard"));
-    publish(source.store, source.projectId, "2026-01-02", "UTC");
-    const bundle = source.store.exportProjectData({ type: "all" });
-    const target = open();
-    importThrough(path, target, bundle);
-    const later = structuredClone(bundle);
-    rowsOf(later).report_synthesis_requests = [];
-    Object.assign(rowsOf(later).report_summaries![0]!, { id: "another-version", period: "week" });
-    expect(() => importThrough(path, target, later)).toThrow("another-version");
-    rowsOf(later).report_summaries![0]!.period = "day";
-    importThrough(path, target, later);
-    expect(handle(target).prepare("SELECT count(*) AS n FROM report_summaries").get()).toEqual({ n: 2 });
-  });
-
   it("publishes with the scope its request row holds", () => {
     const { store, db, projectId } = tracked(join(workspace(), "orchard"));
     const id = publish(store, projectId, "2026-01-02", "Asia/Taipei");
@@ -409,7 +211,7 @@ describe("the upgrade is a function of the file (B25)", () => {
     rowsOf(bundle).report_synthesis_requests = reports.requests;
     rowsOf(bundle).report_summaries = reports.summaries;
     const store = open(copy.databasePath, join(copy.directory, "backups"));
-    const before = JSON.stringify(rowsOf(store.exportProjectData({ type: "all" })));
+    const before = JSON.stringify(rowsOf(store.exportProjectData(everyProject(store))));
     const result = importThrough(path, store, bundle);
     if (result.outcome !== "project_data_imported") throw new Error(result.outcome);
     const sum = (counts: object) => Object.values(counts).reduce((all: number, n) => all + Number(n), 0);
@@ -424,7 +226,7 @@ describe("the upgrade is a function of the file (B25)", () => {
       updates: 0,
       changed: false,
     });
-    expect(JSON.stringify(rowsOf(store.exportProjectData({ type: "all" })))).toBe(before);
+    expect(JSON.stringify(rowsOf(store.exportProjectData(everyProject(store))))).toBe(before);
     const listed = store.listReportSummaries({ period: "day", date: "2026-03-08" });
     if (listed.outcome !== "report_summaries") throw new Error(listed.outcome);
     expect(listed.summaries.map((summary) => [summary.id, summary.calendarKey, summary.timeZone])).toEqual([

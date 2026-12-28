@@ -481,35 +481,25 @@ describe("attention display preferences", () => {
     store.setSessionVoid({ sessionId: source.id, voided: true, reason: "Fictional void" });
     expect(() => store.updateAttentionPreference(intent(item, "hide"))).toThrow(AttentionPreferenceError);
   });
-  it("exports intents, restores display on import, accepts old bundles, and removes preferences on permanent deletion", () => {
+  it("keeps a choice on this computer, and removes it on permanent deletion", () => {
     const { store, project, finalize } = setup();
     const source = finalize("source", { decisions: 1 });
     store.updateAttentionPreference(intent(firstItem(store, project.id, "decision"), "hide"));
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
-    expect(bundle.tables.attention_preferences).toHaveLength(1);
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
+    expect(bundle.tables).not.toHaveProperty("attention_preferences");
     const target = new WorkIntelligenceStore(":memory:");
-    const legacyTarget = new WorkIntelligenceStore(":memory:");
     try {
       expect(Object.values(target.importProjectData({ bundle }).conflicts).every((count) => count === 0)).toBe(true);
       target.updateProject(project.id, { status: "tracked" });
-      expect(firstItem(target, project.id, "decision").preference).toEqual({ state: "visible", revision: 1 });
-      const legacy = structuredClone(bundle);
-      Reflect.deleteProperty(legacy.tables, "attention_preferences");
-      expect(
-        Object.values(legacyTarget.importProjectData({ bundle: legacy }).conflicts).every((count) => count === 0),
-      ).toBe(true);
-      store.setSessionVoid({ sessionId: source.id, voided: true, reason: "Fictional void" });
-      store.deleteSession(source.id);
-      expect(store.exportProjectData({ type: "project", projectId: project.id }).tables.attention_preferences).toEqual(
-        [],
-      );
-      finalize("second", { decisions: 1 });
-      store.updateAttentionPreference(intent(firstItem(store, project.id, "decision"), "hide"));
-      expect(store.deleteProject(project.id, project.name).deletedCounts.attentionPreferences).toBe(1);
+      expect(firstItem(target, project.id, "decision").preference).toEqual({ revision: 0, state: "visible" });
     } finally {
       target.close();
-      legacyTarget.close();
     }
+    store.setSessionVoid({ sessionId: source.id, voided: true, reason: "Fictional void" });
+    store.deleteSession(source.id);
+    finalize("second", { decisions: 1 });
+    store.updateAttentionPreference(intent(firstItem(store, project.id, "decision"), "hide"));
+    expect(store.deleteProject(project.id, project.name).deletedCounts.attentionPreferences).toBe(1);
   });
 });
 

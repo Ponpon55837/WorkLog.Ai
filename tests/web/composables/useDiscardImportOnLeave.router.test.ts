@@ -33,7 +33,7 @@ const renderer = createRenderer<HostNode, HostNode>({
 const stagedBody = {
   stagingId: "stage-1",
   expiresAt: "2031-01-01T00:30:00.000Z",
-  header: { scope: { type: "all" }, projects: [] },
+  header: { scope: { projectIds: [] }, projects: [] },
   preview: {},
 };
 

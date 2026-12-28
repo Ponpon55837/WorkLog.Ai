@@ -7,6 +7,7 @@ import type { ProjectDataExport, ProjectDataImportStrategy } from "../../package
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { mulberry32 } from "../helpers/graph-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // Every Session of a world is one history of its own: an import plans each Session's lists apart, so one file carries
 // the next step of all of them. Fictional data only; the string a masking rule hides is put together at run time.
@@ -81,7 +82,7 @@ const versionsOf = (on: Machine) =>
     ).map((row) => [row.id, row]),
   );
 
-const fileOf = (from: Machine): ProjectDataExport => from.store.exportProjectData({ type: "all" });
+const fileOf = (from: Machine): ProjectDataExport => from.store.exportProjectData(everyProject(from.store));
 
 function world(seed: number) {
   vi.useFakeTimers({ toFake: ["Date"] });

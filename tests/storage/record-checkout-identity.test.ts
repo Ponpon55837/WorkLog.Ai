@@ -276,7 +276,7 @@ describe("the identity of a record's checkout is stored only while it is in prog
 
     w.complete(id);
     expect(events()).not.toMatch(/\b[0-9a-f]{64}\b/);
-    const exported = w.store.exportProjectData({ type: "project", projectId: w.project });
+    const exported = w.store.exportProjectData({ projectIds: [w.project] });
     expect(JSON.stringify(exported.tables.work_events)).not.toMatch(/\b[0-9a-f]{64}\b/);
   });
 });

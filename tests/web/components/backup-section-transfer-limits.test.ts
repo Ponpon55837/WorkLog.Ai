@@ -7,21 +7,25 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import BackupSection from "../../../apps/web/src/components/domain/BackupSection.vue";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
+import { projectDataTableLabels } from "../../../apps/web/src/utils/labels.js";
 
 const EXPORT_REFUSAL = "資料超過 200,000 筆，匯出的檔案會無法匯入。請改用整份備份。";
 const IMPORT_REFUSAL = "匯入檔不可超過 256 MiB。";
 
-function refuse(error: string): Response {
-  return new Response(JSON.stringify({ error, code: "payload_too_large" }), {
-    status: 413,
+function refuse(error: string, code = "payload_too_large", status = 413): Response {
+  return new Response(JSON.stringify({ error, code }), {
+    status,
     headers: { "content-type": "application/json" },
   });
 }
 
-async function renderAfter(act: (store: ReturnType<typeof useProjectDataTransferStore>) => Promise<void>) {
+async function renderAfter(
+  act: (store: ReturnType<typeof useProjectDataTransferStore>) => Promise<void>,
+  answer = (url: string): Response => refuse(url.endsWith("/api/export") ? EXPORT_REFUSAL : IMPORT_REFUSAL),
+) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string) => refuse(String(input).endsWith("/api/export") ? EXPORT_REFUSAL : IMPORT_REFUSAL)),
+    vi.fn(async (input: string) => answer(String(input))),
   );
   const router = createRouter({
     history: createMemoryHistory(),
@@ -35,16 +39,85 @@ async function renderAfter(act: (store: ReturnType<typeof useProjectDataTransfer
   return renderToString(app);
 }
 
+describe("a file with kinds an import leaves out", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [{ report_summaries: 3, attention_preferences: 1 }, true],
+    [undefined, false],
+  ])("says how many of each there are: %o", async (notCarried, shown) => {
+    const counts = { sessions: 2 };
+    const html = await renderAfter(
+      (store) => store.loadImportFile(new File(["{}"], "export.json")),
+      () =>
+        Response.json({
+          outcome: "project_data_import_staged",
+          stagingId: "staged-1",
+          header: { scope: { projectIds: [] }, projects: [] },
+          preview: {
+            selectedProjects: [],
+            additions: counts,
+            skipped: {},
+            conflicts: {},
+            updates: {},
+            keptLocal: {},
+            renumbered: {},
+            replacedLocal: {},
+            conflictGroups: [],
+            autoRemaps: [],
+            remappedPaths: [],
+            strategy: "newer-wins",
+            writesData: true,
+            planDigest: "a".repeat(64),
+            ...(notCarried ? { notCarried } : {}),
+          },
+        }),
+    );
+    const line = t("projects.notCarriedOnImport", {
+      count: 4,
+      kinds: [`${projectDataTableLabels.report_summaries} 3`, `${projectDataTableLabels.attention_preferences} 1`].join(
+        t("common.listSeparator"),
+      ),
+    });
+    expect(html.includes(line)).toBe(shown);
+  });
+});
+
+describe("an export of no project", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("cannot be asked for while no project is known, so the page never sends an empty choice", async () => {
+    const html = await renderAfter(async () => undefined);
+    const buttons = html.match(/<button[^>]*>(?:(?!<\/button>).)*<\/button>/gs) ?? [];
+    const exportButton = buttons.find((button) => button.includes(t("common.exportJson")));
+    expect(exportButton).toMatch(/^<button[^>]* disabled/);
+  });
+});
+
 describe("data transfer refusals on the backup page", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   it("shows what the API says about an export over an import limit", async () => {
-    const html = await renderAfter((store) => store.exportProjectData({ type: "project", projectId: "project-1" }));
+    const html = await renderAfter((store) => store.exportProjectData({ projectIds: ["project-1"] }));
 
     expect(html).toContain(EXPORT_REFUSAL);
     expect(html).not.toContain(t("format.theDataExceedsTheSize"));
+  });
+
+  it("shows what the API says about an export that would leave rows out", async () => {
+    const sentence = "有 1 筆資料和它所屬的紀錄對不上。";
+    const html = await renderAfter(
+      (store) => store.exportProjectData({ projectIds: ["project-1"] }),
+      () => refuse(sentence, "export_incomplete", 409),
+    );
+
+    expect(html).toContain(sentence);
   });
 
   it("keeps the import's own sentence for an upload that is too large", async () => {

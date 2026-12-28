@@ -14,7 +14,6 @@ export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly stri
   knowledge_candidates: ["created_at", "decided_at"],
   report_synthesis_requests: ["requested_at", "started_at", "completed_at"],
   report_summaries: ["created_at"],
-  attention_preferences: ["updated_at"],
   metadata_backfill_requests: ["requested_at", "started_at", "completed_at"],
   outstanding_items: ["created_at", "updated_at"],
   outstanding_cleanup_requests: ["requested_at", "completed_at"],

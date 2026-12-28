@@ -297,7 +297,7 @@ class History {
       const made = [this.finalize(other.store, root), this.finalize(other.store, root)];
       const send = () =>
         this.store.importProjectData({
-          bundle: JSON.parse(JSON.stringify(other.store.exportProjectData({ type: "project", projectId: id }))),
+          bundle: JSON.parse(JSON.stringify(other.store.exportProjectData({ projectIds: [id] }))),
           remap: [{ from: root, to: target.root }],
           strategy: "newer-wins",
         });

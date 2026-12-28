@@ -488,19 +488,18 @@ function walkSeqBackfillSql(table: string, order: string): string {
 
 export const DELETION_RECORD_VERSION = 91;
 
-/** The tables whose rows are deleted by themselves or with a project; every other row goes with a parent the file names. */
+/**
+ * The tables whose rows are deleted by themselves or with a project; every other row goes with a parent the file names.
+ * Only of the kinds a file carries: nothing brings a row of the others back.
+ */
 const RECORDED_TABLES = [
   "projects",
   "sessions",
   "knowledge",
   "knowledge_pages",
   "knowledge_candidate_requests",
-  "report_synthesis_requests",
-  "metadata_backfill_requests",
   "outstanding_cleanup_requests",
   "agent_review_requests",
-  "report_summary_replacements",
-  "report_summaries",
 ];
 
 /**

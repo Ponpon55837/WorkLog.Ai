@@ -18,6 +18,7 @@ import { IMPORT_PATHS, importInputThrough, importThrough } from "../helpers/impo
 import { listViolations } from "../helpers/list-invariant.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // Fictional data only. Key blocks are put together while the tests run.
 const OLD = "2026-10-01T00:00:00.000Z";
@@ -52,7 +53,7 @@ function machine(parent: string, name: string): Machine {
   return { store, root, db: store.databaseHandle };
 }
 
-const fileOf = (from: Machine): ProjectDataExport => from.store.exportProjectData({ type: "all" });
+const fileOf = (from: Machine): ProjectDataExport => from.store.exportProjectData(everyProject(from.store));
 
 /** `count` machines that hold one tracked project and one Session with the list `nextSteps`. */
 function machines(nextSteps: string[], count = 2) {
@@ -398,7 +399,7 @@ describe.each(IMPORT_PATHS)("item rows on import (%s)", (path) => {
     );
     const memory = fileOf(a);
     const target = join(directory(), "export.json");
-    a.store.writeProjectDataExport({ type: "all" }, target);
+    a.store.writeProjectDataExport(everyProject(a.store), target);
     const streamed = JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport;
 
     expect(JSON.stringify(memory)).not.toContain(BODY);
@@ -622,7 +623,7 @@ describe.each(IMPORT_PATHS)("the released sample database, exported without the 
     const sample = copySample(join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite"));
     const source = new WorkIntelligenceStore(sample.databasePath);
     stores.push(source);
-    const bundle = withoutRetiredAt(source.exportProjectData({ type: "all" }));
+    const bundle = withoutRetiredAt(source.exportProjectData(everyProject(source)));
     expect(bundle.tables.outstanding_items.length).toBeGreaterThan(0);
     const empty = machine(directory(), "empty");
     const request = requestOf(bundle, empty);

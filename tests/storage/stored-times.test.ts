@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   NOT_TIME_COLUMNS,
-  PROJECT_DATA_TABLES,
+  PROJECT_DATA_CARRIED_TABLES,
   readStoredTime,
   storedTimeFindingLine,
   TIME_COLUMN_COPIES,
@@ -40,6 +40,7 @@ import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-m
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { chunkTable } from "../helpers/indexed-chunks.js";
 import { searchPathRows } from "../helpers/search-path-rows.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // Stored times (plan K2, migration 57; r7m, r7n): every listed column holds NULL or a stored instant (the coverage time
 // also the empty text), held by generated triggers. The upgrade rewrites other spellings of the same instant and stops,
@@ -611,7 +612,7 @@ describe("import and export of stored times (B20)", () => {
     here.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
-    const bundle = here.store.exportProjectData({ type: "all" });
+    const bundle = here.store.exportProjectData(everyProject(here.store));
     const edited = structuredClone(bundle);
     edited.tables.sessions[0]!.completed_at = YEAR_MINUS_ONE[2];
     edited.tables.sessions[1]!.completed_at = "2026-02-30T12:00:00.000Z";
@@ -651,7 +652,7 @@ describe("import and export of stored times (B20)", () => {
     here.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
-    const bundle = here.store.exportProjectData({ type: "all" });
+    const bundle = here.store.exportProjectData(everyProject(here.store));
     bundle.tables.sessions[0]!.completed_at = "2026-12-31T23:59:59.9999Z";
     bundle.tables.sessions[0]!.started_at = "2027-01-01T07:59:59+08:00";
     bundle.tables.work_events[0]!.occurred_at = "2027-01-01T07:59:59.5+08:00";
@@ -666,7 +667,7 @@ describe("import and export of stored times (B20)", () => {
       expect(handle(target).prepare("SELECT occurred_at FROM work_events WHERE id = ?").get(event), path).toEqual({
         occurred_at: "2026-12-31T23:59:59.500Z",
       });
-      const again = target.exportProjectData({ type: "all" });
+      const again = target.exportProjectData(everyProject(target));
       expect(again.tables.sessions[0], path).toMatchObject({
         started_at: "2026-12-31T23:59:59.000Z",
         completed_at: "2026-12-31T23:59:59.999Z",
@@ -683,11 +684,11 @@ describe("import and export of stored times (B20)", () => {
     directories.push(directory);
     const world = seedProjectDataWorld(directory);
     stores.push(world.store);
-    const bundle = structuredClone(world.store.exportProjectData({ type: "all" }));
+    const bundle = structuredClone(world.store.exportProjectData(everyProject(world.store)));
     const tables = bundle.tables as unknown as Record<string, Array<Record<string, unknown>>>;
     const withOffset = (instant: string) =>
       `${new Date(Date.parse(instant) + 8 * 3_600_000).toISOString().slice(0, 23)}+08:00`;
-    const expected: Array<{ table: string; column: string; id: string; stored: string | null }> = [];
+    const expected: Array<{ table: string; column: string; id: string; stored: string }> = [];
     // Only a row outside its Session's list holds a time of leaving it.
     const retired = {
       ...tables.outstanding_items![0]!,
@@ -698,7 +699,7 @@ describe("import and export of stored times (B20)", () => {
     };
     tables.outstanding_items!.push(retired);
     const exported = TIME_COLUMN_LIST.filter((entry) =>
-      (PROJECT_DATA_TABLES as readonly string[]).includes(entry.table),
+      (PROJECT_DATA_CARRIED_TABLES as readonly string[]).includes(entry.table),
     );
     for (const { table, column } of exported) {
       const rows = tables[table]!;
@@ -713,10 +714,7 @@ describe("import and export of stored times (B20)", () => {
         typeof row![column] === "string" && row![column] !== "" ? String(row![column]) : "2026-09-20T10:00:00.250Z";
       expect(readStoredTime({}, stored)).toEqual({ kind: "stored", value: stored });
       row![column] = withOffset(stored);
-      // A snooze time is held only by a snoozed preference, and an import makes every preference visible again.
-      const snooze = table === "attention_preferences" && column === "snoozed_until";
-      if (snooze) row!.state = "snoozed";
-      expected.push({ table, column, id: String(row!.id), stored: snooze ? null : stored });
+      expected.push({ table, column, id: String(row!.id), stored });
     }
     for (const field of TIME_JSON_FIELDS) {
       const row = tables[field.table]!.find((candidate) => Array.isArray(JSON.parse(String(candidate[field.column]))));
@@ -755,19 +753,18 @@ describe("import and export of stored times (B20)", () => {
     directories.push(directory);
     const world = seedProjectDataWorld(directory);
     stores.push(world.store);
-    const bundle = world.store.exportProjectData({ type: "all" });
-    // An import adds projects paused and makes attention preferences visible; the export's time and scope are its own.
+    const bundle = world.store.exportProjectData(everyProject(world.store));
+    // An import adds projects paused; the export's time and scope are its own.
     const bytes = (file: typeof bundle) => {
       const { exportedAt: _exportedAt, scope: _scope, ...rest } = structuredClone(file);
       for (const project of rest.tables.projects) delete project.status;
-      for (const preference of rest.tables.attention_preferences) Object.assign(preference, { state: "visible" });
       return JSON.stringify(rest);
     };
     for (const path of IMPORT_PATHS) {
       const target = open(join(directory, `trip-${path}.sqlite`));
       expect(target.previewProjectDataImport({ bundle }).instantsRewritten, path).toBeUndefined();
       importThrough(path, target, bundle);
-      expect(bytes(target.exportProjectData({ type: "all" })), path).toBe(bytes(bundle));
+      expect(bytes(target.exportProjectData(everyProject(target))), path).toBe(bytes(bundle));
     }
   });
 });
@@ -1279,7 +1276,7 @@ describe("a section's baseline time inside the page JSON (T1)", () => {
     here.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
-    const bundle = here.store.exportProjectData({ type: "all" });
+    const bundle = here.store.exportProjectData(everyProject(here.store));
     const withBaselines = (values: string[]) => {
       const edited = structuredClone(bundle);
       const page = edited.tables.knowledge_pages.find((row) => Number(row.version) > 0)!;
@@ -1311,7 +1308,7 @@ describe("a section's baseline time inside the page JSON (T1)", () => {
     here.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
-    const bundle = here.store.exportProjectData({ type: "all" });
+    const bundle = here.store.exportProjectData(everyProject(here.store));
     const edited = structuredClone(bundle);
     const page = edited.tables.knowledge_pages.find((row) => Number(row.version) > 0)!;
     const sections = JSON.parse(String(page.sections_json)) as Array<Record<string, unknown>>;

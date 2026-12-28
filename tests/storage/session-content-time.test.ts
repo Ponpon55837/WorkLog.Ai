@@ -9,6 +9,7 @@ import { readProjectDataImportBytes } from "../../packages/storage/src/project-d
 import { SessionContentTimeError } from "../../packages/storage/src/session-content-time.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 /*
  * A Session has a content time <=> this schema or a later one wrote its content (#659): 1.7.x did not move the column for
@@ -31,7 +32,7 @@ afterEach(() => {
 });
 
 const exportOf = (store: WorkIntelligenceStore): ProjectDataExport =>
-  structuredClone(store.exportProjectData({ type: "all" }));
+  structuredClone(store.exportProjectData(everyProject(store)));
 
 function clock(hours: number) {
   vi.setSystemTime(START + hours * HOUR);

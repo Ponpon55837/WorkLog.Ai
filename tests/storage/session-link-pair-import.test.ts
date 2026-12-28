@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataImportStrategy, SessionLinkRelation } from "../../packages/core/src/index.js";
 import type { LinkRow } from "../../packages/storage/src/session-link-merge.js";
+import { everyProject } from "../helpers/every-project.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 
@@ -38,7 +39,7 @@ function twoComputers(path: ImportPath = "bundle") {
   const one = a.finalize(owner, "one", { completedAt: at(1), files: ["src/one.ts"] });
   const two = a.finalize(owner, "two", { completedAt: at(2), files: ["src/two.ts"] });
   const third = a.finalize(owner, "third", { completedAt: at(3), files: ["src/third.ts"] });
-  const file = (from: Fixture) => from.store.exportProjectData({ type: "all" });
+  const file = (from: Fixture) => from.store.exportProjectData(everyProject(from.store));
   const send = (
     from: Fixture,
     to: Fixture,
@@ -120,7 +121,7 @@ describe.each(IMPORT_PATHS)("importing the link of a pair that has one here (%s 
     const now = Date.now();
     vi.setSystemTime(now + 3_600_000);
     decide(b, one, two, "related");
-    const file = b.store.exportProjectData({ type: "all" });
+    const file = b.store.exportProjectData(everyProject(b.store));
     vi.setSystemTime(now);
     send(b, a, "newer-wins", file);
 

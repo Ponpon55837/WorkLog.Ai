@@ -188,7 +188,7 @@ function history(store: WorkIntelligenceStore, other: WorkIntelligenceStore, pro
   /** A computer that imports the project names at least what this one does. */
   const exported = () => {
     tick();
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     other.importProjectData({ bundle, strategy: "newer-wins" });
     other.updateProject(project.id, { status: "tracked" });
     const there = namedBy(other);

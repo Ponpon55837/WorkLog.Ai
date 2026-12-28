@@ -11,6 +11,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "../storage/project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659: a repeated key of an imported JSON value reads one way in MCP, REST and the list's SQL filter. Synthetic data.
 
@@ -21,7 +22,7 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }));
 describe.each(IMPORT_PATHS)("an imported value with a repeated key (%s)", (path) => {
   it("is the last one in the MCP handoff, over REST and to the list filter", async () => {
     const world = seedProjectDataWorld(mkdtempSync(join(directory, `${path}-`)));
-    const bundle = world.store.exportProjectData({ type: "all" });
+    const bundle = world.store.exportProjectData(everyProject(world.store));
     world.store.close();
     for (const row of bundle.tables.sessions)
       row.verification_json = '{"status":"passed","status":"failed","gaps":["first"],"gaps":["last"]}';

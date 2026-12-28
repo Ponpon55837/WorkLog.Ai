@@ -42,3 +42,11 @@ export function boundedMessage(text: string): string {
     (longer ? "…" : "")
   );
 }
+
+const LISTED_IDS = 20;
+
+/** Ids named in one message: the first 20, and how many there are when there are more. */
+export function listedIds(ids: readonly string[]): string {
+  const shown = ids.slice(0, LISTED_IDS).map(boundedText).join("、");
+  return ids.length > LISTED_IDS ? `${shown}…（共 ${ids.length} 個）` : shown;
+}

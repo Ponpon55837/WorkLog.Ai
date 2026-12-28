@@ -63,7 +63,7 @@ export const COMMAND_SUMMARIES: Record<DisplayLanguage, readonly (readonly [stri
     ["db:backups --delete <檔名>", "確認後刪除一份備份"],
     ["db:export <檔案>", "把整份資料匯出成一個 .sqlite 檔，帶到別台電腦"],
     ["db:export --all [選項]", "匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）"],
-    ["db:export --project <名稱或 id> [選項]", "匯出單一專案為可攜式 JSON"],
+    ["db:export --project <名稱或 id> [選項]", "匯出選的專案為可攜式 JSON（--project 可重複）"],
     ["db:import <檔案> [選項]", "預覽後合併匯入可攜式 JSON"],
     ["db:restore <檔案> [選項]", "用匯出或備份的檔案取代目前的資料"],
     ["track <資料夾> [--name <名稱>] [--yes]", "預覽後把專案加入並設為記錄中"],
@@ -90,7 +90,10 @@ export const COMMAND_SUMMARIES: Record<DisplayLanguage, readonly (readonly [stri
     ["db:backups --delete <file name>", "delete one backup after confirmation"],
     ["db:export <file>", "export all data to one .sqlite file to take to another computer"],
     ["db:export --all [options]", "export all projects as portable JSON (--out alone means --all)"],
-    ["db:export --project <name or id> [options]", "export one project as portable JSON"],
+    [
+      "db:export --project <name or id> [options]",
+      "export the chosen projects as portable JSON (--project can be repeated)",
+    ],
     ["db:import <file> [options]", "preview, then merge-import portable JSON"],
     ["db:restore <file> [options]", "replace the current data with an export or backup file"],
     ["track <folder> [--name <name>] [--yes]", "preview, then add a project and set it to Tracked"],
@@ -278,6 +281,12 @@ The repair also updates the database, and this is not a place to update one: it 
       `進行中的請求：${count} 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。`,
     "en-US": (count: number) =>
       `Requests in progress: ${count} will not be imported (with their submissions and items); finish them on the exporting computer and export again to include them.`,
+  },
+  notCarried: {
+    "zh-TW": (count: number, kinds: readonly string[]) =>
+      `1.8 起不再匯入的資料：${count} 筆不帶入（${kinds.join("、")}）。報告可以重新產生；要保留手動改過的報告，請改用完整備份還原。`,
+    "en-US": (count: number, kinds: readonly string[]) =>
+      `No longer imported since 1.8: ${count} record(s) left out (${kinds.join(", ")}). Reports can be generated again; to keep a report you edited by hand, restore a full backup instead.`,
   },
   conventionsWithdrawn: {
     "zh-TW": (count: number) =>
@@ -517,9 +526,9 @@ The repair also updates the database, and this is not a place to update one: it 
     "zh-TW": () => "--all 與 --project 不能同時使用。",
     "en-US": () => "--all and --project cannot be used together.",
   },
-  projectAndOutOnce: {
-    "zh-TW": () => "--project 與 --out 各只能指定一次。",
-    "en-US": () => "--project and --out can each be given only once.",
+  noProjects: {
+    "zh-TW": () => "沒有可以匯出的專案。",
+    "en-US": () => "There is no project to export.",
   },
   exportedJson: {
     "zh-TW": (target: string, size: string) => `已匯出到 ${target}（${size} MiB）。JSON 未加密，請妥善保管。`,

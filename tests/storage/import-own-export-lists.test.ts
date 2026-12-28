@@ -12,6 +12,7 @@ import {
 } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -40,7 +41,7 @@ function database() {
         PROJECT_DATA_TABLES.map((table) => [table, db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()]),
       ),
     );
-  return { store, root, using, all, file: () => store.exportProjectData({ type: "all" }) };
+  return { store, root, using, all, file: () => store.exportProjectData(everyProject(store)) };
 }
 
 const ITEMS = ["First", "Second", "Third"];

@@ -12,11 +12,11 @@ import { redactArchitectureDiagramSource } from "../../packages/storage/src/diag
 import { redactRow } from "../../packages/storage/src/project-data-export.js";
 import { importedForm } from "../../packages/storage/src/project-data-stored-lists.js";
 import { buildProjections } from "../helpers/build-projections.js";
-import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
 import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659 mcp-a round 5 (red team a4 L1, advice-p1-closeout 1.1): an import stores each appliesTo and changed-files list in
 // one spelling, JSON.stringify of its parsed array, after redaction. Round 6 (red team a5): an import refuses a stored
@@ -89,7 +89,7 @@ function source(): Source {
   });
   if (submitted.outcome !== "knowledge_candidates_submitted") throw new Error("Expected a candidate.");
   return {
-    bundle: store.exportProjectData({ type: "project", projectId: project.id }),
+    bundle: store.exportProjectData({ projectIds: [project.id] }),
     knowledgeId: recorded.knowledge.id,
     candidateId: submitted.candidates[0]!.id,
     sessionId: finalized.session.id,
@@ -136,7 +136,7 @@ function maxStoredBytes(db: DatabaseSync): number {
 const LONG_CHANGED_FILES = Array.from({ length: 1_300 }, (_, index) => `src/m${index}/${"y".repeat(990)}.ts`);
 
 function exportAll(store: WorkIntelligenceStore): ProjectDataExport {
-  return store.exportProjectData({ type: "all" });
+  return store.exportProjectData(everyProject(store));
 }
 
 /** An export without its time, scope and project status (an import adds projects paused), to compare data. */
@@ -160,9 +160,7 @@ function v1728MergeShort(): ProjectDataExport {
   const paths = ["src/a.ts"];
   for (let round = 0; round < 70; round += 1)
     for (let index = 0; index < 200; index += 1) paths.push(`src/m${round * 1_000 + index}/${"y".repeat(90)}.ts`);
-  const tables: Record<string, unknown[]> = Object.fromEntries(
-    PROJECT_DATA_TABLES.filter((table) => table !== "report_summary_replacements").map((table) => [table, []]),
-  );
+  const tables: Record<string, unknown[]> = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, []]));
   tables.projects = [
     {
       id: projectId,
@@ -421,7 +419,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
   });
 
-  it("T10: leaves an existing row above the bound alone, refuses its own copy and still exports it", () => {
+  it("T10: leaves an existing row above the bound alone, and neither exports nor imports a copy of it", () => {
     const { bundle, knowledgeId } = source();
     const { store, db } = open();
     importThrough("bundle", store, bundle);
@@ -434,12 +432,13 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     importThrough("bundle", store, unrelated);
     expect(spelling(storedText(db, "knowledge", "applies_to_json"))).toBe(spelling(huge));
     const project = store.listProjects()[0]!;
-    const exported = store.exportProjectData({ type: "project", projectId: project.id });
-    expect(spelling((exported.tables.knowledge[0] as { applies_to_json: string }).applies_to_json)).toBe(
-      spelling(huge),
+    // The 2,000,000-character value limit stops the export, and a file that has the value is refused whole. No list
+    // within the structural bound is above the byte bound (project-data-stored-lists.test.ts), so a hand edit is the
+    // only source.
+    expect(() => store.exportProjectData({ projectIds: [project.id] })).toThrow(
+      expect.objectContaining({ code: "export_too_large", limit: "value" }),
     );
-    // Its own export is refused and writes nothing: here by the 2,000,000-character value limit. No list within the
-    // structural bound is above the byte bound (project-data-stored-lists.test.ts), so a hand edit is the only source.
+    const exported = withValue(bundle, "knowledge", "applies_to_json", huge);
     for (const path of IMPORT_PATHS) {
       const fresh = open();
       expect(() => importThrough(path, fresh.store, exported), path).toThrow(
@@ -512,7 +511,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
       });
       expect(updated.outcome).toBe("updated");
     }
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     const written = (bundle.tables.sessions[0] as { changed_files_json: string }).changed_files_json;
     expect(Buffer.byteLength(written)).toBeGreaterThan(CHANGED_FILES_BOUND);
     for (const path of IMPORT_PATHS) {
@@ -582,35 +581,6 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     },
   );
 
-  it("M-1 (round 7): refuses on the first import a report presentation that redaction makes invalid", () => {
-    // Red team round 6 counterexample two: a 297-character override title (the state allows 300) with a credential URL
-    // becomes longer than 300 characters, the stored state fails its schema, and the report's layout would be
-    // unreadable. Since #675 the masker shortens the GitLab-token URL of the red team's example, so the URL carries a
-    // short password, which its marker lengthens by 29 characters. Built at run time so no scanner sees a credential.
-    const url = `https://user:${["abcd", "efgh"].join("")}@gitlab.com/x.git`;
-    const title = `${"t".repeat(297 - url.length - 1)} ${url}`;
-    expect(title).toHaveLength(297);
-    const state = { pinned: [], hidden: [], overrides: [{ section: "highlights", ordinal: 0, title, detail: "d" }] };
-    const origin = open();
-    const seeded = seedReportPresentation(origin.store, ROOT);
-    origin.store.updateReportPresentation({
-      summaryId: seeded.summary.id,
-      expectedRevision: 0,
-      state: { pinned: [], hidden: ["risks"], overrides: [] },
-    });
-    const bundle = withValue(
-      origin.store.exportProjectData({ type: "project", projectId: seeded.project.id }),
-      "report_presentations",
-      "state_json",
-      JSON.stringify(state),
-    );
-    for (const path of IMPORT_PATHS) {
-      const { store, db } = open();
-      expect(() => importThrough(path, store, bundle), path).toThrow(/tables\.report_presentations\[0\]\.state_json/);
-      expect(db.prepare("SELECT COUNT(*) AS n FROM report_presentations").get(), path).toEqual({ n: 0 });
-    }
-  });
-
   it("refuses a Knowledge page whose sections no reader can use, and names the row", () => {
     const { store: origin } = open();
     const project = origin.addProject("Synthetic pages", ROOT);
@@ -631,7 +601,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
       sections: [{ heading: "Lamp", content: "It turns.", sourceSessionIds: [cited.session.id] }],
     });
     if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
-    const bundle = origin.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = origin.exportProjectData({ projectIds: [project.id] });
     const section = { heading: "Lamp", content: "It turns.", sourceSessionIds: [cited.session.id] };
     const refused = [
       '{"heading":"Lamp"}',

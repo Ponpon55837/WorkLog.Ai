@@ -36,7 +36,7 @@ export function machine(projectId?: string) {
 export type Machine = ReturnType<typeof machine>;
 
 export const bundleOf = (from: Machine): ProjectDataExport =>
-  from.store.exportProjectData({ type: "project", projectId: from.projectId });
+  from.store.exportProjectData({ projectIds: [from.projectId] });
 
 export function importRequest(
   from: Machine,

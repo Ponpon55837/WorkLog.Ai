@@ -224,7 +224,7 @@ const operationPromise = new Promise((resolve, reject) => {
           reject(new Error("Expected a written backup."));
           return;
         }
-      } else if (path === "/api/export" && body.toString("utf8").includes("scope")) {
+      } else if (path === "/api/export" && body.toString("utf8").includes("projectIds")) {
         const result = JSON.parse(content.toString("utf8"));
         if (!Array.isArray(result.tables?.sessions) || result.tables.sessions.length < sessionCount) {
           reject(new Error("Expected every synthetic Session exported."));
@@ -2405,9 +2405,13 @@ try {
       return next;
     },
     ...daily.cases,
+    "listProjectDataCounts (each project's Sessions, Knowledge and pages)": () => benchStore.listProjectDataCounts(),
+    "previewProjectDataExport (one project's counts, left-out links and edited reports)": () =>
+      benchStore.previewProjectDataExport({ projectIds: [newestAlpha.projectId] }),
   };
 
-  const projectDataBundle = benchStore.exportProjectData({ type: "all" });
+  const everyProject = { projectIds: benchStore.listProjects().map((project) => project.id) };
+  const projectDataBundle = benchStore.exportProjectData(everyProject);
   // Heavy cases copy or read the whole file, and the other cases write into benchStore, so the heavy cases run on a
   // byte copy taken here, after seeding and before any case: the same file with or without --backup-worker-only.
   withBenchConnection(databasePath, (connection) => connection.exec("PRAGMA wal_checkpoint(TRUNCATE)"));
@@ -2537,7 +2541,7 @@ try {
     createBackup: () => runHeavyApiClient(baseUrl, "/api/backups", "{}", sessionCount, probeHealth),
     "exportTo (whole database)": () => runHeavyApiClient(baseUrl, "/api/export", "{}", sessionCount, probeHealth),
     "exportProjectData (all projects)": () =>
-      runHeavyApiClient(baseUrl, "/api/export", JSON.stringify({ scope: "all" }), sessionCount, probeHealth),
+      runHeavyApiClient(baseUrl, "/api/export", JSON.stringify(everyProject), sessionCount, probeHealth),
     "previewProjectDataImport (all projects)": () =>
       runHeavyApiClient(
         baseUrl,

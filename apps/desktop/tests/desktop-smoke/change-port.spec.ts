@@ -90,12 +90,12 @@ const discardedNote = new RegExp(
   ["zh-TW", "en"].map((locale) => portMessages(locale as "zh-TW" | "en").importPreviewDiscarded).join("|"),
 );
 
-async function stageImportPreview(port: number): Promise<string> {
+async function stageImportPreview(port: number, projectId: string): Promise<string> {
   const origin = `http://127.0.0.1:${port}`;
   const exported = await fetch(`${origin}/api/export`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: origin },
-    body: JSON.stringify({ scope: "all" }),
+    body: JSON.stringify({ projectIds: [projectId] }),
   });
   expect(exported.status).toBe(200);
   const staged = await fetch(`${origin}/api/import/staged`, {
@@ -117,13 +117,13 @@ test("an idle import preview does not block the port change; the restart discard
   const projectRoot = join(sandbox.root, "synthetic-project");
   mkdirSync(projectRoot);
   const seed = new WorkIntelligenceStore(sandbox.databasePath);
-  seed.addProject("Synthetic preview project", projectRoot);
+  const project = seed.addProject("Synthetic preview project", projectRoot);
   seed.close();
   const oldPort = sandbox.port;
   const newPort = await freePort();
   app = await launchApp(sandbox, { WORK_INTELLIGENCE_DESKTOP_TEST_AUTOCONFIRM_PORT: "1" });
   await waitForManagedSnapshot(app);
-  await stageImportPreview(oldPort);
+  await stageImportPreview(oldPort, project.id);
   expect(stagedDirectories(sandbox)).toHaveLength(1);
   const window = await openPortSection(app);
 

@@ -177,7 +177,7 @@ describe("candidate list cursors (knowledgeCandidates.byCreated, knowledgeCandid
     "gives an imported decided candidate without a decision time its creation time (%s path)",
     (path) => {
       const { f, owners } = seeded(3, (index) => ({ status: index === 0 ? "rejected" : "proposed" }), 1);
-      const bundle = f.store.exportProjectData({ type: "project", projectId: owners[0]!.id });
+      const bundle = f.store.exportProjectData({ projectIds: [owners[0]!.id] });
       for (const row of bundle.tables.knowledge_candidates) if (row.status === "rejected") row.decided_at = null;
       const target = new WorkIntelligenceStore(":memory:");
       try {

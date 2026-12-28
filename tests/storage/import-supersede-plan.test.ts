@@ -68,7 +68,7 @@ function convention(m: Machine, knowledgeId: string) {
   if (result.outcome !== "knowledge_updated") throw new Error(JSON.stringify(result));
 }
 
-const bundleOf = (from: Machine) => from.store.exportProjectData({ type: "project", projectId: from.projectId });
+const bundleOf = (from: Machine) => from.store.exportProjectData({ projectIds: [from.projectId] });
 
 function inputFor(
   to: Machine,

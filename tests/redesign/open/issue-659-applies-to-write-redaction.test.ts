@@ -19,7 +19,7 @@ describe("#659 V2", () => {
       appliesTo: ['cookie:="'.repeat(111)],
     });
     if (recorded.outcome !== "knowledge_recorded") return;
-    const bundle = f.store.exportProjectData({ type: "project", projectId: id });
+    const bundle = f.store.exportProjectData({ projectIds: [id] });
     const destination = fixture();
     expect(() => destination.store.importProjectData({ bundle })).not.toThrow();
   });

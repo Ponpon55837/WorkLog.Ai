@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { ExchangedRecord, type Computer } from "../helpers/exchanged-record.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const SECRET = "quokkaVaultPhrase";
 const BLOCK = `<private>${SECRET}</private>`;
@@ -25,7 +26,7 @@ function world(title?: string) {
 function shownIn(made: ExchangedRecord, on: Computer): string[] {
   return [
     ...made.tablesHolding(on, SECRET),
-    ...(JSON.stringify(on.store.exportProjectData({ type: "all" })).includes(SECRET) ? ["export"] : []),
+    ...(JSON.stringify(on.store.exportProjectData(everyProject(on.store))).includes(SECRET) ? ["export"] : []),
     ...(JSON.stringify(on.store.search(SECRET)).includes(SECRET) ? ["search"] : []),
   ];
 }
@@ -178,7 +179,7 @@ describe("a block in the corrections of a title made on this computer", () => {
   it.each(IMPORT_PATHS)("is hidden in every entry by a file that brings a title and no event (%s)", (path) => {
     const { made, one, two } = correctedTwice();
     made.retitle(two, "Later");
-    const file = two.store.exportProjectData({ type: "all" });
+    const file = two.store.exportProjectData(everyProject(two.store));
     file.tables.work_events = [];
     importThrough(path, one.store, file, { strategy: "newer-wins" });
     expect(made.session(one).title).toBe("Later");

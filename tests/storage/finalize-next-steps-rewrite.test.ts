@@ -72,7 +72,7 @@ function itemByText(store: WorkIntelligenceStore, projectId: string, text: strin
 }
 
 function events(store: WorkIntelligenceStore, projectId: string) {
-  return store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+  return store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events;
 }
 
 function receiptFields(result: Finalized) {

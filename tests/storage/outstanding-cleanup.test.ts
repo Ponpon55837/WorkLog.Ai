@@ -402,7 +402,7 @@ describe("outstanding cleanup requests", () => {
     const items = pendingItems(store, projectId);
     const evidence = finalize(store, root, "cleanup-abstention-evidence", [], EVIDENCE_TIME);
     const request = createRequest(store, projectId, "cleanup-abstention-request");
-    const eventsBefore = store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+    const eventsBefore = store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events;
 
     const invalidWholeSubmission = store.submitOutstandingCleanupProposals({
       requestId: request.id,
@@ -424,9 +424,7 @@ describe("outstanding cleanup requests", () => {
       ],
     });
     expect(invalidWholeSubmission).toMatchObject({ outcome: "rejected", reason: "invalid_proposals" });
-    expect(store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events).toEqual(
-      eventsBefore,
-    );
+    expect(store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events).toEqual(eventsBefore);
     expect(store.getOutstandingCleanupContext({ requestId: request.id }).outcome).toBe("outstanding_cleanup_context");
 
     const abstention = store.submitOutstandingCleanupProposals({
@@ -481,9 +479,7 @@ describe("outstanding cleanup requests", () => {
         .map((item) => item.id)
         .sort(),
     ).toEqual(items.map((item) => item.id).sort());
-    expect(store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events).toEqual(
-      eventsBefore,
-    );
+    expect(store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events).toEqual(eventsBefore);
     expect(
       store.createOutstandingCleanupRequest({ projectId, idempotencyKey: "cleanup-abstention-request" }),
     ).toMatchObject({
@@ -541,7 +537,7 @@ describe("outstanding cleanup requests", () => {
     if (listed.outcome !== "outstanding_cleanup_proposals") throw new Error("Expected proposal list.");
     const proposal = listed.proposals[0]!;
     expect(proposal).toMatchObject({ itemStatus: "completed", evidenceSessionIds: [published.id] });
-    const events = store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+    const events = store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events;
     expect(events.filter((event) => event.item_id === item.id).at(-1)).toMatchObject({
       source: "agent",
       to_status: "completed",
@@ -583,7 +579,7 @@ describe("outstanding cleanup requests", () => {
       database.close();
     }
     const request = createRequest(store, project.id, "cleanup-issues-request");
-    const before = store.exportProjectData({ type: "project", projectId: project.id }).tables;
+    const before = store.exportProjectData({ projectIds: [project.id] }).tables;
     const verdict = (itemId: string, evidenceSessionIds: string[]) => ({
       itemId,
       status: "completed" as const,
@@ -617,7 +613,7 @@ describe("outstanding cleanup requests", () => {
         `${otherItem!.id}:missing-session-id:not_found_or_other_project`,
       ].sort(),
     );
-    expect(store.exportProjectData({ type: "project", projectId: project.id }).tables).toEqual(before);
+    expect(store.exportProjectData({ projectIds: [project.id] }).tables).toEqual(before);
     expect(pendingItems(store, project.id)).toHaveLength(4);
   });
 
@@ -747,7 +743,7 @@ describe("outstanding cleanup requests", () => {
       evidenceSessionIds: [],
     });
 
-    const tables = store.exportProjectData({ type: "project", projectId }).tables;
+    const tables = store.exportProjectData({ projectIds: [projectId] }).tables;
     for (const item of items.slice(0, 3)) {
       const proposal = byItem.get(item.id)!;
       expect(tables.outstanding_item_events.filter((event) => event.item_id === item.id).at(-1)).toMatchObject({
@@ -824,7 +820,7 @@ describe("outstanding cleanup requests", () => {
       store.setSessionVoid({ sessionId: evidence.id, voided: true, reason: "Synthetic evidence correction." });
     }
 
-    const before = store.exportProjectData({ type: "project", projectId }).tables;
+    const before = store.exportProjectData({ projectIds: [projectId] }).tables;
     expect(
       submitOneProposal(store, request.id, `cleanup-stale-submit-${mutation}`, item.id, evidence.id),
     ).toMatchObject({
@@ -832,7 +828,7 @@ describe("outstanding cleanup requests", () => {
       reason,
       itemIds: [item.id],
     });
-    const after = store.exportProjectData({ type: "project", projectId }).tables;
+    const after = store.exportProjectData({ projectIds: [projectId] }).tables;
     expect(after.outstanding_item_events).toEqual(before.outstanding_item_events);
     expect(after.outstanding_cleanup_proposals).toEqual([]);
     expect(store.getOutstandingCleanupContext({ requestId: request.id })).toMatchObject({
@@ -850,7 +846,7 @@ describe("outstanding cleanup requests", () => {
     const evidence = finalize(store, root, "cleanup-atomic-evidence", [], EVIDENCE_TIME);
     const request = createRequest(store, projectId, "cleanup-atomic-request");
     store.updateOutstandingItemStatus(items[3]!.id, "completed", "web");
-    const before = store.exportProjectData({ type: "project", projectId }).tables;
+    const before = store.exportProjectData({ projectIds: [projectId] }).tables;
 
     expect(
       store.submitOutstandingCleanupProposals({
@@ -865,7 +861,7 @@ describe("outstanding cleanup requests", () => {
         ],
       }),
     ).toMatchObject({ outcome: "rejected", reason: "stale_proposal", itemIds: [items[3]!.id] });
-    const after = store.exportProjectData({ type: "project", projectId }).tables;
+    const after = store.exportProjectData({ projectIds: [projectId] }).tables;
     expect(after.outstanding_item_events).toEqual(before.outstanding_item_events);
     expect(after.outstanding_cleanup_proposals).toEqual([]);
     expect(pendingItems(store, projectId)).toHaveLength(3);
@@ -970,7 +966,7 @@ describe("outstanding cleanup requests", () => {
     });
     const targetIds = [items[0]!.id, items[1]!.id];
     const eventsBefore = store
-      .exportProjectData({ type: "project", projectId })
+      .exportProjectData({ projectIds: [projectId] })
       .tables.outstanding_item_events.filter((event) => targetIds.includes(String(event.item_id)));
 
     const attempt = finalizeAttempt(
@@ -1002,7 +998,7 @@ describe("outstanding cleanup requests", () => {
     );
     expect(
       store
-        .exportProjectData({ type: "project", projectId })
+        .exportProjectData({ projectIds: [projectId] })
         .tables.outstanding_item_events.filter((event) => targetIds.includes(String(event.item_id))),
     ).toEqual(eventsBefore);
   });
@@ -1017,7 +1013,7 @@ describe("outstanding cleanup requests", () => {
     const targetIds = [items[0]!.id, items[1]!.id];
     const request = createRequest(store, projectId, "cleanup-agent-summary-request");
     const eventsBefore = store
-      .exportProjectData({ type: "project", projectId })
+      .exportProjectData({ projectIds: [projectId] })
       .tables.outstanding_item_events.filter((event) => targetIds.includes(String(event.item_id)));
 
     const agentUpdate = store.updateSessionWorkSummary(
@@ -1037,7 +1033,7 @@ describe("outstanding cleanup requests", () => {
     expect(pendingItems(store, projectId).map((pending) => pending.id)).toEqual(targetIds);
     expect(
       store
-        .exportProjectData({ type: "project", projectId })
+        .exportProjectData({ projectIds: [projectId] })
         .tables.outstanding_item_events.filter((event) => targetIds.includes(String(event.item_id))),
     ).toEqual(eventsBefore);
     expect(store.getOutstandingCleanupContext({ requestId: request.id })).toMatchObject({
@@ -1075,7 +1071,7 @@ describe("outstanding cleanup requests", () => {
     });
     expect(
       store
-        .exportProjectData({ type: "project", projectId })
+        .exportProjectData({ projectIds: [projectId] })
         .tables.outstanding_item_events.filter((event) => targetIds.includes(String(event.item_id))),
     ).toEqual(
       expect.arrayContaining([
@@ -1118,9 +1114,7 @@ describe("outstanding cleanup requests", () => {
       outcome: "outstanding_items",
       items: [expect.objectContaining({ id: webItem.id, status: "not_needed" })],
     });
-    expect(
-      store.exportProjectData({ type: "project", projectId: webProject.projectId }).tables.outstanding_item_events,
-    ).toEqual(
+    expect(store.exportProjectData({ projectIds: [webProject.projectId] }).tables.outstanding_item_events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           item_id: webItem.id,
@@ -1331,7 +1325,7 @@ describe("outstanding cleanup requests", () => {
     const item = pendingItems(store, project.id)[0]!;
     const evidence = finalize(store, root, "cleanup-rollback-evidence", [], EVIDENCE_TIME);
     const request = createRequest(store, project.id, "cleanup-rollback-request");
-    const before = store.exportProjectData({ type: "project", projectId: project.id }).tables;
+    const before = store.exportProjectData({ projectIds: [project.id] }).tables;
     const sabotage = new DatabaseSync(store.databasePath);
     try {
       sabotage.exec(
@@ -1344,7 +1338,7 @@ describe("outstanding cleanup requests", () => {
     }
 
     expect(() => submitOneProposal(store, request.id, "cleanup-rollback-submit", item.id, evidence.id)).toThrow();
-    expect(store.exportProjectData({ type: "project", projectId: project.id }).tables).toEqual(before);
+    expect(store.exportProjectData({ projectIds: [project.id] }).tables).toEqual(before);
     expect(pendingItems(store, project.id).map((pending) => pending.id)).toContain(item.id);
   });
 });

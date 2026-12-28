@@ -213,12 +213,12 @@ async function routinePart(workspace) {
     .all();
   const largestProject = counts.at(-1);
   const routineProject = counts.filter((row) => row.sessions <= ROUTINE_IMPORT_SESSIONS).at(-1);
-  const importProject = store.exportProjectData({ type: "project", projectId: routineProject.id });
+  const importProject = store.exportProjectData({ projectIds: [routineProject.id] });
   const importLargest =
     largestProject.sessions > ROUTINE_IMPORT_SESSIONS
-      ? store.exportProjectData({ type: "project", projectId: largestProject.id })
+      ? store.exportProjectData({ projectIds: [largestProject.id] })
       : undefined;
-  const importAll = store.exportProjectData({ type: "all" });
+  const importAll = store.exportProjectData({ projectIds: counts.map((row) => row.id) });
   const freshStore = (name) => {
     const directory = join(workspace, name);
     mkdirSync(directory, { recursive: true });

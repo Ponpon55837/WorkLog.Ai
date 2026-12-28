@@ -14,6 +14,7 @@ import { openStatusSql } from "../../packages/storage/src/request-statuses.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const undo: Array<() => void> = [];
 let keys = 0;
@@ -42,7 +43,7 @@ function open() {
 
 type Machine = ReturnType<typeof open> & { projectId: string };
 
-const file = (from: Machine) => structuredClone(from.store.exportProjectData({ type: "all" }));
+const file = (from: Machine) => structuredClone(from.store.exportProjectData(everyProject(from.store)));
 
 function bring(to: Machine, from: Machine, path: ImportPath, bundle: ProjectDataExport, strategy: Strategy) {
   tick();
@@ -362,10 +363,6 @@ function working(path: ImportPath) {
     verdicts: [{ itemKind: "decision", itemId: items.items[0]!.id, verdict: "confirm", reason: "Fictional." }],
   });
   candidateRequest(a);
-  tick();
-  a.store.createMetadataBackfillRequest({});
-  tick();
-  a.store.createReportSynthesisRequest({ period: "day", date: "2030-01-01", idempotencyKey: "open-report" });
   return { a, b };
 }
 
@@ -379,8 +376,6 @@ describe.each(IMPORT_PATHS)("open requests in a %s import", (path) => {
       agent_review_submissions: 1,
       agent_review_request_items: bundle.tables.agent_review_request_items.length,
       knowledge_candidate_requests: 1,
-      report_synthesis_requests: 1,
-      metadata_backfill_requests: 1,
       outstanding_cleanup_requests: 1,
       outstanding_cleanup_submissions: 1,
       outstanding_cleanup_request_items: bundle.tables.outstanding_cleanup_request_items.length,

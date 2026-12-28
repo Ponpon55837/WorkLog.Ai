@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { listTextOf, privateBlocksOf } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { everyProject } from "../helpers/every-project.js";
 
 type Any = Record<string, any>;
 const S = (f: string) => `RTSECRET${f}xyz`;
@@ -128,7 +129,7 @@ describe("hiding a block later (#675 M-1): no cell of the Session keeps a copy",
       Object.fromEntries(FIELDS.map((f) => [f, []])),
     );
     const read = JSON.stringify([
-      w.store.exportProjectData({ type: "all" }),
+      w.store.exportProjectData(everyProject(w.store)),
       w.store.getSessionDetail(s.id),
       w.store.listOutstandingItems({} as never),
       w.store.listOutstandingItems({ status: "not_needed" } as never),

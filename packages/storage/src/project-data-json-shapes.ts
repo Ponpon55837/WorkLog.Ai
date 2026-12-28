@@ -2,6 +2,7 @@ import {
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   PROJECT_DATA_EXPORT_COLUMNS,
+  type ProjectDataCarriedTable,
   type ProjectDataRow,
   type ProjectDataTable,
 } from "@work-intelligence/core";
@@ -16,12 +17,10 @@ import {
   importedKnowledgePageSectionsSchema,
   importedKnowledgeReviewSchema,
   importedKnowledgeSnapshotSchema,
-  importedReportBlocksSchema,
   importedTextListSchema,
   importedUpdateLogCellSchema,
   importedVerificationSchema,
   importedWorkSummarySchema,
-  reportPresentationStateSchema,
 } from "@work-intelligence/schema";
 
 interface ColumnShape {
@@ -42,9 +41,9 @@ type JsonColumn<Table extends ProjectDataTable> = Extract<
   `${string}_json`
 >;
 
-/** Every exported JSON column has an entry, so a column added without one does not compile. */
+/** Every JSON column an import stores has an entry, so a column added without one does not compile. */
 type ImportedJsonShapes = {
-  readonly [Table in ProjectDataTable as [JsonColumn<Table>] extends [never] ? never : Table]: {
+  readonly [Table in ProjectDataCarriedTable as [JsonColumn<Table>] extends [never] ? never : Table]: {
     readonly [Column in JsonColumn<Table>]: Shape;
   };
 };
@@ -77,11 +76,6 @@ const PAGE_SECTIONS: ColumnShape = {
   expected:
     "不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 若有就是文字清單。",
 };
-const REPORT_BLOCKS: ColumnShape = {
-  schema: importedReportBlocksSchema,
-  expected: "不是有效的報告段落：必須是清單，每段有文字的 title 和 detail，sourceSessionIds 是文字清單。",
-};
-
 /**
  * The shape an import needs of each JSON column it stores: a reader fails on any other, or takes it for empty.
  *
@@ -137,22 +131,6 @@ export const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
     applies_to_json: APPLIES_TO,
     overlaps_json: "row checker",
   },
-  report_synthesis_requests: { calendar_json: "row checker", source_session_ids_json: TEXT_LIST },
-  report_presentations: {
-    // The row checker accepts the file's value; masking may lengthen it past the schema's bounds.
-    state_json: { schema: reportPresentationStateSchema, expected: "遮蔽憑證之後不是有效的報告排版設定。" },
-  },
-  report_summaries: {
-    themes_json: REPORT_BLOCKS,
-    highlights_json: REPORT_BLOCKS,
-    verification_json: REPORT_BLOCKS,
-    comparison_json: REPORT_BLOCKS,
-    risks_json: REPORT_BLOCKS,
-    decisions_json: REPORT_BLOCKS,
-    next_steps_json: REPORT_BLOCKS,
-    source_session_ids_json: TEXT_LIST,
-  },
-  metadata_backfill_requests: { source_session_ids_json: TEXT_LIST },
   agent_review_requests: {
     completion_pages_json: {
       schema: importedAgentReviewPagesSchema,

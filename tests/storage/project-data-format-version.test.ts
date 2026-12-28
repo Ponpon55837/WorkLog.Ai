@@ -2,10 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { PROJECT_DATA_FORMAT_VERSION, type ProjectDataExport } from "../../packages/core/src/index.js";
+import {
+  PROJECT_DATA_FORMAT_VERSION,
+  type ProjectDataCarriedTable,
+  type ProjectDataExport,
+} from "../../packages/core/src/index.js";
 import { projectDataExportSchema } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const NEW_COLUMNS = {
   session_decisions: ["retired_at"],
@@ -67,7 +72,8 @@ function asVersionOne(bundle: ProjectDataExport): ProjectDataExport {
   const copy = structuredClone(bundle);
   copy.formatVersion = 1;
   for (const [table, columns] of Object.entries({ ...NEW_COLUMNS, ...SEQUENCE_COLUMNS })) {
-    for (const row of copy.tables[table as keyof typeof copy.tables]) for (const column of columns) delete row[column];
+    for (const row of copy.tables[table as ProjectDataCarriedTable] ?? [])
+      for (const column of columns) delete row[column];
   }
   return copy;
 }
@@ -91,7 +97,7 @@ afterEach(() => {
 describe("project data format version", () => {
   it("exports version 2 with the kept-state columns", () => {
     const { store } = source();
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     expect(bundle.formatVersion).toBe(PROJECT_DATA_FORMAT_VERSION);
     expect(bundle.formatVersion).toBe(2);
     expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
@@ -113,7 +119,7 @@ describe("project data format version", () => {
 
   it.each(IMPORT_PATHS)("imports a version 1 file without the new columns (%s path)", (path) => {
     const { store, projectId } = source();
-    const versionOne = asVersionOne(store.exportProjectData({ type: "project", projectId }));
+    const versionOne = asVersionOne(store.exportProjectData({ projectIds: [projectId] }));
     expect(projectDataExportSchema.safeParse(versionOne).success).toBe(true);
     const target = new WorkIntelligenceStore(":memory:");
     stores.push(target);
@@ -121,24 +127,29 @@ describe("project data format version", () => {
     expect(result.additions.session_decisions).toBe(2);
     expect(result.additions.knowledge_feedback).toBe(1);
     expect(result.additions.session_links).toBe(1);
-    expect(target.exportProjectData({ type: "all" }).tables.knowledge_audit.map((row) => row.sequence)).toEqual([0, 0]);
-    expect(rowsOf(withSequence(target.exportProjectData({ type: "all" }), 0))).toEqual(
-      rowsOf(withSequence(store.exportProjectData({ type: "project", projectId }), 0)),
+    expect(target.exportProjectData(everyProject(target)).tables.knowledge_audit.map((row) => row.sequence)).toEqual([
+      0, 0,
+    ]);
+    expect(rowsOf(withSequence(target.exportProjectData(everyProject(target)), 0))).toEqual(
+      rowsOf(withSequence(store.exportProjectData({ projectIds: [projectId] }), 0)),
     );
   });
 
   it.each(IMPORT_PATHS)("round-trips a version 2 file into a fresh database (%s path)", (path) => {
     const { store, projectId } = source();
-    const bundle = store.exportProjectData({ type: "project", projectId });
+    const bundle = store.exportProjectData({ projectIds: [projectId] });
     const target = new WorkIntelligenceStore(":memory:");
     stores.push(target);
     importThrough(path, target, bundle);
-    expect(rowsOf(target.exportProjectData({ type: "all" }))).toEqual(rowsOf(bundle));
+    expect(rowsOf(target.exportProjectData(everyProject(target)))).toEqual(rowsOf(bundle));
   });
 
   it("refuses an unknown format version before reading any row", () => {
     const { store } = source();
-    const bundle = { ...store.exportProjectData({ type: "all" }), formatVersion: 3 } as unknown as ProjectDataExport;
+    const bundle = {
+      ...store.exportProjectData(everyProject(store)),
+      formatVersion: 3,
+    } as unknown as ProjectDataExport;
     const target = new WorkIntelligenceStore(":memory:");
     stores.push(target);
     expect(() => target.importProjectData({ bundle })).toThrow(ProjectDataTransferError);

@@ -253,10 +253,12 @@ import type {
   DatabaseBackupList,
   DatabaseBackupUnavailable,
   ProjectDataExport,
+  ProjectDataExportPreview,
   ProjectDataExportScope,
   ProjectDataImportHistory,
   ProjectDataImportInput,
   ProjectDataImportPreview,
+  ProjectDataProjectCounts,
   ProjectDataImportResult,
   ProjectStatusResult,
   SessionDetailQueryResult,
@@ -388,6 +390,7 @@ import { HotspotRepository, type HotspotOptions } from "./hotspot-repository.js"
 import { TimelineRepository } from "./timeline-repository.js";
 import { SearchRepository } from "./search-repository.js";
 import { ContextRecallService, type ContextFocus } from "./context-recall-service.js";
+import { previewProjectDataExport, projectDataProjectCounts } from "./project-data-export-preview.js";
 import { readImportHistory } from "./project-data-import-history.js";
 import { ProjectDataTransferService, ValidatedProjectDataImport } from "./project-data-transfer.js";
 import { SessionAgentReadService } from "./session-agent-read-service.js";
@@ -1284,6 +1287,14 @@ export class WorkIntelligenceStore {
       throw new Error("An in-memory database cannot be exported.");
     }
     return exportDatabase(this.db, target, options);
+  }
+
+  public listProjectDataCounts(): ProjectDataProjectCounts[] {
+    return projectDataProjectCounts(this.db);
+  }
+
+  public previewProjectDataExport(scope: ProjectDataExportScope): ProjectDataExportPreview {
+    return previewProjectDataExport(this.db, scope);
   }
 
   public exportProjectData(scope: ProjectDataExportScope): ProjectDataExport {

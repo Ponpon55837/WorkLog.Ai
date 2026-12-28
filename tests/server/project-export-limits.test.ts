@@ -99,28 +99,28 @@ afterEach(async () => {
 
 describe("REST export over the row limit, without a background child", () => {
   it.each([
-    ["zh-TW" as const, "資料超過 6 筆，匯出的檔案會無法匯入。請改為一次匯出一個專案，或用整份備份。"],
+    ["zh-TW" as const, "資料超過 6 筆，匯出的檔案會無法匯入。請分成幾次匯出，每次少選幾個專案，或用整份備份。"],
     [
       "en-US" as const,
-      "The data has more than 6 records, so the exported file could not be imported. Export one project at a time, or use a full backup.",
+      "The data has more than 6 records, so the exported file could not be imported. Export fewer projects at a time, or use a full backup.",
     ],
   ])("answers 413 with the reason in %s", async (language, message) => {
-    const { store } = fixture();
-    const response = await exportRequest(await listen(store), language, { scope: "all" });
+    const { store, alpha, beta } = fixture();
+    const response = await exportRequest(await listen(store), language, { projectIds: [alpha, beta] });
 
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({ code: "payload_too_large", error: message });
   });
 
-  it("does not suggest one project at a time when one project was asked for, and exports one that fits", async () => {
+  it("does not suggest fewer projects when one project was asked for, and exports one that fits", async () => {
     const { store, alpha, beta } = fixture();
     const baseUrl = await listen(store);
 
-    const refused = await exportRequest(baseUrl, "zh-TW", { scope: "project", projectId: beta });
+    const refused = await exportRequest(baseUrl, "zh-TW", { projectIds: [beta] });
     expect(await refused.json()).toMatchObject({
       error: "資料超過 6 筆，匯出的檔案會無法匯入。請改用整份備份。",
     });
-    expect((await exportRequest(baseUrl, "zh-TW", { scope: "project", projectId: alpha })).status).toBe(200);
+    expect((await exportRequest(baseUrl, "zh-TW", { projectIds: [alpha] })).status).toBe(200);
   });
 });
 
@@ -130,7 +130,7 @@ describe("REST export over the byte limit", () => {
     const baseUrl = await listen(store);
     byteLimit.value = 100;
 
-    const refused = await exportRequest(baseUrl, "en-US", { scope: "project", projectId: alpha });
+    const refused = await exportRequest(baseUrl, "en-US", { projectIds: [alpha] });
 
     expect(refused.status).toBe(413);
     expect(await refused.json()).toMatchObject({
@@ -145,7 +145,9 @@ describe("CLI export over an import limit", () => {
     const result = await cliExport(store, root, ["--all", "--out", "all.json"]);
 
     expect(result.code).toBe(1);
-    expect(result.errors).toContain("資料超過 6 筆，匯出的檔案會無法匯入。請改為一次匯出一個專案，或用整份備份。");
+    expect(result.errors).toContain(
+      "資料超過 6 筆，匯出的檔案會無法匯入。請分成幾次匯出，每次少選幾個專案，或用整份備份。",
+    );
     expect(jsonFiles(root)).toEqual([]);
   });
 

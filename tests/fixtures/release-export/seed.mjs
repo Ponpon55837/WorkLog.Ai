@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import process from "node:process";
 import console from "node:console";
+import { everyProject } from "../../helpers/every-project.js";
 
 const [release, databasePath, exportPath] = process.argv.slice(2);
 const { WorkIntelligenceStore, LATEST_SCHEMA_VERSION } = await import(
@@ -303,7 +304,7 @@ step("convention contradicted by a Session", () => {
 });
 step("convention changed by an import", () => {
   const knowledgeId = convention("import-changed");
-  const exported = store.exportProjectData({ type: "all" });
+  const exported = store.exportProjectData(everyProject(store));
   const bundle = exported.bundle ?? exported;
   const row = bundle.tables.knowledge.find(({ id }) => id === knowledgeId);
   row.body = "The gauge sticks when it is wet.";
@@ -359,7 +360,7 @@ step("knowledge page with a section whose baseline is not the page's", () => {
   );
 });
 
-const bundle = store.exportProjectData({ type: "all" });
+const bundle = store.exportProjectData(everyProject(store));
 const data = bundle.bundle ?? bundle;
 store.close();
 writeFileSync(exportPath, `${JSON.stringify(data, null, 1)}\n`);

@@ -20,6 +20,8 @@ const RSS_LIMIT_MIB = Number(process.env.WI_TRANSFER_RSS_LIMIT_MIB ?? 400);
 
 const dist = (...parts) => pathToFileURL(join(repositoryRoot, ...parts)).href;
 
+const everyProject = (store) => ({ projectIds: store.listProjects().map((project) => project.id) });
+
 async function runOperation(operation, databasePath, file, directory) {
   const { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } = await import(
     dist("packages", "storage", "dist", "index.js")
@@ -35,7 +37,7 @@ async function runOperation(operation, databasePath, file, directory) {
   const start = performance.now();
   let summary;
   if (operation === "export") {
-    summary = { bytes: store.writeProjectDataExport({ type: "all" }, file).bytes };
+    summary = { bytes: store.writeProjectDataExport(everyProject(store), file).bytes };
   } else {
     const upload = { path: file, directory };
     const result =
@@ -119,7 +121,7 @@ async function writeSyntheticExport(root, sessionCount, target) {
   db.exec("COMMIT");
   db.close();
   const source = new WorkIntelligenceStore(databasePath);
-  source.writeProjectDataExport({ type: "all" }, target);
+  source.writeProjectDataExport(everyProject(source), target);
   source.close();
   rmSync(databasePath, { force: true });
 }

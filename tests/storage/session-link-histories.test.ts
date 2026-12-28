@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LinkRow } from "../../packages/storage/src/session-link-merge.js";
+import { everyProject } from "../helpers/every-project.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { fixture, type Fixture } from "../helpers/repro-fixture.js";
 import {
@@ -44,8 +45,8 @@ interface Pair {
   /** The smaller ID first, as the model orders the two directions. */
   readonly P: Work;
   readonly S: Work;
-  /** Both Sessions are in the project a partial import chooses. */
-  readonly inside: boolean;
+  /** An import of the chosen project alone takes its links: at least one Session is of that project, the other here. */
+  readonly reached: boolean;
 }
 
 interface Work {
@@ -87,7 +88,7 @@ function twoComputers() {
       return { key, root, id: save(machines[0], { key, root }) };
     }) as [Work, Work];
     const [P, S] = one.id < two.id ? [one, two] : [two, one];
-    return { P, S, inside: index % 3 === 0 };
+    return { P, S, reached: index % 3 !== 2 };
   });
   return { machines, projects, pairs };
 }
@@ -100,7 +101,8 @@ function transfer(
   partial: boolean,
   path: (typeof IMPORT_PATHS)[number],
 ) {
-  const bundle = machines[on === 0 ? 1 : 0].store.exportProjectData({ type: "all" });
+  const source = machines[on === 0 ? 1 : 0].store;
+  const bundle = source.exportProjectData(everyProject(source));
   const { store } = machines[on];
   if (partial) store.importProjectData({ bundle, strategy: "newer-wins", projectId: projects[0].id });
   else importThrough(path, store, bundle, { strategy: "newer-wins" });
@@ -171,7 +173,7 @@ describe("the links of two computers against the model", () => {
       if (random.chance(0.3)) {
         const partial = random.chance(0.3);
         transfer(computers, on, partial, path);
-        pairs.forEach(({ inside }, index) => run(index, { kind: "import", on, partial: partial && !inside }, now));
+        pairs.forEach(({ reached }, index) => run(index, { kind: "import", on, partial: partial && !reached }, now));
       } else {
         for (const [index, pair] of pairs.entries()) {
           if (worlds[index]![on] === "gone") continue;

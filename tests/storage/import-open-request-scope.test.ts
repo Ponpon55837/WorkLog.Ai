@@ -66,12 +66,6 @@ function finalize(m: Machine) {
 
 const KINDS = [
   {
-    table: "metadata_backfill_requests",
-    open: ["pending", "processing"],
-    create: (m: Machine) => m.store.createMetadataBackfillRequest({ projectId: m.projectId }),
-    cancel: (m: Machine, id: string) => m.store.cancelMetadataBackfillRequest(id),
-  },
-  {
     table: "agent_review_requests",
     open: ["pending", "processing", "failed"],
     create: (m: Machine) =>
@@ -102,8 +96,7 @@ const rowsOf = (m: Machine, kind: Kind) =>
 const openOf = (m: Machine, kind: Kind) =>
   rowsOf(m, kind).filter((row) => kind.open.includes(String(row.status) as never));
 
-const fileOf = (from: Machine) =>
-  structuredClone(from.store.exportProjectData({ type: "project", projectId: from.projectId }));
+const fileOf = (from: Machine) => structuredClone(from.store.exportProjectData({ projectIds: [from.projectId] }));
 
 /** Imports `file` of `from` into `to`, tracked again, as a second computer sets itself up. */
 function load(to: Machine, from: Machine, path: ImportPath, file: ProjectDataExport = fileOf(from)) {
@@ -169,69 +162,6 @@ describe.each(KINDS)("one open request of $table per scope across an import", (k
     const result = load(target, a, path, withExtraRequest(fileOf(a), kind));
     expect(result.conflictGroups.filter((group) => group.table === kind.table)).toEqual([]);
     expect(result.openRequestsNotCarried?.[kind.table]).toBe(2);
-    expect(rowsOf(target, kind)).toEqual([]);
-  });
-});
-
-describe("open backfill requests across an import", () => {
-  const kind = KINDS[0];
-
-  it.each(IMPORT_PATHS)("never leaves two open ones after a cancel and a new request elsewhere (%s)", (path) => {
-    let doubled = 0;
-    // The file's row order follows the random ids, so one round would not meet both orders.
-    for (let round = 0; round < 14; round += 1) {
-      const a = machine();
-      finalize(a);
-      const first = request(a, kind);
-      const b = machine(a.projectId);
-      load(b, a, path);
-      shareRequests(a.db, b.db, kind.table);
-      tick();
-      b.store.cancelMetadataBackfillRequest(first);
-      finalize(a);
-      request(a, kind);
-      tick();
-      a.store.getMetadataBackfillContext({ requestId: first });
-      load(b, a, path);
-      if (openOf(b, kind).length > 1) doubled += 1;
-    }
-    expect(doubled).toBe(0);
-  });
-
-  it.each(IMPORT_PATHS)("adds none where this database already holds two open ones (%s)", (path) => {
-    const a = machine();
-    finalize(a);
-    const first = request(a, kind);
-    const b = machine(a.projectId);
-    load(b, a, path);
-    shareRequests(a.db, b.db, kind.table);
-    const { walk_seq: _stamp, ...stored } = rowsOf(b, kind)[0]!;
-    const second = { ...stored, id: "second-local", idempotency_key: "second-local", status: "processing" };
-    const columns = Object.keys(second);
-    // The state an earlier version left, which the index of this one refuses.
-    b.db.exec("DROP INDEX idx_metadata_backfill_requests_open");
-    b.db
-      .prepare(`INSERT INTO ${kind.table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
-      .run(...columns.map((column) => second[column as keyof typeof second] as string | null));
-    load(b, a, path, withExtraRequest(fileOf(a), kind));
-    expect(
-      openOf(b, kind)
-        .map((row) => row.id)
-        .sort(),
-    ).toEqual([first, "second-local"].sort());
-  });
-
-  it.each(IMPORT_PATHS)("carries no open request, for a project or for all (%s)", (path) => {
-    const a = machine();
-    finalize(a);
-    request(a, kind);
-    tick();
-    a.store.createMetadataBackfillRequest({});
-    const all = a.store.exportProjectData({ type: "all" });
-    const target = machine(a.projectId);
-    const result = load(target, a, path, structuredClone(all));
-    expect(result.conflicts.metadata_backfill_requests).toBe(0);
-    expect(result.openRequestsNotCarried?.metadata_backfill_requests).toBe(2);
     expect(rowsOf(target, kind)).toEqual([]);
   });
 });
