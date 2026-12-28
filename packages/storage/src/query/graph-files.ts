@@ -1,13 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
-import {
-  countedRowsOfKey,
-  entriesOf,
-  entryParts,
-  type CountedFile,
-  type EntryPart,
-} from "../projector/graph-file-counts.js";
+import { countedRowsOfKey, entriesOf, rowsOfFile, type CountedFile } from "../projector/graph-file-counts.js";
 import { preparedOnce, type PrepareOnce } from "../projector/projector.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
@@ -140,13 +134,16 @@ export class FileEntries {
     return file ? entriesOf(this.prepare, file, enough) : 0;
   }
 
-  /** The count in parts, for a reader that stops by itself, by statements of its own: two may read at once. */
-  public parts(prepare: PrepareOnce, projectId: string, path: string, enough: number): Iterable<EntryPart> {
+  /** The rows `sessionsOfFile` reads, in parts, by statements of the reader's own: two may read at once. */
+  public rows(prepare: PrepareOnce, projectId: string, path: string, enough: number): Iterable<number> {
     const file = this.file(projectId, path);
-    return file ? entryParts(prepare, file, enough) : [];
+    return file ? rowsOfFile(prepare, file, enough) : [];
   }
 
-  /** The Sessions `path_stats` counts for the file, however they spell it: near the count, and one seek. */
+  /**
+   * About as many rows as the file has, by one seek: the Sessions `path_stats` counts for its key. The rows of the key's
+   * other spellings are too many in it; those of broad Sessions, of renames away and of a Session's second spelling lack.
+   */
   public kept(projectId: string, path: string): number {
     const file = this.file(projectId, path);
     return file ? countedRowsOfKey(this.prepare, file) : 0;

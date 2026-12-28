@@ -1,11 +1,12 @@
-// How many entries of a project's lists name a file (#659), which the path search weighs its two ends by: exact below
-// what the caller needs, equal to a count row by row, and as cheap for a file of many Sessions as for one of few.
+// How many entries of a project's lists name a file (#659): exact below what the caller needs, and equal to a count row
+// by row. And how many rows the file has, which the path search weighs its two ends by: as many as it reads, and as cheap
+// to tell for a file of many Sessions as for one of few.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { pathExact, pathKey } from "../../packages/core/src/index.js";
 import { withReadProbe, vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
-import { FileEntries } from "../../packages/storage/src/query/graph-files.js";
+import { FileEntries, sessionsOfFile } from "../../packages/storage/src/query/graph-files.js";
 import { entriesOf } from "../../packages/storage/src/projector/graph-file-counts.js";
 import { preparedOnce } from "../../packages/storage/src/projector/projector.js";
 import { pathHash, SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
@@ -49,6 +50,32 @@ function compare(db: DatabaseSync, enoughs: readonly number[]): number {
       for (const enough of enoughs) {
         const said = entries.count(id, name, enough);
         assert.equal(Math.min(said, enough), Math.min(truth, enough), JSON.stringify({ name, enough, truth, said }));
+        compared += 1;
+      }
+    }
+  }
+  return compared;
+}
+
+/** Every name any row was written for, asked of each project: what a file weighs is what reading it returns. */
+function compareWeights(db: DatabaseSync): number {
+  const entries = new FileEntries(db);
+  const names = new Set(
+    all<{ path_exact: string; stored_as: string | null }>(
+      db,
+      "SELECT path_exact, stored_as FROM session_paths",
+    ).flatMap(({ path_exact, stored_as }) => [
+      path_exact,
+      ...(stored_as === null ? [] : (JSON.parse(stored_as) as string[])),
+    ]),
+  );
+  let compared = 0;
+  for (const { id } of all<{ id: string }>(db, "SELECT id FROM projects")) {
+    for (const name of names) {
+      const read = [...sessionsOfFile(db, entries.file(id, name)!, false)].length;
+      for (const enough of [1, 40, ALL]) {
+        const weight = [...entries.rows(preparedOnce(db), id, name, enough)].reduce((sum, rows) => sum + rows, 0);
+        assert.equal(weight, read, JSON.stringify({ name, enough }));
         compared += 1;
       }
     }
@@ -110,7 +137,7 @@ describe("the entries of a file", () => {
   it("equal a count row by row after every step of random histories", { timeout: 600_000 }, () => {
     let compared = 0;
     const counts = runReadHistories({ seed: FIRST_SEED, count: HISTORIES, steps: 60 }, ({ db }) => {
-      compared += compare(db, [1, 2, 3, 7, ALL]);
+      compared += compare(db, [1, 2, 3, 7, ALL]) + compareWeights(db);
     });
     console.log(JSON.stringify({ histories: HISTORIES, compared, counts }));
     for (const kind of ["void", "restore", "delete session", "imported", "raw files", "raw changes", "raw move"])
@@ -157,6 +184,7 @@ describe("the entries of a file", () => {
     expect(counted.get("src/hot.ts")).toBeGreaterThan(1_000);
     expect(counted.get("src/warm.ts")).toBeGreaterThan(600);
     compare(f.db, [1, 2, 16, 64, 500, 1_001, 1_500, 4_004, ALL]);
+    compareWeights(f.db);
   });
 
   it.runIf(vmStepsAvailable()).each([
@@ -211,7 +239,7 @@ describe("a path between a file of many Sessions and one of few", () => {
     // More of another spelling than are taken off the kept count: 32 of its rows tell so, 10 for 200 Sessions.
     { name: "src/hot.ts", ends: "file", old: ["src/Hot.ts"], more: 22 * 30 },
     { name: "src/hot.ts", ends: "project", old: ["src/Hot.ts"], more: 22 * 30 },
-    // Renames away from the name, which are passed over: the kept count leaves them out, and so does the file's size.
+    // Renames away from the name, which the kept count leaves out.
     { name: "src/hot.ts", ends: "file", old: ["src/new.ts"], renamed: ["src/hot.ts", "src/new.ts"] as const },
     { name: "src/hot.ts", ends: "project", old: ["src/new.ts"], renamed: ["src/hot.ts", "src/new.ts"] as const },
     // Sessions of many files, which the kept count leaves out.
@@ -247,6 +275,31 @@ describe("a path between a file of many Sessions and one of few", () => {
 
   const isUpper = { files: ["README.md"] };
   const renamedAway = { files: ["src/new.ts"], renamed: ["src/hot.ts", "src/new.ts"] as const };
+  it.runIf(vmStepsAvailable()).each([
+    { name: "their own key", asked: "src/hot.ts", renamed: ["src/hot.ts", "src/new.ts"] as const },
+    { name: "another text than their key", asked: "README.md", renamed: ["README.md", "src/new.ts"] as const },
+    { name: "a longer way to write their key", asked: "./src/hot.ts", renamed: ["src/hot.ts", "src/new.ts"] as const },
+  ])("takes as many steps after 2,400 renames away as after 1,200, to a small project, for $name", (names) => {
+    const [few, more] = [1_200, 2_400].map((count) => {
+      const f = fixture();
+      const [owner, other] = [f.project("sizes"), f.project("other")];
+      addSessions(f, owner, "before", times(count, { files: ["src/new.ts"], renamed: names.renamed }));
+      addSessions(f, owner, "now", times(5, { files: [names.asked], day: 5 }));
+      addSessions(f, other, "few", times(19, { files: [] }));
+      const [from, to] = [`file:${owner.id}:${names.asked}`, `project:${other.id}`];
+      return [
+        { from, to },
+        { from: to, to: from },
+      ].map((query) => {
+        const { value, totals } = withReadProbe(f.db, () => f.store.getGraphPath(query));
+        // Two projects nothing links: the small one is read whole, which proves it.
+        expect(value).toMatchObject({ found: false, completeness: { state: "complete" } });
+        return totals.vmSteps!;
+      });
+    });
+    for (const way of [0, 1]) expect(Math.abs(more![way]! - few![way]!)).toBeLessThan(10);
+  });
+
   it.runIf(vmStepsAvailable()).each([
     { name: "two names that are not their keys", many: [isUpper, { files: ["CHANGELOG.md"] }], ends: "CHANGELOG.md" },
     { name: "a name that is not its key and one that is", many: [isUpper, { files: ["src/b.ts"] }], ends: "src/b.ts" },

@@ -40,8 +40,8 @@ const MUTANTS = [
   {
     name: "an end beyond the budget is still counted to its last row",
     file: WEIGHT,
-    find: "return (this.isWhole ? this.rows : this.partsRead) > most;",
-    replace: "return this.isWhole && this.rows > most;",
+    find: "if (light.counted > most) return undefined;",
+    replace: "",
   },
   {
     name: "the heavier end is counted first",
@@ -64,8 +64,8 @@ const MUTANTS = [
   {
     name: "counting stops as soon as one end is beyond the budget",
     file: WEIGHT,
-    find: "if (a.isBeyond(most) && b.isBeyond(most)) return undefined;",
-    replace: "if (a.isBeyond(most) || b.isBeyond(most)) return undefined;",
+    find: "if (light.counted > most) return",
+    replace: "if (heavy.counted > most) return",
   },
   {
     name: "what is kept does not decide between two ends beyond the budget",
@@ -88,14 +88,14 @@ const MUTANTS = [
   {
     name: "a rename's other end is no row read",
     file: COUNTS,
-    find: "for (const { changed } of plain.iterate(...sought) as unknown as Iterable<{ changed: number }>)",
-    replace: "for (const { changed } of (plain.all(...sought) as { changed: number }[]).filter((row) => row.changed))",
+    find: "for (const { rows } of plainRows(prepare, file, enough)) yield rows;",
+    replace: "for (const { rows, changed } of plainRows(prepare, file, enough)) yield rows * changed;",
   },
   {
     name: "a file weighs one Session",
     file: SEARCH,
-    find: 'if (node?.kind !== "file") return [ONE_RELATION];',
-    replace: "if (node) return [ONE_RELATION];",
+    find: 'if (node?.kind !== "file") return [1];',
+    replace: "if (node) return [1];",
   },
   {
     name: "a project weighs one Session",
@@ -108,6 +108,36 @@ const MUTANTS = [
     file: join("query", "graph-files.ts"),
     find: "this.projects.set(projectId, project);",
     replace: "void 0;",
+  },
+  {
+    name: "another spelling's renamed end is no row read",
+    file: COUNTS,
+    find: "for (const _row of spelledRows(prepare, file)) yield 1;",
+    replace: "for (const row of spelledRows(prepare, file)) yield row.changed;",
+  },
+  {
+    name: "a file weighs the entries that name it, not its rows",
+    file: COUNTS,
+    find: "  for (const { rows } of plainRows(prepare, file, enough)) yield rows;\n  for (const _row of spelledRows(prepare, file)) yield 1;",
+    replace: "  yield entriesOf(prepare, file, enough);",
+  },
+  {
+    name: "a longer way to write a key does not weigh the key's rows",
+    file: COUNTS,
+    find: "if (pathExact(file.name) !== keyOf(file.name)) return;",
+    replace: "if (file.name !== keyOf(file.name)) return;",
+  },
+  {
+    name: "of two equal ends the one asked for last is read",
+    file: WEIGHT,
+    find: "return a.estimate() < b.estimate();",
+    replace: "return a.estimate() <= b.estimate();",
+  },
+  {
+    name: "a project's Knowledge weighs nothing",
+    file: SEARCH,
+    find: "k.project_id = $project AND k.status = 'active' LIMIT",
+    replace: "k.project_id = $project AND k.status = 'none' LIMIT",
   },
   {
     name: "only the first 50 nodes of a level are expanded",

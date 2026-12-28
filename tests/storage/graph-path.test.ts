@@ -759,9 +759,16 @@ describe("graph path search", () => {
     }
     f.db.exec("COMMIT");
     settle(f.db, SESSION_PATHS);
-    const { value, totals } = withReadProbe(f.db, () =>
-      ask(f, { from: `file:${owner.id}:src/old.ts`, to: `session:${lone}` }),
-    );
+    const from = `file:${owner.id}:src/old.ts`;
+    // Those rows make the file the heavier end, so an end with no way out is read first and proves there is no path.
+    expect(ask(f, { from, to: `session:${lone}` })).toMatchObject({
+      found: false,
+      completeness: { state: "complete" },
+    });
+    const large = f.project("large");
+    manySessions(f, large, "large", 1_200, []);
+    settle(f.db, SESSION_PATHS);
+    const { value, totals } = withReadProbe(f.db, () => ask(f, { from, to: `project:${large.id}` }));
     expect(value).toMatchObject({
       found: false,
       completeness: { state: "partial", unresumable: { window: "graph.pathSearch", examined: 1_000, limit: 1_000 } },
@@ -1201,6 +1208,28 @@ describe("graph path search", () => {
         expect(counted(1_100, listing)).toEqual([listing + 1, listing + 1]);
         expect(counted(2_200, listing)).toEqual([listing + 1, listing + 1]);
       }
+    });
+
+    it("weighs a project by its Knowledge too, which reading it takes as well", () => {
+      const f = fixture();
+      const [noted, other] = [f.project("noted"), f.project("other")];
+      manySessions(f, noted, "noted", 2, []);
+      manySessions(f, other, "other", 20, []);
+      f.store.recordKnowledge({
+        projectRoot: noted.root,
+        idempotencyKey: "note",
+        kind: "pattern",
+        title: "Note",
+        body: "Body",
+      });
+      const add = copyRows(f.db, "knowledge", f.db.prepare("SELECT * FROM knowledge").get() as never);
+      for (let index = 0; index < 1_100; index += 1) add({ id: `note-${index}`, idempotency_key: `note-${index}` });
+      const [from, to] = [`project:${noted.id}`, `project:${other.id}`];
+      for (const ends of [
+        { from, to },
+        { from: to, to: from },
+      ])
+        expect(ask(f, ends)).toMatchObject({ found: false, completeness: { state: "complete" } });
     });
 
     it("reads no changed files for a neighbour it does not expand", () => {

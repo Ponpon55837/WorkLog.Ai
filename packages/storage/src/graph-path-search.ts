@@ -15,7 +15,6 @@ import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
-import type { EntryPart } from "./projector/graph-file-counts.js";
 import { preparedOnce, type PrepareOnce } from "./projector/projector.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { parseJson } from "./session-record-codecs.js";
@@ -38,8 +37,6 @@ import { refusal } from "./policy-helper.js";
  * the two ends is found by one, so nodes are at most maxEdges + 2).
  */
 const PATH_SEARCH_BUDGET: PathSearchBudget = { maxEdges: 1_000 };
-
-const ONE_RELATION: EntryPart = { entries: 1, rows: 1 };
 
 type PathAnswer = Extract<GraphPathResult, { outcome: "graph_path" }>;
 
@@ -88,6 +85,7 @@ function newSide(start: string, weight: EndWeight): SearchSide {
 
 /** A project's live Sessions, newest first: `s.project_id = ? AND s.voided_at IS NULL` is the index's key. */
 const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_completed", "s");
+const ACTIVE_KNOWLEDGE_OF_PROJECT = throughIndex("idx_knowledge_project_status_updated_walk", "k");
 
 function recorded(edge: Omit<GraphEdge, "provenance">): GraphEdge {
   return { ...edge, provenance: "recorded" };
@@ -324,16 +322,17 @@ export class GraphPathSearch {
   }
 
   /**
-   * What reading the nodes costs: a project's Sessions, no further than the budget, a file's entries in their lists, and
-   * 1 for a node of another kind, whose relations are few.
+   * The candidates that reading the nodes takes at least: a project's Sessions and Knowledge, no further than the budget,
+   * and a file's index rows, whether or not they are relations still. A Session weighs 1, its project, since the rest is
+   * told only by opening it; Knowledge and Evidence have one relation.
    */
   private weigh(nodeIds: readonly string[], prepare = preparedOnce(this.db)): EndWeight {
     return new EndWeight(nodeIds, prepare, {
       parts: (id) => {
         const node = parseNodeId(id);
         if (node?.kind === "project") return this.projectParts(prepare, node.parts[0]!);
-        if (node?.kind !== "file") return [ONE_RELATION];
-        return this.fileEntries.parts(prepare, node.parts[0]!, node.parts[1]!, this.uncovered);
+        if (node?.kind !== "file") return [1];
+        return this.fileEntries.rows(prepare, node.parts[0]!, node.parts[1]!, this.uncovered);
       },
       kept: (id) => {
         const node = parseNodeId(id);
@@ -485,12 +484,14 @@ export class GraphPathSearch {
       : undefined;
   }
 
-  /** One relation for each of a project's live Sessions the budget covers, and for one more. */
-  private *projectParts(prepare: PrepareOnce, projectId: string): Generator<EntryPart> {
-    const sessions = prepare(
-      `SELECT 1 FROM ${LIVE_SESSIONS_OF_PROJECT} WHERE s.project_id = ? AND s.voided_at IS NULL LIMIT ?`,
+  /** One for each candidate of `projectCandidates` the budget covers, and for one more. */
+  private *projectParts(prepare: PrepareOnce, projectId: string): Generator<number> {
+    const candidates = prepare(
+      `SELECT 1 FROM ${LIVE_SESSIONS_OF_PROJECT} WHERE s.project_id = $project AND s.voided_at IS NULL
+       UNION ALL
+       SELECT 1 FROM ${ACTIVE_KNOWLEDGE_OF_PROJECT} WHERE k.project_id = $project AND k.status = 'active' LIMIT $most`,
     );
-    for (const _session of sessions.iterate(projectId, this.uncovered)) yield ONE_RELATION;
+    for (const _candidate of candidates.iterate({ $project: projectId, $most: this.uncovered })) yield 1;
   }
 
   /** A Session reached by a relation is a node when it is live and its project is tracked and in scope. */
@@ -537,7 +538,7 @@ export class GraphPathSearch {
         `SELECT k.id,
                 (SELECT s.voided_at IS NULL FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
                  WHERE s.id = k.session_id) AS session_live
-           FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+           FROM ${ACTIVE_KNOWLEDGE_OF_PROJECT}
           WHERE k.project_id = ? AND k.status = 'active'
           ORDER BY k.updated_at DESC, k.walk_seq DESC`,
       )

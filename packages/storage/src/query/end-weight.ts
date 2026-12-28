@@ -1,28 +1,27 @@
 /*
  * Which end of a path search is the lighter, told by counting both in turn: the end with the smaller count goes on, so
- * two ends of weights w < W are counted to w + 1 parts each at most, whatever W is.
+ * two ends of weights w < W are counted to w + 1 candidates each at most, whatever W is.
  */
-import type { EntryPart } from "../projector/graph-file-counts.js";
 import type { PrepareOnce } from "../projector/projector.js";
 
 export interface NodeSizes {
-  /** The entries a node weighs, in parts. Reading the node reads at least as many candidates as they have rows. */
-  parts(nodeId: string): Iterable<EntryPart>;
-  /** About its weight, by a seek. */
+  /** The candidates that reading the node takes at least, in parts. */
+  parts(nodeId: string): Iterable<number>;
+  /** About their sum, by a seek. */
   kept(nodeId: string): number;
 }
 
-/** The end to count on, or none when the order is known or neither end can be read whole. */
+/** The end to count on, or none when the order is known or both ends weigh more than `most`. */
 function endToCount(a: EndWeight, b: EndWeight, most: number): EndWeight | undefined {
-  if (a.isBeyond(most) && b.isBeyond(most)) return undefined;
   const [light, heavy] = b.counted < a.counted ? [b, a] : [a, b];
-  if (light.isWhole) return heavy.isWhole || light.counted < heavy.counted ? undefined : heavy;
-  return light.isBeyond(most) && !heavy.isWhole ? heavy : light;
+  if (light.counted > most) return undefined;
+  if (!light.isWhole) return light;
+  return heavy.isWhole || light.counted < heavy.counted ? undefined : heavy;
 }
 
 /**
- * Whether `a` weighs less than `b`: exact unless reading either whole takes more than `most` candidates. More counting
- * would let neither be read whole then, so the estimates decide.
+ * Whether `a` weighs less than `b`: exact unless both weigh more than `most`, the budget. Neither can be read whole
+ * then, so no more is counted and the estimates decide.
  */
 export function weighsLess(a: EndWeight, b: EndWeight, most: number): boolean {
   for (let end = endToCount(a, b, most); end; end = endToCount(a, b, most)) end.countOn();
@@ -31,14 +30,11 @@ export function weighsLess(a: EndWeight, b: EndWeight, most: number): boolean {
 
 /** What the nodes at one end weigh, counted as far as `weighsLess` asked. */
 export class EndWeight {
-  /** The entries of the parts read. */
   public counted = 0;
-  private partsRead = 0;
-  private rows = 0;
   /** The node counted now, and what those before it weigh. */
   private place = 0;
   private before = 0;
-  private parts: Iterator<EntryPart> | undefined;
+  private parts: Iterator<number> | undefined;
 
   /** `prepare` is for `sizes` alone: a statement stays open between two parts. */
   public constructor(
@@ -52,27 +48,16 @@ export class EndWeight {
     return this.place === this.nodeIds.length;
   }
 
-  /**
-   * Whether the nodes are known to take more than `most` candidates to read, and `most` parts told no exact weight: a
-   * part can stand for many rows, and the few after it make the weight exact.
-   */
-  public isBeyond(most: number): boolean {
-    return (this.isWhole ? this.rows : this.partsRead) > most;
-  }
-
   public countOn(): void {
     this.parts ??= this.sizes.parts(this.nodeIds[this.place]!)[Symbol.iterator]();
     const part = this.parts.next();
-    if (part.done) {
-      this.parts = undefined;
-      this.place += 1;
-      this.before = this.counted;
+    if (!part.done) {
+      this.counted += part.value;
       return;
     }
-    this.counted += part.value.entries;
-    this.rows += part.value.rows;
-    // A count kept as 0 stands for no row.
-    this.partsRead += Math.min(1, part.value.rows);
+    this.parts = undefined;
+    this.place += 1;
+    this.before = this.counted;
   }
 
   /** The weight; of a node not counted whole, what is kept of it, or its count where that is more. */
