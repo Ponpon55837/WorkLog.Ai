@@ -31,12 +31,13 @@ afterEach(() => {
 const tick = () => vi.setSystemTime(Date.now() + 60_000);
 const before = (time: string) => new Date(Date.parse(time) - 1).toISOString();
 
-function open() {
+/** A project is deleted only from a database that can be backed up: one `onDisk`. */
+function open(onDisk = false) {
   const parent = mkdtempSync(join(tmpdir(), "wi-request-merge-"));
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "p");
   mkdirSync(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = new WorkIntelligenceStore(onDisk ? join(parent, "data", "db.sqlite") : ":memory:");
   undo.push(() => store.close());
   return { store, db: (store as unknown as { db: DatabaseSync }).db, root };
 }
@@ -81,8 +82,8 @@ function record(m: Machine, decisions: string[] = [], nextStep?: string): string
 }
 
 /** Two machines that track one project and hold the same Session. */
-function pair(path: ImportPath, decisions: string[] = []) {
-  const a: Machine = { ...open(), projectId: "" };
+function pair(path: ImportPath, decisions: string[] = [], onDisk = false) {
+  const a: Machine = { ...open(onDisk), projectId: "" };
   a.projectId = a.store.addProject("Merge fixture", a.root).id;
   a.store.updateProject(a.projectId, { status: "tracked" });
   record(a, decisions);
@@ -514,6 +515,107 @@ describe.each(IMPORT_PATHS)("open requests in a %s import", (path) => {
         expect(held.tables[table].length, table).toBe(1);
       expect(held.tables.outstanding_item_events.some((row) => row.cleanup_proposal_id !== null)).toBe(true);
     }
+  });
+});
+
+const KEYS = `SELECT id, idempotency_key FROM agent_review_requests
+  UNION ALL SELECT id, idempotency_key FROM outstanding_cleanup_requests ORDER BY id`;
+
+describe.each(IMPORT_PATHS)("the key a request was made under, in a %s import", (path) => {
+  /** Each machine with one Session of its own work and a review and a cleanup of these keys. */
+  function asked(review: string, cleanup: string, onDisk = false) {
+    const { a, b } = pair(path, [], onDisk);
+    const ask = (m: Machine) => {
+      record(m, ["Fictional choice."], "Fictional step.");
+      tick();
+      const one = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: review });
+      const two = m.store.createOutstandingCleanupRequest({ projectId: m.projectId, idempotencyKey: cleanup });
+      if (!("request" in one) || !("request" in two)) throw new Error(`${one.outcome} ${two.outcome}`);
+      return {
+        one: one.request.id,
+        two: two.request.id,
+        duplicate: [one, two].some((r) => "duplicate" in r && r.duplicate),
+      };
+    };
+    return { a, b, ask };
+  }
+
+  it.each(["open", "cancelled"])("two computers used the same keys: both %s requests are on both", (state) => {
+    const { a, b, ask } = asked("review-1", "cleanup-1");
+    for (const m of [a, b]) {
+      const { one, two } = ask(m);
+      if (state === "open") continue;
+      tick();
+      m.store.cancelAgentReviewRequest(one);
+      m.store.cancelOutstandingCleanupRequest(two);
+    }
+    for (const [to, from] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      expect(bring(to, from, path, file(from), "merge").conflictDetails).toEqual([]);
+      expect(bring(to, from, path, file(from), "newer-wins").changed).toBe(false);
+    }
+    const ids = (m: Machine) => rows(m, KEYS).map(({ id }) => id);
+    expect(ids(a)).toHaveLength(4);
+    expect(ids(a)).toEqual(ids(b));
+  });
+
+  it.each(["00-key", "zz-key"])("%s stays with the computer that made it, whichever way the file came back", (key) => {
+    const { a, b, ask } = asked(key, key);
+    const { one, two } = ask(a);
+    const made = rows(a, KEYS);
+    expect(made.map(({ idempotency_key }) => idempotency_key)).toEqual([key, key]);
+    const sent = file(a);
+    bring(b, a, path, sent, "newer-wins");
+    expect(rows(b, KEYS)).toEqual(made.map(({ id }) => ({ id, idempotency_key: id })));
+    for (const back of [sent, file(b)]) {
+      const from = back === sent ? a : b;
+      expect(bring(a, from, path, back, "newer-wins").changed).toBe(false);
+    }
+    expect(rows(a, KEYS)).toEqual(made);
+    expect(a.store.requestAgentReview({ projectRoot: a.root, idempotencyKey: key })).toMatchObject({
+      request: { id: one },
+      duplicate: true,
+    });
+    expect(a.store.createOutstandingCleanupRequest({ projectId: a.projectId, idempotencyKey: key })).toMatchObject({
+      request: { id: two },
+      duplicate: true,
+    });
+
+    // The other computer does not know the key: the same call there is a request of its own.
+    expect(b.store.requestAgentReview({ projectRoot: b.root, idempotencyKey: key })).toMatchObject({
+      duplicate: false,
+    });
+  });
+
+  it("a key that is the id of the file's request is one conflict, and nothing is lost in silence", () => {
+    const { a, b, ask } = asked("review-1", "cleanup-1");
+    const { one } = ask(a);
+    record(b, ["Fictional choice."]);
+    b.store.requestAgentReview({ projectRoot: b.root, idempotencyKey: one });
+    const { conflictDetails } = bring(b, a, path, file(a), "newer-wins");
+    expect(conflictDetails.filter(({ table }) => table === "agent_review_requests")).toMatchObject([
+      { id: one, category: "unique" },
+    ]);
+  });
+
+  it("a project deleted and brought back from its own file takes the old key for a new request", () => {
+    const { a, ask } = asked("review-1", "cleanup-1", true);
+    const { one, two } = ask(a);
+    const kept = file(a);
+    a.store.deleteProject(a.projectId, "Merge fixture");
+    expect(rows(a, KEYS)).toEqual([]);
+    bring(a, a, path, kept, "merge");
+    a.store.updateProject(a.projectId, { status: "tracked" });
+    expect(rows(a, KEYS).map(({ id }) => id)).toEqual([one, two].sort());
+    expect(rows(a, "SELECT DISTINCT status FROM agent_review_requests")).toEqual([{ status: "elsewhere" }]);
+    expect(a.store.requestAgentReview({ projectRoot: a.root, idempotencyKey: "review-1" })).toMatchObject({
+      duplicate: false,
+    });
+    expect(
+      a.store.createOutstandingCleanupRequest({ projectId: a.projectId, idempotencyKey: "cleanup-1" }).outcome,
+    ).toBe("outstanding_cleanup_request_created");
   });
 });
 

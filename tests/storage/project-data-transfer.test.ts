@@ -1242,13 +1242,10 @@ describe("portable project data transfer", () => {
 
     const preview = destination.previewProjectDataImport({ bundle });
     expect(preview.conflictDetails.map(({ id }) => id)).not.toContain(openRequest.id);
+    // A key is what the computer that made the request calls it, so two of the file that share one are two requests.
+    expect(preview.conflictDetails.map(({ id }) => id)).not.toContain(duplicateRequestKey.id);
     expect(preview.conflictDetails).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
-          table: "outstanding_cleanup_requests",
-          id: duplicateRequestKey.id,
-          reason: "匯入檔內有重複的唯一識別值。",
-        }),
         expect.objectContaining({
           table: "outstanding_cleanup_submissions",
           id: duplicateSubmission.id,

@@ -3,7 +3,7 @@
  * computer and of what the child rows of a request prove about it. Nothing else defines a level.
  *
  *   level(r)  = its status's in `REQUEST_STATUS_LEVELS`: -1 (elsewhere) < 0 (workable here) < 1 (ended) < 2 (completed)
- *   pi(r)     = the file's r as this computer holds it: workable becomes elsewhere
+ *   pi(r)     = the file's r as this computer holds it: workable becomes elsewhere, and its key becomes its own id
  *   key(r)    = (level, rank, text)                    rank = completed_at for a completed one, else its version rank
  *   key(c)    = (rank, level of its request, text)     c = a review item, cleanup item or cleanup proposal
  *   merge     = max(local, pi(file)) by key: a total order, so commutative, associative and idempotent
@@ -26,9 +26,11 @@ import { importedForm } from "./project-data-stored-lists.js";
 import { OPEN_STATUSES } from "./request-statuses.js";
 import { versionRank } from "./version-rank.js";
 
-/** Columns each computer has for itself, a count of child rows: never compared. */
+/** Columns each computer has for itself, a count of child rows or the key a request was made under: never compared. */
 export const REQUEST_DERIVED_FIELDS = {
   knowledge_candidate_requests: ["candidate_count"],
+  agent_review_requests: ["idempotency_key"],
+  outstanding_cleanup_requests: ["idempotency_key"],
 } as const;
 
 /** The rows of a request that change after they are made, with the request table and the columns an import assigns. */
@@ -117,9 +119,10 @@ export function requestMerge(
 
 /** `pi`: undefined for an open request of a table that has no status for work elsewhere. */
 function requestFromFile(table: RequestTable, row: ProjectDataRow): ProjectDataRow | undefined {
-  if (!isWorkableStatus(table, String(row.status))) return row;
+  const own = localColumns(table).includes("idempotency_key") ? { ...row, idempotency_key: row.id! } : row;
+  if (!isWorkableStatus(table, String(row.status))) return own;
   const [elsewhere] = requestStatuses(table, (level) => level === -1);
-  return elsewhere === undefined ? undefined : { ...row, status: elsewhere };
+  return elsewhere === undefined ? undefined : { ...own, status: elsewhere };
 }
 
 /**
