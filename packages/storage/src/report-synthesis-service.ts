@@ -51,7 +51,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
-import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
+import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
@@ -78,7 +78,7 @@ import {
 } from "./query/single-candidate.js";
 import { readRequestPage, type RequestListScope } from "./request-lists.js";
 import { keysetFilterOf } from "./query/keyset.js";
-import { throughIndex } from "./database-schema.js";
+import { byRowid, throughIndex } from "./database-schema.js";
 import {
   REPORT_GROUP_COLUMNS,
   reportCalendarKey,
@@ -567,16 +567,19 @@ export class ReportSynthesisService {
 
   /** A group's open request (pending or processing), else its latest, by (requested_at, id), in the caller's snapshot. */
   private latestRequestOf(group: ReportGroup, marked: AsMarked): ReportSynthesisRequestRow | undefined {
+    // Both read the group from its newest request on, in the order of the index; an empty group ends with the outer one.
+    const newestOfGroup = (chosen: string, condition = "") => `(SELECT ${chosen}
+        FROM ${throughIndex("idx_report_synthesis_requests_scope", "r")}
+        WHERE ${reportGroupParametersSql("r")} ${condition} ORDER BY r.requested_at DESC, r.id DESC LIMIT 1)`;
+    const open = `AND ${TOLD_STATUS_SQL} IN ${openStatusSql("report_synthesis_requests")}`;
+    const parameters = reportGroupParameters(group);
     const latest = this.db
       .prepare(
-        `SELECT r.*, ${PROJECT_NAME_SQL("r")} AS project_name
-         FROM ${throughIndex("idx_report_synthesis_requests_scope", "r")}
-         WHERE ${reportGroupParametersSql("r")}
-         ORDER BY ${TOLD_STATUS_SQL} IN ${openStatusSql("report_synthesis_requests")} DESC,
-           r.requested_at DESC, r.id DESC
-         LIMIT 1`,
+        `SELECT t.*, ${PROJECT_NAME_SQL("t")} AS project_name
+         FROM ${byRowid("report_synthesis_requests", "t")}
+         WHERE t.rowid = ${newestOfGroup(`COALESCE(${newestOfGroup("r.rowid", open)}, r.rowid)`)}`,
       )
-      .get(...reportGroupParameters(group), idListJson(marked.stalled)) as ReportSynthesisRequestRow | undefined;
+      .get(...parameters, idListJson(marked.stalled), ...parameters) as ReportSynthesisRequestRow | undefined;
     return latest && marked.row(latest);
   }
 

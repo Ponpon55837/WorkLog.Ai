@@ -3204,9 +3204,12 @@ const MIGRATIONS: SchemaMigration[] = [
     version: 86,
     name: "attention-streams",
     // What lets the waiting list be read in key order a page at a time. A choice of a person is stamped, so the list of
-    // what was put away has an order of its own.
+    // what was put away has an order of its own; the report requests are kept in the order of their groups.
     sql: (db) => `
       ${stampedTableSql(db, { table: "attention_preferences", stamps: ["walk_seq"], previous: [], order: "updated_at, rowid" })}
+      DROP INDEX IF EXISTS idx_report_synthesis_requests_scope;
+      CREATE INDEX idx_report_synthesis_requests_scope
+        ON report_synthesis_requests(project_id, period, range_from, range_to, calendar_key, requested_at, id);
       ${OPEN_SESSIONS_SQL}`,
   },
   {

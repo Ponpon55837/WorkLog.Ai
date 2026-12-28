@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport, ProjectDataImportStrategy } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { NAMED_READ_INDEXES } from "../../packages/storage/src/database-schema.js";
-import { openStatusSql } from "../../packages/storage/src/request-merge.js";
+import { openStatusSql } from "../../packages/storage/src/request-statuses.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";

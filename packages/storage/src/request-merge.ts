@@ -14,30 +14,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataCounts, ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
 import { projectDataColumnValue, projectDataExportTableColumns } from "@work-intelligence/schema";
+import { OPEN_STATUSES, type RequestTable } from "./request-statuses.js";
 import { versionRank } from "./version-rank.js";
-
-export type RequestTable =
-  | "metadata_backfill_requests"
-  | "agent_review_requests"
-  | "outstanding_cleanup_requests"
-  | "knowledge_candidate_requests"
-  | "report_synthesis_requests";
-
-/**
- * The statuses of level 0, the open ones. The partial indexes in database-schema.ts repeat them as literals, which a test
- * compares.
- */
-export const OPEN_STATUSES: Record<RequestTable, readonly string[]> = {
-  metadata_backfill_requests: ["pending", "processing"],
-  agent_review_requests: ["pending", "processing", "failed"],
-  outstanding_cleanup_requests: ["pending", "awaiting_review"],
-  knowledge_candidate_requests: ["pending", "processing", "failed"],
-  report_synthesis_requests: ["pending", "processing"],
-};
-
-/** A table's open statuses as the list of an `IN`. */
-export const openStatusSql = (table: RequestTable): string =>
-  `(${OPEN_STATUSES[table].map((status) => `'${status}'`).join(", ")})`;
 
 /** Columns computed from child rows: they are not facts of the request, so neither compared nor part of its key. */
 export const REQUEST_DERIVED_FIELDS = { knowledge_candidate_requests: ["candidate_count"] } as const;
