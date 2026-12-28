@@ -101,7 +101,7 @@ import { currentDataRevision } from "./session-receipt.js";
 import { ReadScope } from "./read-scope.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { baselineOf, parseMarks, sourceNeedsCheck, type SectionMark } from "./knowledge-page-source-marks.js";
-import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { throughIndex } from "./database-schema.js";
 import {
@@ -1440,11 +1440,9 @@ export class KnowledgePageService {
             "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and pass its reviewToken.",
         };
       }
-      const result = runImmediateTransaction(this.db, () => {
-        const row = this.findPageById(initial.id)!;
-        const read = this.checkReviewToken(row, token);
-        return "refusal" in read ? read.refusal : this.advanceChecked(row, input.throughSessionId, read);
-      });
+      const row = this.findPageById(initial.id)!;
+      const read = this.checkReviewToken(row, token);
+      const result = "refusal" in read ? read.refusal : this.advanceChecked(row, input.throughSessionId, read);
       if (result && typeof result !== "string") return result;
       return {
         outcome: "knowledge_page_checked",
@@ -1903,130 +1901,133 @@ export class KnowledgePageService {
     return replay(merged.changes);
   }
 
+  /** Writes the update into the page as it is now, and moves the progress it asks for; or the answer that refuses it. */
+  private applySectionUpdate(
+    row: PageRow,
+    update: SectionUpdate & { idempotencyKey: string; checkedThroughSessionId?: string },
+    token: ReviewTokenContent,
+  ) {
+    const now = nowIso();
+    const current = this.findPageById(row.id)!;
+    if (current.version !== token.version) {
+      return versionConflict(token.version, current.version, this.changedSince(current, token.version));
+    }
+    const read = this.checkReviewToken(current, token);
+    if ("refusal" in read) return read.refusal;
+    // A kept section carries its baseline; an upserted one has none yet.
+    const merged = mergeSections(markedSections(current), update, (section: MarkedSection) => ({
+      ...publicSection(section),
+      sourcedThrough: baselineOf(section, current.sourced_through),
+      mark: section.mark,
+    }));
+    if ("missingHeadings" in merged) {
+      return {
+        outcome: "section_not_found" as const,
+        reason:
+          "The page has no section with these headings, so nothing was written. Read the page and use its headings.",
+        headings: merged.missingHeadings,
+      };
+    }
+    const exceeded = pageLimitExceeded(merged.sections);
+    if (exceeded) return exceeded;
+    let checked: CompletedSessionCursor | undefined;
+    if (update.checkedThroughSessionId !== undefined) {
+      const cursor = this.checkedCursor(current.project_id, update.checkedThroughSessionId);
+      if ("outcome" in cursor) return cursor;
+      if (!withinRead(read, cursor)) return CURSOR_PAST_READ_RESULT;
+      checked = cursor;
+    }
+    const redacted = storedSections(merged.sections);
+    const stored = parseStoredSections(current.sections_json);
+    const unread = this.unreadSources(current, maskedHeadings(stored, read.hidden));
+    const stale = readStale(stored, merged.sections, unread);
+    const k = Math.min(token.readRevision, currentDataRevision(this.db));
+    const unshownUnknown = unknownUnread(stored, current.sourced_through, read.hidden);
+    if (
+      !hasContentChange(merged.changes) &&
+      !this.clearsSourceCheck(current, merged.sections, stale, { k, unshownUnknown })
+    ) {
+      const progress = checked
+        ? this.advance(current, read, { cursor: checked, move: true, sections: publicSections(current) })
+        : this.isStale(current, read, readPageBasis(this.db, current.project_id, publicSections(current)))
+          ? "stale"
+          : undefined;
+      return {
+        changes: merged.changes,
+        redactions: redacted.redactions,
+        held: heldBy(progress),
+      };
+    }
+    const version = current.version + 1;
+    this.insertVersion(
+      current,
+      version,
+      current.title,
+      JSON.stringify(redacted.value),
+      "agent",
+      update.idempotencyKey,
+      now,
+      read.readStart,
+    );
+    const shown = readBaseline(token.readAt, now);
+    const unshown = unshownUnknown ? null : shown;
+    this.db
+      .prepare(
+        `UPDATE knowledge_pages
+           SET sections_json = ?, version = ?, sourced_through = ?, last_author = 'agent', updated_at = ?,
+             source_marks_json = ?
+           WHERE id = ?`,
+      )
+      .run(
+        serializeStoredSections(
+          redacted.value,
+          merged.sections.map((section, index) => {
+            if ("sourcedThrough" in section) return section.sourcedThrough ?? null;
+            return stale[index]!.length > 0 ? unshown : shown;
+          }),
+          now,
+        ),
+        version,
+        now,
+        now,
+        JSON.stringify(
+          merged.sections.map((section: MarkedSection, index) => section.mark ?? { k, stale: stale[index]! }),
+        ),
+        current.id,
+      );
+    let progress: ProgressResult = "advanced";
+    if (current.version === 0) {
+      this.startProgress(current, {
+        position: this.firstPosition(current.project_id, read.readStart, reviewedThrough({ completedAt: "" }, checked)),
+        // What the first read claimed, whether or not this write marks any Session.
+        revision: this.revisionAfterMove(current, read.revision),
+        known: this.knownByWrite(read.revision),
+        sections: redacted.value,
+        ...(checked ? { label: checked.id } : {}),
+      });
+    } else {
+      progress = this.advance(current, read, {
+        ...(checked ? { cursor: checked } : {}),
+        move: checked !== undefined,
+        sections: redacted.value,
+      });
+    }
+    return {
+      changes: merged.changes,
+      redactions: redacted.redactions,
+      read,
+      // Without a cursor only a read that no longer describes the page is worth saying.
+      held: checked || progress === "stale" ? heldBy(progress) : undefined,
+    };
+  }
+
   private saveSectionUpdate(
     row: PageRow,
     update: SectionUpdate & { idempotencyKey: string; checkedThroughSessionId?: string },
     token: ReviewTokenContent,
     dropped: DroppedSourceSessionIds,
   ) {
-    const now = nowIso();
-    const written = runImmediateTransaction(this.db, () => {
-      const current = this.findPageById(row.id)!;
-      if (current.version !== token.version) {
-        return versionConflict(token.version, current.version, this.changedSince(current, token.version));
-      }
-      const read = this.checkReviewToken(current, token);
-      if ("refusal" in read) return read.refusal;
-      // A kept section carries its baseline; an upserted one has none yet.
-      const merged = mergeSections(markedSections(current), update, (section: MarkedSection) => ({
-        ...publicSection(section),
-        sourcedThrough: baselineOf(section, current.sourced_through),
-        mark: section.mark,
-      }));
-      if ("missingHeadings" in merged) {
-        return {
-          outcome: "section_not_found" as const,
-          reason:
-            "The page has no section with these headings, so nothing was written. Read the page and use its headings.",
-          headings: merged.missingHeadings,
-        };
-      }
-      const exceeded = pageLimitExceeded(merged.sections);
-      if (exceeded) return exceeded;
-      let checked: CompletedSessionCursor | undefined;
-      if (update.checkedThroughSessionId !== undefined) {
-        const cursor = this.checkedCursor(current.project_id, update.checkedThroughSessionId);
-        if ("outcome" in cursor) return cursor;
-        if (!withinRead(read, cursor)) return CURSOR_PAST_READ_RESULT;
-        checked = cursor;
-      }
-      const redacted = storedSections(merged.sections);
-      const stored = parseStoredSections(current.sections_json);
-      const unread = this.unreadSources(current, maskedHeadings(stored, read.hidden));
-      const stale = readStale(stored, merged.sections, unread);
-      const k = Math.min(token.readRevision, currentDataRevision(this.db));
-      const unshownUnknown = unknownUnread(stored, current.sourced_through, read.hidden);
-      if (
-        !hasContentChange(merged.changes) &&
-        !this.clearsSourceCheck(current, merged.sections, stale, { k, unshownUnknown })
-      ) {
-        const progress = checked
-          ? this.advance(current, read, { cursor: checked, move: true, sections: publicSections(current) })
-          : this.isStale(current, read, readPageBasis(this.db, current.project_id, publicSections(current)))
-            ? "stale"
-            : undefined;
-        return {
-          changes: merged.changes,
-          redactions: redacted.redactions,
-          held: heldBy(progress),
-        };
-      }
-      const version = current.version + 1;
-      this.insertVersion(
-        current,
-        version,
-        current.title,
-        JSON.stringify(redacted.value),
-        "agent",
-        update.idempotencyKey,
-        now,
-        read.readStart,
-      );
-      const shown = readBaseline(token.readAt, now);
-      const unshown = unshownUnknown ? null : shown;
-      this.db
-        .prepare(
-          `UPDATE knowledge_pages
-           SET sections_json = ?, version = ?, sourced_through = ?, last_author = 'agent', updated_at = ?,
-             source_marks_json = ?
-           WHERE id = ?`,
-        )
-        .run(
-          serializeStoredSections(
-            redacted.value,
-            merged.sections.map((section, index) => {
-              if ("sourcedThrough" in section) return section.sourcedThrough ?? null;
-              return stale[index]!.length > 0 ? unshown : shown;
-            }),
-            now,
-          ),
-          version,
-          now,
-          now,
-          JSON.stringify(
-            merged.sections.map((section: MarkedSection, index) => section.mark ?? { k, stale: stale[index]! }),
-          ),
-          current.id,
-        );
-      let progress: ProgressResult = "advanced";
-      if (current.version === 0) {
-        this.startProgress(current, {
-          position: this.firstPosition(
-            current.project_id,
-            read.readStart,
-            reviewedThrough({ completedAt: "" }, checked),
-          ),
-          // What the first read claimed, whether or not this write marks any Session.
-          revision: this.revisionAfterMove(current, read.revision),
-          known: this.knownByWrite(read.revision),
-          sections: redacted.value,
-          ...(checked ? { label: checked.id } : {}),
-        });
-      } else {
-        progress = this.advance(current, read, {
-          ...(checked ? { cursor: checked } : {}),
-          move: checked !== undefined,
-          sections: redacted.value,
-        });
-      }
-      return {
-        changes: merged.changes,
-        redactions: redacted.redactions,
-        read,
-        // Without a cursor only a read that no longer describes the page is worth saying.
-        held: checked || progress === "stale" ? heldBy(progress) : undefined,
-      };
-    });
+    const written = this.applySectionUpdate(row, update, token);
     if ("outcome" in written) return written;
     const page = this.recordFor(this.findPageById(row.id)!);
     const unread = this.firstVersionUnread(row, "read" in written ? written.read : undefined);
@@ -2104,24 +2105,18 @@ export class KnowledgePageService {
   }
 
   private replayChecked(pageId: string, throughSessionId: string, token: ReviewTokenContent | undefined): boolean {
-    return runImmediateTransaction(this.db, () => {
-      const row = this.findPageById(pageId)!;
-      const target = this.db
-        .prepare("SELECT id, completed_at FROM sessions WHERE id = ? AND project_id = ?")
-        .get(throughSessionId, row.project_id) as { id: string; completed_at: string } | undefined;
-      const position = sessionCoverage(row);
-      // Nothing is left to move when the page is already there, whatever became of that Session.
-      if (
-        target &&
-        position &&
-        withinRead({ through: position }, { id: target.id, completedAt: target.completed_at })
-      ) {
-        return true;
-      }
-      if (!token) return false;
-      const read = this.checkReviewToken(row, token, { replay: true });
-      return !("refusal" in read) && this.advanceChecked(row, throughSessionId, read) === undefined;
-    });
+    const row = this.findPageById(pageId)!;
+    const target = this.db
+      .prepare("SELECT id, completed_at FROM sessions WHERE id = ? AND project_id = ?")
+      .get(throughSessionId, row.project_id) as { id: string; completed_at: string } | undefined;
+    const position = sessionCoverage(row);
+    // Nothing is left to move when the page is already there, whatever became of that Session.
+    if (target && position && withinRead({ through: position }, { id: target.id, completedAt: target.completed_at })) {
+      return true;
+    }
+    if (!token) return false;
+    const read = this.checkReviewToken(row, token, { replay: true });
+    return !("refusal" in read) && this.advanceChecked(row, throughSessionId, read) === undefined;
   }
 
   /** A mark: the content stays, so the basis it moves to is the one of the sections the page holds. */
@@ -2531,106 +2526,99 @@ export class KnowledgePageService {
     const redactedTitle = redactText(title);
     const redactedSections = storedSections(sections);
     const now = nowIso();
-    let from: FirstRead | undefined;
     let held: NotAdvanced | undefined;
-    const refusal = runImmediateTransaction(
-      this.db,
-      (): KnowledgePageVersionConflictResult | ReviewTokenRefusal | undefined => {
-        const current = this.findPageById(row.id)!;
-        if (options.baseVersion !== undefined && current.version !== options.baseVersion) {
-          return versionConflict(
-            options.baseVersion,
-            current.version,
-            options.token && this.changedSince(current, options.token.version),
-          );
-        }
-        const read = options.token && this.checkReviewToken(current, options.token);
-        if (read && "refusal" in read) return read.refusal;
-        from = read;
-        const version = current.version + 1;
-        const sectionsJson = JSON.stringify(redactedSections.value);
-        this.insertVersion(
-          current,
-          version,
-          redactedTitle.value,
-          sectionsJson,
-          author,
-          options.idempotencyKey,
-          now,
-          read?.readStart,
-        );
-        // sourced_through is the save time; a Web edit is the user's own check, so its sections keep that default.
-        // An Agent write sets each section's baseline from its read (`readBaseline`); with no read behind it, C′ = C
-        // or unknown (`carriedSections`).
-        const revision = currentDataRevision(this.db);
-        const whole = (baseline: string, k: number) => ({
-          baselines: sections.map((): string | null => baseline),
-          marks: sections.map((): SectionMark => ({ k, stale: [] })),
-        });
-        const fromRead = (claimed: CheckedReviewToken) => {
-          const stored = parseStoredSections(current.sections_json);
-          const unread = this.unreadSources(current, maskedHeadings(stored, claimed.hidden));
-          const stale = readStale(stored, redactedSections.value, unread);
-          const shown = readBaseline(claimed.readAt, now);
-          const unshown = unknownUnread(stored, current.sourced_through, claimed.hidden) ? null : shown;
-          const k = Math.min(claimed.readRevision, revision);
-          return {
-            baselines: stale.map((ids) => (ids.length > 0 ? unshown : shown)),
-            marks: stale.map((ids): SectionMark => ({ k, stale: ids })),
-          };
-        };
-        const { baselines, marks } =
-          author === "web"
-            ? whole(now, revision)
-            : read
-              ? fromRead(read)
-              : carriedSections(current, redactedSections.value, revision);
-        this.db
-          .prepare(
-            `UPDATE knowledge_pages
+    const current = this.findPageById(row.id)!;
+    if (options.baseVersion !== undefined && current.version !== options.baseVersion) {
+      return {
+        refusal: versionConflict(
+          options.baseVersion,
+          current.version,
+          options.token && this.changedSince(current, options.token.version),
+        ),
+      };
+    }
+    const read = options.token && this.checkReviewToken(current, options.token);
+    if (read && "refusal" in read) return read;
+    const version = current.version + 1;
+    const sectionsJson = JSON.stringify(redactedSections.value);
+    this.insertVersion(
+      current,
+      version,
+      redactedTitle.value,
+      sectionsJson,
+      author,
+      options.idempotencyKey,
+      now,
+      read?.readStart,
+    );
+    // sourced_through is the save time; a Web edit is the user's own check, so its sections keep that default.
+    // An Agent write sets each section's baseline from its read (`readBaseline`); with no read behind it, C′ = C
+    // or unknown (`carriedSections`).
+    const revision = currentDataRevision(this.db);
+    const whole = (baseline: string, k: number) => ({
+      baselines: sections.map((): string | null => baseline),
+      marks: sections.map((): SectionMark => ({ k, stale: [] })),
+    });
+    const fromRead = (claimed: CheckedReviewToken) => {
+      const stored = parseStoredSections(current.sections_json);
+      const unread = this.unreadSources(current, maskedHeadings(stored, claimed.hidden));
+      const stale = readStale(stored, redactedSections.value, unread);
+      const shown = readBaseline(claimed.readAt, now);
+      const unshown = unknownUnread(stored, current.sourced_through, claimed.hidden) ? null : shown;
+      const k = Math.min(claimed.readRevision, revision);
+      return {
+        baselines: stale.map((ids) => (ids.length > 0 ? unshown : shown)),
+        marks: stale.map((ids): SectionMark => ({ k, stale: ids })),
+      };
+    };
+    const { baselines, marks } =
+      author === "web"
+        ? whole(now, revision)
+        : read
+          ? fromRead(read)
+          : carriedSections(current, redactedSections.value, revision);
+    this.db
+      .prepare(
+        `UPDATE knowledge_pages
            SET title = ?, sections_json = ?, version = ?, sourced_through = ?, update_requested_at = NULL,
                last_author = ?, updated_at = ?, checked_through_session_id = NULL, source_marks_json = ?
            WHERE id = ?`,
-          )
-          .run(
-            redactedTitle.value,
-            serializeStoredSections(redactedSections.value, baselines, now),
-            version,
-            now,
-            author,
-            now,
-            JSON.stringify(marks),
-            row.id,
-          );
-        const saved = redactedSections.value;
-        if (current.version === 0) {
-          this.startProgress(current, {
-            position:
-              author === "web"
-                ? { completedAt: now }
-                : read
-                  ? this.firstPosition(current.project_id, read.readStart, read.through)
-                  : { completedAt: "" },
-            revision: read
-              ? this.revisionAfterMove(current, read.revision)
-              : options.keepReviewedPoint
-                ? current.reviewed_through_revision
-                : this.revisionWithoutToken(current),
-            known: this.knownByWrite(read?.revision),
-            sections: saved,
-          });
-        } else if (read) {
-          held = heldBy(this.advance(current, read, { move: true, through: read.through, sections: saved }));
-        } else if (!options.keepReviewedPoint) {
-          this.moveByWebEdit(current, now, saved);
-        }
-        return undefined;
-      },
-    );
-    if (refusal) return { refusal };
+      )
+      .run(
+        redactedTitle.value,
+        serializeStoredSections(redactedSections.value, baselines, now),
+        version,
+        now,
+        author,
+        now,
+        JSON.stringify(marks),
+        row.id,
+      );
+    const saved = redactedSections.value;
+    if (current.version === 0) {
+      this.startProgress(current, {
+        position:
+          author === "web"
+            ? { completedAt: now }
+            : read
+              ? this.firstPosition(current.project_id, read.readStart, read.through)
+              : { completedAt: "" },
+        revision: read
+          ? this.revisionAfterMove(current, read.revision)
+          : options.keepReviewedPoint
+            ? current.reviewed_through_revision
+            : this.revisionWithoutToken(current),
+        known: this.knownByWrite(read?.revision),
+        sections: saved,
+      });
+    } else if (read) {
+      held = heldBy(this.advance(current, read, { move: true, through: read.through, sections: saved }));
+    } else if (!options.keepReviewedPoint) {
+      this.moveByWebEdit(current, now, saved);
+    }
     return {
       redactions: combineRedactionSummaries(redactedTitle.redactions, redactedSections.redactions),
-      ...(from ? { read: from } : {}),
+      ...(read ? { read } : {}),
       ...(held ? { held } : {}),
     };
   }

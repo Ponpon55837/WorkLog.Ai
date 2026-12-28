@@ -47,12 +47,15 @@ export function failStalledRequests(db: DatabaseSync, queue: RequestQueue, now =
   );
 }
 
-/** The Agent wrote into the request or read its context: only a processing row moves, so no status changes. */
+/**
+ * The Agent wrote into the request or read its context, in the caller's write transaction: only a processing row moves,
+ * so no status changes.
+ */
 export function markActive(db: DatabaseSync, { table }: RequestQueue, requestId: string, now = nowIso()): void {
-  runImmediateTransaction(db, () =>
-    db
-      .prepare(`UPDATE ${table} SET started_at = ? WHERE id = ? AND status = 'processing' AND started_at < ?`)
-      .run(now, requestId, now),
+  db.prepare(`UPDATE ${table} SET started_at = ? WHERE id = ? AND status = 'processing' AND started_at < ?`).run(
+    now,
+    requestId,
+    now,
   );
 }
 
