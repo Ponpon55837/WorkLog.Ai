@@ -1247,7 +1247,7 @@ export class KnowledgePageService {
   ) {
     this.contextPages = new KnowledgeContextPages(db, readScope, {
       catchUp: () => dependencies.catchUp(),
-      records: (rows) => this.toRecords(rows),
+      records: (rows, kept) => this.toRecords(rows, undefined, undefined, kept),
     });
     this.reminders = new KnowledgePageReminders(db, {
       records: (rows, out) => this.toRecords(rows, undefined, { rows, out }),
@@ -1765,13 +1765,19 @@ export class KnowledgePageService {
   }
 
   /** `read`: the context read of the one page in `rows`, whose basis, counts and late list are not worked out again. */
-  private toRecords(rows: readonly PageBodyRow[], read?: ContextRead, details?: AskedDetails): KnowledgePageRecord[] {
+  private toRecords(
+    rows: readonly PageBodyRow[],
+    read?: ContextRead,
+    details?: AskedDetails,
+    kept = details?.out.kept,
+  ): KnowledgePageRecord[] {
     return runReadTransaction(this.db, () => {
       const checkedPositions = this.checkedPositions(rows);
       const sectionsByPage = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
       const cited = readCitedSources(this.db, rows, sectionsByPage);
       const basisOf = read ? () => read.now : this.basesOf(sectionsByPage, cited);
-      const waiting = this.waitingCounts(rows, basisOf, read, details);
+      const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows, kept);
+      const waiting = this.waitingCounts(rows, basisOf, counts, details);
       return rows.map((row) => {
         const checkedThrough = checkedPositions.get(row.id);
         const sections = sectionsByPage.get(row.id) ?? [];
@@ -1850,10 +1856,9 @@ export class KnowledgePageService {
   private waitingCounts(
     rows: readonly PageBodyRow[],
     basisOf: (row: PageBodyRow) => PageBasis,
-    read: ContextRead | undefined,
+    counts: ReadonlyMap<string, PageCounts>,
     details: AskedDetails | undefined,
   ): Map<string, { newSessionCount: number; lateSessionCount: number }> {
-    const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows, details?.out.kept);
     if (details) this.fillDetails(details, basisOf, counts);
     return new Map(
       rows.map((row) => {
