@@ -15,6 +15,7 @@ import type {
   SubmitAgentReviewVerdictsResult,
 } from "../../packages/core/src/index.js";
 import { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "../../packages/storage/src/agent-review-unchecked.js";
+import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { spawnBounded } from "../helpers/bounded-process.js";
@@ -164,6 +165,15 @@ function staleKnowledge(fixture: ReturnType<typeof setup>, key: string): string 
   return id;
 }
 
+/** The projection passes over the Knowledge from now on. */
+function failDerivation(id: string): void {
+  const derive = SESSION_PATHS.derive;
+  vi.spyOn(SESSION_PATHS, "derive").mockImplementation((db, owner) => {
+    if (owner.type === "knowledge" && owner.id === id) throw new Error("This Knowledge cannot be derived.");
+    return derive(db, owner);
+  });
+}
+
 describe("Agent review snapshot of Knowledge in doubt", () => {
   it("holds only active Knowledge that is possibly stale or contradicted", () => {
     const fixture = setup();
@@ -253,6 +263,29 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     const next = fixture.open("review-3");
     const listed = fixture.context(next.id).items.map((item) => item.id);
     expect(listed.sort()).toEqual(Object.values(open).sort());
+  });
+
+  it.each([
+    ["whose derivation throws", (fixture: ReturnType<typeof setup>, id: string) => failDerivation(id)],
+    [
+      "with a scope above the load bound",
+      ({ db }: ReturnType<typeof setup>, id: string) =>
+        db
+          .prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?")
+          .run(JSON.stringify(["src/skipped/**", "x".repeat(MAX_STORED_APPLIES_TO_JSON_BYTES)]), id),
+    ],
+  ])("counts a stale Knowledge once when a report comes against one %s", (_, breakIt) => {
+    const fixture = setup();
+    const skipped = staleKnowledge(fixture, "skipped");
+    staleKnowledge(fixture, "healthy");
+    expect(fixture.store.listAgentReviewPending()).toMatchObject({ projects: [{ knowledgeCount: 2 }] });
+    breakIt(fixture, skipped);
+    fixture.finalize("contradicting", [], { contradictedKnowledgeIds: [skipped] });
+
+    const pending = fixture.store.listAgentReviewPending();
+    expect(fixture.db.prepare("SELECT entity_id FROM projection_skips").all()).toEqual([{ entity_id: skipped }]);
+    expect(pending).toMatchObject({ projects: [{ knowledgeCount: 2 }], completeness: stalenessPending("skipped") });
+    expect(fixture.open()).toMatchObject({ itemCount: 2, knowledgeCount: 2 });
   });
 
   it("answers agent_review_not_needed when only broad Sessions touched the Knowledge", () => {

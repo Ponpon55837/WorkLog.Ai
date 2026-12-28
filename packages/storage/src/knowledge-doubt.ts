@@ -74,9 +74,10 @@ const WAITING = throughIndex("sqlite_autoindex_knowledge_waiting_1", "w");
 
 /**
  * How many Knowledge of each tracked project are in doubt and not overturned, as rows (`project_id`, `count`) to add up:
- * |stale| - |stale and overturned| + |contradicted and not overturned|, for a row is stale only when no contradiction
- * stands. The stale are counted in their index alone; only what a person overturned or a report contradicts, both few, is
- * looked up. `?1` is 1 when later work may be told, else 0.
+ * |stale| - |stale and overturned| + |contradicted and not overturned|. No Knowledge is in both sets while later work may
+ * be told: a row is stale only when no contradiction stands, every change of the reports is applied by then, and a
+ * Knowledge passed over keeps no earlier row. The stale are counted in their index alone; only what a person overturned
+ * or a report contradicts, both few, is looked up. `?1` is 1 when later work may be told, else 0.
  */
 export const IN_DOUBT_COUNTS_SQL = `
   SELECT lead.id AS project_id, COUNT(*) AS count FROM ${leadingProjectNumbers("tracked", false)}
