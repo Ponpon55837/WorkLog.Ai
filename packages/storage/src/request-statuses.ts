@@ -1,6 +1,7 @@
 /** The statuses of each table by what `REQUEST_STATUS_LEVELS` says of them, and their SQL. */
 import {
   isCoveringLevel,
+  isElsewhereStatus,
   isPacingLevel,
   isUnendedLevel,
   openRequestStatuses,
@@ -19,6 +20,20 @@ export const OPEN_STATUSES: Record<RequestTable, readonly string[]> = {
 
 /** The statuses the list of a project's unfinished requests shows: its own open ones and another computer's. */
 export const UNENDED_CANDIDATE_STATUSES = requestStatuses("knowledge_candidate_requests", isUnendedLevel);
+
+/**
+ * The request a read by project takes: current(p) = open(p), else newest(p) when level(newest(p)) = -1, else none.
+ * `newest` runs only without an open one.
+ */
+export function currentRequest<Open, Newest extends { status: string }>(
+  table: RequestTable,
+  open: Open | undefined,
+  newest: () => Newest | undefined,
+): Open | Newest | undefined {
+  if (open) return open;
+  const latest = newest();
+  return latest && isElsewhereStatus(table, latest.status) ? latest : undefined;
+}
 
 /** What a refused read, submission or cancellation says of the request, by the status that refused it. */
 export const closedRequestReason = (status: string): string =>

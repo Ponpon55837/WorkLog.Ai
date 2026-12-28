@@ -47,6 +47,7 @@ import {
   SERVER_STATUS_RESERVE,
   WIDEST_INTEGER,
   isWorkableStatus,
+  requestStatuses,
 } from "@work-intelligence/core";
 import { nowIso, truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 import { DataRevisionCache } from "./data-revision-cache.js";
@@ -71,6 +72,7 @@ import {
 import { prepared } from "./prepared-statements.js";
 import {
   closedRequestReason,
+  currentRequest,
   OPEN_STATUSES,
   openStatusSql,
   UNENDED_CANDIDATE_STATUSES,
@@ -1074,6 +1076,16 @@ export class KnowledgeCandidateService {
       .get(projectId) as RequestRow | undefined;
   }
 
+  /** One seek per status of the (project, status, requested) index, however long the project's history. */
+  private newestRequestOf(projectId: string): RequestRow | undefined {
+    const newestIn = this.db.prepare(
+      `${PROJECT_REQUESTS_SQL} AND r.status = ? ORDER BY r.requested_at DESC, r.id DESC LIMIT 1`,
+    );
+    return requestStatuses("knowledge_candidate_requests")
+      .flatMap((status) => (newestIn.get(projectId, status) as RequestRow | undefined) ?? [])
+      .sort((a, b) => b.requested_at.localeCompare(a.requested_at) || b.id.localeCompare(a.id))[0];
+  }
+
   private withStoredOverlaps(rows: readonly CandidateRow[]): KnowledgeCandidate[] {
     const parsed = rows.map((row) => parseStoredOverlaps(row.overlaps_json) ?? []);
     const resolved = resolveStoredOverlaps(
@@ -1116,7 +1128,11 @@ export class KnowledgeCandidateService {
       ? this.dependencies.checkProjectById(byId.projectId)
       : this.dependencies.checkProjectRoot(input.projectRoot!);
     if (!decision.allowed) return skipped(decision);
-    const requestId = byId?.id ?? this.openRequestOf(decision.project.id)?.id;
+    const requestId =
+      byId?.id ??
+      currentRequest("knowledge_candidate_requests", this.openRequestOf(decision.project.id), () =>
+        this.newestRequestOf(decision.project.id),
+      )?.id;
     return requestId ? { requestId, scope: forFolder(decision) } : noOpenRequest(undefined);
   }
 

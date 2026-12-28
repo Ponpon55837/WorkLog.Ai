@@ -77,7 +77,7 @@ import {
   parseStoredOverlaps,
   resolveStoredOverlaps,
 } from "./knowledge-candidate-overlap.js";
-import { closedRequestReason, OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
+import { closedRequestReason, currentRequest, OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
@@ -1920,7 +1920,19 @@ export class AgentReviewService {
          WHERE r.project_id = ? AND r.status IN ${OPEN_SQL}`,
       )
       .get(policy.project.id) as RequestRow | undefined;
-    return open ? { requestId: open.id, scope: forFolder(policy) } : { outcome: "not_found", requestId: undefined };
+    const current = currentRequest("agent_review_requests", open, () => this.newestRequestOf(policy.project.id));
+    return current
+      ? { requestId: current.id, scope: forFolder(policy) }
+      : { outcome: "not_found", requestId: undefined };
+  }
+
+  private newestRequestOf(projectId: string): RequestRow | undefined {
+    return this.db
+      .prepare(
+        `${requestSelect(throughIndex("idx_agent_review_requests_date", "r"))}
+         WHERE r.project_id = ? ORDER BY r.requested_at DESC, r.id DESC LIMIT 1`,
+      )
+      .get(projectId) as RequestRow | undefined;
   }
 
   private requestRow(id: string): RequestRow | undefined {

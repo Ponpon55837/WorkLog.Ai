@@ -36,12 +36,13 @@ import {
   serializedLength,
   widestCompleteness,
   type Completeness,
+  isElsewhereStatus,
   isWorkableStatus,
 } from "@work-intelligence/core";
 import { CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT, CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { prepared } from "./prepared-statements.js";
-import { openStatusSql } from "./request-statuses.js";
+import { closedRequestReason, currentRequest, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { createPageInfo } from "./pagination.js";
@@ -982,14 +983,27 @@ export class OutstandingCleanupService {
     const open = this.db
       .prepare(`${listed.select} WHERE r.project_id = ? ${listed.terms}`)
       .get(decision.project.id, "pending") as RequestRow | undefined;
-    return open ?? { outcome: "no_open_request", projectId: decision.project.id };
+    const current = currentRequest("outstanding_cleanup_requests", open, () =>
+      this.newestRequestOf(decision.project.id),
+    );
+    return current ?? { outcome: "no_open_request", projectId: decision.project.id };
+  }
+
+  private newestRequestOf(projectId: string): RequestRow | undefined {
+    const listed = listedRequestsOf(undefined);
+    return this.db
+      .prepare(`${listed.select} WHERE r.project_id = ? ${LISTED_REQUESTS_ORDER} LIMIT 1`)
+      .get(projectId) as RequestRow | undefined;
   }
 
   /** The request a context read may page through, or what the read answers instead. */
   private openContext(input: OutstandingCleanupContextQuery): RequestRow | OutstandingCleanupContextResult {
     const resolved = this.resolveContextRequest(input);
     if ("outcome" in resolved) return resolved;
-    return this.denied(resolved.project_id) ?? resolved;
+    const denied = this.denied(resolved.project_id);
+    if (denied) return denied;
+    if (!isElsewhereStatus("outstanding_cleanup_requests", resolved.status)) return resolved;
+    return { outcome: "request_not_open", request: toRequest(resolved), reason: closedRequestReason(resolved.status) };
   }
 
   private request(id: string): RequestRow | undefined {
