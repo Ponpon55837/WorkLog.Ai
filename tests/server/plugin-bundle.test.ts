@@ -44,6 +44,8 @@ const REPORT_WRITING_FILES = ["SKILL.md", "references/en.md", "references/zh-TW.
 const NOT_FOR_A_HOOK =
   /node_modules\/|packages\/schema\/src\/(?!git-facts\.ts)|packages\/core\/src\/index\.ts|packages\/storage\/src\/(?:store|[^/]*-service)\.ts/;
 const HOOK_CEILING_BYTES = 170_000;
+/** Every Agent session starts its own MCP server, and compiling the bundle is most of that start. */
+const MCP_CEILING_BYTES = 4_450_000;
 let output: string;
 
 function testTemporaryRoot(): string {
@@ -342,4 +344,10 @@ describe("what a started entry has loaded", () => {
     },
     60_000,
   );
+
+  it("the MCP server stays under its ceiling", async () => {
+    const { modules, bytes } = await loadedAtStart("index");
+    expect(modules).toContain("apps/mcp/src/server.ts");
+    expect(bytes).toBeLessThan(MCP_CEILING_BYTES);
+  }, 60_000);
 });
