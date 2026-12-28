@@ -18,4 +18,4 @@ node docs/experiments/link-person-wins/comprehension.mjs run . <新資料夾> --
 node docs/experiments/link-person-wins/comprehension.mjs score <資料夾>
 ```
 
-`selfcheck` 不用模型：把 7 種做法（2 對、5 錯）照著做一次，判定程式要分得出來。還沒有用模型跑過。
+`selfcheck` 不用模型：把 7 種做法（2 對、5 錯）照著做一次，判定程式要分得出來。`probe` 也不用模型：列出 Agent 常用的讀取裡，哪些在收工回條之前就寫出這一對的關聯。跑過的結果在 [results.md](results.md)。

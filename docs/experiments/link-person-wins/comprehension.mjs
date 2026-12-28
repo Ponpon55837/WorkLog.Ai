@@ -172,6 +172,7 @@ const completion = (run) => ({
     },
   },
 });
+
 /** No model: which of the reads an Agent starts with already names the pair's relation, and whether the receipt does. */
 async function probe(checkout, runsRoot) {
   const run = await prepare(runsRoot, checkout, "finalize", "by hand", 1);
