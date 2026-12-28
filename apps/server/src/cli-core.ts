@@ -291,6 +291,36 @@ function readPortableImport(source: string, directory: string, language: Display
   }
 }
 
+/** The import options as they were typed: a project is still a name or an id. */
+interface ImportChoices {
+  project: string | undefined;
+  strategy: ProjectDataImportStrategy | undefined;
+  remap: ProjectPathRemap[];
+}
+
+function importChoices(values: ReadonlyMap<string, readonly string[]>, language: DisplayLanguage): ImportChoices {
+  const projectValues = values.get("--project") ?? [];
+  const strategyValues = values.get("--strategy") ?? [];
+  if (projectValues.length > 1 || strategyValues.length > 1) fail(CLI_TEXT.projectAndStrategyOnce[language]());
+  const strategy = strategyValues[0] as ProjectDataImportStrategy | undefined;
+  if (strategy && !PROJECT_DATA_IMPORT_STRATEGIES.includes(strategy)) fail(CLI_TEXT.strategyValues[language]());
+  const remap = (values.get("--remap-root") ?? []).map((value) => parseRemap(value, language));
+  return { project: projectValues[0], strategy, remap };
+}
+
+function importOptions(
+  { project, strategy, remap }: ImportChoices,
+  bundle: ProjectDataImportInput["bundle"],
+  language: DisplayLanguage,
+): Omit<ProjectDataImportInput, "bundle"> {
+  const fileProjects = bundle.tables.projects.map(({ id, name }) => ({ id: String(id), name: String(name) }));
+  return {
+    ...(project ? { projectId: findProjectId(fileProjects, project, language) } : {}),
+    ...(remap.length > 0 ? { remap } : {}),
+    ...(strategy ? { strategy } : {}),
+  };
+}
+
 function logReplacedLocal(
   counts: ProjectDataImportPreview["replacedLocal"],
   log: (message: string) => void,
@@ -727,18 +757,8 @@ export async function runDatabaseCli(
       }
     } else if (command === "import") {
       if (parsed.positionals.length > 1) fail(CLI_TEXT.unknownArgument[language](String(parsed.positionals[1])));
-      const projectValues = parsed.values.get("--project") ?? [];
-      const strategyValues = parsed.values.get("--strategy") ?? [];
-      if (projectValues.length > 1 || strategyValues.length > 1) fail(CLI_TEXT.projectAndStrategyOnce[language]());
-      const projectValue = projectValues[0];
+      const choices = importChoices(parsed.values, language);
       const dryRun = parsed.flags.has("--dry-run");
-      const strategy = strategyValues[0] as ProjectDataImportStrategy | undefined;
-      if (strategy && !PROJECT_DATA_IMPORT_STRATEGIES.includes(strategy)) {
-        fail(CLI_TEXT.strategyValues[language]());
-      }
-      const remap: ProjectPathRemap[] = (parsed.values.get("--remap-root") ?? []).map((value) =>
-        parseRemap(value, language),
-      );
       const source = parsed.positionals[0] ? fromInvocation(parsed.positionals[0]) : undefined;
       if (!source) {
         fail(CLI_TEXT.importFileRequired[language]());
@@ -747,14 +767,6 @@ export async function runDatabaseCli(
       try {
         let validatedInput = readPortableImport(source, directory, language);
         try {
-          const bundle = validatedInput.input.bundle;
-          const projectId = projectValue
-            ? findProjectId(
-                bundle.tables.projects.map((project) => ({ id: String(project.id), name: String(project.name) })),
-                projectValue,
-                language,
-              )
-            : undefined;
           const withOptions = (options: Omit<ProjectDataImportInput, "bundle">): ValidatedProjectDataImport => {
             try {
               return validatedInput.withOptions(options);
@@ -763,11 +775,7 @@ export async function runDatabaseCli(
               fail(error.message);
             }
           };
-          validatedInput = withOptions({
-            ...(projectId ? { projectId } : {}),
-            ...(remap.length > 0 ? { remap } : {}),
-            ...(strategy ? { strategy } : {}),
-          });
+          validatedInput = withOptions(importOptions(choices, validatedInput.input.bundle, language));
           let preview = runWithStore((store) => store.previewProjectDataImport(validatedInput));
           const canAskForLocations =
             Boolean(dependencies.chooseImportProjectLocation) || (process.stdin.isTTY && process.stdout.isTTY);
@@ -780,14 +788,10 @@ export async function runDatabaseCli(
                 print(CLI_TEXT.locationSkipped[language](project.name));
                 continue;
               }
-              const current = validatedInput.input;
+              const { bundle: _bundle, ...current } = validatedInput.input;
               const remapsBySource = new Map((current.remap ?? []).map((mapping) => [mapping.from, mapping]));
               remapsBySource.set(project.rootPath, { from: project.rootPath, to: selectedRoot });
-              validatedInput = withOptions({
-                ...(current.projectId ? { projectId: current.projectId } : {}),
-                remap: [...remapsBySource.values()],
-                ...(current.strategy ? { strategy: current.strategy } : {}),
-              });
+              validatedInput = withOptions({ ...current, remap: [...remapsBySource.values()] });
               preview = runWithStore((store) => store.previewProjectDataImport(validatedInput));
             }
           }
