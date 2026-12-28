@@ -30,12 +30,15 @@ import { preparedOnce, type PrepareOnce } from "./projector/projector.js";
 import { projectionReadState } from "./projector/read-gate.js";
 import { mergedInKeyOrder } from "./query/keyset.js";
 import { idListJson, perTrackedProject } from "./query/single-candidate.js";
+import { asMarkedAt, BACKFILL_REQUESTS, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
 
 /** Which kinds and projects are asked about; a kind in `failed` is left out. */
 export interface AttentionScope {
   readonly projectId?: string;
   readonly kind?: AttentionKind;
   readonly failed?: ReadonlySet<AttentionKind>;
+  /** The instant a request is judged to have stalled at. */
+  readonly asOf: string;
   /** The undecided forks in scope, from a caller that holds those of this snapshot. */
   readonly forks?: readonly UndecidedFork[];
 }
@@ -182,7 +185,11 @@ export class AttentionSources {
             ),
           ...held
             .filter((part) => part.priority === priority)
-            .map(({ rows }) => (leavesOut ? firstOfEachProject(rows, leavesOut) : rows).filter(follows).values()),
+            .map(({ kind, rows }) =>
+              (leavesOut && isGroupedAttentionKind(kind) ? firstOfEachProject(rows, leavesOut) : rows)
+                .filter(follows)
+                .values(),
+            ),
         ]),
         (a, b) => compareWalkKeys(a.key, b.key),
       );
@@ -319,10 +326,30 @@ export class AttentionSources {
       const streams = ATTENTION_STREAMS.filter((stream) => stream.kind === kind);
       if (kind === "knowledge") return this.knowledgeParts(streams);
       if (kind === "knowledge_page") return this.pageParts(streams);
+      if (kind === "synthesis" || kind === "backfill") return this.requestParts(kind, streams);
       return { pending: false, streams, held: [], without: NONE };
     });
     this.parts.set(kind, parts);
     return parts;
+  }
+
+  /** A request that stalled is stored as processing until it is marked, and waits as the failed one it is. */
+  private requestParts(kind: "synthesis" | "backfill", streams: readonly AttentionStream[]): KindParts {
+    const { projectId, asOf } = this.scope;
+    const queue = kind === "synthesis" ? SYNTHESIS_REQUESTS : BACKFILL_REQUESTS;
+    const { stalled } = asMarkedAt(this.db, queue, { projectId, now: Date.parse(asOf) });
+    if (stalled.size === 0) return { pending: false, streams, held: [], without: NONE };
+    const streamOf = (reason: AttentionReason) => streams.find((stream) => stream.reason === reason)!;
+    const failed = streamOf("failed");
+    const rows = (this.db.prepare(streamByIdSql(streamOf("processing"))).all(idListJson(stalled)) as StreamRow[])
+      .map((row) => toAttentionRow(failed, row))
+      .sort((a, b) => compareWalkKeys(a.key, b.key));
+    return {
+      pending: false,
+      streams,
+      held: [{ kind, reason: "failed", priority: failed.priority, rows }],
+      without: stalled,
+    };
   }
 
   /**

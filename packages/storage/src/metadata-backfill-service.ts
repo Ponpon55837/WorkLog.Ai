@@ -37,7 +37,7 @@ import { OPEN_STATUSES, openStatusSql } from "./request-merge.js";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
-import { failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
+import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { parseJson } from "./stored-json.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
@@ -458,7 +458,8 @@ export class MetadataBackfillService {
         reason: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
       };
     }
-    return { outcome: "metadata_backfill_request", duplicate: true, request: toMetadataBackfillRequest(named) };
+    const request = toMetadataBackfillRequest(asMarkedAt(this.db, BACKFILL_REQUESTS).row(named));
+    return { outcome: "metadata_backfill_request", duplicate: true, request };
   }
 
   public createMetadataBackfillRequest(input: CreateMetadataBackfillRequestInput): CreateMetadataBackfillRequestResult {
@@ -530,7 +531,7 @@ export class MetadataBackfillService {
   public listMetadataBackfillRequests(
     options: MetadataBackfillRequestQuery = {},
   ): MetadataBackfillRequestListQueryResult {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
+    failStalledRequests(this.db, BACKFILL_REQUESTS, { projectId: options.projectId });
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
     const page = readRequestPage<MetadataBackfillRequestRow>(
@@ -541,11 +542,6 @@ export class MetadataBackfillService {
     );
     if ("outcome" in page) throw new Error("A first page has no cursor to refuse.");
     return { outcome: "metadata_backfill_requests", requests: page.items.map(toMetadataBackfillRequest) };
-  }
-
-  /** Puts requests whose Agent went silent back to pending (also before the attention list reads the table). */
-  public recoverStaleRequests(): void {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
   }
 
   /**
@@ -579,7 +575,7 @@ export class MetadataBackfillService {
   public listMetadataBackfillRequestsByCursor(
     options: MetadataBackfillRequestCursorQuery = {},
   ): MetadataBackfillRequestCursorResult {
-    failStalledRequests(this.db, BACKFILL_REQUESTS);
+    failStalledRequests(this.db, BACKFILL_REQUESTS, { projectId: options.projectId });
     const skipped = this.skippedScope(options.projectId);
     if (skipped) return skipped;
     const answer = options.budget;
