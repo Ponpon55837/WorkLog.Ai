@@ -214,6 +214,33 @@ describe("deletion record", () => {
     expect(cell(a, "knowledge", "session_id", itemId)).toBe(sessionId);
   });
 
+  it("takes an item whose replaced item is on this computer and not in the file", () => {
+    const a = machine();
+    const b = machine();
+    const c = machine();
+    const hive = project(a, "hive");
+    const oldId = knowledge(a, hive.root, session(a, hive.root, "one"));
+    take(b, all(a));
+    const next = a.store.recordKnowledge({
+      projectRoot: hive.root,
+      idempotencyKey: "next",
+      kind: "gotcha",
+      title: "Smoke the hive twice",
+      body: "Smoke again before closing it.",
+      supersedesId: oldId,
+    });
+    if (next.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
+    const nextId = next.knowledge.id;
+    const without = all(a);
+    without.tables.knowledge = without.tables.knowledge.filter(({ id }) => id !== oldId);
+    without.tables.knowledge_audit = without.tables.knowledge_audit.filter((row) => row.knowledge_id !== oldId);
+    // A third computer never had the replaced item, so its file names an item it does not hold.
+    take(c, without);
+    expect([cell(c, "knowledge", "supersedes_id", nextId), kept(c).length]).toEqual([null, 1]);
+    expect(take(b, all(c)).conflicts.knowledge ?? 0).toBe(0);
+    expect([cell(b, "knowledge", "supersedes_id", nextId), kept(b).length]).toEqual([oldId, 0]);
+  });
+
   it("forgets the value of an emptied citation once a person reviews the row again", () => {
     const a = machine();
     const hive = project(a, "hive");

@@ -182,13 +182,19 @@ describe.each(IMPORT_PATHS)("the preview of an import that archives superseded K
     expect(statuses(b, [first, second, third])).toEqual(["archived", "archived", "active"]);
   });
 
-  // A successor cannot arrive without what it replaces, so no row outside the file is ever archived by an import.
-  it("refuses a file that leaves out a predecessor, and previews that it writes no Knowledge", () => {
-    const { a, b, first } = diverged();
+  // A computer that lost the replaced item still exports what its successor names.
+  it("archives and previews a predecessor that is here and not in the file", () => {
+    const { a, b, first, second, third } = diverged();
     const bundle = bundleOf(a);
     bundle.tables.knowledge = bundle.tables.knowledge.filter((row) => row.id !== first);
+    bundle.tables.knowledge_audit = bundle.tables.knowledge_audit.filter((row) => row.knowledge_id !== first);
     const { preview } = importAsPreviewed(b, a, path, bundle);
-    expect(preview).toMatchObject({ conflicts: { knowledge: 2 }, updates: { knowledge: 0 } });
+    expect(preview).toMatchObject({
+      additions: { knowledge: 2 },
+      updates: { knowledge: 1 },
+      conflicts: { knowledge: 0 },
+    });
+    expect(statuses(b, [first, second, third])).toEqual(["archived", "archived", "active"]);
   });
 
   it("keeps a predecessor that only the file holds as an addition", () => {

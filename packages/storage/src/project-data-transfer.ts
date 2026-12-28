@@ -1454,9 +1454,6 @@ function dependencyIssue(
       return "Knowledge 的最後確認 Session 發生衝突或不存在。";
     }
     const supersedesId = typeof row.supersedes_id === "string" ? row.supersedes_id : undefined;
-    if (supersedesId && !selectedIds.knowledge.has(supersedesId)) {
-      return "Knowledge 的 supersedes 關聯不在匯入範圍內。";
-    }
     if (supersedesId && !isAvailable("knowledge", supersedesId, selectedIds.knowledge, availableIds, conflictIds)) {
       return "Knowledge 的 supersedes 目標發生衝突或不存在。";
     }
