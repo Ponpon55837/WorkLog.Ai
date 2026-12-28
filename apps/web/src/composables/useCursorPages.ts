@@ -172,7 +172,8 @@ export function useCursorPages<Item, Page extends CursorPage<Item> = CursorPage<
       loadingMore.value = false;
       show(head, []);
     },
-    { immediate: true },
+    // A later flush would leave the rows of the filter before for whoever sets one and reads the list in the same tick.
+    { immediate: true, flush: "sync" },
   );
 
   return { first, pages, items, hasMore, checkedNothing, loading, error, loadMore, settled: async () => reading };
