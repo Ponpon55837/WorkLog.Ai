@@ -45,6 +45,9 @@ const KINDS = [
   "read skipped",
   "reminded",
   "not reminded",
+  "reminder not told",
+  "reminder told behind: true",
+  "reminder told behind: false",
 ];
 
 describe("the state of the Knowledge pages over random histories", () => {

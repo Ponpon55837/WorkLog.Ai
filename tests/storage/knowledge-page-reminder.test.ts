@@ -82,6 +82,20 @@ const SITUATIONS: Array<{ name: string; waits: boolean; prepare: (world: World) 
     prepare: ({ store, source }) => void store.setSessionVoid({ sessionId: source, voided: true, reason: "x" }),
   },
   {
+    name: "a corrected source",
+    waits: true,
+    prepare: ({ store, source }) => void store.updateSessionTitle({ sessionId: source, title: "Corrected" }),
+  },
+  {
+    name: "three new Sessions of which two are voided once the list named the page",
+    waits: false,
+    prepare: ({ store, finalize, listed }) => {
+      const [, ...taken] = ["new-1", "new-2", "new-3"].map((key) => finalize(key).session.id);
+      expect(listed()).toEqual([SLUG]);
+      for (const sessionId of taken) store.setSessionVoid({ sessionId, voided: true, reason: "x" });
+    },
+  },
+  {
     name: "three late Sessions",
     waits: true,
     prepare: ({ finalize }) => {
@@ -150,5 +164,46 @@ describe("the reminder of a finalize and the startup context's list of pages", (
     const [few, many] = [costOf(10), costOf(1_000)];
     console.log(JSON.stringify({ few, many }));
     expect(many).toEqual(few);
+  });
+
+  it("costs the same however many Sessions the project has, up to the position of its page and after it", () => {
+    const costOf = (upTo: number, after: number) => {
+      const { store, db, source, finalize } = world();
+      const own = ["id", "idempotency_key", "completed_at", "walk_seq", "change_seq", "content_seq"];
+      const columns = (db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>)
+        .map(({ name }) => name)
+        .filter((name) => !own.includes(name))
+        .join(", ");
+      const copy = db.prepare(
+        `INSERT INTO sessions (id, idempotency_key, completed_at, ${columns})
+         SELECT ?1, ?1, ?2, ${columns} FROM sessions WHERE id = ?3`,
+      );
+      runImmediateTransaction(db, () => {
+        for (const [count, day] of [
+          [upTo, 1],
+          [after, 20],
+        ] as const) {
+          for (let n = 0; n < count; n += 1) {
+            copy.run(`${day}-${n}`, new Date(Date.UTC(2030, 0, day) + n * 1000).toISOString(), source);
+          }
+        }
+      });
+      buildProjections(store);
+      const { result, reads } = observeReads(db, () => finalize("asked"));
+      const asked = reads.filter(({ sql }) => /knowledge_page_|idx_sessions_readable/.test(sql));
+      expect(asked.length).toBeGreaterThan(0);
+      return {
+        hint: result.knowledgePageMaintenanceHint,
+        statements: asked.length,
+        rows: asked.reduce((sum, read) => sum + read.rows, 0),
+        vmSteps: asked.reduce((sum, read) => sum + (read.vmSteps ?? 0), 0),
+      };
+    };
+    const [few, many] = [costOf(10, 0), costOf(2_000, 0)];
+    expect(few.hint).toBeUndefined();
+    expect(many).toEqual(few);
+    const [waits, more] = [costOf(10, 3), costOf(10, 2_000)];
+    expect(waits.hint).toBe(PAGE_WAITS_HINT);
+    expect(more).toEqual(waits);
   });
 });

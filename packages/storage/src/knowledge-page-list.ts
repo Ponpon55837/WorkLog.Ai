@@ -17,7 +17,7 @@ import {
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
-import { KNOWLEDGE_PAGE_STATE } from "./projector/knowledge-page-state.js";
+import { KNOWLEDGE_PAGE_STATE, somePageWaitsNow } from "./projector/knowledge-page-state.js";
 import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import type { ProjectsAsked } from "./projector/projector.js";
 import { runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
@@ -196,6 +196,17 @@ export class KnowledgePageList {
         state,
       };
     });
+  }
+
+  /**
+   * Whether `waiting` would name a page of the project once the state is caught up: from the rows of the pages where they
+   * are current, so that a new Session leaves the count of the project's Sessions to the next reader that shows it.
+   */
+  public someWaits(projectId: string): boolean {
+    const now = runReadTransaction(this.db, () => somePageWaitsNow(this.db, projectId));
+    if (now !== undefined) return now;
+    this.catchUp();
+    return this.waiting(projectId, 1).items.length > 0;
   }
 
   /** The pages that need an update as the startup context names them. */

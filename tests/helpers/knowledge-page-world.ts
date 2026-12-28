@@ -11,6 +11,7 @@ import {
   resetProjection,
   type ProjectionDefinition,
 } from "../../packages/storage/src/projector/projector.js";
+import { somePageWaitsNow } from "../../packages/storage/src/projector/knowledge-page-state.js";
 import { projectionReadState } from "../../packages/storage/src/projector/read-gate.js";
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import type { PageRow } from "../../packages/storage/src/knowledge-page-row.js";
@@ -85,12 +86,28 @@ export class PageHistory {
     }
   }
 
+  /** What a finalize asks right after its commit: the facts' own answer, or none where the pages' rows may be old. */
+  private checkReminderNow(waiting: ReturnType<typeof pagesTruth>["waiting"]): void {
+    const current = isProjectionCurrent(this.db, this.projection);
+    for (const { id, status } of all<{ id: string; status: string }>(this.db, "SELECT id, status FROM projects")) {
+      const told = runReadTransaction(this.db, () => somePageWaitsNow(this.db, id));
+      if (current) assert.notEqual(told, undefined, "the reminder of a current state");
+      if (told === undefined) {
+        this.tally("reminder not told");
+        continue;
+      }
+      const waits = status === "tracked" && waiting.some((page) => page.project_id === id);
+      assert.equal(told, waits, `the reminder, state ${current ? "current" : "behind"}`);
+      this.tally(`reminder told ${current ? "current" : "behind"}: ${waits}`);
+    }
+  }
+
   /**
    * The numbers a reader is given are those of the facts whatever the standing of the kept state: as this history left it,
    * with a page passed over, and with a build under way.
    */
   private checkReaders(): void {
-    const { pages } = pagesTruth(this.db);
+    const { pages, waiting } = pagesTruth(this.db);
     const truth = new Map(pages.map(({ id, late, apart, after, stale }) => [id, { late, apart, after, stale }]));
     const compare = () => {
       const [counts, standing] = runReadTransaction(this.db, () => {
@@ -105,6 +122,7 @@ export class PageHistory {
       if (pages.length > 0) this.tally(`read ${standing.state === "pending" ? standing.reason : "usable"}`);
     };
     compare();
+    this.checkReminderNow(waiting);
     const { name } = this.projection;
     const during = (write: string, undo: string) => {
       run(this.db, write, name);
