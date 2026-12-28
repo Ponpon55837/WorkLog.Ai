@@ -65,7 +65,6 @@ import type {
   ThreadOwedPageResult,
   ThreadResult,
   ThreadSegmentPageResult,
-  SessionLinkRelation,
   SetEvidenceVoidInput,
   SetEvidenceVoidResult,
   SetSessionVoidInput,
@@ -514,7 +513,8 @@ import { deleteReplacedEvents, insertEvent, serverFact } from "./server-facts.js
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { isLiveLink, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { readPairLink } from "./session-link-merge.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
@@ -2092,16 +2092,6 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.linkProblem(sessionId, relatedSessionId);
   }
 
-  private writeSessionLink(
-    sessionId: string,
-    relatedSessionId: string,
-    relation: SessionLinkRelation,
-    source: VerificationUpdateSource,
-    createdAt: string,
-  ): void {
-    this.sessionRecords.writeSessionLink(sessionId, relatedSessionId, relation, source, createdAt);
-  }
-
   public listSessionLinks(input: { sessionId: string; cursor?: string; limit?: number }): SessionLinkPageResult {
     return this.sessionRecords.listSessionLinks(input);
   }
@@ -3321,13 +3311,9 @@ export class WorkIntelligenceStore {
       const links = linksToWrite(input).flatMap(({ id, relation, position }): RefusedLink[] => {
         const problem = this.linkProblem(sessionId, id);
         if (problem) return [[position, problem.code]];
-        // A finalize that reports the same Session again does not undo a person's unlink.
-        if (this.sessionRecords.linkRemovedByPerson(sessionId, id)) {
-          return [[position, "removed_by_person"]];
-        }
-        this.writeSessionLink(sessionId, id, relation, "agent", createdAt);
-        this.sessionRecords.touchSession(id, createdAt);
-        return [];
+        // The pair's row stays as it is, so what a person decided does, a removal too.
+        const kept = this.sessionRecords.linkFromFinalize(sessionId, { id, relation }, createdAt);
+        return isLiveLink(kept) ? [] : [[position, "removed_by_person"]];
       });
 
       const knowledgeFeedback = this.applyKnowledgeFeedback(project.id, sessionId, completedAt, input);
@@ -3820,7 +3806,7 @@ export class WorkIntelligenceStore {
         if (linked.has(id)) return [];
         const code =
           this.linkProblem(record.id, id)?.code ??
-          (this.sessionRecords.linkRemovedByPerson(record.id, id) ? "removed_by_person" : undefined);
+          (readPairLink(this.db, record.id, id) ? ("removed_by_person" as const) : undefined);
         return code ? [[id, code] as const] : [];
       }),
     );

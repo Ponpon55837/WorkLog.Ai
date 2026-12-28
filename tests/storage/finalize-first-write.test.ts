@@ -770,12 +770,14 @@ describe("a Session named as the parent and as related", () => {
     ]);
   });
 
-  it("is made the parent by the completion of a start record that only related it", () => {
+  it("stays related when the completion of a start record that only related it names it as the parent", () => {
     const { here, owner, parent, relationsOf } = parented();
     const start = { verification: { status: "in_progress" }, relatedSessionIds: [parent] } as const;
     const { session } = send(here.store, request(owner, start as never));
     expect(relationsOf(session.id)).toEqual(["related"]);
     send(here.store, request(owner, { parentSessionId: parent, relatedSessionIds: [parent] }));
+    expect(relationsOf(session.id)).toEqual(["related"]);
+    here.store.linkSessions({ sessionId: session.id, relatedSessionId: parent, relation: "continues", linked: true });
     expect(relationsOf(session.id)).toEqual(["continues"]);
   });
 

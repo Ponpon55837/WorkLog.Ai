@@ -6,7 +6,7 @@ import {
   type Page,
   type SessionLinkDirection,
   type SessionLinkRecord,
-  type SessionLinkRelation,
+  type VerificationUpdateSource,
 } from "@work-intelligence/core";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
@@ -19,15 +19,9 @@ import {
 } from "./query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "./query/keyset-specs.js";
 import { LINK_CANDIDATE_METER, linkCandidates, readBounded, type LinkCandidate } from "./query/link-candidates.js";
+import { isDecidedLink, isLiveLink } from "./query/validity.js";
+import { decidedLink, removedLink, type LinkRow } from "./session-link-merge.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-
-/** A stored link between two Sessions, in either direction, live or removed. */
-export type PairLink = {
-  id: string;
-  session_id: string;
-  relation: SessionLinkRelation;
-  removed_at: string | null;
-};
 
 /**
  * The read mode of a Session's links page, named in the cursor's filter so a cursor of one eligibility rule cannot
@@ -59,18 +53,31 @@ function detailItem(row: LinkCandidate): SessionLinkRecord | undefined {
   };
 }
 
-/** Whether the live links of the pair already are what `input` asks for. With no relation, any link of the pair is. */
-export function answersLinkRequest(live: readonly PairLink[], input: LinkSessionsInput): boolean {
-  if (!input.linked) return live.length === 0;
-  if (input.relation === undefined) return live.length > 0;
-  return live.length === 1 && live[0]!.session_id === input.sessionId && live[0]!.relation === input.relation;
+/** The pair's link seen from `sessionId`; undefined when it has none, or a removed one. */
+export function pairRelation(link: LinkRow | undefined, sessionId: string): SessionLinkDirection | undefined {
+  if (!link || !isLiveLink(link)) return undefined;
+  return relationSeenFrom({ direction: link.session_id === sessionId ? 0 : 1, relation: link.relation });
 }
 
-/** The pair's live link seen from `sessionId`, its own direction first; undefined when the pair has none. */
-export function pairRelation(live: readonly PairLink[], sessionId: string): SessionLinkDirection | undefined {
-  const own = live.find((link) => link.session_id === sessionId);
-  const link = own ?? live[0];
-  return link && relationSeenFrom({ direction: own ? 0 : 1, relation: link.relation });
+/** What `input` writes over the pair's stored link; undefined when the pair already stands as asked. */
+export function requestedLink(
+  stored: LinkRow | undefined,
+  input: LinkSessionsInput,
+  source: VerificationUpdateSource,
+  now: string,
+): LinkRow | undefined {
+  const live = stored && isLiveLink(stored) ? stored : undefined;
+  if (!input.linked) return live && removedLink(live, now);
+  if (live && input.relation === undefined) return undefined;
+  const link = {
+    session_id: input.sessionId,
+    related_session_id: input.relatedSessionId,
+    relation: input.relation ?? "related",
+    source,
+  };
+  // The same link a finalize made is written again: now it is decided.
+  const alike = live && isDecidedLink(live) && live.session_id === link.session_id && live.relation === link.relation;
+  return alike ? undefined : decidedLink(stored, link, now);
 }
 
 /**

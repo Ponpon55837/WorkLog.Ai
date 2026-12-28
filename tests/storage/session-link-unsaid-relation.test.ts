@@ -95,20 +95,13 @@ describe("linking a pair without saying the relation", () => {
     expect(live()).toEqual(["related"]);
   });
 
-  it("keeps both links of a pair that has two, and names the one sessionId made", () => {
-    const { f, a, b, live } = pairWith("a continues b");
-    f.db
-      .prepare(
-        `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
-         VALUES ('other-way', ?, ?, 'related', 'agent', ?)`,
-      )
-      .run(b, a, at(3));
-    const before = stored(f.db);
-
-    expect(send(f.store, a, b)).toMatchObject({ duplicate: true, relation: "continues" });
-    expect(send(f.store, b, a)).toMatchObject({ duplicate: true, relation: "related" });
-    expect(live()).toHaveLength(2);
-    expect(stored(f.db)).toEqual(before);
+  it("has no pair with two links to choose from: the database refuses the second", () => {
+    const { f, a, b } = pairWith("a continues b");
+    const second = f.db.prepare(
+      `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
+       VALUES ('other-way', ?, ?, 'related', 'agent', ?)`,
+    );
+    expect(() => second.run(b, a, at(3))).toThrow("idx_session_links_pair");
   });
 
   it("removes the link whichever way it is asked, and then names none", () => {

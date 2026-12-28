@@ -25,7 +25,6 @@ import type {
   SessionDetail,
   SessionDiagramRecord,
   SessionLinkRecord,
-  SessionLinkRelation,
   SessionLinkPageResult,
   Page,
   SetEvidenceVoidInput,
@@ -49,7 +48,9 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
-import { answersLinkRequest, LINK_REFUSALS, pairRelation, readSessionLinks, type PairLink } from "./session-links.js";
+import type { RequestedLink } from "./finalize-first-write.js";
+import { automaticLink, putLink, readPairLink, type LinkRow } from "./session-link-merge.js";
+import { LINK_REFUSALS, pairRelation, readSessionLinks, requestedLink } from "./session-links.js";
 import { deleteLocalFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
@@ -157,10 +158,8 @@ import {
 } from "./session-decision-service.js";
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import type { KnowledgeFeedbackResult } from "./knowledge-service.js";
-import { isLiveLink, LIVE_LINK_SQL } from "./query/validity.js";
 import { reportedKnowledgeIds } from "./knowledge-feedback.js";
 import { withdrawConventionsInDoubt } from "./knowledge-service.js";
-import { linkRemovedByPerson } from "./query/link-candidates.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
@@ -518,39 +517,21 @@ export class SessionRecordService {
       if (problem) {
         return { outcome: "invalid_link", sessionId: input.sessionId, ...problem };
       }
-      // A removed link keeps its row, so an import cannot add it back; at most one direction of a pair is live.
-      const readPair = () => this.pairLinks(input.sessionId, input.relatedSessionId);
-      const rows = readPair();
-      const live = rows.filter(isLiveLink);
-      const duplicate = answersLinkRequest(live, input);
-      if (!duplicate) {
-        const forward = rows.find((row) => row.session_id === input.sessionId);
-        const relation = input.relation ?? "related";
-        const changedAt = nowIso();
-        const remove = this.db.prepare(
-          `UPDATE session_links SET removed_at = ?, changed_at = ? WHERE id = ? AND ${LIVE_LINK_SQL("session_links")}`,
-        );
-        for (const row of live) {
-          if (!input.linked || row !== forward) remove.run(changedAt, changedAt, row.id);
-        }
-        if (input.linked && forward) {
-          this.db
-            .prepare(
-              "UPDATE session_links SET relation = ?, source = ?, removed_at = NULL, changed_at = ? WHERE id = ?",
-            )
-            .run(relation, source, changedAt, forward.id);
-        } else if (input.linked) {
-          this.writeSessionLink(input.sessionId, input.relatedSessionId, relation, source, changedAt);
-        }
-        this.touchSession(input.sessionId, changedAt);
-        this.touchSession(input.relatedSessionId, changedAt);
+      // A removed link keeps its row, so neither an import nor a finalize adds it back.
+      const stored = readPairLink(this.db, input.sessionId, input.relatedSessionId);
+      const now = nowIso();
+      const requested = requestedLink(stored, input, source, now);
+      const kept = requested ? putLink(this.db, stored, requested) : stored;
+      if (requested) {
+        this.touchSession(input.sessionId, now);
+        this.touchSession(input.relatedSessionId, now);
       }
-      const stored = pairRelation(duplicate ? live : readPair().filter(isLiveLink), input.sessionId);
+      const relation = pairRelation(kept, input.sessionId);
       return {
         outcome: "session_link_updated",
-        duplicate,
+        duplicate: requested === undefined,
         sessionId: input.sessionId,
-        ...(stored ? { relation: stored } : {}),
+        ...(relation ? { relation } : {}),
         links: this.getSessionLinks(input.sessionId),
       };
     });
@@ -571,37 +552,18 @@ export class SessionRecordService {
     return undefined;
   }
 
-  /** The live and removed links of a pair, in both directions. */
-  private pairLinks(sessionId: string, relatedSessionId: string): PairLink[] {
-    return this.db
-      .prepare(
-        `SELECT id, session_id, relation, removed_at FROM session_links
-         WHERE (session_id = ? AND related_session_id = ?) OR (session_id = ? AND related_session_id = ?)`,
-      )
-      .all(sessionId, relatedSessionId, relatedSessionId, sessionId) as PairLink[];
-  }
-
-  public linkRemovedByPerson(sessionId: string, relatedSessionId: string): boolean {
-    return linkRemovedByPerson(this.db, sessionId, relatedSessionId);
-  }
-
-  public writeSessionLink(
-    sessionId: string,
-    relatedSessionId: string,
-    relation: SessionLinkRelation,
-    source: VerificationUpdateSource,
-    createdAt: string,
-  ): void {
-    prepared(
-      this.db,
-      `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(session_id, related_session_id) DO UPDATE SET
-           relation = excluded.relation, source = excluded.source,
-           changed_at = CASE WHEN session_links.relation = excluded.relation AND session_links.source = excluded.source
-                             THEN session_links.changed_at ELSE excluded.created_at END
-         WHERE ${LIVE_LINK_SQL("session_links")}`,
-    ).run(randomUUID(), sessionId, relatedSessionId, relation, source, createdAt);
+  /** Links the Session a finalize names where the pair has no row yet, and gives back the row the pair then has. */
+  public linkFromFinalize(sessionId: string, named: Pick<RequestedLink, "id" | "relation">, now: string): LinkRow {
+    const stored = readPairLink(this.db, sessionId, named.id);
+    const link = {
+      session_id: sessionId,
+      related_session_id: named.id,
+      relation: named.relation,
+      source: "agent",
+    } as const;
+    const kept = putLink(this.db, stored, automaticLink(stored, link, now));
+    if (kept !== stored) this.touchSession(named.id, now);
+    return kept;
   }
 
   /** The first page of the Session's links; `listSessionLinks` continues it. */

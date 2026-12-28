@@ -132,15 +132,20 @@ describe("removing a Session link", () => {
     expect(f.store.getSessionDetail(later)?.links.items).toMatchObject([{ sessionId: earlier, relation: "related" }]);
   });
 
-  it("keeps one live direction when the pair is linked the other way", () => {
+  it("turns the pair's one row around when it is linked the other way", () => {
     const { f, earlier, later } = linkedPair();
+    const [original] = links(f.db);
 
     link(f.store, earlier, later, "related");
 
-    const rows = links(f.db);
-    expect(rows).toHaveLength(2);
-    expect(rows.filter((row) => row.removed_at === null)).toEqual([
-      expect.objectContaining({ session_id: earlier, related_session_id: later }),
+    expect(links(f.db)).toEqual([
+      expect.objectContaining({
+        id: original!.id,
+        session_id: earlier,
+        related_session_id: later,
+        relation: "related",
+        removed_at: null,
+      }),
     ]);
     expect(f.store.getSessionDetail(later)?.links.items).toHaveLength(1);
   });

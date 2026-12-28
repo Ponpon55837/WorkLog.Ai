@@ -36,7 +36,7 @@ type WriteAnswer<K extends keyof Fields> = (
 ) => Fields[K] | undefined;
 
 /** One link a request asks for: the argument that names it and the relation that argument means. */
-interface RequestedLink {
+export interface RequestedLink {
   id: string;
   list: "parentSessionId" | "relatedSessionIds";
   relation: SessionLinkRelation;
