@@ -362,6 +362,8 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     page,
   }) => {
     const original = "Fictional original evidence, preserved with its qualifications. ".repeat(30);
+    // No news of other tests' writes, which would have the page read again as this one ends.
+    await page.route("**/api/events", () => undefined);
     // The shown version comes from the state route; the versions list carries the same summaries.
     await page.route("**/api/reports/summaries?**", async (route) => {
       const response = await route.fetch();

@@ -139,6 +139,8 @@ test("a decision beyond the ones the list reads is said to be not loaded, never 
   const tag = runTag();
   const project = await trackedProject(request, `Beyond ${tag}`);
   await addWork(request, project, tag);
+  // No news of other tests' writes, which would have the page read again as this one ends.
+  await page.route("**/api/events", () => undefined);
   await page.route("**/api/session-decisions?*", async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { items: { id: string }[]; pendingCount: number };

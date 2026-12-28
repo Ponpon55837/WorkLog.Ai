@@ -255,6 +255,8 @@ test("a folder picked before the add project dialog closed is dropped", async ({
 });
 
 test("a project removed while its dialog is open does not reopen it when it comes back", async ({ page }) => {
+  // No news of other tests' writes, which would have the page read again as this one ends.
+  await page.route("**/api/events", () => undefined);
   await page.goto("/projects");
   const { dialog } = await openGitSource(page, names.own);
   let removed = true;
@@ -357,6 +359,8 @@ async function attentionColor(page: Page): Promise<string> {
 }
 
 test("a checkout that cannot be used is highlighted in the row and in the dialog", async ({ page }) => {
+  // No news of other tests' writes, which would have the page read again as this one ends.
+  await page.route("**/api/events", () => undefined);
   await page.route("**/api/projects", async (route) => {
     const response = await route.fetch();
     const list = (await response.json()) as { name: string; gitSource: object }[];

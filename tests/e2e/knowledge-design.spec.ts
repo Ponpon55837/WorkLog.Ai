@@ -192,6 +192,8 @@ test.describe("Knowledge design", () => {
 
   test("shows only the last chosen decision's work when switching fast", async ({ page, request }) => {
     const fixture = await seedDecisions(request, "Switching", 2);
+    // No news of other tests' writes, which would have the page read again as this one ends.
+    await page.route("**/api/events", () => undefined);
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     let asked = false;
@@ -228,6 +230,8 @@ test.describe("Knowledge design", () => {
 
   test("never shows the previous decision's work while the next one is still being read", async ({ page, request }) => {
     const fixture = await seedDecisions(request, "Slow", 2);
+    // No news of other tests' writes, which would have the page read again as this one ends.
+    await page.route("**/api/events", () => undefined);
     await page.route("**/api/sessions/*", async (route) => {
       const response = await route.fetch();
       // The second decision's work never arrives.

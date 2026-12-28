@@ -108,6 +108,8 @@ test("a record names its Agent by product, not by the name it connected with @cr
   expect(finalized.ok(), await finalized.text()).toBe(true);
   const { session } = (await finalized.json()) as { session: { id: string } };
 
+  // No news of other tests' writes, which would have the page read again as this one ends.
+  await page.route("**/api/events", () => undefined);
   // Only an MCP connection names a client, so the detail is given one on its way to the page.
   await page.route(`**/api/sessions/${session.id}`, async (route) => {
     const response = await route.fetch();
