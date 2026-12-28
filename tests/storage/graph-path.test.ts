@@ -1210,6 +1210,32 @@ describe("graph path search", () => {
       }
     });
 
+    it("reads a file's rows once to find the file and to weigh it, and leaves none of them open", () => {
+      const f = fixture();
+      const owner = f.project("spelled");
+      manySessions(f, owner, "capital", 40, ["src/Hot.ts"]);
+      manySessions(f, owner, "small", 40, ["src/hot.ts"], 3);
+      settle(f.db, SESSION_PATHS);
+      const file = (name: string) => `file:${owner.id}:src/${name}.ts`;
+      for (const [from, to, found] of [
+        [`project:${owner.id}`, file("Hot"), true],
+        [file("hot"), `project:${owner.id}`, true],
+        [file("hot"), file("Hot"), true],
+        [file("Hot"), file("Hot"), true],
+        [file("Hot"), file("none"), false],
+      ] as const) {
+        const { value, totals } = withReadProbe(f.db, () => ask(f, { from, to }));
+        expect(value).toMatchObject({ found, completeness: { state: "complete" } });
+        const reads = [...totals.bySql].filter(([sql]) => /^SELECT (1 AS rows|sp\.changed)/.test(sql));
+        expect(reads.length).toBeGreaterThan(0);
+        // Two files are two questions, though of one text.
+        const files = [from, to].filter((id, index, ends) => id.startsWith("file:") && ends.indexOf(id) === index);
+        for (const [sql, { executions }] of reads) expect(executions, sql).toBeLessThanOrEqual(files.length);
+        // SQLite refuses it while any statement is still open.
+        f.db.exec("VACUUM");
+      }
+    });
+
     it("weighs a project by its Knowledge too, which reading it takes as well", () => {
       const f = fixture();
       const [noted, other] = [f.project("noted"), f.project("other")];

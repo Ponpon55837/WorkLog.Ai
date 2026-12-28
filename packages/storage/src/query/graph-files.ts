@@ -1,7 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
-import { countedRowsOfKey, entriesOf, rowsOfFile, type CountedFile } from "../projector/graph-file-counts.js";
+import {
+  countedRowsOfKey,
+  entriesOf,
+  namingRows,
+  otherRows,
+  type CountedFile,
+  type FileRows,
+} from "../projector/graph-file-counts.js";
 import { preparedOnce, type PrepareOnce } from "../projector/projector.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
@@ -116,6 +123,48 @@ export interface ProjectFile extends CountedFile {
 }
 
 /**
+ * The rows `sessionsOfFile` reads of a file, counted in parts and read once, though two questions are asked of them:
+ * whether any names the file so, and how many there are. A statement stays open between two parts, so `prepare` is the
+ * reader's own.
+ */
+export class RowsOfFile {
+  /** What `isNamed` read, which `parts` starts with. */
+  private readonly read: number[] = [];
+  private readonly naming: Generator<FileRows>;
+
+  public constructor(
+    private readonly prepare: PrepareOnce,
+    private readonly asked: ProjectFile,
+    private readonly enough: number,
+  ) {
+    this.naming = namingRows(prepare, asked, enough);
+  }
+
+  /** Asked before `parts`; reads no further than the first row that names it. */
+  public isNamed(): boolean {
+    for (let part = this.naming.next(); !part.done; part = this.naming.next()) {
+      this.read.push(part.value.rows);
+      if (part.value.entries() > 0) return true;
+    }
+    return false;
+  }
+
+  public *parts(): Generator<number> {
+    try {
+      yield* this.read;
+      for (const { rows } of this.naming) yield rows;
+      yield* otherRows(this.prepare, this.asked, this.enough);
+    } finally {
+      this.close();
+    }
+  }
+
+  public close(): void {
+    this.naming.return(undefined);
+  }
+}
+
+/**
  * How many entries of the lists of the project's live Sessions name a file so, as far as the path projection has got; 0
  * for a name none lists or that is no path (one with U+0000). For the reads of one snapshot: a project's number is read
  * once.
@@ -134,10 +183,9 @@ export class FileEntries {
     return file ? entriesOf(this.prepare, file, enough) : 0;
   }
 
-  /** The rows `sessionsOfFile` reads, in parts, by statements of the reader's own: two may read at once. */
-  public rows(prepare: PrepareOnce, projectId: string, path: string, enough: number): Iterable<number> {
+  public rows(prepare: PrepareOnce, projectId: string, path: string, enough: number): RowsOfFile | undefined {
     const file = this.file(projectId, path);
-    return file ? rowsOfFile(prepare, file, enough) : [];
+    return file ? new RowsOfFile(prepare, file, enough) : undefined;
   }
 
   /**
