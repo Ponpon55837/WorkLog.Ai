@@ -298,3 +298,68 @@ describe("Agent review request Knowledge pages", () => {
     expect(countStatements()).toBe(few);
   });
 });
+
+/** Leaves the state of the pages unread, as while it is being built again, until the trigger is dropped. */
+function holdRebuilding(db: DatabaseSync): void {
+  db.exec(
+    `DELETE FROM projection_state WHERE name = 'knowledge_page_state';
+     CREATE TRIGGER hold_pages BEFORE INSERT ON projection_state WHEN NEW.name = 'knowledge_page_state'
+     BEGIN SELECT RAISE(IGNORE); END`,
+  );
+}
+
+/** A finished review that lists one page: its cited source was voided, and nobody asked for an update. */
+function waitingByItsSources() {
+  const fixture = setup("waiting.sqlite");
+  const reviewed = fixture.finalize("a");
+  const other = fixture.finalize("b");
+  fixture.queue("operations");
+  fixture.save("operations", reviewed.sessionId, "operations-page-1");
+  fixture.queue("operations");
+  fixture.save("operations", other.sessionId, "operations-page-2");
+  fixture.store.setSessionVoid({ sessionId: other.sessionId, voided: true, reason: "Fictional mistake." });
+  buildProjections(fixture.store);
+  const request = fixture.open();
+  fixture.complete(request.id, [{ decisionId: reviewed.decisionId }]);
+  const request0 = () => fixture.listed()[0]!;
+  const states = () => (request0().knowledgePages ?? []).map((page) => page.state);
+  return { ...fixture, reviewed, requestId: request.id, latest: request0, states };
+}
+
+describe("a page of a finished review while the state of the pages cannot be read", () => {
+  it("is not said to be checked before, during or after the state is rebuilt", () => {
+    const fixture = waitingByItsSources();
+    expect(fixture.states()).toEqual(["pending"]);
+    expect(fixture.latest()).not.toHaveProperty("knowledgePagesCompleteness");
+    holdRebuilding(fixture.db);
+    expect(fixture.states()).toEqual(["unconfirmed"]);
+    expect(fixture.latest().knowledgePagesCompleteness).toMatchObject({ state: "pending", reason: "rebuilding" });
+    fixture.db.exec("DROP TRIGGER hold_pages");
+    buildProjections(fixture.store);
+    expect(fixture.states()).toEqual(["pending"]);
+  });
+
+  it("is updated when it was saved after the review, also while the state is rebuilt", () => {
+    const fixture = waitingByItsSources();
+    fixture.save("operations", fixture.reviewed.sessionId, "operations-page-3");
+    holdRebuilding(fixture.db);
+    expect(fixture.states()).toEqual(["updated"]);
+  });
+
+  it("is pending while rebuilt when a person asked for the update", () => {
+    const fixture = waitingByItsSources();
+    fixture.queue("operations");
+    holdRebuilding(fixture.db);
+    expect(fixture.states()).toEqual(["pending"]);
+  });
+
+  it("is told the same of a review that kept no list, with the list said to be incomplete", () => {
+    const fixture = waitingByItsSources();
+    fixture.db.prepare("UPDATE agent_review_requests SET completion_pages_json = NULL").run();
+    expect(fixture.states()).toEqual(["pending"]);
+    holdRebuilding(fixture.db);
+    // Recomputed from what can be read: nothing, which does not mean that no page is affected.
+    expect(fixture.latest().knowledgePages).toEqual([]);
+    expect(fixture.latest().knowledgePagesCompleteness).toMatchObject({ state: "pending" });
+  });
+});

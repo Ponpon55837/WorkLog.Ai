@@ -83,7 +83,7 @@ import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
 import type { KnowledgePageText } from "./knowledge-context-pages.js";
-import { limitKnowledgePageReviewSections } from "./knowledge-page-digest.js";
+import { limitKnowledgePageReviewSections, type KnowledgePageDigests } from "./knowledge-page-digest.js";
 import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 
@@ -135,6 +135,7 @@ const CONTEXT_RECENT_SESSION_FLOOR = 3;
 const CONTEXT_PAGE_SECTION_LIMIT = 5;
 const CONTEXT_REVIEW_SOURCE_LIMIT = 8;
 const CONTEXT_SOURCE_SESSION_LIMIT = 8;
+const PAGE_BUDGET_REASON = "預算限制：較低優先頁面";
 const CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH = 500;
 const CONTEXT_PAGE_SECTION_CHARS = 500;
 const CONTEXT_EXCERPT_CHARS = 240;
@@ -189,7 +190,7 @@ interface ContextRecallStoreReader {
   knowledgeCandidateBacklog(projectId: string): { uncoveredSessions: number; highValueSessions: number } | undefined;
   countPendingAgentDecisions(projectId?: string): number;
   projectConventions(projectId: string): Array<{ id: string; title: string; forked?: true }>;
-  knowledgePageDigests(projectId: string): KnowledgePageDigest[];
+  knowledgePageDigests(projectId: string): KnowledgePageDigests;
   knowledgePageTexts(projectId?: string): KnowledgePageText[];
   knowledgePageRecords(ids: readonly string[]): ReadonlyMap<string, KnowledgePageRecord>;
   pendingKnowledgePages(projectId?: string): ReturnType<KnowledgePageList["pendingRequests"]>;
@@ -390,6 +391,9 @@ function countMatched(context: ContextResult): void {
   }
 }
 
+/** The pages the focus matched, by the digests made of them: more pages can match than the digests hold. */
+const matchedPagesByDigests = new WeakMap<RelevantKnowledgePageDigest[], ReadonlySet<string>>();
+
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
 /** The pending items of each relevant Session, by Session id. */
 const pendingByRelevant = new WeakMap<RelevantContext, Map<string, OutstandingItem[]>>();
@@ -582,6 +586,19 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
   if (ids.includes(item.id)) return;
   if (ids.length < CONTEXT_OMITTED_ID_LIMIT) ids.push(item.id);
   else omission.moreIds = (omission.moreIds ?? 0) + 1;
+}
+
+function omitKnowledgePage(
+  context: ContextResult,
+  page: { slug: string; needsReview?: boolean },
+  reason: string,
+): void {
+  addOmission(
+    context,
+    "knowledgePages",
+    { id: page.slug, reason, ...(page.needsReview ? { needsReview: true } : {}) },
+    "work_get_knowledge_page_context",
+  );
 }
 
 /**
@@ -900,6 +917,10 @@ export class ContextRecallService {
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
     );
     const pending = this.pendingColumn(recentSessions, pendingBySession, relevant, project.id);
+    // With a focus the matching pages are listed instead, and every page is named as left out.
+    const pages: KnowledgePageDigests = hasFocus(focus)
+      ? { pages: [], leftOut: [] }
+      : this.store.knowledgePageDigests(project.id);
     // The policy decision that admitted this call doubles as the tracking check.
     const context: ContextResult = {
       outcome: "context",
@@ -921,11 +942,9 @@ export class ContextRecallService {
       ),
       recentDecisions: this.getRecentDecisions(project.id),
       recentKnowledge: [],
-      knowledgePages:
-        focus.task?.trim() || (focus.paths ?? []).some((path) => path.trim())
-          ? []
-          : this.store.knowledgePageDigests(project.id),
+      knowledgePages: pages.pages,
     };
+    for (const page of pages.leftOut) omitKnowledgePage(context, page, PAGE_BUDGET_REASON);
     context.recentKnowledge = this.getRecentKnowledge(context, project.id);
     pending.show(context);
     const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus, conventions?.items);
@@ -1031,17 +1050,14 @@ export class ContextRecallService {
     context.recentDecisions = rehead(remainingDecisions, decisionHeaders);
 
     const selectedPageIds = new Set((context.relevant.knowledgePages ?? []).map((page) => page.id));
+    const matchedPageIds =
+      context.relevant.knowledgePages && matchedPagesByDigests.get(context.relevant.knowledgePages);
+    const reasonOf = (pageId: string): string => {
+      if (selectedPageIds.has(pageId)) return "已列於 relevant.knowledgePages";
+      return matchedPageIds?.has(pageId) ? PAGE_BUDGET_REASON : "本次不相關";
+    };
     for (const page of this.store.knowledgePageTexts(context.project?.id)) {
-      addOmission(
-        context,
-        "knowledgePages",
-        {
-          id: page.slug,
-          reason: selectedPageIds.has(page.id) ? "已列於 relevant.knowledgePages" : "本次不相關",
-          ...(page.needsReview ? { needsReview: true } : {}),
-        },
-        "work_get_knowledge_page_context",
-      );
+      omitKnowledgePage(context, page, reasonOf(page.id));
     }
     context.knowledgePages = [];
     return context;
@@ -1200,12 +1216,7 @@ export class ContextRecallService {
       }
       const page = context.knowledgePages.pop();
       if (page) {
-        addOmission(
-          context,
-          "knowledgePages",
-          { id: page.slug, reason: "預算限制：較低優先頁面", ...(page.needsReview ? { needsReview: true } : {}) },
-          "work_get_knowledge_page_context",
-        );
+        omitKnowledgePage(context, page, PAGE_BUDGET_REASON);
         return true;
       }
       if (trimRecentSession(0)) return true;
@@ -2052,7 +2063,9 @@ export class ContextRecallService {
           : {}),
       });
     }
-    return [...pageDigests.values()];
+    const digests = [...pageDigests.values()];
+    matchedPagesByDigests.set(digests, new Set(matches.map(({ page }) => page.id)));
+    return digests;
   }
 
   private getPendingRequests(projectId?: string): ContextResult["pendingRequests"] {

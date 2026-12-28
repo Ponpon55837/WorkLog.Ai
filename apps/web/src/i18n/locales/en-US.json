@@ -1945,6 +1945,7 @@
     "agentReviewPageChecked": "Checked",
     "agentReviewPagePending": "Still pending",
     "agentReviewPageUnchanged": "Unchanged",
+    "agentReviewPageUnconfirmed": "Preparing",
     "promotedToKnowledge": "Promoted to Knowledge",
     "supersededByAgent": "Replaced",
     "acknowledgedLimitation": "Recorded as known limitation"
