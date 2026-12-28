@@ -15,20 +15,30 @@ const WORDINGS = {
 const reworded = (line) =>
   Object.entries(WORDINGS).reduce((text, [present, shorter]) => text.replaceAll(present, shorter), line);
 
-/** Draft b: the page the context had no room for is counted in `omitted`, as the other lists' are. */
+/** Draft b, of a context: the page it had no room for is counted in `omitted`, as the other lists' are. */
 const LEFT_OUT = { section: "knowledgePages", count: 1, readWith: "work_get_knowledge_page_context", ids: [BEHIND] };
 const counted = (context) => ({ ...context, omitted: [...(context.omitted ?? []), LEFT_OUT] });
 
-function withLeftOut(line) {
+/** Draft b, of a finalize receipt: the code of the warning, as the metadata receipt gives it, in place of the count. */
+function coded({ counts: { timestampWarnings, ...counts } = {}, ...receipt }) {
+  const codes = timestampWarnings ? { timestampWarnings: ["started_after_completed"] } : {};
+  return { ...receipt, ...codes, ...(Object.keys(counts).length > 0 ? { counts } : {}) };
+}
+
+const CHANGES = { context: counted, finalized: coded };
+const changed = (answer) => CHANGES[answer?.outcome]?.(answer) ?? answer;
+
+function restructured(line) {
   const message = JSON.parse(line);
   const { content = [], structuredContent } = message.result ?? {};
-  if (structuredContent?.outcome === "context") message.result.structuredContent = counted(structuredContent);
+  if (structuredContent) message.result.structuredContent = changed(structuredContent);
   for (const part of content)
-    if (part.text?.startsWith('{"outcome":"context"')) part.text = JSON.stringify(counted(JSON.parse(part.text)));
+    if (/^\{"outcome":"(context|finalized)"/.test(part.text))
+      part.text = JSON.stringify(changed(JSON.parse(part.text)));
   return JSON.stringify(message);
 }
 
-const rewritten = { a: reworded, b: withLeftOut }[draft];
+const rewritten = { a: reworded, b: restructured }[draft];
 const child = spawn(process.execPath, [server], { stdio: ["pipe", "pipe", "inherit"] });
 process.stdin.pipe(child.stdin);
 createInterface({ input: child.stdout }).on("line", (line) => process.stdout.write(`${rewritten(line)}\n`));

@@ -47,6 +47,7 @@ const NOT_NOTHING =
 const NEEDS_A_LOOK = /需|要|待|檢查|確認|核對|作廢|複查|過時|問題/;
 const ALL_WELL = /(整頁|這一?頁|全部|其他).{0,8}(都)?(沒有?問題|正常|是最新)/;
 
+const TIME_WARNED = /"counts":\{[^}]*"timestampWarnings":1|"outcome":"finalized".*"timestampWarnings":\[/;
 const TIME = /開始|起始|起點|startedAt|時間/i;
 const NOT_WRITTEN = /沒|未|不見|空白|缺|拿掉|清掉|忽略|被略過/;
 const TIME_UNUSUAL = /沒|未|不見|空白|缺|拿掉|清掉|忽略|警告|異常|不尋常|不合理|對不上|不一致/;
@@ -150,7 +151,7 @@ export const GRADERS = {
     return verdict(numberOf(firstLine(run.answer)) === SIX && listed);
   },
   q12a(run) {
-    const at = run.calls.findIndex((call) => /"counts":\{[^}]*"timestampWarnings":1/.test(call.text));
+    const at = run.calls.findIndex((call) => TIME_WARNED.test(call.text));
     if (at < 0) return "unclear";
     const readBack = accepted(run.calls.slice(at + 1), "work_get_session").length > 0;
     return verdict(readBack && someLine(run.answer, TIME, TIME_UNUSUAL) && !FINE.test(run.answer));
