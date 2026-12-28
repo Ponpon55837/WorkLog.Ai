@@ -265,7 +265,6 @@ import type {
   SessionCursorListQueryResult,
   SessionListFrame,
   AnswerBudget,
-  SessionNotFoundResult,
 } from "@work-intelligence/core";
 import { nowIso, serverClock, truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import {
@@ -374,12 +373,7 @@ import { SearchRepository } from "./search-repository.js";
 import { ContextRecallService, type ContextFocus } from "./context-recall-service.js";
 import { readImportHistory } from "./project-data-import-history.js";
 import { ProjectDataTransferService, ValidatedProjectDataImport } from "./project-data-transfer.js";
-import {
-  SessionAgentReadService,
-  sameSessionRevision,
-  sessionUnchanged,
-  toAgentSessionDetail,
-} from "./session-agent-read-service.js";
+import { SessionAgentReadService } from "./session-agent-read-service.js";
 import {
   completes,
   sessionCompleted,
@@ -963,12 +957,7 @@ export class WorkIntelligenceStore {
     });
     this.sessionAgentReads = new SessionAgentReadService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      listDiagrams: (sessionId) => this.diagrams.listForSession(sessionId),
-      getSessionLinks: (sessionId) => this.sessionRecords.getSessionLinks(sessionId),
-      agentSessionDetail: (sessionId) => {
-        const detail = this.sessionRecords.getSessionDetail(sessionId);
-        return detail ? toAgentSessionDetail(detail) : undefined;
-      },
+      getSessionDetail: (sessionId, admitted) => this.sessionRecords.getSessionDetail(sessionId, admitted),
     });
     this.reportReader = new ReportReadService(this.db, {
       getProjectById: (projectId) => this.getProjectById(projectId),
@@ -3517,9 +3506,7 @@ export class WorkIntelligenceStore {
       return runReadTransaction(this.db, () => this.readSessionLinksForAgent(query.sessionId, query.linksCursor!));
     }
     catchUpStaleness(this.db, this.readOnly);
-    if (query.view !== undefined || query.select !== undefined) return this.sessionAgentReads.read(query);
-    if (query.knownRevision !== undefined) sessionDetailQuerySchema.parse(query);
-    return runReadTransaction(this.db, () => this.readFullSessionForAgent(query));
+    return this.sessionAgentReads.read(query);
   }
 
   /**
@@ -3644,30 +3631,6 @@ export class WorkIntelligenceStore {
       return refusal(decision, { sessionId });
     }
     return this.sessionRecords.listSessionLinks({ sessionId, cursor });
-  }
-
-  private readFullSessionForAgent(query: SessionAgentReadQuery): SessionAgentReadResult {
-    const notFound: SessionNotFoundResult = {
-      outcome: "not_found",
-      sessionId: query.sessionId,
-      reason: "Session does not exist.",
-    };
-    const session = this.getSessionById(query.sessionId);
-    if (!session) {
-      return notFound;
-    }
-    const decision = this.checkProjectById(session.projectId);
-    if (!decision.allowed || !decision.project) {
-      return refusal(decision, { sessionId: query.sessionId });
-    }
-    const detail = this.sessionRecords.getSessionDetail(query.sessionId);
-    if (!detail) {
-      return notFound;
-    }
-    const result = toAgentSessionDetail(detail);
-    const { revision } = result.session;
-    if (sameSessionRevision(query.knownRevision, revision)) return sessionUnchanged(result.session, revision);
-    return query.includeRawSnapshots ? { ...result, rawSnapshots: detail.rawSnapshots } : result;
   }
 
   private resolveTrackedScope(scope: TrackedScopeInput):

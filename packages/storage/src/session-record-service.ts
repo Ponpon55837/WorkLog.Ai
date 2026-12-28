@@ -1745,7 +1745,8 @@ export class SessionRecordService {
     return Number(result.changes);
   }
 
-  public getSessionDetail(sessionId: string): SessionDetail | undefined {
+  /** `admitted` is the project of the Session, where the caller's snapshot has read it as tracked. */
+  public getSessionDetail(sessionId: string, admitted?: ProjectRecord): SessionDetail | undefined {
     const row = this.db
       .prepare(
         `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
@@ -1757,7 +1758,7 @@ export class SessionRecordService {
       return undefined;
     }
 
-    const project = this.dependencies.getProjectById(row.project_id);
+    const project = admitted ?? this.dependencies.getProjectById(row.project_id);
     if (!project || project.status !== "tracked") {
       return undefined;
     }

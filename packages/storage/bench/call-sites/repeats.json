@@ -1,5 +1,5 @@
 {
-  "most": 82,
+  "most": 74,
   "scale": {
     "getAttention": {
       "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
@@ -59,16 +59,6 @@
       "packages/storage/src/report-source-evidence.ts#getSourceReportEvidence:30650831a7": 1,
       "packages/storage/src/report-source-evidence.ts#getSourceReportEvidence:97b4f537df": 1,
       "packages/storage/src/session-repository.ts#SessionRepository.buildFilter:0edef3b288": 3
-    },
-    "getSessionDetailForAgent": {
-      "packages/storage/src/diagram-service.ts#DiagramService.listForSession:0347f42eb6": 1,
-      "packages/storage/src/project-repository.ts#ProjectRepository.getById:b6acedf26e": 1,
-      "packages/storage/src/query/link-candidates.ts#linkCandidates:92220e21e0": 1,
-      "packages/storage/src/session-agent-read-service.ts#SessionAgentReadService.readInSnapshot:12e6c34208": 1,
-      "packages/storage/src/session-agent-read-service.ts#SessionAgentReadService.readInSnapshot:562ffd5828": 1,
-      "packages/storage/src/session-agent-read-service.ts#SessionAgentReadService.readInSnapshot:5dc32d7e86": 1,
-      "packages/storage/src/session-agent-read-service.ts#SessionAgentReadService.readInSnapshot:9e0fdc979b": 1,
-      "packages/storage/src/session-record-service.ts#SessionRecordService.getSessionDetail:91086a2930": 1
     },
     "getSessionVoidImpact": {
       "packages/storage/src/report-versions.ts#readReportGroup:73182b2bf1": 1,

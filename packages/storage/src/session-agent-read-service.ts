@@ -5,14 +5,13 @@ import {
   type ChangedFileChange,
   type ChangedFileProvenance,
   type PolicyDecision,
+  type ProjectRecord,
   type SessionAgentReadQuery,
   type SessionAgentReadResult,
   type SessionDetail,
   type SessionDetailResult,
-  type SessionDiagramRecord,
   type SessionFileEntry,
-  type Page,
-  type SessionLinkRecord,
+  type SessionNotFoundResult,
   type SessionProjectionResult,
   type SessionReadField,
   type SessionUnchangedResult,
@@ -20,21 +19,7 @@ import {
   type WorkSummarySections,
 } from "@work-intelligence/core";
 import { SESSION_REVISION_LENGTH, sessionDetailQuerySchema } from "@work-intelligence/schema";
-import {
-  parseJson,
-  parseVerification,
-  sessionCheckout,
-  toEvent,
-  toSnapshot,
-  toEvidence,
-  toVerificationUpdate,
-  toVoidAudit,
-  type EventRow,
-  type SnapshotRow,
-  type EvidenceRow,
-  type VerificationUpdateRow,
-  type VoidAuditRow,
-} from "./session-record-codecs.js";
+import { parseJson, parseVerification, sessionCheckout } from "./session-record-codecs.js";
 import {
   toDecision as toSessionDecision,
   type SessionDecisionRow as SessionDecisionDbRow,
@@ -42,14 +27,12 @@ import {
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
-import { SESSION_PART_SQL } from "./query/session-parts.js";
-import { refusal } from "./policy-helper.js";
+import { refusal, type Refusal } from "./policy-helper.js";
 
-export interface SessionAgentReadDependencies {
+interface SessionAgentReadDependencies {
   checkProjectById(projectId: string): PolicyDecision;
-  listDiagrams(sessionId: string): SessionDiagramRecord[];
-  getSessionLinks(sessionId: string): Page<SessionLinkRecord>;
-  agentSessionDetail(sessionId: string): SessionDetailResult | undefined;
+  /** Of a Session of a project the caller's snapshot has admitted. */
+  getSessionDetail(sessionId: string, admitted: ProjectRecord): SessionDetail | undefined;
 }
 
 type SelectedRow = {
@@ -180,7 +163,7 @@ export function sameSessionRevision(known: string | undefined, current: string):
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function toAgentSessionDetail(detail: SessionDetail): SessionDetailResult {
+function toAgentSessionDetail(detail: SessionDetail): SessionDetailResult {
   const body = {
     outcome: "session_detail" as const,
     ...detail,
@@ -192,7 +175,7 @@ export function toAgentSessionDetail(detail: SessionDetail): SessionDetailResult
   return { ...body, session: { ...body.session, revision: sessionDetailRevision(body) } };
 }
 
-export function sessionUnchanged(
+function sessionUnchanged(
   session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided" | "writeRevision">,
   revision: string,
 ): SessionUnchangedResult {
@@ -214,27 +197,44 @@ export class SessionAgentReadService {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: SessionAgentReadDependencies,
-  ) {
-    // SQLite length counts code points; the existing contract uses JavaScript UTF-16 length (including emoji).
-    db.function("wi_utf16_length", { deterministic: true }, (value) => (typeof value === "string" ? value.length : 0));
-  }
+  ) {}
 
+  /** The fields the query selects or its view names; the whole Session when it does neither. */
   public read(input: SessionAgentReadQuery): SessionAgentReadResult {
-    const query = sessionDetailQuerySchema.parse(input);
-    return runReadTransaction(this.db, () => this.readInSnapshot(query));
+    const projected = input.view !== undefined || input.select !== undefined;
+    const query = projected || input.knownRevision !== undefined ? sessionDetailQuerySchema.parse(input) : input;
+    return runReadTransaction(this.db, () => {
+      const found = this.detailInSnapshot(query.sessionId);
+      if ("outcome" in found) return found;
+      const { detail } = found;
+      // The revision is always that of the whole detail, whatever this read projects.
+      const full = toAgentSessionDetail(detail);
+      const { revision } = full.session;
+      if (sameSessionRevision(query.knownRevision, revision)) return sessionUnchanged(full.session, revision);
+      if (projected) return this.projected(query, detail, full);
+      return query.includeRawSnapshots ? { ...full, rawSnapshots: detail.rawSnapshots } : full;
+    });
   }
 
-  private readInSnapshot(query: SessionAgentReadQuery): SessionAgentReadResult {
-    const identity = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(query.sessionId) as
+  private detailInSnapshot(
+    sessionId: string,
+  ): { detail: SessionDetail } | SessionNotFoundResult | Refusal<{ sessionId: string }> {
+    const notFound: SessionNotFoundResult = { outcome: "not_found", sessionId, reason: "Session does not exist." };
+    const identity = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
       { project_id: string } | undefined;
-    if (!identity) return { outcome: "not_found", sessionId: query.sessionId, reason: "Session does not exist." };
+    if (!identity) return notFound;
     const decision = this.dependencies.checkProjectById(identity.project_id);
-    if (!decision.allowed || !decision.project) return refusal(decision, { sessionId: query.sessionId });
-    // Always derived from the full detail, whatever this read projects.
-    const full = this.dependencies.agentSessionDetail(query.sessionId);
-    if (!full) return { outcome: "not_found", sessionId: query.sessionId, reason: "Session does not exist." };
-    const { revision } = full.session;
-    if (sameSessionRevision(query.knownRevision, revision)) return sessionUnchanged(full.session, revision);
+    if (!decision.allowed || !decision.project) return refusal(decision, { sessionId });
+    const detail = this.dependencies.getSessionDetail(sessionId, decision.project);
+    return detail ? { detail } : notFound;
+  }
+
+  /** What of `detail` the query asks for; only what the detail does not hold as it is stored is read from the row. */
+  private projected(
+    query: SessionAgentReadQuery,
+    detail: SessionDetail,
+    full: SessionDetailResult,
+  ): SessionProjectionResult {
     const fields = fieldsFor(query);
     const selected = new Set(fields);
     // Every SQL fragment here is a developer-owned constant; only ids are bound from input.
@@ -276,7 +276,7 @@ export class SessionAgentReadService {
         completedAt: row.completed_at,
         ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
         ...(row.voided_at ? { voided: { at: row.voided_at, reason: row.void_reason ?? "" } } : {}),
-        revision,
+        revision: full.session.revision,
         ...(full.session.writeRevision ? { writeRevision: full.session.writeRevision } : {}),
       },
     };
@@ -329,45 +329,15 @@ export class SessionAgentReadService {
           )
           .all(query.sessionId) as SessionDecisionDbRow[]
       ).map(toSessionDecision);
-    if (selected.has("links")) result.links = this.dependencies.getSessionLinks(query.sessionId);
-    if (selected.has("verificationHistory"))
-      result.verificationHistory = (
-        this.db.prepare(SESSION_PART_SQL.verificationHistory).all(query.sessionId) as VerificationUpdateRow[]
-      ).map(toVerificationUpdate);
-    if (selected.has("voidHistory"))
-      result.voidHistory = (this.db.prepare(SESSION_PART_SQL.voidHistory).all(query.sessionId) as VoidAuditRow[]).map(
-        toVoidAudit,
-      );
-    if (selected.has("events"))
-      result.events = (this.db.prepare(SESSION_PART_SQL.events).all(query.sessionId) as EventRow[]).map(toEvent);
-    if (selected.has("evidence"))
-      result.evidence = (this.db.prepare(SESSION_PART_SQL.evidence).all(query.sessionId) as EvidenceRow[]).map(
-        toEvidence,
-      );
+    if (selected.has("links")) result.links = full.links;
+    if (selected.has("verificationHistory")) result.verificationHistory = full.verificationHistory;
+    if (selected.has("voidHistory")) result.voidHistory = full.voidHistory;
+    if (selected.has("events")) result.events = full.events;
+    if (selected.has("evidence")) result.evidence = full.evidence;
     if (selected.has("knowledge")) Object.assign(result, knowledgePart(full));
-    if (selected.has("diagrams")) result.diagrams = this.dependencies.listDiagrams(query.sessionId);
-    if (selected.has("rawSnapshots")) {
-      if (query.includeRawSnapshots)
-        result.rawSnapshots = (
-          this.db.prepare(SESSION_PART_SQL.rawSnapshots).all(query.sessionId) as SnapshotRow[]
-        ).map(toSnapshot);
-      else
-        result.rawSnapshots = (
-          this.db
-            .prepare(
-              "SELECT id, session_id, project_id, kind, source_path, captured_at, wi_utf16_length(content) AS content_length FROM raw_snapshots WHERE session_id = ? ORDER BY captured_at ASC",
-            )
-            .all(query.sessionId) as Array<Omit<SnapshotRow, "content"> & { content_length: number }>
-        ).map((row) => ({
-          id: row.id,
-          sessionId: row.session_id,
-          projectId: row.project_id,
-          kind: row.kind,
-          ...(row.source_path ? { sourcePath: row.source_path } : {}),
-          capturedAt: row.captured_at,
-          contentLength: row.content_length,
-        }));
-    }
+    if (selected.has("diagrams")) result.diagrams = full.diagrams;
+    if (selected.has("rawSnapshots"))
+      result.rawSnapshots = query.includeRawSnapshots ? detail.rawSnapshots : full.rawSnapshots;
     result.projection.unavailableFields = fields.filter((field) => unavailable.has(field));
     return result;
   }
