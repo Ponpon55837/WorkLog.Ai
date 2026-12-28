@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const TEXT = "Prune.",
   AUTO = "agent_autonomous",
@@ -19,7 +20,7 @@ const open = (): any => {
   stores.push(s);
   return s;
 };
-const all = (s: any): any => s.exportProjectData({ type: "all" });
+const all = (s: any): any => s.exportProjectData(everyProject(s));
 function machine() {
   const root = mkdtempSync(join(tmpdir(), "wi-import-state-"));
   dirs.push(root);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { isStampColumn } from "./stamp-invariant.js";
+import { everyProject } from "./every-project.js";
 
 /** About 8.3 KiB per Session (a long summary and 13 work events), so 2,120 Sessions make about 17.5 MiB. */
 export function writeSyntheticProjectExport(
@@ -43,7 +44,7 @@ export function writeSyntheticProjectExport(
     insertSyntheticSessions(databasePath, sessionCount);
     const store = new WorkIntelligenceStore(databasePath);
     try {
-      return store.writeProjectDataExport({ type: "all" }, target);
+      return store.writeProjectDataExport(everyProject(store), target);
     } finally {
       store.close();
     }

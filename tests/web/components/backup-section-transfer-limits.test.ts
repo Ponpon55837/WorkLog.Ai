@@ -55,7 +55,7 @@ describe("a file with kinds an import leaves out", () => {
         Response.json({
           outcome: "project_data_import_staged",
           stagingId: "staged-1",
-          header: { scope: { type: "all" }, projects: [] },
+          header: { scope: { projectIds: [] }, projects: [] },
           preview: {
             selectedProjects: [],
             additions: counts,
@@ -91,7 +91,7 @@ describe("data transfer refusals on the backup page", () => {
   });
 
   it("shows what the API says about an export over an import limit", async () => {
-    const html = await renderAfter((store) => store.exportProjectData({ type: "project", projectId: "project-1" }));
+    const html = await renderAfter((store) => store.exportProjectData({ projectIds: ["project-1"] }));
 
     expect(html).toContain(EXPORT_REFUSAL);
     expect(html).not.toContain(t("format.theDataExceedsTheSize"));

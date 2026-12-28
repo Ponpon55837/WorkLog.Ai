@@ -7,6 +7,7 @@ import type { ProjectDataExport, ProjectDataImportResult, ProjectDataRow } from 
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659: two stored texts of a Knowledge page's sections are the same page when its readers see the same sections,
 // whatever the order of their keys. Synthetic data only.
@@ -48,7 +49,7 @@ beforeAll(() => {
   const { store, sessionIds } = seedProjectDataWorld(directory);
   stores.push(store);
   session = sessionIds[0][0]!;
-  world = store.exportProjectData({ type: "all" });
+  world = store.exportProjectData(everyProject(store));
 });
 
 afterAll(() => {

@@ -19,6 +19,7 @@ import { buildProjections } from "../helpers/build-projections.js";
 import { IMPORT_PATHS } from "../helpers/import-paths.js";
 import { expectProjectionsMatchFacts } from "../helpers/projection-truth.js";
 import { lockTestFolder, removeLockTestFolder, withoutWriteAccessTo } from "../helpers/without-write-access.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const REPOSITORY = resolve(import.meta.dirname, "../..");
 const WORKER = join(REPOSITORY, "tests/helpers/import-process-worker.ts");
@@ -197,7 +198,7 @@ describe("permanent deletion", () => {
     const w = world();
     // The product's export refuses a list it cannot read, so the unreadable row is mended first.
     w.db.prepare("UPDATE sessions SET changed_files_json = '[\"src/c.ts\"]' WHERE id = ?").run(w.broken);
-    const bundle = JSON.parse(JSON.stringify(w.store.exportProjectData({ type: "project", projectId: w.one.id })));
+    const bundle = JSON.parse(JSON.stringify(w.store.exportProjectData({ projectIds: [w.one.id] })));
     const [deleted] = deletion.remove(w);
     w.store.importProjectData({ bundle });
     buildProjections(w.store);
@@ -242,7 +243,7 @@ describe("export", () => {
     buildProjections(w.store);
     fallBehind(w);
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T00:00:00.000Z") });
-    const exported = () => JSON.stringify(w.store.exportProjectData({ type: "all" }));
+    const exported = () => JSON.stringify(w.store.exportProjectData(everyProject(w.store)));
     const behind = exported();
     const carried = Object.keys((JSON.parse(behind) as { tables: object }).tables);
     expect(carried.filter((table) => (DERIVED_TABLES as readonly string[]).includes(table))).toEqual([]);
@@ -354,7 +355,7 @@ describe("an import by a process that ends before any slice", () => {
     const source = world();
     source.db.prepare("UPDATE sessions SET changed_files_json = '[\"src/c.ts\"]' WHERE id = ?").run(source.broken);
     const bundle = join(source.directory, "bundle.json");
-    writeFileSync(bundle, JSON.stringify(source.store.exportProjectData({ type: "all" })));
+    writeFileSync(bundle, JSON.stringify(source.store.exportProjectData(everyProject(source.store))));
     const destination = world();
     shut(destination.store);
     return { bundle, destination };

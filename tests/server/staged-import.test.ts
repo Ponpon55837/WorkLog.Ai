@@ -21,6 +21,7 @@ import {
   StagedImportError,
   StagedImports,
 } from "../../apps/server/src/staged-imports.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -55,7 +56,7 @@ function syntheticExport(root: string): string {
       summary: "Synthetic Session for the staged import.",
     });
   }
-  return JSON.stringify(source.exportProjectData({ type: "all" }));
+  return JSON.stringify(source.exportProjectData(everyProject(source)));
 }
 
 async function startApi(
@@ -115,14 +116,14 @@ function sharedSessionExports(root: string): SharedSessionExports {
   mkdirSync(projectRoot);
   const project = source.addProject("Shared project", projectRoot);
   source.updateProject(project.id, { status: "tracked" });
-  const projectOnly = source.exportProjectData({ type: "all" });
+  const projectOnly = source.exportProjectData(everyProject(source));
   source.finalizeSession({
     projectRoot,
     idempotencyKey: "shared-session",
     title: "Shared Session",
     summary: "First version of the summary.",
   });
-  const v1 = source.exportProjectData({ type: "all" });
+  const v1 = source.exportProjectData(everyProject(source));
   const v2 = structuredClone(v1);
   const session = v2.tables.sessions[0]!;
   session.summary = "Second version of the summary.";
@@ -132,7 +133,7 @@ function sharedSessionExports(root: string): SharedSessionExports {
 }
 
 function sessionSummaries(store: WorkIntelligenceStore): string[] {
-  return store.exportProjectData({ type: "all" }).tables.sessions.map((row) => String(row.summary));
+  return store.exportProjectData(everyProject(store)).tables.sessions.map((row) => String(row.summary));
 }
 
 function importDirect(store: WorkIntelligenceStore, bundle: ProjectDataExport): ProjectDataImportResult {
@@ -217,7 +218,7 @@ describe("a client that leaves while its upload is inspected", () => {
       inspectStagedProjectDataImport: async () => {
         started();
         await gate;
-        return { header: { scope: { type: "all" }, projects: [] }, preview: {} };
+        return { header: { scope: { projectIds: [] }, projects: [] }, preview: {} };
       },
     } as unknown as NonNullable<ApiHandlerOptions["backgroundStore"]>;
     const handler = createApiHandler(store, { transferRoot: root, backgroundStore });
@@ -387,7 +388,9 @@ describe("staged import over HTTP", () => {
     expect(staged.status).toBe(201);
     expect(staged.body.stagingId).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(Date.parse(staged.body.expiresAt)).toBeGreaterThan(Date.now());
-    expect(staged.body.header.scope).toEqual({ type: "all" });
+    expect(staged.body.header.scope).toEqual({
+      projectIds: staged.body.header.projects.map((project) => project.id).sort(),
+    });
     expect(staged.body.header.projects.map((project) => project.name).sort()).toEqual(["Staged alpha", "Staged beta"]);
     expect(staged.body.preview).toMatchObject({ outcome: "project_data_import_preview", strategy: "merge" });
     expect(staged.body.preview.additions.sessions).toBe(2);

@@ -57,7 +57,7 @@ describe("#662 confirmation", () => {
 
     tick();
     b.store.importProjectData({
-      bundle: a.store.exportProjectData({ type: "project", projectId: shared.id }),
+      bundle: a.store.exportProjectData({ projectIds: [shared.id] }),
       remap: [{ from: shared.root, to: rootOnB }],
       strategy: "newer-wins",
     });
@@ -79,7 +79,7 @@ describe("#662 confirmation", () => {
 
     tick();
     a.store.importProjectData({
-      bundle: b.store.exportProjectData({ type: "project", projectId: shared.id }),
+      bundle: b.store.exportProjectData({ projectIds: [shared.id] }),
       strategy: "newer-wins",
     });
     const listed = a.store.searchKnowledge({ projectRoot: shared.root, status: "active", limit: 10 });

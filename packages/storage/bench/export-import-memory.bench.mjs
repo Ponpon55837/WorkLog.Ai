@@ -248,11 +248,13 @@ async function oneRun() {
     const exportServer = await startServer(databasePath, directory, "export");
     let exported;
     try {
+      const projects = await (await fetch(`${exportServer.base}/api/projects`)).json();
+      const projectIds = projects.map((project) => project.id);
       exported = await phases(exportServer, directory, async () => {
         const response = await fetch(`${exportServer.base}/api/export`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ scope: "all" }),
+          body: JSON.stringify({ projectIds }),
         });
         if (!response.ok) throw new Error(`Export failed: ${response.status} ${await response.text()}`);
         return Buffer.from(await response.arrayBuffer());

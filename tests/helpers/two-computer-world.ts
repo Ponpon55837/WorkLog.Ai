@@ -243,10 +243,7 @@ export class World {
         return;
       }
       case "export":
-        this.bundles.set(
-          first,
-          JSON.stringify(store.exportProjectData({ type: "project", projectId: this.projectId })),
-        );
+        this.bundles.set(first, JSON.stringify(store.exportProjectData({ projectIds: [this.projectId] })));
         return;
       case "import": {
         const bundle = JSON.parse(this.bundles.get(first)!);

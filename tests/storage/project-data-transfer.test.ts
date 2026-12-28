@@ -27,6 +27,7 @@ import { ValidatedProjectDataImport } from "../../packages/storage/src/project-d
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -484,7 +485,7 @@ function seedCleanupReview(
 describe("portable project data transfer", () => {
   it("imports 5,000 sessions and 50,000 events with a bounded number of statements per row", async () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const baseSession = bundle.tables.sessions[0];
     const baseEvent = bundle.tables.work_events[0];
     if (!baseSession || !baseEvent) {
@@ -545,7 +546,7 @@ describe("portable project data transfer", () => {
       db.close();
     }
 
-    const largeBundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const largeBundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const destination = new WorkIntelligenceStore(":memory:");
     stores.push(destination);
     const beforeImport = destination.getChangeToken();
@@ -576,7 +577,7 @@ describe("portable project data transfer", () => {
     mkdirSync(secondRoot);
     const second = source.store.addProject("Second portable project", secondRoot);
     source.store.updateProject(second.id, { status: "tracked" });
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const baseSession = bundle.tables.sessions[0];
     const baseEvent = bundle.tables.work_events[0];
     if (!baseSession || !baseEvent) throw new Error("The fixture needs a Session and work event template.");
@@ -624,8 +625,8 @@ describe("portable project data transfer", () => {
       }
     };
 
-    const all = source.store.exportProjectData({ type: "all" });
-    const single = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const all = source.store.exportProjectData(everyProject(source.store));
+    const single = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(all.tables.work_events.map((event) => String(event.id))).toEqual(reference());
     expect(single.tables.work_events.map((event) => String(event.id))).toEqual(reference(source.projectId));
     expect(all.tables.work_events.length).toBeGreaterThan(single.tables.work_events.length);
@@ -636,7 +637,7 @@ describe("portable project data transfer", () => {
 
   it("round-trips project data, pauses new projects, re-indexes search state, and stays idempotent while open", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
     expect(bundle.tables.session_links).toHaveLength(1);
     expect(bundle.tables.session_decisions).toHaveLength(2);
@@ -684,7 +685,7 @@ describe("portable project data transfer", () => {
     expect(destination.listProjects()).toMatchObject([
       { id: source.projectId, rootPath: storedRoot, status: "paused" },
     ]);
-    const imported = destination.exportProjectData({ type: "all" });
+    const imported = destination.exportProjectData(everyProject(destination));
     const expected = structuredClone(bundle.tables);
     const project = expected.projects[0];
     if (!project) {
@@ -762,7 +763,7 @@ describe("portable project data transfer", () => {
     }
     seedCleanupReview(source.store, otherProject.id, otherSource.session.id, otherEvidence.session.id, "cleanup-other");
 
-    const bundle = source.store.exportProjectData({ type: "all" });
+    const bundle = source.store.exportProjectData(everyProject(source.store));
     expect(bundle.tables.outstanding_cleanup_requests).toHaveLength(2);
     expect(bundle.tables.outstanding_cleanup_submissions).toHaveLength(2);
     expect(bundle.tables.outstanding_cleanup_request_items).toHaveLength(2);
@@ -805,7 +806,7 @@ describe("portable project data transfer", () => {
       outstanding_cleanup_proposal_evidence: 1,
     });
     destination.importProjectData(importInput);
-    const imported = destination.exportProjectData({ type: "project", projectId: existingProject.id });
+    const imported = destination.exportProjectData({ projectIds: [existingProject.id] });
     expect(imported.tables.outstanding_cleanup_requests[0]?.project_id).toBe(existingProject.id);
     expect(imported.tables.outstanding_cleanup_request_items[0]).toMatchObject({
       item_id: bundle.tables.outstanding_cleanup_request_items.find((item) => item.project_id === source.projectId)
@@ -878,7 +879,7 @@ describe("portable project data transfer", () => {
       }).outcome,
     ).toBe("outstanding_cleanup_proposals_submitted");
 
-    const bundle = source.exportProjectData({ type: "all" });
+    const bundle = source.exportProjectData(everyProject(source));
     const destination = new WorkIntelligenceStore(":memory:");
     stores.push(destination);
     const preview = destination.previewProjectDataImport({ bundle });
@@ -889,7 +890,7 @@ describe("portable project data transfer", () => {
       outstanding_cleanup_proposal_evidence: 1,
     });
     destination.importProjectData({ bundle });
-    const imported = destination.exportProjectData({ type: "all" });
+    const imported = destination.exportProjectData(everyProject(destination));
     expect(imported.tables.outstanding_cleanup_proposals).toHaveLength(1);
     expect(imported.tables.outstanding_cleanup_proposal_evidence).toHaveLength(1);
     expect(imported.tables.outstanding_item_events.filter((event) => event.cleanup_proposal_id)).toHaveLength(1);
@@ -899,7 +900,7 @@ describe("portable project data transfer", () => {
   it("closes an old file's unapplied cleanup review on import, as schema 43 does", () => {
     const source = createSource();
     seedCleanupReview(source.store, source.projectId, source.sessionIds[0], source.sessionIds[1], "cleanup-legacy");
-    const bundle = source.store.exportProjectData({ type: "all" });
+    const bundle = source.store.exportProjectData(everyProject(source.store));
     expect(bundle.tables.outstanding_cleanup_requests[0]?.status).toBe("awaiting_review");
     expect(bundle.tables.outstanding_cleanup_proposals[0]?.review_status).toBe("pending");
 
@@ -909,7 +910,7 @@ describe("portable project data transfer", () => {
     expect(total(preview.conflicts)).toBe(0);
     destination.importProjectData({ bundle });
 
-    const imported = destination.exportProjectData({ type: "all" });
+    const imported = destination.exportProjectData(everyProject(destination));
     expect(imported.tables.outstanding_cleanup_requests[0]).toMatchObject({
       status: "completed",
       completed_at: "2026-09-22T12:00:00.000Z",
@@ -931,7 +932,7 @@ describe("portable project data transfer", () => {
   it("keeps a cleanup acceptance made on another machine from aborting the import", () => {
     const source = createSource();
     seedCleanupReview(source.store, source.projectId, source.sessionIds[0], source.sessionIds[1], "cleanup-sync");
-    const legacy = source.store.exportProjectData({ type: "all" });
+    const legacy = source.store.exportProjectData(everyProject(source.store));
 
     const db = new DatabaseSync(source.store.databasePath);
     try {
@@ -966,20 +967,20 @@ describe("portable project data transfer", () => {
     } finally {
       db.close();
     }
-    const accepted = source.store.exportProjectData({ type: "all" });
+    const accepted = source.store.exportProjectData(everyProject(source.store));
 
     for (const strategy of ["merge", "newer-wins"] as const) {
       const destination = new WorkIntelligenceStore(":memory:");
       stores.push(destination);
       destination.importProjectData({ bundle: legacy });
       expect(
-        destination.exportProjectData({ type: "all" }).tables.outstanding_cleanup_proposals[0]?.review_status,
+        destination.exportProjectData(everyProject(destination)).tables.outstanding_cleanup_proposals[0]?.review_status,
       ).toBe("rejected");
 
       const input = { bundle: accepted, strategy };
       const preview = destination.previewProjectDataImport(input);
       expect(destination.importProjectData(input).changed).toBe(preview.writesData);
-      const result = destination.exportProjectData({ type: "all" });
+      const result = destination.exportProjectData(everyProject(destination));
       const events = result.tables.outstanding_item_events.filter((event) => event.id === "cleanup-sync-event");
       if (strategy === "newer-wins") {
         expect(result.tables.outstanding_cleanup_proposals[0]?.review_status).toBe("accepted");
@@ -1058,7 +1059,7 @@ describe("portable project data transfer", () => {
       "cleanup-main-second",
     );
 
-    const bundle = source.store.exportProjectData({ type: "all" });
+    const bundle = source.store.exportProjectData(everyProject(source.store));
     const mainRequest = bundle.tables.outstanding_cleanup_requests.find(
       (request) => request.project_id === source.projectId,
     );
@@ -1288,7 +1289,7 @@ describe("portable project data transfer", () => {
     } finally {
       sourceDb.close();
     }
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const confirmedRow = bundle.tables.sessions.find((session) => session.id === source.sessionIds[0]);
     expect(confirmedRow?.changed_files_confirmed).toBe(1);
 
@@ -1327,7 +1328,7 @@ describe("portable project data transfer", () => {
       { relation: "possible_duplicate", type: "knowledge", id: "knowledge-1", status: "active", score: 0.42 },
     ]);
     runSql(source.store, "UPDATE knowledge_candidates SET overlaps_json = ? WHERE id = 'candidate-1'", advisory);
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(bundle.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
     expect(bundle.tables.knowledge_candidates[0]?.overlaps_json).toBe(advisory);
     const advisoryOf = (store: WorkIntelligenceStore) =>
@@ -1383,7 +1384,7 @@ describe("portable project data transfer", () => {
     } finally {
       sourceDb.close();
     }
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const exported = bundle.tables.sessions.find((session) => session.id === source.sessionIds[0]);
     expect(exported).toMatchObject({ agent_client: "fiction-client", agent_model: "fiction-model-1" });
 
@@ -1414,7 +1415,7 @@ describe("portable project data transfer", () => {
     const [withGaps, withoutGaps] = source.sessionIds;
     source.store.updateSessionVerification(withGaps, { status: "passed", gaps: ["實機未測"] }, "web");
     source.store.updateSessionVerification(withoutGaps, { status: "passed", gaps: [] }, "web");
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
 
     const current = new WorkIntelligenceStore(join(source.root, "gaps-current.sqlite"));
@@ -1454,7 +1455,7 @@ describe("portable project data transfer", () => {
       sourceDb.close();
     }
 
-    const exported = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const exported = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(JSON.stringify(exported)).not.toContain(exportToken);
     expect(exported.tables.sessions.find((session) => session.id === source.sessionIds[0])?.redaction_count).toBe(4);
 
@@ -1472,7 +1473,7 @@ describe("portable project data transfer", () => {
     stores.push(destination);
     const imported = destination.importProjectData({ bundle: contaminated, remap: [] });
     expect(imported.redactions).toMatchObject({ total: 2, byKind: { openai_token: 2 } });
-    const importedBundle = destination.exportProjectData({ type: "all" });
+    const importedBundle = destination.exportProjectData(everyProject(destination));
     expect(JSON.stringify(importedBundle)).not.toContain(importToken);
     expect(importedBundle.tables.sessions.find((item) => item.id === source.sessionIds[0])?.redaction_count).toBe(6);
   });
@@ -1491,7 +1492,7 @@ describe("portable project data transfer", () => {
     } finally {
       sourceDb.close();
     }
-    const masked = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const masked = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(JSON.stringify(masked)).not.toContain(token);
     expect(source.store.importProjectData({ bundle: masked, remap: [] }).conflicts.sessions).toBe(0);
 
@@ -1523,7 +1524,7 @@ describe("portable project data transfer", () => {
     const countOf = (bundle: ProjectDataExport): unknown =>
       bundle.tables.sessions.find((session) => session.id === source.sessionIds[0])?.redaction_count;
 
-    const first = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const first = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(JSON.stringify(first)).not.toContain("supersecretpw");
     const firstCount = countOf(first);
     expect(Number(firstCount)).toBeGreaterThan(0);
@@ -1532,7 +1533,7 @@ describe("portable project data transfer", () => {
     stores.push(destination);
     const imported = destination.importProjectData({ bundle: first, remap: [] });
     expect(imported.redactions?.total ?? 0).toBe(0);
-    const second = destination.exportProjectData({ type: "all" });
+    const second = destination.exportProjectData(everyProject(destination));
     expect(countOf(second)).toBe(firstCount);
   });
 
@@ -1552,7 +1553,7 @@ describe("portable project data transfer", () => {
       sourceDb.close();
     }
 
-    const exported = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const exported = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(JSON.stringify(exported)).not.toContain(token);
     expect(exported.tables.outstanding_cleanup_request_items[0]?.text).not.toBe(token);
     expect(exported.tables.outstanding_cleanup_proposals[0]?.reason).not.toBe(token);
@@ -1570,7 +1571,7 @@ describe("portable project data transfer", () => {
     const importedRedactions = imported.redactions;
     if (!importedRedactions) throw new Error("Expected the import redaction summary.");
     expect(importedRedactions.total).toBe(2);
-    const importedBundle = destination.exportProjectData({ type: "all" });
+    const importedBundle = destination.exportProjectData(everyProject(destination));
     expect(JSON.stringify(importedBundle)).not.toContain(token);
     expect(importedBundle.tables.sessions.find((session) => session.id === source.sessionIds[0])?.redaction_count).toBe(
       4,
@@ -1582,7 +1583,7 @@ describe("portable project data transfer", () => {
     const secondRoot = join(source.root, "second-project");
     mkdirSync(secondRoot);
     source.store.addProject("Second project", secondRoot);
-    const bundle = source.store.exportProjectData({ type: "all" });
+    const bundle = source.store.exportProjectData(everyProject(source.store));
     const destination = new WorkIntelligenceStore(":memory:");
     stores.push(destination);
 
@@ -1595,7 +1596,7 @@ describe("portable project data transfer", () => {
 
   it("matches an existing project by its remapped root without changing its status", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const existingRoot = join(source.root, "existing-project-location");
     const destination = new WorkIntelligenceStore(":memory:");
     stores.push(destination);
@@ -1623,7 +1624,7 @@ describe("portable project data transfer", () => {
 
   it("reports ID and idempotency-key conflicts without overwriting existing rows", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const targetRoot = join(source.root, "conflict.sqlite");
     const destination = new WorkIntelligenceStore(targetRoot);
     stores.push(destination);
@@ -1661,7 +1662,7 @@ describe("portable project data transfer", () => {
 
   it("reuses the local root when the same project ID already exists under a different root", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const project = bundle.tables.projects[0];
     if (!project) {
       throw new Error("The fixture should contain a project.");
@@ -1706,7 +1707,7 @@ describe("portable project data transfer", () => {
 
   it("treats Windows handoff paths that differ only in case or separators as the same path", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const windowsRoot = "C:\\Users\\Dev\\Portable";
     const targetRoot = join(source.root, "windows-paths.sqlite");
     const destination = new WorkIntelligenceStore(targetRoot);
@@ -1724,7 +1725,7 @@ describe("portable project data transfer", () => {
 
   it("still reports a handoff path that really points elsewhere as a path conflict", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const destination = new WorkIntelligenceStore(join(source.root, "moved-handoff.sqlite"));
     stores.push(destination);
     destination.importProjectData({ bundle });
@@ -1738,7 +1739,7 @@ describe("portable project data transfer", () => {
 
   it("rejects supersedes and link references that are outside the selected scope", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const knowledge = bundle.tables.knowledge[1];
     const link = bundle.tables.session_links[0];
     if (!knowledge || !link) {
@@ -1769,7 +1770,7 @@ describe("portable project data transfer", () => {
     const secondRoot = join(source.root, "event-project-mismatch");
     mkdirSync(secondRoot);
     const secondProject = source.store.addProject("Synthetic other project", secondRoot);
-    const bundle = source.store.exportProjectData({ type: "all" });
+    const bundle = source.store.exportProjectData(everyProject(source.store));
     const event = bundle.tables.outstanding_item_events[0];
     if (!event) throw new Error("Expected the synthetic outstanding item audit event.");
     event.project_id = secondProject.id;
@@ -1789,7 +1790,7 @@ describe("portable project data transfer", () => {
 
   it("rolls back the entire import if a row fails during the transaction", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const targetRoot = join(source.root, "rollback.sqlite");
     const destination = new WorkIntelligenceStore(targetRoot);
     stores.push(destination);
@@ -1812,7 +1813,7 @@ describe("portable project data transfer", () => {
 
   it("rejects unsupported schema versions and malformed row values", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const destination = new WorkIntelligenceStore(":memory:");
     stores.push(destination);
 
@@ -1840,7 +1841,7 @@ describe("portable project data transfer", () => {
 
   it("requires absolute paths for portable import remapping", () => {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
 
     expect(
       projectDataImportInputSchema.safeParse({ bundle, remap: [{ from: "/old/projects", to: "new/projects" }] })
@@ -1925,7 +1926,7 @@ function createTwoMachines() {
   const machineB = new WorkIntelligenceStore(join(machineA.root, "machine-b.sqlite"));
   stores.push(machineB);
   machineB.importProjectData({
-    bundle: machineA.store.exportProjectData({ type: "project", projectId: machineA.projectId }),
+    bundle: machineA.store.exportProjectData({ projectIds: [machineA.projectId] }),
     remap: [{ from: machineARoot, to: machineBRoot }],
   });
   machineB.updateProject(machineA.projectId, { status: "tracked" });
@@ -2016,8 +2017,8 @@ describe("two-machine portable sync", () => {
   it("merges two machines' independent work both ways with newer-wins and no conflicts", () => {
     const setup = createTwoMachines();
     const { machineA, machineB, pageId } = setup;
-    const exportA = machineA.store.exportProjectData({ type: "project", projectId: machineA.projectId });
-    const exportB = machineB.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const exportA = machineA.store.exportProjectData({ projectIds: [machineA.projectId] });
+    const exportB = machineB.exportProjectData({ projectIds: [machineA.projectId] });
 
     const intoA = { bundle: exportB, strategy: "newer-wins" as const };
     const previewA = machineA.store.previewProjectDataImport(intoA);
@@ -2060,7 +2061,7 @@ describe("two-machine portable sync", () => {
     expect(readRows(machineB, "SELECT root_path FROM projects")).toEqual([{ root_path: setup.machineBRoot }]);
 
     const settled = machineB.previewProjectDataImport({
-      bundle: machineA.store.exportProjectData({ type: "project", projectId: machineA.projectId }),
+      bundle: machineA.store.exportProjectData({ projectIds: [machineA.projectId] }),
       strategy: "newer-wins",
     });
     expect(total(settled.conflicts)).toBe(0);
@@ -2071,7 +2072,7 @@ describe("two-machine portable sync", () => {
 
   it("keeps local rows that are newer and never overwrites them with an older imported copy", () => {
     const { machineA, machineB, secondSessionId } = createTwoMachines();
-    const exportA = machineA.store.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const exportA = machineA.store.exportProjectData({ projectIds: [machineA.projectId] });
 
     const preview = machineB.previewProjectDataImport({ bundle: exportA, strategy: "newer-wins" });
     expect(preview.keptLocal.sessions).toBe(1);
@@ -2081,7 +2082,7 @@ describe("two-machine portable sync", () => {
 
   it("merge mode reports newer imported rows by reason without blocking new child rows", () => {
     const { machineA, machineB, onlyOnB, pageId } = createTwoMachines();
-    const exportB = machineB.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const exportB = machineB.exportProjectData({ projectIds: [machineA.projectId] });
 
     const preview = machineA.store.previewProjectDataImport({ bundle: exportB });
     expect(preview.strategy).toBe("merge");
@@ -2107,7 +2108,7 @@ describe("two-machine portable sync", () => {
     const token = `gho_${"C".repeat(36)}`;
     const [firstSessionId] = machineA.sessionIds;
     runSql(machineA.store, "UPDATE sessions SET summary = ? WHERE id = ?", `摘要 ${token}`, firstSessionId);
-    const bundle = machineA.store.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const bundle = machineA.store.exportProjectData({ projectIds: [machineA.projectId] });
     const machineB = new WorkIntelligenceStore(join(machineA.root, "derived.sqlite"));
     stores.push(machineB);
     machineB.importProjectData({ bundle });
@@ -2129,7 +2130,7 @@ describe("two-machine portable sync", () => {
     );
 
     const preview = machineB.previewProjectDataImport({
-      bundle: machineA.store.exportProjectData({ type: "project", projectId: machineA.projectId }),
+      bundle: machineA.store.exportProjectData({ projectIds: [machineA.projectId] }),
     });
     expect(total(preview.conflicts)).toBe(0);
     expect(preview.skipped.sessions).toBe(2);
@@ -2140,7 +2141,7 @@ describe("two-machine portable sync", () => {
 
   it("renumbers colliding page versions that arrive in the same file and keeps the counter in sync", () => {
     const { machineA, machineB, pageId } = createTwoMachines();
-    const exportB = machineB.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const exportB = machineB.exportProjectData({ projectIds: [machineA.projectId] });
     const duplicate = exportB.tables.knowledge_page_versions.find((version) => version.id === "page-v2-b");
     if (!duplicate) throw new Error("Expected machine B's page version.");
     exportB.tables.knowledge_page_versions.push({
@@ -2170,7 +2171,7 @@ describe("two-machine portable sync", () => {
 
   it("refuses a newer-wins update that would take another row's unique key", () => {
     const { machineA, machineB, secondSessionId } = createTwoMachines();
-    const exportB = machineB.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const exportB = machineB.exportProjectData({ projectIds: [machineA.projectId] });
     const session = exportB.tables.sessions.find((item) => item.id === secondSessionId);
     if (!session) throw new Error("Expected the second Session.");
     session.idempotency_key = "machine-a-only";
@@ -2187,7 +2188,7 @@ describe("two-machine portable sync", () => {
 
   it("never overwrites append-only history or the local project row, even with newer-wins", () => {
     const { machineA, machineB, firstSessionId } = createTwoMachines();
-    const exportB = machineB.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const exportB = machineB.exportProjectData({ projectIds: [machineA.projectId] });
     const event = exportB.tables.work_events.find((item) => item.session_id === firstSessionId);
     const project = exportB.tables.projects[0];
     if (!event || !project) throw new Error("Expected a work event and the project.");
@@ -2210,7 +2211,7 @@ describe("two-machine portable sync", () => {
 
   it("rejects an unknown import strategy", () => {
     const { machineA } = createTwoMachines();
-    const bundle = machineA.store.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const bundle = machineA.store.exportProjectData({ projectIds: [machineA.projectId] });
     expect(projectDataImportInputSchema.safeParse({ bundle, strategy: "overwrite" }).success).toBe(false);
     expect(() =>
       machineA.store.previewProjectDataImport({ bundle, strategy: "overwrite" } as unknown as Parameters<
@@ -2241,7 +2242,7 @@ describe("import preview root spelling", () => {
     const destination = new WorkIntelligenceStore(":memory:");
     try {
       const project = source.addProject("Spelling fixture", "/synthetic/spelling-fixture");
-      const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+      const bundle = source.exportProjectData({ projectIds: [project.id] });
       bundle.tables.projects[0]!.root_path = "D:\\Old Machine\\Round6-Alpha";
       const mapped = destination.previewProjectDataImport({
         bundle,
@@ -2278,7 +2279,7 @@ describe("imported project root storage", () => {
     const destination = new WorkIntelligenceStore(":memory:");
     try {
       const project = source.addProject("Stored root fixture", "/synthetic/stored-root-fixture");
-      const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+      const bundle = source.exportProjectData({ projectIds: [project.id] });
       const windows = process.platform === "win32";
       const picked = windows
         ? "E:\\New Machine\\scratch\\..\\Round6-Alpha\\"
@@ -2300,7 +2301,7 @@ describe("imported project root storage", () => {
     const destination = new WorkIntelligenceStore(":memory:");
     try {
       const project = source.addProject("Foreign root fixture", "/synthetic/foreign-root-fixture");
-      const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+      const bundle = source.exportProjectData({ projectIds: [project.id] });
       const foreign = process.platform === "win32" ? "/Users/Me/Round6-Alpha" : "D:\\Old Machine\\Round6-Alpha";
       bundle.tables.projects[0]!.root_path = foreign;
       destination.importProjectData({ bundle });
@@ -2321,7 +2322,7 @@ describe("newer-wins never moves a row to another project", () => {
   }
 
   function foreignCopy(store: WorkIntelligenceStore, projectId: string, root: string): ProjectDataExport {
-    const bundle = structuredClone(store.exportProjectData({ type: "project", projectId }));
+    const bundle = structuredClone(store.exportProjectData({ projectIds: [projectId] }));
     for (const rows of Object.values(bundle.tables)) {
       for (const item of rows) {
         if (item.project_id === projectId) item.project_id = FOREIGN_ID;
@@ -2331,7 +2332,7 @@ describe("newer-wins never moves a row to another project", () => {
     if (!project) throw new Error("Expected the project row.");
     project.id = FOREIGN_ID;
     project.root_path = root;
-    bundle.scope = { type: "project", projectId: FOREIGN_ID };
+    bundle.scope = { projectIds: [FOREIGN_ID] };
     return bundle;
   }
 
@@ -2379,13 +2380,13 @@ describe("newer-wins never moves a row to another project", () => {
   it("refuses to move a child row to another project through its own project_id", () => {
     const source = createSource();
     const [sessionId] = source.sessionIds;
-    const bundle = structuredClone(source.store.exportProjectData({ type: "project", projectId: source.projectId }));
+    const bundle = structuredClone(source.store.exportProjectData({ projectIds: [source.projectId] }));
     const foreign = structuredClone(bundle.tables.projects[0]);
     if (!foreign) throw new Error("Expected the project row.");
     foreign.id = FOREIGN_ID;
     foreign.root_path = join(source.root, "foreign-root");
     bundle.tables.projects.push(foreign);
-    bundle.scope = { type: "all" };
+    bundle.scope = { projectIds: bundle.tables.projects.map((item) => String(item.id)) };
     const evidence = bundle.tables.evidence.find((item) => item.id === "evidence-portable-1");
     if (!evidence) throw new Error("Expected the evidence row.");
     evidence.project_id = FOREIGN_ID;
@@ -2405,7 +2406,7 @@ describe("newer-wins never moves a row to another project", () => {
   it("refuses to re-parent a child row to another Session even inside the same project", () => {
     const source = createSource();
     const [firstId, secondId] = source.sessionIds;
-    const bundle = structuredClone(source.store.exportProjectData({ type: "project", projectId: source.projectId }));
+    const bundle = structuredClone(source.store.exportProjectData({ projectIds: [source.projectId] }));
     const item = bundle.tables.outstanding_items.find((entry) => entry.source_session_id === firstId);
     if (!item) throw new Error("Expected the outstanding item.");
     item.source_session_id = secondId as string;
@@ -2424,7 +2425,7 @@ describe("newer-wins never moves a row to another project", () => {
   it("does not attach new child rows of another project to a local Session absent from the file", () => {
     const source = createSource();
     const [sessionId] = source.sessionIds;
-    const base = structuredClone(source.store.exportProjectData({ type: "project", projectId: source.projectId }));
+    const base = structuredClone(source.store.exportProjectData({ projectIds: [source.projectId] }));
     const event = base.tables.work_events.find((item) => item.session_id === sessionId);
     const project = structuredClone(base.tables.projects[0]);
     if (!event || !project) throw new Error("Expected a work event and the project.");
@@ -2434,7 +2435,7 @@ describe("newer-wins never moves a row to another project", () => {
     for (const table of Object.keys(bundle.tables) as ProjectDataTable[]) bundle.tables[table] = [];
     bundle.tables.projects = [project];
     bundle.tables.work_events = [{ ...event, id: "foreign-work-event" }];
-    bundle.scope = { type: "all" };
+    bundle.scope = { projectIds: bundle.tables.projects.map((item) => String(item.id)) };
     const before = readRows(source.store, "SELECT COUNT(*) AS n FROM work_events WHERE session_id = ?", sessionId);
 
     for (const strategy of ["merge", "newer-wins"] as const) {
@@ -2475,7 +2476,7 @@ describe("newer-wins never moves a row to another project", () => {
   it("still applies a newer same-project Session under newer-wins", () => {
     const source = createSource();
     const [sessionId] = source.sessionIds;
-    const bundle = structuredClone(source.store.exportProjectData({ type: "project", projectId: source.projectId }));
+    const bundle = structuredClone(source.store.exportProjectData({ projectIds: [source.projectId] }));
     const session = bundle.tables.sessions.find((item) => item.id === sessionId);
     if (!session) throw new Error("Expected the Session.");
     session.summary = "同一專案的較新摘要。";
@@ -2516,7 +2517,7 @@ describe("deeply nested JSON columns in an import", () => {
   it.each([5_000, 50_000])("rejects %i levels in work_events.details_json with invalid_input", (levels) => {
     for (const leaf of ["plain text", `token ${SECRET}`]) {
       const source = createSource();
-      const bundle = structuredClone(source.store.exportProjectData({ type: "project", projectId: source.projectId }));
+      const bundle = structuredClone(source.store.exportProjectData({ projectIds: [source.projectId] }));
       const event = bundle.tables.work_events[0];
       if (!event) throw new Error("Expected a work event.");
       event.details_json = nestedArrayJson(levels, leaf);
@@ -2532,7 +2533,7 @@ describe("deeply nested JSON columns in an import", () => {
 
   it("accepts nesting at the limit and masks a secret inside it", () => {
     const source = createSource();
-    const bundle = structuredClone(source.store.exportProjectData({ type: "project", projectId: source.projectId }));
+    const bundle = structuredClone(source.store.exportProjectData({ projectIds: [source.projectId] }));
     const event = bundle.tables.work_events[0];
     if (!event) throw new Error("Expected a work event.");
     event.details_json = nestedArrayJson(MAX_STORED_JSON_DEPTH, `token ${SECRET}`);
@@ -2558,7 +2559,7 @@ describe("deeply nested JSON columns in an import", () => {
       );
     const importedCopy = (strategy: "merge" | "newer-wins") => {
       const source = createSource();
-      const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+      const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
       const local = new WorkIntelligenceStore(join(source.root, `replay-${strategy}.sqlite`));
       stores.push(local);
       local.importProjectData({ bundle, remap: [], strategy });
@@ -2605,14 +2606,14 @@ describe("deeply nested JSON columns in an import", () => {
 
     it("imports without conflicts both ways when only one machine ran the real prune", () => {
       const source = createSource();
-      const full = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+      const full = source.store.exportProjectData({ projectIds: [source.projectId] });
       const machineB = new WorkIntelligenceStore(join(source.root, "machine-b.sqlite"));
       stores.push(machineB);
       machineB.importProjectData({ bundle: full, remap: [] });
       const eightDaysLater = new Date(Date.parse("2026-09-21T11:09:01.000Z") + 8 * 24 * 60 * 60 * 1000);
       expect(source.store.pruneWorkSummaryUpdateHistory(eightDaysLater)).toBe(1);
-      const prunedBundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
-      const fullBundle = machineB.exportProjectData({ type: "project", projectId: source.projectId });
+      const prunedBundle = source.store.exportProjectData({ projectIds: [source.projectId] });
+      const fullBundle = machineB.exportProjectData({ projectIds: [source.projectId] });
       expect(updateOf(prunedBundle)?.resulting_work_summary_json).toBe("{}");
       expect(updateOf(fullBundle)?.resulting_work_summary_json).not.toBe("{}");
 
@@ -2695,12 +2696,11 @@ describe("knowledge page checked cursor across machines", () => {
     const machineB = new WorkIntelligenceStore(join(machineA.root, "machine-b.sqlite"));
     stores.push(machineB);
     machineB.importProjectData({
-      bundle: machineA.store.exportProjectData({ type: "project", projectId: machineA.projectId }),
+      bundle: machineA.store.exportProjectData({ projectIds: [machineA.projectId] }),
       remap: [{ from: machineARoot, to: machineBRoot }],
     });
     machineB.updateProject(machineA.projectId, { status: "tracked" });
-    const exportOf = (store: WorkIntelligenceStore) =>
-      store.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const exportOf = (store: WorkIntelligenceStore) => store.exportProjectData({ projectIds: [machineA.projectId] });
     const [first, second] = machineA.sessionIds;
     return { machineA, machineB, machineBRoot, first, second, exportOf };
   }
@@ -2880,7 +2880,7 @@ describe("page version order import planning", () => {
 
   it.each(ordered)("orders colliding page versions by created_at from %s", (_, read) => {
     const { machineA, machineB, pageId } = createTwoMachines();
-    const exportB = machineB.exportProjectData({ type: "project", projectId: machineA.projectId });
+    const exportB = machineB.exportProjectData({ projectIds: [machineA.projectId] });
 
     machineA.store.importProjectData(read(exportB, machineA.root));
 
@@ -2901,7 +2901,7 @@ describe("page version order import planning", () => {
 describe("session link import planning", () => {
   function linkedSource() {
     const source = createSource();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const link = bundle.tables.session_links[0];
     if (!link) throw new Error("Expected the exported link.");
     return { source, bundle, link };
@@ -2945,7 +2945,7 @@ describe("cleanup audit event import planning", () => {
       "cleanup-audit",
       true,
     );
-    const bundle = source.store.exportProjectData({ type: "all" });
+    const bundle = source.store.exportProjectData(everyProject(source.store));
     const destination = new WorkIntelligenceStore(":memory:");
     stores.push(destination);
 
@@ -3000,7 +3000,7 @@ describe("session content_updated_at transfer", () => {
   function pair() {
     const source = createSource();
     const id = source.sessionIds[0];
-    const first = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const first = source.store.exportProjectData({ projectIds: [source.projectId] });
     const target = new WorkIntelligenceStore(join(source.root, "target.sqlite"));
     stores.push(target);
     target.importProjectData({ bundle: first, remap: [] });
@@ -3034,7 +3034,7 @@ describe("session content_updated_at transfer", () => {
     setTimes(source.store, id, later(1), later(1));
     setTimes(target, id, later(2), contentTime(target, id));
     target.importProjectData(
-      read(source.store.exportProjectData({ type: "project", projectId: source.projectId }), "newer-wins", source.root),
+      read(source.store.exportProjectData({ projectIds: [source.projectId] }), "newer-wins", source.root),
     );
     expect(target.getSessionById(id)?.summary).toBe("Edited there.");
     expect(contentTime(target, id)).toBe(later(1));
@@ -3064,7 +3064,7 @@ describe("session content_updated_at transfer", () => {
     };
 
     setTimes(source.store, id, nextYear, localContent);
-    const linkOnly = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const linkOnly = source.store.exportProjectData({ projectIds: [source.projectId] });
     const linkPreview = target.previewProjectDataImport(read(linkOnly, "newer-wins", source.root));
     // The touch is no version of the Session: the row stays as it is here.
     expect(linkPreview.updates.sessions ?? 0).toBe(0);
@@ -3075,7 +3075,7 @@ describe("session content_updated_at transfer", () => {
     // An edit changes what the Session says, not only its times: the page's sources are checked by this.
     source.store.updateSessionSummary({ sessionId: id, idempotencyKey: "transfer-edit", summary: "Edited there." });
     setTimes(source.store, id, yearAfter, yearAfter);
-    const edited = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const edited = source.store.exportProjectData({ projectIds: [source.projectId] });
     target.importProjectData(read(edited, "newer-wins", source.root));
     expect(contentTime(target, id)).toBe(yearAfter);
     expect(needsReview()).toBe(true);

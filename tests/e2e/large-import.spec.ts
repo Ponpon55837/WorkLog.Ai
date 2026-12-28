@@ -99,7 +99,7 @@ function writeLargeExport(directory: string, projectRoot: string): string {
       verification: { status: "passed" },
     });
     if (saved.outcome !== "finalized") throw new Error("Expected fixture Session");
-    const bundle = fixture.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = fixture.exportProjectData({ projectIds: [project.id] });
     const template = bundle.tables.sessions[0];
     if (!template) throw new Error("Expected an exported Session");
     const filler = "Synthetic summary text for the large import check. "

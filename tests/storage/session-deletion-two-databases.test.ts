@@ -59,10 +59,7 @@ function finalize(on: Machine, key: string): string {
 
 function exportFile(from: Machine, projectId: string, strategy: ProjectDataImportStrategy, name: string) {
   const path = join(from.directory, `${name}.json`);
-  writeFileSync(
-    path,
-    JSON.stringify({ bundle: from.store.exportProjectData({ type: "project", projectId }), strategy }),
-  );
+  writeFileSync(path, JSON.stringify({ bundle: from.store.exportProjectData({ projectIds: [projectId] }), strategy }));
   return path;
 }
 

@@ -4,22 +4,19 @@ import {
   MAX_PROJECT_DATA_ROWS,
   PROJECT_DATA_FORMAT_VERSION,
   PROJECT_DATA_CARRIED_TABLES,
+  type ProjectDataCarriedTable,
   type ProjectDataExportScope,
   type ProjectDataRow,
-  type ProjectDataTable,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import {
   type ArchitectureDiagramRedactor,
-  type ExportRowSource,
-  existingRow,
-  exportRowSources,
+  ExportMask,
   fileRows,
+  openProjectDataExport,
   ProjectDataTransferError,
-  redactRow,
-  ListProjection,
+  rowsOfProjects,
   runReadTransaction,
-  SessionRedactionTally,
 } from "./project-data-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -172,7 +169,7 @@ function writeHeldSessions(
   writer: ExportFileWriter,
   side: ExportFileWriter,
   held: readonly HeldSession[],
-  tally: SessionRedactionTally,
+  mask: ExportMask,
 ): void {
   writer.write(`,${JSON.stringify("sessions")}:[`);
   const read = side.reader();
@@ -180,7 +177,7 @@ function writeHeldSessions(
     held.forEach((session, index) => {
       const head = read.take(session.headBytes);
       const count = JSON.stringify(
-        tally.session({ id: session.id, redaction_count: session.redaction_count }).redaction_count,
+        mask.counted({ id: session.id, redaction_count: session.redaction_count }).redaction_count,
       );
       writer.writeRow(`${index === 0 ? "" : ","}${head}${count}${read.take(session.tailBytes)}`);
     });
@@ -208,14 +205,14 @@ function exportOutline(scope: ProjectDataExportScope): [string, string] {
 function writeTable(
   writer: ExportFileWriter,
   db: DatabaseSync,
-  source: ExportRowSource,
-  first: boolean,
-  emit: (row: ProjectDataRow) => ProjectDataRow,
+  table: ProjectDataCarriedTable,
+  scope: ProjectDataExportScope,
+  mask: ExportMask,
 ): void {
-  writer.write(`${first ? "" : ","}${JSON.stringify(source.table)}:[`);
+  writer.write(`${table === "projects" ? "" : ","}${JSON.stringify(table)}:[`);
   let index = 0;
-  for (const row of fileRows(db, source)) {
-    writer.writeRow(index === 0 ? JSON.stringify(emit(row)) : `,${JSON.stringify(emit(row))}`);
+  for (const row of fileRows(db, rowsOfProjects(table, scope.projectIds))) {
+    writer.writeRow(`${index === 0 ? "" : ","}${JSON.stringify(mask.row(table, row))}`);
     index += 1;
   }
   writer.write("]");
@@ -223,7 +220,7 @@ function writeTable(
 
 export function writeProjectDataExport(
   db: DatabaseSync,
-  scope: ProjectDataExportScope,
+  asked: ProjectDataExportScope,
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
   target: string,
   maxBytes?: number,
@@ -234,39 +231,28 @@ export function writeProjectDataExport(
   let later: ExportFileWriter | undefined;
   try {
     runReadTransaction(db, () => {
-      if (scope.type === "project" && !existingRow(db, "projects", scope.projectId)) {
-        throw new ProjectDataTransferError("project_not_found", "找不到要匯出的專案。");
-      }
-      const sources = exportRowSources(db, scope);
-      const tally = new SessionRedactionTally();
-      const projection = new ListProjection();
-      const mask = (table: ProjectDataTable) => (row: ProjectDataRow) => {
-        const redacted = redactRow(table, row, redactArchitectureDiagram);
-        tally.add(table, row, redacted.row, redacted.redactions);
-        if (table === "sessions") projection.session(row, redacted.row);
-        return table === "outstanding_items" ? projection.row(row, redacted.row) : redacted.row;
-      };
+      const scope = openProjectDataExport(db, asked);
+      const mask = new ExportMask(redactArchitectureDiagram);
       // No limit on this side file: its rows and bytes are counted as they are copied to their place.
       sessionSide = new ExportFileWriter(`${target}.sessions`);
       const held: HeldSession[] = [];
-      const maskSession = mask("sessions");
-      for (const row of fileRows(db, sources.sessions)) held.push(holdSession(sessionSide, maskSession(row)));
+      for (const row of fileRows(db, rowsOfProjects("sessions", scope.projectIds)))
+        held.push(holdSession(sessionSide, mask.row("sessions", row)));
       sessionSide.close();
       const [prefix, suffix] = exportOutline(scope);
       output.write(`${prefix}{`);
-      writeTable(output, db, sources.projects, true, mask("projects"));
+      writeTable(output, db, "projects", scope, mask);
       later = new ExportFileWriter(`${target}.later`);
       // The side file and the main file together are the export: each counts what the other has written.
       later.limit = output.limit;
       later.carried = output.bytes;
       later.carriedRows = output.rows;
-      for (const table of PROJECT_DATA_CARRIED_TABLES.slice(2))
-        writeTable(later, db, sources[table], false, mask(table));
+      for (const table of PROJECT_DATA_CARRIED_TABLES.slice(2)) writeTable(later, db, table, scope, mask);
       later.close();
       output.carried = later.bytes;
       output.carriedRows = later.rows;
       // Every later row is counted by now.
-      writeHeldSessions(output, sessionSide, held, tally);
+      writeHeldSessions(output, sessionSide, held, mask);
       output.carried = 0;
       output.append(later);
       output.write(`}${suffix}`);

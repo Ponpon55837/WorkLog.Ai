@@ -12,6 +12,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { copyOf17Database } from "../helpers/time-hash-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const SAMPLE_46 = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
 const stores: WorkIntelligenceStore[] = [];
@@ -148,8 +149,8 @@ describe("one 1.7 file, upgraded in place and imported (B4)", () => {
     const imported = open(join(sample.directory, "imported.sqlite"), join(sample.directory, "backups-2"));
     expect(importThrough(path, imported, file).outcome).toBe("project_data_imported");
 
-    const left = upgraded.exportProjectData({ type: "all" });
-    const right = imported.exportProjectData({ type: "all" });
+    const left = upgraded.exportProjectData(everyProject(upgraded));
+    const right = imported.exportProjectData(everyProject(imported));
     expect(comparable(right)).toEqual(comparable(left));
     expect(left.tables.sessions.map((row) => row.completed_at)).toContain("0000-01-01T00:00:00.000Z");
     for (const [table, order] of LISTS) {
@@ -193,14 +194,14 @@ describe("a repaired database and the import of its export (B20)", () => {
       }),
     ).toMatchObject({ upgraded: true, remaining: [] });
     const repaired = open(sample.databasePath, backups);
-    const fresh = repaired.exportProjectData({ type: "all" });
+    const fresh = repaired.exportProjectData(everyProject(repaired));
     expect(importThrough(path, target, fresh).outcome).toBe("project_data_imported");
     const times = Object.fromEntries(fresh.tables.sessions.map((row) => [row.id, row.completed_at]));
     expect(times[first!.id]).toBe("0000-01-01T01:00:00.000Z");
     expect(times[second!.id]).toBe("2026-12-02T14:48:41.123Z");
     // A format-2 file carries the step number, so only the project's state differs.
     const values = (store: WorkIntelligenceStore) => {
-      const tables = structuredClone(rowsOf(store.exportProjectData({ type: "all" })));
+      const tables = structuredClone(rowsOf(store.exportProjectData(everyProject(store))));
       for (const project of tables.projects!) delete project.status;
       return tables;
     };

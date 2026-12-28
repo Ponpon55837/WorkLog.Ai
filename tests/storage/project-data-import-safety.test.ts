@@ -10,6 +10,7 @@ import {
   ValidatedProjectDataImport,
 } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -41,7 +42,7 @@ function exportedBundle(sessions = 3): ProjectDataExport {
     });
     if (result.outcome !== "finalized") throw new Error(`Expected a finalized Session, got ${result.outcome}.`);
   }
-  return source.exportProjectData({ type: "all" });
+  return source.exportProjectData(everyProject(source));
 }
 
 function fileStore(backupDirectory?: string): {

@@ -132,7 +132,7 @@ async function world({ nested = false }: { nested?: boolean } = {}) {
     return { id, local: segmentOf(id)!.local };
   };
   const stored = (of = store) => JSON.stringify(database(of).prepare("SELECT * FROM work_events").all());
-  const exported = (of = store) => JSON.stringify(of.exportProjectData({ type: "project", projectId: project }));
+  const exported = (of = store) => JSON.stringify(of.exportProjectData({ projectIds: [project] }));
   const commit = (folder: string, file: string) => {
     writeFileSync(join(folder, file), `${file}\n`);
     git(folder, "add", file);

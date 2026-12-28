@@ -3,7 +3,6 @@ import { createInterface } from "node:readline/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
   DatabaseBackup,
-  ProjectDataExportScope,
   ProjectDataImportInput,
   ProjectDataImportPreview,
   ProjectDataImportStrategy,
@@ -254,25 +253,39 @@ function findProjectId(
   return matches[0]?.id ?? fail(CLI_TEXT.projectNotFound[language](value));
 }
 
-function defaultPortableFileName(scope: "all" | "project", invocationDirectory: string, projectId?: string): string {
+function defaultPortableFileName(
+  projectIds: readonly string[],
+  everyProject: boolean,
+  invocationDirectory: string,
+): string {
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const safeProjectId = projectId?.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 8) || "data";
-  const suffix = scope === "all" ? "all-projects" : `project-${safeProjectId}`;
+  const single = projectIds[0]?.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 8) || "data";
+  const chosen = projectIds.length > 1 ? `${projectIds.length}-projects` : `project-${single}`;
+  const suffix = everyProject ? "all-projects" : chosen;
   return resolve(invocationDirectory, `work-intelligence-${suffix}-${stamp}.json`);
 }
 
+/** Writes the projects named, or without a name every project there is now. */
 function writePortableExport(
   store: WorkIntelligenceStore,
-  scope: ProjectDataExportScope,
-  target: string,
+  names: readonly string[],
+  output: string | undefined,
+  invocationDirectory: string,
   language: DisplayLanguage,
-): number {
+): { target: string; bytes: number } {
+  const projects = store.listProjects().map(({ id, name }) => ({ id, name }));
+  if (projects.length === 0) fail(CLI_TEXT.noProjects[language]());
+  const everyProject = names.length === 0;
+  const projectIds = everyProject
+    ? projects.map(({ id }) => id)
+    : [...new Set(names.map((name) => findProjectId(projects, name, language)))];
+  const target = output ?? defaultPortableFileName(projectIds, everyProject, invocationDirectory);
   mkdirSync(resolve(target, ".."), { recursive: true, mode: 0o700 });
   try {
-    return store.writeProjectDataExport(scope, target, MAX_PROJECT_IMPORT_BYTES).bytes;
+    return { target, bytes: store.writeProjectDataExport({ projectIds }, target, MAX_PROJECT_IMPORT_BYTES).bytes };
   } catch (error) {
     if (error instanceof ProjectDataTransferError && error.code === "export_too_large") {
-      fail(projectExportTooLargeMessage(error.limit, scope.type, language));
+      fail(projectExportTooLargeMessage(error, projectIds.length, language));
     }
     throw error;
   }
@@ -700,25 +713,11 @@ export async function runDatabaseCli(
       if (portable) {
         if (parsed.positionals.length > 0) fail(CLI_TEXT.unknownArgument[language](String(parsed.positionals[0])));
         if (parsed.flags.has("--all") && projectValues.length > 0) fail(CLI_TEXT.allWithProject[language]());
-        if (projectValues.length > 1 || outputValues.length > 1) fail(CLI_TEXT.projectAndOutOnce[language]());
-        const projectValue = projectValues[0];
-        const output = outputValues[0];
-        const scopeType = projectValue ? "project" : "all";
-        const result = runWithStore((store) => {
-          const projectId =
-            scopeType === "project"
-              ? findProjectId(
-                  store.listProjects().map(({ id, name }) => ({ id, name })),
-                  projectValue ?? "",
-                  language,
-                )
-              : undefined;
-          const scope = projectId ? { type: "project" as const, projectId } : { type: "all" as const };
-          const target = output
-            ? fromInvocation(output)
-            : defaultPortableFileName(scopeType, invocationDirectory, projectId);
-          return { target, bytes: writePortableExport(store, scope, target, language) };
-        });
+        if (outputValues.length > 1) fail(CLI_TEXT.givenOnce[language]("--out"));
+        const output = outputValues[0] ? fromInvocation(outputValues[0]) : undefined;
+        const result = runWithStore((store) =>
+          writePortableExport(store, projectValues, output, invocationDirectory, language),
+        );
         print(CLI_TEXT.exportedJson[language](result.target, (result.bytes / 1024 / 1024).toFixed(1)));
       } else {
         if (parsed.positionals.length === 0) fail(CLI_TEXT.exportPathRequired[language]());

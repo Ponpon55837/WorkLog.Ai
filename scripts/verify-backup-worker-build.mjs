@@ -45,7 +45,7 @@ try {
   const backup = await worker.createBackup();
   if (backup.outcome !== "database_backups") throw new Error("The synthetic database was not backed up.");
   const exportFile = join(mkdtempSync(join(root, "export-")), "export.json");
-  const exported = await worker.exportProjectData({ type: "all" }, exportFile);
+  const exported = await worker.exportProjectData({ projectIds: [project.id] }, exportFile);
   const bundle = JSON.parse(readFileSync(exportFile, "utf8"));
   if (bundle.tables.sessions.length !== 1 || exported.bytes !== statSync(exportFile).size) {
     throw new Error("The built worker wrote an incomplete project-data export.");

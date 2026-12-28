@@ -10,6 +10,7 @@ import process from "node:process";
 import console from "node:console";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { everyProject } from "../../helpers/every-project.js";
 
 const [baseRoot] = process.argv.slice(2);
 if (!baseRoot) throw new Error("Usage: generate.mjs <1.7.28 checkout>");
@@ -99,7 +100,7 @@ const cleanup = must(
   "outstanding_cleanup_request_created",
 );
 const review = must(store.requestAgentReview({ projectRoot: root, idempotencyKey: "review" }), "agent_review_request");
-const exported = store.exportProjectData({ type: "all" });
+const exported = store.exportProjectData(everyProject(store));
 // The tests read at this instant: a snooze or a lease 1.7 stored runs out on the real calendar.
 const readAt = new Date().toISOString();
 const facts = {

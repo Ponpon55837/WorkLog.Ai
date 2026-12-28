@@ -9,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedProjectDataWorld } from "../storage/project-data-world.js";
 import { importThrough } from "./import-paths.js";
 import { boundaryValues } from "./json-shape-values.js";
+import { everyProject } from "./every-project.js";
 
 export function edgeEdits() {
   return ["sessions", "knowledge"].flatMap((table) => {
@@ -28,7 +29,7 @@ export function seededExport() {
   const directory = mkdtempSync(join(tmpdir(), "work-intelligence-imported-render-"));
   try {
     const { store } = seedProjectDataWorld(directory);
-    const world = store.exportProjectData({ type: "all" });
+    const world = store.exportProjectData(everyProject(store));
     store.close();
     return world;
   } finally {

@@ -46,7 +46,7 @@ describe("#659 V3: a write stores a value past 2,000,000 characters that its own
         changedFilesMode: "merge",
         changedFiles: Array.from({ length: 200 }, (_, index) => `src/m${round * 1_000 + index}/${"y".repeat(980)}.ts`),
       });
-    const bundle = f.store.exportProjectData({ type: "project", projectId: f.id });
+    const bundle = f.store.exportProjectData({ projectIds: [f.id] });
     const stored = (bundle.tables.sessions[0] as Record<string, string>).changed_files_json!;
     expect(stored.length).toBeGreaterThan(2_000_000);
     for (const path of IMPORT_PATHS) expect(() => importsAgain(path, bundle), path).not.toThrow();
@@ -61,7 +61,7 @@ describe("#659 V3: a write stores a value past 2,000,000 characters that its own
         mode: "append",
         summary: "w".repeat(20_000),
       });
-    const bundle = f.store.exportProjectData({ type: "project", projectId: f.id });
+    const bundle = f.store.exportProjectData({ projectIds: [f.id] });
     expect((bundle.tables.sessions[0] as Record<string, string>).summary!.length).toBeGreaterThan(2_000_000);
     for (const path of IMPORT_PATHS) expect(() => importsAgain(path, bundle), path).not.toThrow();
   }, 120_000);
@@ -81,7 +81,7 @@ describe("#659 V4: an export of more than 200,000 rows in all cannot be imported
       verification: { status: "passed" },
       events: [{ type: "note", summary: "Synthetic event." }],
     });
-    const bundle = f.store.exportProjectData({ type: "project", projectId: f.id });
+    const bundle = f.store.exportProjectData({ projectIds: [f.id] });
     const events = bundle.tables.work_events as unknown as Array<Record<string, string | number | null>>;
     expect(events.length).toBeGreaterThan(0);
     const template = events[0]!;
@@ -109,7 +109,7 @@ describe("#659 V5: an event's details nested past 100 levels cannot be imported"
       events: [{ type: "note", summary: "Synthetic event.", details }],
     });
     expect(finalized.outcome).toBe("finalized");
-    const bundle = f.store.exportProjectData({ type: "project", projectId: f.id });
+    const bundle = f.store.exportProjectData({ projectIds: [f.id] });
     for (const path of IMPORT_PATHS) expect(() => importsAgain(path, bundle), path).not.toThrow();
   });
 });

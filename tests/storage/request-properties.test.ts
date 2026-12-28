@@ -9,6 +9,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const SEEDS = [1, 2, 3, 4, 5, 6];
 const STEPS = 70;
@@ -54,7 +55,7 @@ const rows = (m: Machine, sql: string) =>
 /** One file from `from` into `to`; the preview must name exactly what the import then writes. */
 function bring(to: Machine, from: Machine, path: ImportPath) {
   tick();
-  const bundle = structuredClone(from.store.exportProjectData({ type: "all" }));
+  const bundle = structuredClone(from.store.exportProjectData(everyProject(from.store)));
   const move = { from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) };
   const input = () => importInputThrough(path, bundle, { remap: [move], strategy: "newer-wins" });
   const preview = to.store.previewProjectDataImport(input());

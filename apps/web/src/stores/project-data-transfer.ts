@@ -200,7 +200,8 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       }
       importStagingId.value = staged.stagingId;
       importHeader.value = staged.header;
-      if (staged.header.scope.type === "project") importProjectId.value = staged.header.scope.projectId;
+      const [first, ...others] = staged.header.projects;
+      if (first && others.length === 0) importProjectId.value = first.id;
       previewedChoices = JSON.stringify([importProjectId.value, strategy, []]);
       queryCache.setQueryData(queryKeys.projects.projectDataImportPreview, staged.preview);
       importPreviewVisible.value = true;

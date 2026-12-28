@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const ACTOR_REASON = "待結項稽核事件的 actor Session 必須位於同一專案。";
 const stores: WorkIntelligenceStore[] = [];
@@ -49,7 +50,7 @@ function createSource() {
     projectIds.push(project.id);
     sessionIds.push(finalized.session.id);
   }
-  const bundle = store.exportProjectData({ type: "all" });
+  const bundle = store.exportProjectData(everyProject(store));
   const event = bundle.tables.outstanding_item_events.find((item) => item.project_id === projectIds[0]);
   if (!event) throw new Error("Expected an audit event of the first project.");
   return { root, bundle, event, projectIds, sessionIds };

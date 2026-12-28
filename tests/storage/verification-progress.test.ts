@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { VerificationStatus } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -95,11 +96,11 @@ describe("in-progress verification", () => {
     const { store, finalize, project } = setup();
     const id = finalize("portable", "not_run").session.id;
     store.updateSessionVerification(id, { status: "in_progress" }, "web");
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     const destination = new WorkIntelligenceStore(":memory:");
     stores.push(destination);
     expect(destination.importProjectData({ bundle })).toMatchObject({ outcome: "project_data_imported" });
-    const imported = destination.exportProjectData({ type: "all" });
+    const imported = destination.exportProjectData(everyProject(destination));
     expect(JSON.parse(String(imported.tables.sessions[0]?.verification_json))).toEqual({ status: "in_progress" });
     expect(JSON.parse(String(imported.tables.session_verification_updates[0]?.resulting_json))).toEqual({
       status: "in_progress",
@@ -245,7 +246,7 @@ describe("completing an in-progress start record with the same idempotencyKey", 
     if (started.outcome !== "finalized") throw new Error("Expected finalized");
     const read = () =>
       store
-        .exportProjectData({ type: "all" })
+        .exportProjectData(everyProject(store))
         .tables.session_links.filter((link) => link.session_id === started.session.id);
     const before = read();
     expect(before).toHaveLength(1);

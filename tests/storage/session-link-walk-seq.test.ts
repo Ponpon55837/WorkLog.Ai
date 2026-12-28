@@ -16,6 +16,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // walk_seq on session_links (migration 54): assigned by the database at insert, never changed, unique; the links walk
 // is on it, so every link that stays live during a walk is listed once.
@@ -308,7 +309,7 @@ describe("the stamp invariant", () => {
     link(there.store, there.others[1]!, there.hub);
     const highest = Math.max(...stamps(here.db).map((row) => row.walk_seq));
     const before = new Set(stamps(here.db).map((row) => row.id));
-    const result = here.store.importProjectData({ bundle: there.store.exportProjectData({ type: "all" }) });
+    const result = here.store.importProjectData({ bundle: there.store.exportProjectData(everyProject(there.store)) });
     expect(result.additions.session_links).toBe(2);
     const added = stamps(here.db).filter((row) => !before.has(row.id));
     expect(added).toHaveLength(2);

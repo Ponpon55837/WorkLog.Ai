@@ -61,7 +61,7 @@ function machine(name: string, projectId?: string): Machine {
 }
 
 function exportOf(m: Machine) {
-  return m.store.exportProjectData({ type: "project", projectId: m.projectId });
+  return m.store.exportProjectData({ projectIds: [m.projectId] });
 }
 
 function importInto(to: Machine, from: Machine, path: ImportPath, bundle = exportOf(from)) {

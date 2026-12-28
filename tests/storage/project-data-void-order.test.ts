@@ -10,6 +10,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 type Strategy = "merge" | "newer-wins";
 type Read = (
@@ -119,7 +120,7 @@ function seed(): Fixture {
 }
 
 function exportOf(store: WorkIntelligenceStore): ProjectDataExport {
-  return store.exportProjectData({ type: "all" });
+  return store.exportProjectData(everyProject(store));
 }
 
 function find(

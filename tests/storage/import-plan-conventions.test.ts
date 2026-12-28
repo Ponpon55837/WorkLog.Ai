@@ -61,8 +61,7 @@ function convention(m: Machine, knowledgeId: string) {
   if (result.outcome !== "knowledge_updated") throw new Error(JSON.stringify(result));
 }
 
-const fileOf = (from: Machine) =>
-  structuredClone(from.store.exportProjectData({ type: "project", projectId: from.projectId }));
+const fileOf = (from: Machine) => structuredClone(from.store.exportProjectData({ projectIds: [from.projectId] }));
 
 function inputFor(to: Machine, from: Machine, path: ImportPath, file: ProjectDataExport, expectedPlanDigest?: string) {
   const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];

@@ -12,6 +12,7 @@ import type { LongWriteJob } from "../helpers/long-write-worker.js";
 import { finalize, type LongWriteAnswer, LongWriteWorld, MARKER } from "../helpers/long-write.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { inspectDatabase } from "../helpers/old-writer-barrier.js";
+import { everyProject } from "../helpers/every-project.js";
 
 /*
  * The rewrite a permanent deletion owes the file (#659):
@@ -359,7 +360,7 @@ describe("two long writes at once", () => {
     const imported = other.project(source, "vineyard");
     finalize(source, imported.root, "imported");
     const bundle = join(other.sandbox.root, "bundle.json");
-    writeFileSync(bundle, JSON.stringify(source.exportProjectData({ type: "all" })));
+    writeFileSync(bundle, JSON.stringify(source.exportProjectData(everyProject(source))));
     source.close();
     made.close(store);
     const answers = await start(made, [

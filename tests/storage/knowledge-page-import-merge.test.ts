@@ -65,7 +65,7 @@ function newStore(): WorkIntelligenceStore {
 }
 
 function exportOf(store: WorkIntelligenceStore, projectId: string): ProjectDataExport {
-  return JSON.parse(JSON.stringify(store.exportProjectData({ type: "project", projectId }))) as ProjectDataExport;
+  return JSON.parse(JSON.stringify(store.exportProjectData({ projectIds: [projectId] }))) as ProjectDataExport;
 }
 
 function finalize(store: WorkIntelligenceStore, projectRoot: string, key: string): string {

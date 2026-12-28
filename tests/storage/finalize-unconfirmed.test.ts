@@ -44,7 +44,7 @@ function imported(change: Partial<FinalizeSessionInput> = {}) {
   const source = a.project("a");
   const made = a.store.finalizeSession(request(source.root, change));
   if (made.outcome !== "finalized") throw new Error(made.outcome);
-  const bundle = a.store.exportProjectData({ type: "project", projectId: source.id });
+  const bundle = a.store.exportProjectData({ projectIds: [source.id] });
 
   const b = fixture({ onDisk: true });
   const target = b.project("b");

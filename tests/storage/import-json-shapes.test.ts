@@ -16,6 +16,7 @@ import { jsonShapeIssue } from "../../packages/storage/src/project-data-json-sha
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659: every JSON column of an import file is in the shape its readers need, or nothing of the file is written.
 // Synthetic data only.
@@ -217,7 +218,7 @@ function refusal(run: () => unknown): { code: string; message: string } | undefi
 beforeAll(() => {
   const { store } = seedProjectDataWorld(directory);
   stores.push(store);
-  world = store.exportProjectData({ type: "all" });
+  world = store.exportProjectData(everyProject(store));
   const db = (store as unknown as { db: DatabaseSync }).db;
   for (const { table, column } of COLUMNS)
     if (db.prepare(`SELECT 1 FROM pragma_table_info(?) WHERE name = ? AND "notnull" = 0`).get(table, column))
@@ -336,7 +337,7 @@ describe("no file of an earlier version is refused for a shape (#659)", () => {
 
     const upgraded = new WorkIntelligenceStore(path);
     stores.push(upgraded);
-    const bundle = upgraded.exportProjectData({ type: "all" });
+    const bundle = upgraded.exportProjectData(everyProject(upgraded));
     for (const importPath of IMPORT_PATHS)
       expect(
         refusal(() => importThrough(importPath, open(), bundle)),

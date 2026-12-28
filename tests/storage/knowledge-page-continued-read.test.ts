@@ -146,9 +146,7 @@ function world(count: number) {
 
 /** The other computer's file: the same Sessions with `change` made to them there. */
 function importFrom(made: World, change: (rows: Array<Record<string, unknown>>) => void): void {
-  const bundle = structuredClone(
-    made.store.exportProjectData({ type: "project", projectId: made.projectId }),
-  ) as ProjectDataExport;
+  const bundle = structuredClone(made.store.exportProjectData({ projectIds: [made.projectId] })) as ProjectDataExport;
   change(bundle.tables.sessions as Array<Record<string, unknown>>);
   vi.advanceTimersByTime(1);
   made.store.importProjectData({ bundle, strategy: "newer-wins" });

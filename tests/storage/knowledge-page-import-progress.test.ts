@@ -111,7 +111,7 @@ function setup() {
     };
     const dump = () => {
       tick();
-      return JSON.parse(JSON.stringify(store.exportProjectData({ type: "project", projectId }))) as ProjectDataExport;
+      return JSON.parse(JSON.stringify(store.exportProjectData({ projectIds: [projectId] }))) as ProjectDataExport;
     };
     const load = (bundle: ProjectDataExport, strategy: "merge" | "newer-wins" = "newer-wins") => {
       tick();

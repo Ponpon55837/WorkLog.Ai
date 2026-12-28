@@ -18,6 +18,7 @@ import {
   StdioJsonRpcClient,
   type DatabaseSnapshot,
 } from "../helpers/old-writer-barrier.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // Set OLD_WRITER_BARRIER_TABLE=1 to print the results table.
 interface MigrationResult {
@@ -219,7 +220,7 @@ function importableBundle(sandbox: BarrierSandbox, name: string): unknown {
       summary: "Synthetic.",
     });
     if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-    return source.exportProjectData({ type: "all" });
+    return source.exportProjectData(everyProject(source));
   } finally {
     source.close();
   }

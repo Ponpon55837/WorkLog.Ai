@@ -181,7 +181,7 @@ describe("an imported event (the origin is local)", () => {
     if (opened.outcome !== "finalized") throw new Error("Expected finalized");
     const id = opened.session.id;
     expect(readStartSource(handle(source.store), id)).toBeDefined();
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     expect(JSON.stringify(bundle.tables.work_events)).not.toContain('"origin"');
 
     const target = project("target");
@@ -263,7 +263,7 @@ describe("a start record completed in place keeps what nobody can place (#706 A3
     const opened = source.store.finalizeSession(start(source.root, "imported-open"));
     if (opened.outcome !== "finalized") throw new Error("Expected finalized");
     const id = opened.session.id;
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+    const bundle = source.store.exportProjectData({ projectIds: [source.projectId] });
     const target = project("import-open-target");
     target.store.importProjectData({
       bundle,

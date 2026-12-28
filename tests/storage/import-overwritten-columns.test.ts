@@ -14,6 +14,7 @@ import {
 import { VERSION_TIME_FIELDS } from "../../packages/storage/src/version-rank.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 /**
  * own      the write that made the value left it in a history that stays (verification updates, notes of a correction,
@@ -355,7 +356,7 @@ describe("what becomes of a value an import replaces", () => {
     world.close();
     const here = computer(table, id, "old");
     const there = computer(table, id, "new", "2090-01-01T00:00:00.000Z");
-    const bundle = there.store.exportProjectData({ type: "all" });
+    const bundle = there.store.exportProjectData(everyProject(there.store));
     const result = here.store.importProjectData({ bundle, strategy: "newer-wins" });
     expect(result.updates[table], JSON.stringify(result.conflictGroups)).toBe(1);
     here.store.close();

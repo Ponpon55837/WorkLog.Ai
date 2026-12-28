@@ -95,7 +95,7 @@ function knowledgeOf(m: Machine, knowledgeId: string): KnowledgeRecord {
 }
 
 function exportOf(m: Machine): ProjectDataExport {
-  return m.store.exportProjectData({ type: "project", projectId: m.projectId });
+  return m.store.exportProjectData({ projectIds: [m.projectId] });
 }
 
 function remap(from: Machine, to: Machine) {

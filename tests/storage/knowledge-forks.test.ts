@@ -454,7 +454,7 @@ describe("two replacements of one Knowledge item", () => {
       carry(a, b, path);
       const x = record(a, "X", rule);
       const y = record(b, "Y", rule);
-      const file = b.store.exportProjectData({ type: "project", projectId: b.projectId });
+      const file = b.store.exportProjectData({ projectIds: [b.projectId] });
       const preview = (strategy: "merge" | "newer-wins") =>
         a.store.previewProjectDataImport(
           importInputThrough(path, file, { strategy, remap: [{ from: b.root, to: a.root }] }),
@@ -485,7 +485,7 @@ describe("two replacements of one Knowledge item", () => {
       const [a, b] = [machine(), machine()];
       const rule = record(a, "Old rule");
       keep(a, rule, [record(a, "X", rule), record(a, "Y", rule)]);
-      const file = a.store.exportProjectData({ type: "project", projectId: a.projectId });
+      const file = a.store.exportProjectData({ projectIds: [a.projectId] });
       const decision = file.tables.knowledge_audit.find((row) => String(row.after_json).includes("keptSuccessorIds"));
       decision!.after_json = after;
       expect(importThrough("bundle", b.store, file, { remap: [{ from: a.root, to: b.root }] }).knowledgeForks).toBe(1);
@@ -496,7 +496,7 @@ describe("two replacements of one Knowledge item", () => {
   it("imports a line of 12,000 replacements written newest first", () => {
     const [a, b] = [machine(), machine()];
     const rule = record(a, "Old rule");
-    const file = a.store.exportProjectData({ type: "project", projectId: a.projectId });
+    const file = a.store.exportProjectData({ projectIds: [a.projectId] });
     const LINE = 12_000;
     const [row] = file.tables.knowledge;
     file.tables.knowledge = Array.from({ length: LINE }, (_, at) => ({

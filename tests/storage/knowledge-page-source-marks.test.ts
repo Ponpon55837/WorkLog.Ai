@@ -144,7 +144,7 @@ function written() {
 /** Takes the whole project of `from` into `to`, newer wins, and lets `to` read it. */
 function send(from: ReturnType<typeof computer>, to: ReturnType<typeof computer>) {
   to.tick();
-  const bundle = from.store.exportProjectData({ type: "project", projectId: from.projectId() });
+  const bundle = from.store.exportProjectData({ projectIds: [from.projectId()] });
   const result = to.store.importProjectData({ bundle, strategy: "newer-wins" });
   to.store.updateProject(to.projectId(), { status: "tracked" });
   return result;
@@ -440,7 +440,7 @@ describe("a page taken from another computer's file", () => {
   function rewritten(a: ReturnType<typeof written>) {
     a.tick(HOUR);
     a.save(sections(a.first, a.second, "rewritten on A"), a.read().reviewToken);
-    return a.store.exportProjectData({ type: "project", projectId: a.projectId() });
+    return a.store.exportProjectData({ projectIds: [a.projectId()] });
   }
 
   it("names a source voided here and not in the file", () => {

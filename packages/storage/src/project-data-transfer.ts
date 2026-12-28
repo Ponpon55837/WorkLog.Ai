@@ -647,9 +647,6 @@ function bundleForScope(
   if (selectedIds.size === 0) {
     throw new ProjectDataTransferError("invalid_bundle", "匯入檔中沒有可匯入的專案。");
   }
-  if (bundle.scope.type === "project" && !selectedIds.has(bundle.scope.projectId)) {
-    throw new ProjectDataTransferError("invalid_bundle", "所選專案不在這份單一專案匯出檔中。");
-  }
   const selectedProjects = bundle.tables.projects.filter((project) => selectedIds.has(String(project.id)));
   if (selectedProjects.length !== selectedIds.size) {
     throw new ProjectDataTransferError("invalid_bundle", "所選專案不在匯入檔中。");
@@ -682,7 +679,7 @@ function bundleForScope(
       if (!unselectedSession(row.session_id)) reportMissing(table, row, MISSING_SESSION_REASON);
       return false;
     });
-  const filterSessionChildrenByScope = bundle.scope.type === "all" && projectId !== undefined;
+  const filterSessionChildrenByScope = selectedIds.size < fileProjectIds.size;
   const sessionChildren = (table: ProjectDataCarriedTable): ProjectDataRow[] =>
     filterSessionChildrenByScope ? bySession(table, bundle.tables[table]) : bundle.tables[table];
   const sessionLinks = bundle.tables.session_links.filter((row) => {
@@ -2703,7 +2700,7 @@ export class ProjectDataTransferService {
   ) {}
 
   public export(scope: ProjectDataExportScope): ProjectDataExport {
-    return buildProjectDataExport(readProjectDataRows(this.db, scope), scope, redactArchitectureDiagramSource);
+    return buildProjectDataExport(readProjectDataRows(this.db, scope), redactArchitectureDiagramSource);
   }
 
   public writeExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {

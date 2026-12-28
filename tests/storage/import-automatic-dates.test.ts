@@ -45,7 +45,7 @@ function machine(projectId?: string) {
 type Machine = ReturnType<typeof machine>;
 
 const fileOf = (from: Machine): ProjectDataExport =>
-  structuredClone(from.store.exportProjectData({ type: "project", projectId: from.projectId }));
+  structuredClone(from.store.exportProjectData({ projectIds: [from.projectId] }));
 
 function load(to: Machine, from: Machine, path: ImportPath, file = fileOf(from)) {
   tick();

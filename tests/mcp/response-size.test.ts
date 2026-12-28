@@ -1581,7 +1581,7 @@ describe("synthetic MCP response-size baseline", () => {
     }
 
     const longSessionId = `synthetic-session-${"identity-".repeat(3_000)}`;
-    const bundle = structuredClone(source.exportProjectData({ type: "project", projectId: project.id }));
+    const bundle = structuredClone(source.exportProjectData({ projectIds: [project.id] }));
     for (const rows of Object.values(bundle.tables)) {
       for (const row of rows) {
         for (const [key, value] of Object.entries(row)) {
@@ -1670,7 +1670,7 @@ describe("synthetic MCP response-size baseline", () => {
 
     const fullText = `Imported legacy open-item text. ${"This verified source-linked item remains complete in storage. ".repeat(80)}`;
     expect(fullText.length).toBeGreaterThan(4_000);
-    const bundle = structuredClone(source.exportProjectData({ type: "project", projectId: project.id }));
+    const bundle = structuredClone(source.exportProjectData({ projectIds: [project.id] }));
     for (const item of bundle.tables.outstanding_items) {
       item.text = fullText;
       const session = bundle.tables.sessions.find((row) => row.id === item.source_session_id);
@@ -1694,7 +1694,7 @@ describe("synthetic MCP response-size baseline", () => {
     expect(importedItems.items).toHaveLength(5);
     expect(importedItems.items.every((item) => item.text === fullText)).toBe(true);
 
-    const importedBundle = imported.exportProjectData({ type: "project", projectId: project.id });
+    const importedBundle = imported.exportProjectData({ projectIds: [project.id] });
     expect(importedBundle.tables.outstanding_items.every((item) => item.text === fullText)).toBe(true);
     roundTrip.importProjectData({ bundle: importedBundle });
     roundTrip.updateProject(project.id, { status: "tracked" });

@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 
@@ -29,8 +30,14 @@ async function runChild(databasePath) {
   const worker = new BackupWorkerClient(databasePath);
   const directory = mkdtempSync(join(dirname(databasePath), "export-"));
   const target = join(directory, "export.json");
+  const db = new DatabaseSync(databasePath, { readOnly: true });
+  const projectIds = db
+    .prepare("SELECT id FROM projects")
+    .all()
+    .map((project) => project.id);
+  db.close();
   const exportStart = performance.now();
-  await worker.exportProjectData({ type: "all" }, target);
+  await worker.exportProjectData({ projectIds }, target);
   const exportMs = performance.now() - exportStart;
   await worker.close();
   const hash = createHash("sha256").update(readFileSync(target)).digest("hex");

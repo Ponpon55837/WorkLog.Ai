@@ -151,7 +151,7 @@ describe("Knowledge evidence strength", () => {
     finalize("applied", { appliedKnowledgeIds: [knowledgeId] });
     confirm(knowledgeId);
 
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     expect(bundle.tables.knowledge_feedback).toHaveLength(2);
     const destination = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(destination);

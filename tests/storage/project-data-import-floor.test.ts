@@ -18,6 +18,7 @@ import { OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION } from "../../packages/storage/
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const FIXTURES = [
   { schemaVersion: 31, file: "project-data-export-schema-31.json", root: "/tmp/wi-fixture-31" },
@@ -107,7 +108,7 @@ describe("portable import of older exports", () => {
         const result = store.importProjectData(input);
         expect(total(result.conflicts)).toBe(0);
         expect(total(result.additions)).toBe(total(counts(bundle.tables)));
-        const stored = store.exportProjectData({ type: "all" });
+        const stored = store.exportProjectData(everyProject(store));
         expect(counts(stored.tables)).toEqual(counts(bundle.tables));
         for (const evidence of bundle.tables.evidence) {
           expect(stored.tables.evidence.find((entry) => entry.id === evidence.id)?.state_changed_at).toBe(
@@ -121,7 +122,7 @@ describe("portable import of older exports", () => {
         const again = store.importProjectData(input);
         expect(total(again.additions)).toBe(0);
         expect(total(again.conflicts)).toBe(0);
-        expect(counts(store.exportProjectData({ type: "all" }).tables)).toEqual(counts(bundle.tables));
+        expect(counts(store.exportProjectData(everyProject(store)).tables)).toEqual(counts(bundle.tables));
       }
     },
   );

@@ -17,6 +17,7 @@ import {
 import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
 import { runDatabaseCli } from "../../apps/server/src/cli-core.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { everyProject } from "../helpers/every-project.js";
 
 type InvalidCase = {
   name: string;
@@ -56,7 +57,7 @@ function exportedBundle(): ProjectDataExport {
     body: "Synthetic.",
     appliesTo: ["src/entry.ts"],
   });
-  return source.exportProjectData({ type: "all" });
+  return source.exportProjectData(everyProject(source));
 }
 
 function changed(bundle: ProjectDataExport, change: (copy: ProjectDataExport) => void): ProjectDataExport {

@@ -117,7 +117,7 @@ describe.each(LEGACY_VALUES)("changed_files_json holding $label", ({ value, file
         format: "markdown",
       }),
     ).not.toThrow();
-    expect(() => store.exportProjectData({ type: "project", projectId: project.id })).not.toThrow();
+    expect(() => store.exportProjectData({ projectIds: [project.id] })).not.toThrow();
     expect(() => store.getSessionDetailForAgent({ sessionId: setupFirstId(store, project.id) })).not.toThrow();
   });
 });

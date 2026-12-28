@@ -3232,7 +3232,7 @@ test.describe("Work Intelligence browser regression", () => {
           ],
         });
         if (saved.outcome !== "finalized") throw new Error("Expected fixture Session");
-        const bundle = fixture.exportProjectData({ type: "project", projectId: project.id });
+        const bundle = fixture.exportProjectData({ projectIds: [project.id] });
         for (const row of bundle.tables.session_diagrams) {
           row.kind = "mermaid";
           row.source = source;
@@ -3418,10 +3418,10 @@ test.describe("Work Intelligence browser regression", () => {
     expect(downloadPath).toBeTruthy();
     const exported = readFileSync(downloadPath ?? "");
     const bundle = JSON.parse(exported.toString("utf8")) as {
-      scope: { type: string; projectId: string };
+      scope: { projectIds: string[] };
       tables: { projects: Array<{ id: string }> };
     };
-    expect(bundle.scope).toEqual({ type: "project", projectId });
+    expect(bundle.scope).toEqual({ projectIds: [projectId] });
     expect(bundle.tables.projects).toHaveLength(1);
 
     const withOrphan = JSON.parse(exported.toString("utf8")) as {
@@ -3486,7 +3486,7 @@ test.describe("Work Intelligence browser regression", () => {
   });
 
   test("accepts a dropped .json file and rejects other files", async ({ page, request }) => {
-    const exportResponse = await request.post("/api/export", { data: { scope: "all" } });
+    const exportResponse = await request.post("/api/export", { data: { projectIds: [projectId] } });
     expect(exportResponse.ok()).toBeTruthy();
     const exported = await exportResponse.text();
     await page.goto("/projects/backup");
@@ -3559,10 +3559,10 @@ test.describe("Work Intelligence browser regression", () => {
     const created = withAgentStore((store) => {
       const alpha = store.addProject("Round 6 Alpha Fixture", alphaSource);
       const beta = store.addProject("Round 6 Beta Fixture", betaSource);
-      const bundle = store.exportProjectData({ type: "project", projectId: alpha.id });
-      const second = store.exportProjectData({ type: "project", projectId: beta.id });
+      const bundle = store.exportProjectData({ projectIds: [alpha.id] });
+      const second = store.exportProjectData({ projectIds: [beta.id] });
       bundle.tables.projects.push(...second.tables.projects);
-      bundle.scope = { type: "all" };
+      bundle.scope = { projectIds: [alpha.id, beta.id] };
       return { bundle, ids: [alpha.id, beta.id] as const };
     });
     const exported: ProjectDataExport = structuredClone(created.bundle);

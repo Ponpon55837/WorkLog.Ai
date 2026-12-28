@@ -91,7 +91,7 @@ describe("an import masks each row once (#675 part 9)", () => {
       appliesTo: ["src/a.ts"],
     });
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
-    const bundle = origin.store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = origin.store.exportProjectData({ projectIds: [project.id] });
     const changed = structuredClone(bundle);
     // 400 prefixes of a Google API key: each marker ends the candidate on its left, so the text settles one marker
     // at a time. Its fixed point is 20 markers in a row.
@@ -103,7 +103,7 @@ describe("an import masks each row once (#675 part 9)", () => {
       importThrough(path, first.store, changed);
       const body = () => (first.db.prepare("SELECT body FROM knowledge").get() as { body: string }).body;
       expect(body(), path).toBe(fixed);
-      const exported = first.store.exportProjectData({ type: "project", projectId: project.id });
+      const exported = first.store.exportProjectData({ projectIds: [project.id] });
       expect((exported.tables.knowledge[0] as Record<string, unknown>).body, path).toBe(fixed);
       const second = open();
       importThrough(path, second.store, exported);

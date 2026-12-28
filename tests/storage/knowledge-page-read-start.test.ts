@@ -182,7 +182,7 @@ describe("where the first read of a Knowledge page started", () => {
 
     const target = newStore();
     target.importProjectData({
-      bundle: JSON.parse(JSON.stringify(store.exportProjectData({ type: "project", projectId }))) as ProjectDataExport,
+      bundle: JSON.parse(JSON.stringify(store.exportProjectData({ projectIds: [projectId] }))) as ProjectDataExport,
     });
     target.updateProject(projectId, { status: "tracked" });
 
@@ -206,7 +206,7 @@ describe("where the first read of a Knowledge page started", () => {
         const store = newStore();
         store.importProjectData({
           bundle: JSON.parse(
-            JSON.stringify(origin.store.exportProjectData({ type: "project", projectId: origin.projectId })),
+            JSON.stringify(origin.store.exportProjectData({ projectIds: [origin.projectId] })),
           ) as ProjectDataExport,
         });
         store.updateProject(origin.projectId, { status: "tracked" });
@@ -235,7 +235,7 @@ describe("where the first read of a Knowledge page started", () => {
       expect(starts[1]).toBe("start");
 
       const bundle = JSON.parse(
-        JSON.stringify(source.exportProjectData({ type: "project", projectId: origin.projectId })),
+        JSON.stringify(source.exportProjectData({ projectIds: [origin.projectId] })),
       ) as ProjectDataExport;
       target.importProjectData({ bundle, strategy });
 

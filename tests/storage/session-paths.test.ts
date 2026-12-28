@@ -524,7 +524,7 @@ describe("product writers", () => {
     const w = world();
     w.finalize(["a.ts"]);
     w.settled();
-    const bundle = JSON.stringify(w.store.exportProjectData({ type: "project", projectId: w.projects[0]!.id }));
+    const bundle = JSON.stringify(w.store.exportProjectData({ projectIds: [w.projects[0]!.id] }));
     expect(bundle).toContain("changed_files_json");
     expect(bundle).not.toMatch(/path_exact|path_stats|graph_file_totals|session_paths/);
   });

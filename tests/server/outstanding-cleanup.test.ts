@@ -291,7 +291,7 @@ describe("outstanding cleanup REST routes", () => {
     );
     const firstProposal = proposalList.body.proposals.find(({ itemId }) => itemId === first.id);
     if (!firstProposal) throw new Error("Expected the first applied proposal.");
-    const events = store.exportProjectData({ type: "project", projectId: project.id }).tables.outstanding_item_events;
+    const events = store.exportProjectData({ projectIds: [project.id] }).tables.outstanding_item_events;
     expect(events.filter((event) => event.cleanup_request_id === requestId)).toHaveLength(2);
     expect(events).toEqual(
       expect.arrayContaining([
@@ -357,8 +357,7 @@ describe("outstanding cleanup REST routes", () => {
       idempotencyKey: "cleanup-rest-correct-source",
       summary: "Corrected source invalidates the snapshot fingerprint.",
     });
-    const beforeEvents = store.exportProjectData({ type: "project", projectId: project.id }).tables
-      .outstanding_item_events;
+    const beforeEvents = store.exportProjectData({ projectIds: [project.id] }).tables.outstanding_item_events;
     const submitted = await requestJson<{ code: string; details: { reason: string } }>(
       handler,
       `/api/outstanding-cleanup/requests/${requestId}/proposals`,
@@ -389,9 +388,7 @@ describe("outstanding cleanup REST routes", () => {
       body: { code: "conflict", details: { reason: "stale_proposal" } },
     });
     expect(pendingItems(store, project.id).map(({ id }) => id)).toEqual(expect.arrayContaining([first.id, second.id]));
-    expect(store.exportProjectData({ type: "project", projectId: project.id }).tables.outstanding_item_events).toEqual(
-      beforeEvents,
-    );
+    expect(store.exportProjectData({ projectIds: [project.id] }).tables.outstanding_item_events).toEqual(beforeEvents);
     expect(
       await requestJson<{ proposals: unknown[] }>(handler, `/api/outstanding-cleanup/requests/${requestId}/proposals`),
     ).toMatchObject({ status: 200, body: { proposals: [] } });

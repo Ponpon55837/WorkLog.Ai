@@ -6,6 +6,7 @@ import { vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { attentionPage, shownReminders } from "./attention-pages.js";
 import { buildProjections } from "./build-projections.js";
+import { everyProject } from "./every-project.js";
 
 /** One computer: a real store, a clock the test moves, and short names for the writes on Knowledge reports. */
 const scratch: string[] = [];
@@ -72,7 +73,7 @@ export class Machine {
   }
 
   public file() {
-    return structuredClone(this.store.exportProjectData({ type: "all" }));
+    return structuredClone(this.store.exportProjectData(everyProject(this.store)));
   }
 
   public receive(bundle: ReturnType<Machine["file"]>): void {

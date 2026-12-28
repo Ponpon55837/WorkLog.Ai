@@ -65,7 +65,7 @@ describe("importing a file", () => {
     });
     if (made.outcome !== "finalized") throw new Error("Expected a finalized Session.");
     handle(source.store).prepare("UPDATE sessions SET checkout = 'main' WHERE id = ?").run(made.session.id);
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.project.id });
+    const bundle = source.store.exportProjectData({ projectIds: [source.project.id] });
     return { source, bundle, id: made.session.id };
   }
   const storedOf = (store: WorkIntelligenceStore, id: string) =>

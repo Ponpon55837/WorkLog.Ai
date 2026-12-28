@@ -7,6 +7,7 @@ import { redactRow } from "../../packages/storage/src/project-data-export.js";
 import { importedRow } from "../../packages/storage/src/project-data-stored-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659 mcp-a round 8 (red team round 8 N-2): the import's row pipeline runs in one order, on both paths: stored times
 // respelled, then redaction to its fixed point, then the stored-value checks on the row to store. Before round 8 the
@@ -81,7 +82,7 @@ function exportWithPage(): ProjectDataExport {
     reviewToken: read.reviewToken,
     sections: [{ heading: "Lamp", content: "The lamp turns.", sourceSessionIds: [finalized.session.id] }],
   });
-  return store.exportProjectData({ type: "all" });
+  return store.exportProjectData(everyProject(store));
 }
 
 describe("the import respells stored times before it redacts (#659 mcp-a round 8, N-2)", () => {

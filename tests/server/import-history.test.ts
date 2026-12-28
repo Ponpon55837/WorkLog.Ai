@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataImportHistory } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -28,7 +29,7 @@ describe("GET /api/import/history", () => {
     const project = source.addProject("History API", projectRoot);
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);
-    store.importProjectData({ bundle: source.exportProjectData({ type: "all" }) });
+    store.importProjectData({ bundle: source.exportProjectData(everyProject(source)) });
     const server = createServer(createApiHandler(store, { transferRoot: root }));
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

@@ -135,7 +135,7 @@ it("an export and import carries the prints: the same request replays on the oth
   const revision = (f.store.getSessionById(sessionId) as Any).writeRevision as string;
   const first = f.store.updateSessionSummary(request(revision)) as Any;
   expect(first.outcome).toBe("summary_updated");
-  const bundle = f.store.exportProjectData({ type: "project", projectId: owner.id });
+  const bundle = f.store.exportProjectData({ projectIds: [owner.id] });
   const target = fixture();
   target.store.importProjectData({ bundle, remap: [] } as never);
   target.store.updateProject(owner.id, { status: "tracked" });

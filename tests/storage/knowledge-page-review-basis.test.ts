@@ -613,7 +613,7 @@ describe("a Session whose own files change", () => {
   const importFiles = (env: Env, id: string, files: string[]) => {
     env.tick();
     const bundle = JSON.parse(
-      JSON.stringify(env.store.exportProjectData({ type: "project", projectId: env.projectId })),
+      JSON.stringify(env.store.exportProjectData({ projectIds: [env.projectId] })),
     ) as ProjectDataExport;
     for (const row of bundle.tables.sessions) {
       if (row.id !== id) continue;

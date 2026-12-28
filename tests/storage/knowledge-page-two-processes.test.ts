@@ -14,6 +14,7 @@ import { endChildren } from "../helpers/end-children.js";
 import { pagesWorld, type PagesWorld } from "../helpers/knowledge-page-standings.js";
 import { pagesHeld, pagesTruth } from "../helpers/knowledge-page-truth.js";
 import { closeStore, openStore, settle } from "../helpers/session-paths-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const WORKER = join(ROOT, "tests/helpers/knowledge-page-worker.ts");
@@ -106,7 +107,7 @@ describe("the state of the Knowledge pages with two processes", () => {
       if (saved.outcome !== "finalized") throw new Error(saved.outcome);
     }
     const bundle = join(world.directory, "bundle.json");
-    writeFileSync(bundle, JSON.stringify(source.store.exportProjectData({ type: "all" })));
+    writeFileSync(bundle, JSON.stringify(source.store.exportProjectData(everyProject(source.store))));
     closeStore(source);
 
     const before = count("SELECT COUNT(*) AS n FROM sessions");

@@ -123,7 +123,7 @@ export function bundleOf(
     const { id } = other.addProject("elsewhere", root);
     other.updateProject(id, { status: "tracked" });
     for (const input of inputs) other.finalizeSession(input);
-    return JSON.parse(JSON.stringify(other.exportProjectData({ type: "project", projectId: id })));
+    return JSON.parse(JSON.stringify(other.exportProjectData({ projectIds: [id] })));
   } finally {
     other.close();
   }

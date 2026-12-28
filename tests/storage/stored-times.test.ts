@@ -40,6 +40,7 @@ import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-m
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { chunkTable } from "../helpers/indexed-chunks.js";
 import { searchPathRows } from "../helpers/search-path-rows.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // Stored times (plan K2, migration 57; r7m, r7n): every listed column holds NULL or a stored instant (the coverage time
 // also the empty text), held by generated triggers. The upgrade rewrites other spellings of the same instant and stops,
@@ -611,7 +612,7 @@ describe("import and export of stored times (B20)", () => {
     here.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
-    const bundle = here.store.exportProjectData({ type: "all" });
+    const bundle = here.store.exportProjectData(everyProject(here.store));
     const edited = structuredClone(bundle);
     edited.tables.sessions[0]!.completed_at = YEAR_MINUS_ONE[2];
     edited.tables.sessions[1]!.completed_at = "2026-02-30T12:00:00.000Z";
@@ -651,7 +652,7 @@ describe("import and export of stored times (B20)", () => {
     here.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
-    const bundle = here.store.exportProjectData({ type: "all" });
+    const bundle = here.store.exportProjectData(everyProject(here.store));
     bundle.tables.sessions[0]!.completed_at = "2026-12-31T23:59:59.9999Z";
     bundle.tables.sessions[0]!.started_at = "2027-01-01T07:59:59+08:00";
     bundle.tables.work_events[0]!.occurred_at = "2027-01-01T07:59:59.5+08:00";
@@ -666,7 +667,7 @@ describe("import and export of stored times (B20)", () => {
       expect(handle(target).prepare("SELECT occurred_at FROM work_events WHERE id = ?").get(event), path).toEqual({
         occurred_at: "2026-12-31T23:59:59.500Z",
       });
-      const again = target.exportProjectData({ type: "all" });
+      const again = target.exportProjectData(everyProject(target));
       expect(again.tables.sessions[0], path).toMatchObject({
         started_at: "2026-12-31T23:59:59.000Z",
         completed_at: "2026-12-31T23:59:59.999Z",
@@ -683,7 +684,7 @@ describe("import and export of stored times (B20)", () => {
     directories.push(directory);
     const world = seedProjectDataWorld(directory);
     stores.push(world.store);
-    const bundle = structuredClone(world.store.exportProjectData({ type: "all" }));
+    const bundle = structuredClone(world.store.exportProjectData(everyProject(world.store)));
     const tables = bundle.tables as unknown as Record<string, Array<Record<string, unknown>>>;
     const withOffset = (instant: string) =>
       `${new Date(Date.parse(instant) + 8 * 3_600_000).toISOString().slice(0, 23)}+08:00`;
@@ -752,7 +753,7 @@ describe("import and export of stored times (B20)", () => {
     directories.push(directory);
     const world = seedProjectDataWorld(directory);
     stores.push(world.store);
-    const bundle = world.store.exportProjectData({ type: "all" });
+    const bundle = world.store.exportProjectData(everyProject(world.store));
     // An import adds projects paused; the export's time and scope are its own.
     const bytes = (file: typeof bundle) => {
       const { exportedAt: _exportedAt, scope: _scope, ...rest } = structuredClone(file);
@@ -763,7 +764,7 @@ describe("import and export of stored times (B20)", () => {
       const target = open(join(directory, `trip-${path}.sqlite`));
       expect(target.previewProjectDataImport({ bundle }).instantsRewritten, path).toBeUndefined();
       importThrough(path, target, bundle);
-      expect(bytes(target.exportProjectData({ type: "all" })), path).toBe(bytes(bundle));
+      expect(bytes(target.exportProjectData(everyProject(target))), path).toBe(bytes(bundle));
     }
   });
 });
@@ -1275,7 +1276,7 @@ describe("a section's baseline time inside the page JSON (T1)", () => {
     here.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
-    const bundle = here.store.exportProjectData({ type: "all" });
+    const bundle = here.store.exportProjectData(everyProject(here.store));
     const withBaselines = (values: string[]) => {
       const edited = structuredClone(bundle);
       const page = edited.tables.knowledge_pages.find((row) => Number(row.version) > 0)!;
@@ -1307,7 +1308,7 @@ describe("a section's baseline time inside the page JSON (T1)", () => {
     here.db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(here.db, { timeHashes: null });
     here.db.exec("COMMIT");
-    const bundle = here.store.exportProjectData({ type: "all" });
+    const bundle = here.store.exportProjectData(everyProject(here.store));
     const edited = structuredClone(bundle);
     const page = edited.tables.knowledge_pages.find((row) => Number(row.version) > 0)!;
     const sections = JSON.parse(String(page.sections_json)) as Array<Record<string, unknown>>;

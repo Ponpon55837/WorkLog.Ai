@@ -113,7 +113,7 @@ describe("item 2: the names a caller gives are masked", () => {
     db.prepare("UPDATE sessions SET agent_client = ?, agent_model = ?").run(CLIENT.trim(), MODEL);
     db.prepare("UPDATE agent_read_audit SET agent_client = ?").run(CLIENT.trim());
 
-    const exported = store.exportProjectData({ type: "project", projectId: project.id });
+    const exported = store.exportProjectData({ projectIds: [project.id] });
     expect(exported.tables.sessions[0]).toMatchObject({ agent_client: CLIENT_STORED, agent_model: MODEL_STORED });
     // A bundle another tool wrote, names as given: the import stores what a write would have.
     const foreign = JSON.parse(JSON.stringify(exported)) as Any;

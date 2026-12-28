@@ -81,7 +81,7 @@ async function imported(change: (tables: Tables) => void): Promise<Client> {
   store.requestMetadataBackfill({ projectRoot });
   store.requestReportSynthesis({ period: "day", date: "2026-01-01", projectRoot });
   if (store.requestAgentReview({ projectRoot }).outcome !== "agent_review_request") throw new Error("review");
-  const bundle = store.exportProjectData({ type: "project", projectId: world.projectId });
+  const bundle = store.exportProjectData({ projectIds: [world.projectId] });
   change(bundle.tables as unknown as Tables);
 
   const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-imported-row-")));

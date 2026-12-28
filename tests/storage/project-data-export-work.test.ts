@@ -6,6 +6,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { withProcessReadProbe, type ReadProbeTotals } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { insertSyntheticSessions } from "../helpers/synthetic-project-export.js";
+import { everyProject } from "../helpers/every-project.js";
 
 /** The work of one export of one project, beside a second project in the same database. */
 interface Measured {
@@ -46,7 +47,7 @@ async function measure([sessions, otherSessions]: readonly [number, number]): Pr
   try {
     const target = join(directory, "export.json");
     const { totals } = await withProcessReadProbe(() =>
-      store.writeProjectDataExport({ type: "project", projectId: projectIds[0]! }, target),
+      store.writeProjectDataExport({ projectIds: [projectIds[0]!] }, target),
     );
     const { tables } = JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport;
     const fileRows = Object.values(tables).reduce((sum, rows) => sum + rows.length, 0);
@@ -115,9 +116,9 @@ describe("Sessions longer than the export's buffer", () => {
           summary: "字".repeat(length),
         });
       const target = join(directory, "export.json");
-      store.writeProjectDataExport({ type: "all" }, target);
+      store.writeProjectDataExport(everyProject(store), target);
       const written = JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport;
-      expect(written.tables).toEqual(store.exportProjectData({ type: "all" }).tables);
+      expect(written.tables).toEqual(store.exportProjectData(everyProject(store)).tables);
     } finally {
       store.close();
     }

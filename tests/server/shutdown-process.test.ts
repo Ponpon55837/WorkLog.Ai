@@ -4,6 +4,7 @@ import { createConnection } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { BarrierSandbox, freePort } from "../helpers/old-writer-barrier.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // Runs the real entry as a child stopped the way a service manager stops it; Windows has no SIGTERM, so the IPC shutdown is covered in desktop-child-process.test.ts.
 const ENTRY = "apps/server/src/index.ts";
@@ -29,7 +30,7 @@ function syntheticBundle(sandbox: BarrierSandbox): string {
         workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
       });
     }
-    return JSON.stringify({ bundle: source.exportProjectData({ type: "all" }) });
+    return JSON.stringify({ bundle: source.exportProjectData(everyProject(source)) });
   } finally {
     source.close();
   }

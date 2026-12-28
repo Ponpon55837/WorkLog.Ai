@@ -40,7 +40,7 @@ function open(path: string, root: string): Machine {
 
 function fileOf(from: Machine, to: Machine, projectId: string): ProjectDataImportInput {
   return {
-    bundle: from.store.exportProjectData({ type: "project", projectId }),
+    bundle: from.store.exportProjectData({ projectIds: [projectId] }),
     strategy: "newer-wins",
     remap: [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }],
   };

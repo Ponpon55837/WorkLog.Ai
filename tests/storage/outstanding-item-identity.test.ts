@@ -62,7 +62,7 @@ function items(
 }
 
 function events(store: WorkIntelligenceStore, projectId: string) {
-  return store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events as Array<
+  return store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events as Array<
     Record<string, unknown>
   >;
 }

@@ -45,7 +45,7 @@ const project = {
 const stagedHeader = {
   schemaVersion: 40,
   exportedAt: "2026-09-27T00:00:00.000Z",
-  scope: { type: "all" },
+  scope: { projectIds: ["project-1", "project-2"] },
   projects: [
     { id: "project-1", name: "Alpha" },
     { id: "project-2", name: "Beta" },
@@ -755,7 +755,7 @@ describe("resource stores", () => {
       expect(store.importLoading).toBe(false);
     });
 
-    it("defaults the scope to the project of a single-project export", async () => {
+    it("chooses the project of a file that holds only one", async () => {
       const store = useProjectDataTransferStore();
       harness.setResponder((request) =>
         request.url.pathname === "/api/import/staged" && request.method === "POST"
@@ -763,7 +763,7 @@ describe("resource stores", () => {
               {
                 stagingId: "stage-1",
                 expiresAt: "2026-09-27T00:30:00.000Z",
-                header: { ...stagedHeader, scope: { type: "project", projectId: "project-2" } },
+                header: { ...stagedHeader, projects: [{ id: "project-2", name: "Beta" }] },
                 preview: importPreview,
               },
               201,
@@ -1056,7 +1056,7 @@ describe("resource stores", () => {
   it("exports project data and reports a failed export", async () => {
     const store = useProjectDataTransferStore();
     exportFailure = true;
-    await store.exportProjectData({ type: "all" });
+    await store.exportProjectData({ projectIds: ["project-1"] });
     expect(store.transferError).toBe(t("format.theServiceIsTemporarilyUnavailable"));
     expect(store.portableExporting).toBe(false);
   });

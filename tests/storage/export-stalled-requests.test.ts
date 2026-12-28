@@ -9,6 +9,7 @@ import type { ProjectDataExport, ProjectDataExportScope } from "../../packages/c
 import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const roots: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -126,7 +127,7 @@ describe("an export of requests that stalled", () => {
       it(`${name}, ${type} scope, is the same whether the lists were read first`, async () => {
         vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
         const { root, file, store, tracked } = seed(ago(ms));
-        const scope: ProjectDataExportScope = type === "all" ? { type } : { type, projectId: tracked.id };
+        const scope: ProjectDataExportScope = type === "all" ? everyProject(store) : { projectIds: [tracked.id] };
         const untouched = stored(store.databaseHandle);
 
         const direct = await exported(file, root, scope, "direct");

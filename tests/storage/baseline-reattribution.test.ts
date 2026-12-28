@@ -13,6 +13,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fingerprintPlan, scopeOf } from "../helpers/git-scope.js";
 import { gitSpawn } from "../helpers/git-spawn.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { everyProject } from "../helpers/every-project.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -498,7 +499,7 @@ describe("baseline paths re-edited during the work", () => {
     });
     expect(done.session.changedFiles).toEqual(["src/a.ts"]);
     expect(events(done.session.id).filter((event) => event.details?.field === "baselineFingerprint")).toHaveLength(0);
-    const exported = JSON.stringify(store.exportProjectData({ type: "all" }).tables.work_events);
+    const exported = JSON.stringify(store.exportProjectData(everyProject(store)).tables.work_events);
     expect(exported).not.toMatch(/\b[0-9a-f]{64}\b/);
     expect(exported).not.toContain("baselineFingerprint");
     expect(exported).not.toContain(root.replaceAll("\\", "\\\\"));

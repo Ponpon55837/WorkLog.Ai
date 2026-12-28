@@ -9,6 +9,7 @@ import type { ProjectDataExport, ProjectDataImportResult } from "../../packages/
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 type RequestTable = "agent_review_requests" | "outstanding_cleanup_requests";
 const REVIEW = "agent_review_requests";
@@ -37,7 +38,7 @@ function pair() {
   const a = machine();
   const b = machine();
   const remap = [{ from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(b.root) }];
-  const file = () => structuredClone(a.store.exportProjectData({ type: "all" }));
+  const file = () => structuredClone(a.store.exportProjectData(everyProject(a.store)));
   const input = (bundle: ProjectDataExport, path: ImportPath = "bundle") =>
     importInputThrough(path, bundle, { remap, strategy: "newer-wins" });
   return { a, b, remap, file, input };

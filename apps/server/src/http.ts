@@ -7,8 +7,8 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
   MAX_PROJECT_DATA_ROWS,
+  MAX_PROJECT_DATA_VALUE_LENGTH,
   type ApiErrorCode,
-  type ProjectDataExportScope,
   type ProjectDataImportPreview,
   type ProjectDataImportResult,
   type ProjectFolderStatus,
@@ -39,30 +39,34 @@ const MAX_PROJECT_IMPORT_MIB = MAX_PROJECT_IMPORT_BYTES / 1024 / 1024;
 export const PROJECT_IMPORT_TOO_LARGE_MESSAGE = `匯入檔不可超過 ${MAX_PROJECT_IMPORT_MIB} MiB。`;
 const EXPORT_TOO_LARGE_TEXT: Record<
   DisplayLanguage,
-  Record<"rows" | "bytes", string> & Record<ProjectDataExportScope["type"], string>
+  Record<NonNullable<ProjectDataTransferError["limit"]> | "fewerProjects" | "fullBackup", string>
 > = {
   "zh-TW": {
     rows: `資料超過 ${MAX_PROJECT_DATA_ROWS.toLocaleString("en-US")} 筆，匯出的檔案會無法匯入。`,
     bytes: `檔案超過 ${MAX_PROJECT_IMPORT_MIB} MiB，匯出後會無法匯入。`,
-    all: "請改為一次匯出一個專案，或用整份備份。",
-    project: "請改用整份備份。",
+    value: `有一個值超過 ${MAX_PROJECT_DATA_VALUE_LENGTH.toLocaleString("en-US")} 個字元，匯出的檔案會無法匯入。`,
+    fewerProjects: "請分成幾次匯出，每次少選幾個專案，或用整份備份。",
+    fullBackup: "請改用整份備份。",
   },
   "en-US": {
     rows: `The data has more than ${MAX_PROJECT_DATA_ROWS.toLocaleString("en-US")} records, so the exported file could not be imported. `,
     bytes: `The file is larger than ${MAX_PROJECT_IMPORT_MIB} MiB, so it could not be imported after export. `,
-    all: "Export one project at a time, or use a full backup.",
-    project: "Use a full backup.",
+    value: `One value is longer than ${MAX_PROJECT_DATA_VALUE_LENGTH.toLocaleString("en-US")} characters, so the exported file could not be imported. `,
+    fewerProjects: "Export fewer projects at a time, or use a full backup.",
+    fullBackup: "Use a full backup.",
   },
 };
 
 /** The one wording of a refused project export, for REST (and so the Web) and the CLI. */
 export function projectExportTooLargeMessage(
-  limit: ProjectDataTransferError["limit"],
-  scope: ProjectDataExportScope["type"],
+  error: ProjectDataTransferError,
+  projects: number,
   language: DisplayLanguage,
 ): string {
   const text = EXPORT_TOO_LARGE_TEXT[language];
-  return `${text[limit ?? "bytes"]}${text[scope]}`;
+  // The value is in one project, so fewer projects would not help; the error says which value it is.
+  if (error.limit === "value") return `${text.value}${text.fullBackup}（${error.message}）`;
+  return `${text[error.limit ?? "bytes"]}${projects > 1 ? text.fewerProjects : text.fullBackup}`;
 }
 
 export const JSON_HEADERS = {
@@ -261,7 +265,7 @@ export function sendError(
 export function sendProjectDataTransferError(
   response: ServerResponse,
   error: unknown,
-  exported: { scope: ProjectDataExportScope["type"]; language: DisplayLanguage } = { scope: "all", language: "zh-TW" },
+  exported: { projects: number; language: DisplayLanguage } = { projects: 0, language: "zh-TW" },
 ): boolean {
   if (!(error instanceof ProjectDataTransferError)) {
     return false;
@@ -279,7 +283,7 @@ export function sendProjectDataTransferError(
       sendError(
         response,
         413,
-        projectExportTooLargeMessage(error.limit, exported.scope, exported.language),
+        projectExportTooLargeMessage(error, exported.projects, exported.language),
         undefined,
         "payload_too_large",
       );

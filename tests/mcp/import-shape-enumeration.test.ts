@@ -23,6 +23,7 @@ import { buildProjections } from "../helpers/build-projections.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { boundaryValues } from "../helpers/json-shape-values.js";
 import { seedProjectDataWorld } from "../storage/project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659: shape(c) ⊆ readable(c), for the values at the edge of every column's shape, over every read of the REST API and
 // of the MCP server. Columns, values, routes and operations are listed by the product, so a new one is in by itself or
@@ -300,7 +301,7 @@ function imported(path: ImportPath, bundle: ProjectDataExport): WorkIntelligence
 
 beforeAll(async () => {
   const { store } = seedProjectDataWorld(directory);
-  world = store.exportProjectData({ type: "all" });
+  world = store.exportProjectData(everyProject(store));
   for (const row of world.tables.report_synthesis_requests)
     Object.assign(row, { time_zone: "UTC", calendar_json: calendars()[0] });
   store.close();
@@ -326,7 +327,7 @@ const UNREADABLE_REPORT = "409 report_unreadable";
 
 /** The project data of a store, with one time for all projects in place of when `imported` began to track them. */
 function projectRows(store: WorkIntelligenceStore): Tables {
-  const { tables } = store.exportProjectData({ type: "all" });
+  const { tables } = store.exportProjectData(everyProject(store));
   return { ...tables, projects: tables.projects.map((row) => ({ ...row, updated_at: row.created_at! })) };
 }
 

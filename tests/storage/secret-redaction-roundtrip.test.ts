@@ -96,7 +96,7 @@ describe("redaction across write, export, import and db:redact", () => {
       v: string;
       n: number;
     };
-    const bundle = store.exportProjectData({ type: "project", projectId });
+    const bundle = store.exportProjectData({ projectIds: [projectId] });
     expect(bundle.tables.sessions[0]?.work_summary_json).toBe(stored.v);
     expect(bundle.tables.sessions[0]?.redaction_count).toBe(stored.n);
     const exportedDetails = bundle.tables.work_events
@@ -139,7 +139,7 @@ describe("redaction across write, export, import and db:redact", () => {
 
   it("stores details written by hand or by another tool as JSON.stringify writes them, masked, on both import paths", () => {
     const { store, projectId, root } = createSource();
-    const bundle = store.exportProjectData({ type: "project", projectId });
+    const bundle = store.exportProjectData({ projectIds: [projectId] });
     const event = bundle.tables.work_events.find((row) => String(row.details_json ?? "").includes("password"))!;
     // The first "password" is read by no parser: it is dropped with its value, and the one read is masked.
     event.details_json =
@@ -197,7 +197,7 @@ describe("redaction across write, export, import and db:redact", () => {
     const source = new WorkIntelligenceStore(databasePath);
     stores.push(source);
 
-    let bundle = source.exportProjectData({ type: "project", projectId });
+    let bundle = source.exportProjectData({ projectIds: [projectId] });
     const seen: Array<{ count: number; diagram: string }> = [];
     for (let trip = 0; trip < 3; trip += 1) {
       const copy = new WorkIntelligenceStore(":memory:");
@@ -208,7 +208,7 @@ describe("redaction across write, export, import and db:redact", () => {
         count: (db.prepare("SELECT redaction_count AS n FROM sessions").get() as { n: number }).n,
         diagram: (db.prepare("SELECT source AS v FROM session_diagrams").get() as { v: string }).v,
       });
-      bundle = copy.exportProjectData({ type: "project", projectId });
+      bundle = copy.exportProjectData({ projectIds: [projectId] });
     }
     expect(seen[0]!.diagram).not.toContain("Hunter2abcd");
     // Masking makes the label longer than 200 characters, so its tail becomes one marker.

@@ -19,7 +19,7 @@ function seeded(name: string) {
   const stored = (column: "summary" | "work_summary_json") =>
     (f.db.prepare(`SELECT ${column} AS value FROM sessions WHERE id = ?`).get(sessionId) as { value: string }).value;
   const exported = () => {
-    const bundle = f.store.exportProjectData({ type: "project", projectId: owner.id });
+    const bundle = f.store.exportProjectData({ projectIds: [owner.id] });
     return bundle.tables.sessions[0] as Record<string, string>;
   };
   return { ...f, sessionId, stored, exported };

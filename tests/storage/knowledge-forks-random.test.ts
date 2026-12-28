@@ -246,7 +246,7 @@ function carry(from: Computer, to: Computer, path: ImportPath, strategy: Strateg
   const held = heldBy(here, there, to.decisions, from.decisions, strategy);
   if (held.size > 0) heldImports += 1;
   const input = () =>
-    importInputThrough(path, from.store.exportProjectData({ type: "project", projectId: from.projectId }), {
+    importInputThrough(path, from.store.exportProjectData({ projectIds: [from.projectId] }), {
       strategy,
       remap: [{ from: from.root, to: to.root }],
     });

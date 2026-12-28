@@ -11,6 +11,7 @@ import { openStatusSql } from "../../packages/storage/src/request-statuses.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const undo: Array<() => void> = [];
 let keys = 0;
@@ -39,7 +40,7 @@ function open() {
 
 type Machine = ReturnType<typeof open> & { projectId: string };
 
-const file = (from: Machine) => structuredClone(from.store.exportProjectData({ type: "all" }));
+const file = (from: Machine) => structuredClone(from.store.exportProjectData(everyProject(from.store)));
 
 function bring(to: Machine, from: Machine, path: ImportPath, bundle: ProjectDataExport, strategy: Strategy) {
   tick();

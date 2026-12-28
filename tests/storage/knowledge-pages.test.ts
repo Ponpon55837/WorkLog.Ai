@@ -722,7 +722,7 @@ describe("Knowledge pages", () => {
       }),
     ).toMatchObject({ outcome: "knowledge_page_checked" });
 
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     expect(bundle.tables.knowledge_pages).toHaveLength(1);
     expect(bundle.tables.knowledge_page_versions).toHaveLength(1);
     const destination = new WorkIntelligenceStore(join(root, "destination.sqlite"));
@@ -730,7 +730,7 @@ describe("Knowledge pages", () => {
     const imported = destination.importProjectData({ bundle, remap: [] });
     expect(imported.additions.knowledge_pages).toBe(1);
     expect(imported.additions.knowledge_page_versions).toBe(1);
-    const importedBundle = destination.exportProjectData({ type: "project", projectId: project.id });
+    const importedBundle = destination.exportProjectData({ projectIds: [project.id] });
     expect(importedBundle.tables.knowledge_pages).toContainEqual(
       expect.objectContaining({ checked_through_session_id: source }),
     );
@@ -1581,7 +1581,7 @@ describe("Knowledge pages", () => {
         });
         expect(reviewHeadings()).toEqual(["Feeding", "Hive layout"]);
 
-        const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+        const bundle = store.exportProjectData({ projectIds: [project.id] });
         const destination = new WorkIntelligenceStore(join(root, "section-destination.sqlite"));
         stores.push(destination);
         destination.importProjectData({ bundle, remap: [] });
@@ -1706,13 +1706,13 @@ describe("Knowledge pages", () => {
         const destination = new WorkIntelligenceStore(join(root, "identical-destination.sqlite"));
         stores.push(destination);
         destination.importProjectData({
-          bundle: store.exportProjectData({ type: "project", projectId: project.id }),
+          bundle: store.exportProjectData({ projectIds: [project.id] }),
           remap: [],
         });
         sectionUpdate("identical-export", { upsertSections: [feeding(a)], checkedThroughSessionId: b });
 
         const into = {
-          bundle: store.exportProjectData({ type: "project", projectId: project.id }),
+          bundle: store.exportProjectData({ projectIds: [project.id] }),
           strategy: "newer-wins" as const,
         };
         const preview = destination.previewProjectDataImport(into);

@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionQuery } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -250,7 +251,7 @@ function reads({ projects, roots, requests }: World): Record<string, (store: Wor
       all[`report ${date} ${projectId}`] = (store) =>
         store.getReportSynthesisState({ projectId, period: "day", date, timeZone: "UTC" });
   for (const root of roots) all[`context ${root}`] = (store) => contextRequests(store, root);
-  all.export = (store) => store.exportProjectData({ type: "all" }).tables;
+  all.export = (store) => store.exportProjectData(everyProject(store)).tables;
   return all;
 }
 
@@ -299,7 +300,7 @@ function told(store: WorkIntelligenceStore, id: string, projectId: string): Reco
   };
   const statuses = (found: object, name: string) =>
     (found as Record<string, Array<{ status: string }>>)[name]!.map(({ status }) => status);
-  const { tables } = store.exportProjectData({ type: "all" });
+  const { tables } = store.exportProjectData(everyProject(store));
   const exported = (queue: ExportedQueue) => tables[queue].map(({ status }) => status);
   const single = store.getReportSynthesisRequest(id);
   return {
@@ -468,7 +469,7 @@ describe("a request that stalled", () => {
     };
     readOf(another);
     expect(stored()).toEqual(QUEUES.map(() => "processing"));
-    const { tables } = store.exportProjectData({ type: "project", projectId });
+    const { tables } = store.exportProjectData({ projectIds: [projectId] });
     expect(EXPORTED_QUEUES.map((queue) => tables[queue][0]!.status)).toEqual(EXPORTED_QUEUES.map(() => "failed"));
     readOf(undefined);
     expect(stored()).toEqual(QUEUES.map(() => "failed"));

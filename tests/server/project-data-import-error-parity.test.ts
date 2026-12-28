@@ -12,6 +12,7 @@ import {
 } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { RequestBodyError, validateProjectDataImportUpload } from "../../apps/server/src/http.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // Expected status, code and message are what the old JSON.parse + ValidatedProjectDataImport path answered (git e9ab744), derived by running it on the same text. Intended differences are noted at their case.
 
@@ -55,7 +56,7 @@ function exportedBundle(): ProjectDataExport {
     completedAt: "2026-04-01T00:00:00.000Z",
   });
   if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-  return source.exportProjectData({ type: "all" });
+  return source.exportProjectData(everyProject(source));
 }
 
 function requestWith(bundle: ProjectDataExport, change: (copy: ProjectDataExport) => void, extra = {}): string {
@@ -380,7 +381,7 @@ const CASES: ParityCase[] = [
     expected: {
       status: 400,
       code: "invalid_input",
-      message: "匯入檔格式錯誤：The selected project is missing from the export.",
+      message: "匯入檔格式錯誤：檔頭列出的專案不在檔案內：not-in-file。",
     },
   },
   {

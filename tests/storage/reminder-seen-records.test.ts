@@ -549,7 +549,7 @@ describe("what is stored", () => {
     const h = hive();
     h.session({ items: ["a"] });
     h.put("outstanding", h.projectId);
-    const bundle = h.store.exportProjectData({ type: "project", projectId: h.projectId });
+    const bundle = h.store.exportProjectData({ projectIds: [h.projectId] });
     expect(bundle.tables).not.toHaveProperty("attention_preferences");
     h.tick();
     h.store.importProjectData({ bundle, strategy: "newer-wins" });

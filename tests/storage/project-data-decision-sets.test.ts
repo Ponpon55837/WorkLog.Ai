@@ -135,7 +135,7 @@ function createMachines(): Machines {
   });
   if (finalized.outcome !== "finalized") throw new Error("The Session must be accepted.");
   b.importProjectData({
-    bundle: a.exportProjectData({ type: "project", projectId: project.id }),
+    bundle: a.exportProjectData({ projectIds: [project.id] }),
     remap: [{ from: canonicalizeProjectRoot(rootA), to: canonicalizeProjectRoot(rootB) }],
   });
   b.updateProject(project.id, { status: "tracked" });
@@ -201,7 +201,7 @@ function newerMachines(local: Decision[], remote: Decision[]): Machines {
 
 function fileOf(machines: Machines, from: "a" | "b", strategy: ProjectDataImportStrategy): ProjectDataImportInput {
   return {
-    bundle: machines[from].exportProjectData({ type: "project", projectId: machines.projectId }),
+    bundle: machines[from].exportProjectData({ projectIds: [machines.projectId] }),
     strategy,
   };
 }

@@ -160,7 +160,7 @@ function machines() {
       },
       dump() {
         next();
-        const exported = store.exportProjectData({ type: "project", projectId });
+        const exported = store.exportProjectData({ projectIds: [projectId] });
         return JSON.parse(JSON.stringify(exported)) as ProjectDataExport;
       },
       load(file: ProjectDataExport) {

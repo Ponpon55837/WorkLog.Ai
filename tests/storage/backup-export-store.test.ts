@@ -9,6 +9,7 @@ import type { ProjectDataExport, ProjectDataTable } from "../../packages/core/sr
 import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject, everyProjectIn } from "../helpers/every-project.js";
 import { notIn, pathsUnder } from "../helpers/listed-files.js";
 
 const roots: string[] = [];
@@ -212,8 +213,7 @@ describe("BackupExportStore", () => {
     });
     const lean = new BackupExportStore(databasePath, { expectedSchemaVersion: LATEST_SCHEMA_VERSION });
     try {
-      const projectId = full.listProjects()[0]!.id;
-      for (const scope of [{ type: "all" as const }, { type: "project" as const, projectId }]) {
+      for (const scope of [everyProject(full), { projectIds: [full.listProjects()[0]!.id] }]) {
         const expected: ProjectDataExport = full.exportProjectData(scope);
         const actual = await lean.exportProjectData(scope);
         expect(actual.tables.session_diagrams).toHaveLength(1);
@@ -238,8 +238,7 @@ describe("BackupExportStore", () => {
       expectedSchemaVersion: LATEST_SCHEMA_VERSION,
     });
     try {
-      const projectId = `p-${goldenId(5)}`;
-      for (const scope of [{ type: "all" as const }, { type: "project" as const, projectId }]) {
+      for (const scope of [everyProject(full), { projectIds: [`p-${goldenId(5)}`] }]) {
         const actual = await lean.exportProjectData(scope);
         const reference = alwaysSorted(actual);
         expect(sha256(actual)).toBe(sha256(reference));
@@ -248,7 +247,7 @@ describe("BackupExportStore", () => {
         expect(actual.exportedAt).toBe("2026-06-07T08:09:10.000Z");
         expect(JSON.stringify(actual)).not.toContain(GOLDEN_TOKEN);
         expect(actual.tables.report_summaries).toHaveLength(0);
-        if (scope.type === "all") {
+        if (scope.projectIds.length > 1) {
           const sessionIds = actual.tables.sessions.map((row) => String(row.id));
           expect(sessionIds).toHaveLength(GOLDEN_PROJECT_COUNT + 3);
           // The batches of 500 projects each arrive in SQL order, so the merged list needed the sort.
@@ -266,14 +265,15 @@ describe("BackupExportStore", () => {
 
   it("stops writing an export that passes the byte limit and leaves nothing behind (L-23)", async () => {
     const { databasePath } = seededDatabase();
+    const all = everyProjectIn(databasePath);
     const lean = new BackupExportStore(databasePath, { expectedSchemaVersion: LATEST_SCHEMA_VERSION });
     try {
       const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-limit-"));
       roots.push(root);
-      const full = await lean.writeProjectData({ type: "all" }, join(root, "full.json"));
-      await expect(lean.writeProjectData({ type: "all" }, join(root, "exact.json"), full.bytes)).resolves.toEqual(full);
+      const full = await lean.writeProjectData(all, join(root, "full.json"));
+      await expect(lean.writeProjectData(all, join(root, "exact.json"), full.bytes)).resolves.toEqual(full);
       for (const limit of [full.bytes - 1, Math.floor(full.bytes / 2), 10]) {
-        await expect(lean.writeProjectData({ type: "all" }, join(root, "small.json"), limit)).rejects.toMatchObject({
+        await expect(lean.writeProjectData(all, join(root, "small.json"), limit)).rejects.toMatchObject({
           name: "ProjectDataTransferError",
           code: "export_too_large",
         });
@@ -288,7 +288,7 @@ describe("BackupExportStore", () => {
     const { databasePath } = seededDatabase();
     const lean = new BackupExportStore(databasePath, { expectedSchemaVersion: LATEST_SCHEMA_VERSION });
     try {
-      await expect(lean.exportProjectData({ type: "project", projectId: "missing" })).rejects.toMatchObject({
+      await expect(lean.exportProjectData({ projectIds: ["missing"] })).rejects.toMatchObject({
         name: "ProjectDataTransferError",
         code: "project_not_found",
       });

@@ -105,6 +105,10 @@ const restoreCommand = t("projects.pnpmDbRestoreExportFile");
 const exportProjectOptions = computed(() =>
   projects.value.map((project) => ({ value: project.id, label: project.name })),
 );
+const exportProjectIds = computed(() => {
+  if (exportScope.value === "all") return projects.value.map((project) => project.id);
+  return exportProjectId.value ? [exportProjectId.value] : [];
+});
 const importProjectOptions = computed(() => [
   { value: "", label: t("projects.allProjects") },
   ...importProjects.value.map((project) => ({ value: project.id, label: project.name })),
@@ -190,15 +194,6 @@ const remappedSnapshotCount = computed(
 const autoRemappedSnapshotCount = computed(
   () => importPreview.value?.autoRemaps.reduce((total, item) => total + item.snapshots, 0) ?? 0,
 );
-
-function exportPortableData(): Promise<void> {
-  if (exportScope.value === "project") {
-    return exportProjectId.value
-      ? exportProjectData({ type: "project", projectId: exportProjectId.value })
-      : Promise.resolve();
-  }
-  return exportProjectData({ type: "all" });
-}
 
 function breakdownCounts(row: ImportBreakdownRow): string {
   return importCountKinds
@@ -404,8 +399,8 @@ onBeforeUnmount(() => {
           class="transfer-controls__action"
           :icon="Download"
           :loading="portableExporting"
-          :disabled="exportScope === 'project' && !exportProjectId"
-          @click="exportPortableData"
+          :disabled="exportProjectIds.length === 0"
+          @click="exportProjectData({ projectIds: exportProjectIds })"
         >
           {{ t("common.exportJson") }}
         </UiButton>

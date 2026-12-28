@@ -81,7 +81,7 @@ function importedPage() {
     return id ?? result.session.id;
   };
   const bundle = (): ProjectDataExport => {
-    let text = JSON.stringify(source.exportProjectData({ type: "project", projectId: project.id }));
+    let text = JSON.stringify(source.exportProjectData({ projectIds: [project.id] }));
     for (const [from, to] of renamed) text = text.replaceAll(from, to);
     return JSON.parse(text) as ProjectDataExport;
   };
@@ -261,7 +261,7 @@ describe("a page position follows SQLite's text order (#696)", () => {
           )
           .run(id, SLUG);
       // The export is the target's own page with only the cursor changed, so the bodies match and only the cursor merges.
-      const exported = page.target.exportProjectData({ type: "project", projectId: page.project.id });
+      const exported = page.target.exportProjectData({ projectIds: [page.project.id] });
       const pageRow = (exported.tables.knowledge_pages ?? []).find((row) => row.slug === SLUG)!;
       pageRow.checked_through_session_id = ids[imported];
       pageRow.covered_through_session_id = ids[imported];

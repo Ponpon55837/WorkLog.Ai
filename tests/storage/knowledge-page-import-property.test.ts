@@ -199,7 +199,7 @@ function run(seed: number, machineCount: number, steps: number) {
   };
   const carry = (machine: Machine): Carried => {
     tick();
-    const bundle = machine.store.exportProjectData({ type: "project", projectId: projectId(machine) });
+    const bundle = machine.store.exportProjectData({ projectIds: [projectId(machine)] });
     const known = [...machine.known];
     if (rng.next() < 0.8) return { bundle: JSON.parse(JSON.stringify(bundle)) as ProjectDataExport, known };
     // The documented limit: no one can tell from an earlier schema's file what its machine still had pending.

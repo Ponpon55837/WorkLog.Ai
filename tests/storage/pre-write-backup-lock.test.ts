@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659 M-r1: the backup before an import or a deletion is taken under that write's own lock, after the write gate. An
 // upgrade by another process can then land only before the gate (the write is refused and nothing is backed up) or
@@ -79,7 +80,7 @@ function bundleWithProject(target: Place, name: string): ReturnType<Store["expor
     fs.mkdirSync(projectRoot);
     const project = source.addProject(name, projectRoot);
     source.updateProject(project.id, { status: "tracked" });
-    return source.exportProjectData({ type: "all" });
+    return source.exportProjectData(everyProject(source));
   } finally {
     source.close();
   }

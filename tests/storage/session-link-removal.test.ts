@@ -266,7 +266,7 @@ describe("a removed Session link across computers", () => {
   }
 
   function exportOf(store: WorkIntelligenceStore, projectId: string): ProjectDataExport {
-    return store.exportProjectData({ type: "project", projectId });
+    return store.exportProjectData({ projectIds: [projectId] });
   }
 
   it.each(IMPORT_PATHS)("stays removed on A and becomes removed on B (%s path)", (path) => {

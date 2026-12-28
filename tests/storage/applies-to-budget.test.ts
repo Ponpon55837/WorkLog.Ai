@@ -357,7 +357,7 @@ describe("stored appliesTo above the write-time limits", () => {
 
     const project = store.listProjects().find((candidate) => candidate.name === "Synthetic Budget");
     if (!project) throw new Error("Expected the synthetic project.");
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     const destination = new WorkIntelligenceStore(":memory:");
     buildProjections(destination);
     cleanups.push(() => destination.close());
@@ -390,7 +390,7 @@ describe("stored appliesTo above the write-time limits", () => {
     if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     const project = store.listProjects().find((candidate) => candidate.name === "Synthetic Budget");
     if (!project) throw new Error("Expected the synthetic project.");
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     const knowledge = bundle.tables.knowledge as Array<Record<string, unknown>>;
     const reason =
       "tables.knowledge[0].applies_to_json 必須是最多 100 筆、每筆最多 4,096 字元的文字清單（遮蔽憑證之後計算）。";

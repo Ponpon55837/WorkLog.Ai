@@ -484,7 +484,7 @@ describe("stored appliesTo above the wildcard bound", () => {
     // Look the project up by name: storage canonicalizes the root (lowercase on Windows), so the temp path differs.
     const project = store.listProjects().find((candidate) => candidate.name === "Synthetic Glob 0");
     if (!project) throw new Error("Expected the synthetic project.");
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     const destination = new WorkIntelligenceStore(":memory:");
     buildProjections(destination);
     cleanups.push(() => destination.close());

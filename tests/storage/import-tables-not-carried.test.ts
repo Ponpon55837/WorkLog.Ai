@@ -15,6 +15,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, importThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const directory = mkdtempSync(join(tmpdir(), "wi-tables-not-carried-"));
 const stores: WorkIntelligenceStore[] = [];
@@ -28,7 +29,7 @@ afterAll(() => {
 beforeAll(() => {
   world = seedProjectDataWorld(directory);
   stores.push(world.store);
-  current = world.store.exportProjectData({ type: "all" });
+  current = world.store.exportProjectData(everyProject(world.store));
 });
 
 const handle = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
@@ -83,7 +84,9 @@ describe("the kinds a project data file does not carry", () => {
 
       const plain = emptyStore();
       expect(importThrough(path, plain, current, { strategy }).notCarried).toBeUndefined();
-      expect(store.exportProjectData({ type: "all" }).tables).toEqual(plain.exportProjectData({ type: "all" }).tables);
+      expect(store.exportProjectData(everyProject(store)).tables).toEqual(
+        plain.exportProjectData(everyProject(plain)).tables,
+      );
     }
   });
 

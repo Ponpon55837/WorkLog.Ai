@@ -129,8 +129,8 @@ describe("domain API factories", () => {
     await api.deleteBackup("backup 1.sqlite");
     await api.exportDatabase();
 
-    await api.exportProjectData({ type: "all" });
-    await api.exportProjectData({ type: "project", projectId: "project-1" });
+    await api.exportProjectData({ projectIds: ["project-1"] });
+    await api.exportProjectData({ projectIds: ["project-1"] });
     await api.previewProjectDataImport({} as never);
     await api.importProjectData({} as never);
     await api.getDashboard();

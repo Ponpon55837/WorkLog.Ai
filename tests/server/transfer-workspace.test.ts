@@ -35,6 +35,7 @@ import {
   sweepTransferDirectories,
   transferRoot,
 } from "../../apps/server/src/transfer-workspace.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const space = vi.hoisted(() => ({ override: undefined as boolean | undefined }));
 vi.mock("../../apps/server/src/transfer-workspace.js", async (importOriginal) => {
@@ -92,7 +93,7 @@ function bundle(): ProjectDataExport {
     summary: "Synthetic.",
     completedAt: "2026-04-01T00:00:00.000Z",
   });
-  return source.exportProjectData({ type: "all" });
+  return source.exportProjectData(everyProject(source));
 }
 
 async function startServer(options: { transferRoot?: string; store?: WorkIntelligenceStore } = {}): Promise<string> {

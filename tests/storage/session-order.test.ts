@@ -118,7 +118,7 @@ beforeAll(() => {
   });
   if (seeded.outcome !== "finalized") throw new Error(seeded.outcome);
   template = db.prepare("SELECT * FROM sessions WHERE id = ?").get(seeded.session.id) as Record<string, unknown>;
-  const bundle = store.exportProjectData({ type: "project", projectId: projects[0]! });
+  const bundle = store.exportProjectData({ projectIds: [projects[0]!] });
   exported = bundle.tables.sessions[0] as Record<string, unknown>;
   db.prepare("DELETE FROM sessions").run();
 });
@@ -137,7 +137,7 @@ function add(change: Record<string, unknown>) {
 
 /** Sessions of one project as another computer's export brings them: a real import, which needs no open transaction. */
 function importSessions(projectId: string, changes: ReadonlyArray<Record<string, unknown>>) {
-  const bundle = store.exportProjectData({ type: "project", projectId });
+  const bundle = store.exportProjectData({ projectIds: [projectId] });
   const tables = Object.fromEntries(Object.keys(bundle.tables).map((name) => [name, [] as unknown[]]));
   tables.projects = bundle.tables.projects;
   tables.sessions = changes.map((change) => {

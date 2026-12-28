@@ -287,12 +287,10 @@ async function exportData({ request, response, services, language }: RouteContex
     sendError(response, 400, "匯出範圍無效。", flattenInputError(parsed.error));
     return;
   }
-  const scope: ProjectDataExportScope =
-    parsed.data.scope === "all" ? { type: "all" } : { type: "project", projectId: parsed.data.projectId ?? "" };
   try {
-    await sendProjectDataExport(services, scope, response);
+    await sendProjectDataExport(services, parsed.data, response);
   } catch (error) {
-    const exported = { scope: scope.type, language };
+    const exported = { projects: parsed.data.projectIds.length, language };
     if (!sendProjectDataTransferError(response, error, exported)) throw error;
   }
 }

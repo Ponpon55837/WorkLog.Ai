@@ -7,6 +7,7 @@ import { listDatabaseBackups } from "../../packages/storage/src/backup.js";
 import { computePlanDigest, type PlanDigestEntry } from "../../packages/storage/src/plan-digest.js";
 import { ProjectDataTransferError } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -41,9 +42,9 @@ function fixture(): { projectOnly: ProjectDataExport; v1: ProjectDataExport; roo
   const root = createDirectory();
   const project = source.addProject("Digest project", root);
   source.updateProject(project.id, { status: "tracked" });
-  const projectOnly = source.exportProjectData({ type: "all" });
+  const projectOnly = source.exportProjectData(everyProject(source));
   source.finalizeSession({ projectRoot: root, idempotencyKey: "digest-session", title: "Digest", summary: "v1" });
-  return { projectOnly, v1: source.exportProjectData({ type: "all" }), root };
+  return { projectOnly, v1: source.exportProjectData(everyProject(source)), root };
 }
 
 function targetWith(bundle: ProjectDataExport, databasePath = ":memory:"): WorkIntelligenceStore {
@@ -168,11 +169,11 @@ describe("import plan digest", () => {
     expect(failure).toBeInstanceOf(ProjectDataTransferError);
     expect((failure as ProjectDataTransferError).code).toBe("import_plan_changed");
     expect(listDatabaseBackups(databasePath, join(directory, "backups"))).toEqual(backupsBefore);
-    expect(target.exportProjectData({ type: "all" }).tables.sessions[0]?.summary).toBe("v1");
+    expect(target.exportProjectData(everyProject(target)).tables.sessions[0]?.summary).toBe("v1");
 
     const current = target.previewProjectDataImport({ bundle: v2, strategy: "newer-wins" }).planDigest;
     const result = target.importProjectData({ bundle: v2, strategy: "newer-wins", expectedPlanDigest: current });
     expect(result.updates.sessions).toBe(1);
-    expect(target.exportProjectData({ type: "all" }).tables.sessions[0]?.summary).toBe("v2");
+    expect(target.exportProjectData(everyProject(target)).tables.sessions[0]?.summary).toBe("v2");
   });
 });

@@ -179,9 +179,7 @@ describe("outstanding items", () => {
       { id: remove.id, text: "Remove this" },
       { id: looksComplete.id, text: "Looks complete" },
     ]);
-    expect(
-      store.exportProjectData({ type: "project", projectId: keep.projectId }).tables.outstanding_item_events,
-    ).toEqual(
+    expect(store.exportProjectData({ projectIds: [keep.projectId] }).tables.outstanding_item_events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ item_id: keep.id, from_status: "pending", to_status: "completed", source: "web" }),
         expect.objectContaining({ item_id: remove.id, from_status: "pending", to_status: "not_needed", source: "web" }),
@@ -228,8 +226,7 @@ describe("outstanding items", () => {
         message: expect.any(String),
       },
     });
-    const events = first.store.exportProjectData({ type: "project", projectId: first.projectId }).tables
-      .outstanding_item_events;
+    const events = first.store.exportProjectData({ projectIds: [first.projectId] }).tables.outstanding_item_events;
     expect(events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -297,7 +294,7 @@ describe("outstanding items", () => {
     const crossResolve = findOutstandingItem(first.store, otherProject.id, "Cross-project resolve request");
     const crossSupersede = findOutstandingItem(first.store, otherProject.id, "Cross-project supersede request");
 
-    const beforeEvents = first.store.exportProjectData({ type: "project", projectId: first.projectId }).tables
+    const beforeEvents = first.store.exportProjectData({ projectIds: [first.projectId] }).tables
       .outstanding_item_events;
     const result = finalize(
       first.store,
@@ -339,7 +336,7 @@ describe("outstanding items", () => {
       },
     });
 
-    const tables = first.store.exportProjectData({ type: "project", projectId: first.projectId }).tables;
+    const tables = first.store.exportProjectData({ projectIds: [first.projectId] }).tables;
     expect(tables.outstanding_items.find((item) => item.id === resolve.id)?.status).toBe("completed");
     expect(tables.outstanding_items.find((item) => item.id === supersede.id)?.status).toBe("not_needed");
     expect(tables.outstanding_items.find((item) => item.id === ambiguous.id)?.status).toBe("pending");
@@ -348,7 +345,7 @@ describe("outstanding items", () => {
     expect(tables.outstanding_items.find((item) => item.id === voidedSupersede.id)?.status).toBe("pending");
     expect(
       first.store
-        .exportProjectData({ type: "project", projectId: otherProject.id })
+        .exportProjectData({ projectIds: [otherProject.id] })
         .tables.outstanding_items.filter(
           (item) => typeof item.id === "string" && [crossResolve.id, crossSupersede.id].includes(item.id),
         )
@@ -398,7 +395,7 @@ describe("outstanding items", () => {
     if (source.outcome !== "finalized") throw new Error("Expected source Session.");
     const absent = findOutstandingItem(store, projectId, "Remain pending without a replacement");
     const empty = findOutstandingItem(store, projectId, "Remain pending with empty nextSteps");
-    const beforeEvents = store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+    const beforeEvents = store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events;
 
     const withoutWorkSummary = finalize(store, root, "outstanding-no-nextSteps-absent", [], undefined, undefined, {
       omitWorkSummary: true,
@@ -418,7 +415,7 @@ describe("outstanding items", () => {
       ids: [empty.id],
     });
 
-    const after = store.exportProjectData({ type: "project", projectId });
+    const after = store.exportProjectData({ projectIds: [projectId] });
     expect(after.tables.outstanding_items.find((item) => item.id === absent.id)?.status).toBe("pending");
     expect(after.tables.outstanding_items.find((item) => item.id === empty.id)?.status).toBe("pending");
     expect(after.tables.outstanding_item_events.filter((event) => event.to_status === "not_needed")).toEqual(
@@ -443,13 +440,13 @@ describe("outstanding items", () => {
     });
     expect(first.outcome).toBe("finalized");
     if (first.outcome !== "finalized") throw new Error("Expected first finalize result.");
-    const afterFirst = store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+    const afterFirst = store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events;
 
     const retry = finalize(store, root, actorKey, ["Ignored retry replacement"], [stillPending.id], undefined, {
       supersededOutstandingItemIds: [stillPending.id],
     });
     expect(retry).toMatchObject({ outcome: "idempotency_conflict" });
-    expect(store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events).toEqual(afterFirst);
+    expect(store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events).toEqual(afterFirst);
     expect(store.listOutstandingItems({ projectId, status: "pending", pageSize: 0 })).toMatchObject({
       outcome: "outstanding_items",
       items: expect.arrayContaining([expect.objectContaining({ id: stillPending.id, status: "pending" })]),
@@ -470,7 +467,7 @@ describe("outstanding items", () => {
     if (source.outcome !== "finalized") throw new Error("Expected source Session.");
     const resolved = findOutstandingItem(store, project.id, "Rollback resolved member");
     const superseded = findOutstandingItem(store, project.id, "Rollback superseded member");
-    const before = store.exportProjectData({ type: "project", projectId: project.id }).tables;
+    const before = store.exportProjectData({ projectIds: [project.id] }).tables;
 
     const sabotage = new DatabaseSync(store.databasePath);
     try {
@@ -497,7 +494,7 @@ describe("outstanding items", () => {
       ),
     ).toThrow();
     expect(store.getSessionByIdempotencyKey("outstanding-finalize-rollback-actor")).toBeUndefined();
-    expect(store.exportProjectData({ type: "project", projectId: project.id }).tables).toEqual(before);
+    expect(store.exportProjectData({ projectIds: [project.id] }).tables).toEqual(before);
   });
 
   it("records web status changes including reopening, skips no-op audits, and policy-gates project reads", () => {
@@ -525,7 +522,7 @@ describe("outstanding items", () => {
       outcome: "outstanding_item_updated",
       duplicate: false,
     });
-    const bundle = store.exportProjectData({ type: "project", projectId });
+    const bundle = store.exportProjectData({ projectIds: [projectId] });
     expect(bundle.tables.outstanding_item_events.filter((event) => event.item_id === item.id)).toEqual([
       expect.objectContaining({ from_status: null, to_status: "pending", source: "agent" }),
       expect.objectContaining({ from_status: "pending", to_status: "completed", source: "web" }),
@@ -547,7 +544,7 @@ describe("outstanding items", () => {
     if (items.outcome !== "outstanding_items") throw new Error("Expected outstanding items.");
     const item = items.items[0];
     if (!item) throw new Error("Expected one outstanding item.");
-    const beforeEvents = store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+    const beforeEvents = store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events;
 
     store.setSessionVoid({ sessionId: result.session.id, voided: true, reason: "Synthetic source correction." });
 
@@ -561,7 +558,7 @@ describe("outstanding items", () => {
       outcome: "not_found",
       itemId: item.id,
     });
-    const after = store.exportProjectData({ type: "project", projectId });
+    const after = store.exportProjectData({ projectIds: [projectId] });
     expect(after.tables.outstanding_items.find((row) => row.id === item.id)?.status).toBe("pending");
     expect(after.tables.outstanding_item_events).toEqual(beforeEvents);
   });
@@ -573,7 +570,7 @@ describe("outstanding items", () => {
     const initial = store.listOutstandingItems({ projectId, pageSize: 0 });
     if (initial.outcome !== "outstanding_items") throw new Error("Expected outstanding items.");
     const itemIds = initial.items.map((item) => item.id);
-    const beforeEvents = store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+    const beforeEvents = store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events;
 
     const updated = store.batchUpdateOutstandingItemStatus({ itemIds, status: "completed" });
     expect(updated).toMatchObject({
@@ -586,7 +583,7 @@ describe("outstanding items", () => {
       "completed",
     ]);
 
-    const afterUpdateEvents = store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+    const afterUpdateEvents = store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events;
     expect(afterUpdateEvents).toHaveLength(beforeEvents.length + itemIds.length);
     expect(
       afterUpdateEvents.filter((event) => typeof event.item_id === "string" && itemIds.includes(event.item_id)),
@@ -600,7 +597,7 @@ describe("outstanding items", () => {
       outcome: "outstanding_items_updated",
       duplicate: true,
     });
-    expect(store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events).toHaveLength(
+    expect(store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events).toHaveLength(
       afterUpdateEvents.length,
     );
 
@@ -614,7 +611,7 @@ describe("outstanding items", () => {
       duplicate: false,
       updatedItemIds: expect.arrayContaining(itemIds),
     });
-    const afterUndo = store.exportProjectData({ type: "project", projectId }).tables.outstanding_item_events;
+    const afterUndo = store.exportProjectData({ projectIds: [projectId] }).tables.outstanding_item_events;
     expect(
       afterUndo.filter((event) => typeof event.item_id === "string" && itemIds.includes(event.item_id)),
     ).toHaveLength(itemIds.length * 3);
@@ -675,7 +672,7 @@ describe("outstanding items", () => {
     if (!pending || !completed) throw new Error("Expected both members.");
     store.updateOutstandingItemStatus(completed.id, "completed", "web");
 
-    const beforeConflict = store.exportProjectData({ type: "project", projectId }).tables;
+    const beforeConflict = store.exportProjectData({ projectIds: [projectId] }).tables;
     expect(
       store.batchUpdateOutstandingItemStatus({
         itemIds: [pending.id, completed.id],
@@ -683,7 +680,7 @@ describe("outstanding items", () => {
         expectedStatus: "pending",
       }),
     ).toMatchObject({ outcome: "rejected", reason: "status_conflict" });
-    expect(store.exportProjectData({ type: "project", projectId }).tables).toEqual(beforeConflict);
+    expect(store.exportProjectData({ projectIds: [projectId] }).tables).toEqual(beforeConflict);
 
     const voidedSource = finalize(store, root, "outstanding-batch-voided-source", ["Voided member"]);
     if (voidedSource.outcome !== "finalized") throw new Error("Expected voidable source Session.");
@@ -692,7 +689,7 @@ describe("outstanding items", () => {
     const voided = voidedList.items.find((item) => item.text === "Voided member");
     if (!voided) throw new Error("Expected the voided member.");
     store.setSessionVoid({ sessionId: voidedSource.session.id, voided: true, reason: "Synthetic source correction." });
-    const beforeInvalid = store.exportProjectData({ type: "project", projectId }).tables;
+    const beforeInvalid = store.exportProjectData({ projectIds: [projectId] }).tables;
 
     expect(
       store.batchUpdateOutstandingItemStatus({
@@ -704,7 +701,7 @@ describe("outstanding items", () => {
       reason: "invalid_items",
       invalidItemIds: expect.arrayContaining([voided.id, "missing-outstanding-item"]),
     });
-    expect(store.exportProjectData({ type: "project", projectId }).tables).toEqual(beforeInvalid);
+    expect(store.exportProjectData({ projectIds: [projectId] }).tables).toEqual(beforeInvalid);
   });
 
   it("skips an entire batch when one member belongs to a paused project", () => {
@@ -723,13 +720,13 @@ describe("outstanding items", () => {
     const tracked = listed.items.find((item) => item.text === "Tracked member");
     const paused = listed.items.find((item) => item.text === "Paused member");
     if (!tracked || !paused) throw new Error("Expected both members.");
-    const before = first.store.exportProjectData({ type: "project", projectId: tracked.projectId }).tables;
+    const before = first.store.exportProjectData({ projectIds: [tracked.projectId] }).tables;
     first.store.updateProject(pausedProject.id, { status: "paused" });
 
     expect(
       first.store.batchUpdateOutstandingItemStatus({ itemIds: [tracked.id, paused.id], status: "completed" }),
     ).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
-    expect(first.store.exportProjectData({ type: "project", projectId: tracked.projectId }).tables).toEqual(before);
+    expect(first.store.exportProjectData({ projectIds: [tracked.projectId] }).tables).toEqual(before);
   });
 
   it("skips an entire batch whichever of its projects is paused", () => {
@@ -943,7 +940,7 @@ describe("outstanding items", () => {
     const listed = store.listOutstandingItems({ projectId: project.id, pageSize: 0 });
     if (listed.outcome !== "outstanding_items") throw new Error("Expected outstanding items.");
     const ids = listed.items.map((item) => item.id);
-    const before = store.exportProjectData({ type: "project", projectId: project.id }).tables;
+    const before = store.exportProjectData({ projectIds: [project.id] }).tables;
 
     const sabotage = new DatabaseSync(store.databasePath);
     try {
@@ -957,7 +954,7 @@ describe("outstanding items", () => {
     }
 
     expect(() => store.batchUpdateOutstandingItemStatus({ itemIds: ids, status: "completed" })).toThrow();
-    expect(store.exportProjectData({ type: "project", projectId: project.id }).tables).toEqual(before);
+    expect(store.exportProjectData({ projectIds: [project.id] }).tables).toEqual(before);
   });
 
   it("blocks workSummary synchronization and idempotent retries for a voided source Session", () => {
@@ -973,7 +970,7 @@ describe("outstanding items", () => {
     expect(store.updateSessionWorkSummary(existingUpdate).outcome).toBe("work_summary_updated");
 
     store.setSessionVoid({ sessionId: result.session.id, voided: true, reason: "Synthetic source correction." });
-    const before = store.exportProjectData({ type: "project", projectId });
+    const before = store.exportProjectData({ projectIds: [projectId] });
 
     expect(store.updateSessionWorkSummary(existingUpdate)).toMatchObject({
       outcome: "skipped",
@@ -993,7 +990,7 @@ describe("outstanding items", () => {
       projectStatus: "tracked",
     });
 
-    const after = store.exportProjectData({ type: "project", projectId });
+    const after = store.exportProjectData({ projectIds: [projectId] });
     expect(after.tables.outstanding_items).toEqual(before.tables.outstanding_items);
     expect(after.tables.outstanding_item_events).toEqual(before.tables.outstanding_item_events);
   });

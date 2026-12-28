@@ -222,7 +222,7 @@ describe("importing an export made before the page was deleted", () => {
     const fixture = setup();
     const { store, projectRoot, project } = fixture;
     const pageId = writtenCustomPage(fixture);
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     store.deleteKnowledgePage(pageId);
 
     for (const strategy of ["merge", "newer-wins"] as const) {
@@ -256,7 +256,7 @@ describe("importing an export made before the page was deleted", () => {
     store.deleteKnowledgePage(pageId);
     const other = new WorkIntelligenceStore(":memory:");
     stores.push(other);
-    other.importProjectData({ bundle: store.exportProjectData({ type: "project", projectId: project.id }) });
+    other.importProjectData({ bundle: store.exportProjectData({ projectIds: [project.id] }) });
     other.updateProject(project.id, { status: "tracked" });
     const otherRoot = other.listProjects().find((item) => item.id === project.id)?.rootPath;
     if (!otherRoot) throw new Error("Expected the project on the other store");
@@ -264,12 +264,12 @@ describe("importing an export made before the page was deleted", () => {
     if (recreated.outcome !== "knowledge_page_update_requested") throw new Error("Expected request");
 
     const preview = store.previewProjectDataImport({
-      bundle: other.exportProjectData({ type: "project", projectId: project.id }),
+      bundle: other.exportProjectData({ projectIds: [project.id] }),
     });
 
     expect(preview.additions).toMatchObject({ knowledge_pages: 1 });
     expect(preview.conflictGroups.filter((group) => group.category === "deleted")).toEqual([]);
-    store.importProjectData({ bundle: other.exportProjectData({ type: "project", projectId: project.id }) });
+    store.importProjectData({ bundle: other.exportProjectData({ projectIds: [project.id] }) });
     expect(slugs(store, projectRoot)).toEqual([CUSTOM_PAGE.slug]);
   });
 });

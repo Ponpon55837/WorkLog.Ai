@@ -7,6 +7,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659: a value an import takes is a value its readers read, and a value an older version wrote is one it takes.
 // Synthetic data only.
@@ -29,7 +30,7 @@ function imported(path: ImportPath, edit: (tables: ProjectDataExport["tables"]) 
 beforeAll(() => {
   const { store } = seedProjectDataWorld(directory);
   stores.push(store);
-  world = store.exportProjectData({ type: "all" });
+  world = store.exportProjectData(everyProject(store));
 });
 
 afterAll(() => {
@@ -43,7 +44,7 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
     const store = imported(path, (tables) => {
       tables.session_work_summary_updates[0]!.work_summary_json = cell;
     });
-    const again = store.exportProjectData({ type: "all" });
+    const again = store.exportProjectData(everyProject(store));
     expect(again.tables.session_work_summary_updates[0]!.work_summary_json).toBe(cell);
   });
 
@@ -77,7 +78,7 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
       expect(knowledge).not.toHaveProperty("review");
       expect(knowledge).not.toHaveProperty("conventionWithdrawal");
     }
-    const { tables } = store.exportProjectData({ type: "all" });
+    const { tables } = store.exportProjectData(everyProject(store));
     expect(tables.sessions.map((row) => row.verification_json)).toEqual(tables.sessions.map(() => null));
     expect(tables.session_verification_updates.map((row) => row.previous_json)).toEqual(
       tables.session_verification_updates.map(() => null),
@@ -117,8 +118,9 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
         for (const row of tables[table]) row[column] = cell;
       });
     expect(world.tables[table].length).toBeGreaterThan(0);
-    if (taken) expect(run().exportProjectData({ type: "all" }).tables[table][0]![column]).toBe(cell);
-    else expect(run).toThrow(column);
+    if (!taken) return void expect(run).toThrow(column);
+    const store = run();
+    expect(store.exportProjectData(everyProject(store)).tables[table][0]![column]).toBe(cell);
   });
 
   // Written past the import, as a database an older version filled may hold them.
@@ -187,7 +189,7 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
 
     it.each(LACKING)("is the same content on a second import, of the file and of its export: %s", (sections) => {
       const store = imported(path, withSections(sections));
-      const exported = store.exportProjectData({ type: "all" });
+      const exported = store.exportProjectData(everyProject(store));
       const file = structuredClone(world);
       withSections(sections)(file.tables);
       const written = structuredClone(world);

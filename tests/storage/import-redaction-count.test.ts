@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const undo: Array<() => void> = [];
 
@@ -41,7 +42,7 @@ describe("importing a Session's redaction count", () => {
     });
     if (result.outcome !== "finalized") throw new Error("Expected a Session");
     const sessionId = result.session.id;
-    const bundle = here.exportProjectData({ type: "all" });
+    const bundle = here.exportProjectData(everyProject(here));
     there.importProjectData({ bundle });
     there.updateProject(bundle.tables.projects[0]!.id as string, { status: "tracked" });
     const write = (store: WorkIntelligenceStore, letters: string[]) => {
@@ -62,7 +63,7 @@ describe("importing a Session's redaction count", () => {
     write(here, localSecrets);
     write(there, fileSecrets);
 
-    here.importProjectData({ bundle: there.exportProjectData({ type: "all" }), strategy: "newer-wins" });
+    here.importProjectData({ bundle: there.exportProjectData(everyProject(there)), strategy: "newer-wins" });
 
     const session = here.getSessionById(sessionId)!;
     expect(session.workSummary).toEqual(there.getSessionById(sessionId)!.workSummary);

@@ -14,6 +14,7 @@ import { ProjectDataTransferError } from "../../packages/storage/src/index.js";
 import { OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659: written(v, c) ⊆ shape(c), with files a release wrote and exported itself (`release-export/seed.mjs`). A shape
 // that takes one form less than the release wrote fails here. Synthetic data only.
@@ -92,7 +93,7 @@ describe.each(RELEASES)("%s, written and exported by its release", (name) => {
       expect(result.additions.sessions).toBe(file.tables.sessions.length);
       const left = PROJECT_DATA_TABLES_NOT_CARRIED.map((table) => [table, file.tables[table]?.length ?? 0] as const);
       expect(result.notCarried).toEqual(Object.fromEntries(left.filter(([, count]) => count > 0)));
-      const stored = store.exportProjectData({ type: "all" });
+      const stored = store.exportProjectData(everyProject(store));
       for (const [table, column] of jsonColumns.filter((entry) => place(entry) !== COMPUTED))
         expect(values(stored.tables[table], column), `${table}.${column}`).toEqual(values(file.tables[table], column));
 
@@ -101,7 +102,7 @@ describe.each(RELEASES)("%s, written and exported by its release", (name) => {
           expect(Object.entries(counts).filter(([, count]) => count > 0)).toEqual([]);
       const other = emptyStore();
       importThrough(path, other, stored);
-      expect(other.exportProjectData({ type: "all" }).tables).toEqual(stored.tables);
+      expect(other.exportProjectData(everyProject(other)).tables).toEqual(stored.tables);
     },
   );
 

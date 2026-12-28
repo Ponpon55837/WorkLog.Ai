@@ -101,7 +101,7 @@ describe("unique keys of an import", () => {
     if (recorded.outcome !== "knowledge_recorded" || finalized.outcome !== "finalized") throw new Error("not set up");
     const send = (from: Machine, to: Machine) => {
       const input: ProjectDataImportInput = {
-        bundle: from.store.exportProjectData({ type: "project", projectId: project.id }),
+        bundle: from.store.exportProjectData({ projectIds: [project.id] }),
         strategy: "newer-wins",
         remap: [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }],
       };

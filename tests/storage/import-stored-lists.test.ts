@@ -16,6 +16,7 @@ import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { everyProject } from "../helpers/every-project.js";
 
 // #659 mcp-a round 5 (red team a4 L1, advice-p1-closeout 1.1): an import stores each appliesTo and changed-files list in
 // one spelling, JSON.stringify of its parsed array, after redaction. Round 6 (red team a5): an import refuses a stored
@@ -88,7 +89,7 @@ function source(): Source {
   });
   if (submitted.outcome !== "knowledge_candidates_submitted") throw new Error("Expected a candidate.");
   return {
-    bundle: store.exportProjectData({ type: "project", projectId: project.id }),
+    bundle: store.exportProjectData({ projectIds: [project.id] }),
     knowledgeId: recorded.knowledge.id,
     candidateId: submitted.candidates[0]!.id,
     sessionId: finalized.session.id,
@@ -135,7 +136,7 @@ function maxStoredBytes(db: DatabaseSync): number {
 const LONG_CHANGED_FILES = Array.from({ length: 1_300 }, (_, index) => `src/m${index}/${"y".repeat(990)}.ts`);
 
 function exportAll(store: WorkIntelligenceStore): ProjectDataExport {
-  return store.exportProjectData({ type: "all" });
+  return store.exportProjectData(everyProject(store));
 }
 
 /** An export without its time, scope and project status (an import adds projects paused), to compare data. */
@@ -431,7 +432,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     importThrough("bundle", store, unrelated);
     expect(spelling(storedText(db, "knowledge", "applies_to_json"))).toBe(spelling(huge));
     const project = store.listProjects()[0]!;
-    const exported = store.exportProjectData({ type: "project", projectId: project.id });
+    const exported = store.exportProjectData({ projectIds: [project.id] });
     expect(spelling((exported.tables.knowledge[0] as { applies_to_json: string }).applies_to_json)).toBe(
       spelling(huge),
     );
@@ -509,7 +510,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
       });
       expect(updated.outcome).toBe("updated");
     }
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     const written = (bundle.tables.sessions[0] as { changed_files_json: string }).changed_files_json;
     expect(Buffer.byteLength(written)).toBeGreaterThan(CHANGED_FILES_BOUND);
     for (const path of IMPORT_PATHS) {
@@ -599,7 +600,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
       sections: [{ heading: "Lamp", content: "It turns.", sourceSessionIds: [cited.session.id] }],
     });
     if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
-    const bundle = origin.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = origin.exportProjectData({ projectIds: [project.id] });
     const section = { heading: "Lamp", content: "It turns.", sourceSessionIds: [cited.session.id] };
     const refused = [
       '{"heading":"Lamp"}',

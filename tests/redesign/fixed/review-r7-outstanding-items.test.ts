@@ -7,6 +7,7 @@ import { withReadProbe } from "../../../packages/storage/src/query/read-probe.js
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { fixture } from "../../helpers/repro-fixture.js";
 import { buildProjectionsIfAny } from "../../helpers/projections-if-any.js";
+import { everyProject } from "../../helpers/every-project.js";
 
 const targets: WorkIntelligenceStore[] = [];
 
@@ -26,7 +27,7 @@ function importedBacklog() {
     nextSteps: ["Seed item"],
   });
   f.finalize(owner, "oldest", { completedAt: "2026-01-01T00:00:00.000Z", files: ["src/beam.ts"] });
-  const bundle = f.store.exportProjectData({ type: "all" });
+  const bundle = f.store.exportProjectData(everyProject(f.store));
   const seed = bundle.tables.outstanding_items.find((row) => row.source_session_id === heavy)!;
   bundle.tables.outstanding_items = Array.from({ length: 1_000 }, (_, index) => ({
     ...seed,

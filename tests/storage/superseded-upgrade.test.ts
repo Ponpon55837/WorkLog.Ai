@@ -176,7 +176,7 @@ function send(
   path: ImportPath,
 ) {
   vi.setSystemTime(Date.now() + 60_000);
-  const bundle = from.store.exportProjectData({ type: "project", projectId });
+  const bundle = from.store.exportProjectData({ projectIds: [projectId] });
   return importThrough(path, to.store, bundle, { strategy: "newer-wins" });
 }
 

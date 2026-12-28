@@ -21,6 +21,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { busyTimeout, finalize, LongWriteWorld } from "../helpers/long-write.js";
+import { everyProject } from "../helpers/every-project.js";
 
 /*
  * What another process sees of a long write (#659):
@@ -261,7 +262,7 @@ describe("the order of a long write's two locks", () => {
   it("announces an import before its backup and until it is written", () => {
     const { made, store, id, root } = world();
     finalize(store, root, "one");
-    const bundle = store.exportProjectData({ type: "all" });
+    const bundle = store.exportProjectData(everyProject(store));
     store.deleteProject(id, "apiary");
     const seen = watched(made.databasePath, () => store.importProjectData({ bundle, remap: [] }));
     const [began, ...after] = seen.slice(seen.findIndex(([sql]) => sql === "BEGIN IMMEDIATE"));

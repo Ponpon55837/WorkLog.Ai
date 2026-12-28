@@ -76,12 +76,12 @@ export class BackupExportStore {
   }
 
   public async exportProjectData(scope: ProjectDataExportScope): Promise<ProjectDataExport> {
-    const rows = readProjectDataRows(this.db, scope);
-    const hasArchitectureDiagram = rows.session_diagrams.some((row) => row.kind === "architecture");
+    const read = readProjectDataRows(this.db, scope);
+    const hasArchitectureDiagram = read.rows.session_diagrams.some((row) => row.kind === "architecture");
     const redactArchitectureDiagram = hasArchitectureDiagram
       ? (await import("./diagram-source-redaction.js")).redactArchitectureDiagramSource
       : refuseArchitectureDiagram;
-    return buildProjectDataExport(rows, scope, redactArchitectureDiagram);
+    return buildProjectDataExport(read, redactArchitectureDiagram);
   }
 
   /** Same bytes as `JSON.stringify(await exportProjectData(scope))`; zod masking is imported only when a diagram exists. */

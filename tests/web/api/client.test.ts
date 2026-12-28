@@ -133,7 +133,7 @@ describe("ApiClient.request", () => {
       vi.fn(async () => new Response("sqlite", { status: 200 })),
     );
     const client = new ApiClient();
-    const blob = await client.download("/api/export", { scope: "all" }, "fallback");
+    const blob = await client.download("/api/export", { projectIds: ["project-1"] }, "fallback");
     expect(await blob.text()).toBe("sqlite");
 
     vi.stubGlobal(

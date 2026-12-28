@@ -79,10 +79,14 @@ import {
   AGENT_REVIEW_ITEM_KINDS,
   isTimeZone,
   isCarriedProjectDataTable,
+  listedIds,
   type ProjectDataCarriedTable,
+  type ProjectDataFileScope,
   type ProjectDataTable,
   type StoredTimeFinding,
+  MAX_EXPORT_PROJECTS,
   MAX_PROJECT_DATA_ROWS,
+  MAX_PROJECT_DATA_VALUE_LENGTH,
 } from "@work-intelligence/core";
 import { z } from "zod";
 import { parseArchitectureDiagram } from "./architecture-diagram.js";
@@ -2321,8 +2325,6 @@ export function jsonTextExceedsDepth(text: string, limit: number = MAX_STORED_JS
   return false;
 }
 
-export const MAX_PROJECT_DATA_VALUE_LENGTH = 2_000_000;
-
 /**
  * Names the value by table, row and column, as `tables.sessions[0].summary`, from a bundle path or a row path. The
  * column is a key of the uploaded row, so it enters the message only through `boundedText` (the table too: this takes
@@ -2343,7 +2345,7 @@ const projectDataValueSchema = z.union([
   z.number().finite(),
   z.null(),
 ]);
-export { MAX_PROJECT_DATA_ROWS };
+export { MAX_PROJECT_DATA_ROWS, MAX_PROJECT_DATA_VALUE_LENGTH };
 export const projectDataImportRowSchema = z.record(z.string().regex(/^[a-z_]+$/), projectDataValueSchema);
 const projectDataRows = z.array(projectDataImportRowSchema).max(MAX_PROJECT_DATA_ROWS);
 const projectDataTablesShape = {
@@ -2387,9 +2389,15 @@ const projectDataTablesShape = {
 
 export const PROJECT_DATA_IMPORT_TABLE_ORDER: readonly string[] = Object.keys(projectDataTablesShape);
 
-export const projectDataExportScopeSchema = z.discriminatedUnion("type", [
+/** The body of a project export; an empty list is refused, never read as every project. */
+export const projectDataExportRequestSchema = z
+  .object({ projectIds: z.array(projectIdSchema).min(1).max(MAX_EXPORT_PROJECTS) })
+  .strict();
+
+const projectDataFileScopeSchema = z.union([
+  projectDataExportRequestSchema,
   z.object({ type: z.literal("all") }).strict(),
-  z.object({ type: z.literal("project"), projectId: z.string().trim().min(1).max(200) }).strict(),
+  z.object({ type: z.literal("project"), projectId: projectIdSchema }).strict(),
 ]);
 
 const projectDataImportStatusValues: Partial<Record<ProjectDataCarriedTable, Record<string, readonly string[]>>> = {
@@ -2918,15 +2926,29 @@ export function createProjectDataRowChecker(
   };
 }
 
+/** The projects a file's header names; `undefined` where 1.7.x wrote only "all". */
+function projectIdsOfFileScope(scope: ProjectDataFileScope): string[] | undefined {
+  if ("projectIds" in scope) return scope.projectIds;
+  return scope.type === "project" ? [scope.projectId] : undefined;
+}
+
 export function checkProjectDataBundleSummary(
-  summary: { totalRows: number; scope: { type: string; projectId?: string }; hasProject(id: string): boolean },
+  summary: { totalRows: number; scope: ProjectDataFileScope; projectIds: ReadonlySet<string> },
   addIssue: ProjectDataBundleIssueSink,
 ): void {
   if (summary.totalRows > MAX_PROJECT_DATA_ROWS) {
     addIssue({ path: ["tables"], message: "The export contains too many records." });
   }
-  if (summary.scope.type === "project" && !summary.hasProject(summary.scope.projectId ?? "")) {
-    addIssue({ path: ["scope", "projectId"], message: "The selected project is missing from the export." });
+  const named = projectIdsOfFileScope(summary.scope);
+  if (!named) return;
+  const namedIds = new Set(named);
+  const absent = [...namedIds].filter((id) => !summary.projectIds.has(id));
+  const unnamed = [...summary.projectIds].filter((id) => !namedIds.has(id));
+  if (absent.length > 0) {
+    addIssue({ path: ["scope"], message: `檔頭列出的專案不在檔案內：${listedIds(absent)}。` });
+  }
+  if (unnamed.length > 0) {
+    addIssue({ path: ["scope"], message: `檔案內的專案沒有列在檔頭：${listedIds(unnamed)}。` });
   }
 }
 
@@ -2936,7 +2958,7 @@ const projectDataExportEnvelopeSchema = z
     formatVersion: z.literal([1, 2]),
     schemaVersion: z.number().int().min(1).max(100),
     exportedAt: z.string().datetime(),
-    scope: projectDataExportScopeSchema,
+    scope: projectDataFileScopeSchema,
     tables: z.object(projectDataTablesShape).strict(),
   })
   .strict();
@@ -2957,31 +2979,11 @@ export const projectDataExportSchema = projectDataExportEnvelopeSchema.superRefi
     {
       totalRows,
       scope: bundle.scope,
-      hasProject: (id) => bundle.tables.projects.some((project) => project.id === id),
+      projectIds: new Set(bundle.tables.projects.map((project) => String(project.id))),
     },
     addIssue,
   );
 });
-
-export const projectDataExportRequestSchema = z
-  .object({ scope: z.enum(["all", "project"]), projectId: z.string().trim().min(1).max(200).optional() })
-  .strict()
-  .superRefine((value, context) => {
-    if (value.scope === "project" && !value.projectId) {
-      context.addIssue({
-        code: "custom",
-        path: ["projectId"],
-        message: "projectId is required for a project export.",
-      });
-    }
-    if (value.scope === "all" && value.projectId) {
-      context.addIssue({
-        code: "custom",
-        path: ["projectId"],
-        message: "projectId is not allowed for an all-project export.",
-      });
-    }
-  });
 
 export const projectPathRemapSchema = z
   .object({ from: z.string().trim().min(1).max(1_000), to: z.string().trim().min(1).max(1_000) })

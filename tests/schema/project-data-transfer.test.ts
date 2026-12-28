@@ -4,11 +4,11 @@ import {
   PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_TABLES_NOT_CARRIED,
   type ProjectDataCarriedTable,
+  MAX_EXPORT_PROJECTS,
 } from "../../packages/core/src/index.js";
 import {
   projectDataExportRequestSchema,
   projectDataExportSchema,
-  projectDataExportScopeSchema,
   projectDataExportTableColumns,
   jsonTextExceedsDepth,
   MAX_STORED_JSON_DEPTH,
@@ -221,7 +221,7 @@ function validRow(table: ProjectDataCarriedTable, id: string): Record<string, st
   return row;
 }
 
-function validBundle(scope: "all" | "project" = "project") {
+function validBundle() {
   const tables = emptyTables();
   for (const table of PROJECT_DATA_CARRIED_TABLES) {
     tables[table].push(validRow(table, table === "projects" ? "project-1" : `${table}-1`));
@@ -231,7 +231,7 @@ function validBundle(scope: "all" | "project" = "project") {
     formatVersion: 1,
     schemaVersion: 1,
     exportedAt: "2026-09-24T10:00:00.000Z",
-    scope: scope === "all" ? { type: "all" as const } : { type: "project" as const, projectId: "project-1" },
+    scope: { projectIds: ["project-1"] },
     tables,
   };
 }
@@ -317,27 +317,52 @@ describe("project data transfer schemas", () => {
     }
   });
 
-  it("validates the all-project and single-project scopes and requests", () => {
-    expect(projectDataExportScopeSchema.safeParse({ type: "all" }).success).toBe(true);
-    expect(projectDataExportScopeSchema.safeParse({ type: "project", projectId: " project-1 " }).success).toBe(true);
-    expect(projectDataExportScopeSchema.safeParse({ type: "project", projectId: " " }).success).toBe(false);
-    expect(projectDataExportScopeSchema.safeParse({ type: "all", projectId: "project-1" }).success).toBe(false);
+  it("takes a list of projects as a request, and refuses an empty one", () => {
+    const request = (body: unknown) => projectDataExportRequestSchema.safeParse(body).success;
+    expect(request({ projectIds: ["project-1"] })).toBe(true);
+    expect(request({ projectIds: [" project-1 ", "project-2"] })).toBe(true);
+    expect(request({ projectIds: Array.from({ length: MAX_EXPORT_PROJECTS }, (_, index) => `p-${index}`) })).toBe(true);
 
-    expect(projectDataExportRequestSchema.safeParse({ scope: "all" }).success).toBe(true);
-    expect(projectDataExportRequestSchema.safeParse({ scope: "project", projectId: "project-1" }).success).toBe(true);
-    expect(projectDataExportRequestSchema.safeParse({ scope: "project" }).success).toBe(false);
-    expect(projectDataExportRequestSchema.safeParse({ scope: "all", projectId: "project-1" }).success).toBe(false);
+    for (const refused of [
+      {},
+      { projectIds: [] },
+      { projectIds: [" "] },
+      { projectIds: ["x".repeat(201)] },
+      { projectIds: Array.from({ length: MAX_EXPORT_PROJECTS + 1 }, (_, index) => `p-${index}`) },
+      { projectIds: ["project-1"], scope: "all" },
+      { scope: "all" },
+      { scope: "project", projectId: "project-1" },
+    ])
+      expect(request(refused)).toBe(false);
   });
 
-  it("accepts complete portable exports and rejects missing projects in project scope", () => {
-    expect(projectDataExportSchema.safeParse(validBundle()).success).toBe(true);
+  it("reads the header of 1.7.x and the list of projects, and holds each to the projects in the file", () => {
+    const read = (scope: unknown, change?: (bundle: ReturnType<typeof validBundle>) => void) => {
+      const bundle = validBundle();
+      change?.(bundle);
+      const parsed = projectDataExportSchema.safeParse({ ...bundle, scope });
+      return parsed.success ? "read" : parsed.error.issues.map((issue) => issue.message).join(" ");
+    };
+    const addProject = (bundle: ReturnType<typeof validBundle>) =>
+      void bundle.tables.projects.push(validRow("projects", "project-2"));
+    const noProject = (bundle: ReturnType<typeof validBundle>) => void (bundle.tables.projects = []);
 
-    const allProjects = { ...validBundle("all"), scope: { type: "all" as const } };
-    expect(projectDataExportSchema.safeParse(allProjects).success).toBe(true);
+    expect(read({ projectIds: ["project-1"] })).toBe("read");
+    expect(read({ projectIds: ["project-2", "project-1"] }, addProject)).toBe("read");
+    expect(read({ type: "project", projectId: "project-1" })).toBe("read");
+    expect(read({ type: "all" })).toBe("read");
+    expect(read({ type: "all" }, addProject)).toBe("read");
 
-    const missingProject = validBundle();
-    missingProject.tables.projects = [];
-    expect(projectDataExportSchema.safeParse(missingProject).success).toBe(false);
+    expect(read({ projectIds: ["project-1", "gone-1", "gone-2"] })).toBe("檔頭列出的專案不在檔案內：gone-1、gone-2。");
+    expect(read({ projectIds: ["project-1"] }, addProject)).toBe("檔案內的專案沒有列在檔頭：project-2。");
+    expect(read({ type: "project", projectId: "project-1" }, noProject)).toBe("檔頭列出的專案不在檔案內：project-1。");
+    expect(read({ type: "project", projectId: "project-1" }, addProject)).toBe("檔案內的專案沒有列在檔頭：project-2。");
+    for (const scope of [
+      { projectIds: [] },
+      { type: "all", projectId: "project-1" },
+      { type: "project", projectId: " " },
+    ])
+      expect(read(scope)).not.toBe("read");
   });
 
   it("rejects malformed row columns, values, JSON, paths, identifiers, and enum values", () => {

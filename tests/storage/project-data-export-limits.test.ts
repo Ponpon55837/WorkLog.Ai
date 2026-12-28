@@ -7,6 +7,7 @@ import type { ProjectDataExport, ProjectDataExportScope } from "../../packages/c
 import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { addSyntheticRows, TEST_ROW_LIMIT } from "../helpers/project-row-limit.js";
+import { everyProject } from "../helpers/every-project.js";
 
 vi.mock("@work-intelligence/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../packages/core/src/index.js")>()),
@@ -21,6 +22,7 @@ interface Fixture {
   databasePath: string;
   projectId: string;
   otherId: string;
+  all: ProjectDataExportScope;
   directory(): string;
   rows(scope: ProjectDataExportScope): number;
   padTo(total: number, table: "sessions" | "work_events", projectName?: "Alpha" | "Beta"): void;
@@ -53,9 +55,11 @@ function fixture(): Fixture {
     withStore((active) =>
       Object.values(active.exportProjectData(scope).tables).reduce((total, table) => total + table.length, 0),
     );
+  const all = { projectIds: ids };
   return {
     root,
     databasePath,
+    all,
     projectId: ids[0] as string,
     otherId: ids[1] as string,
     directory: () => mkdtempSync(join(root, "export-")),
@@ -66,10 +70,10 @@ function fixture(): Fixture {
         table === "sessions"
           ? `project_id = '${id}'`
           : `session_id IN (SELECT id FROM sessions WHERE project_id = '${id}')`;
-      const missing = total - rows({ type: "all" });
+      const missing = total - rows(all);
       expect(missing).toBeGreaterThan(0);
       addSyntheticRows(databasePath, table, where, missing);
-      expect(rows({ type: "all" })).toBe(total);
+      expect(rows(all)).toBe(total);
     },
     write: (scope, target, maxBytes) => withStore((active) => active.writeProjectDataExport(scope, target, maxBytes)),
   };
@@ -84,7 +88,7 @@ describe("project data export row limit", () => {
     const source = fixture();
     source.padTo(TEST_ROW_LIMIT, "work_events");
     const target = join(source.directory(), "export.json");
-    source.write({ type: "all" }, target);
+    source.write(source.all, target);
 
     const destination = new WorkIntelligenceStore(join(source.root, "destination.sqlite"));
     try {
@@ -103,7 +107,7 @@ describe("project data export row limit", () => {
     source.padTo(TEST_ROW_LIMIT + 1, table);
     const directory = source.directory();
 
-    expect(() => source.write({ type: "all" }, join(directory, "export.json"))).toThrow(
+    expect(() => source.write(source.all, join(directory, "export.json"))).toThrow(
       expect.objectContaining(ROWS_REFUSAL),
     );
     expect(readdirSync(directory)).toEqual([]);
@@ -127,7 +131,7 @@ describe("project data export row limit", () => {
       db.close();
       const directory = mkdtempSync(join(root, "export-"));
 
-      expect(() => store.writeProjectDataExport({ type: "all" }, join(directory, "export.json"))).toThrow(
+      expect(() => store.writeProjectDataExport(everyProject(store), join(directory, "export.json"))).toThrow(
         expect.objectContaining(ROWS_REFUSAL),
       );
       expect(readdirSync(directory)).toEqual([]);
@@ -142,7 +146,7 @@ describe("project data export row limit", () => {
     const directory = source.directory();
     const exporter = new BackupExportStore(source.databasePath, { expectedSchemaVersion: LATEST_SCHEMA_VERSION });
     try {
-      await expect(exporter.writeProjectData({ type: "all" }, join(directory, "export.json"))).rejects.toMatchObject(
+      await expect(exporter.writeProjectData(source.all, join(directory, "export.json"))).rejects.toMatchObject(
         ROWS_REFUSAL,
       );
       expect(readdirSync(directory)).toEqual([]);
@@ -154,13 +158,13 @@ describe("project data export row limit", () => {
   it("exports one project that fits while all projects together do not", () => {
     const source = fixture();
     source.padTo(TEST_ROW_LIMIT + 1, "work_events", "Beta");
-    const scope: ProjectDataExportScope = { type: "project", projectId: source.projectId };
+    const scope: ProjectDataExportScope = { projectIds: [source.projectId] };
     expect(source.rows(scope)).toBeLessThan(TEST_ROW_LIMIT);
     const target = join(source.directory(), "export.json");
 
     source.write(scope, target);
     expect(existsSync(target)).toBe(true);
-    expect(() => source.write({ type: "all" }, join(source.directory(), "all.json"))).toThrow(
+    expect(() => source.write(source.all, join(source.directory(), "all.json"))).toThrow(
       expect.objectContaining(ROWS_REFUSAL),
     );
   });
@@ -169,7 +173,7 @@ describe("project data export row limit", () => {
     const source = fixture();
     const directory = source.directory();
 
-    expect(() => source.write({ type: "all" }, join(directory, "export.json"), 10)).toThrow(
+    expect(() => source.write(source.all, join(directory, "export.json"), 10)).toThrow(
       expect.objectContaining({ code: "export_too_large", limit: "bytes" }),
     );
     expect(readdirSync(directory)).toEqual([]);

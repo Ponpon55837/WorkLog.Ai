@@ -10,6 +10,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { copyOf17Database, export17 } from "../helpers/time-hash-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -210,7 +211,7 @@ describe("the upgrade is a function of the file (B25)", () => {
     rowsOf(bundle).report_synthesis_requests = reports.requests;
     rowsOf(bundle).report_summaries = reports.summaries;
     const store = open(copy.databasePath, join(copy.directory, "backups"));
-    const before = JSON.stringify(rowsOf(store.exportProjectData({ type: "all" })));
+    const before = JSON.stringify(rowsOf(store.exportProjectData(everyProject(store))));
     const result = importThrough(path, store, bundle);
     if (result.outcome !== "project_data_imported") throw new Error(result.outcome);
     const sum = (counts: object) => Object.values(counts).reduce((all: number, n) => all + Number(n), 0);
@@ -225,7 +226,7 @@ describe("the upgrade is a function of the file (B25)", () => {
       updates: 0,
       changed: false,
     });
-    expect(JSON.stringify(rowsOf(store.exportProjectData({ type: "all" })))).toBe(before);
+    expect(JSON.stringify(rowsOf(store.exportProjectData(everyProject(store))))).toBe(before);
     const listed = store.listReportSummaries({ period: "day", date: "2026-03-08" });
     if (listed.outcome !== "report_summaries") throw new Error(listed.outcome);
     expect(listed.summaries.map((summary) => [summary.id, summary.calendarKey, summary.timeZone])).toEqual([

@@ -1,6 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   boundedMessage,
+  listedIds,
+  MAX_EXPORT_PROJECTS,
+  MAX_PROJECT_DATA_VALUE_LENGTH,
   PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_FORMAT_VERSION,
@@ -43,7 +46,7 @@ export class ProjectDataTransferError extends Error {
     public readonly code: ProjectDataTransferErrorCode,
     message: string,
     /** Which import limit an `export_too_large` export passed. */
-    public readonly limit?: "rows" | "bytes",
+    public readonly limit?: "rows" | "bytes" | "value",
   ) {
     // The one source of every import and export refusal: whatever worded the message, it does not follow the file's size.
     super(boundedMessage(message));
@@ -233,29 +236,36 @@ export class ListProjection {
   }
 }
 
-function redactProjectDataRows(
-  rows: Record<ProjectDataCarriedTable, ProjectDataRow[]>,
-  redactArchitectureDiagram: ArchitectureDiagramRedactor,
-): {
-  rows: Record<ProjectDataCarriedTable, ProjectDataRow[]>;
-  redactions: ReturnType<typeof combineRedactionSummaries>;
-} {
-  const tally = new SessionRedactionTally();
-  const projection = new ListProjection();
-  const sanitized = Object.fromEntries(
-    PROJECT_DATA_CARRIED_TABLES.map((table) => [
-      table,
-      rows[table].map((row) => {
-        const redacted = redactRow(table, row, redactArchitectureDiagram);
-        tally.add(table, row, redacted.row, redacted.redactions);
-        if (table === "sessions") projection.session(row, redacted.row);
-        if (table === "outstanding_items") return projection.row(row, redacted.row);
-        return redacted.row;
-      }),
-    ]),
-  ) as unknown as Record<ProjectDataCarriedTable, ProjectDataRow[]>;
-  sanitized.sessions = sanitized.sessions.map((session) => tally.session(session));
-  return { rows: sanitized, redactions: tally.total };
+function assertImportableValues(table: ProjectDataTable, row: ProjectDataRow): void {
+  for (const [column, value] of Object.entries(row)) {
+    if (typeof value !== "string" || value.length <= MAX_PROJECT_DATA_VALUE_LENGTH) continue;
+    throw new ProjectDataTransferError(
+      "export_too_large",
+      `${table} ${listedIds([String(row.id)])} ${column}: ${value.length} > ${MAX_PROJECT_DATA_VALUE_LENGTH}`,
+      "value",
+    );
+  }
+}
+
+/** Masks the rows of one export. The Sessions come first, and a Session's count is known once every table is masked. */
+export class ExportMask {
+  private readonly tally = new SessionRedactionTally();
+  private readonly projection = new ListProjection();
+
+  public constructor(private readonly redactArchitectureDiagram: ArchitectureDiagramRedactor) {}
+
+  public row(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
+    const redacted = redactRow(table, row, this.redactArchitectureDiagram);
+    this.tally.add(table, row, redacted.row, redacted.redactions);
+    if (table === "sessions") this.projection.session(row, redacted.row);
+    const masked = table === "outstanding_items" ? this.projection.row(row, redacted.row) : redacted.row;
+    assertImportableValues(table, masked);
+    return masked;
+  }
+
+  public counted(session: ProjectDataRow): ProjectDataRow {
+    return this.tally.session(session);
+  }
 }
 
 function compareExportRows(table: ProjectDataTable, left: ProjectDataRow, right: ProjectDataRow): number {
@@ -277,115 +287,68 @@ export function sortExportRows(table: ProjectDataTable, rows: ProjectDataRow[]):
 
 export interface ExportRowSource {
   table: ProjectDataTable;
-  where?: string;
-  values?: ProjectDataValue[];
-  collate: boolean;
-  keep?: (row: ProjectDataRow) => boolean;
-  empty?: boolean;
+  where: string;
+  values: ProjectDataValue[];
 }
 
 const JSON_IDS = "(SELECT value FROM json_each(?))";
+const SESSIONS_OF_PROJECTS = `(SELECT id FROM sessions WHERE project_id IN ${JSON_IDS})`;
 
 function orderBy(table: ProjectDataTable): string {
   return table === "outstanding_item_events" ? "created_at, id" : "id";
 }
 
 function sourceSql(source: ExportRowSource, columns: string): string {
-  return `SELECT ${columns} FROM ${source.table}${source.where ? ` WHERE ${source.where}` : ""} ORDER BY ${orderBy(source.table)}`;
+  return `SELECT ${columns} FROM ${source.table} WHERE ${source.where} ORDER BY ${orderBy(source.table)}`;
 }
 
-function byIds(table: ProjectDataTable, column: string, ids: readonly string[], viaSessions = false): ExportRowSource {
-  return {
-    table,
-    where: viaSessions
-      ? `${column} IN (SELECT id FROM sessions WHERE project_id IN ${JSON_IDS})`
-      : `${column} IN ${JSON_IDS}`,
-    values: [JSON.stringify(ids)],
-    collate: true,
-    empty: ids.length === 0,
-  };
+/** The tables without a project of their own: a row is its Session's, and a link is of both its Sessions. */
+const EXPORT_CONDITIONS: Partial<Record<ProjectDataCarriedTable, string>> = {
+  projects: `id IN ${JSON_IDS}`,
+  work_events: `session_id IN ${SESSIONS_OF_PROJECTS}`,
+  session_verification_updates: `session_id IN ${SESSIONS_OF_PROJECTS}`,
+  session_summary_updates: `session_id IN ${SESSIONS_OF_PROJECTS}`,
+  session_work_summary_updates: `session_id IN ${SESSIONS_OF_PROJECTS}`,
+  session_links: `session_id IN ${SESSIONS_OF_PROJECTS} AND related_session_id IN ${SESSIONS_OF_PROJECTS}`,
+};
+
+/** The rows of `table` that belong to the projects: the one condition an export and its preview both read by. */
+export function rowsOfProjects(table: ProjectDataCarriedTable, projectIds: readonly string[]): ExportRowSource {
+  const where = EXPORT_CONDITIONS[table] ?? `project_id IN ${JSON_IDS}`;
+  const ids = JSON.stringify(projectIds);
+  return { table, where, values: table === "session_links" ? [ids, ids] : [ids] };
 }
 
-function sourceIds(db: DatabaseSync, source: ExportRowSource): string[] {
-  if (source.empty) return [];
-  return (db.prepare(sourceSql(source, "id")).all(...(source.values ?? [])) as Array<{ id: string }>).map((row) =>
-    String(row.id),
-  );
-}
-
-export function exportRowSources(
-  db: DatabaseSync,
-  scope: ProjectDataExportScope,
-): Record<ProjectDataCarriedTable, ExportRowSource> {
-  const all = scope.type === "all";
-  const projects: ExportRowSource = all
-    ? { table: "projects", collate: false }
-    : { table: "projects", where: "id = ?", values: [scope.projectId], collate: false };
-  const projectIds = sourceIds(db, projects);
-  const sessions = byIds("sessions", "project_id", projectIds);
-  const sessionIdSet = new Set(sourceIds(db, sessions));
-  const sessionOwned = (table: ProjectDataTable): ExportRowSource =>
-    all ? { table, collate: true, empty: projectIds.length === 0 } : byIds(table, "session_id", projectIds, true);
-  const candidateRequests = byIds("knowledge_candidate_requests", "project_id", projectIds);
-  const candidateRequestIds = new Set(sourceIds(db, candidateRequests));
-  const knowledgeCandidates: ExportRowSource = {
-    ...(all
-      ? { table: "knowledge_candidates", collate: false }
-      : byIds("knowledge_candidates", "project_id", projectIds)),
-    ...(candidateRequestIds.size > 0
-      ? { keep: (row: ProjectDataRow) => candidateRequestIds.has(String(row.request_id)) }
-      : {}),
-  };
-  const byProject = (table: ProjectDataTable) => byIds(table, "project_id", projectIds);
-  return {
-    projects,
-    sessions,
-    work_events: sessionOwned("work_events"),
-    raw_snapshots: byProject("raw_snapshots"),
-    evidence: byProject("evidence"),
-    void_audit: byProject("void_audit"),
-    session_verification_updates: sessionOwned("session_verification_updates"),
-    session_links: {
-      table: "session_links",
-      collate: false,
-      keep: (link) => sessionIdSet.has(String(link.session_id)) && sessionIdSet.has(String(link.related_session_id)),
-    },
-    knowledge: byProject("knowledge"),
-    session_decisions: byProject("session_decisions"),
-    knowledge_pages: byProject("knowledge_pages"),
-    knowledge_page_versions: byProject("knowledge_page_versions"),
-    session_diagrams: byProject("session_diagrams"),
-    knowledge_audit: byProject("knowledge_audit"),
-    knowledge_feedback: byProject("knowledge_feedback"),
-    knowledge_candidate_requests: candidateRequests,
-    knowledge_candidates: knowledgeCandidates,
-    session_summary_updates: sessionOwned("session_summary_updates"),
-    session_work_summary_updates: sessionOwned("session_work_summary_updates"),
-    outstanding_items: byProject("outstanding_items"),
-    outstanding_item_events: byProject("outstanding_item_events"),
-    outstanding_cleanup_requests: byProject("outstanding_cleanup_requests"),
-    outstanding_cleanup_submissions: byProject("outstanding_cleanup_submissions"),
-    outstanding_cleanup_request_items: byProject("outstanding_cleanup_request_items"),
-    outstanding_cleanup_proposals: byProject("outstanding_cleanup_proposals"),
-    outstanding_cleanup_proposal_evidence: byProject("outstanding_cleanup_proposal_evidence"),
-    agent_review_requests: byProject("agent_review_requests"),
-    agent_review_submissions: byProject("agent_review_submissions"),
-    agent_review_request_items: byProject("agent_review_request_items"),
-  };
+/**
+ * Checks what an export was asked for, in the read transaction that will read it. The ids come back each once and in
+ * order, so the same choice always writes the same header.
+ */
+export function openProjectDataExport(db: DatabaseSync, scope: ProjectDataExportScope): ProjectDataExportScope {
+  const projectIds = [...new Set(scope.projectIds)].sort();
+  if (projectIds.length === 0) throw new ProjectDataTransferError("invalid_input", "請至少選擇一個要匯出的專案。");
+  if (projectIds.length > MAX_EXPORT_PROJECTS) {
+    throw new ProjectDataTransferError(
+      "invalid_input",
+      `一次最多匯出 ${MAX_EXPORT_PROJECTS.toLocaleString("en-US")} 個專案。`,
+    );
+  }
+  const missing = (
+    db
+      .prepare("SELECT value AS id FROM json_each(?) WHERE value NOT IN (SELECT id FROM projects)")
+      .all(JSON.stringify(projectIds)) as Array<{ id: string }>
+  ).map(({ id }) => id);
+  if (missing.length > 0) {
+    throw new ProjectDataTransferError("project_not_found", `找不到要匯出的專案：${listedIds(missing)}。`);
+  }
+  return { projectIds };
 }
 
 function* exportRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
-  if (source.empty) return;
-  const values = source.values ?? [];
-  const sql = sourceSql(source, PROJECT_DATA_EXPORT_COLUMNS[source.table].join(", "));
-  const keep = source.keep;
-  if (source.collate && !inCollatorOrder(db, source)) {
-    const rows = (db.prepare(sql).all(...values) as unknown as ProjectDataRow[]).filter((row) => !keep || keep(row));
-    yield* sortExportRows(source.table, rows);
-    return;
-  }
-  for (const row of db.prepare(sql).iterate(...values) as IterableIterator<ProjectDataRow>) {
-    if (!keep || keep(row)) yield row;
+  const rows = db.prepare(sourceSql(source, PROJECT_DATA_EXPORT_COLUMNS[source.table].join(", ")));
+  if (inCollatorOrder(db, source)) {
+    yield* rows.iterate(...source.values) as IterableIterator<ProjectDataRow>;
+  } else {
+    yield* sortExportRows(source.table, rows.all(...source.values) as unknown as ProjectDataRow[]);
   }
 }
 
@@ -394,7 +357,7 @@ function inCollatorOrder(db: DatabaseSync, source: ExportRowSource): boolean {
   let previous: ProjectDataRow | undefined;
   for (const row of db
     .prepare(sourceSql(source, columns))
-    .iterate(...(source.values ?? [])) as IterableIterator<ProjectDataRow>) {
+    .iterate(...source.values) as IterableIterator<ProjectDataRow>) {
     if (previous && compareExportRows(source.table, previous, row) > 0) return false;
     previous = row;
   }
@@ -406,9 +369,8 @@ export function rowsByIds(
   table: ProjectDataTable,
   column: string,
   ids: readonly string[],
-  viaSessions = false,
 ): ProjectDataRow[] {
-  return [...exportRows(db, byIds(table, column, ids, viaSessions))];
+  return [...exportRows(db, { table, where: `${column} IN ${JSON_IDS}`, values: [JSON.stringify(ids)] })];
 }
 
 /**
@@ -441,32 +403,38 @@ export function existingRow(db: DatabaseSync, table: ProjectDataTable, id: strin
   return db.prepare(`SELECT ${columns} FROM ${table} WHERE id = ?`).get(id) as unknown as ProjectDataRow | undefined;
 }
 
-export function readProjectDataRows(
-  db: DatabaseSync,
-  scope: ProjectDataExportScope,
-): Record<ProjectDataCarriedTable, ProjectDataRow[]> {
+type CarriedRows = Record<ProjectDataCarriedTable, ProjectDataRow[]>;
+
+/** One export as read, before it is masked. */
+export interface ReadProjectData {
+  scope: ProjectDataExportScope;
+  rows: CarriedRows;
+}
+
+function tablesOf(rowsOf: (table: ProjectDataCarriedTable) => ProjectDataRow[]): CarriedRows {
+  return Object.fromEntries(PROJECT_DATA_CARRIED_TABLES.map((table) => [table, rowsOf(table)])) as CarriedRows;
+}
+
+export function readProjectDataRows(db: DatabaseSync, asked: ProjectDataExportScope): ReadProjectData {
   return runReadTransaction(db, () => {
-    if (scope.type === "project" && !existingRow(db, "projects", scope.projectId)) {
-      throw new ProjectDataTransferError("project_not_found", "找不到要匯出的專案。");
-    }
-    const sources = exportRowSources(db, scope);
-    return Object.fromEntries(
-      PROJECT_DATA_CARRIED_TABLES.map((table) => [table, [...fileRows(db, sources[table])]]),
-    ) as Record<ProjectDataCarriedTable, ProjectDataRow[]>;
+    const scope = openProjectDataExport(db, asked);
+    return { scope, rows: tablesOf((table) => [...fileRows(db, rowsOfProjects(table, scope.projectIds))]) };
   });
 }
 
 export function buildProjectDataExport(
-  rows: Record<ProjectDataCarriedTable, ProjectDataRow[]>,
-  scope: ProjectDataExportScope,
+  { scope, rows }: ReadProjectData,
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
 ): ProjectDataExport {
+  const mask = new ExportMask(redactArchitectureDiagram);
+  const tables = tablesOf((table) => rows[table].map((row) => mask.row(table, row)));
+  tables.sessions = tables.sessions.map((session) => mask.counted(session));
   return {
     format: "work-intelligence-export",
     formatVersion: PROJECT_DATA_FORMAT_VERSION,
     schemaVersion: LATEST_SCHEMA_VERSION,
     exportedAt: nowIso(),
     scope,
-    tables: redactProjectDataRows(rows, redactArchitectureDiagram).rows,
+    tables,
   };
 }

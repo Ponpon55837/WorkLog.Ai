@@ -5,6 +5,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { shownReminders } from "../helpers/attention-pages.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const ROOT = resolve("/wi-fixture/import-respelled-times");
 const COVERED_THROUGH = "2031-03-01T05:00:00.000Z";
@@ -94,7 +95,7 @@ function fileWithSession(spelling: string, instant: string, file?: string): Proj
   const sessionId = finalize(store, "arrived", instant, file);
   dropTriggers(db, "sessions");
   db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(spelling, sessionId);
-  return JSON.parse(JSON.stringify(store.exportProjectData({ type: "all" }))) as ProjectDataExport;
+  return JSON.parse(JSON.stringify(store.exportProjectData(everyProject(store)))) as ProjectDataExport;
 }
 
 afterEach(() => {

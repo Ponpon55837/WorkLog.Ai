@@ -96,8 +96,7 @@ const rowsOf = (m: Machine, kind: Kind) =>
 const openOf = (m: Machine, kind: Kind) =>
   rowsOf(m, kind).filter((row) => kind.open.includes(String(row.status) as never));
 
-const fileOf = (from: Machine) =>
-  structuredClone(from.store.exportProjectData({ type: "project", projectId: from.projectId }));
+const fileOf = (from: Machine) => structuredClone(from.store.exportProjectData({ projectIds: [from.projectId] }));
 
 /** Imports `file` of `from` into `to`, tracked again, as a second computer sets itself up. */
 function load(to: Machine, from: Machine, path: ImportPath, file: ProjectDataExport = fileOf(from)) {

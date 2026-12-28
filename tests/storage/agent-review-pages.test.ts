@@ -199,7 +199,7 @@ describe("Agent review completion pages", () => {
     fixture.queue("operations");
     const request = fixture.open();
     fixture.complete(request.id, [{ decisionId }]);
-    const bundle = fixture.store.exportProjectData({ type: "project", projectId: fixture.projectId });
+    const bundle = fixture.store.exportProjectData({ projectIds: [fixture.projectId] });
     const exported = bundle.tables.agent_review_requests.find((row) => row.id === request.id);
     expect(exported?.completion_pages_json).toBe(fixture.stored(request.id));
 

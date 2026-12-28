@@ -7,6 +7,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { everyProject } from "../helpers/every-project.js";
 
 /*
  * Counterexamples to earlier orders of two copies of a Session (#659), each on three computers or with a start record:
@@ -38,7 +39,7 @@ afterEach(() => {
 });
 
 const exportOf = (store: WorkIntelligenceStore): ProjectDataExport =>
-  structuredClone(store.exportProjectData({ type: "all" }));
+  structuredClone(store.exportProjectData(everyProject(store)));
 const row = (store: WorkIntelligenceStore, id: string) =>
   database(store).prepare("SELECT title, content_updated_at, updated_at FROM sessions WHERE id = ?").get(id) as {
     title: string;

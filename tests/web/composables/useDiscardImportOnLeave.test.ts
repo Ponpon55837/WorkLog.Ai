@@ -28,7 +28,7 @@ const renderer = createRenderer<HostNode, HostNode>({
   nextSibling: () => null,
 } satisfies RendererOptions<HostNode, HostNode>);
 
-const stagedHeader = { scope: { type: "all" }, projects: [] };
+const stagedHeader = { scope: { projectIds: [] }, projects: [] };
 const emptyCounts = { additions: {}, updates: {}, keptLocal: {}, skipped: {}, conflicts: {} };
 const stagedBody = {
   stagingId: "stage-1",

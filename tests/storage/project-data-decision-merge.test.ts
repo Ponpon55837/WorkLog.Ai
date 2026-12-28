@@ -86,7 +86,7 @@ function world(decisions: string[]): World {
 
 function fileOf(w: World, from: "a" | "b", to: "a" | "b"): ProjectDataImportInput {
   return {
-    bundle: w[from].store.exportProjectData({ type: "project", projectId: w.projectId }),
+    bundle: w[from].store.exportProjectData({ projectIds: [w.projectId] }),
     strategy: "newer-wins",
     ...(from === to
       ? {}

@@ -9,7 +9,8 @@ import { projectExportTooLargeMessage } from "../../apps/server/src/http.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { MAX_PROJECT_DATA_ROWS } from "../../packages/core/src/index.js";
 import { MAX_PROJECT_DATA_ROWS as IMPORT_ROW_LIMIT } from "../../packages/schema/src/index.js";
-import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { ProjectDataTransferError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { everyProject } from "../helpers/every-project.js";
 
 const roots: string[] = [];
 
@@ -40,18 +41,20 @@ describe("project export limits in the background child", () => {
       const response = await fetch(`http://127.0.0.1:${address.port}/api/export`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-work-intelligence-locale": "zh-TW" },
-        body: JSON.stringify({ scope: "all" }),
+        body: JSON.stringify(everyProject(store)),
       });
       expect(response.status).toBe(413);
       expect(await response.json()).toMatchObject({
         code: "payload_too_large",
-        error: "資料超過 200,000 筆，匯出的檔案會無法匯入。請改為一次匯出一個專案，或用整份備份。",
+        error: "資料超過 200,000 筆，匯出的檔案會無法匯入。請改用整份備份。",
       });
 
       const directory = mkdtempSync(join(root, "export-"));
       const target = join(directory, "export.json");
-      await expect(worker.exportProjectData({ type: "all" }, target)).rejects.toMatchObject({ limit: "rows" });
-      await expect(worker.exportProjectData({ type: "all" }, target, 10)).rejects.toMatchObject({ limit: "bytes" });
+      await expect(worker.exportProjectData(everyProject(store), target)).rejects.toMatchObject({ limit: "rows" });
+      await expect(worker.exportProjectData(everyProject(store), target, 10)).rejects.toMatchObject({
+        limit: "bytes",
+      });
       expect(existsSync(target)).toBe(false);
       expect(readdirSync(directory)).toEqual([]);
     } finally {
@@ -66,35 +69,44 @@ describe("project export limits in the background child", () => {
   });
 
   it.each([
-    ["rows", "all", "zh-TW", "資料超過 200,000 筆，匯出的檔案會無法匯入。請改為一次匯出一個專案，或用整份備份。"],
-    ["rows", "project", "zh-TW", "資料超過 200,000 筆，匯出的檔案會無法匯入。請改用整份備份。"],
-    ["bytes", "all", "zh-TW", "檔案超過 256 MiB，匯出後會無法匯入。請改為一次匯出一個專案，或用整份備份。"],
-    ["bytes", "project", "zh-TW", "檔案超過 256 MiB，匯出後會無法匯入。請改用整份備份。"],
+    ["rows", 2, "zh-TW", "資料超過 200,000 筆，匯出的檔案會無法匯入。請分成幾次匯出，每次少選幾個專案，或用整份備份。"],
+    ["rows", 1, "zh-TW", "資料超過 200,000 筆，匯出的檔案會無法匯入。請改用整份備份。"],
+    ["bytes", 2, "zh-TW", "檔案超過 256 MiB，匯出後會無法匯入。請分成幾次匯出，每次少選幾個專案，或用整份備份。"],
+    ["bytes", 1, "zh-TW", "檔案超過 256 MiB，匯出後會無法匯入。請改用整份備份。"],
     [
       "rows",
-      "all",
+      2,
       "en-US",
-      "The data has more than 200,000 records, so the exported file could not be imported. Export one project at a time, or use a full backup.",
+      "The data has more than 200,000 records, so the exported file could not be imported. Export fewer projects at a time, or use a full backup.",
     ],
     [
       "rows",
-      "project",
+      1,
       "en-US",
       "The data has more than 200,000 records, so the exported file could not be imported. Use a full backup.",
     ],
     [
       "bytes",
-      "all",
+      2,
       "en-US",
-      "The file is larger than 256 MiB, so it could not be imported after export. Export one project at a time, or use a full backup.",
+      "The file is larger than 256 MiB, so it could not be imported after export. Export fewer projects at a time, or use a full backup.",
     ],
     [
       "bytes",
-      "project",
+      1,
       "en-US",
       "The file is larger than 256 MiB, so it could not be imported after export. Use a full backup.",
     ],
-  ] as const)("words a %s refusal of a %s export in %s", (limit, scope, language, message) => {
-    expect(projectExportTooLargeMessage(limit, scope, language)).toBe(message);
+  ] as const)("words a %s refusal of %d projects in %s", (limit, projects, language, message) => {
+    expect(
+      projectExportTooLargeMessage(new ProjectDataTransferError("export_too_large", "", limit), projects, language),
+    ).toBe(message);
+  });
+
+  it("names the one value that is too long, which fewer projects would not leave out", () => {
+    const error = new ProjectDataTransferError("export_too_large", "work_events e1 details_json: 2 > 1", "value");
+    expect(projectExportTooLargeMessage(error, 3, "zh-TW")).toBe(
+      "有一個值超過 2,000,000 個字元，匯出的檔案會無法匯入。請改用整份備份。（work_events e1 details_json: 2 > 1）",
+    );
   });
 });

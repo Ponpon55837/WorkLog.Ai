@@ -5468,6 +5468,10 @@ export interface SystemStatus {
 
 /** Rows of all tables together: an import refuses a larger file, so an export must not write one. */
 export const MAX_PROJECT_DATA_ROWS = 200_000;
+/** Characters of one value: an import refuses the whole file for a longer one, so an export must not write one. */
+export const MAX_PROJECT_DATA_VALUE_LENGTH = 2_000_000;
+/** An import reads at most 1 MiB for one value of a file's header, and the ids of the projects are one value. */
+export const MAX_EXPORT_PROJECTS = 5_000;
 export const PROJECT_DATA_TABLES = [
   "projects",
   "sessions",
@@ -5535,7 +5539,13 @@ export type ProjectDataValue = string | number | null;
 
 export type ProjectDataRow = Record<string, ProjectDataValue>;
 
-export type ProjectDataExportScope = { type: "all" } | { type: "project"; projectId: string };
+/** The projects one export takes. "All projects" is every id there is when the export is asked for. */
+export interface ProjectDataExportScope {
+  projectIds: string[];
+}
+
+/** What a file's header says it holds; 1.7.x wrote the last two forms. */
+export type ProjectDataFileScope = ProjectDataExportScope | { type: "all" } | { type: "project"; projectId: string };
 
 /** Version 2 (1.8.0) adds columns 1.7.x refuses; a 1.8 build imports versions 1 and 2. */
 export const PROJECT_DATA_FORMAT_VERSION = 2;
@@ -5545,7 +5555,7 @@ export interface ProjectDataExport {
   formatVersion: 1 | 2;
   schemaVersion: number;
   exportedAt: string;
-  scope: ProjectDataExportScope;
+  scope: ProjectDataFileScope;
   tables: Record<ProjectDataCarriedTable, ProjectDataRow[]> &
     Partial<Record<ProjectDataTableNotCarried, ProjectDataRow[]>>;
 }
@@ -5662,7 +5672,7 @@ export interface ProjectDataImportPreview {
 export interface ProjectDataImportStagedHeader {
   schemaVersion: number;
   exportedAt: string;
-  scope: ProjectDataExportScope;
+  scope: ProjectDataFileScope;
   projects: Array<{ id: string; name: string }>;
 }
 

@@ -196,7 +196,7 @@ describe("two machines that differ only in where a page was checked", () => {
     write(finalize());
     const later = finalize();
     const projectId = store.listProjects()[0]!.id;
-    const exported = () => store.exportProjectData({ type: "project", projectId });
+    const exported = () => store.exportProjectData({ projectIds: [projectId] });
     const behind = exported();
     store.markKnowledgePageChecked({
       projectRoot,

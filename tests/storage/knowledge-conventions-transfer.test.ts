@@ -76,7 +76,7 @@ describe("project conventions in export and import", () => {
   it("round-trips the flag into a fresh database", () => {
     const { directory, store, project, ids } = createSource(3);
     store.setKnowledgeConvention({ projectRoot: directory, knowledgeId: ids[0]!, confirmed: true });
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
     expect(bundle.tables.knowledge.find((row) => row.id === ids[0])?.convention_confirmed_at).toEqual(
       expect.any(String),
@@ -91,7 +91,7 @@ describe("project conventions in export and import", () => {
 
   it("imports an export made before the columns existed", () => {
     const { directory, store, project, ids } = createSource(1);
-    const bundle = structuredClone(store.exportProjectData({ type: "project", projectId: project.id }));
+    const bundle = structuredClone(store.exportProjectData({ projectIds: [project.id] }));
     for (const row of bundle.tables.knowledge) {
       delete row.convention_confirmed_at;
       delete row.convention_withdrawal_json;
@@ -111,7 +111,7 @@ describe("project conventions in export and import", () => {
   it("withdraws copies beyond the limit of 5 and counts them in the preview", () => {
     const { directory, store, project, ids } = createSource(7);
     flagDirectly(store, ids);
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
 
     const destination = createStore("capped.sqlite", directory);
     const preview = destination.previewProjectDataImport({ bundle, remap: [] });
@@ -136,7 +136,7 @@ describe("project conventions in export and import", () => {
 
   it("keeps this machine's choice for rows that already exist, with no conflict", () => {
     const { directory, store, project, ids } = createSource(2);
-    const first = store.exportProjectData({ type: "project", projectId: project.id });
+    const first = store.exportProjectData({ projectIds: [project.id] });
     const other = createStore("other.sqlite", directory);
     other.importProjectData({ bundle: first, remap: [] });
     other.updateProject(project.id, { status: "tracked" });
@@ -145,12 +145,12 @@ describe("project conventions in export and import", () => {
     other.setKnowledgeConvention({ projectRoot: directory, knowledgeId: ids[1]!, confirmed: true });
 
     const preview = other.previewProjectDataImport({
-      bundle: store.exportProjectData({ type: "project", projectId: project.id }),
+      bundle: store.exportProjectData({ projectIds: [project.id] }),
       remap: [],
     });
     expect(Object.values(preview.conflicts).reduce((sum, count) => sum + (count ?? 0), 0)).toBe(0);
     other.importProjectData({
-      bundle: store.exportProjectData({ type: "project", projectId: project.id }),
+      bundle: store.exportProjectData({ projectIds: [project.id] }),
       remap: [],
       strategy: "newer-wins",
     });
@@ -163,19 +163,19 @@ describe("project conventions when an import updates an existing row", () => {
     const { directory, store, project, ids } = createSource(2);
     vi.useFakeTimers({ toFake: ["Date"] });
     const other = createStore("local.sqlite", directory);
-    other.importProjectData({ bundle: store.exportProjectData({ type: "project", projectId: project.id }), remap: [] });
+    other.importProjectData({ bundle: store.exportProjectData({ projectIds: [project.id] }), remap: [] });
     other.updateProject(project.id, { status: "tracked" });
     other.setKnowledgeConvention({ projectRoot: directory, knowledgeId: ids[0]!, confirmed: true });
     vi.setSystemTime(Date.now() + 60_000);
     const newerImport = () =>
       other.importProjectData({
-        bundle: store.exportProjectData({ type: "project", projectId: project.id }),
+        bundle: store.exportProjectData({ projectIds: [project.id] }),
         remap: [],
         strategy: "newer-wins",
       });
     const preview = () =>
       other.previewProjectDataImport({
-        bundle: store.exportProjectData({ type: "project", projectId: project.id }),
+        bundle: store.exportProjectData({ projectIds: [project.id] }),
         remap: [],
         strategy: "newer-wins",
       });
@@ -235,7 +235,7 @@ describe("project conventions when an import updates an existing row", () => {
       db.close();
     }
     const destination = createStore("ineligible.sqlite", directory);
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     expect(destination.previewProjectDataImport({ bundle, remap: [] }).conventionsWithdrawn).toBe(2);
     destination.importProjectData({ bundle, remap: [] });
     expect(flagged(destination)).toEqual([]);
@@ -243,7 +243,7 @@ describe("project conventions when an import updates an existing row", () => {
 
   it("clears an empty flag without counting it", () => {
     const { directory, store, project, ids } = createSource(1);
-    const bundle = structuredClone(store.exportProjectData({ type: "project", projectId: project.id }));
+    const bundle = structuredClone(store.exportProjectData({ projectIds: [project.id] }));
     bundle.tables.knowledge[0]!.convention_confirmed_at = "";
     const destination = createStore("empty.sqlite", directory);
     expect(destination.previewProjectDataImport({ bundle, remap: [] }).conventionsWithdrawn).toBeUndefined();
@@ -272,11 +272,11 @@ describe("project conventions when the import is a streamed file", () => {
     const { directory, store, project, ids } = createSource(2);
     vi.useFakeTimers({ toFake: ["Date"] });
     const other = createStore("streamed-local.sqlite", directory);
-    other.importProjectData({ bundle: store.exportProjectData({ type: "project", projectId: project.id }), remap: [] });
+    other.importProjectData({ bundle: store.exportProjectData({ projectIds: [project.id] }), remap: [] });
     other.updateProject(project.id, { status: "tracked" });
     other.setKnowledgeConvention({ projectRoot: directory, knowledgeId: ids[0]!, confirmed: true });
     vi.setSystemTime(Date.now() + 60_000);
-    const bundle = () => store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = () => store.exportProjectData({ projectIds: [project.id] });
     return { directory, store, other, ids, bundle };
   }
 
@@ -335,7 +335,7 @@ describe("project conventions when the import is a streamed file", () => {
       db.close();
     }
     const destination = createStore("streamed-add.sqlite", directory);
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     expect(destination.previewProjectDataImport(read(bundle, directory)).conventionsWithdrawn).toBe(1);
     destination.importProjectData(read(bundle, directory));
     expect(flagged(destination)).toHaveLength(5);
@@ -348,7 +348,7 @@ describe("project conventions when the import is a streamed file", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     flagDirectly(store, ids);
     const other = createStore("slots.sqlite", directory);
-    other.importProjectData({ bundle: store.exportProjectData({ type: "project", projectId: project.id }), remap: [] });
+    other.importProjectData({ bundle: store.exportProjectData({ projectIds: [project.id] }), remap: [] });
     other.updateProject(project.id, { status: "tracked" });
     vi.setSystemTime(Date.now() + 60_000);
     store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "Changed body." });
@@ -362,7 +362,7 @@ describe("project conventions when the import is a streamed file", () => {
     if (added.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     flagDirectly(store, [added.knowledge.id]);
     other.importProjectData({
-      bundle: store.exportProjectData({ type: "project", projectId: project.id }),
+      bundle: store.exportProjectData({ projectIds: [project.id] }),
       remap: [],
       strategy: "newer-wins",
     });

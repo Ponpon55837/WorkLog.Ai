@@ -485,13 +485,13 @@ describe("attention display preferences", () => {
     const { store, project, finalize } = setup();
     const source = finalize("source", { decisions: 1 });
     store.updateAttentionPreference(intent(firstItem(store, project.id, "decision"), "hide"));
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    const bundle = store.exportProjectData({ projectIds: [project.id] });
     expect(bundle.tables).not.toHaveProperty("attention_preferences");
     const target = new WorkIntelligenceStore(":memory:");
     try {
       expect(Object.values(target.importProjectData({ bundle }).conflicts).every((count) => count === 0)).toBe(true);
       target.updateProject(project.id, { status: "tracked" });
-      expect(firstItem(target, project.id, "decision").preference).toBeUndefined();
+      expect(firstItem(target, project.id, "decision").preference).toEqual({ revision: 0, state: "visible" });
     } finally {
       target.close();
     }

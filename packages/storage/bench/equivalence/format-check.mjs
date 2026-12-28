@@ -78,7 +78,8 @@ async function step() {
         summary: "Format check Session.",
         completedAt: "2026-01-01T00:00:00.000Z",
       });
-      const bundle = store.exportProjectData({ type: "all" });
+      // A build of 1.7 reads `type`, a later one the list of projects.
+      const bundle = store.exportProjectData({ type: "all", projectIds: [project.id] });
       writeFileSync(option("out"), JSON.stringify(bundle));
       process.stdout.write(JSON.stringify({ formatVersion: bundle.formatVersion }));
     } else if (option("step") === "import") {

@@ -263,7 +263,7 @@ describe("what a change of the project or the Knowledge does to the keys", () =>
   it("an import into a new database finds it", () => {
     const f = seeded();
     filled(f, 3, () => ["docs/**"]);
-    const bundle = f.store.exportProjectData({ type: "project", projectId: f.owner.id });
+    const bundle = f.store.exportProjectData({ projectIds: [f.owner.id] });
     const to = fixture();
     buildProjections(to.store);
     to.store.importProjectData({ bundle });
