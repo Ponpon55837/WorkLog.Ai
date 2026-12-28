@@ -50,6 +50,28 @@ function open(from: string, path: string): Computer {
   return { store, db: (store as unknown as { db: DatabaseSync }).db, path, gone: new Map() };
 }
 
+/**
+ * Makes what was deleted here so far a deletion of an earlier release: the database is that of schema 90, which kept
+ * audits of its deletions and no record, and is opened again, so migration 91 reads them.
+ */
+function deletedBeforeTheUpgrade(at: Computer) {
+  const parts = at.db
+    .prepare(
+      `SELECT type, name FROM sqlite_master
+       WHERE (type = 'trigger' AND (name LIKE 'trg_deleted_%' OR name LIKE 'trg_ref_%'))
+         OR (type = 'table' AND name IN ('deletion_scope', 'deletion_record', 'cleared_refs'))
+       ORDER BY type DESC`,
+    )
+    .all();
+  for (const { type, name } of parts) at.db.exec(`DROP ${String(type)} ${String(name)}`);
+  at.db.exec("DELETE FROM schema_migrations WHERE version = 91");
+  at.store.close();
+  opened.splice(opened.indexOf(at.store), 1);
+  at.store = new WorkIntelligenceStore(at.path);
+  opened.push(at.store);
+  at.db = (at.store as unknown as { db: DatabaseSync }).db;
+}
+
 function closeStores() {
   for (const store of opened.splice(0)) store.close();
 }
@@ -292,7 +314,9 @@ function history(seed: number) {
       const { name } = at.db.prepare("SELECT name FROM projects WHERE id = ?").get(project.id)!;
       at.store.deleteProject(project.id, String(name));
       for (const id of [project.id, ...held]) at.gone.set(id, project.id);
-      tell(at, "delete a project");
+      const old = random(3) === 0;
+      if (old) deletedBeforeTheUpgrade(at);
+      tell(at, old ? "delete a project before the upgrade" : "delete a project");
     },
     send(at) {
       const held = projects.filter(({ id }) => at.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(id));
