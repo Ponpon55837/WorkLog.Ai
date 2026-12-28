@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { bundleGroups } from "../../scripts/build-plugin.mjs";
 // @ts-expect-error the bundler options live in a plain .mjs script with no declaration file
 import { bundleOptions } from "../../scripts/build-plugin.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -48,7 +49,7 @@ const REPORT_WRITING_FILES = ["SKILL.md", "references/en.md", "references/zh-TW.
  */
 const NOT_FOR_A_HOOK =
   /node_modules\/|packages\/schema\/|packages\/core\/src\/index\.ts|packages\/project-policy\/|packages\/storage\/src\/(?:store|[^/]*-service|followed-checkout|checkout-location|observation-stamp|project-repository|database-schema)\.ts/;
-const HOOK_CEILING_BYTES = 80_000;
+const HOOK_CEILING_BYTES = 65_000;
 /** Every Agent session starts its own MCP server, and compiling the bundle is most of that start. */
 const MCP_CEILING_BYTES = 4_450_000;
 let output: string;
@@ -126,10 +127,13 @@ function zipEntry(zip: Buffer, name: string): Buffer {
 /** The source modules a process has loaded once the entry's shell has imported its main: every static import from there. */
 async function loadedAtStart(entry: string): Promise<{ modules: string[]; builtins: string[]; bytes: number }> {
   const options = bundleOptions as Record<string, unknown>;
+  // Built with the entries it ships beside: what they use of a shared module lands in this entry's chunks too.
+  const groups = bundleGroups(["index", "finalize-reminder", "codex-finalize-reminder"]);
+  const group = groups.find((entries) => entries.includes(entry))!;
   const { metafile } = await build({
     ...options,
     absWorkingDir: repositoryRoot,
-    entryPoints: [`apps/mcp/src/${entry}.ts`],
+    entryPoints: group.map((name) => `apps/mcp/src/${name}.ts`),
     outdir: join(repositoryRoot, "virtual"),
     write: false,
     metafile: true,
