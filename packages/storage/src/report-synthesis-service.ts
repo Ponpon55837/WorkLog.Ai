@@ -55,7 +55,7 @@ import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
-import { failStalledRequests, readContext, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, readContext, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
 import { redactFields } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
@@ -376,12 +376,6 @@ function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSumma
     isCurrent,
   };
 }
-
-const SYNTHESIS_REQUESTS: RequestQueue = {
-  table: "report_synthesis_requests",
-  from: throughIndex("idx_report_synthesis_requests_status", "r"),
-  failureReason: "報告提煉超過 30 分鐘仍未完成，已標記為可重試；原始報告與既有摘要未受影響。",
-};
 
 export class ReportSynthesisService {
   public constructor(

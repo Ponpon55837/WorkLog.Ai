@@ -36,7 +36,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { advancedAtSql } from "./version-rank.js";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
-import { failStalledRequests, markActive, readContext, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { parseJson } from "./stored-json.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
@@ -50,7 +50,6 @@ import {
   PROJECT_COLUMN_SQL,
   PROJECT_NAME_SQL,
   TRACKED_PROJECT_IDS_SQL,
-  TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
 import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
@@ -272,13 +271,6 @@ function toMetadataBackfillItem(
     gaps,
   };
 }
-
-const BACKFILL_REQUESTS: RequestQueue = {
-  table: "metadata_backfill_requests",
-  from: throughIndex("idx_metadata_backfill_requests_status", "r"),
-  failureReason: "Metadata 回補超過 30 分鐘仍未完成，已標記為可重試；原有 Session 資料未被清除。",
-  only: `(r.project_id IS NULL OR ${TRACKED_PROJECT_SQL("r")})`,
-};
 
 export class MetadataBackfillService {
   private readonly followUpCounts: DataRevisionCache<MetadataBackfillScan>;

@@ -67,7 +67,7 @@ import {
   resolveStoredOverlaps,
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
-import { failStalledRequests, readContext, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -95,11 +95,6 @@ const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = [
 /** The sections a Session shows, in the order its share is filled. */
 const CONTEXT_SECTIONS = ["decisions", "outcomes", "nextSteps"] as const satisfies readonly KnowledgeCandidateSection[];
 const SUMMARY_PREVIEW_LIMIT = 240;
-const CANDIDATE_REQUESTS: RequestQueue = {
-  table: "knowledge_candidate_requests",
-  from: throughIndex("idx_knowledge_candidate_requests_processing", "r"),
-  failureReason: "Knowledge 候選整理超過 30 分鐘仍未完成，可重新處理。",
-};
 const OPEN_STATUSES: readonly KnowledgeCandidateRequestStatus[] = ["pending", "processing", "failed"];
 const OPEN_STATUSES_SQL = `(${OPEN_STATUSES.map((status) => `'${status}'`).join(", ")})`;
 const CLOSED_REASON = "This request is already completed or cancelled.";

@@ -83,7 +83,7 @@ import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
 import type { GaveUp } from "./read-upkeep.js";
-import { failStalledRequests, markActive, readContext, type RequestQueue } from "./stalled-requests.js";
+import { failStalledRequests, markActive, readContext, AGENT_REVIEW_REQUESTS } from "./stalled-requests.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
@@ -264,11 +264,6 @@ const REVIEW_CONTEXT_ITEMS: KeysetSpec<Pick<ItemRow, "position">> = {
   columns: [{ sql: "i.position", direction: "asc", kind: "integer", read: (row) => row.position }],
   defaultLimit: REVIEW_CONTEXT_PAGE_LIMIT,
   maxLimit: REVIEW_CONTEXT_PAGE_LIMIT,
-};
-const AGENT_REVIEW_REQUESTS: RequestQueue = {
-  table: "agent_review_requests",
-  from: "agent_review_requests r",
-  failureReason: "Agent 審查超過 30 分鐘仍未完成，可重新處理。",
 };
 const MAX_COMPLETION_PAGES = 12;
 const OPEN_STATUSES = "('pending', 'processing', 'failed')";
