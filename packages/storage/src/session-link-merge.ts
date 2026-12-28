@@ -46,6 +46,8 @@ const rankOf = (link: LinkRow): number => versionRank("session_links", link)!;
  * The total order of a pair's rows; the pair keeps max(stored, candidate), so no order of writes or imports matters:
  *
  *   decided > automatic; decided: later > earlier; automatic: earlier > later; at one time: removed > live; TIE_COLUMNS
+ *
+ * @internal test-only (exported for the model's comparison)
  */
 export function compareLinks(left: LinkRow, right: LinkRow): number {
   const decided = isDecidedLink(left);
@@ -57,7 +59,11 @@ export function compareLinks(left: LinkRow, right: LinkRow): number {
   );
 }
 
-/** max(stored, candidate) by `compareLinks`; the stored row itself when nothing changes. */
+/**
+ * max(stored, candidate) by `compareLinks`; the stored row itself when nothing changes.
+ *
+ * @internal test-only (exported for the model's comparison)
+ */
 export function mergeLink(stored: LinkRow | undefined, candidate: LinkRow): LinkRow {
   return stored && compareLinks(stored, candidate) >= 0 ? stored : candidate;
 }

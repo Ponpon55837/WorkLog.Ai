@@ -3767,6 +3767,36 @@ function assertExpectedPlan(validated: ValidatedProjectDataImport, plan: Transfe
   }
 }
 
+function insertStatement(db: DatabaseSync, table: ProjectDataTable): InsertStatement {
+  const columns = projectDataExportTableColumns[table];
+  const placeholders = columns.map(() => "?");
+  const local = LOCAL_RECEIPT_COLUMNS[table];
+  return db.prepare(
+    `INSERT INTO ${table} (${[...columns, ...(local ? [local.column] : [])].join(", ")})
+     VALUES (${[...placeholders, ...(local ? [local.value] : [])].join(", ")})`,
+  );
+}
+
+function updateStatement(db: DatabaseSync, table: ProjectDataTable): InsertStatement {
+  const assignments = [
+    ...updatableColumns(table).map((column) => `${column} = ?`),
+    ...(table === "sessions" ? [CHECKOUT_KEPT_ASSIGNMENT, IMPORTED_REVISION_ASSIGNMENT] : []),
+  ];
+  return db.prepare(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = ?`);
+}
+
+/** Writes the planned rows of one table; a link takes the row its pair has, whatever ID that has. */
+function writeRows(db: DatabaseSync, table: ProjectDataTable, entries: readonly PlannedRow[]): void {
+  let insert: InsertStatement | undefined;
+  let update: InsertStatement | undefined;
+  for (const { row, disposition } of entries) {
+    if (disposition !== "add" && disposition !== "update") continue;
+    if (table === "session_links") writeLink(db, linkRowOf(row));
+    else if (disposition === "add") insertRow(table, row, (insert ??= insertStatement(db, table)));
+    else updateRow(table, row, (update ??= updateStatement(db, table)));
+  }
+}
+
 export class ProjectDataTransferService {
   public constructor(
     private readonly db: DatabaseSync,
@@ -3825,39 +3855,7 @@ export class ProjectDataTransferService {
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
       applyDecisionSets(this.db, plan.decisionSets);
       applyItemSets(this.db, plan.itemSets);
-      const insertStatements = new Map<ProjectDataTable, InsertStatement>();
-      const updateStatements = new Map<ProjectDataTable, InsertStatement>();
-      for (const table of TABLE_ORDER) {
-        for (const entry of plan.rows[table]) {
-          if (table === "session_links") {
-            if (entry.disposition === "add" || entry.disposition === "update") writeLink(this.db, linkRowOf(entry.row));
-          } else if (entry.disposition === "add") {
-            let statement = insertStatements.get(table);
-            if (!statement) {
-              const columns = projectDataExportTableColumns[table];
-              const placeholders = columns.map(() => "?");
-              const local = LOCAL_RECEIPT_COLUMNS[table];
-              statement = this.db.prepare(
-                `INSERT INTO ${table} (${[...columns, ...(local ? [local.column] : [])].join(", ")})
-                 VALUES (${[...placeholders, ...(local ? [local.value] : [])].join(", ")})`,
-              );
-              insertStatements.set(table, statement);
-            }
-            insertRow(table, entry.row, statement);
-          } else if (entry.disposition === "update") {
-            let statement = updateStatements.get(table);
-            if (!statement) {
-              const assignments = [
-                ...updatableColumns(table).map((column) => `${column} = ?`),
-                ...(table === "sessions" ? [CHECKOUT_KEPT_ASSIGNMENT, IMPORTED_REVISION_ASSIGNMENT] : []),
-              ];
-              statement = this.db.prepare(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = ?`);
-              updateStatements.set(table, statement);
-            }
-            updateRow(table, entry.row, statement);
-          }
-        }
-      }
+      for (const table of TABLE_ORDER) writeRows(this.db, table, plan.rows[table]);
       const written = (table: ProjectDataTable) =>
         plan.rows[table].filter((entry) => entry.disposition === "add" || entry.disposition === "update");
       hideInTitleHistory(this.db, [
