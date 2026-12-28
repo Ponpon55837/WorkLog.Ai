@@ -222,16 +222,23 @@ describe("inside a transaction", () => {
 
   it("is not moved by the record of an Agent's read", () => {
     const { databasePath, first, roots } = setup();
+    finalizeWithoutVerification(first, roots[0]!, "one");
     const db = first.databaseHandle;
     const cache = new DataRevisionCache<number>(db);
     let computed = 0;
     const read = () => runReadTransaction(db, () => cache.get("n", () => (computed += 1)));
     read();
-    const audits = () => (db.prepare("SELECT COUNT(*) AS n FROM agent_read_audit").get() as { n: number }).n;
+    // The read and the one Session it returned.
+    const audits = () =>
+      db
+        .prepare(
+          "SELECT (SELECT COUNT(*) FROM agent_read_audit) AS reads, (SELECT COUNT(*) FROM agent_read_audit_records) AS records",
+        )
+        .get() as { reads: number; records: number };
     for (const store of [first, openStore(databasePath)]) {
       const before = audits();
-      store.recordAgentRead({ tool: "work_get_context", projectRoot: roots[0]!, responseChars: 1 });
-      expect(audits()).toBe(before + 1);
+      store.recordAgentRead({ tool: "work_get_context", result: store.getContext(roots[0]!), responseChars: 1 });
+      expect(audits()).toEqual({ reads: before.reads + 1, records: before.records + 1 });
       expect(read()).toBe(1);
     }
   });

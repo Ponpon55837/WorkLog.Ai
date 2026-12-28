@@ -50,7 +50,7 @@ const FOCUSED_SESSION_SQL = `(CASE WHEN octet_length(changed_files_json) <= ${MA
 /** How many windows a connection keeps: a process shows one or two projects at a time. */
 const KEPT_WINDOWS = 8;
 
-/** A window with what comparing with it has been charged so far. */
+/** @internal test-only. A window with what comparing with it has been charged so far. */
 export interface KeptWindow {
   /** Absent when its lists are too long to read. */
   readonly window: BreadthWindow | undefined;
@@ -94,7 +94,7 @@ export interface BreadthWindow {
   readonly touching: Map<string, readonly number[]>;
 }
 
-/** `undefined` when the stored lists are too long to read within the budget. */
+/** @internal test-only. `undefined` when the stored lists are too long to read within the budget. */
 export function breadthWindowOf(
   db: DatabaseSync,
   projectId: string,
@@ -205,6 +205,7 @@ function sessionsTouching(
 }
 
 /**
+ * @internal test-only
  * How many Sessions of the window changed a file each subject covers, by the subject's id; the subjects are of one
  * project and one context. `undefined` when the budget ran out. The write-time scan and the labels of a list share it.
  *   matches(P, file) => anchor(P) is a segment of the file's path (`appliesToAnchor`) => its key holds anchor(P)
@@ -229,7 +230,8 @@ export function touchedInWindow(
 /**
  * `touchedInWindow` for subjects of one project and one context, with the window it was counted over; what an earlier
  * read worked out at the same data is used again. A read that starts anew would be charged for that too, so all the
- * reads of a kept window share one budget, and the answer is the one of a read that starts anew:
+ * reads of a kept window share one budget (`limit` is less in tests only), and the answer is the one of a read that
+ * starts anew:
  *   cost(anew) <= charged so far + cost(now) <= limit => starting anew counts to the end as well
  * for which a window is kept apart for the many anchors that are found by segment. Past the limit a read starts anew.
  */
