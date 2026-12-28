@@ -476,33 +476,27 @@ export function databasePath(): string {
   return databasePathFor(resolve(dirname(fileURLToPath(import.meta.url)), "../../.."));
 }
 
-function readDatabase<T>(path: string, read: (db: ReturnType<typeof openAttached>) => T): T {
-  const db = openAttached(path, { readOnly: true });
-  try {
-    return read(db);
-  } finally {
-    db.close();
-  }
-}
-
 export async function readTrackedRoots(cwd?: string): Promise<string[]> {
   const path = databasePath();
   if (!existsSync(path)) {
     return [];
   }
-  const roots = readDatabase(path, (db) =>
-    (
+  const db = openAttached(path, { readOnly: true });
+  try {
+    const roots = (
       db.prepare("SELECT root_path FROM projects WHERE status = 'tracked'").all() as Array<{
         root_path: string;
       }>
-    ).map((row) => row.root_path),
-  );
-  // A worktree is under no registered root: whether it records into a project is the policy gate's answer. The gate is
-  // loaded only then, and no connection stays open while it loads.
-  if (cwd === undefined || findTrackedRoot(cwd, roots)) return roots;
-  const { followedCheckout } = await import("@work-intelligence/storage/followed-checkout");
-  const followed = readDatabase(path, (db) => followedCheckout(db, cwd));
-  return followed === undefined ? roots : [...roots, followed];
+    ).map((row) => row.root_path);
+    if (cwd === undefined || findTrackedRoot(cwd, roots)) return roots;
+    // A worktree is under no registered root: whether it records into a project is the policy gate's answer. The gate is
+    // loaded only then, and asked on the same connection.
+    const { followedCheckout } = await import("@work-intelligence/storage/followed-checkout");
+    const followed = followedCheckout(db, cwd);
+    return followed === undefined ? roots : [...roots, followed];
+  } finally {
+    db.close();
+  }
 }
 
 // A long session writes tens of megabytes at most; a larger file (or a pipe) is not read, and the reminder stays silent.
