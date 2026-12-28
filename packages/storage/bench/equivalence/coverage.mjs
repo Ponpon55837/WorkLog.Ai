@@ -260,6 +260,9 @@ export const READ_PATHS_COVERAGE = {
   "daily: Agent review": { write: true },
   "daily: next steps and their cleanup": { write: true },
   "daily: Knowledge page saved": { write: true },
+  "daily: context of more Knowledge pages than it shows": {
+    gap: "a context with more Knowledge pages than its text holds: the base does not say which it left out",
+  },
   "daily: report written": { write: true },
   "daily: metadata backfill": { write: true },
   "daily: reminder hidden and shown again": { write: true },

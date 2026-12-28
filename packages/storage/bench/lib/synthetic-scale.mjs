@@ -621,17 +621,23 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
     // the second were completed. Only the last failed one waits, and to find that no later one answers it must not read
     // the second calendar's requests once for each of the first's: one statement does it, so the attention case's
     // `vmSteps` are what shows it, not its executions or rows.
-    const addCalendarRequest = database.prepare(
-      `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, project_id, period, range_from, range_to,
-         status, requested_at, completed_at, source_session_ids_json, calendar_json, calendar_key)
-       VALUES (?1, ?1, 'project', ?2, 'day', ?3, ?3, ?4, ?5, ?5, '[]', '{}', ?6)`,
-    );
-    for (const [calendar, status] of ["failed", "completed"].entries())
-      for (let request = 0; request < spec.agentRequests; request += 1) {
-        const at = new Date(START_MS + (calendar * spec.agentRequests + request) * 1_000).toISOString();
-        const id = `rsr-2-${calendar}-${request}`;
-        addCalendarRequest.run(id, projects[2].id, at.slice(0, 10), status, at, `synthetic-${calendar}`);
-      }
+    // The build the equivalence bench compares with (equivalence/base-ref.json) asks for reports in no calendar.
+    const inCalendars = database
+      .prepare("SELECT 1 FROM pragma_table_info('report_synthesis_requests') WHERE name = 'calendar_key'")
+      .get();
+    if (inCalendars) {
+      const addCalendarRequest = database.prepare(
+        `INSERT INTO report_synthesis_requests (id, idempotency_key, scope_type, project_id, period, range_from, range_to,
+           status, requested_at, completed_at, source_session_ids_json, calendar_json, calendar_key)
+         VALUES (?1, ?1, 'project', ?2, 'day', ?3, ?3, ?4, ?5, ?5, '[]', '{}', ?6)`,
+      );
+      for (const [calendar, status] of ["failed", "completed"].entries())
+        for (let request = 0; request < spec.agentRequests; request += 1) {
+          const at = new Date(START_MS + (calendar * spec.agentRequests + request) * 1_000).toISOString();
+          const id = `rsr-2-${calendar}-${request}`;
+          addCalendarRequest.run(id, projects[2].id, at.slice(0, 10), status, at, `synthetic-${calendar}`);
+        }
+    }
     const linkTemplate = {
       id: "",
       session_id: "",
