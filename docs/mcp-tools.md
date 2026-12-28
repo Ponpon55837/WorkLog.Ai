@@ -119,7 +119,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 `unresolved` 是請求帶了、但沒做成的 id，全部在同一個列表。每筆有 `list`（這個 id 在請求裡的參數名）與 `code`：
 
 - `resolvedOutstandingItemIds`、`supersededOutstandingItemIds`（未結項）：`not_found`、`other_project`、`not_pending`、`source_voided`、`held_by_cleanup`（另帶 `requestId`，指向保護該項目的進行中整理請求）、`not_earlier`、`not_saved`。
-- `parentSessionId`、`relatedSessionIds`（關聯）：`related_not_found`、`related_not_tracked`、`same_session`、`removed_by_person`（有人移除過這個關聯，不自動恢復）、`not_saved`。
+- `parentSessionId`、`relatedSessionIds`（關聯）：`related_not_found`、`related_not_tracked`、`same_session`、`removed_by_person`（有人移除過這個關聯，不自動恢復）、`linked_otherwise`（這一對已經有另一種關聯，`relation` 是現在的關係，從這筆 Session 看：`continues`、`continued_by` 或 `related`；沒有使用者要求就不要改）、`not_saved`。
 - `appliedKnowledgeIds`、`contradictedKnowledgeIds`（Knowledge）：`not_found`（這個專案沒有這筆）、`already_corrected`（這筆 Session 完成前已經改掉這個回報，不能改回；不必處理）、`not_saved`（後來有了，但這筆 Session 還沒回報）。
 
 `not_saved` 是現在就能補的，只有這種會帶 `tool`：用這筆 Session 的 `sessionId` 與該 id 呼叫它，重送結案就不再列出。未結項是 `work_resolve_outstanding_items`，Knowledge 是 `work_update_session_metadata`，id 都放回同名的參數；關聯是 `work_link_sessions`，id 放 `relatedSessionId`，`parentSessionId` 那一筆另帶 `relation: "continues"`，要一起送（省略時預設是 `related`）。
@@ -577,7 +577,7 @@ Agent 不知道現在幾點，所以時間欄位一律不可以估計，系統�
 
 ## `work_link_sessions`
 
-連結兩筆 tracked Session（`sessionId`、`relatedSessionId`、`relation`、`linked`）。`relation: "continues"` 表示 `sessionId` 接續 `relatedSessionId` 的工作（例如實作接續規劃）；`related` 是一般關聯。同一對 Session 只有一個關聯，帶了 `relation` 就取代舊的；不帶 `relation` 時保留這一對原有的關聯（關係、方向與來源都不變，從哪一邊呼叫都一樣），沒有關聯時才建立 `related`（已移除的關聯算沒有）；`linked: false` 移除。finalize 時也可以直接帶 `parentSessionId`（這筆接續的 Session）與 `relatedSessionIds`；無法建立的關聯（不存在、非 tracked、自己連自己）會列在回條的 `unresolved`（`list: "link"`），不影響 Session 保存。使用者已用 `linked: false` 移除的關聯，finalize 再帶同一個 Session 也不會恢復，代碼是 `removed_by_person`；只有再呼叫 `work_link_sessions` 才會重新連結。
+連結兩筆 tracked Session（`sessionId`、`relatedSessionId`、`relation`、`linked`）。`relation: "continues"` 表示 `sessionId` 接續 `relatedSessionId` 的工作（例如實作接續規劃）；`related` 是一般關聯。同一對 Session 只有一個關聯，帶了 `relation` 就取代舊的；不帶 `relation` 時保留這一對原有的關聯（關係、方向與來源都不變，從哪一邊呼叫都一樣），沒有關聯時才建立 `related`（已移除的關聯算沒有）；`linked: false` 移除。finalize 時也可以直接帶 `parentSessionId`（這筆接續的 Session）與 `relatedSessionIds`；無法建立的關聯（不存在、非 tracked、自己連自己）會列在回條的 `unresolved`（`list: "link"`），不影響 Session 保存。使用者已用 `linked: false` 移除的關聯，finalize 再帶同一個 Session 也不會恢復，代碼是 `removed_by_person`；只有再呼叫 `work_link_sessions` 才會重新連結。finalize 只填還沒有關聯的一對：這一對已經有另一種關聯時不會改它，代碼是 `linked_otherwise`，所以之後另一次 finalize 也不會把 `related` 升為 `continues`。使用者設過的關係，沒有使用者要求就不要改；程式分不出這次呼叫是不是使用者要求的，呼叫 `work_link_sessions` 一律當成使用者的決定。
 
 關聯會出現在 `work_get_session` 的 `links`（內嵌分頁 `{ items, completeness? }`，依這台電腦收到關聯的順序排序（1.8 之前的關聯依記錄的建立時間），每頁最多判斷 50 筆，指向未追蹤專案的關聯不列出，所以一頁可能少於 50 筆或是空的；空的頁帶 cursor 代表「繼續讀」，不是結束；整段讀取期間一直有效的關聯只會出現一次；從該 Session 看是 `continues`／`continued_by`／`related`，已作廢的會標 `voided`。`completeness` 帶 cursor 時，以 `work_get_session({ sessionId, linksCursor })` 取下一頁，回傳 `{ outcome: "session_links_page", sessionId, items, completeness? }`；`linksCursor` 不能和 `view`、`select`、`knownRevision`、`includeRawSnapshots` 一起傳，換了 Session 的 cursor 回 `invalid_cursor`）與圖譜的 `session_link` 連線（分頁取回時，只要一端在該頁就會送出這條連線，另一端的 Session 節點可能在其他頁；合併各頁後即可畫出）。只在使用者或記錄本身能確認關係時才連結。
 
