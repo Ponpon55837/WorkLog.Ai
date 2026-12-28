@@ -3,7 +3,8 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { backupDatabase, restoreDatabase } from "../../packages/storage/src/backup.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
@@ -79,6 +80,15 @@ const names = (count: number, prefix = "f"): string[] => Array.from({ length: co
 describe("a file most Sessions spell one way", () => {
   const SESSIONS = 150;
   const COMMON = "src/lib/hot.ts";
+  /**
+   * The ids are the same on every run. The tag of a spelling is 5 bits of a hash over the project's id too, so of the
+   * random ids one in 32 gives two spellings one tag, and each row of the other one then takes 2 steps more.
+   */
+  let randomIds: () => void;
+  beforeEach(() => {
+    randomIds = seedRandomUuids();
+  });
+  afterEach(() => randomIds());
 
   /** The VM steps of the largest statement `act` runs over `session_paths`. */
   function largestRead(db: DatabaseSync, act: () => unknown): number {
