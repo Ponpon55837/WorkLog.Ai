@@ -136,7 +136,6 @@ onBeforeUnmount(release);
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  container: workbench-list / inline-size;
 }
 
 .workbench__find {
