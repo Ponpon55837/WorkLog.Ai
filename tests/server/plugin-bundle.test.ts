@@ -380,12 +380,17 @@ describe("what a started entry has loaded", () => {
   );
 
   it("the hooks answer in a followed worktree, loading what that takes from the built files", async () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-followed-")));
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-followed-")));
     try {
       const { database, input } = await followedWorktree(base);
       const temporary = join(base, "tmp");
       mkdirSync(temporary);
-      const env = environmentFor(base, { WORK_INTELLIGENCE_DB: database, TMPDIR: temporary, TMP: temporary });
+      const env = environmentFor(base, {
+        WORK_INTELLIGENCE_DB: database,
+        TMPDIR: temporary,
+        TMP: temporary,
+        TEMP: temporary,
+      });
       const script = join(output, "work-intelligence/server/apps/mcp/dist/finalize-reminder.js");
       const run = spawnSync(process.execPath, [script], { input, env, encoding: "utf8", timeout: PROCESS_TIMEOUT_MS });
       expect(JSON.parse(run.stdout || "null")).toMatchObject({ decision: "block" });
