@@ -2,7 +2,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgePageReviewReason, KnowledgePageReviewSection } from "@work-intelligence/core";
 import type { SessionFileColumns } from "./knowledge-page-progress.js";
-import { citedSessionIds, type PageRow, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
+import { citedSessionIds, type PageBodyRow, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
 import { baselineOf, parseMarks, sourceNeedsCheck, voidReasons } from "./knowledge-page-source-marks.js";
 import { byIdList, ID_PROJECT_MATCH, idProjectListJson } from "./query/single-candidate.js";
 
@@ -29,7 +29,7 @@ export interface CitedSources {
 /** The Sessions the pages cite and what was voided or restored of them, each kind in one read. */
 export function readCitedSources(
   db: DatabaseSync,
-  rows: readonly PageRow[],
+  rows: readonly PageBodyRow[],
   sectionsByPage: ReadonlyMap<string, readonly StoredKnowledgePageSection[]>,
 ): CitedSources {
   const sessions = new Map<string, CitedSessionRow>();
@@ -65,7 +65,7 @@ export function readCitedSources(
 
 /** The sections of a page with a source to check, each with its sources and what happened to them. */
 export function reviewSectionsOf(
-  row: PageRow,
+  row: PageBodyRow,
   sections: readonly StoredKnowledgePageSection[],
   cited: CitedSources,
 ): KnowledgePageReviewSection[] {

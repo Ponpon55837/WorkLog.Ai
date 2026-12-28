@@ -208,7 +208,12 @@ export function readingStoredAnswers<T>(work: () => T): T {
 /** The select list of the answers of the Knowledge row `knowledge`; `lastConfirmationOf` reads the first. */
 export function KNOWLEDGE_ANSWERS_SQL(knowledge: string): string {
   if (columnsHoldAnswers) return DERIVED_KNOWLEDGE_COLUMNS.map((column) => `${knowledge}.${column}`).join(", ");
-  return `${LAST_CONFIRMATION_SQL(knowledge)}, ${reviewSql(knowledge)} AS review_json`;
+  return `${LAST_CONFIRMATION_SQL(knowledge)}, ${REVIEW_SQL(knowledge)}`;
+}
+
+/** The review alone, for a read of a database whose migrations have run. */
+export function REVIEW_SQL(knowledge: string): string {
+  return `${reviewSql(knowledge)} AS review_json`;
 }
 
 export function LAST_CONFIRMATION_SQL(knowledge: string): string {

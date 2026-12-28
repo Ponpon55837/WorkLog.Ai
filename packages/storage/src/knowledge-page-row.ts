@@ -3,7 +3,8 @@ import type { KnowledgePageAuthor, KnowledgePageSection } from "@work-intelligen
 import { compareSqlText } from "./sql-text-order.js";
 import { parseJson } from "./stored-json.js";
 
-export type PageRow = {
+/** What a page record and its text are made of. */
+export type PageBodyRow = {
   id: string;
   project_id: string;
   slug: string;
@@ -17,11 +18,19 @@ export type PageRow = {
   created_at: string;
   updated_at: string;
   checked_through_session_id: string | null;
+  source_marks_json: string | null;
+};
+
+export const PAGE_BODY_COLUMNS = `k.id, k.project_id, k.slug, k.title, k.question, k.sections_json, k.version,
+  k.sourced_through, k.update_requested_at, k.last_author, k.created_at, k.updated_at, k.checked_through_session_id,
+  k.source_marks_json`;
+
+/** With how far the page's Sessions have been read. */
+export type PageRow = PageBodyRow & {
   covered_through_completed_at: string | null;
   covered_through_session_id: string | null;
   reviewed_through_revision: number;
   review_basis_json: string | null;
-  source_marks_json: string | null;
 };
 
 /** sourcedThrough: a string is that time, null is unknown, an absent key means the page's own sourced_through. */

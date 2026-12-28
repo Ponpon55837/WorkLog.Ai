@@ -7,12 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgeRecord, KnowledgeReview, PendingCompleteness } from "@work-intelligence/core";
 import type { ReminderFacts } from "./attention-facts.js";
 import { throughIndex } from "./database-schema.js";
-import {
-  DOUBTED_AT_SQL,
-  IN_DOUBT_SQL,
-  KNOWLEDGE_ANSWERS_SQL,
-  STANDING_CONTRADICTIONS_SQL,
-} from "./knowledge-feedback.js";
+import { DOUBTED_AT_SQL, IN_DOUBT_SQL, REVIEW_SQL, STANDING_CONTRADICTIONS_SQL } from "./knowledge-feedback.js";
 import {
   hasKnowledgeWithAppliesTo,
   laterSessions,
@@ -131,7 +126,7 @@ export class KnowledgeDoubtReader {
    */
   public inDoubt(projectId?: string, staleness?: StalenessOnce): DoubtRead<string[]> {
     const read = (told: boolean) => [
-      ...this.doubted(projectId).map(({ id }) => id),
+      ...this.contradicted<{ id: string }>("k.id", projectId).map(({ id }) => id),
       ...(told ? this.stale(projectId) : []),
     ];
     return staleness ? this.doubtIn(staleness(), projectId, read) : this.readDoubt(projectId, read);
@@ -154,12 +149,16 @@ export class KnowledgeDoubtReader {
 
   /** Every Knowledge a contradiction stands against, of one tracked project or of every one. */
   public doubted(projectId?: string): DoubtedKnowledge[] {
+    return this.contradicted(
+      `k.id, k.project_id AS projectId, ${DOUBTED_AT_SQL("k")} AS at, k.walk_seq AS seq`,
+      projectId,
+    );
+  }
+
+  private contradicted<Row>(columns: string, projectId?: string): Row[] {
     return this.db
-      .prepare(
-        `SELECT k.id, k.project_id AS projectId, ${DOUBTED_AT_SQL("k")} AS at, k.walk_seq AS seq
-         ${CONTRADICTED_SQL} ${projectId === undefined ? "" : "AND k.project_id = ?"}`,
-      )
-      .all(...(projectId === undefined ? [] : [projectId])) as DoubtedKnowledge[];
+      .prepare(`SELECT ${columns} ${CONTRADICTED_SQL} ${projectId === undefined ? "" : "AND k.project_id = ?"}`)
+      .all(...(projectId === undefined ? [] : [projectId])) as Row[];
   }
 
   private doubtIn<T>(
@@ -190,7 +189,7 @@ export class KnowledgeDoubtReader {
     const rows = this.db
       .prepare(
         `SELECT k.id, k.project_id, ${PROJECT_NAME_SQL("k")} AS project_name, k.title, k.updated_at, k.applies_to_json,
-           ${KNOWLEDGE_ANSWERS_SQL("k")}, s.id AS latest_session_id, w.latest_at
+           ${REVIEW_SQL("k")}, s.id AS latest_session_id, w.latest_at
          FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")}
            ON w.knowledge_id = k.id AND ${STALE_SQL} AND ?

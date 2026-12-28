@@ -9,7 +9,13 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { keptCounts } from "./knowledge-page-counts.js";
 import { digestKnowledgePages } from "./knowledge-page-digest.js";
-import { parseStoredSections, publicSection, type PageRow } from "./knowledge-page-row.js";
+import {
+  PAGE_BODY_COLUMNS,
+  parseStoredSections,
+  publicSection,
+  type PageBodyRow,
+  type PageRow,
+} from "./knowledge-page-row.js";
 import { readCitedSources, reviewSectionsOf } from "./knowledge-page-source-review.js";
 import { byIdList, idListJson, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import type { ReadScope } from "./read-scope.js";
@@ -36,13 +42,13 @@ export interface KnowledgePageText {
 }
 
 /** The pages of `projectIds`: by project, the default pages in their order, then the others by their creation. */
-export function readPagesInOrder(db: DatabaseSync, projectIds: readonly string[]): PageRow[] {
+export function readPagesInOrder(db: DatabaseSync, projectIds: readonly string[]): PageBodyRow[] {
   const rows = db
     .prepare(
-      `SELECT k.* FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ids.value
+      `SELECT ${PAGE_BODY_COLUMNS} FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ids.value
        ORDER BY k.project_id, k.created_at ASC, k.slug ASC`,
     )
-    .all(idListJson(projectIds)) as PageRow[];
+    .all(idListJson(projectIds)) as PageBodyRow[];
   return rows.sort(
     (left, right) =>
       left.project_id.localeCompare(right.project_id) || defaultPlace(left.slug) - defaultPlace(right.slug),
@@ -56,7 +62,7 @@ export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow
 }
 
 /** Which of `rows` have a source to check: from the kept state, or from the sources while it is behind. */
-function pagesToReview(db: DatabaseSync, rows: readonly PageRow[]): (row: PageRow) => boolean {
+function pagesToReview(db: DatabaseSync, rows: readonly PageBodyRow[]): (row: PageBodyRow) => boolean {
   const kept = keptCounts(db, rows);
   if (kept) return (row) => kept.get(row.id)?.stale === true;
   const sections = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
@@ -68,7 +74,7 @@ export class KnowledgeContextPages {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly readScope: ReadScope,
-    private readonly pages: { catchUp(): void; records(rows: readonly PageRow[]): KnowledgePageRecord[] },
+    private readonly pages: { catchUp(): void; records(rows: readonly PageBodyRow[]): KnowledgePageRecord[] },
   ) {}
 
   /** The first pages of a project as far as their text fits. Cost: the default pages and the pages shown. */
@@ -81,17 +87,17 @@ export class KnowledgeContextPages {
   private *inTurn(projectId: string): Generator<KnowledgePageRecord> {
     const defaults = this.db
       .prepare(
-        `SELECT k.* FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ? AND k.slug = ids.value
+        `SELECT ${PAGE_BODY_COLUMNS} FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ? AND k.slug = ids.value
          WHERE k.version > 0 ORDER BY ids.key`,
       )
-      .all(DEFAULT_SLUGS, projectId) as PageRow[];
+      .all(DEFAULT_SLUGS, projectId) as PageBodyRow[];
     yield* this.pages.records(defaults);
     const next = this.db.prepare(
-      `SELECT k.* FROM ${throughIndex("idx_knowledge_pages_project_walk", "k")}
+      `SELECT ${PAGE_BODY_COLUMNS}, k.walk_seq FROM ${throughIndex("idx_knowledge_pages_project_walk", "k")}
        WHERE k.project_id = ? AND k.walk_seq > ? AND k.version > 0 AND k.slug NOT IN (SELECT value FROM json_each(?))
        ORDER BY k.walk_seq LIMIT ?`,
     );
-    let rows: Array<PageRow & { walk_seq: number }>;
+    let rows: Array<PageBodyRow & { walk_seq: number }>;
     let passed = 0;
     do {
       rows = next.all(projectId, passed, DEFAULT_SLUGS, DIGEST_BATCH) as typeof rows;

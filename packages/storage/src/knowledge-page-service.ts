@@ -64,6 +64,7 @@ import {
   sessionCoverage,
   type CompletedSessionCursor,
   type CoveragePoint,
+  type PageBodyRow,
   type PageRow,
   type StoredKnowledgePageSection,
 } from "./knowledge-page-row.js";
@@ -278,6 +279,12 @@ interface ReadPoint {
    * token that moves nothing.
    */
   basis?: string;
+}
+
+/** What else to fill in while records are built, and of which rows. */
+interface AskedDetails {
+  rows: readonly PageRow[];
+  out: PageRecordDetails;
 }
 
 /** A page's context read: its basis now, what it lists of a written page and its current version are each read once. */
@@ -1236,7 +1243,7 @@ export class KnowledgePageService {
       records: (rows) => this.toRecords(rows),
     });
     this.reminders = new KnowledgePageReminders(db, {
-      records: (rows, out) => this.toRecords(rows, undefined, out),
+      records: (rows, out) => this.toRecords(rows, undefined, { rows, out }),
       returned: (row, now, sessionsByProject) => this.returnedSessions(row, now, sessionsByProject),
     });
   }
@@ -1751,13 +1758,13 @@ export class KnowledgePageService {
   }
 
   /** `read`: the context read of the one page in `rows`, whose basis, counts and late list are not worked out again. */
-  private toRecords(rows: readonly PageRow[], read?: ContextRead, out: PageRecordDetails = {}): KnowledgePageRecord[] {
+  private toRecords(rows: readonly PageBodyRow[], read?: ContextRead, details?: AskedDetails): KnowledgePageRecord[] {
     return runReadTransaction(this.db, () => {
       const checkedPositions = this.checkedPositions(rows);
       const sectionsByPage = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
       const cited = readCitedSources(this.db, rows, sectionsByPage);
       const basisOf = read ? () => read.now : this.basesOf(sectionsByPage, cited);
-      const waiting = this.waitingCounts(rows, basisOf, read, out);
+      const waiting = this.waitingCounts(rows, basisOf, read, details);
       return rows.map((row) => {
         const checkedThrough = checkedPositions.get(row.id);
         const sections = sectionsByPage.get(row.id) ?? [];
@@ -1789,7 +1796,7 @@ export class KnowledgePageService {
   }
 
   /** The Session each page was last marked checked through, by page. One of another project does not count. */
-  private checkedPositions(rows: readonly PageRow[]): Map<string, CompletedSessionCursor> {
+  private checkedPositions(rows: readonly PageBodyRow[]): Map<string, CompletedSessionCursor> {
     const keys = rows.flatMap((row) =>
       row.checked_through_session_id ? [[row.checked_through_session_id, row.project_id] as const] : [],
     );
@@ -1814,7 +1821,7 @@ export class KnowledgePageService {
   private basesOf(
     sectionsByPage: ReadonlyMap<string, readonly KnowledgePageSection[]>,
     cited: CitedSources,
-  ): (row: PageRow) => PageBasis {
+  ): (row: PageBodyRow) => PageBasis {
     let linked: Map<string, string[]> | undefined;
     return (row) => {
       const links = (linked ??= readLinkedSessions(this.db, [...sectionsByPage.values()].flatMap(citedSessionIds)));
@@ -1831,16 +1838,16 @@ export class KnowledgePageService {
 
   /**
    * How many Sessions wait for each page, counted from its one position, the one the context reads from (r7l decision
-   * 1). `out` asks which the late ones are too.
+   * 1). `details` asks which the late ones are too.
    */
   private waitingCounts(
-    rows: readonly PageRow[],
-    basisOf: (row: PageRow) => PageBasis,
+    rows: readonly PageBodyRow[],
+    basisOf: (row: PageBodyRow) => PageBasis,
     read: ContextRead | undefined,
-    out: PageRecordDetails,
+    details: AskedDetails | undefined,
   ): Map<string, { newSessionCount: number; lateSessionCount: number }> {
-    const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows, out.kept);
-    if (!read && (out.late || out.basis)) this.fillDetails(rows, basisOf, counts, out);
+    const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows, details?.out.kept);
+    if (details) this.fillDetails(details, basisOf, counts);
     return new Map(
       rows.map((row) => {
         const { after, late } = counts.get(row.id) ?? NO_COUNTS;
@@ -1851,10 +1858,9 @@ export class KnowledgePageService {
 
   /** The bases of the pages with a position, and which Sessions the late ones of `counts` are. */
   private fillDetails(
-    rows: readonly PageRow[],
+    { rows, out }: AskedDetails,
     basisOf: (row: PageRow) => PageBasis,
     counts: ReadonlyMap<string, PageCounts>,
-    out: PageRecordDetails,
   ): void {
     const revision = out.revision ?? currentDataRevision(this.db);
     const sessionsByProject = new Map<string, ProgressSession[]>();

@@ -3,7 +3,7 @@
  * transaction; otherwise the same derivation is made from the records, so the numbers are always the exact ones.
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { PageRow } from "./knowledge-page-row.js";
+import type { PageBodyRow } from "./knowledge-page-row.js";
 import { countReadable, KNOWLEDGE_PAGE_STATE, type StateRow } from "./projector/knowledge-page-state.js";
 import { projectionReadState } from "./projector/read-gate.js";
 import { idListJson } from "./query/single-candidate.js";
@@ -22,7 +22,7 @@ export interface PageCounts {
 /** A page's row of the state, with R of its project. */
 type PageState = Pick<StateRow, "page_id" | "seen" | "late" | "apart" | "stale"> & { readable: number };
 
-const projectsOf = (rows: readonly PageRow[]): string[] => [...new Set(rows.map((row) => row.project_id))];
+const projectsOf = (rows: readonly PageBodyRow[]): string[] => [...new Set(rows.map((row) => row.project_id))];
 
 /** `after = R − seen − late`. */
 const countsOf = (pages: readonly PageState[]): Map<string, PageCounts> =>
@@ -44,7 +44,7 @@ export function isKept(db: DatabaseSync, projectIds: readonly string[]): boolean
 /** The counts of `rows` by page, or nothing while the kept state is not that of the records. Two seeks a page. */
 export function keptCounts(
   db: DatabaseSync,
-  rows: readonly PageRow[],
+  rows: readonly PageBodyRow[],
   kept = isKept(db, projectsOf(rows)),
 ): Map<string, PageCounts> | undefined {
   if (!kept) return undefined;
@@ -64,7 +64,7 @@ export function keptCounts(
  */
 export function pageCounts(
   db: DatabaseSync,
-  rows: readonly PageRow[],
+  rows: readonly PageBodyRow[],
   kept = isKept(db, projectsOf(rows)),
 ): Map<string, PageCounts> {
   const counts = keptCounts(db, rows, kept);

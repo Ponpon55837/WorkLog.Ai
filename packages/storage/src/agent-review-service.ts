@@ -261,6 +261,11 @@ interface BuiltItem {
   cut?: true;
 }
 
+const ITEM_TABLES: Record<AgentReviewItemKind, string> = {
+  knowledge: "knowledge",
+  decision: "session_decisions",
+  candidate: "knowledge_candidates",
+};
 const MAX_SNAPSHOT_ITEMS = 500;
 /** One request's snapshot rows in position order, by the unique (request, position) key. */
 const SNAPSHOT_ITEMS = throughIndex("sqlite_autoindex_agent_review_request_items_3", "i");
@@ -869,10 +874,9 @@ export class AgentReviewService {
   }
 
   private itemExists(projectId: string, itemKind: AgentReviewItemKind, itemId: string): boolean {
-    if (itemKind === "knowledge") return this.knowledgeRows(projectId, [itemId]).length > 0;
-    return itemKind === "decision"
-      ? this.decisionRow(projectId, itemId) !== undefined
-      : this.candidateRow(projectId, itemId) !== undefined;
+    const table = ITEM_TABLES[itemKind];
+    const row = this.db.prepare(`SELECT 1 FROM ${table} WHERE id = ? AND project_id = ?`).get(itemId, projectId);
+    return row !== undefined;
   }
 
   /** Puts a decision or candidate back to pending, and archives the Knowledge its verdict created while still active. */
