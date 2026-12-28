@@ -24,4 +24,11 @@ describe("blockSourceNoticesOf (#567)", () => {
     expect(noticesOf({ sourceSessionIds: ["a"] })).toEqual([]);
     expect(noticesOf({ sourceSessionIds: ["a", "b"] })).toEqual([notice("b", "voided")]);
   });
+
+  it.each([{ notices: [] }, { notices: [notice("a", "unknown")] }])(
+    "marks no block of a report with nothing known of its sources ($notices.length notices)",
+    ({ notices }) => {
+      expect(blockSourceNoticesOf(notices)({ sourceSessionIds: ["a"] })).toEqual([]);
+    },
+  );
 });
