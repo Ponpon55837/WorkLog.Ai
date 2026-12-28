@@ -77,11 +77,11 @@ function walk(f: Fixture, input: KnowledgeCandidateListInput) {
   do {
     const page = f.store.listKnowledgeCandidates({ ...input, cursor });
     if (page.outcome !== "knowledge_candidates") throw new Error(`Expected candidates: ${page.outcome}`);
-    // The first page also carries the open requests and the backlog; a cursor call answers with its list alone.
+    // The first page also carries the open requests, those elsewhere and the backlog; a cursor call answers with its list alone.
     expect(Object.keys(page).sort()).toEqual(
       cursor
         ? ["completeness", "items", "outcome"]
-        : ["backlog", "completeness", "items", "openRequests", "outcome", "total"],
+        : ["backlog", "completeness", "elsewhereRequests", "items", "openRequests", "outcome", "total"],
     );
     ids.push(...page.items.map((item) => item.id));
     totals.push(page.total);

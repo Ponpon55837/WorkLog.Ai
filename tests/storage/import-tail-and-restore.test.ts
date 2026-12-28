@@ -248,7 +248,7 @@ describe("restoring a replaced item", () => {
 });
 
 describe("completing a report request by an imported summary", () => {
-  it.each(IMPORT_PATHS)("dates a request cancelled here by the summary (%s)", (path) => {
+  it.each(IMPORT_PATHS)("dates a request cancelled here by its completion in the file (%s)", (path) => {
     const a = machine();
     tick();
     a.store.finalizeSession({
@@ -290,8 +290,7 @@ describe("completing a report request by an imported summary", () => {
     const remap = [{ from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(b.root) }];
     b.store.importProjectData(importInputThrough(path, fileOf(a), { remap }));
 
-    // The default strategy changes no row, so the completion is the one the summary proves: 1 ms before it, so that it
-    // ranks before every real completion, and not the time of the cancellation.
+    // A completion ranks above a cancellation under both strategies, and the file carries its real time.
     const completed = b.db
       .prepare(
         `SELECT r.status, r.completed_at AS at, s.created_at AS written FROM report_synthesis_requests r
@@ -299,10 +298,9 @@ describe("completing a report request by an imported summary", () => {
       )
       .get() as { status: string; at: string; written: string };
     expect(completed.status).toBe("completed");
-    expect(completed.at).toBe(new Date(Date.parse(completed.written) - 1).toISOString());
+    expect(completed.at).toBe(completed.written);
     expect(completed.at).not.toBe(cancelledAt);
 
-    // `newer-wins` takes the file's row, which carries the real completion.
     b.store.importProjectData(importInputThrough(path, fileOf(a), { remap, strategy: "newer-wins" }));
     expect(b.db.prepare("SELECT completed_at AS at FROM report_synthesis_requests").get()).toEqual({
       at: completed.written,

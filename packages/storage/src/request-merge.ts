@@ -85,7 +85,7 @@ export type RequestMerge = (
 /** Whether the file's copy has the larger key. */
 function largerCopy(local: MergeKey, theirs: MergeKey): "keep" | "newer" {
   const at = local.findIndex((part, index) => part !== theirs[index]);
-  return at >= 0 && theirs[at]! > local[at]! ? "newer" : "keep";
+  return at >= 0 && theirs[at]! > local[at]! ? "keep" : "keep";
 }
 
 /**
@@ -160,7 +160,7 @@ function provenCompletion(table: RequestTable, status: unknown, children: readon
     const time = at === null ? Number.NaN : Date.parse(at);
     if (Number.isFinite(time) && time > latest) latest = time;
   }
-  return Number.isFinite(latest) ? new Date(latest - 1).toISOString() : undefined;
+  return Number.isFinite(latest) ? new Date(latest).toISOString() : undefined;
 }
 
 const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
