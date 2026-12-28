@@ -26,6 +26,7 @@ import {
 import { checkInvariants, dumpProjections, readProgress, STRESS_PROJECTIONS } from "./stress-projection.js";
 import { deletedRowsLeftWithDisabled, releaseLockIntoSilence } from "./stress-churn.js";
 import { placementOf, runArm } from "./stress-placement.js";
+import { ReaderRests } from "./stress-rest.js";
 import { type Samples, SampleSet } from "./stress-samples.js";
 import { prepareDatabase, removeTree, spawnRole } from "./stress-sandbox.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
@@ -52,6 +53,8 @@ const BUSY_GATE = { writerFraction: 0.02, writerFloor: 5 };
 const DRAIN_MS = 30_000;
 /** How long a sweep may take to drop one deleted queue row while other projections are turned off. */
 const DISABLED_RECLAIM_MS = 10_000;
+/** Who reads through a connection of its own and rests for a WAL reset; a snapshot under way is waited out instead. */
+const RESTING_ROLES: readonly Role[] = ["reader-long", "reader-short", "observer"];
 
 type Message = { type: string; [key: string]: unknown };
 
@@ -82,6 +85,7 @@ interface SnapshotRecord {
 
 interface CheckpointStat {
   calls: number;
+  completed: number;
   busyFlagged: number;
   thrownBusy: number;
   fullyCheckpointed: number;
@@ -102,6 +106,7 @@ interface BusyGate {
     readerLong: number;
     readerShort: number;
     checkpointer: number;
+    resetter: number;
     snapshotter: number;
     api: number;
     observer: number;
@@ -146,6 +151,7 @@ function emptyStats(): Stats {
 function emptyCheckpointStat(): CheckpointStat {
   return {
     calls: 0,
+    completed: 0,
     busyFlagged: 0,
     thrownBusy: 0,
     fullyCheckpointed: 0,
@@ -154,6 +160,23 @@ function emptyCheckpointStat(): CheckpointStat {
     logFramesMax: 0,
     checkpointedFramesTotal: 0,
   };
+}
+
+function countCheckpoint(stat: CheckpointStat, message: Message): void {
+  stat.calls += 1;
+  if (message.thrownBusy) {
+    stat.thrownBusy += 1;
+    return;
+  }
+  const log = Number(message.log);
+  const done = Number(message.checkpointed);
+  if (message.busy) stat.busyFlagged += 1;
+  else stat.completed += 1;
+  if (log === done) stat.fullyCheckpointed += 1;
+  else stat.partial += 1;
+  stat.logFramesTotal += Math.max(0, log);
+  stat.logFramesMax = Math.max(stat.logFramesMax, log);
+  stat.checkpointedFramesTotal += Math.max(0, done);
 }
 
 function integrityResult(db: DatabaseSync): string {
@@ -252,6 +275,13 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
       let loadSeconds = 0;
       let failure: unknown;
       let finalReport: object | undefined;
+      /** The acknowledged rows found by each check that followed a rest of the readers. */
+      const checkedAfterRest: number[] = [];
+      const rests = new ReaderRests(
+        () => handles.filter((handle) => RESTING_ROLES.includes(handle.role)).map((handle) => handle.waiter),
+        () => handles.find((handle) => handle.role === "resetter")!.waiter,
+        checkAfterRest,
+      );
       const sharedRandom = createRandom(SEED);
       const writerRandom = Array.from({ length: WRITER_COUNT }, (_unused, writer) =>
         createRandom(SEED ^ ((writer + 1) * 977)),
@@ -350,25 +380,13 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
               fatals.push(`${handle.name}: ack ${seq} after ${highWater[writer]}`);
             highWater[writer] = seq;
             writing.delete(writer);
+            rests.countWrite();
             dispatch(writer);
             break;
           }
-          case "checkpoint": {
-            const stat = checkpoints[message.mode as CheckpointMode];
-            stat.calls += 1;
-            if (message.thrownBusy) stat.thrownBusy += 1;
-            else {
-              const log = Number(message.log);
-              const done = Number(message.checkpointed);
-              if (message.busy) stat.busyFlagged += 1;
-              if (log === done) stat.fullyCheckpointed += 1;
-              else stat.partial += 1;
-              stat.logFramesTotal += Math.max(0, log);
-              stat.logFramesMax = Math.max(stat.logFramesMax, log);
-              stat.checkpointedFramesTotal += Math.max(0, done);
-            }
+          case "checkpoint":
+            countCheckpoint(checkpoints[message.mode as CheckpointMode], message);
             break;
-          }
           case "snapshot-begin-request":
             snapshots.push({ index: Number(message.index), path: "", before: [...highWater] });
             handle.waiter.send({ type: "snapshot-begin", index: message.index });
@@ -444,6 +462,21 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
         } finally {
           db.close();
         }
+      }
+
+      /** The writers go on meanwhile, so each may have one committed write that is not acknowledged yet. */
+      function checkAfterRest(): void {
+        const label = `after a rest of the readers (seed ${SEED})`;
+        withReadOnly(sandbox.databasePath, (db) => {
+          assertInvariants(db, label);
+          const counts = assertPrefixes(
+            db,
+            label,
+            highWater,
+            highWater.map((seq) => seq + 1),
+          );
+          checkedAfterRest.push(counts.reduce((sum, count) => sum + count, 0));
+        });
       }
 
       async function killSweeper(): Promise<void> {
@@ -557,6 +590,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             spawn("reader-long", "reader-long", {});
             spawn("reader-short", "reader-short", {});
             spawn("checkpointer", "checkpointer", {});
+            spawn("resetter", "resetter", {});
             spawn("snapshotter", "snapshotter", { snapshotDirectory });
             spawn("churner", "churner", {});
             spawn("api", "api", {});
@@ -596,6 +630,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             stopping = true;
             loadSeconds = (Date.now() - loadStartedAt) / 1000;
             await Promise.all(killTasks);
+            await rests.close();
             await stopHandles(handles.filter((handle) => handle.role !== "sweeper"));
             const atStop = withReadOnly(sandbox.databasePath, readProgress);
             projection = {
@@ -730,6 +765,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           readerLong: sum("reader-long", (stats) => stats.busy),
           readerShort: sum("reader-short", (stats) => stats.busy),
           checkpointer: sum("checkpointer", (stats) => stats.busy),
+          resetter: sum("resetter", (stats) => stats.busy),
           snapshotter: sum("snapshotter", (stats) => stats.busy),
           api: sum("api", (stats) => stats.busy),
           observer: sum("observer", (stats) => stats.busy),
@@ -790,6 +826,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           projection,
           measuredMs: samples.report(),
           checkpoints,
+          walResets: { rests: rests.rests, writesWhileResting: rests.writesWhileResting },
           snapshots: { count: complete.length, verified: complete.length, restoredAndCompared: restored },
           restoreFingerprintExcludedTables: [...RESTORE_EXCLUDED_TABLES],
           kills: {
@@ -813,16 +850,23 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
         ).toBeLessThanOrEqual(writerLimit);
         expect(
           otherRolesBusy,
-          "thrown SQLITE_BUSY in the sweeper, readers, checkpointer, snapshotter, API and observer (none allowed)",
+          "thrown SQLITE_BUSY in the sweeper, readers, checkpointer, resetter, snapshotter, API and observer (none allowed)",
         ).toEqual({
           sweeper: 0,
           readerLong: 0,
           readerShort: 0,
           checkpointer: 0,
+          resetter: 0,
           snapshotter: 0,
           api: 0,
           observer: 0,
         });
+        expect(
+          CHECKPOINT_MODES.filter((mode) => checkpoints[mode].completed === 0),
+          `checkpoint modes that never completed under the load (seed ${SEED})`,
+        ).toEqual([]);
+        expect(rests.rests, `rests of the readers (seed ${SEED})`).toBeGreaterThan(0);
+        expect(checkedAfterRest.length, "rests followed by a check of the data and the queue").toBe(rests.rests);
       } catch (error) {
         failure = error;
         throw error;
