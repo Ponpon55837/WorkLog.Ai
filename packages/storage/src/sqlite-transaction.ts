@@ -53,9 +53,9 @@ export function assertWriteGate(db: DatabaseSync): void {
 
 /**
  * Runs `operation` once the immediate transaction open on this connection commits, or once the read transaction
- * `runReadTransaction` has open ends, or now when neither is open. When the
- * write that registered it (the transaction, or a nested write in it) throws instead, `abandoned` runs (to let go of
- * what `operation` would have settled); after a nested write the outer transaction may still commit.
+ * `runReadTransaction` has open ends, or now when neither is open. When the write that registered it (the transaction,
+ * or a nested write in it) throws instead, `abandoned` runs (to let go of what `operation` would have settled); after a
+ * nested write the outer transaction may still commit.
  */
 export function runAfterImmediateTransaction(db: DatabaseSync, operation: () => void, abandoned?: () => void): void {
   const operations = afterCommitOperations.get(db);

@@ -33,8 +33,8 @@ const cutoffAt = (now: number): string => new Date(now - PROCESSING_TIMEOUT_MS).
  *
  * A stalled request is marked failed, so it can be tried again. Every read of a queue asks for this first, so with none
  * stalled it takes no lock, and it never waits for one: the next read finds what another writer kept this one from
- * marking, which the answer tells. A write that decides by a request's status, and the read of a context, ask inside the transaction that
- * writes: there the lock is held, so nothing is passed over.
+ * marking, which the answer tells. A write that decides by a request's status, and the read of a context, ask inside
+ * the transaction that writes: there the lock is held, so nothing is passed over.
  */
 export function failStalledRequests(db: DatabaseSync, queue: RequestQueue, now = Date.now()): GaveUp {
   const { table, failureReason } = queue;
