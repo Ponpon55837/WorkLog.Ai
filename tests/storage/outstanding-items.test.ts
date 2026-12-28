@@ -732,6 +732,32 @@ describe("outstanding items", () => {
     expect(first.store.exportProjectData({ type: "project", projectId: tracked.projectId }).tables).toEqual(before);
   });
 
+  it("skips an entire batch whichever of its projects is paused", () => {
+    const { store, root, projectId } = createTrackedProject("Outstanding batch first fixture");
+    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-batch-other-"));
+    tempDirs.push(otherRoot);
+    const other = store.addProject("Outstanding batch other fixture", otherRoot);
+    store.updateProject(other.id, { status: "tracked" });
+    finalize(store, root, "outstanding-batch-first-source", ["First member"]);
+    finalize(store, otherRoot, "outstanding-batch-other-source", ["Other member"]);
+    const itemIds = [
+      findOutstandingItem(store, projectId, "First member").id,
+      findOutstandingItem(store, other.id, "Other member").id,
+    ];
+
+    // The rows are read in the order of their random ids: each project is once the one a check of only one would miss.
+    for (const paused of [projectId, other.id]) {
+      store.updateProject(paused, { status: "paused" });
+      expect(store.batchUpdateOutstandingItemStatus({ itemIds, status: "completed" })).toMatchObject({
+        outcome: "skipped",
+        projectStatus: "paused",
+      });
+      store.updateProject(paused, { status: "tracked" });
+    }
+    expect(findOutstandingItem(store, projectId, "First member").status).toBe("pending");
+    expect(findOutstandingItem(store, other.id, "Other member").status).toBe("pending");
+  });
+
   it("filters outstanding items by inclusive source-Session calendar dates", () => {
     const { store, root, projectId } = createTrackedProject("Outstanding date-range fixture");
     const before = localCalendarDay(-5);
