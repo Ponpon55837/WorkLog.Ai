@@ -67,7 +67,7 @@ import {
   type PageRow,
   type StoredKnowledgePageSection,
 } from "./knowledge-page-row.js";
-import { pageCounts, readableSessions, type PageCounts } from "./knowledge-page-counts.js";
+import { isKept, pageCounts, readableSessions, type PageCounts } from "./knowledge-page-counts.js";
 import { readCitedSources, reviewSectionsOf, type CitedSources } from "./knowledge-page-source-review.js";
 import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-versions.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
@@ -279,11 +279,14 @@ interface ReadPoint {
   basis?: string;
 }
 
-/** A page's context read: its basis now, its late Sessions and its current version are each read once. */
+/** A page's context read: its basis now, what it lists of a written page and its current version are each read once. */
 interface ContextRead extends ReadPoint {
   now: PageBasis;
+  /** Whether the kept state of the project is that of the records in this read. */
+  kept: boolean;
   /** How many Sessions wait for the page. */
   counts: PageCounts;
+  sources?: ReviewSources;
   late?: LateSessions;
   /** Where the page's first read started, for the reads that show it. */
   origin: Pick<KnowledgePageRecord, "readFrom">;
@@ -1314,12 +1317,14 @@ export class KnowledgePageService {
     const row = this.findPage(projectId, query.slug);
     if (!row) return this.pageNotFound(projectId, query.slug);
     const now = readPageBasis(this.db, row.project_id, publicSections(row));
+    const kept = isKept(this.db, [projectId]);
     const read: ContextRead = {
       ...started,
       ...this.currentVersion(row),
       now,
       basis: this.currentBasisDigest(row, now),
-      counts: pageCounts(this.db, [row]).get(row.id) ?? NO_COUNTS,
+      kept,
+      counts: pageCounts(this.db, [row], kept).get(row.id) ?? NO_COUNTS,
     };
     const page = this.recordFor(row, read);
     const limits = knowledgePageLimits(page.sections);
@@ -1350,7 +1355,7 @@ export class KnowledgePageService {
             row,
             {
               through,
-              ...this.nothingListed(row),
+              ...this.nothingListed(row, read.now),
               readAt: read.at,
               readRevision: read.revision,
               basis: read.basis,
@@ -2186,8 +2191,7 @@ export class KnowledgePageService {
   }
 
   /** A read that lists no Session: it claims no revision, and every returned Session is still unlisted. */
-  private nothingListed(row: PageRow): Pick<ReviewTokenRead, "unreturned"> {
-    const now = readPageBasis(this.db, row.project_id, publicSections(row));
+  private nothingListed(row: PageRow, now: PageBasis): Pick<ReviewTokenRead, "unreturned"> {
     const returned = this.returnedSessions(row, now.basis);
     return returned.length > 0 ? NOTHING_LISTED : {};
   }
@@ -2976,7 +2980,10 @@ export class KnowledgePageService {
   ): KnowledgePageContext | KnowledgePageReadCursorRefusal {
     if (row.version > 0) return READ_CURSOR_REFUSALS.written;
     const token = decodeReviewToken(cursor);
-    const before = token?.pageRef === tokenRef(row.id) ? this.checkReviewToken(row, token) : undefined;
+    const before =
+      token?.pageRef === tokenRef(row.id)
+        ? this.checkReviewToken(row, token, { versionId: read.versionId })
+        : undefined;
     if (!before || "refusal" in before || !before.readStart || before.revision === undefined)
       return READ_CURSOR_REFUSALS.anotherRead;
     const changed = this.movedOrChanged(row.project_id, before.readStart, before.shownThrough);
@@ -3054,10 +3061,6 @@ export class KnowledgePageService {
     return digest16(`${readConnectionDatabaseId(this.db)}\n${versionId}`);
   }
 
-  private currentVersionId(row: PageRow): string {
-    return this.currentVersion(row).versionId;
-  }
-
   /** The current version's id and its record of where the page's first read started; a page never written has none. */
   private currentVersion(row: PageRow): Pick<ContextRead, "versionId" | "origin"> {
     const current = this.db
@@ -3087,14 +3090,15 @@ export class KnowledgePageService {
 
   /**
    * Whether a token still speaks for this page: the content and the question it read, and a position a read of this
-   * page can have given. A replay skips the content, which its own save changed. Call it in the write transaction.
+   * page can have given. A replay skips the content, which its own save changed. Call it in the write transaction, or with
+   * the current version's id of the caller's snapshot.
    */
   private checkReviewToken(
     row: PageRow,
     token: ReviewTokenContent,
-    { replay = false } = {},
+    { replay = false, versionId }: { replay?: boolean; versionId?: string } = {},
   ): CheckedReviewToken | { refusal: ReviewTokenRefusal } {
-    if (!replay && token.versionRef !== this.versionRef(this.currentVersionId(row)))
+    if (!replay && token.versionRef !== this.versionRef(versionId ?? this.currentVersion(row).versionId))
       return { refusal: CONTENT_CHANGED_RESULT };
     if (token.questionDigest !== questionDigest(row)) return { refusal: QUESTION_CHANGED_RESULT };
     const through =
@@ -3137,9 +3141,9 @@ export class KnowledgePageService {
    * The readable Sessions before `start`, or all of them when a read showed none of them and so has no start: those of
    * the project less those from `start` on, which a read showed. Cost: those shown, while the kept state is current.
    */
-  private unreadBefore(projectId: string, start: CoveragePoint | undefined): number {
+  private unreadBefore(projectId: string, start: CoveragePoint | undefined, kept?: boolean): number {
     if (start && start.id === undefined) return 0;
-    const readable = readableSessions(this.db, projectId);
+    const readable = readableSessions(this.db, projectId, kept);
     if (!start) return readable;
     const own = this.db.prepare(`SELECT 1 FROM sessions WHERE id = ? AND completed_at = ? AND ${READABLE_SESSIONS}`);
     const at = own.get(start.id!, start.completedAt, projectId) ? 1 : 0;
@@ -3169,7 +3173,7 @@ export class KnowledgePageService {
         );
       }
     } else {
-      const older = this.unreadBefore(row.project_id, readStart);
+      const older = this.unreadBefore(row.project_id, readStart, read.kept);
       const changed =
         readStart && shownThrough !== undefined
           ? this.movedOrChanged(row.project_id, readStart, shownThrough).length
@@ -3393,13 +3397,13 @@ export class KnowledgePageService {
 
   private reviewSources(row: PageRow, page: KnowledgePageRecord, read: ContextRead): ReviewSources {
     const after = this.reviewedPoint(row);
-    return {
+    return (read.sources ??= {
       after,
       newRows: this.newSessionRows(row.project_id, after),
       changedRows: this.changedSourceRows(row.project_id, page),
       late: this.lateOfRead(row, read),
       reviewedRevision: row.reviewed_through_revision,
-    };
+    });
   }
 
   private lateOfRead(row: PageRow, read: ContextRead): LateSessions {

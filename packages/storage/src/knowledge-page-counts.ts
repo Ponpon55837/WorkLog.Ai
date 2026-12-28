@@ -33,31 +33,42 @@ const countsOf = (pages: readonly PageState[]): Map<string, PageCounts> =>
     ]),
   );
 
-/** Whether the kept state of these projects is that of the records now. Call it in the transaction that reads the rows. */
-function isKept(db: DatabaseSync, projectIds: readonly string[]): boolean {
+/**
+ * Whether the kept state of these projects is that of the records now. Call it in the transaction that reads the rows; a
+ * caller that needs the answer for more than one of these reads passes it on as `kept`.
+ */
+export function isKept(db: DatabaseSync, projectIds: readonly string[]): boolean {
   return projectionReadState(db, [{ projection: KNOWLEDGE_PAGE_STATE }], projectIds).completeness.state === "complete";
 }
 
 /** The counts of `rows` by page, or nothing while the kept state is not that of the records. Two seeks a page. */
-export function keptCounts(db: DatabaseSync, rows: readonly PageRow[]): Map<string, PageCounts> | undefined {
-  if (!isKept(db, projectsOf(rows))) return undefined;
-  const kept = db
+export function keptCounts(
+  db: DatabaseSync,
+  rows: readonly PageRow[],
+  kept = isKept(db, projectsOf(rows)),
+): Map<string, PageCounts> | undefined {
+  if (!kept) return undefined;
+  const states = db
     .prepare(
       `SELECT st.page_id, st.seen, st.late, st.apart, st.stale, r.readable
        FROM knowledge_page_state st LEFT JOIN knowledge_page_projects r ON r.project = st.project
        WHERE st.page_id IN (SELECT value FROM json_each(?))`,
     )
     .all(idListJson(rows.map((row) => row.id)));
-  return countsOf(kept as unknown as PageState[]);
+  return countsOf(states as unknown as PageState[]);
 }
 
 /**
  * The counts of `rows` by page. While the kept state is behind, the pages of a project share one scan of its Sessions
  * when a read transaction is open (`ReadableSessions`): O(pages + Sessions of their projects + files to judge).
  */
-export function pageCounts(db: DatabaseSync, rows: readonly PageRow[]): Map<string, PageCounts> {
-  const kept = keptCounts(db, rows);
-  if (kept) return kept;
+export function pageCounts(
+  db: DatabaseSync,
+  rows: readonly PageRow[],
+  kept = isKept(db, projectsOf(rows)),
+): Map<string, PageCounts> {
+  const counts = keptCounts(db, rows, kept);
+  if (counts) return counts;
   const readable = new Map(projectsOf(rows).map((id) => [id, countReadable(db, id)]));
   return countsOf(
     rows.flatMap(({ id, project_id }) =>
@@ -70,8 +81,8 @@ export function pageCounts(db: DatabaseSync, rows: readonly PageRow[]): Map<stri
 }
 
 /** R of a project: its readable Sessions. */
-export function readableSessions(db: DatabaseSync, projectId: string): number {
-  if (!isKept(db, [projectId])) return countReadable(db, projectId);
-  const kept = db.prepare("SELECT readable FROM knowledge_page_projects WHERE project_id = ?").get(projectId);
-  return (kept as { readable: number } | undefined)?.readable ?? 0;
+export function readableSessions(db: DatabaseSync, projectId: string, kept = isKept(db, [projectId])): number {
+  if (!kept) return countReadable(db, projectId);
+  const state = db.prepare("SELECT readable FROM knowledge_page_projects WHERE project_id = ?").get(projectId);
+  return (state as { readable: number } | undefined)?.readable ?? 0;
 }
