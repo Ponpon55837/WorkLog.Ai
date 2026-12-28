@@ -76,7 +76,8 @@ function seed(startedAt: string) {
         project_id: id,
         status: cleanup ? "pending" : "processing",
         requested_at: startedAt,
-        ...(cleanup ? {} : { started_at: startedAt }),
+        // A completion time left on a processing row is cleared by the marking, so an export clears it too.
+        ...(cleanup ? {} : { started_at: startedAt, completed_at: startedAt }),
         ...COLUMNS[table],
         ...(COLUMNS[table].idempotency_key ? { idempotency_key: `${table}-${status}` } : {}),
       });

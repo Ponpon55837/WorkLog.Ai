@@ -59,7 +59,7 @@ const stalledSql = ({ from, only }: RequestQueue): string =>
 
 const cutoffAt = (now: number): string => new Date(now - PROCESSING_TIMEOUT_MS).toISOString();
 
-/** What marking leaves in a stalled request's row. */
+/** What marking leaves in a stalled request's row: the columns the UPDATE below writes, which its ledger reads there. */
 const markedFailed = ({ failureReason }: RequestQueue) => ({
   status: "failed",
   failure_reason: failureReason,
@@ -76,16 +76,13 @@ const markedFailed = ({ failureReason }: RequestQueue) => ({
  * writes: there the lock is held, so nothing is passed over.
  */
 export function failStalledRequests(db: DatabaseSync, queue: RequestQueue, now = Date.now()): void {
+  const { table, failureReason } = queue;
   const cutoff = cutoffAt(now);
   const stalled = stalledSql(queue);
   if (!db.prepare(`${stalled} LIMIT 1`).get(cutoff)) return;
-  const marked = markedFailed(queue);
-  const set = Object.keys(marked).map((column) => `${column} = ?`);
-  const fail = `UPDATE ${queue.table} SET ${set.join(", ")} WHERE id IN (${stalled})`;
+  const fail = `UPDATE ${table} SET status = 'failed', failure_reason = ?, completed_at = NULL WHERE id IN (${stalled})`;
   runReadUpkeep(() =>
-    withoutBusyWait(db, () =>
-      runImmediateTransaction(db, () => db.prepare(fail).run(...Object.values(marked), cutoff)),
-    ),
+    withoutBusyWait(db, () => runImmediateTransaction(db, () => db.prepare(fail).run(failureReason, cutoff))),
   );
 }
 
