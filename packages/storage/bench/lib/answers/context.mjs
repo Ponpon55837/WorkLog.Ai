@@ -206,6 +206,7 @@ export function contextShapes(store, refs, controls) {
     ["words of contradicted Knowledge", projects[3], "report pipeline"],
     ["words few reports are about", projects[5], "queue worker"],
     ["a small project", projects[8], "search ranking"],
+    ["a report of a voided Session", projects[projects.length - 1], "search ranking"],
     ["three words", projects[0], "graph billing rule"],
     ["one word", projects[0], "billing"],
     ["one word of another project", projects[1], "export"],
