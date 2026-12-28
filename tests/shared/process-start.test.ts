@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const START = Date.UTC(2026, 11, 27, 16, 50, 19);
@@ -51,5 +53,20 @@ describe("when a process started", () => {
     expect(isProcessFrom(PROCESS_ID, START / 1000, run)).toBe(true);
     answer = powerShell("en-US");
     expect(isProcessFrom(PROCESS_ID, UNKNOWN_START, run)).toBe(true);
+  });
+
+  // Linux has the `ps` that macOS is asked with, so what the system really prints is read there too.
+  it.skipIf(platform.value === "win32")("is read from what ps prints of a running process", async () => {
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    const { isProcessFrom } = await import("../../packages/shared/src/process-start.js");
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1_000)"], { stdio: "ignore" });
+    try {
+      await once(child, "spawn");
+      const startedAt = Date.now() / 1000;
+      expect(isProcessFrom(child.pid!, startedAt)).toBe(true);
+      expect(isProcessFrom(child.pid!, startedAt - 60)).toBe(false);
+    } finally {
+      child.kill();
+    }
   });
 });
