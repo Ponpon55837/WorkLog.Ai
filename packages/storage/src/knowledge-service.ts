@@ -79,7 +79,7 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
-import { forFolder, UNDER_LOCK, writeFor } from "./observation-stamp.js";
+import { admitting, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
 
 export interface KnowledgeFeedbackResult {
   /** Each id not recorded as sent, with the code that says which list holds it. */
@@ -688,19 +688,20 @@ export class KnowledgeService {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
     const project = decision.project;
-    const write = (): RecordKnowledgeResult => {
-      const sanitizedContent = sanitizedKnowledge(input);
-      if (input.sessionId) {
-        const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
-          { project_id?: string } | undefined;
-        if (!session || session.project_id !== project.id) {
-          return { outcome: "not_found", sessionId: input.sessionId };
-        }
-      }
-
-      const repeated = this.repeatedRecord(input, project.id, sanitizedContent);
-      if (repeated) return repeated;
-
+    const sanitizedContent = sanitizedKnowledge(input);
+    const { sessionId } = input;
+    /** The Session the request names and this project does not hold. */
+    const readForeign = () => {
+      if (!sessionId) return undefined;
+      const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
+        { project_id: string } | undefined;
+      return session?.project_id === project.id ? undefined : sessionId;
+    };
+    const admit = () => admitting(this.db, forFolder(decision), readForeign);
+    const replay = ({ read: foreign }: { read: string | undefined }) =>
+      foreign === undefined ? this.repeatedRecord(input, project.id, sanitizedContent) : undefined;
+    return writeAdmitted(this.db, admit, replay, ({ read: foreign }): RecordKnowledgeResult => {
+      if (foreign !== undefined) return { outcome: "not_found", sessionId: foreign };
       const createdAt = nowIso();
       const knowledge: KnowledgeRecord = {
         id: randomUUID(),
@@ -785,8 +786,7 @@ export class KnowledgeService {
       });
       this.addBreadthAfterCommit(recorded, project, knowledge.appliesTo);
       return recorded;
-    };
-    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
+    });
   }
 
   /** What a record under this key already answers: the record it made, or a conflict when it holds other content. */

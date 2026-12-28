@@ -161,20 +161,44 @@ export function forProject(decision: AllowedDecision): OneProject<{ projectId: s
   return { decision, identity: { projectId: decision.project.id } };
 }
 
-/** What a call sent before was answered, read from its key; undefined when no such call is stored. It writes nothing. */
-export type Replay<Written> = () => Written | undefined;
+/**
+ * What a call sent before was answered, read from its key; undefined when no such call is stored, or when answering it
+ * takes a write. It writes nothing.
+ */
+export type Replay<Found, Written> = (found: Found) => Written | undefined;
 
 /** For a write whose repeated call, if it has one, is answered by the write itself: only under the lock. */
-export const UNDER_LOCK: Replay<never> = () => undefined;
+export const UNDER_LOCK: Replay<unknown, never> = () => undefined;
+
+/** What a write may go on with, or the answer that turns it away; read inside the write's own transaction. */
+export type Admission<Found, Refused> = { readonly found: Found } | { readonly refused: Refused };
+
+/** The gate's decision as an admission. */
+export function admission<const Identity extends object>(
+  decision: PolicyDecision,
+  identity: Identity,
+): Admission<AllowedDecision, Refusal<Identity>> {
+  return decision.allowed ? { found: decision } : { refused: refusal(decision, identity) };
+}
 
 /** Whether the scope's project still takes the request, for use inside the transaction. */
 function admitted<Identity extends object>(
   db: DatabaseSync,
   scope: WriteScope<Identity>,
-): { readonly refused: Refusal<Identity> } | { readonly holds: Holds } {
-  if (!("decision" in scope)) return { holds: holdingUnder(() => undefined) };
+): Admission<Holds, Refusal<Identity>> {
+  if (!("decision" in scope)) return { found: holdingUnder(() => undefined) };
   const gate = atWrite(db, scope.decision);
-  return "moved" in gate ? { refused: refusal(gate.moved, scope.identity) } : gate;
+  return "moved" in gate ? { refused: refusal(gate.moved, scope.identity) } : { found: gate.holds };
+}
+
+/** The scope's project asked, then what the write and its replay both begin by reading. */
+export function admitting<Read, Identity extends object>(
+  db: DatabaseSync,
+  scope: WriteScope<Identity>,
+  read: () => Read,
+): Admission<{ readonly holds: Holds; readonly read: Read }, Refusal<Identity>> {
+  const gate = admitted(db, scope);
+  return "refused" in gate ? gate : { found: { holds: gate.found, read: read() } };
 }
 
 /** `writeFor` for an answer that writes nothing: the same project check, in one read transaction and without the lock. */
@@ -194,29 +218,45 @@ export function readFor<Answer, Identity extends object>(
  *   the lock not taken (busy, read-only) = one read transaction { Allowed_txn(p) ∧ replay }, else that error
  *   committed ⟹ the answer is made       refused ⟹ nothing is written
  *
- * The one way a write whose project was decided before its transaction runs. Only an allowed decision, or the explicit
- * `EVERY_PROJECT`, is a scope, so a caller that has not decided does not compile. `replay` comes before every statement
- * that writes: on a full disk the lock is taken and the first of those fails. A stale request is recovered inside
- * `write`, so a call waits for the lock once; a projection is caught up before this call, never inside `write`; what can
- * only be read after the commit is a `supplement`.
+ * The one way a write that a project can refuse runs. `replay` comes before every statement that writes: on a full disk
+ * the lock is taken and the first of those fails. A stale request is recovered inside `write`, so a call waits for the
+ * lock once; a projection is caught up before this call, never inside `write`; what can only be read after the commit is
+ * a `supplement`. `admit` is where a write asks the gate itself, or refuses for more than the project (a void Session,
+ * a batch of several projects); a write whose project was decided before its transaction goes through `writeFor`.
  */
-export function writeFor<Written, Identity extends object>(
+export function writeAdmitted<Found, Refused, Written>(
   db: DatabaseSync,
-  scope: WriteScope<Identity>,
-  replay: Replay<Written>,
-  write: (holds: Holds) => Written,
-): Written | Refusal<Identity> {
+  admit: () => Admission<Found, Refused>,
+  replay: Replay<Found, Written>,
+  write: (found: Found) => Written,
+): Written | Refused {
   let locked = false;
   try {
     return runImmediateTransaction(db, () => {
       locked = true;
-      const gate = admitted(db, scope);
-      return "refused" in gate ? gate.refused : (replay() ?? write(gate.holds));
+      const gate = admit();
+      return "refused" in gate ? gate.refused : (replay(gate.found) ?? write(gate.found));
     });
   } catch (error) {
-    if (locked || db.isTransaction || !databaseUnavailableReason(error)) throw error;
-    const answer = runReadTransaction(db, () => ("holds" in admitted(db, scope) ? replay() : undefined));
+    if (locked || replay === UNDER_LOCK || db.isTransaction || !databaseUnavailableReason(error)) throw error;
+    const answer = runReadTransaction(db, () => {
+      const gate = admit();
+      return "found" in gate ? replay(gate.found) : undefined;
+    });
     if (answer === undefined) throw error;
     return answer;
   }
+}
+
+/**
+ * `writeAdmitted` for a write whose project was decided before its transaction. Only an allowed decision, or the
+ * explicit `EVERY_PROJECT`, is a scope, so a caller that has not decided does not compile.
+ */
+export function writeFor<Written, Identity extends object>(
+  db: DatabaseSync,
+  scope: WriteScope<Identity>,
+  replay: Replay<Holds, Written>,
+  write: (holds: Holds) => Written,
+): Written | Refusal<Identity> {
+  return writeAdmitted(db, () => admitted(db, scope), replay, write);
 }

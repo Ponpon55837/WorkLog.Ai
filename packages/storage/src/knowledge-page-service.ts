@@ -113,7 +113,7 @@ import {
 } from "./query/single-candidate.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import { refusal } from "./policy-helper.js";
-import { forFolder, UNDER_LOCK, writeFor } from "./observation-stamp.js";
+import { admitting, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
 
 function focusedContext(
   page: KnowledgePageRecord,
@@ -1192,6 +1192,23 @@ function toVersion(row: VersionRow): KnowledgePageVersionRecord {
   };
 }
 
+/** The review token, when it is of this page. */
+function tokenOfPage(row: PageRow, reviewToken: string | undefined): ReviewTokenContent | undefined {
+  const decoded = reviewToken === undefined ? undefined : decodeReviewToken(reviewToken);
+  return decoded?.pageRef === tokenRef(row.id) ? decoded : undefined;
+}
+
+/** The save a key already made, and the call sent under it again. */
+interface SavedUnderKey {
+  readonly row: PageRow;
+  readonly input: SaveKnowledgePageInput;
+  readonly dropped: DroppedSourceSessionIds;
+  /** Whether the call asks for what was saved. */
+  readonly same: boolean;
+  /** What an update of some sections changed; none for a save of the whole page. */
+  readonly sectionChanges?: KnowledgePageSectionChanges;
+}
+
 export class KnowledgePageService {
   private readonly reminders: KnowledgePageReminders;
   /** The written pages as a start-of-work context reads them. */
@@ -1353,22 +1370,22 @@ export class KnowledgePageService {
       return skipped(decision);
     }
     const project = decision.project;
-    const write = (): SaveKnowledgePageResult => {
+    const readSaved = () => {
       const row = this.findPage(project.id, input.slug);
-      if (!row) {
+      return row && { row, saved: this.savedUnderKey(row, input) };
+    };
+    const admit = () => admitting(this.db, forFolder(decision), readSaved);
+    const replay = ({ read }: { read: ReturnType<typeof readSaved> }) => read?.saved && this.repeatedSave(read.saved);
+    return writeAdmitted(this.db, admit, replay, ({ read }): SaveKnowledgePageResult => {
+      if (!read) {
         return {
           outcome: "not_found",
           slug: input.slug,
           reason: "Request the page with work_request_knowledge_page_update first.",
         };
       }
-      const duplicate = this.db
-        .prepare(
-          "SELECT version, sections_json, created_at FROM knowledge_page_versions WHERE page_id = ? AND idempotency_key = ?",
-        )
-        .get(row.id, input.idempotencyKey) as
-        { version: number; sections_json: string; created_at: string } | undefined;
-      if (duplicate) return this.replayedSave(row, duplicate, input);
+      const { row, saved } = read;
+      if (saved) return this.savedAnswer(saved, this.moveProgress(saved));
       const token = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
       if ((input.reviewToken !== undefined || input.sections === undefined) && token?.pageRef !== tokenRef(row.id)) {
         return {
@@ -1412,8 +1429,7 @@ export class KnowledgePageService {
         ...(limited.dropped.length > 0 ? { droppedSourceSessionIds: limited.dropped } : {}),
         ...nearLimitFields(knowledgePageLimits(page.sections)),
       };
-    };
-    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
+    });
   }
 
   public markChecked(input: MarkKnowledgePageCheckedInput): MarkKnowledgePageCheckedResult {
@@ -1847,58 +1863,60 @@ export class KnowledgePageService {
     return cited.filter((id) => !valid.has(id));
   }
 
-  private replayedSave(
-    row: PageRow,
-    saved: { version: number; sections_json: string; created_at: string },
-    saveInput: SaveKnowledgePageInput,
-  ): SaveKnowledgePageResult {
+  /** The save this key made, against the one sent under it; undefined for a new key. */
+  private savedUnderKey(row: PageRow, sent: SaveKnowledgePageInput): SavedUnderKey | undefined {
+    const saved = this.db
+      .prepare(
+        "SELECT version, sections_json, created_at FROM knowledge_page_versions WHERE page_id = ? AND idempotency_key = ?",
+      )
+      .get(row.id, sent.idempotencyKey) as { version: number; sections_json: string; created_at: string } | undefined;
+    if (!saved) return undefined;
     const { input, dropped } = this.reconcileSourceIds(
-      saveInput,
+      sent,
       parseStoredSections(saved.sections_json),
       saved.created_at,
     );
-    const decoded = input.reviewToken === undefined ? undefined : decodeReviewToken(input.reviewToken);
-    const replayedToken = decoded?.pageRef === tokenRef(row.id) ? decoded : undefined;
-    const replay = (sectionChanges?: KnowledgePageSectionChanges): SaveKnowledgePageResult => {
-      const cursorKept =
-        !sectionChanges ||
-        input.checkedThroughSessionId === undefined ||
-        this.replayChecked(row.id, input.checkedThroughSessionId, replayedToken);
-      const page = this.recordFor(this.findPageById(row.id)!);
-      const warnings: PageWarning[] = [
-        ...(sectionChanges && input.checkedThroughSessionId === undefined && page.newSessionCount > 0
-          ? [["coverage_not_advanced", COVERAGE_NOT_ADVANCED_HINT] as const]
-          : []),
-        ...(cursorKept ? [] : [NOT_ADVANCED_WARNINGS.stale]),
-        ...droppedSourceWarnings(dropped),
-      ];
-      return {
-        outcome: "knowledge_page_saved",
-        duplicate: true,
-        page,
-        ...(sectionChanges ? { sectionChanges } : {}),
-        ...codedWarnings(warnings),
-        ...(dropped.length > 0 ? { droppedSourceSessionIds: dropped } : {}),
-        ...nearLimitFields(knowledgePageLimits(page.sections)),
-      };
-    };
-    if (input.sections) {
-      // Reusing the key for other content would silently drop that content.
-      return sectionsText(saved.sections_json) === JSON.stringify(storedSections(input.sections).value)
-        ? replay()
-        : IDEMPOTENCY_CONFLICT_RESULT;
-    }
+    const holds = (sections: readonly KnowledgePageSection[]) =>
+      sectionsText(saved.sections_json) === JSON.stringify(storedSections(sections).value);
+    if (input.sections) return { row, input, dropped, same: holds(input.sections) };
     const previous = this.db
       .prepare("SELECT sections_json FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
       .get(row.id, saved.version - 1) as { sections_json: string } | undefined;
     const merged = mergeSections(parseStoredSections(previous?.sections_json ?? "[]"), input, publicSection);
-    if (
-      "missingHeadings" in merged ||
-      sectionsText(saved.sections_json) !== JSON.stringify(storedSections(merged.sections).value)
-    ) {
-      return IDEMPOTENCY_CONFLICT_RESULT;
+    if ("missingHeadings" in merged) return { row, input, dropped, same: false };
+    return { row, input, dropped, same: holds(merged.sections), sectionChanges: merged.changes };
+  }
+
+  /** What the key already answers; undefined while the progress the save asks for is still to be moved. */
+  private repeatedSave(saved: SavedUnderKey): SaveKnowledgePageResult | undefined {
+    // Reusing the key for other content would silently drop that content.
+    if (!saved.same) return IDEMPOTENCY_CONFLICT_RESULT;
+    const { row, input, sectionChanges } = saved;
+    const through = input.checkedThroughSessionId;
+    if (!sectionChanges || through === undefined || this.isCheckedThrough(row, through)) {
+      return this.savedAnswer(saved, true);
     }
-    return replay(merged.changes);
+    return tokenOfPage(row, input.reviewToken) ? undefined : this.savedAnswer(saved, false);
+  }
+
+  private savedAnswer({ row, input, dropped, sectionChanges }: SavedUnderKey, cursorKept: boolean) {
+    const page = this.recordFor(this.findPageById(row.id)!);
+    const warnings: PageWarning[] = [
+      ...(sectionChanges && input.checkedThroughSessionId === undefined && page.newSessionCount > 0
+        ? [["coverage_not_advanced", COVERAGE_NOT_ADVANCED_HINT] as const]
+        : []),
+      ...(cursorKept ? [] : [NOT_ADVANCED_WARNINGS.stale]),
+      ...droppedSourceWarnings(dropped),
+    ];
+    return {
+      outcome: "knowledge_page_saved" as const,
+      duplicate: true,
+      page,
+      ...(sectionChanges ? { sectionChanges } : {}),
+      ...codedWarnings(warnings),
+      ...(dropped.length > 0 ? { droppedSourceSessionIds: dropped } : {}),
+      ...nearLimitFields(knowledgePageLimits(page.sections)),
+    };
   }
 
   /** Writes the update into the page as it is now, and moves the progress it asks for; or the answer that refuses it. */
@@ -2104,19 +2122,23 @@ export class KnowledgePageService {
     return unread;
   }
 
-  private replayChecked(pageId: string, throughSessionId: string, token: ReviewTokenContent | undefined): boolean {
-    const row = this.findPageById(pageId)!;
+  /** Whether nothing is left to move: the page is already there, whatever became of that Session. */
+  private isCheckedThrough(row: PageRow, throughSessionId: string): boolean {
     const target = this.db
       .prepare("SELECT id, completed_at FROM sessions WHERE id = ? AND project_id = ?")
       .get(throughSessionId, row.project_id) as { id: string; completed_at: string } | undefined;
     const position = sessionCoverage(row);
-    // Nothing is left to move when the page is already there, whatever became of that Session.
-    if (target && position && withinRead({ through: position }, { id: target.id, completedAt: target.completed_at })) {
-      return true;
-    }
-    if (!token) return false;
+    return Boolean(
+      target && position && withinRead({ through: position }, { id: target.id, completedAt: target.completed_at }),
+    );
+  }
+
+  /** Moves the page to where a repeated save says it was checked; false when it stays. */
+  private moveProgress({ row, input }: SavedUnderKey): boolean {
+    const token = tokenOfPage(row, input.reviewToken);
+    if (!token || input.checkedThroughSessionId === undefined) return false;
     const read = this.checkReviewToken(row, token, { replay: true });
-    return !("refusal" in read) && this.advanceChecked(row, throughSessionId, read) === undefined;
+    return !("refusal" in read) && this.advanceChecked(row, input.checkedThroughSessionId, read) === undefined;
   }
 
   /** A mark: the content stays, so the basis it moves to is the one of the sections the page holds. */

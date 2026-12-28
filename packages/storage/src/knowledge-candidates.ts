@@ -68,12 +68,18 @@ import {
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
 import { failStalledRequests, readContext, type RequestQueue } from "./stalled-requests.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { refusal } from "./policy-helper.js";
-import { forFolder, UNDER_LOCK, writeFor, type OneProject } from "./observation-stamp.js";
+import {
+  forFolder,
+  UNDER_LOCK,
+  writeAdmitted,
+  writeFor,
+  type Admission,
+  type OneProject,
+} from "./observation-stamp.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -305,6 +311,12 @@ function skippedCandidates(
 
 function skipped(decision: PolicyDecision): KnowledgeCandidateSkippedResult {
   return refusal(decision, { projectRoot: decision.canonicalRoot });
+}
+
+/** A candidate to decide, and the folder of the project that takes its Knowledge. */
+interface OpenedCandidate {
+  readonly candidate: KnowledgeCandidate;
+  readonly projectRoot: string;
 }
 
 function requestNotFound(requestId: string) {
@@ -850,7 +862,15 @@ export class KnowledgeCandidateService {
 
   /** The status read and the writes it allows are one transaction: a candidate is decided once. */
   public decide(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {
-    return runImmediateTransaction(this.db, () => this.decideInTransaction(input));
+    const { candidateId } = input;
+    const admit = (): Admission<OpenedCandidate, DecideKnowledgeCandidateResult> => {
+      const candidate = this.getCandidate(candidateId);
+      if (!candidate) return { refused: { outcome: "not_found", candidateId } };
+      const decision = this.dependencies.checkProjectById(candidate.projectId);
+      if (!decision.allowed) return { refused: skipped(decision) };
+      return { found: { candidate, projectRoot: decision.project.rootPath } };
+    };
+    return writeAdmitted(this.db, admit, UNDER_LOCK, (opened) => this.decideInTransaction(input, opened));
   }
 
   public openRequests(projectId?: string, limit = 5): KnowledgeCandidateRequest[] {
@@ -883,15 +903,10 @@ export class KnowledgeCandidateService {
     return counts.highValueSessions < CONTEXT_BACKLOG_MIN_HIGH_VALUE ? undefined : { projectId, ...counts };
   }
 
-  private decideInTransaction(input: DecideKnowledgeCandidateInput): DecideKnowledgeCandidateResult {
-    const candidate = this.getCandidate(input.candidateId);
-    if (!candidate) {
-      return { outcome: "not_found", candidateId: input.candidateId };
-    }
-    const decision = this.dependencies.checkProjectById(candidate.projectId);
-    if (!decision.allowed || !decision.project) {
-      return skipped(decision);
-    }
+  private decideInTransaction(
+    input: DecideKnowledgeCandidateInput,
+    { candidate, projectRoot }: OpenedCandidate,
+  ): DecideKnowledgeCandidateResult {
     if (candidate.status !== "proposed") {
       return { outcome: "already_decided", candidate };
     }
@@ -909,7 +924,7 @@ export class KnowledgeCandidateService {
     }
     const edits = input.edits ?? {};
     const recorded = this.dependencies.recordKnowledge({
-      projectRoot: decision.project.rootPath,
+      projectRoot,
       idempotencyKey: `knowledge-candidate-${candidate.id}`,
       kind: edits.kind ?? candidate.kind,
       title: edits.title?.trim() || candidate.title,

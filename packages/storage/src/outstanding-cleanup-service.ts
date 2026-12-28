@@ -60,10 +60,9 @@ import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
 import { sessionCheckout } from "./session-record-codecs.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { existingColumns } from "./stored-times.js";
 import { refusal } from "./policy-helper.js";
-import { forFolder, UNDER_LOCK, writeFor } from "./observation-stamp.js";
+import { admission, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
 import { settledStatus } from "./request-settlement.js";
 
 interface CleanupDependencies {
@@ -359,6 +358,8 @@ function safePullRequest(reference: string): boolean {
     return false;
   }
 }
+
+type OpenedCleanupRequest = Exclude<CreateOutstandingCleanupRequestResult, ProjectIdSkippedResult>;
 
 export class OutstandingCleanupService {
   public constructor(
@@ -667,65 +668,65 @@ export class OutstandingCleanupService {
   public create(input: CreateOutstandingCleanupRequestInput): CreateOutstandingCleanupRequestResult {
     const denied = this.denied(input.projectId);
     if (denied) return denied;
-    return runImmediateTransaction(this.db, () => {
-      const currentDenied = this.denied(input.projectId);
-      if (currentDenied) return currentDenied;
-      const repeated = this.requestOfKey(input);
-      if (repeated) return repeated;
-      const active = this.db
-        .prepare(`SELECT r.id FROM ${OPEN_CLEANUP_REQUESTS} WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ?`)
-        .get(input.projectId) as { id: string } | undefined;
-      if (active) return { outcome: "rejected", reason: "active_request_exists", requestId: active.id };
-      const pending = this.db
-        .prepare(
-          `SELECT i.id, i.source_session_id, i.text, i.updated_at FROM outstanding_items i
+    const replay = () => this.requestOfKey(input);
+    return writeAdmitted(this.db, this.admitting(input.projectId), replay, () => this.openRequest(input));
+  }
+
+  /** Opens a request over the project's pending items, in the caller's write transaction. */
+  private openRequest(input: CreateOutstandingCleanupRequestInput): OpenedCleanupRequest {
+    const active = this.db
+      .prepare(`SELECT r.id FROM ${OPEN_CLEANUP_REQUESTS} WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ?`)
+      .get(input.projectId) as { id: string } | undefined;
+    if (active) return { outcome: "rejected", reason: "active_request_exists", requestId: active.id };
+    const pending = this.db
+      .prepare(
+        `SELECT i.id, i.source_session_id, i.text, i.updated_at FROM outstanding_items i
         JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id
         WHERE i.project_id = ? AND i.status = 'pending' AND s.voided_at IS NULL
         ORDER BY s.completed_at, i.source_session_id, i.position, i.id LIMIT ?`,
-        )
-        .all(input.projectId, MAX_SNAPSHOT_ITEMS + 1) as Array<{
-        id: string;
-        source_session_id: string;
-        text: string;
-        updated_at: string;
-      }>;
-      if (!pending.length) return { outcome: "not_needed", projectId: input.projectId };
-      if (pending.length > MAX_SNAPSHOT_ITEMS) return { outcome: "rejected", reason: "too_many_items" };
-      const id = randomUUID();
-      const at = nowIso();
-      this.db
-        .prepare(
-          "INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, item_count) VALUES (?, ?, ?, 'pending', ?, ?)",
-        )
-        .run(id, input.projectId, input.idempotencyKey, at, pending.length);
-      const sources = this.sessions(
-        pending.map((item) => item.source_session_id),
-        input.projectId,
-      );
-      const insert = this.db.prepare(`INSERT INTO outstanding_cleanup_request_items
+      )
+      .all(input.projectId, MAX_SNAPSHOT_ITEMS + 1) as Array<{
+      id: string;
+      source_session_id: string;
+      text: string;
+      updated_at: string;
+    }>;
+    if (!pending.length) return { outcome: "not_needed", projectId: input.projectId };
+    if (pending.length > MAX_SNAPSHOT_ITEMS) return { outcome: "rejected", reason: "too_many_items" };
+    const id = randomUUID();
+    const at = nowIso();
+    this.db
+      .prepare(
+        "INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, item_count) VALUES (?, ?, ?, 'pending', ?, ?)",
+      )
+      .run(id, input.projectId, input.idempotencyKey, at, pending.length);
+    const sources = this.sessions(
+      pending.map((item) => item.source_session_id),
+      input.projectId,
+    );
+    const insert = this.db.prepare(`INSERT INTO outstanding_cleanup_request_items
         (id, request_id, project_id, item_id, source_session_id, position, text, item_updated_at, source_updated_at, source_fingerprint, source_completed_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-      pending.forEach((item, position) => {
-        const source = sources.get(item.source_session_id);
-        if (!source) throw new Error("Missing cleanup source");
-        insert.run(
-          randomUUID(),
-          id,
-          input.projectId,
-          item.id,
-          source.id,
-          position,
-          item.text,
-          item.updated_at,
-          sessionVersion(source),
-          sessionFingerprint(source),
-          source.completed_at,
-        );
-      });
-      const request = this.request(id);
-      if (!request) throw new Error("Missing cleanup request");
-      return { outcome: "outstanding_cleanup_request_created", request: toRequest(request), duplicate: false };
+    pending.forEach((item, position) => {
+      const source = sources.get(item.source_session_id);
+      if (!source) throw new Error("Missing cleanup source");
+      insert.run(
+        randomUUID(),
+        id,
+        input.projectId,
+        item.id,
+        source.id,
+        position,
+        item.text,
+        item.updated_at,
+        sessionVersion(source),
+        sessionFingerprint(source),
+        source.completed_at,
+      );
     });
+    const request = this.request(id);
+    if (!request) throw new Error("Missing cleanup request");
+    return { outcome: "outstanding_cleanup_request_created", request: toRequest(request), duplicate: false };
   }
 
   public requestForRoot(input: { projectRoot: string; idempotencyKey?: string }): RequestOutstandingCleanupResult {
@@ -733,22 +734,16 @@ export class OutstandingCleanupService {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
-    const project = decision.project;
-    const write = (): RequestOutstandingCleanupResult => {
-      const result = this.create({
-        projectId: project.id,
-        idempotencyKey: input.idempotencyKey ?? randomUUID(),
-      });
+    const asked = { projectId: decision.project.id, idempotencyKey: input.idempotencyKey ?? randomUUID() };
+    const replay = () => this.requestOfKey(asked);
+    return writeFor(this.db, forFolder(decision), replay, (): RequestOutstandingCleanupResult => {
+      const result = this.openRequest(asked);
       if (result.outcome === "rejected" && result.reason === "active_request_exists" && result.requestId) {
         const active = this.request(result.requestId);
         if (active) return { outcome: "outstanding_cleanup_request_active", request: toRequest(active) };
       }
-      if (result.outcome === "skipped") {
-        return refusal(result, { projectRoot: decision.canonicalRoot });
-      }
-      return result as RequestOutstandingCleanupResult;
-    };
-    return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
+      return result;
+    });
   }
 
   public submit(input: SubmitOutstandingCleanupProposalsInput): SubmitOutstandingCleanupProposalsResult {
@@ -784,11 +779,9 @@ export class OutstandingCleanupService {
         .sort((left, right) => left.itemId.localeCompare(right.itemId)),
     };
     const hash = createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
-    return runImmediateTransaction(this.db, () => {
-      const currentDenied = this.denied(request.project_id);
-      if (currentDenied) return currentDenied;
-      const repeated = this.submissionOfKey(request.id, input.idempotencyKey, hash);
-      if (repeated) return repeated;
+    const replay = () => this.submissionOfKey(request.id, input.idempotencyKey, hash);
+    const admit = this.admitting(request.project_id);
+    return writeAdmitted(this.db, admit, replay, (): SubmitOutstandingCleanupProposalsResult => {
       const current = this.request(request.id);
       if (!current || current.status !== "pending") {
         return { outcome: "rejected", reason: "request_closed", hint: REQUEST_CLOSED_HINT };
@@ -902,9 +895,8 @@ export class OutstandingCleanupService {
     if (!request) return { outcome: "not_found", requestId };
     const denied = this.denied(request.project_id);
     if (denied) return denied;
-    return runImmediateTransaction(this.db, () => {
-      const currentDenied = this.denied(request.project_id);
-      if (currentDenied) return currentDenied;
+    const admit = this.admitting(request.project_id);
+    return writeAdmitted(this.db, admit, UNDER_LOCK, (): CancelOutstandingCleanupRequestResult => {
       const current = this.request(request.id);
       if (!current) return { outcome: "not_found", requestId };
       if (current.status === "completed") return { outcome: "rejected", reason: "request_closed" };
@@ -923,7 +915,7 @@ export class OutstandingCleanupService {
   private requestOfKey({
     projectId,
     idempotencyKey,
-  }: CreateOutstandingCleanupRequestInput): CreateOutstandingCleanupRequestResult | undefined {
+  }: CreateOutstandingCleanupRequestInput): OpenedCleanupRequest | undefined {
     const previous = this.db
       .prepare("SELECT id, project_id FROM outstanding_cleanup_requests WHERE idempotency_key = ?")
       .get(idempotencyKey) as { id: string; project_id: string } | undefined;
@@ -962,6 +954,11 @@ export class OutstandingCleanupService {
          WHERE id = ? AND status IN ('pending', 'awaiting_review')`,
       )
       .run(status, status && at, requestId);
+  }
+
+  /** The project asked again, inside the write's transaction. */
+  private admitting(projectId: string) {
+    return () => admission(this.dependencies.checkProjectById(projectId), { projectId });
   }
 
   private denied(projectId: string): ProjectIdSkippedResult | undefined {

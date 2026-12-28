@@ -23,7 +23,8 @@ import { redactFields } from "./secret-redaction.js";
 import { reportBlockShapes, redactStored } from "./stored-json-shapes.js";
 import { reportPresentationMarkdown } from "./report-presentation-export.js";
 import { readPresentationHistoryPage } from "./report-presentation-history.js";
-import { runReadTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
+import { UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
 import { throughIndex } from "./database-schema.js";
 import { TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { readReportSourceRows, reportSourceNotices } from "./report-source-states.js";
@@ -127,8 +128,8 @@ export class ReportPresentationService {
     );
     if (!sanitized.success) throw new ReportPresentationError("invalid_input");
     const state = sanitized.data;
-    return runImmediateTransaction(this.db, () => {
-      const { summary: base, sources } = this.base(input.summaryId);
+    const admit = () => ({ found: this.base(input.summaryId) });
+    return writeAdmitted(this.db, admit, UNDER_LOCK, ({ summary: base, sources }) => {
       const current = this.read(input.summaryId, sources);
       if (current.revision !== input.expectedRevision) throw new ReportPresentationError("conflict");
       if (

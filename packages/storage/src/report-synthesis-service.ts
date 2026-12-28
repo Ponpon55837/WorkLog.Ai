@@ -79,7 +79,15 @@ import {
   type ReportGroup,
 } from "./report-versions.js";
 import { refusal, type Refusal } from "./policy-helper.js";
-import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
+import {
+  admitting,
+  EVERY_PROJECT,
+  forProject,
+  UNDER_LOCK,
+  writeAdmitted,
+  writeFor,
+  type WriteScope,
+} from "./observation-stamp.js";
 
 type ReportReaderOptions = {
   period: ReportPeriod;
@@ -655,19 +663,27 @@ export class ReportSynthesisService {
   public createReportSynthesisRequest(input: CreateReportSynthesisRequestInput): CreateReportSynthesisRequestResult {
     const scope = this.writeScope(input.projectId);
     if ("outcome" in scope) return scope;
-    return writeFor(this.db, scope, UNDER_LOCK, (): CreateReportSynthesisRequestResult => {
-      this.recoverStaleReportSynthesisRequests();
-      const projectId = input.projectId || null;
-      // The calendar is computed here, once, and stored: the Agent's context, the Session list and the saved summary read
-      // the same instants later, whatever zone rules the reading process has.
-      const timeZone = readingZone(input.timeZone);
-      const resolved = resolveSynthesisRange(input, timeZone);
+    return this.createRequestFor(scope, input);
+  }
+
+  /** A request for a scope the caller has decided, which `projectId` names. */
+  public createRequestFor<Identity extends object>(
+    scope: WriteScope<Identity>,
+    input: CreateReportSynthesisRequestInput,
+  ): CreateReportSynthesisRequestResult | Refusal<Identity> {
+    // Before the replay, which writes nothing and so tells a request as it is stored.
+    this.recoverStaleReportSynthesisRequests();
+    const projectId = input.projectId || null;
+    const timeZone = readingZone(input.timeZone);
+    const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
+    // The calendar is computed here, once, and stored: the Agent's context, the Session list and the saved summary read
+    // the same instants later, whatever zone rules the reading process has.
+    const admit = () => admitting(this.db, scope, () => resolveSynthesisRange(input, timeZone));
+    const replay = ({ read: resolved }: { read: ReturnType<typeof resolveSynthesisRange> }) =>
+      isCalendarRangeIssue(resolved) ? undefined : this.requestOfKey(idempotencyKey, projectId, input, resolved);
+    return writeAdmitted(this.db, admit, replay, ({ read: resolved }): CreateReportSynthesisRequestResult => {
       if (isCalendarRangeIssue(resolved)) return resolved;
       const { period, range, instants } = resolved;
-      const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
-
-      const repeated = this.requestOfKey(idempotencyKey, projectId, input, resolved);
-      if (repeated) return repeated;
       const row = this.insertRequest({
         id: randomUUID(),
         idempotencyKey,
