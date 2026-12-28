@@ -371,7 +371,11 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
                 itemCount: selectedRequest.itemCount,
               })
             }}</span>
-            <span>{{ t("outstanding.itemsWithoutASuggestionStay") }}</span>
+            <span>{{
+              selectedRequest.status === "elsewhere"
+                ? t("common.requestElsewhereMessage")
+                : t("outstanding.itemsWithoutASuggestionStay")
+            }}</span>
           </div>
           <div v-if="closedProposals.length" class="outstanding-cleanup__selection">
             <label class="outstanding-cleanup__select-page">

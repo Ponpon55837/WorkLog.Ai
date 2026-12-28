@@ -4,7 +4,7 @@
  *   level(s) = 0   workable: this computer can move the request on
  *              1   ended without a result, so terminal: level(s) > 0
  *              2   completed, terminal too
- *             -1   not workable here and not ended (no status has it yet)
+ *             -1   in progress on another computer: not workable here and not ended
  *
  * The order of the keys is the order of the statuses.
  */
@@ -12,9 +12,9 @@ export type RequestStatusLevel = -1 | 0 | 1 | 2;
 
 export const REQUEST_STATUS_LEVELS = {
   metadata_backfill_requests: { pending: 0, processing: 0, completed: 2, failed: 1, cancelled: 1 },
-  agent_review_requests: { pending: 0, processing: 0, completed: 2, failed: 0, cancelled: 1 },
-  outstanding_cleanup_requests: { pending: 0, awaiting_review: 0, completed: 2, cancelled: 1 },
-  knowledge_candidate_requests: { pending: 0, processing: 0, completed: 2, failed: 0, cancelled: 1 },
+  agent_review_requests: { pending: 0, processing: 0, completed: 2, failed: 0, cancelled: 1, elsewhere: -1 },
+  outstanding_cleanup_requests: { pending: 0, awaiting_review: 0, completed: 2, cancelled: 1, elsewhere: -1 },
+  knowledge_candidate_requests: { pending: 0, processing: 0, completed: 2, failed: 0, cancelled: 1, elsewhere: -1 },
   report_synthesis_requests: { pending: 0, processing: 0, completed: 2, failed: 1, cancelled: 1 },
 } as const satisfies Record<string, Record<string, RequestStatusLevel>>;
 
@@ -32,6 +32,8 @@ export const isWorkableLevel = (level: RequestStatusLevel): boolean => level ===
 export const isCoveringLevel = (level: RequestStatusLevel): boolean => level === 0 || level === 2;
 /** Whether having asked paces the next reminder. */
 export const isPacingLevel = (level: RequestStatusLevel): boolean => level >= 0;
+/** Not ended, here or on another computer. */
+export const isUnendedLevel = (level: RequestStatusLevel): boolean => level <= 0;
 
 /** False for a status the table does not hold. Only a workable request can be claimed, submitted to or cancelled. */
 export function isWorkableStatus(table: RequestTable, status: string): boolean {

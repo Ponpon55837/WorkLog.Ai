@@ -69,7 +69,13 @@ import {
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
 import { prepared } from "./prepared-statements.js";
-import { OPEN_STATUSES, openStatusSql, unpacedStatusSql } from "./request-statuses.js";
+import {
+  closedRequestReason,
+  OPEN_STATUSES,
+  openStatusSql,
+  UNENDED_CANDIDATE_STATUSES,
+  unpacedStatusSql,
+} from "./request-statuses.js";
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -106,7 +112,6 @@ const EXISTING_STATUS_ORDER: readonly ExistingKnowledgeStatus[] = [
 const CONTEXT_SECTIONS = ["decisions", "outcomes", "nextSteps"] as const satisfies readonly KnowledgeCandidateSection[];
 const SUMMARY_PREVIEW_LIMIT = 240;
 const OPEN_SQL = openStatusSql("knowledge_candidate_requests");
-const CLOSED_REASON = "This request is already completed or cancelled.";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface RequestInfo {
@@ -556,15 +561,15 @@ const REQUEST_BY_ID_SQL = `${REQUEST_COLUMNS} FROM ${throughIndex("sqlite_autoin
 const PROJECT_REQUESTS_SQL = `${REQUEST_COLUMNS} FROM ${throughIndex("idx_knowledge_candidate_requests_project", "r")}
   WHERE r.project_id = ?`;
 /**
- * The open requests of the tracked projects, or with `given` of the one bound project (its id the first parameter):
- * each open status, then each project id, drives one seek of the (project, status) index. As `status IN (...)` on the
- * index, the statistics decided whether SQLite sought each status or stepped through the index past them
- * (`OP_SeekScan`). Cost: a seek per status and project, and the open requests.
+ * The requests in the statuses of the first parameter (JSON) of the tracked projects, or with `given` of the one bound
+ * project (its id the second parameter): each status, then each project id, drives one seek of the (project, status)
+ * index. As `status IN (...)` on the index, the statistics decided whether SQLite sought each status or stepped through
+ * the index past them (`OP_SeekScan`). Cost: a seek per status and project, and the requests found.
  */
-function trackedOpenRequestsSql(given: boolean): string {
-  return `${REQUEST_COLUMNS} FROM json_each('${JSON.stringify(OPEN_STATUSES.knowledge_candidate_requests)}') open_status
+function trackedRequestsSql(given: boolean): string {
+  return `${REQUEST_COLUMNS} FROM json_each(?) listed_status
     CROSS JOIN ${perTrackedProject("idx_knowledge_candidate_requests_project", "r", given)}
-      AND r.status = open_status.value`;
+      AND r.status = listed_status.value`;
 }
 export const CANDIDATE_SELECT = `SELECT c.*, p.name AS project_name, s.title AS session_title
   FROM knowledge_candidates c
@@ -809,7 +814,7 @@ export class KnowledgeCandidateService {
       if (!current) return requestNotFound(requestId);
       const duplicate = current.status === "cancelled";
       if (!duplicate && !isWorkableStatus("knowledge_candidate_requests", current.status)) {
-        return { outcome: "request_not_open", request: current, reason: "This request is already completed." };
+        return { outcome: "request_not_open", request: current, reason: closedRequestReason(current.status) };
       }
       if (!duplicate) {
         this.db
@@ -846,13 +851,16 @@ export class KnowledgeCandidateService {
     const listed = { outcome: "knowledge_candidates" as const, items, completeness: page.completeness };
     // A cursor call continues the list alone; the total, the open requests and the backlog belong to the first page.
     if (input.cursor) return listed;
-    const openRequests = this.toldOpenRequests(projectId);
+    const unended = this.toldRequests(UNENDED_CANDIDATE_STATUSES, projectId);
+    const [openRequests, elsewhereRequests] = [true, false].map((workable) =>
+      unended.filter(({ status }) => isWorkableStatus("knowledge_candidate_requests", status) === workable),
+    );
     const backlog = this.listedBacklogs.get(projectId ?? "", () =>
       summarizeBacklogByProject(loadUncoveredBacklogSessions(this.db, projectId)).filter(
         (counts) => counts.highValueSessions > 0,
       ),
     );
-    return { ...listed, total: page.total!, openRequests, backlog };
+    return { ...listed, total: page.total!, openRequests, elsewhereRequests, backlog };
   }
 
   /** The status read and the writes it allows are one transaction: a candidate is decided once. */
@@ -870,17 +878,17 @@ export class KnowledgeCandidateService {
 
   public openRequests(projectId?: string, limit = 5): KnowledgeCandidateRequest[] {
     this.recoverStale(projectId);
-    return this.toldOpenRequests(projectId, limit);
+    return this.toldRequests(OPEN_STATUSES.knowledge_candidate_requests, projectId, limit);
   }
 
-  /** The open requests, newest first by (requested_at, id). One that stalled is open still, so the marking moves none in or out. */
-  private toldOpenRequests(projectId?: string, limit = -1): KnowledgeCandidateRequest[] {
+  /** The unended requests in `statuses`, newest first by (requested_at, id). One that stalled is open still, so the marking moves none in or out. */
+  private toldRequests(statuses: readonly string[], projectId?: string, limit = -1): KnowledgeCandidateRequest[] {
     return runReadTransaction(this.db, () => {
       const { row: asMarked } = asMarkedAt(this.db, CANDIDATE_REQUESTS, { projectId });
       const rows = prepared(
         this.db,
-        `${trackedOpenRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC, r.id DESC LIMIT ?`,
-      ).all(...(projectId ? [projectId] : []), limit) as RequestRow[];
+        `${trackedRequestsSql(projectId !== undefined)} ORDER BY r.requested_at DESC, r.id DESC LIMIT ?`,
+      ).all(JSON.stringify(statuses), ...(projectId ? [projectId] : []), limit) as RequestRow[];
       return rows.map((row) => toRequest(asMarked(row)));
     });
   }
@@ -970,7 +978,11 @@ export class KnowledgeCandidateService {
     candidates: KnowledgeCandidateInput[],
   ): SubmitKnowledgeCandidatesResult {
     return (
-      this.replaySubmission(request, candidates) ?? { outcome: "request_not_open", request, reason: CLOSED_REASON }
+      this.replaySubmission(request, candidates) ?? {
+        outcome: "request_not_open",
+        request,
+        reason: closedRequestReason(request.status),
+      }
     );
   }
 
@@ -1130,7 +1142,11 @@ export class KnowledgeCandidateService {
     }
     if (request.status !== "processing") {
       if (isWorkableStatus("knowledge_candidate_requests", request.status)) return undefined;
-      return { outcome: "request_not_open", request: toContextRequest(request), reason: CLOSED_REASON };
+      return {
+        outcome: "request_not_open",
+        request: toContextRequest(request),
+        reason: closedRequestReason(request.status),
+      };
     }
     return {
       request,

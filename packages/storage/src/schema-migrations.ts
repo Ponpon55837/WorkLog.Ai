@@ -30,6 +30,7 @@ import { clearDerived } from "./projector/derived-tables.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
 import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
+import { allowElsewhereStatus } from "./request-status-migration.js";
 import { settleLinks, type LinkRow } from "./session-link-merge.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
 
@@ -3361,6 +3362,12 @@ const MIGRATIONS: SchemaMigration[] = [
     before: settleStoredLinks,
     sql: `CREATE UNIQUE INDEX idx_session_links_pair
       ON session_links(min(session_id, related_session_id), max(session_id, related_session_id))`,
+  },
+  {
+    version: 90,
+    name: "request-status-elsewhere",
+    sql: "",
+    after: allowElsewhereStatus,
   },
   {
     version: DELETION_RECORD_VERSION,

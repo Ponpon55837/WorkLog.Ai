@@ -41,13 +41,15 @@ const AS_IN_1_7 = {
   reviewStates: ["decision: open", "knowledge: open"],
 };
 
-/** The open cleanup and review of the 1.7 database, upgraded, copied into the database at `target`. */
+/** The open cleanup and review of the 1.7 database, upgraded, in the database at `target` instead of the imported ones. */
 function shareOpenRequests(target: string): void {
   const source = fixture();
   new WorkIntelligenceStore(source.databasePath, { backup: source.backup }).close();
   const from = new DatabaseSync(source.databasePath, { readOnly: true });
   const to = new DatabaseSync(target);
   try {
+    // Their items go with them.
+    to.exec("DELETE FROM outstanding_cleanup_requests; DELETE FROM agent_review_requests");
     for (const table of [
       "outstanding_cleanup_requests",
       "outstanding_cleanup_submissions",
@@ -114,8 +116,8 @@ describe("hashes 1.7.28 stored over offset times (B32 MF-B)", () => {
       expect(imported.outcome).toBe("project_data_imported");
       // The import makes a new project paused; tracking it shows what the user sees.
       for (const { id } of store.listProjects()) store.updateProject(id, { status: "tracked" });
-      // The cleanup and the review are still open, so the import leaves them; hold them here with the hashes 1.7.28
-      // stored, to be compared against the rows the import respelled.
+      // The import brings the open cleanup and review as work of another computer; hold them open here with the hashes
+      // 1.7.28 stored, to be compared against the rows the import respelled.
       shareOpenRequests(join(copy.directory, "imported.sqlite"));
       const outcomes = hashOutcomes(store);
       // An import resets every hide and snooze by design (project-data-transfer.ts, "Portable source identities..."),

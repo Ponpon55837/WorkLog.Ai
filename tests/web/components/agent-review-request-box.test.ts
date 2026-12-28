@@ -11,7 +11,7 @@ import type {
 import AgentReviewRequestBox from "../../../apps/web/src/components/domain/AgentReviewRequestBox.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
-const latestRequest = ref<AgentReviewRequest | undefined>();
+const shownRequest = ref<AgentReviewRequest | undefined>();
 const latestCompletedRequest = ref<AgentReviewRequest | undefined>();
 const hasOpenRequest = ref(false);
 const pages = ref<Array<{ id: string; projectId: string; slug: string }>>([]);
@@ -29,7 +29,7 @@ const cancelRequest = vi.fn();
 vi.mock("../../../apps/web/src/stores/agent-review", () => ({
   useAgentReviewStore: () =>
     reactive({
-      latestRequest,
+      shownRequest,
       latestCompletedRequest,
       hasOpenRequest,
       openRequests,
@@ -101,7 +101,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  latestRequest.value = undefined;
+  shownRequest.value = undefined;
   latestCompletedRequest.value = undefined;
   hasOpenRequest.value = false;
   pages.value = [];
@@ -123,7 +123,7 @@ describe("AgentReviewRequestBox Knowledge pages step", () => {
       page("testing", "checked"),
       page("pitfalls", "unchanged"),
     ]);
-    latestRequest.value = latestCompletedRequest.value;
+    shownRequest.value = latestCompletedRequest.value;
     pages.value = [
       { id: "page-architecture", projectId: "project-1", slug: "architecture" },
       { id: "page-other", projectId: "project-2", slug: "operations" },
@@ -143,7 +143,7 @@ describe("AgentReviewRequestBox Knowledge pages step", () => {
 
   it("says so when a completed request affected no page", async () => {
     latestCompletedRequest.value = completed([]);
-    latestRequest.value = latestCompletedRequest.value;
+    shownRequest.value = latestCompletedRequest.value;
 
     const html = await render();
 
@@ -156,7 +156,7 @@ describe("AgentReviewRequestBox Knowledge pages step", () => {
       ...completed([page("architecture", "updated"), page("operations", "unconfirmed")]),
       knowledgePagesCompleteness: { state: "pending", projection: "knowledge_page_state", reason: "rebuilding" },
     };
-    latestRequest.value = latestCompletedRequest.value;
+    shownRequest.value = latestCompletedRequest.value;
 
     const html = await render();
 
@@ -170,7 +170,7 @@ describe("AgentReviewRequestBox Knowledge pages step", () => {
       ...completed([]),
       knowledgePagesCompleteness: { state: "pending", projection: "knowledge_page_state", reason: "behind" },
     };
-    latestRequest.value = latestCompletedRequest.value;
+    shownRequest.value = latestCompletedRequest.value;
 
     const html = await render();
 
@@ -179,7 +179,7 @@ describe("AgentReviewRequestBox Knowledge pages step", () => {
   });
 
   it("shows no step without a completed request or without its pages", async () => {
-    latestRequest.value = { ...completed(), status: "pending" };
+    shownRequest.value = { ...completed(), status: "pending" };
     expect(await render()).not.toContain("agent-review-pages");
 
     latestCompletedRequest.value = completed();
@@ -188,7 +188,7 @@ describe("AgentReviewRequestBox Knowledge pages step", () => {
 
   it("hides the earlier request's pages while a new request is open", async () => {
     latestCompletedRequest.value = completed([page("architecture", "pending")]);
-    latestRequest.value = { ...completed(), id: "request-2", status: "processing" };
+    shownRequest.value = { ...completed(), id: "request-2", status: "processing" };
     hasOpenRequest.value = true;
 
     expect(await render()).not.toContain("agent-review-pages");
@@ -287,17 +287,29 @@ describe("AgentReviewRequestBox handoff", () => {
   });
 
   it("shows the chosen project's open request with its command and cancel, and no command once it is done", async () => {
-    latestRequest.value = { ...completed(), status: "processing" };
+    shownRequest.value = { ...completed(), status: "processing" };
     hasOpenRequest.value = true;
     const open = await render("project-1");
     expect(open).toContain(t("knowledge.agentReviewCommand"));
     expect(open).toContain(t("knowledge.agentReviewCancelConfirm"));
     expect(open).toContain(t("knowledge.agentReviewOpenMessage"));
 
-    latestRequest.value = completed();
+    shownRequest.value = completed();
     hasOpenRequest.value = false;
     const done = await render("project-1");
     expect(done).not.toContain(t("knowledge.agentReviewCommand"));
     expect(done).toContain(t("knowledge.agentReviewDoneMessage"));
+  });
+
+  it("says a request of another computer cannot be continued here, offers no command or cancel, and lets one be made", async () => {
+    shownRequest.value = { ...completed(), status: "elsewhere" };
+    pendingProjects.value = [pending("project-1", "Orchard", 3)];
+    const html = await render("project-1");
+    expect(html).toContain(t("status.elsewhere"));
+    expect(html).toContain(t("common.requestElsewhereMessage"));
+    expect(html).not.toContain(t("knowledge.agentReviewCommand"));
+    expect(html).not.toContain(t("knowledge.agentReviewCancelConfirm"));
+    expect(html).not.toContain(t("knowledge.agentReviewReasonOpen"));
+    expect(html).toContain(t("knowledge.agentReviewAskProject", { project: "Orchard", count: 4 }));
   });
 });

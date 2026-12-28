@@ -23,9 +23,11 @@ const LATER = "2090-01-01T00:00:00.000Z";
 const SECRET = ["ghp", "Ab1".repeat(12)].join("_");
 const COUNTER = "this computer's own count of its writes";
 const PLACE = "where the project is on this computer";
+const KEY = "it answers a retry on the computer the request was made on; here it is the request's own id";
 
 /** `table.column`: why the stored row does not say what the source says. */
 const EXCEPTIONS: Record<string, string> = {
+  "agent_review_requests.idempotency_key": KEY,
   "projects.status": "an imported project waits until a person tracks it",
   "projects.git_checkout_root": PLACE,
   "projects.follow_worktrees": PLACE,
@@ -50,6 +52,7 @@ const EXCEPTIONS: Record<string, string> = {
   "knowledge_pages.reviewed_through_revision": COUNTER,
   "knowledge_pages.review_basis_json": "made anew from the page's sources as they are here",
   "knowledge_pages.source_marks_json": "made anew from the page's sources as they are here",
+  "outstanding_cleanup_requests.idempotency_key": KEY,
   "outstanding_items.walk_seq": COUNTER,
   "outstanding_cleanup_requests.walk_seq": COUNTER,
   "agent_review_request_items.walk_seq": COUNTER,

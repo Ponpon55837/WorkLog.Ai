@@ -95,8 +95,7 @@ const LEDGER: Record<string, Classification[]> = {
   ],
   "project-data-transfer.ts knowledge_pages version": [IMPORT],
   "project-data-transfer.ts ${table} $": [IMPORT],
-  "request-merge.ts ${table} status": [IMPORT],
-  "request-merge.ts ${table} candidate_count": [IMPORT],
+  "request-merge.ts ${table} $": [IMPORT],
   "report-synthesis-service.ts report_synthesis_requests status": [
     advances("cancel report"),
     advances("retry report"),

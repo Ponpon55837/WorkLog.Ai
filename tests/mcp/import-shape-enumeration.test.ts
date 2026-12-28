@@ -201,7 +201,7 @@ function verdict(text: string): string {
 const closing: Array<() => Promise<void> | void> = [];
 
 /**
- * A new request of each kind, whose context an Agent reads: an import carries no open one, so the rows a context is made
+ * A new request of each kind, whose context an Agent reads: an import brings none this store can work on, so the rows a context is made
  * from are the imported ones and the request is this store's own.
  */
 function openRequests(store: WorkIntelligenceStore, tables: Tables): Record<string, string> {

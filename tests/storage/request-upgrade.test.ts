@@ -224,6 +224,14 @@ describe("migration 74", () => {
       ) as Record<ProjectDataTable, ProjectDataRow[]>;
     const expected = read();
     completeFileRequests(expected);
+    // No file carries a report request, so its rule is stated here: a result proves it finished, 1 ms before the last.
+    for (const row of expected.report_synthesis_requests) {
+      const results = expected.report_summaries.filter((summary) => summary.request_id === row.id);
+      const latest = Math.max(...results.map((summary) => Date.parse(String(summary.created_at))));
+      if (row.status === "completed" || results.length === 0) continue;
+      row.status = "completed";
+      row.completed_at = new Date(latest - 1).toISOString();
+    }
     db.exec(schemaMigrationSql(VERSION, db)!);
     const actual = read();
     let completed = 0;

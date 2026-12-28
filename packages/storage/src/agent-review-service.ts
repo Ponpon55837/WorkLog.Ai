@@ -77,7 +77,7 @@ import {
   parseStoredOverlaps,
   resolveStoredOverlaps,
 } from "./knowledge-candidate-overlap.js";
-import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
+import { closedRequestReason, OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
@@ -703,7 +703,7 @@ export class AgentReviewService {
       if (!request) return { outcome: "not_found", requestId };
       if (request.status === "processing") return this.contextPage(request, input);
       if (isOpen(request.status)) return undefined;
-      return { outcome: "request_not_open", request, reason: "This request is already completed or cancelled." };
+      return { outcome: "request_not_open", request, reason: closedRequestReason(request.status) };
     };
     this.dependencies.catchUpStaleness();
     return readContext(this.db, AGENT_REVIEW_REQUESTS, scope, requestId, claim, read);
@@ -788,8 +788,8 @@ export class AgentReviewService {
    * standing answers `decision_changed`; a Knowledge record changed since it was read answers `knowledge_changed`.
    * Only that one decision is marked overturned, so the decision before it stands again and can be reversed in turn.
    * Three seeks and one row write besides the undo itself.
-   * An import does not bring a request that is still open on the computer it came from, so a decision or candidate may
-   * say that an Agent judged it and name no request. That row alone is what is reversed then, while it still says so.
+   * A file can lack the request of a verdict it holds, so a decision or candidate may say that an Agent judged it and
+   * name no request. That row alone is what is reversed then, while it still says so.
    */
   public overturn(input: OverturnAgentReviewInput): OverturnAgentReviewResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);

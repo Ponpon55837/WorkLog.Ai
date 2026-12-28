@@ -1,3 +1,6 @@
+// History: the product's rule is packages/core/src/request-statuses.ts and packages/storage/src/request-merge.ts now. These
+// statuses and this merge are the copy the experiment was run with; it has no status for another computer's requests.
+//
 // The one merge of every request table, and the one consolidation of an upgrade. Both folders and every model use these;
 // nothing here imports the product.
 //

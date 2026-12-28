@@ -14,7 +14,6 @@ import {
   deletedOnlyConflictCount,
   importBreakdown,
   importCountKinds,
-  openRequestCount,
   totalCount,
 } from "../../utils/project-data-import";
 import type { ImportBreakdownRow, ImportCountKind } from "../../utils/project-data-import";
@@ -122,7 +121,6 @@ const previewSummary = computed(() => {
     keptLocal: totalCount(preview.keptLocal),
     renumbered: totalCount(preview.renumbered),
     replacedLocal: totalCount(preview.replacedLocal),
-    openRequests: openRequestCount(preview),
     notCarried: totalCount(preview.notCarried ?? {}),
     notCarriedKinds: countedTables(preview.notCarried ?? {})
       .map(({ table, count }) => `${projectDataTableLabels[table]} ${count}`)
@@ -610,9 +608,6 @@ onBeforeUnmount(() => {
         </p>
         <p v-if="previewSummary.replacedLocal > 0" class="backup-section__hint">
           {{ t("projects.staleDecisionsReplaced", { count: previewSummary.replacedLocal }) }}
-        </p>
-        <p v-if="previewSummary.openRequests > 0" class="backup-section__hint">
-          {{ t("projects.openRequestsNotImported", { count: previewSummary.openRequests }) }}
         </p>
         <p v-if="previewSummary.notCarried > 0" class="backup-section__hint">
           {{

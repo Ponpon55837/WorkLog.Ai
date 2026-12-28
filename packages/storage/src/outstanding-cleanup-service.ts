@@ -114,7 +114,7 @@ type EvidenceRow = {
 };
 
 const REQUEST_CLOSED_HINT =
-  "請求已完成或已取消，不再接受提交。仍 pending 的項目請用 work_request_outstanding_cleanup 開新請求（會再次納入）。";
+  "請求已完成、已取消，或正在另一台電腦進行中（elsewhere），這裡不接受提交，不要重試。仍 pending 的項目請用 work_request_outstanding_cleanup 開新請求（會再次納入）。";
 const MAX_SNAPSHOT_ITEMS = 10_000;
 const COMPLETED_AFTER_REQUEST_LIMIT = 10;
 const CONTEXT_HINT =

@@ -122,12 +122,14 @@ import {
 } from "./version-rank.js";
 import {
   applyRequestEffects,
+  CARRIED_REQUESTS,
   completeFileRequests,
-  dropOpenRequests,
-  isRequestTable,
-  mergeOutcome,
   planRequestEffects,
+  projectFileRequests,
   REQUEST_DERIVED_FIELDS,
+  requestMerge,
+  type RequestMerge,
+  MERGED_CHILDREN,
   type RequestEffect,
 } from "./request-merge.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
@@ -288,7 +290,7 @@ const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> =
   // The reading start belongs to the machine that made the version; the same version keeps the local one.
   knowledge_page_versions: ["version", "read_from_completed_at", "read_from_session_id"],
   knowledge_audit: ["sequence"],
-  agent_review_request_items: ["decision_sequence"],
+  agent_review_request_items: MERGED_CHILDREN.agent_review_request_items.reassigned,
 };
 /** A page's body travels with its history; every other page column is maintenance state or the row's identity. */
 const PAGE_BODY_COLUMNS: readonly string[] = ["sections_json", "sourced_through", "last_author"];
@@ -541,7 +543,6 @@ interface TransferPlan {
   conventionsWithdrawn: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
-  openRequestsNotCarried: ProjectDataCounts;
   notCarried: ProjectDataCounts;
   pages: PagePlan;
   digest: string;
@@ -1516,6 +1517,32 @@ function keepLocalValues(table: ProjectDataTable, current: ProjectDataRow, row: 
   }
 }
 
+/** Replaces the stored row by its newer copy, unless that would move the row or take the key of another. */
+function planNewerRow(
+  db: DatabaseSync,
+  table: ProjectDataTable,
+  { current, row, full }: Record<"current" | "row" | "full", ProjectDataRow>,
+  plan: {
+    addPlan: AddPlan;
+    onConventionWithdrawn: (id: string, projectId: string) => void;
+    releasedIds: ReadonlySet<string>;
+  },
+): void {
+  if (belongsToAnotherOwner(table, current, row)) {
+    plan.addPlan(table, row, "conflict", "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。", "dependency");
+    return;
+  }
+  if (existingUniqueRow(db, table, row, String(row.id), plan.releasedIds)) {
+    plan.addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
+    return;
+  }
+  keepLocalValues(table, current, row);
+  if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
+    plan.onConventionWithdrawn(String(row.id), String(current.project_id));
+  }
+  plan.addPlan(table, row, "update");
+}
+
 function planExistingRow(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -1531,6 +1558,7 @@ function planExistingRow(
   citations: readonly string[] = [],
   corrections: () => ReadonlySet<string> = () => new Set(),
   decisionsAlike: () => boolean = () => false,
+  mergeRequest: RequestMerge = () => undefined,
 ): void {
   addPlan = namingCorrectionNotTaken(table, current, row, addPlan, corrections);
   // Before the identical-row skip: a page both machines store alike can still have progress to take from the file.
@@ -1561,13 +1589,17 @@ function planExistingRow(
     addPlan(table, row, "keep");
     return;
   }
-  // A request that is not open on both sides is the larger of its two copies: a finished one stays finished.
-  const merged = isRequestTable(table) ? mergeOutcome(table, importedForm(table, current).row, full) : undefined;
+  // The larger copy of a request or of its row is the answer under either strategy, so it is never a conflict.
+  const merged = mergeRequest(table, current, full);
   if (merged === "keep") {
     addPlan(table, row, "keep");
     return;
   }
-  const standing = voidOrder === "update" || merged === "newer" ? "newer" : versionStanding(order, followsSession);
+  if (merged === "newer") {
+    planNewerRow(db, table, { current, row, full }, { addPlan, onConventionWithdrawn, releasedIds });
+    return;
+  }
+  const standing = voidOrder === "update" ? "newer" : versionStanding(order, followsSession);
   if (standing === "older" || (voidOrder === "update" && strategy !== "newer-wins")) {
     addPlan(table, row, "keep");
     return;
@@ -1585,19 +1617,7 @@ function planExistingRow(
       else addPlan(table, row, "conflict", NEWER_CONTENT_REASON, "newer_content");
       return;
     }
-    if (belongsToAnotherOwner(table, current, row)) {
-      addPlan(table, row, "conflict", OTHER_OWNER_REASON, "dependency");
-      return;
-    }
-    if (existingUniqueRow(db, table, row, String(row.id), releasedIds)) {
-      addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
-      return;
-    }
-    keepLocalValues(table, current, row);
-    if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
-      onConventionWithdrawn(String(row.id), String(current.project_id));
-    }
-    addPlan(table, row, "update");
+    planNewerRow(db, table, { current, row, full }, { addPlan, onConventionWithdrawn, releasedIds });
     return;
   }
   addPlan(table, row, "conflict", CONTENT_DIFFERS_REASON, "content");
@@ -1745,8 +1765,8 @@ function makePlan(
     }));
   normalizeLegacyCleanupRows(fileRows);
   completeFileRequests(fileRows);
-  // Before anything read from this database, so the count is the same for every machine that reads the file.
-  const openRequestsNotCarried = dropOpenRequests(db, TABLE_ORDER, fileRows);
+  // After the completions: an open request whose items are all concluded is a finished one, not work elsewhere.
+  projectFileRequests(fileRows);
   fileRows.knowledge_pages = normalizePagePositions(fileRows.knowledge_pages);
   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
   // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
@@ -1803,6 +1823,7 @@ function makePlan(
     PROJECT_DATA_TABLES.map((table) => [table, storedRowsById(db, table, fileRows[table])]),
   ) as Record<ProjectDataTable, Map<string, ProjectDataRow>>;
   addPairLinks(db, fileRows.session_links, existingRowsById.session_links);
+  const mergeRequest = requestMerge(existingRowsById, fileRows);
   const reported: Array<{ table: ProjectDataTable; entry: PlannedRow }> = [];
   const projectIds = new Map<string, string>();
   const parents = new ImportParents(db, fileRows, projectIds);
@@ -2123,6 +2144,7 @@ function makePlan(
             }
             return sameDecisions(db, id, (fileDecisions.get(id) ?? []).map(hydrateRow));
           },
+          mergeRequest,
         );
         continue;
       }
@@ -2292,7 +2314,6 @@ function makePlan(
         existingRowsById.knowledge.get(String(row.id)),
       ),
     ).length,
-    openRequestsNotCarried,
     notCarried,
     pages,
   };
@@ -2485,10 +2506,12 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     }
   };
   countWritten("knowledge", [...plan.supersededKnowledge, ...plan.doubtedConventions]);
-  countWritten(
-    "knowledge_candidate_requests",
-    plan.requestEffects.map((effect) => effect.id),
-  );
+  for (const table of CARRIED_REQUESTS) {
+    countWritten(
+      table,
+      plan.requestEffects.flatMap((effect) => (effect.table === table ? [effect.id] : [])),
+    );
+  }
   return {
     outcome: "project_data_import_preview",
     planDigest: plan.digest,
@@ -2511,9 +2534,6 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     ...(plan.knowledgeForks > 0 ? { knowledgeForks: plan.knowledgeForks } : {}),
     ...(plan.instantsRewritten > 0 ? { instantsRewritten: plan.instantsRewritten } : {}),
     ...(plan.knowledgeSessionCleared > 0 ? { knowledgeSessionCleared: plan.knowledgeSessionCleared } : {}),
-    ...(Object.keys(plan.openRequestsNotCarried).length > 0
-      ? { openRequestsNotCarried: plan.openRequestsNotCarried }
-      : {}),
     ...(Object.keys(plan.notCarried).length > 0 ? { notCarried: plan.notCarried } : {}),
   };
 }

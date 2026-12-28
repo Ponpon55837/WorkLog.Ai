@@ -5,9 +5,11 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  PROJECT_DATA_CARRIED_TABLES,
   REQUEST_STATUS_LEVELS,
   type ProjectDataExport,
   type ProjectDataImportStrategy,
+  type ProjectDataRow,
 } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { openStatusSql } from "../../packages/storage/src/request-statuses.js";
@@ -31,12 +33,13 @@ afterEach(() => {
 const tick = () => vi.setSystemTime(Date.now() + 60_000);
 const before = (time: string) => new Date(Date.parse(time) - 1).toISOString();
 
-function open() {
+/** A project is deleted only from a database that can be backed up: one `onDisk`. */
+function open(onDisk = false) {
   const parent = mkdtempSync(join(tmpdir(), "wi-request-merge-"));
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "p");
   mkdirSync(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = new WorkIntelligenceStore(onDisk ? join(parent, "data", "db.sqlite") : ":memory:");
   undo.push(() => store.close());
   return { store, db: (store as unknown as { db: DatabaseSync }).db, root };
 }
@@ -45,10 +48,18 @@ type Machine = ReturnType<typeof open> & { projectId: string };
 
 const file = (from: Machine) => structuredClone(from.store.exportProjectData(everyProject(from.store)));
 
-function bring(to: Machine, from: Machine, path: ImportPath, bundle: ProjectDataExport, strategy: Strategy) {
+function bring(
+  to: Machine,
+  from: Machine,
+  path: ImportPath,
+  bundle: ProjectDataExport,
+  strategy: Strategy,
+  takeBack?: string[],
+) {
   tick();
-  const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
-  const input = () => importInputThrough(path, bundle, { remap, strategy });
+  const move = { from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) };
+  const remap = move.from === move.to ? [] : [move];
+  const input = () => importInputThrough(path, bundle, { remap, strategy, takeBack });
   const preview = to.store.previewProjectDataImport(input());
   const result = to.store.importProjectData(input());
   expect(result.updates).toEqual(preview.updates);
@@ -80,8 +91,8 @@ function record(m: Machine, decisions: string[] = [], nextStep?: string): string
 }
 
 /** Two machines that track one project and hold the same Session. */
-function pair(path: ImportPath, decisions: string[] = []) {
-  const a: Machine = { ...open(), projectId: "" };
+function pair(path: ImportPath, decisions: string[] = [], onDisk = false) {
+  const a: Machine = { ...open(onDisk), projectId: "" };
   a.projectId = a.store.addProject("Merge fixture", a.root).id;
   a.store.updateProject(a.projectId, { status: "tracked" });
   record(a, decisions);
@@ -125,7 +136,7 @@ const CANDIDATE = "SELECT status, completed_at, candidate_count FROM knowledge_c
 const REVIEW = "SELECT status, completed_at FROM agent_review_requests";
 
 describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
-  it("a verdict arrives without the citation of a request that did not come, and takes it once it does", () => {
+  it("a verdict arrives without the citation of a request the file lacks, and takes it once it comes", () => {
     const { a, b } = pair(path, ["First choice.", "Second choice."]);
     tick();
     const asked = a.store.requestAgentReview({ projectRoot: a.root });
@@ -161,7 +172,7 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
   });
 
   it.each(["processing", "failed"])(
-    "a decision and a candidate judged in a review still %s on the other machine can be put back here",
+    "a decision and a candidate judged in a review still %s on the other machine can be put back here, and stay so",
     (status) => {
       const { a, b } = pair(path, ["First choice.", "Second choice."]);
       submitCandidates(a, candidateRequest(a));
@@ -195,14 +206,19 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
       for (const { itemKind, id } of picked) {
         const input = { projectRoot: b.root, itemKind, itemId: id };
         tick();
-        // The other machine has the request: there it must be named.
-        expect(a.store.overturnAgentReview({ ...input, projectRoot: a.root })).toEqual({
-          outcome: "rejected",
-          reason: "decision_changed",
-          requestId,
+        // The request came with its verdicts, so on either machine it must be named.
+        for (const m of [a, b])
+          expect(m.store.overturnAgentReview({ ...input, projectRoot: m.root })).toEqual({
+            outcome: "rejected",
+            reason: "decision_changed",
+            requestId,
+          });
+        const named = { ...input, expectedRequestId: requestId };
+        expect(b.store.overturnAgentReview(named)).toMatchObject({ outcome: "agent_review_overturned" });
+        expect(b.store.overturnAgentReview(named)).toMatchObject({
+          outcome: "agent_review_overturned",
+          duplicate: true,
         });
-        expect(b.store.overturnAgentReview(input)).toMatchObject({ outcome: "agent_review_overturned" });
-        expect(b.store.overturnAgentReview(input)).toEqual({ outcome: "rejected", reason: "not_agent_reviewed" });
       }
       const state = `SELECT review_status AS state, reviewed_by, review_request_id FROM session_decisions
         WHERE text = 'First choice.' UNION ALL SELECT status, reviewed_by, review_request_id FROM knowledge_candidates`;
@@ -262,16 +278,18 @@ describe.each(IMPORT_PATHS)("requests in a %s import", (path) => {
     expect(bring(a, b, path, theirs, "newer-wins").changed).toBe(false);
   });
 
-  it("a candidate completes the request open here under either strategy, 1 ms before it was written", () => {
+  it("a candidate completes the request open here, 1 ms before it was written, when the file lacks the request", () => {
     const { a, b } = pair(path);
     const requestId = candidateRequest(a);
     shareRequests(a.db, b.db, "knowledge_candidate_requests");
     submitCandidates(a, requestId);
 
-    bring(b, a, path, file(a), "merge");
+    const without = file(a);
+    without.tables.knowledge_candidate_requests = [];
+    bring(b, a, path, without, "merge");
     const written = rows(b, "SELECT created_at FROM knowledge_candidates")[0]!.created_at as string;
     expect(rows(b, CANDIDATE)).toEqual([{ status: "completed", completed_at: before(written), candidate_count: 1 }]);
-    expect(bring(b, a, path, file(a), "merge").changed).toBe(false);
+    expect(bring(b, a, path, without, "merge").changed).toBe(false);
   });
 
   it("a file's judged review is completed unless it was cancelled", () => {
@@ -366,49 +384,245 @@ function working(path: ImportPath) {
   return { a, b };
 }
 
+const idOf = (m: Machine, table: string) => rows(m, `SELECT id FROM ${table}`)[0]!.id as string;
+
+const REQUESTS_OF_ITEMS = ["agent_review_requests", "outstanding_cleanup_requests", "knowledge_candidate_requests"];
+/** Of a project's file these two are absent, and of a full one the open ones are left where they are. */
+const NOT_CARRIED = ["report_synthesis_requests", "metadata_backfill_requests"];
+
 describe.each(IMPORT_PATHS)("open requests in a %s import", (path) => {
-  it("carries none of them nor what goes with one, and gives every row of the file a destination", () => {
+  it("come as work of another computer with every row of theirs, and give each row of the file a destination", () => {
     const { a, b } = working(path);
     const bundle = file(a);
     const preview = bring(b, a, path, bundle, "newer-wins");
-    expect(preview.openRequestsNotCarried).toEqual({
-      agent_review_requests: 1,
-      agent_review_submissions: 1,
-      agent_review_request_items: bundle.tables.agent_review_request_items.length,
-      knowledge_candidate_requests: 1,
-      outstanding_cleanup_requests: 1,
-      outstanding_cleanup_submissions: 1,
-      outstanding_cleanup_request_items: bundle.tables.outstanding_cleanup_request_items.length,
-      outstanding_cleanup_proposals: 1,
-      outstanding_cleanup_proposal_evidence: 1,
-      outstanding_item_events: bundle.tables.outstanding_item_events.filter((row) => row.cleanup_request_id).length,
-    });
-    expect(bundle.tables.outstanding_item_events.some((row) => row.cleanup_request_id)).toBe(true);
     expect(preview.conflictDetails).toEqual([]);
     const counted = [preview.additions, preview.updates, preview.skipped, preview.keptLocal, preview.conflicts];
     for (const [table, list] of TABLES_OF_A_FILE(bundle)) {
       const name = table as keyof typeof preview.additions;
-      const total = [...counted, preview.openRequestsNotCarried!].reduce((sum, counts) => sum + (counts[name] ?? 0), 0);
+      const total = counted.reduce((sum, counts) => sum + (counts[name] ?? 0), 0);
       // Items the import creates from a Session's summary are added beside the file's own.
-      expect(total, table).toBeGreaterThanOrEqual(list.length);
-      if (name !== "outstanding_items" && name !== "outstanding_item_events") expect(total, table).toBe(list.length);
+      if (name === "outstanding_items" || name === "outstanding_item_events")
+        expect(total, table).toBeGreaterThanOrEqual(list.length);
+      else expect(total, table).toBe(NOT_CARRIED.includes(table) ? 0 : list.length);
     }
+    for (const table of REQUESTS_OF_ITEMS)
+      expect(rows(b, `SELECT status FROM ${table}`), table).toEqual([{ status: "elsewhere" }]);
     expect(
       rows(b, "SELECT review_status, review_request_id FROM session_decisions WHERE reviewed_by = 'agent'"),
-    ).toEqual([{ review_status: "confirmed", review_request_id: null }]);
+    ).toEqual([{ review_status: "confirmed", review_request_id: bundle.tables.agent_review_requests[0]!.id }]);
+    for (const strategy of ["merge", "newer-wins"] as const)
+      expect(bring(b, a, path, bundle, strategy).changed).toBe(false);
   });
 
-  it("counts them by the file alone: the same for every database that reads it", () => {
+  it.each(["merge", "newer-wins"] as const)("what the other computer goes on to do arrives under %s", (strategy) => {
     const { a, b } = working(path);
-    const bundle = file(a);
-    const count = (m: Machine) => {
-      const move = { from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(m.root) };
-      const remap = move.from === move.to ? [] : [move];
-      return m.store.previewProjectDataImport(importInputThrough(path, bundle, { remap })).openRequestsNotCarried;
+    bring(b, a, path, file(a), "newer-wins");
+    const [review] = rows(a, "SELECT id FROM agent_review_requests");
+    const requestId = review!.id as string;
+    const items = a.store.getAgentReviewContext({ requestId });
+    if (items.outcome !== "agent_review_context") throw new Error(items.outcome);
+    tick();
+    a.store.submitAgentReviewVerdicts({
+      requestId,
+      idempotencyKey: "later-verdicts",
+      complete: true,
+      verdicts: items.items.map(({ itemKind, id }) => ({
+        itemKind: itemKind as "decision",
+        itemId: id,
+        verdict: "confirm" as const,
+        reason: "Fictional.",
+      })),
+    });
+    const later = bring(b, a, path, file(a), strategy);
+    const ofRequests = Object.entries(later.conflicts).filter(([table]) =>
+      /^(agent_review|outstanding_cl)/.test(table),
+    );
+    expect(ofRequests.filter(([, count]) => count > 0)).toEqual([]);
+    for (const sql of [REVIEW, "SELECT id, outcome, decided_at FROM agent_review_request_items ORDER BY id"])
+      expect(rows(b, sql)).toEqual(rows(a, sql));
+  });
+
+  it("a request both computers were left working on is finished here once their files conclude every item", () => {
+    const { a, b } = pair(path, ["First choice.", "Second choice."]);
+    for (const text of ["First step.", "Second step."]) record(a, [], text);
+    a.store.requestAgentReview({ projectRoot: a.root });
+    a.store.createOutstandingCleanupRequest({ projectId: a.projectId, idempotencyKey: "both" });
+    bring(b, a, path, file(a), "newer-wins");
+    for (const table of ["agent_review_requests", "outstanding_cleanup_requests"]) shareRequests(a.db, b.db, table);
+    const judged = (m: Machine, half: 0 | 1) => {
+      const review = m.store.getAgentReviewContext({ requestId: idOf(m, "agent_review_requests") });
+      const cleanup = m.store.getOutstandingCleanupContext({ requestId: idOf(m, "outstanding_cleanup_requests") });
+      if (review.outcome !== "agent_review_context") throw new Error(review.outcome);
+      if (cleanup.outcome !== "outstanding_cleanup_context") throw new Error(cleanup.outcome);
+      const split = <Item extends { id: string }>(items: readonly Item[]) => {
+        const sorted = [...items].sort((left, right) => (left.id < right.id ? -1 : 1));
+        return half === 0 ? sorted.slice(0, 1) : sorted.slice(1);
+      };
+      tick();
+      m.store.submitAgentReviewVerdicts({
+        requestId: review.request.id,
+        idempotencyKey: `half-review-${half}`,
+        verdicts: split(review.items).map(({ itemKind, id }) => ({
+          itemKind: itemKind as "decision",
+          itemId: id,
+          verdict: "confirm" as const,
+          reason: "Fictional.",
+        })),
+      });
+      m.store.submitOutstandingCleanupProposals({
+        requestId: cleanup.request.id,
+        idempotencyKey: `half-cleanup-${half}`,
+        examinedItemIds: split(cleanup.items.filter((item) => !item.examined)).map(({ id }) => id),
+        proposals: [],
+      });
     };
-    const empty: Machine = { ...open(), projectId: a.projectId };
-    expect(count(b)).toEqual(count(empty));
-    expect(count(a)).toEqual(count(empty));
+    judged(a, 0);
+    judged(b, 1);
+    const open = (m: Machine) => [
+      ...rows(m, "SELECT status FROM agent_review_requests"),
+      ...rows(m, "SELECT status FROM outstanding_cleanup_requests"),
+    ];
+    expect(open(a)).toEqual([{ status: "processing" }, { status: "pending" }]);
+    bring(a, b, path, file(b), "merge");
+    expect(open(a)).toEqual([{ status: "completed" }, { status: "completed" }]);
+    record(a, ["Another choice."], "Another step.");
+    expect(a.store.requestAgentReview({ projectRoot: a.root })).toMatchObject({ duplicate: false });
+    expect(a.store.createOutstandingCleanupRequest({ projectId: a.projectId, idempotencyKey: "after" }).outcome).toBe(
+      "outstanding_cleanup_request_created",
+    );
+  });
+
+  it("export into an empty database row for row, their events and evidence included", () => {
+    const { a, b } = working(path);
+    // Twice carried: from the computer that works on them, and from one that only holds them.
+    bring(b, a, path, file(a), "newer-wins");
+    for (const from of [a, b]) {
+      const sent = file(from);
+      const empty: Machine = { ...open(), projectId: a.projectId };
+      expect(bring(empty, from, path, sent, "merge").conflictDetails).toEqual([]);
+      const held = file(empty);
+      const own = (table: string, list: readonly ProjectDataRow[]) =>
+        list
+          .map((row) =>
+            REQUESTS_OF_ITEMS.includes(table) ? { ...row, status: "elsewhere", idempotency_key: "any" } : row,
+          )
+          .sort((left, right) => String(left.id).localeCompare(String(right.id)));
+      const tables = PROJECT_DATA_CARRIED_TABLES.filter(
+        (table) => /^(agent_review|outstanding|knowledge_candidate)/.test(table) || table === "session_decisions",
+      );
+      for (const table of tables) expect(own(table, held.tables[table]), table).toEqual(own(table, sent.tables[table]));
+      for (const table of [
+        "outstanding_cleanup_proposal_evidence",
+        "outstanding_cleanup_proposals",
+        "outstanding_cleanup_submissions",
+        "agent_review_submissions",
+      ] as const)
+        expect(held.tables[table].length, table).toBe(1);
+      expect(held.tables.outstanding_item_events.some((row) => row.cleanup_proposal_id !== null)).toBe(true);
+    }
+  });
+});
+
+const KEYS = `SELECT id, idempotency_key FROM agent_review_requests
+  UNION ALL SELECT id, idempotency_key FROM outstanding_cleanup_requests ORDER BY id`;
+
+describe.each(IMPORT_PATHS)("the key a request was made under, in a %s import", (path) => {
+  /** Each machine with one Session of its own work and a review and a cleanup of these keys. */
+  function asked(review: string, cleanup: string, onDisk = false) {
+    const { a, b } = pair(path, [], onDisk);
+    const ask = (m: Machine) => {
+      record(m, ["Fictional choice."], "Fictional step.");
+      tick();
+      const one = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: review });
+      const two = m.store.createOutstandingCleanupRequest({ projectId: m.projectId, idempotencyKey: cleanup });
+      if (!("request" in one) || !("request" in two)) throw new Error(`${one.outcome} ${two.outcome}`);
+      return {
+        one: one.request.id,
+        two: two.request.id,
+        duplicate: [one, two].some((r) => "duplicate" in r && r.duplicate),
+      };
+    };
+    return { a, b, ask };
+  }
+
+  it.each(["open", "cancelled"])("two computers used the same keys: both %s requests are on both", (state) => {
+    const { a, b, ask } = asked("review-1", "cleanup-1");
+    for (const m of [a, b]) {
+      const { one, two } = ask(m);
+      if (state === "open") continue;
+      tick();
+      m.store.cancelAgentReviewRequest(one);
+      m.store.cancelOutstandingCleanupRequest(two);
+    }
+    for (const [to, from] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      expect(bring(to, from, path, file(from), "merge").conflictDetails).toEqual([]);
+      expect(bring(to, from, path, file(from), "newer-wins").changed).toBe(false);
+    }
+    const ids = (m: Machine) => rows(m, KEYS).map(({ id }) => id);
+    expect(ids(a)).toHaveLength(4);
+    expect(ids(a)).toEqual(ids(b));
+  });
+
+  it.each(["00-key", "zz-key"])("%s stays with the computer that made it, whichever way the file came back", (key) => {
+    const { a, b, ask } = asked(key, key);
+    const { one, two } = ask(a);
+    const made = rows(a, KEYS);
+    expect(made.map(({ idempotency_key }) => idempotency_key)).toEqual([key, key]);
+    const sent = file(a);
+    bring(b, a, path, sent, "newer-wins");
+    expect(rows(b, KEYS)).toEqual(made.map(({ id }) => ({ id, idempotency_key: id })));
+    for (const back of [sent, file(b)]) {
+      const from = back === sent ? a : b;
+      expect(bring(a, from, path, back, "newer-wins").changed).toBe(false);
+    }
+    expect(rows(a, KEYS)).toEqual(made);
+    expect(a.store.requestAgentReview({ projectRoot: a.root, idempotencyKey: key })).toMatchObject({
+      request: { id: one },
+      duplicate: true,
+    });
+    expect(a.store.createOutstandingCleanupRequest({ projectId: a.projectId, idempotencyKey: key })).toMatchObject({
+      request: { id: two },
+      duplicate: true,
+    });
+
+    // The other computer does not know the key: the same call there is a request of its own.
+    expect(b.store.requestAgentReview({ projectRoot: b.root, idempotencyKey: key })).toMatchObject({
+      duplicate: false,
+    });
+  });
+
+  it("a key that is the id of the file's request is one conflict, and nothing is lost in silence", () => {
+    const { a, b, ask } = asked("review-1", "cleanup-1");
+    const { one } = ask(a);
+    record(b, ["Fictional choice."]);
+    b.store.requestAgentReview({ projectRoot: b.root, idempotencyKey: one });
+    const { conflictDetails } = bring(b, a, path, file(a), "newer-wins");
+    expect(conflictDetails.filter(({ table }) => table === "agent_review_requests")).toMatchObject([
+      { id: one, category: "unique" },
+    ]);
+  });
+
+  it("a project deleted and brought back from its own file takes the old key for a new request", () => {
+    const { a, ask } = asked("review-1", "cleanup-1", true);
+    const { one, two } = ask(a);
+    const kept = file(a);
+    a.store.deleteProject(a.projectId, "Merge fixture");
+    expect(rows(a, KEYS)).toEqual([]);
+    expect(bring(a, a, path, kept, "merge")).toMatchObject({ changed: false });
+    expect(rows(a, KEYS)).toEqual([]);
+    bring(a, a, path, kept, "merge", [a.projectId]);
+    a.store.updateProject(a.projectId, { status: "tracked" });
+    expect(rows(a, KEYS).map(({ id }) => id)).toEqual([one, two].sort());
+    expect(rows(a, "SELECT DISTINCT status FROM agent_review_requests")).toEqual([{ status: "elsewhere" }]);
+    expect(a.store.requestAgentReview({ projectRoot: a.root, idempotencyKey: "review-1" })).toMatchObject({
+      duplicate: false,
+    });
+    expect(
+      a.store.createOutstandingCleanupRequest({ projectId: a.projectId, idempotencyKey: "cleanup-1" }).outcome,
+    ).toBe("outstanding_cleanup_request_created");
   });
 });
 

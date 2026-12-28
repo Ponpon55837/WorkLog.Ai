@@ -58,6 +58,8 @@ function world69(): DatabaseSync {
     (88, 'file-rewrite-debt', 'fixture'),
     -- Migration 89 reads and indexes the links, which this fixture has not.
     (89, 'one-link-per-pair', 'fixture'),
+    -- Migration 90 widens a CHECK that an older schema has not.
+    (90, 'request-status-elsewhere', 'fixture'),
     -- Migration 91 puts triggers on tables and columns an older schema has not.
     (91, 'deletion-record', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });

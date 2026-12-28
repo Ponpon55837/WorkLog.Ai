@@ -237,12 +237,12 @@ const activeChains = (m: Machine) =>
      SELECT b.head, b.id FROM behind b JOIN knowledge k ON k.id = b.id WHERE k.status = 'active' AND b.head <> b.id`,
   );
 
-/** The finished requests of one computer: what a file of it carries. */
+/** The finished requests of one computer, without what each computer has for itself: the key and a count. */
 const finished = (m: Machine) =>
   new Map(
     REQUESTS.flatMap((table) =>
       rows(m, `SELECT * FROM ${table} WHERE status IN ('completed', 'cancelled')`).map((row) => {
-        const { walk_seq: _walk, ...stored } = row;
+        const { walk_seq: _walk, idempotency_key: _key, candidate_count: _count, ...stored } = row;
         return [`${table} ${row.id}`, stored] as const;
       }),
     ),

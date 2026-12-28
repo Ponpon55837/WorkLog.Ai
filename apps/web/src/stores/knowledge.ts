@@ -347,6 +347,11 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       ? (candidatesQuery.data.value.openRequests ?? [])
       : [],
   );
+  const elsewhereCandidateRequests = computed(() =>
+    candidatesQuery.data.value?.outcome === "knowledge_candidates"
+      ? (candidatesQuery.data.value.elsewhereRequests ?? [])
+      : [],
+  );
   const candidateBacklog = computed(() =>
     candidatesQuery.data.value?.outcome === "knowledge_candidates" ? (candidatesQuery.data.value.backlog ?? []) : [],
   );
@@ -562,6 +567,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     candidatesCheckedNothing,
     loadMoreCandidates: candidatePages.loadMore,
     openCandidateRequests,
+    elsewhereCandidateRequests,
     candidateBacklog,
     candidateRequesting,
     candidatesLoading,

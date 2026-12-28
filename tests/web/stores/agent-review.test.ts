@@ -29,12 +29,11 @@ function responder({ url, method }: StoreRequest): unknown {
         { projectId: "project-1", projectName: "Orchard", decisionCount: 2, candidateCount: 1, knowledgeCount: 2 },
       ],
     };
-  if (url.pathname === "/api/agent-review-requests" && method === "GET")
-    return {
-      outcome: "agent_review_requests",
-      requests: [{ ...request, status: requestStatus }],
-      pageInfo,
-    };
+  if (url.pathname === "/api/agent-review-requests" && method === "GET") {
+    const asked = url.searchParams.get("status") ?? requestStatus;
+    const requests = asked === requestStatus ? [{ ...request, status: requestStatus }] : [];
+    return { outcome: "agent_review_requests", requests, pageInfo };
+  }
   if (url.pathname === "/api/agent-review-requests" && method === "POST")
     return { outcome: "agent_review_request", request, duplicate: false };
   if (url.pathname === "/api/knowledge/candidates")
@@ -57,14 +56,14 @@ describe("agent review store", () => {
     store.setScope("project-1", "/work/orchard");
     store.setActive(true);
     await vi.waitFor(() => expect(store.requestLoaded).toBe(true));
-    expect(store.latestRequest?.id).toBe("review-1");
+    expect(store.shownRequest?.id).toBe("review-1");
     expect(store.hasOpenRequest).toBe(true);
     expect(harness.calls.some((call) => call.url.search === "?projectId=project-1&page=1&pageSize=1")).toBe(true);
 
     requestStatus = "cancelled";
     store.setScope("project-1", "/work/orchard");
     await store.createRequest("project-1");
-    await vi.waitFor(() => expect(store.latestRequest).toBeUndefined());
+    await vi.waitFor(() => expect(store.shownRequest).toBeUndefined());
   });
 
   it("keeps the latest completed request apart from a newer open one", async () => {
@@ -78,8 +77,30 @@ describe("agent review store", () => {
     store.setScope("project-1", "/work/orchard");
     store.setActive(true);
     await vi.waitFor(() => expect(store.latestCompletedRequest?.id).toBe("review-0"));
-    expect(store.latestRequest?.id).toBe("review-1");
+    expect(store.shownRequest?.id).toBe("review-1");
     expect(store.latestCompletedRequest?.knowledgePages).toEqual([]);
+  });
+
+  it("shows the request this computer can work on, not a newer one of another computer", async () => {
+    const newer = { ...request, id: "review-2", status: "elsewhere", requestedAt: "2026-10-02T00:00:00Z" };
+    let workable: object[] = [request];
+    harness.setResponder((input) => {
+      if (input.url.pathname !== "/api/agent-review-requests" || input.method !== "GET") return responder(input);
+      const status = input.url.searchParams.get("status");
+      const requests = status === null ? [newer] : status === "pending" ? workable : [];
+      return { outcome: "agent_review_requests", requests, pageInfo };
+    });
+    const store = useAgentReviewStore();
+    store.setScope("project-1", "/work/orchard");
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.requestLoaded).toBe(true));
+    expect(store.shownRequest?.id).toBe("review-1");
+    expect(store.hasOpenRequest).toBe(true);
+
+    workable = [];
+    await store.cancelRequest("review-1");
+    await vi.waitFor(() => expect(store.shownRequest?.id).toBe("review-2"));
+    expect(store.hasOpenRequest).toBe(false);
   });
 
   it("does not query a single project's latest request without one", async () => {

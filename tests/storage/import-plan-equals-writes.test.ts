@@ -88,7 +88,7 @@ describe("the open request of a scope", () => {
     expect(b.db.prepare(`SELECT status FROM ${table} WHERE id = 'again'`).get()).toEqual({ status: "cancelled" });
   });
 
-  it("an open request keeps its own state: the file's open copy is not carried", () => {
+  it("an open request keeps its own state under the file's open copy of it", () => {
     const { a, b, file, input } = pair();
     put(b, REVIEW, "r", "pending", 1);
     put(a, REVIEW, "r", "processing", 9);
@@ -114,19 +114,22 @@ describe("the open request of a scope", () => {
     bundle.tables[REVIEW].unshift(second(bundle));
     expect(refusals(b.store.importProjectData(input(bundle)), REVIEW)).toEqual([]);
     expect(b.db.prepare(`SELECT id, status FROM ${REVIEW} ORDER BY id`).all()).toEqual([
+      { id: "new", status: "elsewhere" },
       { id: "stored", status: "cancelled" },
     ]);
   });
 
-  it("a held scope is left alone: neither open request of the file is carried, and both are counted", () => {
+  it("a held scope is left alone: neither open request of the file is open here", () => {
     const { a, b, file, input } = pair();
     put(b, REVIEW, "r", "pending", 1);
     put(a, REVIEW, "r", "processing", 9);
     const bundle = file();
     bundle.tables[REVIEW].push(second(bundle));
-    const result = b.store.importProjectData(input(bundle));
-    expect(refusals(result, REVIEW)).toEqual([]);
-    expect(result.openRequestsNotCarried).toEqual({ [REVIEW]: 2 });
+    expect(refusals(b.store.importProjectData(input(bundle)), REVIEW)).toEqual([]);
+    expect(b.db.prepare(`SELECT id, status FROM ${REVIEW} ORDER BY id`).all()).toEqual([
+      { id: "new", status: "elsewhere" },
+      { id: "r", status: "pending" },
+    ]);
   });
 });
 

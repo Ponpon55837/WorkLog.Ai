@@ -93,6 +93,12 @@ function request(m: Machine, kind: Kind): string {
 const rowsOf = (m: Machine, kind: Kind) =>
   m.db.prepare(`SELECT * FROM ${kind.table} ORDER BY id`).all() as unknown as ProjectDataRow[];
 
+/** The requests of the file that this computer now holds as another's work. */
+const elsewhereOf = (m: Machine, kind: Kind) =>
+  rowsOf(m, kind)
+    .filter((row) => row.status === "elsewhere")
+    .map((row) => row.id);
+
 const openOf = (m: Machine, kind: Kind) =>
   rowsOf(m, kind).filter((row) => kind.open.includes(String(row.status) as never));
 
@@ -129,16 +135,16 @@ describe.each(KINDS)("one open request of $table per scope across an import", (k
     const file = fileOf(a);
     const imported = load(b, a, path, file);
     expect(imported.conflicts[kind.table]).toBe(0);
-    // The new request is still open where the file was written, so only the cancellation arrives.
+    // The new request is still open where the file was written, so it is not open here.
     expect(openOf(b, kind)).toEqual([]);
-    expect(rowsOf(b, kind).map((row) => row.id)).toEqual([first]);
-    expect(second).not.toBe(first);
+    expect(rowsOf(b, kind).find((row) => row.id === first)?.status).toBe("cancelled");
+    expect(elsewhereOf(b, kind)).toEqual([second]);
     const after = rowsOf(b, kind);
     expect(load(b, a, path, file).changed).toBe(false);
     expect(rowsOf(b, kind)).toEqual(after);
   });
 
-  it.each(IMPORT_PATHS)("keeps the local open request and leaves the other one of the file (%s)", (path) => {
+  it.each(IMPORT_PATHS)("keeps the local open request beside the other one of the file (%s)", (path) => {
     const a = machine();
     finalize(a);
     request(a, kind);
@@ -150,18 +156,18 @@ describe.each(KINDS)("one open request of $table per scope across an import", (k
     requests[0] = { ...requests[0]!, id: "other-request", idempotency_key: "other-request" };
     const result = load(b, a, path, file);
     expect(result.conflictGroups.filter((group) => group.table === kind.table)).toEqual([]);
-    expect(result.openRequestsNotCarried?.[kind.table]).toBe(1);
     expect(openOf(b, kind)).toHaveLength(1);
+    expect(elsewhereOf(b, kind)).toEqual(["other-request"]);
   });
 
-  it.each(IMPORT_PATHS)("carries neither of the two open requests of a file (%s)", (path) => {
+  it.each(IMPORT_PATHS)("opens neither of the two open requests of a file (%s)", (path) => {
     const a = machine();
     finalize(a);
-    request(a, kind);
+    const first = request(a, kind);
     const target = machine(a.projectId);
     const result = load(target, a, path, withExtraRequest(fileOf(a), kind));
     expect(result.conflictGroups.filter((group) => group.table === kind.table)).toEqual([]);
-    expect(result.openRequestsNotCarried?.[kind.table]).toBe(2);
-    expect(rowsOf(target, kind)).toEqual([]);
+    expect(openOf(target, kind)).toEqual([]);
+    expect(elsewhereOf(target, kind)).toEqual([first, "extra-request"].sort());
   });
 });

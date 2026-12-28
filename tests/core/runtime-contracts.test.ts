@@ -58,7 +58,14 @@ describe("core runtime contracts", () => {
     expect(HANDOFF_IMPORT_DECISIONS).toEqual(["eligible", "excluded", "already_imported", "error"]);
     expect(SESSION_SUMMARY_UPDATE_MODES).toEqual(["replace", "append"]);
     expect(WORK_SUMMARY_UPDATE_MODES).toEqual(["replace", "patch"]);
-    expect(KNOWLEDGE_CANDIDATE_REQUEST_STATUSES).toEqual(["pending", "processing", "completed", "failed", "cancelled"]);
+    expect(KNOWLEDGE_CANDIDATE_REQUEST_STATUSES).toEqual([
+      "pending",
+      "processing",
+      "completed",
+      "failed",
+      "cancelled",
+      "elsewhere",
+    ]);
     expect(PROJECT_DATA_TABLES).toContain("sessions");
   });
 });

@@ -160,6 +160,7 @@ import {
 } from "./agent-resources.js";
 import {
   agentReviewContract,
+  elsewhereRequestContract,
   finalizeClosingContract,
   outstandingClosingContract,
   privateSelectionContract,
@@ -1083,7 +1084,8 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_outstanding_cleanup_requests", {
     title: "List outstanding cleanup requests",
     description:
-      "Read Web-created cleanup requests for tracked projects, newest first, optionally of one status. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every request that stays in the list is listed exactly once; there is no total. projectRoot or projectId (not both; policy-gated) scopes the read to one project, named once as project { id, name } instead of on every request. Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly.",
+      "Read Web-created cleanup requests for tracked projects, newest first, optionally of one status. Each page is filled up to the answer's size (about 24,000 characters), so its request count varies; limit caps it lower. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every request that stays in the list is listed exactly once; there is no total. projectRoot or projectId (not both; policy-gated) scopes the read to one project, named once as project { id, name } instead of on every request. Process pending requests with work_get_outstanding_cleanup_context, not historical item status updates. Non-tracked scopes skip quietly. " +
+      elsewhereRequestContract,
     inputShape: mcpOutstandingCleanupRequestQuerySchemaBase.shape,
     schema: mcpOutstandingCleanupRequestQuerySchema,
     annotations: READ_ONLY,
@@ -1718,6 +1720,8 @@ export function createWorkIntelligenceMcpServer(
     title: "Get Knowledge candidate context",
     description:
       "Start processing a Knowledge candidate request (the newest open one of projectRoot, or requestId) and return its source Sessions within one answer (about 24,000 characters): each Session's stored item counts (sections), as much of workSummary (decisions, then outcomes, then nextSteps) as its share holds, or the start of its summary when all three are empty, and hasHandoff. A Session marked truncated is incomplete: read it in full with work_get_session (view handoff, also for scope and verification) before proposing candidates from it. unlistedSessionCount and unavailableSessionCount (voided) count the sources not shown. Plus existingKnowledge: titles by status (active, archived, rejected, proposed) and kind, with rejected candidates and those still proposed from earlier requests, so proposals neither repeat nor revive them. Failed or interrupted requests can be processed again; when the database is busy, call once again as is. " +
+      elsewhereRequestContract +
+      " " +
       implementationDetail,
     inputShape: knowledgeCandidateContextQuerySchemaBase.shape,
     schema: knowledgeCandidateContextQuerySchema,

@@ -9,6 +9,7 @@ import type {
   AgentReviewPendingProject,
   AgentReviewRequest,
   AgentReviewRequestListResult,
+  AgentReviewRequestQuery,
   CreateAgentReviewRequestInput,
   KnowledgeCandidate,
   KnowledgeCandidateListResult,
@@ -23,7 +24,21 @@ import { t } from "../i18n";
 
 export type AgentReviewListFilter = "pending" | "agent";
 
-const OPEN_STATUSES: readonly AgentReviewRequest["status"][] = openRequestStatuses("agent_review_requests");
+/** The requests this computer can work on, newest first: one page of each of their statuses. */
+async function listOpenRequests(
+  page: Omit<AgentReviewRequestQuery, "status">,
+  signal: AbortSignal,
+): Promise<AgentReviewRequest[]> {
+  const { client } = useApi();
+  const lists = await Promise.all(
+    openRequestStatuses("agent_review_requests").map((status) =>
+      client.listAgentReviewRequests({ ...page, status }, signal),
+    ),
+  );
+  return lists
+    .flatMap((list) => (list.outcome === "agent_review_requests" ? list.requests : []))
+    .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt));
+}
 
 export const useAgentReviewStore = defineStore("agent-review", () => {
   const queryCache = useQueryCache();
@@ -34,24 +49,22 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
   const projectRoot = ref<string | undefined>();
   const createKeys = new Map<string, string>();
 
-  const requestsQuery = useQuery<AgentReviewRequestListResult>({
+  const latestQuery = useQuery<AgentReviewRequestListResult>({
     key: () => [...queryKeys.agentReview.requests, { projectId: projectId.value }],
     enabled: () => active.value && Boolean(projectId.value),
     query: ({ signal }) =>
       useApi().client.listAgentReviewRequests({ projectId: projectId.value, page: 1, pageSize: 1 }, signal),
   });
+  // Asked for by itself: the project's newest request can be another computer's, or finished there.
+  const openRequestQuery = useQuery<AgentReviewRequest[]>({
+    key: () => [...queryKeys.agentReview.requests, "open", { projectId: projectId.value }],
+    enabled: () => active.value && Boolean(projectId.value),
+    query: ({ signal }) => listOpenRequests({ projectId: projectId.value, page: 1, pageSize: 1 }, signal),
+  });
   const openRequestsQuery = useQuery<AgentReviewRequest[]>({
     key: () => [...queryKeys.agentReview.requests, "open", "with-failed"],
     enabled: active,
-    query: async ({ signal }) => {
-      const { client } = useApi();
-      const lists = await Promise.all(
-        OPEN_STATUSES.map((status) => client.listAgentReviewRequests({ status, page: 1, pageSize: 20 }, signal)),
-      );
-      return lists
-        .flatMap((list) => (list.outcome === "agent_review_requests" ? list.requests : []))
-        .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt));
-    },
+    query: ({ signal }) => listOpenRequests({ page: 1, pageSize: 20 }, signal),
   });
   const pendingQuery = useQuery<AgentReviewPendingListResult>({
     key: () => queryKeys.agentReview.pending,
@@ -128,8 +141,13 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     },
   });
 
-  const latestRequest = computed<AgentReviewRequest | undefined>(() => {
-    const result = requestsQuery.data.value;
+  const openRequest = computed(() =>
+    openRequestQuery.data.value?.find((request) => request.projectId === projectId.value),
+  );
+  /** The request this computer can work on, else the newest one unless it was cancelled. */
+  const shownRequest = computed<AgentReviewRequest | undefined>(() => {
+    if (openRequest.value) return openRequest.value;
+    const result = latestQuery.data.value;
     const request = result?.outcome === "agent_review_requests" ? result.requests[0] : undefined;
     return request && request.projectId === projectId.value && request.status !== "cancelled" ? request : undefined;
   });
@@ -138,9 +156,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     const request = result?.outcome === "agent_review_requests" ? result.requests[0] : undefined;
     return request && request.projectId === projectId.value && request.status === "completed" ? request : undefined;
   });
-  const hasOpenRequest = computed(() =>
-    Boolean(latestRequest.value && OPEN_STATUSES.includes(latestRequest.value.status)),
-  );
+  const hasOpenRequest = computed(() => openRequest.value !== undefined);
   const openRequests = computed(() => openRequestsQuery.data.value ?? []);
   const openRequestsLoaded = computed(() => openRequestsQuery.data.value !== undefined);
   const pendingProjects = computed<AgentReviewPendingProject[]>(() => pendingQuery.data.value?.projects ?? []);
@@ -153,11 +169,14 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
   const pendingError = computed(() =>
     pendingQuery.error.value ? errorMessage(pendingQuery.error.value, t("knowledge.couldNotLoadAgentReview")) : "",
   );
-  const requestLoaded = computed(() => requestsQuery.data.value !== undefined);
-  const requestError = computed(() =>
-    requestsQuery.error.value ? errorMessage(requestsQuery.error.value, t("knowledge.couldNotLoadAgentReview")) : "",
+  const requestLoaded = computed(
+    () => latestQuery.data.value !== undefined && openRequestQuery.data.value !== undefined,
   );
-  const skipped = computed(() => requestsQuery.data.value?.outcome === "skipped");
+  const requestError = computed(() => {
+    const error = latestQuery.error.value ?? openRequestQuery.error.value;
+    return error ? errorMessage(error, t("knowledge.couldNotLoadAgentReview")) : "";
+  });
+  const skipped = computed(() => latestQuery.data.value?.outcome === "skipped");
   const reviewedCandidates = computed<KnowledgeCandidate[]>(() =>
     reviewedCandidatesQuery.data.value?.outcome === "knowledge_candidates"
       ? [...reviewedCandidatesQuery.data.value.items, ...reviewedCandidatePages.more.value]
@@ -258,7 +277,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     filter,
     projectId,
     projectRoot,
-    latestRequest,
+    shownRequest,
     latestCompletedRequest,
     hasOpenRequest,
     openRequests,

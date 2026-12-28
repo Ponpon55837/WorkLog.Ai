@@ -24,7 +24,7 @@ const projectId = defineModel<string>("projectId", { required: true });
 
 const reviewStore = useAgentReviewStore();
 const {
-  latestRequest,
+  shownRequest,
   latestCompletedRequest,
   hasOpenRequest,
   openRequests,
@@ -62,8 +62,9 @@ const disabledReason = computed(() => {
   return undefined;
 });
 const statusMessage = computed(() => {
-  const status = latestRequest.value?.status;
+  const status = shownRequest.value?.status;
   if (status === "failed") return t("knowledge.agentReviewFailedMessage");
+  if (status === "elsewhere") return t("common.requestElsewhereMessage");
   return status === "completed" ? t("knowledge.agentReviewDoneMessage") : t("knowledge.agentReviewOpenMessage");
 });
 const pageRows = computed(() => {
@@ -199,26 +200,23 @@ function totalsText(request: AgentReviewRequest): string {
       </ul>
     </div>
     <div
-      v-if="selectedProject && latestRequest"
+      v-if="selectedProject && shownRequest"
       class="agent-review-request__status"
       data-testid="agent-review-request-status"
     >
       <AgentHandoffNotice
-        :status="agentReviewRequestVisual[latestRequest.status]"
+        :status="agentReviewRequestVisual[shownRequest.status]"
         :message="statusMessage"
         :command="hasOpenRequest ? t('knowledge.agentReviewCommand') : undefined"
         :cancel-label="hasOpenRequest ? t('knowledge.agentReviewCancelConfirm') : undefined"
-        @cancel="cancelRequest(latestRequest.id)"
+        @cancel="cancelRequest(shownRequest.id)"
       >
-        <p class="agent-review-request__line">{{ snapshotText(latestRequest) }} · {{ totalsText(latestRequest) }}</p>
-        <p
-          v-if="latestRequest.status === 'failed' && latestRequest.failureReason"
-          class="agent-review-request__failure"
-        >
-          {{ t("knowledge.agentReviewFailed", { reason: latestRequest.failureReason }) }}
+        <p class="agent-review-request__line">{{ snapshotText(shownRequest) }} · {{ totalsText(shownRequest) }}</p>
+        <p v-if="shownRequest.status === 'failed' && shownRequest.failureReason" class="agent-review-request__failure">
+          {{ t("knowledge.agentReviewFailed", { reason: shownRequest.failureReason }) }}
         </p>
-        <p v-if="latestRequest.omittedCount > 0" class="agent-review-request__line">
-          {{ t("knowledge.agentReviewOmitted", { count: latestRequest.omittedCount }) }}
+        <p v-if="shownRequest.omittedCount > 0" class="agent-review-request__line">
+          {{ t("knowledge.agentReviewOmitted", { count: shownRequest.omittedCount }) }}
         </p>
       </AgentHandoffNotice>
     </div>
