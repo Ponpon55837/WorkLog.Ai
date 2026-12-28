@@ -1,5 +1,5 @@
 // Every history of at most N steps over two computers and an empty one, for each rule of what a key an import brings
-// becomes (#659). Breadth first over whole states, so the first history that breaks a claim is a shortest one.
+// becomes (#659). The design made after it is in design.mjs.
 //
 //   node docs/experiments/import-keys/model.mjs [steps=6]
 //
@@ -7,16 +7,15 @@
 // deleted rows, and the calls made. Work a is done on A, work b on B; both Agents choose the key "k". Work a can also
 // be finished on another computer, which is what the documentation offers for a start record.
 
-import { performance } from "node:perf_hooks";
+import { report } from "./search.mjs";
 
 const KEY = "k";
 const COMPUTERS = ["A", "B", "C"];
 const HOME = { a: "A", b: "B" };
 /** Every call there is: a on any computer, b at home, each as a start or as a finish. */
-const CALLS = [
-  ...COMPUTERS.map((computer) => ({ work: "a", computer })),
-  { work: "b", computer: HOME.b },
-].flatMap((call) => [true, false].map((open) => ({ ...call, open })));
+const CALLS = [...COMPUTERS.map((computer) => ({ work: "a", computer })), { work: "b", computer: HOME.b }].flatMap(
+  (call) => [true, false].map((open) => ({ ...call, open })),
+);
 
 /** What the rules differ in; everything else of the model is one code path. */
 const RULES = {
@@ -227,47 +226,17 @@ function orderMatters(rule, { databases: { A, B } }) {
   return inOrder(A, B) !== inOrder(B, A);
 }
 
-function explore(rule, projects, limit) {
-  const start = { databases: { A: emptyDatabase(), B: emptyDatabase(), C: emptyDatabase() }, calls: [] };
-  const seen = new Set([JSON.stringify(start)]);
-  const broken = new Map();
-  let transitions = 0;
-  const note = (claim, path) => {
-    const known = broken.get(claim);
-    if (known) known.count += 1;
-    else broken.set(claim, { count: 1, path });
-  };
-  let frontier = [{ state: start, path: [] }];
-  for (let step = 1; step <= limit; step += 1) {
-    const next = [];
-    for (const { state, path } of frontier) {
-      for (const [label, after, claims] of steps(rule, projects, state)) {
-        transitions += 1;
-        const taken = [...path, label];
-        for (const claim of claims) note(claim, taken);
-        const key = JSON.stringify(after);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        if (orderMatters(rule, after)) note("import order changes the rows", taken);
-        if (step < limit) next.push({ state: after, path: taken });
-      }
-    }
-    frontier = next;
-  }
-  return { states: seen.size, transitions, broken };
-}
-
 const limit = Number(process.argv[2] ?? 6);
 for (const [where, projects] of [
   ["one project", { a: "p", b: "p" }],
   ["two projects", { a: "p", b: "q" }],
 ]) {
   for (const [name, rule] of Object.entries(RULES)) {
-    const began = performance.now();
-    const { states, transitions, broken } = explore(rule, projects, limit);
-    const seconds = ((performance.now() - began) / 1000).toFixed(1);
-    console.log(`\n${where} | ${name} | steps ${limit}, states ${states}, transitions ${transitions}, ${seconds}s`);
-    if (broken.size === 0) console.log("  0 broken");
-    for (const [claim, { count, path }] of broken) console.log(`  ${claim}: ${count}  shortest: ${path.join("; ")}`);
+    const model = {
+      start: { databases: { A: emptyDatabase(), B: emptyDatabase(), C: emptyDatabase() }, calls: [] },
+      steps: (state) => steps(rule, projects, state),
+      claimsOf: (state) => (orderMatters(rule, state) ? ["import order changes the rows"] : []),
+    };
+    report(`${where} | ${name}`, model, limit);
   }
 }
