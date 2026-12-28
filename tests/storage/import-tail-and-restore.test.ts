@@ -8,7 +8,6 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
-import { shareRequests } from "../helpers/shared-request.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -244,69 +243,6 @@ describe("restoring a replaced item", () => {
     record(a, "Outside", first);
 
     expect([knowledge(a, first).status, knowledge(a, second).status]).toEqual(["archived", "archived"]);
-  });
-});
-
-describe("completing a report request by an imported summary", () => {
-  it.each(IMPORT_PATHS)("dates a request cancelled here by the summary (%s)", (path) => {
-    const a = machine();
-    tick();
-    a.store.finalizeSession({
-      projectRoot: a.root,
-      idempotencyKey: `tail-${(keys += 1)}`,
-      title: "Fictional Session",
-      summary: "Fictional summary.",
-    });
-    const request = a.store.createReportSynthesisRequest({
-      period: "day",
-      date: "2030-01-01",
-      projectId: a.projectId,
-      idempotencyKey: "tail-report",
-    });
-    if (request.outcome !== "report_synthesis_request") throw new Error(request.outcome);
-    const b = machine(a.projectId);
-    load(b, a, path);
-    shareRequests(a.db, b.db, "report_synthesis_requests");
-    tick();
-    b.store.cancelReportSynthesisRequest(request.request.id);
-    const cancelledAt = new Date().toISOString();
-    const context = a.store.getReportSynthesisContext({ requestId: request.request.id });
-    if (context.outcome !== "report_context") throw new Error(context.outcome);
-    tick();
-    const saved = a.store.saveReportSummary({
-      requestId: request.request.id,
-      title: "Fictional report",
-      executiveSummary: "A fictional day.",
-      highlights: [],
-      risks: [],
-      decisions: [],
-      nextSteps: [],
-      sourceSessionIds: context.sessions.map((session) => session.id),
-      generatedByAgent: "claude",
-      promptVersion: "report-synthesis-v2",
-    });
-    expect(saved.outcome).toBe("report_summary_saved");
-    tick();
-    const remap = [{ from: canonicalizeProjectRoot(a.root), to: canonicalizeProjectRoot(b.root) }];
-    b.store.importProjectData(importInputThrough(path, fileOf(a), { remap }));
-
-    // The default strategy changes no row, so the completion is the one the summary proves: 1 ms before it, so that it
-    // ranks before every real completion, and not the time of the cancellation.
-    const completed = b.db
-      .prepare(
-        `SELECT r.status, r.completed_at AS at, s.created_at AS written FROM report_synthesis_requests r
-         JOIN report_summaries s ON s.request_id = r.id`,
-      )
-      .get() as { status: string; at: string; written: string };
-    expect(completed.status).toBe("completed");
-    expect(completed.at).toBe(new Date(Date.parse(completed.written) - 1).toISOString());
-    expect(completed.at).not.toBe(cancelledAt);
-
-    // `newer-wins` takes the file's row, which carries the real completion.
-    b.store.importProjectData(importInputThrough(path, fileOf(a), { remap, strategy: "newer-wins" }));
-    expect(b.db.prepare("SELECT completed_at AS at FROM report_synthesis_requests").get()).toEqual({
-      at: completed.written,
-    });
   });
 });
 

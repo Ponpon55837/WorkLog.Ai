@@ -177,17 +177,12 @@ function standsAlike(theirs: PlacedRow, ours: PlacedRow | undefined): boolean {
 }
 
 /** The k-th deleted row of some words, in place order, gives way to the k-th row of those words the file adds. */
-function repoint(
-  plan: DecisionSetPlan,
-  deleted: readonly LocalDecision[],
-  added: readonly SideRow[],
-  filePreferenceIds: ReadonlySet<string>,
-): void {
+function repoint(plan: DecisionSetPlan, deleted: readonly LocalDecision[], added: readonly SideRow[]): void {
   const gone = grouped(deleted, (row) => row.text);
   const places = added.map((row) => ({ id: row.id, ...plan.place.get(row.id)! }));
   for (const { id, text } of places.sort((left, right) => left.position - right.position)) {
     const from = gone.get(text)?.shift();
-    if (from && !filePreferenceIds.has(id)) plan.repoints.push({ from: from.id, to: id });
+    if (from) plan.repoints.push({ from: from.id, to: id });
   }
 }
 
@@ -233,7 +228,6 @@ export function planDecisionSets(
   sessions: readonly PlannedSession[],
   lists: SessionLists,
   issueOf: (row: ProjectDataRow) => string | undefined,
-  filePreferenceIds: ReadonlySet<string>,
 ): DecisionSetPlan {
   const plan = emptyDecisionSets();
   const fileRows = grouped(importedRows, (row) => String(row.session_id));
@@ -325,7 +319,6 @@ export function planDecisionSets(
       plan,
       deleted,
       stays.filter((entry) => !entry.local && place.get(entry.id)!.retiredAt === null),
-      filePreferenceIds,
     );
   }
   return plan;

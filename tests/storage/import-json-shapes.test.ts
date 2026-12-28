@@ -5,10 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   PROJECT_DATA_EXPORT_COLUMNS,
-  PROJECT_DATA_TABLES,
+  PROJECT_DATA_CARRIED_TABLES,
   type ProjectDataExport,
   type ProjectDataRow,
-  type ProjectDataTable,
+  type ProjectDataCarriedTable,
 } from "../../packages/core/src/index.js";
 import { projectDataColumnDefaults } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError } from "../../packages/storage/src/index.js";
@@ -75,13 +75,9 @@ const PAGE_SECTIONS: ColumnCase = {
   refused: ["5", "{}", "null", '[{"heading":"a"}]', '[{"heading":"a","content":"a","sourceSessionIds":"a"}]'],
   taken: ["[]", JSON.stringify([{ heading: "a".repeat(500), content: "a", sourceSessionIds: ["a"], retired: 5 }])],
 };
-const REPORT_BLOCKS: ColumnCase = {
-  refused: ["5", "{}", "null", '["a"]', '[{"title":"a","detail":"a"}]', '[{"title":"a","sourceSessionIds":[]}]'],
-  taken: ["[]", JSON.stringify([{ title: "a".repeat(500), detail: "", sourceSessionIds: [], retired: 5 }])],
-};
 const nullable = (values: ColumnCase): ColumnCase => ({ ...values, taken: [...values.taken, "null"] });
 
-const CASES: Partial<Record<ProjectDataTable, Record<string, ColumnCase>>> = {
+const CASES: Partial<Record<ProjectDataCarriedTable, Record<string, ColumnCase>>> = {
   sessions: {
     work_summary_json: WORK_SUMMARY,
     changed_files_json: { refused: ["5", "{}", '"a"'], taken: ["[]", "null", '["a",5,{"a":1}]'] },
@@ -141,24 +137,6 @@ const CASES: Partial<Record<ProjectDataTable, Record<string, ColumnCase>>> = {
     applies_to_json: APPLIES_TO,
     overlaps_json: { refused: ["5", "{}", "null", '["a"]'], taken: ["[]"] },
   },
-  report_synthesis_requests: {
-    calendar_json: { refused: ["5", "{}", "null", "[]", '["a"]'], taken: [] },
-    source_session_ids_json: TEXT_LIST,
-  },
-  report_presentations: {
-    state_json: { refused: ["5", "[]", "{}", "null", '{"hidden":[],"pinned":"a","overrides":[]}'], taken: [] },
-  },
-  report_summaries: {
-    themes_json: REPORT_BLOCKS,
-    highlights_json: REPORT_BLOCKS,
-    verification_json: REPORT_BLOCKS,
-    comparison_json: REPORT_BLOCKS,
-    risks_json: REPORT_BLOCKS,
-    decisions_json: REPORT_BLOCKS,
-    next_steps_json: REPORT_BLOCKS,
-    source_session_ids_json: TEXT_LIST,
-  },
-  metadata_backfill_requests: { source_session_ids_json: TEXT_LIST },
   agent_review_requests: {
     completion_pages_json: {
       refused: ["5", "{}", '["a"]', '[{"slug":"a","title":"a"}]', '[{"slug":"a","title":5,"reasons":[]}]'],
@@ -187,7 +165,7 @@ const REQUIRED = "agent_review_submissions.results_json";
 const COLUMNS = Object.entries(CASES).flatMap(([table, columns]) =>
   Object.entries(columns).map(([column, values]) => ({
     place: `${table}.${column}`,
-    table: table as ProjectDataTable,
+    table: table as ProjectDataCarriedTable,
     column,
     ...values,
   })),
@@ -203,13 +181,13 @@ function open(): WorkIntelligenceStore {
   return store;
 }
 
-function rowsOf(bundle: ProjectDataExport, table: ProjectDataTable): ProjectDataRow[] {
+function rowsOf(bundle: ProjectDataExport, table: ProjectDataCarriedTable): ProjectDataRow[] {
   return bundle.tables[table];
 }
 
 /** The file with one value in the table's last row, so that a check of the first row alone does not see it. */
 function withLast(
-  table: ProjectDataTable,
+  table: ProjectDataCarriedTable,
   column: string,
   value: string,
 ): { bundle: ProjectDataExport; index: number } {
@@ -253,7 +231,7 @@ afterAll(() => {
 
 describe("the shape of every JSON column of an import (#659)", () => {
   it("has a case for each exported JSON column, and a row to put it in", () => {
-    const exported = PROJECT_DATA_TABLES.flatMap((table) =>
+    const exported = PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
       PROJECT_DATA_EXPORT_COLUMNS[table].filter((column) => column.endsWith("_json")).map((column) => [table, column]),
     );
     expect(COLUMNS.map(({ table, column }) => [table, column]).sort()).toEqual(exported.sort());
@@ -291,7 +269,7 @@ describe("the shape of every JSON column of an import (#659)", () => {
     const most = Math.max(...COLUMNS.map(({ taken }) => taken.length));
     for (let turn = 0; turn < most; turn += 1) {
       const bundle = structuredClone(world);
-      const placed: Array<{ table: ProjectDataTable; id: string; column: string; value: string }> = [];
+      const placed: Array<{ table: ProjectDataCarriedTable; id: string; column: string; value: string }> = [];
       for (const { place, table, column, taken } of COLUMNS) {
         const value = taken[turn];
         if (value === undefined) continue;
@@ -327,7 +305,7 @@ describe("the shape of every JSON column of an import (#659)", () => {
 describe("no file of an earlier version is refused for a shape (#659)", () => {
   it.each(EXPORT_FILES)("takes every row of %s", (file) => {
     const bundle = JSON.parse(readFileSync(join(FIXTURES, file), "utf8")) as ProjectDataExport;
-    const issues = PROJECT_DATA_TABLES.flatMap((table) =>
+    const issues = PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
       (bundle.tables[table] ?? []).map((row) => jsonShapeIssue(table, row)?.column),
     ).filter(Boolean);
     expect(issues).toEqual([]);
@@ -346,7 +324,7 @@ describe("no file of an earlier version is refused for a shape (#659)", () => {
     );
     const issues: unknown[] = [];
     let checked = 0;
-    for (const table of PROJECT_DATA_TABLES.filter((name) => present.has(name)))
+    for (const table of PROJECT_DATA_CARRIED_TABLES.filter((name) => present.has(name)))
       for (const row of db.prepare(`SELECT * FROM ${table}`).all() as ProjectDataRow[]) {
         checked += 1;
         const issue = jsonShapeIssue(table, row);

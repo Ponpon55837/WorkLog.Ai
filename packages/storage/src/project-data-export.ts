@@ -1,10 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   boundedMessage,
+  PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_FORMAT_VERSION,
-  PROJECT_DATA_TABLES,
   projectListRow,
+  type ProjectDataCarriedTable,
   type ProjectDataExport,
   type ProjectDataExportScope,
   type ProjectDataRow,
@@ -12,11 +13,9 @@ import {
   type ProjectDataValue,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { citesSessionsSql } from "./cites-sessions.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
-import { sameReportGroupSql } from "./report-versions.js";
 import { rowsAsMarked } from "./stalled-requests.js";
 import {
   combineRedactionSummaries,
@@ -235,16 +234,16 @@ export class ListProjection {
 }
 
 function redactProjectDataRows(
-  rows: Record<ProjectDataTable, ProjectDataRow[]>,
+  rows: Record<ProjectDataCarriedTable, ProjectDataRow[]>,
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
 ): {
-  rows: Record<ProjectDataTable, ProjectDataRow[]>;
+  rows: Record<ProjectDataCarriedTable, ProjectDataRow[]>;
   redactions: ReturnType<typeof combineRedactionSummaries>;
 } {
   const tally = new SessionRedactionTally();
   const projection = new ListProjection();
   const sanitized = Object.fromEntries(
-    PROJECT_DATA_TABLES.map((table) => [
+    PROJECT_DATA_CARRIED_TABLES.map((table) => [
       table,
       rows[table].map((row) => {
         const redacted = redactRow(table, row, redactArchitectureDiagram);
@@ -254,7 +253,7 @@ function redactProjectDataRows(
         return redacted.row;
       }),
     ]),
-  ) as unknown as Record<ProjectDataTable, ProjectDataRow[]>;
+  ) as unknown as Record<ProjectDataCarriedTable, ProjectDataRow[]>;
   sanitized.sessions = sanitized.sessions.map((session) => tally.session(session));
   return { rows: sanitized, redactions: tally.total };
 }
@@ -317,7 +316,7 @@ function sourceIds(db: DatabaseSync, source: ExportRowSource): string[] {
 export function exportRowSources(
   db: DatabaseSync,
   scope: ProjectDataExportScope,
-): Record<ProjectDataTable, ExportRowSource> {
+): Record<ProjectDataCarriedTable, ExportRowSource> {
   const all = scope.type === "all";
   const projects: ExportRowSource = all
     ? { table: "projects", collate: false }
@@ -325,36 +324,10 @@ export function exportRowSources(
   const projectIds = sourceIds(db, projects);
   const sessions = byIds("sessions", "project_id", projectIds);
   const sessionIdSet = new Set(sourceIds(db, sessions));
-  // Cross-project requests citing this project's Sessions travel with it; a whole-database export skips the filter.
-  const sessionIdsJson = all ? "[]" : JSON.stringify([...sessionIdSet]);
-  const scopedRequests = (table: ProjectDataTable): ExportRowSource =>
-    all
-      ? { table, collate: false }
-      : {
-          table,
-          where: `(scope_type = 'project' AND project_id = ?) OR (scope_type = 'all' AND ${citesSessionsSql("source_session_ids_json")})`,
-          values: [scope.projectId, sessionIdsJson],
-          collate: false,
-        };
   const sessionOwned = (table: ProjectDataTable): ExportRowSource =>
     all ? { table, collate: true, empty: projectIds.length === 0 } : byIds(table, "session_id", projectIds, true);
-  const reportRequests = scopedRequests("report_synthesis_requests");
   const candidateRequests = byIds("knowledge_candidate_requests", "project_id", projectIds);
   const candidateRequestIds = new Set(sourceIds(db, candidateRequests));
-  const reportSummaries: ExportRowSource = all
-    ? { table: "report_summaries", collate: false }
-    : byIds("report_summaries", "request_id", sourceIds(db, reportRequests));
-  // A record travels with its group: the records of every group that has a version in the file, and no other.
-  const summaryIds = all ? [] : sourceIds(db, reportSummaries);
-  const reportRecords: ExportRowSource = {
-    table: "report_summary_replacements",
-    where: `EXISTS (SELECT 1 FROM report_summaries s WHERE ${sameReportGroupSql("s", "report_summary_replacements")}${
-      all ? "" : ` AND s.id IN ${JSON_IDS}`
-    })`,
-    values: all ? [] : [JSON.stringify(summaryIds)],
-    collate: true,
-    empty: !all && summaryIds.length === 0,
-  };
   const knowledgeCandidates: ExportRowSource = {
     ...(all
       ? { table: "knowledge_candidates", collate: false }
@@ -386,12 +359,6 @@ export function exportRowSources(
     knowledge_feedback: byProject("knowledge_feedback"),
     knowledge_candidate_requests: candidateRequests,
     knowledge_candidates: knowledgeCandidates,
-    report_synthesis_requests: reportRequests,
-    report_summaries: reportSummaries,
-    report_summary_replacements: reportRecords,
-    report_presentations: byIds("report_presentations", "summary_id", sourceIds(db, reportSummaries)),
-    attention_preferences: byProject("attention_preferences"),
-    metadata_backfill_requests: scopedRequests("metadata_backfill_requests"),
     session_summary_updates: sessionOwned("session_summary_updates"),
     session_work_summary_updates: sessionOwned("session_work_summary_updates"),
     outstanding_items: byProject("outstanding_items"),
@@ -445,20 +412,13 @@ export function rowsByIds(
 }
 
 /**
- * What a file carries in place of what a reminder's choice stored: an import takes no choice from a file, and a release
- * before 1.8 accepts only this shape.
- */
-const EXPORTED_SEEN_REVISION = "0".repeat(64);
-
-/**
  * The rows of one table as a file carries them: a Knowledge page leaves with its position stopped (`exportedPageRow`), a
- * reminder preference without what was seen on this computer, a stalled request as failed.
+ * stalled request as failed.
  */
 export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
   const asMarked = rowsAsMarked(db, source.table);
   for (const row of exportRows(db, source))
     if (source.table === "knowledge_pages") yield exportedPageRow(db, row);
-    else if (source.table === "attention_preferences") yield { ...row, source_revision: EXPORTED_SEEN_REVISION };
     else yield asMarked(row);
 }
 
@@ -484,21 +444,20 @@ export function existingRow(db: DatabaseSync, table: ProjectDataTable, id: strin
 export function readProjectDataRows(
   db: DatabaseSync,
   scope: ProjectDataExportScope,
-): Record<ProjectDataTable, ProjectDataRow[]> {
+): Record<ProjectDataCarriedTable, ProjectDataRow[]> {
   return runReadTransaction(db, () => {
     if (scope.type === "project" && !existingRow(db, "projects", scope.projectId)) {
       throw new ProjectDataTransferError("project_not_found", "找不到要匯出的專案。");
     }
     const sources = exportRowSources(db, scope);
-    return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, [...fileRows(db, sources[table])]])) as Record<
-      ProjectDataTable,
-      ProjectDataRow[]
-    >;
+    return Object.fromEntries(
+      PROJECT_DATA_CARRIED_TABLES.map((table) => [table, [...fileRows(db, sources[table])]]),
+    ) as Record<ProjectDataCarriedTable, ProjectDataRow[]>;
   });
 }
 
 export function buildProjectDataExport(
-  rows: Record<ProjectDataTable, ProjectDataRow[]>,
+  rows: Record<ProjectDataCarriedTable, ProjectDataRow[]>,
   scope: ProjectDataExportScope,
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
 ): ProjectDataExport {

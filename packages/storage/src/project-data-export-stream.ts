@@ -3,7 +3,7 @@ import { closeSync, openSync, readSync, rmSync, writeSync } from "node:fs";
 import {
   MAX_PROJECT_DATA_ROWS,
   PROJECT_DATA_FORMAT_VERSION,
-  PROJECT_DATA_TABLES,
+  PROJECT_DATA_CARRIED_TABLES,
   type ProjectDataExportScope,
   type ProjectDataRow,
   type ProjectDataTable,
@@ -260,7 +260,8 @@ export function writeProjectDataExport(
       later.limit = output.limit;
       later.carried = output.bytes;
       later.carriedRows = output.rows;
-      for (const table of PROJECT_DATA_TABLES.slice(2)) writeTable(later, db, sources[table], false, mask(table));
+      for (const table of PROJECT_DATA_CARRIED_TABLES.slice(2))
+        writeTable(later, db, sources[table], false, mask(table));
       later.close();
       output.carried = later.bytes;
       output.carriedRows = later.rows;

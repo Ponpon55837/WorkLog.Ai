@@ -13,7 +13,6 @@ import type {
   ProjectDataTable,
   ProjectDataValue,
 } from "../../packages/core/src/index.js";
-import { reportCalendarInstants, serializeReportCalendar } from "../../packages/core/src/index.js";
 import {
   projectDataExportSchema,
   projectDataExportTableColumns,
@@ -24,7 +23,6 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { remapPathPrefix, storedProjectRoot } from "../../packages/storage/src/project-path-remap.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
-import { reportCalendarKey } from "../../packages/storage/src/report-versions.js";
 import { ValidatedProjectDataImport } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
@@ -659,7 +657,7 @@ describe("portable project data transfer", () => {
       ]),
     );
     expect(bundle.tables.knowledge).toHaveLength(2);
-    expect(bundle.tables.report_summaries).toHaveLength(1);
+    expect(bundle.tables).not.toHaveProperty("report_summaries");
     expect(bundle.tables.raw_snapshots[0]?.source_path).toBe(join(source.projectRoot, "handoff.md"));
 
     const destinationRoot = join(source.root, "new-computer-project");
@@ -2220,171 +2218,7 @@ describe("two-machine portable sync", () => {
       >[0]),
     ).toThrow();
   });
-
-  it("carries cross-project reports that cite the project so deleting and re-importing keeps them", () => {
-    const source = createSource();
-    insertCrossProjectReport(source.store, source.sessionIds);
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
-    expect(bundle.tables.report_synthesis_requests.map((item) => item.id)).toContain("cross-report-request");
-    expect(bundle.tables.report_summaries.map((item) => item.id)).toContain("cross-report-summary");
-    expect(bundle.tables.metadata_backfill_requests.map((item) => item.id)).toContain("cross-metadata-request");
-
-    source.store.deleteProject(source.projectId, "Portable project");
-    expect(readRows(source.store, "SELECT id FROM report_summaries WHERE id = 'cross-report-summary'")).toEqual([]);
-    const preview = source.store.previewProjectDataImport({ bundle, projectId: source.projectId });
-    expect(total(preview.conflicts)).toBe(0);
-    source.store.importProjectData({ bundle, projectId: source.projectId });
-    expect(readRows(source.store, "SELECT id FROM report_summaries WHERE project_id IS NULL")).toEqual([
-      { id: "cross-report-summary" },
-    ]);
-    expect(source.store.listReportSummaries({ period: "week", date: "2026-09-17", scopeType: "all" })).toMatchObject({
-      summaries: [{ id: "cross-report-summary", isCurrent: true }],
-    });
-  });
 });
-
-describe("report summary currency on import", () => {
-  it("keeps the newest summary of each calendar current for the same range (C2 must-fix 4)", () => {
-    const source = createSource();
-    const db = new DatabaseSync(source.store.databasePath);
-    try {
-      const add = (id: string, timeZone: string, createdAt: string) => {
-        const calendar = serializeReportCalendar(
-          reportCalendarInstants(timeZone, "week", { from: "2026-09-14", to: "2026-09-20" })!,
-        );
-        insertRow(
-          db,
-          "report_synthesis_requests",
-          row("report_synthesis_requests", {
-            id: `${id}-request`,
-            idempotency_key: `${id}-key`,
-            scope_type: "all",
-            project_id: null,
-            period: "week",
-            range_from: "2026-09-14",
-            range_to: "2026-09-20",
-            time_zone: timeZone,
-            calendar_json: calendar,
-            calendar_key: reportCalendarKey(calendar),
-            status: "completed",
-            requested_at: createdAt,
-            started_at: createdAt,
-            completed_at: createdAt,
-            failure_reason: null,
-            source_session_ids_json: JSON.stringify(source.sessionIds),
-          }),
-        );
-        insertRow(
-          db,
-          "report_summaries",
-          row("report_summaries", {
-            id,
-            request_id: `${id}-request`,
-            period: "week",
-            range_from: "2026-09-14",
-            range_to: "2026-09-20",
-            project_id: null,
-            title: id,
-            executive_summary: "A fictional week.",
-            themes_json: "[]",
-            highlights_json: "[]",
-            verification_json: "[]",
-            comparison_json: "[]",
-            risks_json: "[]",
-            decisions_json: "[]",
-            next_steps_json: "[]",
-            source_session_ids_json: JSON.stringify(source.sessionIds),
-            generated_by_agent: "test-agent",
-            generated_by_model: null,
-            prompt_version: "test-v1",
-            created_at: createdAt,
-            calendar_key: reportCalendarKey(calendar),
-          }),
-        );
-      };
-      add("utc-week", "UTC", "2026-09-21T12:00:00.000Z");
-      add("taipei-week-old", "Asia/Taipei", "2026-09-21T13:00:00.000Z");
-      add("taipei-week-new", "Asia/Taipei", "2026-09-21T14:00:00.000Z");
-    } finally {
-      db.close();
-    }
-    const bundle = source.store.exportProjectData({ type: "project", projectId: source.projectId });
-    source.store.deleteProject(source.projectId, "Portable project");
-    source.store.importProjectData({ bundle, projectId: source.projectId });
-    const listed = source.store.listReportSummaries({ period: "week", date: "2026-09-17", scopeType: "all" });
-    if (listed.outcome !== "report_summaries") throw new Error("Expected summaries.");
-    expect(listed.summaries.map((summary) => summary.id).sort()).toEqual(["taipei-week-new", "utc-week"]);
-  });
-});
-
-function insertCrossProjectReport(store: WorkIntelligenceStore, sessionIds: readonly string[]): void {
-  const db = new DatabaseSync(store.databasePath);
-  try {
-    insertRow(
-      db,
-      "report_synthesis_requests",
-      row("report_synthesis_requests", {
-        id: "cross-report-request",
-        idempotency_key: "cross-report-request-key",
-        scope_type: "all",
-        project_id: null,
-        period: "week",
-        range_from: "2026-09-14",
-        range_to: "2026-09-20",
-        status: "completed",
-        requested_at: "2026-09-21T12:00:00.000Z",
-        started_at: "2026-09-21T12:00:01.000Z",
-        completed_at: "2026-09-21T12:00:02.000Z",
-        failure_reason: null,
-        source_session_ids_json: JSON.stringify(sessionIds),
-      }),
-    );
-    insertRow(
-      db,
-      "report_summaries",
-      row("report_summaries", {
-        id: "cross-report-summary",
-        request_id: "cross-report-request",
-        period: "week",
-        range_from: "2026-09-14",
-        range_to: "2026-09-20",
-        project_id: null,
-        title: "跨專案週報",
-        executive_summary: "本週跨專案摘要。",
-        themes_json: "[]",
-        highlights_json: "[]",
-        verification_json: "[]",
-        comparison_json: "[]",
-        risks_json: "[]",
-        decisions_json: "[]",
-        next_steps_json: "[]",
-        source_session_ids_json: JSON.stringify(sessionIds),
-        generated_by_agent: "test-agent",
-        generated_by_model: null,
-        prompt_version: "test-v1",
-        created_at: "2026-09-21T12:00:02.000Z",
-      }),
-    );
-    insertRow(
-      db,
-      "metadata_backfill_requests",
-      row("metadata_backfill_requests", {
-        id: "cross-metadata-request",
-        idempotency_key: "cross-metadata-request-key",
-        scope_type: "all",
-        project_id: null,
-        status: "completed",
-        requested_at: "2026-09-21T12:01:00.000Z",
-        started_at: "2026-09-21T12:01:01.000Z",
-        completed_at: "2026-09-21T12:01:02.000Z",
-        failure_reason: null,
-        source_session_ids_json: JSON.stringify(sessionIds),
-      }),
-    );
-  } finally {
-    db.close();
-  }
-}
 
 describe("project path prefix conversion", () => {
   it("matches complete path segments and converts separators across platforms", () => {

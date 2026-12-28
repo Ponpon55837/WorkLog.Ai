@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { emptyReportPresentation, projectReportSummary, reportMarkdownText } from "../../packages/core/src/index.js";
-import { projectDataExportSchema } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { reportPresentationMarkdown } from "../../packages/storage/src/report-presentation-export.js";
 import { ReportPresentationError } from "../../packages/storage/src/report-presentation-service.js";
@@ -130,23 +129,13 @@ describe("report presentation revisions", () => {
       db.close();
     }
   });
-  it("round trips all revisions, accepts older bundles, and cascades permanent project deletion", () => {
-    const { store, summary, project, root } = fixture();
+  it("cascades permanent project deletion", () => {
+    const { store, summary, project } = fixture();
     store.updateReportPresentation({
       summaryId: summary.id,
       expectedRevision: 0,
       state: { pinned: [], hidden: ["risks"], overrides: [] },
     });
-    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
-    expect(bundle.tables.report_presentations).toHaveLength(1);
-    const destination = new WorkIntelligenceStore(join(root, "destination.sqlite"));
-    resources.push({ store: destination, root: mkdtempSync(join(tmpdir(), "wi-cleanup-")) });
-    destination.importProjectData({ bundle });
-    destination.updateProject(project.id, { status: "tracked" });
-    expect(destination.getReportPresentation(summary.id)).toMatchObject({ revision: 1, state: { hidden: ["risks"] } });
-    const legacy = structuredClone(bundle);
-    delete (legacy.tables as Partial<typeof legacy.tables>).report_presentations;
-    expect(projectDataExportSchema.safeParse(legacy).success).toBe(true);
     store.deleteProject(project.id, project.name);
     const db = new DatabaseSync(store.databasePath);
     try {

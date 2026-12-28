@@ -353,22 +353,6 @@ export const PROJECT_DATA_REFERENCES: readonly ProjectDataReference[] = [
     optional: true,
     agree: [sameProject()],
   },
-  {
-    table: "report_summaries",
-    column: "request_id",
-    parent: "report_synthesis_requests",
-    unavailable: REQUEST_UNAVAILABLE,
-    agree: [sameProject()],
-  },
-  {
-    table: "report_presentations",
-    column: "summary_id",
-    parent: "report_summaries",
-    owner: true,
-    travels: "報告呈現的原始版本發生衝突或不在匯入範圍。",
-    unavailable: "報告呈現的原始版本發生衝突或不在匯入範圍。",
-    agree: [],
-  },
 ];
 
 const referencesByTable = new Map<ProjectDataTable, readonly ProjectDataReference[]>();

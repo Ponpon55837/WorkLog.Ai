@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import BackupSection from "../../../apps/web/src/components/domain/BackupSection.vue";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
+import { projectDataTableLabels } from "../../../apps/web/src/utils/labels.js";
 
 const EXPORT_REFUSAL = "資料超過 200,000 筆，匯出的檔案會無法匯入。請改用整份備份。";
 const IMPORT_REFUSAL = "匯入檔不可超過 256 MiB。";
@@ -18,10 +19,13 @@ function refuse(error: string): Response {
   });
 }
 
-async function renderAfter(act: (store: ReturnType<typeof useProjectDataTransferStore>) => Promise<void>) {
+async function renderAfter(
+  act: (store: ReturnType<typeof useProjectDataTransferStore>) => Promise<void>,
+  answer = (url: string): Response => refuse(url.endsWith("/api/export") ? EXPORT_REFUSAL : IMPORT_REFUSAL),
+) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string) => refuse(String(input).endsWith("/api/export") ? EXPORT_REFUSAL : IMPORT_REFUSAL)),
+    vi.fn(async (input: string) => answer(String(input))),
   );
   const router = createRouter({
     history: createMemoryHistory(),
@@ -34,6 +38,52 @@ async function renderAfter(act: (store: ReturnType<typeof useProjectDataTransfer
   await app.runWithContext(() => act(useProjectDataTransferStore()));
   return renderToString(app);
 }
+
+describe("a file with kinds an import leaves out", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [{ report_summaries: 3, attention_preferences: 1 }, true],
+    [undefined, false],
+  ])("says how many of each there are: %o", async (notCarried, shown) => {
+    const counts = { sessions: 2 };
+    const html = await renderAfter(
+      (store) => store.loadImportFile(new File(["{}"], "export.json")),
+      () =>
+        Response.json({
+          outcome: "project_data_import_staged",
+          stagingId: "staged-1",
+          header: { scope: { type: "all" }, projects: [] },
+          preview: {
+            selectedProjects: [],
+            additions: counts,
+            skipped: {},
+            conflicts: {},
+            updates: {},
+            keptLocal: {},
+            renumbered: {},
+            replacedLocal: {},
+            conflictGroups: [],
+            autoRemaps: [],
+            remappedPaths: [],
+            strategy: "newer-wins",
+            writesData: true,
+            planDigest: "a".repeat(64),
+            ...(notCarried ? { notCarried } : {}),
+          },
+        }),
+    );
+    const line = t("projects.notCarriedOnImport", {
+      count: 4,
+      kinds: [`${projectDataTableLabels.report_summaries} 3`, `${projectDataTableLabels.attention_preferences} 1`].join(
+        t("common.listSeparator"),
+      ),
+    });
+    expect(html.includes(line)).toBe(shown);
+  });
+});
 
 describe("data transfer refusals on the backup page", () => {
   afterEach(() => {

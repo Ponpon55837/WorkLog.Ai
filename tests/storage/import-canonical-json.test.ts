@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   PROJECT_DATA_EXPORT_COLUMNS,
-  PROJECT_DATA_TABLES,
+  PROJECT_DATA_CARRIED_TABLES,
   type ProjectDataExport,
   type ProjectDataRow,
 } from "../../packages/core/src/index.js";
@@ -45,7 +45,7 @@ function imported(path: ImportPath, edit: (tables: ProjectDataExport["tables"]) 
 
 /** Every stored JSON text of the database that `canon` would write another way. */
 function otherSpellings(store: WorkIntelligenceStore): string[] {
-  return PROJECT_DATA_TABLES.flatMap((table) =>
+  return PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
     PROJECT_DATA_EXPORT_COLUMNS[table]
       .filter((column) => column.endsWith("_json"))
       .flatMap((column) =>
@@ -78,7 +78,7 @@ afterAll(() => {
 
 describe.each(IMPORT_PATHS)("an import stores JSON in one spelling (%s)", (path) => {
   const spaced = (tables: ProjectDataExport["tables"]): void => {
-    for (const table of PROJECT_DATA_TABLES)
+    for (const table of PROJECT_DATA_CARRIED_TABLES)
       for (const row of tables[table] as ProjectDataRow[])
         for (const [column, value] of Object.entries(row))
           if (column.endsWith("_json") && typeof value === "string" && value !== "null")

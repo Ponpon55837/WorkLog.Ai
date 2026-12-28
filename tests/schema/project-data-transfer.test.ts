@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   TIME_COLUMNS,
-  PROJECT_DATA_TABLES,
-  reportCalendarInstants,
-  serializeReportCalendar,
-  type ProjectDataTable,
+  PROJECT_DATA_CARRIED_TABLES,
+  PROJECT_DATA_TABLES_NOT_CARRIED,
+  type ProjectDataCarriedTable,
 } from "../../packages/core/src/index.js";
 import {
   projectDataExportRequestSchema,
@@ -17,10 +16,9 @@ import {
   projectPathRemapSchema,
 } from "../../packages/schema/src/index.js";
 
-type ProjectDataTables = Record<ProjectDataTable, Array<Record<string, string | number | null>>>;
+type ProjectDataTables = Record<ProjectDataCarriedTable, Array<Record<string, string | number | null>>>;
 
-const requiredColumns: Record<ProjectDataTable, readonly string[]> = {
-  attention_preferences: ["project_id", "kind", "source_id", "source_revision", "state", "revision", "updated_at"],
+const requiredColumns: Record<ProjectDataCarriedTable, readonly string[]> = {
   projects: ["name", "root_path", "status", "created_at", "updated_at"],
   sessions: [
     "project_id",
@@ -71,38 +69,6 @@ const requiredColumns: Record<ProjectDataTable, readonly string[]> = {
     "status",
     "created_at",
   ],
-  report_synthesis_requests: [
-    "idempotency_key",
-    "scope_type",
-    "period",
-    "range_from",
-    "range_to",
-    "status",
-    "requested_at",
-    "source_session_ids_json",
-  ],
-  report_presentations: ["summary_id", "revision", "state_json", "actor", "created_at"],
-  report_summaries: [
-    "request_id",
-    "period",
-    "range_from",
-    "range_to",
-    "title",
-    "executive_summary",
-    "themes_json",
-    "highlights_json",
-    "verification_json",
-    "comparison_json",
-    "risks_json",
-    "decisions_json",
-    "next_steps_json",
-    "source_session_ids_json",
-    "generated_by_agent",
-    "prompt_version",
-    "created_at",
-  ],
-  report_summary_replacements: ["replaced_id", "replaced_by_id", "period", "range_from", "range_to"],
-  metadata_backfill_requests: ["idempotency_key", "scope_type", "status", "requested_at", "source_session_ids_json"],
   session_summary_updates: [
     "session_id",
     "idempotency_key",
@@ -171,8 +137,7 @@ const requiredColumns: Record<ProjectDataTable, readonly string[]> = {
   agent_review_request_items: ["request_id", "project_id", "item_kind", "item_id", "position", "fingerprint"],
 };
 
-const enumDefaults: Partial<Record<ProjectDataTable, Record<string, string>>> = {
-  attention_preferences: { kind: "decision", state: "visible" },
+const enumDefaults: Partial<Record<ProjectDataCarriedTable, Record<string, string>>> = {
   projects: { status: "tracked" },
   sessions: { status: "finalized", execution_status: "completed" },
   work_events: { type: "execution" },
@@ -185,11 +150,6 @@ const enumDefaults: Partial<Record<ProjectDataTable, Record<string, string>>> = 
   knowledge_audit: { action: "updated" },
   knowledge_candidate_requests: { status: "completed" },
   knowledge_candidates: { kind: "gotcha", status: "proposed" },
-  report_synthesis_requests: { scope_type: "project", period: "month", status: "completed" },
-  report_summaries: { period: "month" },
-  report_presentations: { actor: "web" },
-  report_summary_replacements: { period: "month" },
-  metadata_backfill_requests: { scope_type: "project", status: "completed" },
   session_summary_updates: { mode: "replace" },
   session_work_summary_updates: { mode: "replace" },
   outstanding_items: { status: "pending" },
@@ -204,9 +164,9 @@ const enumDefaults: Partial<Record<ProjectDataTable, Record<string, string>>> = 
 };
 
 const emptyTables = (): ProjectDataTables =>
-  Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, []])) as unknown as ProjectDataTables;
+  Object.fromEntries(PROJECT_DATA_CARRIED_TABLES.map((table) => [table, []])) as unknown as ProjectDataTables;
 
-function validRow(table: ProjectDataTable, id: string): Record<string, string | number | null> {
+function validRow(table: ProjectDataCarriedTable, id: string): Record<string, string | number | null> {
   const row = Object.fromEntries(projectDataExportTableColumns[table].map((column) => [column, null])) as Record<
     string,
     string | number | null
@@ -220,16 +180,11 @@ function validRow(table: ProjectDataTable, id: string): Record<string, string | 
     if (row[column] !== null) row[column] = "2026-01-01T00:00:00.000Z";
   }
   for (const column of projectDataExportTableColumns[table]) {
-    // A stored calendar is not JSON chosen by the file: it is checked against the request's period and dates.
-    if (column.endsWith("_json") && column !== "calendar_json") {
+    if (column.endsWith("_json")) {
       row[column] = column === "applies_to_json" ? "[]" : "{}";
     }
   }
   Object.assign(row, enumDefaults[table]);
-  if (table === "attention_preferences") {
-    row.revision = 1;
-    row.source_revision = "a".repeat(64);
-  }
   if (table === "session_diagrams") row.format_version = 1;
   if (table === "projects") {
     row.root_path = "/original/project";
@@ -259,21 +214,16 @@ function validRow(table: ProjectDataTable, id: string): Record<string, string | 
   if (table === "knowledge_pages" || table === "knowledge_page_versions") {
     row.version = 1;
   }
-  if (table === "report_summary_replacements") row.id = JSON.stringify([row.replaced_id, row.replaced_by_id]);
   if (table === "sessions") {
     row.changed_files_confirmed = 0;
     row.redaction_count = 0;
-  }
-  if (table === "report_presentations") {
-    row.revision = 1;
-    row.state_json = JSON.stringify({ pinned: [], hidden: [], overrides: [] });
   }
   return row;
 }
 
 function validBundle(scope: "all" | "project" = "project") {
   const tables = emptyTables();
-  for (const table of PROJECT_DATA_TABLES) {
+  for (const table of PROJECT_DATA_CARRIED_TABLES) {
     tables[table].push(validRow(table, table === "projects" ? "project-1" : `${table}-1`));
   }
   return {
@@ -286,7 +236,7 @@ function validBundle(scope: "all" | "project" = "project") {
   };
 }
 
-function rowAt(bundle: ReturnType<typeof validBundle>, table: ProjectDataTable) {
+function rowAt(bundle: ReturnType<typeof validBundle>, table: ProjectDataCarriedTable) {
   const row = bundle.tables[table][0];
   if (!row) {
     throw new Error(`Expected a fixture row for ${table}.`);
@@ -340,51 +290,15 @@ describe("project data transfer schemas", () => {
     expect(projectDataExportSchema.safeParse(missingRequired).success).toBe(false);
   });
 
-  it("takes a report synthesis request's zone as an IANA name, and reads a request without one as not recorded", () => {
-    const zoned = validBundle();
-    rowAt(zoned, "report_synthesis_requests").time_zone = "Asia/Taipei";
-    expect(projectDataExportSchema.safeParse(zoned).success).toBe(true);
-    const legacy = validBundle();
-    delete rowAt(legacy, "report_synthesis_requests").time_zone;
-    expect(projectDataExportSchema.safeParse(legacy).success).toBe(true);
-    for (const value of ["+08:00", "Mars/Olympus_Mons", 8]) {
-      const invalid = validBundle();
-      rowAt(invalid, "report_synthesis_requests").time_zone = value;
-      expect(projectDataExportSchema.safeParse(invalid).success, String(value)).toBe(false);
-    }
-  });
-
-  it("accepts a request's stored calendar only for its own period and dates, and only with a zone label", () => {
-    const calendared = (calendar: unknown, zone: unknown = "Asia/Taipei") => {
-      const bundle = validBundle();
-      Object.assign(rowAt(bundle, "report_synthesis_requests"), {
-        period: "day",
-        range_from: "2026-01-02",
-        range_to: "2026-01-02",
-        time_zone: zone,
-        calendar_json: calendar,
-      });
-      return projectDataExportSchema.safeParse(bundle).success;
-    };
-    const instants = reportCalendarInstants("Asia/Taipei", "day", { from: "2026-01-02", to: "2026-01-02" })!;
-    const calendar = serializeReportCalendar(instants);
-    expect(calendared(calendar)).toBe(true);
-    expect(calendared(calendar, null)).toBe(false);
-    expect(calendared(serializeReportCalendar([...instants].reverse()))).toBe(false);
-    expect(calendared(serializeReportCalendar(instants.slice(1)))).toBe(false);
-    expect(calendared(calendar.slice(1))).toBe(false);
-    expect(calendared(7)).toBe(false);
-  });
-
-  it("accepts a replacement record only with the JSON array of its two ends as its ID", () => {
-    for (const id of ['["value", "value"]', "value>value", '["value","other"]', null]) {
-      const bundle = validBundle();
-      rowAt(bundle, "report_summary_replacements").id = id;
-      expect(projectDataExportSchema.safeParse(bundle).success, String(id)).toBe(false);
-    }
-    const legacy = validBundle();
-    rowAt(legacy, "report_summaries").is_current = 0;
-    expect(projectDataExportSchema.safeParse(legacy).success).toBe(true);
+  it("takes any row of a kind it leaves out, and a file without that kind", () => {
+    const bundle = validBundle();
+    const tables: Record<string, unknown[]> = bundle.tables;
+    for (const table of PROJECT_DATA_TABLES_NOT_CARRIED) tables[table] = [{ id: "same" }, { id: "same" }, { other: 5 }];
+    expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
+    const parsed = projectDataExportSchema.parse(validBundle());
+    for (const table of PROJECT_DATA_TABLES_NOT_CARRIED) expect(parsed.tables[table]).toEqual([]);
+    tables[PROJECT_DATA_TABLES_NOT_CARRIED[0]] = ["not a row"];
+    expect(projectDataExportSchema.safeParse(bundle).success).toBe(false);
   });
 
   it("accepts a stored candidate overlap advisory only in its stored form", () => {
@@ -455,16 +369,9 @@ describe("project data transfer schemas", () => {
     rowAt(malformed, "knowledge_candidate_requests").status = "unknown";
     rowAt(malformed, "knowledge_candidates").kind = "unknown";
     rowAt(malformed, "knowledge_candidates").status = "unknown";
-    rowAt(malformed, "report_synthesis_requests").scope_type = "unknown";
-    rowAt(malformed, "report_synthesis_requests").period = "unknown";
-    rowAt(malformed, "report_synthesis_requests").status = "unknown";
-    rowAt(malformed, "report_summaries").period = "unknown";
-    rowAt(malformed, "metadata_backfill_requests").scope_type = "unknown";
-    rowAt(malformed, "metadata_backfill_requests").status = "unknown";
     rowAt(malformed, "session_summary_updates").mode = "unknown";
     rowAt(malformed, "session_work_summary_updates").mode = "unknown";
     rowAt(malformed, "knowledge_candidate_requests").candidate_count = -1;
-    rowAt(malformed, "report_summaries").is_current = 2;
 
     expect(projectDataExportSchema.safeParse(malformed).success).toBe(false);
   });
@@ -497,23 +404,6 @@ describe("project data transfer schemas", () => {
         ],
       }).success,
     ).toBe(false);
-  });
-  it("rejects malformed display intent revisions and snooze states in portable data", () => {
-    const bundle = validBundle();
-    const row = rowAt(bundle, "attention_preferences");
-    expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
-    row.revision = 0;
-    expect(projectDataExportSchema.safeParse(bundle).success).toBe(false);
-    row.revision = 1;
-    row.source_revision = "unverified";
-    expect(projectDataExportSchema.safeParse(bundle).success).toBe(false);
-    row.source_revision = "a".repeat(64);
-    row.state = "snoozed";
-    expect(projectDataExportSchema.safeParse(bundle).success).toBe(false);
-    row.snoozed_until = "2026-10-17T00:00:00.000Z";
-    expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
-    row.state = "visible";
-    expect(projectDataExportSchema.safeParse(bundle).success).toBe(false);
   });
 });
 

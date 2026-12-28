@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_TABLES,
   type ProjectDataExport,
@@ -48,7 +49,7 @@ function total(counts: Record<string, number | undefined>): number {
 }
 
 function rowCounts(bundle: ProjectDataExport): Record<string, number> {
-  return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, bundle.tables[table].length]));
+  return Object.fromEntries(PROJECT_DATA_CARRIED_TABLES.map((table) => [table, bundle.tables[table].length]));
 }
 
 function crossProjectLinkCount(bundle: ProjectDataExport): number {
@@ -64,7 +65,7 @@ describe("importing project data with cross-project references", () => {
     const bundle = store.exportProjectData({ type: "all" });
     expect(Object.keys(projectDataExportTableColumns).sort()).toEqual([...PROJECT_DATA_TABLES].sort());
     expect(
-      PROJECT_DATA_TABLES.filter((table) => bundle.tables[table].length === 0),
+      PROJECT_DATA_TABLES.filter((table) => !store.databaseHandle.prepare(`SELECT 1 FROM ${table}`).get()),
       "every project-data table needs a row so a new table cannot escape the round trip",
     ).toEqual([]);
     expect(crossProjectLinkCount(bundle)).toBe(3);

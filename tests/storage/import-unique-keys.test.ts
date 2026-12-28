@@ -46,7 +46,6 @@ const SETTLED_ELSEWHERE: Readonly<Record<string, string>> = {
   "knowledge_feedback(knowledge_id,occurred_at)": "a person's reports of one time are one report (joinReports)",
   "knowledge_page_versions(page_id,version)": "versions are numbered again by time",
   "outstanding_items(source_session_id,position)": "the list's membership places the rows",
-  "metadata_backfill_requests(open)": "one open request a scope (request-merge)",
   "knowledge_candidate_requests(open)": "one open request a scope (request-merge)",
   "outstanding_cleanup_requests(open)": "one open request a scope (request-merge)",
   "agent_review_requests(open)": "one open request a scope (request-merge)",

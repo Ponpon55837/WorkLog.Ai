@@ -8,8 +8,8 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   PROJECT_DATA_EXPORT_COLUMNS,
-  PROJECT_DATA_TABLES,
-  type ProjectDataTable,
+  PROJECT_DATA_CARRIED_TABLES,
+  type ProjectDataCarriedTable,
 } from "../../packages/core/src/index.js";
 import { VERSION_TIME_FIELDS } from "../../packages/storage/src/version-rank.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -26,7 +26,7 @@ import { seedProjectDataWorld } from "./project-data-world.js";
  */
 type Fate = "own" | "import" | "none" | "fixed" | "local" | "derived";
 type Columns = typeof PROJECT_DATA_EXPORT_COLUMNS;
-type Fates = { [T in ProjectDataTable]?: Record<Exclude<Columns[T][number], "id" | "project_id">, Fate> };
+type Fates = { [T in ProjectDataCarriedTable]?: Record<Exclude<Columns[T][number], "id" | "project_id">, Fate> };
 
 const FATES = {
   sessions: {
@@ -169,62 +169,6 @@ const FATES = {
     review_reason: "none",
     review_request_id: "none",
   },
-  report_synthesis_requests: {
-    idempotency_key: "fixed",
-    scope_type: "fixed",
-    period: "fixed",
-    range_from: "fixed",
-    range_to: "fixed",
-    time_zone: "fixed",
-    calendar_json: "fixed",
-    calendar_key: "fixed",
-    status: "derived",
-    requested_at: "derived",
-    started_at: "derived",
-    completed_at: "derived",
-    failure_reason: "derived",
-    source_session_ids_json: "fixed",
-  },
-  attention_preferences: {
-    kind: "local",
-    source_id: "local",
-    source_revision: "local",
-    state: "local",
-    snoozed_until: "local",
-    revision: "local",
-    updated_at: "local",
-  },
-  report_summaries: {
-    request_id: "fixed",
-    period: "fixed",
-    range_from: "fixed",
-    range_to: "fixed",
-    title: "fixed",
-    executive_summary: "fixed",
-    themes_json: "fixed",
-    highlights_json: "fixed",
-    verification_json: "fixed",
-    comparison_json: "fixed",
-    risks_json: "fixed",
-    decisions_json: "fixed",
-    next_steps_json: "fixed",
-    source_session_ids_json: "fixed",
-    generated_by_agent: "fixed",
-    generated_by_model: "fixed",
-    prompt_version: "fixed",
-    created_at: "fixed",
-    calendar_key: "fixed",
-  },
-  metadata_backfill_requests: {
-    idempotency_key: "fixed",
-    scope_type: "fixed",
-    status: "derived",
-    requested_at: "derived",
-    started_at: "derived",
-    completed_at: "derived",
-    failure_reason: "derived",
-    source_session_ids_json: "fixed",
-  },
   outstanding_items: {
     source_session_id: "fixed",
     position: "derived",
@@ -303,17 +247,15 @@ const NEVER_UPDATED = [
   // Its version numbers are dealt again; no text of a version is.
   "knowledge_page_versions",
   "knowledge_audit",
-  "report_presentations",
   "session_summary_updates",
   "session_work_summary_updates",
   "outstanding_item_events",
   "outstanding_cleanup_submissions",
   "outstanding_cleanup_proposal_evidence",
   "agent_review_submissions",
-  "report_summary_replacements",
-] as const satisfies readonly ProjectDataTable[];
+] as const satisfies readonly ProjectDataCarriedTable[];
 
-type Marked = Partial<Record<ProjectDataTable, Record<string, (mark: string) => SQLInputValue>>>;
+type Marked = Partial<Record<ProjectDataCarriedTable, Record<string, (mark: string) => SQLInputValue>>>;
 const json = (value: unknown) => JSON.stringify(value);
 const COMMITS: Record<string, string> = { old: "a1".repeat(20), new: "b2".repeat(20) };
 const said = (mark: string) => `${mark} value`;
@@ -361,7 +303,7 @@ beforeAll(() => {
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 /** A copy of the world whose row `id` of `table` holds `mark`ed values, its version moved to `at`. */
-function computer(table: ProjectDataTable, id: string, mark: string, at?: string) {
+function computer(table: ProjectDataCarriedTable, id: string, mark: string, at?: string) {
   const path = join(directory, `copy-${copies++}.sqlite`);
   copyFileSync(source, path);
   const db = new DatabaseSync(path);
@@ -381,7 +323,7 @@ function computer(table: ProjectDataTable, id: string, mark: string, at?: string
 
 /** The tables whose rows hold `text`. */
 function tablesHolding(db: DatabaseSync, text: string): string[] {
-  return PROJECT_DATA_TABLES.filter((table) =>
+  return PROJECT_DATA_CARRIED_TABLES.filter((table) =>
     JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all()).includes(text),
   );
 }
@@ -390,9 +332,9 @@ const sorted = (values: readonly string[]) => [...values].sort();
 
 describe("what becomes of a value an import replaces", () => {
   it("puts every exported column of every table on the list", () => {
-    expect(sorted([...Object.keys(FATES), ...NEVER_UPDATED])).toEqual(sorted(PROJECT_DATA_TABLES));
+    expect(sorted([...Object.keys(FATES), ...NEVER_UPDATED])).toEqual(sorted(PROJECT_DATA_CARRIED_TABLES));
     for (const [table, fates] of Object.entries(FATES)) {
-      const columns: readonly string[] = PROJECT_DATA_EXPORT_COLUMNS[table as ProjectDataTable];
+      const columns: readonly string[] = PROJECT_DATA_EXPORT_COLUMNS[table as ProjectDataCarriedTable];
       expect(
         sorted(["id", ...(columns.includes("project_id") ? ["project_id"] : []), ...Object.keys(fates)]),
         table,
@@ -402,7 +344,7 @@ describe("what becomes of a value an import replaces", () => {
     expect(NEVER_UPDATED.filter((table) => table in VERSION_TIME_FIELDS)).toEqual([]);
   });
 
-  it.each(Object.keys(MARKED) as ProjectDataTable[])("%s: each value is where the list says", (table) => {
+  it.each(Object.keys(MARKED) as ProjectDataCarriedTable[])("%s: each value is where the list says", (table) => {
     const world = new DatabaseSync(source);
     // The seeded Knowledge that replaces another would bring its chain; the one alone is enough.
     const { id } = world

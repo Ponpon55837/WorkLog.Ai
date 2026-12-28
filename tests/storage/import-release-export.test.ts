@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_EXPORT_COLUMNS,
-  PROJECT_DATA_TABLES,
+  PROJECT_DATA_TABLES_NOT_CARRIED,
+  type ProjectDataCarriedTable,
   type ProjectDataExport,
   type ProjectDataRow,
-  type ProjectDataTable,
 } from "../../packages/core/src/index.js";
 import { ProjectDataTransferError } from "../../packages/storage/src/index.js";
 import { OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION } from "../../packages/storage/src/project-data-transfer.js";
@@ -22,7 +23,7 @@ const RELEASES = readdirSync(FILES).filter((name) => name.endsWith(".json"));
 /** An import makes this value from the usage reports of the file. */
 const COMPUTED = "knowledge.review_json";
 /** The columns 1.7.36 did not have. */
-const LATER_COLUMNS = ["knowledge_feedback.seen_json", "report_synthesis_requests.calendar_json"];
+const LATER_COLUMNS = ["knowledge_feedback.seen_json"];
 
 const directory = mkdtempSync(join(tmpdir(), "work-intelligence-release-export-"));
 const stores: WorkIntelligenceStore[] = [];
@@ -41,12 +42,12 @@ function emptyStore(): WorkIntelligenceStore {
   return store;
 }
 
-const jsonColumns: Array<[ProjectDataTable, string]> = PROJECT_DATA_TABLES.flatMap((table) =>
+const jsonColumns: Array<[ProjectDataCarriedTable, string]> = PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
   PROJECT_DATA_EXPORT_COLUMNS[table]
     .filter((column) => column.endsWith("_json"))
-    .map((column): [ProjectDataTable, string] => [table, column]),
+    .map((column): [ProjectDataCarriedTable, string] => [table, column]),
 );
-const place = ([table, column]: [ProjectDataTable, string]) => `${table}.${column}`;
+const place = ([table, column]: [ProjectDataCarriedTable, string]) => `${table}.${column}`;
 
 /** Every value of a JSON column by its row, parsed. A release exports no table it did not have. */
 function values(rows: readonly ProjectDataRow[] | undefined, column: string): Record<string, unknown> {
@@ -89,6 +90,8 @@ describe.each(RELEASES)("%s, written and exported by its release", (name) => {
       const store = emptyStore();
       const result = importThrough(path, store, file);
       expect(result.additions.sessions).toBe(file.tables.sessions.length);
+      const left = PROJECT_DATA_TABLES_NOT_CARRIED.map((table) => [table, file.tables[table]?.length ?? 0] as const);
+      expect(result.notCarried).toEqual(Object.fromEntries(left.filter(([, count]) => count > 0)));
       const stored = store.exportProjectData({ type: "all" });
       for (const [table, column] of jsonColumns.filter((entry) => place(entry) !== COMPUTED))
         expect(values(stored.tables[table], column), `${table}.${column}`).toEqual(values(file.tables[table], column));

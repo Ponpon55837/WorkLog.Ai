@@ -97,53 +97,6 @@ describe.each(IMPORT_PATHS)("%s", (path) => {
     expect(x.seen(x.store).origin).toBe(USER);
   });
 
-  it("a summary's scope is the scope of the request stored here", () => {
-    const { store, id: projectId } = machine();
-    const publish = (date: string) => {
-      const requestId = store.createReportSynthesisRequest({ period: "day", date, timeZone: "UTC", projectId }).request
-        .id;
-      store.saveReportSummary({
-        requestId,
-        title: "t",
-        executiveSummary: "e",
-        highlights: [],
-        risks: [],
-        decisions: [],
-        nextSteps: [],
-        sourceSessionIds: [],
-        generatedByAgent: "x",
-        promptVersion: "v",
-      });
-      return requestId;
-    };
-    const a = publish("2026-01-02"),
-      b = publish("2026-02-03"),
-      file = all(store);
-    const only = (id: string) => {
-      const c = structuredClone(file);
-      c.tables.report_synthesis_requests = c.tables.report_synthesis_requests.filter((r: any) => r.id === id);
-      c.tables.report_summaries = c.tables.report_summaries.filter((r: any) => r.request_id === id);
-      return c;
-    };
-    const forged = only(b);
-    forged.tables.report_synthesis_requests[0].id = forged.tables.report_summaries[0].request_id = a;
-    const target = open();
-    importThrough(path, target, only(a));
-    let refused = false;
-    try {
-      importThrough(path, target, forged);
-    } catch {
-      refused = true;
-    }
-    let restores = true;
-    try {
-      importThrough(path, open(), all(target));
-    } catch {
-      restores = false;
-    }
-    expect({ refused, restores }).toEqual({ refused: true, restores: true });
-  });
-
   it("a review item names a decision of its own project", () => {
     const a = machine(),
       root = mkdtempSync(join(tmpdir(), "wi-import-state-"));

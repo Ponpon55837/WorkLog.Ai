@@ -359,10 +359,6 @@ function working(path: ImportPath) {
     verdicts: [{ itemKind: "decision", itemId: items.items[0]!.id, verdict: "confirm", reason: "Fictional." }],
   });
   candidateRequest(a);
-  tick();
-  a.store.createMetadataBackfillRequest({});
-  tick();
-  a.store.createReportSynthesisRequest({ period: "day", date: "2030-01-01", idempotencyKey: "open-report" });
   return { a, b };
 }
 
@@ -376,8 +372,6 @@ describe.each(IMPORT_PATHS)("open requests in a %s import", (path) => {
       agent_review_submissions: 1,
       agent_review_request_items: bundle.tables.agent_review_request_items.length,
       knowledge_candidate_requests: 1,
-      report_synthesis_requests: 1,
-      metadata_backfill_requests: 1,
       outstanding_cleanup_requests: 1,
       outstanding_cleanup_submissions: 1,
       outstanding_cleanup_request_items: bundle.tables.outstanding_cleanup_request_items.length,

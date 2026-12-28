@@ -550,7 +550,7 @@ describe("what is stored", () => {
     h.session({ items: ["a"] });
     h.put("outstanding", h.projectId);
     const bundle = h.store.exportProjectData({ type: "project", projectId: h.projectId });
-    expect(bundle.tables.attention_preferences.map((row) => row.source_revision)).toEqual(["0".repeat(64)]);
+    expect(bundle.tables).not.toHaveProperty("attention_preferences");
     h.tick();
     h.store.importProjectData({ bundle, strategy: "newer-wins" });
     expect(h.hidden("outstanding", h.projectId)).toBe(true);

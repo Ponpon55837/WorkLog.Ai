@@ -10,6 +10,7 @@ import { useSystemStatusStore } from "../../stores/system-status";
 import { formatBytes, formatDate, formatRelative } from "../../utils/format";
 import { databaseBackupKindLabels, projectDataTableLabels } from "../../utils/labels";
 import {
+  countedTables,
   deletedOnlyConflictCount,
   importBreakdown,
   importCountKinds,
@@ -118,6 +119,10 @@ const previewSummary = computed(() => {
     renumbered: totalCount(preview.renumbered),
     replacedLocal: totalCount(preview.replacedLocal),
     openRequests: openRequestCount(preview),
+    notCarried: totalCount(preview.notCarried ?? {}),
+    notCarriedKinds: countedTables(preview.notCarried ?? {})
+      .map(({ table, count }) => `${projectDataTableLabels[table]} ${count}`)
+      .join(t("common.listSeparator")),
     skipped: totalCount(preview.skipped),
     conflicts: totalCount(preview.conflicts),
     breakdown: importBreakdown(preview),
@@ -613,6 +618,14 @@ onBeforeUnmount(() => {
         </p>
         <p v-if="previewSummary.openRequests > 0" class="backup-section__hint">
           {{ t("projects.openRequestsNotImported", { count: previewSummary.openRequests }) }}
+        </p>
+        <p v-if="previewSummary.notCarried > 0" class="backup-section__hint">
+          {{
+            t("projects.notCarriedOnImport", {
+              count: previewSummary.notCarried,
+              kinds: previewSummary.notCarriedKinds,
+            })
+          }}
         </p>
         <p v-if="importPreview.conventionsWithdrawn" class="backup-section__hint">
           {{ t("projects.conventionsWithdrawnOnImport", { count: importPreview.conventionsWithdrawn }) }}

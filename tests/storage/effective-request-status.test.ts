@@ -30,6 +30,8 @@ const REASONS = {
 } as const;
 type Queue = keyof typeof REASONS;
 const QUEUES = Object.keys(REASONS) as Queue[];
+const EXPORTED_QUEUES = ["agent_review_requests", "knowledge_candidate_requests"] as const;
+type ExportedQueue = (typeof EXPORTED_QUEUES)[number];
 
 type Row = Record<string, string | number | null>;
 
@@ -298,7 +300,7 @@ function told(store: WorkIntelligenceStore, id: string, projectId: string): Reco
   const statuses = (found: object, name: string) =>
     (found as Record<string, Array<{ status: string }>>)[name]!.map(({ status }) => status);
   const { tables } = store.exportProjectData({ type: "all" });
-  const exported = (queue: Queue) => tables[queue].map(({ status }) => status);
+  const exported = (queue: ExportedQueue) => tables[queue].map(({ status }) => status);
   const single = store.getReportSynthesisRequest(id);
   return {
     agent_review_requests: [
@@ -312,12 +314,10 @@ function told(store: WorkIntelligenceStore, id: string, projectId: string): Reco
     metadata_backfill_requests: [
       statuses(store.listMetadataBackfillRequests({ requestId: id }), "requests"),
       attention("backfill"),
-      exported("metadata_backfill_requests"),
     ],
     report_synthesis_requests: [
       statuses(store.listReportSynthesisRequests({ requestId: id }), "requests"),
       attention("synthesis"),
-      exported("report_synthesis_requests"),
       [single.outcome === "report_synthesis_request_detail" && single.request.status],
     ],
   };
@@ -469,7 +469,7 @@ describe("a request that stalled", () => {
     readOf(another);
     expect(stored()).toEqual(QUEUES.map(() => "processing"));
     const { tables } = store.exportProjectData({ type: "project", projectId });
-    expect(QUEUES.map((queue) => tables[queue][0]!.status)).toEqual(QUEUES.map(() => "failed"));
+    expect(EXPORTED_QUEUES.map((queue) => tables[queue][0]!.status)).toEqual(EXPORTED_QUEUES.map(() => "failed"));
     readOf(undefined);
     expect(stored()).toEqual(QUEUES.map(() => "failed"));
   });

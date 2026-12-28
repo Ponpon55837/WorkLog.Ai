@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import {
-  LEGACY_OPEN_REQUEST_REASON,
   REPORT_GROUP_COLUMNS,
   reportGroupUnreplaced,
   unreplaced,
@@ -114,10 +113,21 @@ function remove(m: Machine, id: string): void {
   expect(m.store.deleteReportSummary(id)).toMatchObject({ outcome: "report_summary_deleted" });
 }
 
-function merge(into: Machine, from: Machine | ReturnType<WorkIntelligenceStore["exportProjectData"]>): void {
-  const bundle = "store" in from ? from.store.exportProjectData({ type: "all" }) : from;
-  const result = into.store.importProjectData({ bundle });
-  expect(result.outcome).toBe("project_data_imported");
+const REPORT_TABLES = ["report_synthesis_requests", "report_summaries", "report_summary_replacements"] as const;
+
+function reportRows(m: Machine) {
+  return { projectId: m.projectId, tables: REPORT_TABLES.map((table) => m.db.prepare(`SELECT * FROM ${table}`).all()) };
+}
+
+/** Puts the reports of `from` beside those of `into`: what a database holds that imported them before 1.8. */
+function merge(into: Machine, from: Machine | ReturnType<typeof reportRows>): void {
+  const { projectId, tables } = "store" in from ? reportRows(from) : from;
+  for (const [index, table] of REPORT_TABLES.entries())
+    insertShared(
+      into.db,
+      table,
+      tables[index]!.map((row) => ({ ...row, project_id: row.project_id === projectId ? into.projectId : null })),
+    );
 }
 
 function records(m: Machine): string {
@@ -418,7 +428,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
       const a = fresh();
       publish(a, T0);
       const v2 = publish(a, T0 + DAY);
-      const backup = a.store.exportProjectData({ type: "all" });
+      const backup = reportRows(a);
       remove(a, v2);
       merge(a, backup);
       expect(current(a)).toBe(v2);
@@ -637,9 +647,6 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     const requestId = createRequest(a, { key: "shared" });
     const b = machine(root);
     merge(b, a);
-    // Held by both machines, as by an earlier import: an import does not carry open requests.
-    const held = a.db.prepare("SELECT * FROM report_synthesis_requests").all() as object[];
-    insertShared(b.db, "report_synthesis_requests", held, { project_id: b.projectId });
     const ra = save(a, requestId, "On A");
     clock(T0 + 1000);
     const rb = save(b, requestId, "On B");
@@ -660,72 +667,6 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     }
   });
 
-  // Gate B12 and B13 (format-1 file conversion).
-  it("reads a 1.7 file: is_current becomes records, a calendar-less request is legacy, open ones are failed", () => {
-    const root = join(workspace(), "p");
-    const a = machine(root);
-    const older = publish(a, T0);
-    const newer = publish(a, T0 + 1000);
-    clock(T0 + 2000);
-    const open = createRequest(a, { date: "2026-01-03" });
-    const bundle = a.store.exportProjectData({ type: "all" });
-    const tables = bundle.tables as unknown as Record<string, Array<Record<string, unknown>>>;
-    tables.report_summary_replacements = [];
-    for (const request of tables.report_synthesis_requests!) {
-      delete request.calendar_json;
-      delete request.calendar_key;
-      delete request.time_zone;
-    }
-    for (const summary of tables.report_summaries!) {
-      delete summary.calendar_key;
-      summary.is_current = summary.id === older ? 1 : 0;
-    }
-    const b = machine(root);
-    merge(b, bundle);
-    expect(current(b)).toBe(older);
-    expect(JSON.parse(records(b))).toEqual([
-      expect.objectContaining({ id: JSON.stringify([newer, older]), replaced_id: newer, replaced_by_id: older }),
-    ]);
-    expect(b.store.getReportSynthesisRequest(open)).toMatchObject({
-      request: { status: "failed", failureReason: LEGACY_OPEN_REQUEST_REASON },
-    });
-    expect(
-      b.db.prepare("SELECT COUNT(*) AS n FROM report_synthesis_requests WHERE calendar_key IS NOT NULL").get(),
-    ).toEqual({ n: 0 });
-    // A file carries the records of the groups its versions are in, and only those.
-    const c = machine(root);
-    merge(c, a);
-    expect(records(c)).toBe(records(a).replaceAll(a.projectId, c.projectId));
-  });
-
-  // Gate B13 (stated limit of the format-1 conversion).
-  it("imports a 1.7 file again after its legacy-open request was retried, keeping the retried row without a conflict", () => {
-    const root = join(workspace(), "p");
-    const a = machine(root);
-    clock(T0);
-    const open = createRequest(a, { key: "legacy-open" });
-    const bundle = a.store.exportProjectData({ type: "all" });
-    const tables = bundle.tables as unknown as Record<string, Array<Record<string, unknown>>>;
-    tables.report_summary_replacements = [];
-    for (const request of tables.report_synthesis_requests!) {
-      delete request.calendar_json;
-      delete request.calendar_key;
-      delete request.time_zone;
-    }
-    const b = machine(root);
-    merge(b, bundle);
-    expect(b.store.getReportSynthesisRequest(open)).toMatchObject({ request: { status: "failed" } });
-    clock(T0 + 1000);
-    expect(b.store.retryReportSynthesisRequest(open, { timeZone: "UTC" })).toMatchObject({ duplicate: false });
-    const before = JSON.stringify(b.db.prepare("SELECT * FROM report_synthesis_requests WHERE id = ?").get(open));
-    const again = b.store.importProjectData({ bundle });
-    expect(again.outcome).toBe("project_data_imported");
-    if (again.outcome !== "project_data_imported") throw new Error("Expected an import.");
-    expect(again.conflicts.report_synthesis_requests).toBe(0);
-    expect(b.store.getReportSynthesisRequest(open)).toMatchObject({ request: { status: "cancelled" } });
-    expect(JSON.stringify(b.db.prepare("SELECT * FROM report_synthesis_requests WHERE id = ?").get(open))).toBe(before);
-  });
-
   // Gate B13 (import).
   it("publishes D over every current head after a two-way merge, and reads the same head in both after D is deleted (external review)", () => {
     const root = join(workspace(), "p");
@@ -738,8 +679,8 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     merge(two, one);
     const b = publish(one, T0 + 1000);
     const c = publish(two, T0 + 2000);
-    const fileB = one.store.exportProjectData({ type: "all" });
-    const fileC = two.store.exportProjectData({ type: "all" });
+    const fileB = reportRows(one);
+    const fileC = reportRows(two);
     merge(two, fileB);
     merge(one, fileC);
     const others = (m: Machine) => ({
@@ -835,7 +776,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
     for (let history = 0; history < 12; history += 1) {
       const dbs = [machine(root), machine(root)];
       const seen = new Map<string, Set<string>>();
-      const exports: Array<ReturnType<WorkIntelligenceStore["exportProjectData"]>> = [];
+      const exports: Array<ReturnType<typeof reportRows>> = [];
       for (let step = 0; step < 14; step += 1) {
         const index = Math.floor(rnd() * dbs.length);
         const m = dbs[index]!;
@@ -857,7 +798,7 @@ describe("publish, delete and import (B13, B17, B26)", () => {
         } else if (choice < 0.8) {
           merge(m, dbs[1 - index]!);
         } else if (choice < 0.9) {
-          exports.push(m.store.exportProjectData({ type: "all" }));
+          exports.push(reportRows(m));
         } else if (exports.length > 0) {
           merge(m, exports[Math.floor(rnd() * exports.length)]!);
         }

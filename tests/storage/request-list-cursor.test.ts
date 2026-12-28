@@ -446,28 +446,6 @@ for (const table of Object.keys(TABLES) as Table[]) {
       expect([...first.items.map((request) => request.id), ...idsOf(rest)]).toEqual(ids.slice(3).reverse());
     });
 
-    it("leaves walk_seq out of an export, renumbers an import as it arrives and lists it by cursor", () => {
-      const source = fixture();
-      const { owner } = seed(source, table, 9);
-      const bundle = source.store.exportProjectData({ type: "all" });
-      const exported = (bundle.tables as Record<string, Array<Record<string, unknown>>>)[table]!;
-      expect(exported).toHaveLength(9);
-      for (const row of exported) expect(row).not.toHaveProperty("walk_seq");
-
-      const target = fixture();
-      seed(target, table, 40);
-      expect(target.store.importProjectData({ bundle }).outcome).toBe("project_data_imported");
-      const sourceSeqs = walkSeqs(source.db, table);
-      const targetSeqs = walkSeqs(target.db, table);
-      for (const id of sourceSeqs.keys()) expect(targetSeqs.get(id)).not.toBe(sourceSeqs.get(id));
-      expect(new Set(targetSeqs.values()).size).toBe(targetSeqs.size);
-      expectStampInvariant(target.db, "after the import");
-      target.store.updateProject(owner.id, { status: "tracked" });
-      const pages = readAll(table, target.store, { projectId: owner.id, limit: 4 });
-      expect(idsOf(pages)).toEqual(sqlOrder(target.db, table, owner.id));
-      expect(idsOf(pages)).toHaveLength(9);
-    });
-
     it("keeps the rest listable and never reuses a value after a project is deleted", () => {
       const f = fixture({ onDisk: true });
       const keep = seed(f, table, 8, "keep");

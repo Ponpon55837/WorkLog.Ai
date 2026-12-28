@@ -12,19 +12,12 @@ import { shareRequests } from "../helpers/shared-request.js";
 
 const SEEDS = [1, 2, 3, 4, 5, 6];
 const STEPS = 70;
-const REQUESTS = [
-  "agent_review_requests",
-  "outstanding_cleanup_requests",
-  "knowledge_candidate_requests",
-  "metadata_backfill_requests",
-  "report_synthesis_requests",
-] as const;
+const REQUESTS = ["agent_review_requests", "outstanding_cleanup_requests", "knowledge_candidate_requests"] as const;
 /** The statuses that keep a scope from another request, of the tables that allow one a scope. */
 const OPEN: Partial<Record<(typeof REQUESTS)[number], string[]>> = {
   agent_review_requests: ["pending", "processing", "failed"],
   outstanding_cleanup_requests: ["pending", "awaiting_review"],
   knowledge_candidate_requests: ["pending", "processing", "failed"],
-  metadata_backfill_requests: ["pending", "processing"],
 };
 
 const undo: Array<() => void> = [];
@@ -120,8 +113,6 @@ function world(seed: number, path: ImportPath) {
     (m) => void m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: key() }),
     (m) => void m.store.createOutstandingCleanupRequest({ projectId: m.projectId, idempotencyKey: key() }),
     (m) => void m.store.requestKnowledgeCandidates(m.root),
-    (m) => void m.store.createMetadataBackfillRequest(random(2) ? {} : { projectId: m.projectId }),
-    (m) => void m.store.createReportSynthesisRequest({ period: "day", date: "2030-01-01", idempotencyKey: key() }),
     // Judge one item of a review.
     (m) => {
       const requestId = pick(m, "SELECT id FROM agent_review_requests WHERE status IN ('pending', 'processing')");
@@ -174,19 +165,11 @@ function world(seed: number, path: ImportPath) {
       const id = pick(m, "SELECT id FROM outstanding_cleanup_requests");
       if (id) m.store.cancelOutstandingCleanupRequest(id);
     },
-    (m) => {
-      const id = pick(m, "SELECT id FROM metadata_backfill_requests");
-      if (id) m.store.cancelMetadataBackfillRequest(id);
-    },
-    (m) => {
-      const id = pick(m, "SELECT id FROM report_synthesis_requests");
-      if (id) m.store.cancelReportSynthesisRequest(id);
-    },
     // Both computers come to hold the same open requests, as a database from before this change can.
     (m, other) => {
       for (const table of REQUESTS) {
         for (const request of rows(m, `SELECT * FROM ${table} WHERE status IN ('pending', 'processing')`)) {
-          const scope = request.project_id === null ? "project_id IS NULL" : `project_id = '${request.project_id}'`;
+          const scope = `project_id = '${request.project_id}'`;
           const taken = rows(
             other,
             `SELECT id FROM ${table} WHERE ${scope} AND status IN ('pending', 'processing', 'failed', 'awaiting_review')`,

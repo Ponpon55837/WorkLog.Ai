@@ -3,8 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   isSafeRepositoryUrl,
   KNOWLEDGE_CONVENTION_LIMIT,
+  PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_TABLES,
-  serializeReportCalendar,
+  PROJECT_DATA_TABLES_NOT_CARRIED,
+  type ProjectDataCarriedTable,
   type ProjectDataCounts,
   type ProjectDataExport,
   type ProjectDataAutoRemap,
@@ -33,13 +35,6 @@ import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { parseStoredSections, sectionsText } from "./knowledge-page-row.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
-import {
-  REPORT_GROUP_COLUMNS,
-  legacyReportReplacements,
-  legacyReportRequest,
-  reportCalendarKey,
-  reportReplacementId,
-} from "./report-versions.js";
 import {
   buildProjectDataExport,
   ProjectDataTransferError,
@@ -119,7 +114,7 @@ import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
 
 /** @internal test-only */
-export const TABLE_ORDER: readonly ProjectDataTable[] = [
+export const TABLE_ORDER: readonly ProjectDataCarriedTable[] = [
   "projects",
   // Before the decisions and candidates that cite a request in review_request_id.
   "agent_review_requests",
@@ -137,12 +132,6 @@ export const TABLE_ORDER: readonly ProjectDataTable[] = [
   "knowledge_feedback",
   "knowledge_candidate_requests",
   "knowledge_candidates",
-  "report_synthesis_requests",
-  "report_summaries",
-  "report_summary_replacements",
-  "report_presentations",
-  "attention_preferences",
-  "metadata_backfill_requests",
   "session_summary_updates",
   "session_work_summary_updates",
   "outstanding_items",
@@ -163,10 +152,6 @@ export const UNIQUE_FIELDS: Partial<Record<ProjectDataTable, readonly (readonly 
   sessions: [["idempotency_key"]],
   evidence: [["session_id", "kind", "reference"]],
   knowledge: [["project_id", "idempotency_key"]],
-  report_synthesis_requests: [["idempotency_key"]],
-  report_presentations: [["summary_id", "revision"]],
-  attention_preferences: [["project_id", "kind", "source_id"]],
-  metadata_backfill_requests: [["idempotency_key"]],
   session_summary_updates: [["idempotency_key"]],
   session_work_summary_updates: [["idempotency_key"]],
   outstanding_items: [["source_session_id", "position", "id"]],
@@ -242,7 +227,6 @@ const IMMUTABLE_PARENT_COLUMNS: Partial<Record<ProjectDataTable, readonly string
   session_decisions: ["session_id"],
   session_diagrams: ["session_id"],
   knowledge_candidates: ["request_id"],
-  report_summaries: ["request_id"],
   outstanding_items: ["source_session_id"],
   outstanding_cleanup_request_items: ["request_id", "item_id", "source_session_id"],
   outstanding_cleanup_proposals: ["request_id", "request_item_id"],
@@ -268,10 +252,6 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   outstanding_items: ["retired_at"],
   knowledge_feedback: ["reversed_at"],
   session_links: ["removed_at", "changed_at"],
-  // Read before the plan: the calendar is validated and its key computed, and a request without one is converted.
-  report_synthesis_requests: ["time_zone", "calendar_json", "calendar_key", "failure_reason"],
-  report_summaries: ["calendar_key"],
-  report_summary_replacements: ["calendar_key"],
   // Read and written by the rule that removes a citation of another project's Session, whatever else reads them.
   knowledge: KNOWLEDGE_CITATION_RULE_COLUMNS,
 };
@@ -307,13 +287,6 @@ const PLANNER_VALUE_COLUMNS: ReadonlySet<string> = new Set([
   "target_status",
   "review_status",
   "to_status",
-  "scope_type",
-  "source_session_ids_json",
-  "period",
-  "range_from",
-  "range_to",
-  "state",
-  "snoozed_until",
   "redaction_count",
   "source",
 ]);
@@ -327,8 +300,6 @@ const OPPOSED_REASON =
   "兩台電腦對這組規則的決定相反，這一組這次不匯入。請在其中一台封存或恢復後再匯入。 The two computers decided opposite things about this group of rules, so it was not imported. Archive or restore one of them on either computer, then import again.";
 const MISSING_PROJECT_REASON = "所屬專案不在匯入檔中。";
 const MISSING_SESSION_REASON = "所屬 Session 不在匯入檔中。";
-const MISSING_REQUEST_REASON = "報告所屬的請求不在匯入檔中。";
-const MISSING_SUMMARY_REASON = "報告呈現的原始版本不在匯入檔中。";
 const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加回。";
 const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
 const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
@@ -571,6 +542,7 @@ interface TransferPlan {
   instantsRewritten: number;
   knowledgeSessionCleared: number;
   openRequestsNotCarried: ProjectDataCounts;
+  notCarried: ProjectDataCounts;
   pages: PagePlan;
   digest: string;
 }
@@ -584,10 +556,10 @@ function emptyCounts(): Record<ProjectDataTable, number> {
   return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, 0])) as Record<ProjectDataTable, number>;
 }
 
-function emptyRows(): Record<ProjectDataTable, PlannedRow[]> {
+function emptyTables<Row>(): Record<ProjectDataTable, Row[]> {
   return Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, []])) as unknown as Record<
     ProjectDataTable,
-    PlannedRow[]
+    Row[]
   >;
 }
 
@@ -596,17 +568,8 @@ function getRows(db: DatabaseSync, table: ProjectDataTable): Set<string> {
   return new Set(ids.map((row) => row.id));
 }
 
-function knowledgePageIdOf(table: ProjectDataTable, row: ProjectDataRow): string | undefined {
-  if (table === "knowledge_pages") return String(row.id);
-  if (table === "attention_preferences" && row.kind === "knowledge_page") return String(row.source_id);
-  return undefined;
-}
-
 function deletedKnowledgePageIds(db: DatabaseSync, tables: Record<ProjectDataTable, ProjectDataRow[]>): Set<string> {
-  const pageIds = [
-    ...tables.knowledge_pages.map((row) => String(row.id)),
-    ...tables.attention_preferences.flatMap((row) => knowledgePageIdOf("attention_preferences", row) ?? []),
-  ];
+  const pageIds = tables.knowledge_pages.map((row) => String(row.id));
   if (pageIds.length === 0) return new Set();
   const rows = db
     .prepare("SELECT page_id FROM knowledge_page_deletion_audit WHERE page_id IN (SELECT value FROM json_each(?))")
@@ -651,152 +614,31 @@ function isDeletedSessionRow(
   row: ProjectDataRow,
   id: string,
   deletedSessions: ReadonlySet<string>,
-  deletedDecisionIds: ReadonlySet<string>,
 ): boolean {
   if (table === "sessions") return deletedSessions.has(id);
-  if (table === "agent_review_request_items") {
-    return row.item_kind === "decision" && deletedSessions.has(String(row.source_session_id));
-  }
-  return table === "attention_preferences" && row.kind === "decision" && deletedDecisionIds.has(String(row.source_id));
-}
-
-function citesAnySession(value: ProjectDataValue | undefined, sessionIds: ReadonlySet<string>): boolean {
-  if (typeof value !== "string") return false;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) && parsed.some((id) => typeof id === "string" && sessionIds.has(id));
-  } catch {
-    return false;
-  }
-}
-
-/** A row's report group, as one comparable text. */
-function reportGroupKey(row: ProjectDataRow): string {
-  return JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => row[column] ?? null));
-}
-
-/** What a request's id stands for on every machine. Its project may be mapped to another local id. */
-const REPORT_DATE_COLUMNS = ["period", "range_from", "range_to"] as const;
-
-/** The part of a report group a version or record takes from its request as the file holds both; the key is derived. */
-function reportScopeKey(row: ProjectDataRow): string {
-  return JSON.stringify(
-    REPORT_GROUP_COLUMNS.filter((column) => column !== "calendar_key").map((column) => row[column] ?? null),
+  return (
+    table === "agent_review_request_items" &&
+    row.item_kind === "decision" &&
+    deletedSessions.has(String(row.source_session_id))
   );
 }
 
-/**
- * The report rows of a file as this version stores them, before the scope is chosen. A request's calendar is stored as
- * the one serialiser writes it and its key is computed from it; a request without a calendar is converted as the
- * upgrade converts it (`legacyReportRequest`). A summary takes its request's calendar key (the file's request, else
- * the local one). A record of the file takes the calendar key of the version that wrote it (`replaced_by_id`, else the
- * replaced one). A summary whose period, dates or project differ from its request's, or a record whose differ from a
- * version it names, refuses the whole file: accept(row) <=> row.c = parent.c for every group column but the derived
- * key. A request stored here under the same id with other dates refuses it too: whichever of the two the import kept,
- * summaries of the other would no longer match it. A file that still carries 1.7's `is_current` flag gets, per group of its own summaries, the records the upgrade
- * writes (`legacyReportReplacements`), and the flag is dropped. No input row is changed.
- */
-function normalizeReportRows(db: DatabaseSync, bundle: ProjectDataExport): ProjectDataExport {
-  const requests = bundle.tables.report_synthesis_requests.map((row): ProjectDataRow => {
-    if (row.calendar_json === null || row.calendar_json === undefined) return legacyReportRequest(row);
-    const text = serializeReportCalendar(JSON.parse(String(row.calendar_json)) as number[]);
-    return { ...row, calendar_json: text, calendar_key: reportCalendarKey(text) };
-  });
-  const fileKeys = new Map(requests.map((row) => [String(row.id), row.calendar_key ?? null]));
-  const scopes = new Map(requests.map((row) => [String(row.id), reportScopeKey(row)]));
-  const local = db
-    .prepare(
-      `SELECT id, ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_synthesis_requests
-       WHERE id IN (SELECT value FROM json_each(?))`,
-    )
-    .all(
-      JSON.stringify([
-        ...new Set([...fileKeys.keys(), ...bundle.tables.report_summaries.map((row) => String(row.request_id))]),
-      ]),
-    ) as Array<ProjectDataRow & { id: string; calendar_key: string | null }>;
-  const localKeys = new Map(local.map((row) => [row.id, row.calendar_key]));
-  const fileRequests = new Map(requests.map((row) => [String(row.id), row]));
-  for (const row of local) {
-    const inFile = fileRequests.get(row.id);
-    if (!inFile) scopes.set(row.id, reportScopeKey(row));
-    else if (REPORT_DATE_COLUMNS.some((column) => inFile[column] !== row[column]))
-      throw new ProjectDataTransferError(
-        "invalid_input",
-        `報告請求 ${row.id} 的期間或日期範圍與本機同一筆請求不同；沒有匯入任何資料。`,
-      );
-  }
-  for (const row of bundle.tables.report_summaries) {
-    const scope = scopes.get(String(row.request_id));
-    if (scope !== undefined && scope !== reportScopeKey(row))
-      throw new ProjectDataTransferError(
-        "invalid_input",
-        `報告摘要 ${String(row.id)} 的期間、日期範圍或專案與它的請求 ${String(row.request_id)} 不同；沒有匯入任何資料。`,
-      );
-  }
-  const legacyGroups = new Map<
-    string,
-    Array<{ id: string; created_at: string; is_current: number; row: ProjectDataRow }>
-  >();
-  const summaries = bundle.tables.report_summaries.map((row): ProjectDataRow => {
-    const { is_current: flag, ...rest } = row;
-    const requestId = String(row.request_id);
-    const converted = { ...rest, calendar_key: fileKeys.get(requestId) ?? localKeys.get(requestId) ?? null };
-    if (flag !== undefined) {
-      // The 1.7 conversion reads the file alone: the group's key is its file request's.
-      const groupRow = { ...converted, calendar_key: fileKeys.get(requestId) ?? null };
-      const key = reportGroupKey(groupRow);
-      const entry = { id: String(row.id), created_at: String(row.created_at), is_current: Number(flag), row: groupRow };
-      const members = legacyGroups.get(key);
-      if (members) members.push(entry);
-      else legacyGroups.set(key, [entry]);
-    }
-    return converted;
-  });
-  const versions = new Map(summaries.map((row) => [String(row.id), row]));
-  const records = bundle.tables.report_summary_replacements.map((record): ProjectDataRow => {
-    const named = [record.replaced_by_id, record.replaced_id].flatMap((id): ProjectDataRow[] => {
-      const version = versions.get(String(id));
-      return version ? [version] : [];
-    });
-    const differing = named.find((version) => reportScopeKey(version) !== reportScopeKey(record));
-    if (differing)
-      throw new ProjectDataTransferError(
-        "invalid_input",
-        `報告取代紀錄 ${String(record.id)} 的期間、日期範圍或專案與它指向的版本 ${String(differing.id)} 不同；沒有匯入任何資料。`,
-      );
-    // A version whose request is unknown has no key to give.
-    const writer = named.find((version) => scopes.has(String(version.request_id)));
-    return writer ? { ...record, calendar_key: writer.calendar_key ?? null } : record;
-  });
-  const recordIds = new Set(records.map((row) => String(row.id)));
-  for (const members of legacyGroups.values()) {
-    for (const record of legacyReportReplacements(members)) {
-      const id = reportReplacementId(record.replaced_id, record.replaced_by_id);
-      if (recordIds.has(id)) continue;
-      recordIds.add(id);
-      records.push({
-        id,
-        replaced_id: record.replaced_id,
-        replaced_by_id: record.replaced_by_id,
-        ...Object.fromEntries(REPORT_GROUP_COLUMNS.map((column) => [column, members[0]!.row[column] ?? null])),
-      });
-    }
-  }
-  return {
-    ...bundle,
-    tables: {
-      ...bundle.tables,
-      report_synthesis_requests: requests,
-      report_summaries: summaries,
-      report_summary_replacements: records,
-    },
-  };
+/** How many rows of the kinds no import takes the file holds. */
+function countNotCarried(tables: ProjectDataExport["tables"]): ProjectDataCounts {
+  return Object.fromEntries(
+    PROJECT_DATA_TABLES_NOT_CARRIED.flatMap((table) => {
+      const count = tables[table]?.length ?? 0;
+      return count > 0 ? [[table, count]] : [];
+    }),
+  );
 }
+
+type FileRows = Record<ProjectDataTable, ProjectDataRow[]>;
 
 function bundleForScope(
   bundle: ProjectDataExport,
   projectId?: string,
-): { bundle: ProjectDataExport; missingParents: MissingParentRow[] } {
+): { tables: FileRows; missingParents: MissingParentRow[] } {
   const selectedIds = new Set(
     (projectId ? [projectId] : bundle.tables.projects.map((project) => String(project.id))).filter(
       (id) => id.length > 0,
@@ -814,15 +656,13 @@ function bundleForScope(
   }
 
   const missingParents: MissingParentRow[] = [];
-  const missingRows = new Set<ProjectDataRow>();
   const reportMissing = (table: ProjectDataTable, row: ProjectDataRow, reason: string): void => {
     missingParents.push({ table, row, reason });
-    missingRows.add(row);
   };
   const fileProjectIds = new Set(bundle.tables.projects.map((project) => String(project.id)));
   const unselectedProject = (id: ProjectDataValue | undefined) =>
     fileProjectIds.has(String(id)) && !selectedIds.has(String(id));
-  const byProject = (table: ProjectDataTable): ProjectDataRow[] =>
+  const byProject = (table: ProjectDataCarriedTable): ProjectDataRow[] =>
     bundle.tables[table].filter((row) => {
       if (selectedIds.has(String(row.project_id))) return true;
       if (!unselectedProject(row.project_id)) reportMissing(table, row, MISSING_PROJECT_REASON);
@@ -842,45 +682,9 @@ function bundleForScope(
       if (!unselectedSession(row.session_id)) reportMissing(table, row, MISSING_SESSION_REASON);
       return false;
     });
-  const byRequestScope = (table: "report_synthesis_requests" | "metadata_backfill_requests"): ProjectDataRow[] =>
-    bundle.tables[table].filter((item) => {
-      if (item.scope_type === "all") {
-        return projectId === undefined || citesAnySession(item.source_session_ids_json, sessionIds);
-      }
-      if (selectedIds.has(String(item.project_id))) return true;
-      if (!unselectedProject(item.project_id)) {
-        reportMissing(table, item, MISSING_PROJECT_REASON);
-      }
-      return false;
-    });
-
-  const knowledge = byProject("knowledge");
-  const candidateRequests = byProject("knowledge_candidate_requests");
-  const reportRequests = byRequestScope("report_synthesis_requests");
-  const reportRequestIds = new Set(reportRequests.map((item) => String(item.id)));
-  const fileReportRequestIds = new Set(
-    bundle.tables.report_synthesis_requests.filter((item) => !missingRows.has(item)).map((item) => String(item.id)),
-  );
-  const metadataRequests = byRequestScope("metadata_backfill_requests");
   const filterSessionChildrenByScope = bundle.scope.type === "all" && projectId !== undefined;
-  const sessionChildren = (table: ProjectDataTable): ProjectDataRow[] =>
+  const sessionChildren = (table: ProjectDataCarriedTable): ProjectDataRow[] =>
     filterSessionChildrenByScope ? bySession(table, bundle.tables[table]) : bundle.tables[table];
-  const reportSummaries =
-    projectId === undefined
-      ? bundle.tables.report_summaries
-      : bundle.tables.report_summaries.filter((row) => {
-          if (reportRequestIds.has(String(row.request_id))) return true;
-          if (!fileReportRequestIds.has(String(row.request_id))) {
-            reportMissing("report_summaries", row, MISSING_REQUEST_REASON);
-          }
-          return false;
-        });
-  const scopedSummaryIds = new Set(reportSummaries.map((summary) => String(summary.id)));
-  // A record travels with its group: it is kept when the group has a selected version.
-  const scopedReportGroups = new Set(reportSummaries.map(reportGroupKey));
-  const fileSummaryIds = new Set(
-    bundle.tables.report_summaries.filter((summary) => !missingRows.has(summary)).map((summary) => String(summary.id)),
-  );
   const sessionLinks = bundle.tables.session_links.filter((row) => {
     const linked =
       sessionIds.has(String(row.session_id)) &&
@@ -892,7 +696,7 @@ function bundleForScope(
     }
     return false;
   });
-  const tables: Record<ProjectDataTable, ProjectDataRow[]> = {
+  const carried: Record<ProjectDataCarriedTable, ProjectDataRow[]> = {
     projects: selectedProjects,
     sessions,
     work_events: sessionChildren("work_events"),
@@ -901,34 +705,15 @@ function bundleForScope(
     void_audit: byProject("void_audit"),
     session_verification_updates: sessionChildren("session_verification_updates"),
     session_links: sessionLinks,
-    knowledge,
+    knowledge: byProject("knowledge"),
     session_decisions: byProject("session_decisions"),
     knowledge_pages: byProject("knowledge_pages"),
     knowledge_page_versions: byProject("knowledge_page_versions"),
     knowledge_audit: byProject("knowledge_audit"),
     knowledge_feedback: byProject("knowledge_feedback"),
     session_diagrams: byProject("session_diagrams"),
-    knowledge_candidate_requests: candidateRequests,
+    knowledge_candidate_requests: byProject("knowledge_candidate_requests"),
     knowledge_candidates: byProject("knowledge_candidates"),
-    report_synthesis_requests: reportRequests,
-    // Portable source identities cannot prove that a hidden issue is still the same problem.
-    attention_preferences: byProject("attention_preferences").map((row) => ({
-      ...row,
-      state: "visible",
-      snoozed_until: null,
-    })),
-    report_presentations: bundle.tables.report_presentations.filter((row) => {
-      if (scopedSummaryIds.has(String(row.summary_id))) return true;
-      if (!fileSummaryIds.has(String(row.summary_id))) {
-        reportMissing("report_presentations", row, MISSING_SUMMARY_REASON);
-      }
-      return false;
-    }),
-    report_summaries: reportSummaries,
-    report_summary_replacements: bundle.tables.report_summary_replacements.filter((row) =>
-      scopedReportGroups.has(reportGroupKey(row)),
-    ),
-    metadata_backfill_requests: metadataRequests,
     session_summary_updates: sessionChildren("session_summary_updates"),
     session_work_summary_updates: sessionChildren("session_work_summary_updates"),
     outstanding_items: byProject("outstanding_items"),
@@ -943,11 +728,9 @@ function bundleForScope(
     agent_review_request_items: byProject("agent_review_request_items"),
   };
 
-  for (const table of PROJECT_DATA_TABLES) {
-    tables[table] = tables[table].map((row) => ({ ...row }));
-  }
-
-  return { bundle: { ...bundle, scope: { type: "all" }, tables }, missingParents };
+  const tables = emptyTables<ProjectDataRow>();
+  for (const table of PROJECT_DATA_CARRIED_TABLES) tables[table] = carried[table].map((row) => ({ ...row }));
+  return { tables, missingParents };
 }
 
 function applyPathRemaps(
@@ -1918,14 +1701,12 @@ function planPageVersionNumbers(
 }
 
 /** Schema 43 applies cleanup verdicts directly: an older file's unapplied proposals and review state are closed as the migration does. */
-function normalizeLegacyCleanupRows(tables: ProjectDataExport["tables"]): void {
+function normalizeLegacyCleanupRows(tables: FileRows): void {
   tables.outstanding_cleanup_requests = tables.outstanding_cleanup_requests.map((row) =>
     row.status === "awaiting_review"
       ? { ...row, status: "completed", completed_at: row.completed_at ?? row.requested_at ?? null }
       : row,
   );
-  // Review reminders for these requests no longer exist, and the attention kind was removed with them.
-  tables.attention_preferences = tables.attention_preferences.filter((row) => row.kind !== "cleanup");
   tables.outstanding_cleanup_proposals = tables.outstanding_cleanup_proposals.map((row) =>
     row.review_status === "pending" ? { ...row, review_status: "rejected" } : row,
   );
@@ -1951,7 +1732,6 @@ interface LeftOutWhole {
   held: ReadonlySet<string>;
   pages: ReadonlySet<string>;
   sessions: ReadonlySet<string>;
-  decisions: ReadonlySet<string>;
 }
 
 /** The Knowledge a row is, or is the history of. */
@@ -1967,7 +1747,7 @@ function leftOutVerdict(
   row: ProjectDataRow,
   current: ProjectDataRow | undefined,
   columns: readonly string[],
-  { held, pages, sessions, decisions }: LeftOutWhole,
+  { held, pages, sessions }: LeftOutWhole,
 ): [PlannedRow["disposition"], string?, ProjectDataImportConflictCategory?] | undefined {
   const item = knowledgeItemOf(table, row);
   if (item !== undefined && held.has(item)) {
@@ -1977,9 +1757,8 @@ function leftOutVerdict(
     return [equalRows(table, current, row, columns) ? "skip" : "keep"];
   }
   if (current) return undefined;
-  const page = knowledgePageIdOf(table, row);
-  if (page !== undefined && pages.has(page)) return ["conflict", DELETED_PAGE_REASON, "deleted"];
-  const ofDeletedSession = isDeletedSessionRow(table, row, String(row.id), sessions, decisions);
+  if (table === "knowledge_pages" && pages.has(String(row.id))) return ["conflict", DELETED_PAGE_REASON, "deleted"];
+  const ofDeletedSession = isDeletedSessionRow(table, row, String(row.id), sessions);
   return ofDeletedSession ? ["conflict", DELETED_SESSION_REASON, "deleted"] : undefined;
 }
 
@@ -1991,43 +1770,35 @@ function makePlan(
 ): TransferPlan {
   const { input } = validated;
   const strategy: ProjectDataImportStrategy = input.strategy ?? "merge";
-  const { bundle: selectedBundle, missingParents } = bundleForScope(
-    normalizeReportRows(db, input.bundle),
-    input.projectId,
-  );
-  const sourceRootPaths = new Map(
-    selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
-  );
+  const notCarried = countNotCarried(input.bundle.tables);
+  const { tables: fileRows, missingParents } = bundleForScope(input.bundle, input.projectId);
+  const sourceRootPaths = new Map(fileRows.projects.map((project) => [String(project.id), String(project.root_path)]));
   // Before anything is planned, digested or written from a Session row.
   if (input.bundle.schemaVersion < CONTENT_TIME_SCHEMA_VERSION)
-    selectedBundle.tables.sessions = selectedBundle.tables.sessions.map((row) => ({
+    fileRows.sessions = fileRows.sessions.map((row) => ({
       ...row,
       content_updated_at: null,
     }));
-  normalizeLegacyCleanupRows(selectedBundle.tables);
-  completeFileRequests(selectedBundle.tables);
+  normalizeLegacyCleanupRows(fileRows);
+  completeFileRequests(fileRows);
   // Before anything read from this database, so the count is the same for every machine that reads the file.
-  const openRequestsNotCarried = dropOpenRequests(db, TABLE_ORDER, selectedBundle.tables);
-  selectedBundle.tables.knowledge_pages = normalizePagePositions(selectedBundle.tables.knowledge_pages);
+  const openRequestsNotCarried = dropOpenRequests(db, TABLE_ORDER, fileRows);
+  fileRows.knowledge_pages = normalizePagePositions(fileRows.knowledge_pages);
   // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
   // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
   const citationsEmptied = new Map(
-    clearFileForeignSessionCitations(db, selectedBundle.tables.knowledge, input.bundle.tables.sessions).map(
-      ({ item, emptied }) => [String(item.id), emptied],
-    ),
+    clearFileForeignSessionCitations(db, fileRows.knowledge, input.bundle.tables.sessions).map(({ item, emptied }) => [
+      String(item.id),
+      emptied,
+    ]),
   );
-  const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
+  const deletedSessions = applyDeletedSessions(db, fileRows);
   // After the citations of deleted and foreign Sessions are gone, so no report is made from one.
-  convertFileReports(selectedBundle.tables, hydrateRow);
-  dropDeletedSeen(db, selectedBundle.tables.knowledge_feedback);
-  const deletedDecisionIds = new Set(
-    selectedBundle.tables.session_decisions.flatMap((row) =>
-      deletedSessions.has(String(row.session_id)) ? [String(row.id)] : [],
-    ),
-  );
-  const remappedPaths = applyPathRemaps(selectedBundle.tables, input.remap ?? []);
+  convertFileReports(fileRows, hydrateRow);
+  dropDeletedSeen(db, fileRows.knowledge_feedback);
+  const remappedPaths = applyPathRemaps(fileRows, input.remap ?? []);
   // A repository link from another machine is kept only if it is still a safe https URL.
-  for (const row of selectedBundle.tables.projects) {
+  for (const row of fileRows.projects) {
     if (typeof row.repository_url === "string" && !isSafeRepositoryUrl(row.repository_url)) {
       row.repository_url = null;
     }
@@ -2037,16 +1808,16 @@ function makePlan(
   let fileCorrections: Set<string> | undefined;
   const importedCorrections = () => (fileCorrections ??= correctionsInFile(input.bundle.tables.work_events));
   for (const table of ["evidence", "session_diagrams"] as const) {
-    for (const row of selectedBundle.tables[table]) fillStateChangedAt(table, row, importedVoidEvents);
+    for (const row of fileRows[table]) fillStateChangedAt(table, row, importedVoidEvents);
   }
   const overturns = latestOverturns(input.bundle.tables.agent_review_request_items);
   for (const table of ["session_decisions", "knowledge_candidates"] as const) {
-    for (const row of selectedBundle.tables[table]) {
+    for (const row of fileRows[table]) {
       fillOverturnedTime(table, row, overturns);
       fillDecidedAt(table, row);
     }
   }
-  const rows = emptyRows();
+  const rows = emptyTables<PlannedRow>();
   const conflictIds = Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, new Set<string>()])) as Record<
     ProjectDataTable,
     Set<string>
@@ -2066,7 +1837,7 @@ function makePlan(
           db,
           table,
           "id",
-          selectedBundle.tables[table].map((row) => String(row.id)),
+          fileRows[table].map((row) => String(row.id)),
         ).map((row) => [String(row.id), row]),
       ),
     ]),
@@ -2076,7 +1847,7 @@ function makePlan(
   const chosenCitations: Array<[ProjectDataTable, string, string | null]> = [];
   const reported: Array<{ table: ProjectDataTable; entry: PlannedRow }> = [];
   const projectIds = new Map<string, string>();
-  const parents = new ImportParents(db, selectedBundle.tables, projectIds, deletedSessions);
+  const parents = new ImportParents(db, fileRows, projectIds, deletedSessions);
   const addPlan = (
     table: ProjectDataTable,
     row: ProjectDataRow,
@@ -2119,7 +1890,7 @@ function makePlan(
   const selectedProjects: ProjectDataImportPreview["selectedProjects"] = [];
   const autoRemaps: ProjectDataAutoRemap[] = [];
 
-  for (const original of selectedBundle.tables.projects) {
+  for (const original of fileRows.projects) {
     const row = { ...original };
     const sourceId = String(row.id);
     const rootPath = String(row.root_path);
@@ -2135,7 +1906,7 @@ function makePlan(
       if (!equalProjectRoot(byId.root_path, rootPath)) {
         const mapping = { from: rootPath, to: byId.root_path };
         let snapshots = 0;
-        for (const snapshot of selectedBundle.tables.raw_snapshots) {
+        for (const snapshot of fileRows.raw_snapshots) {
           if (snapshot.project_id !== sourceId || typeof snapshot.source_path !== "string") {
             continue;
           }
@@ -2204,9 +1975,8 @@ function makePlan(
   const pendingConventionAdds: Array<{ row: ProjectDataRow; projectId: string }> = [];
   const leftOutWhole: LeftOutWhole = {
     held,
-    pages: deletedKnowledgePageIds(db, selectedBundle.tables),
+    pages: deletedKnowledgePageIds(db, fileRows),
     sessions: deletedSessions,
-    decisions: deletedDecisionIds,
   };
   const available = (table: ProjectDataTable, id: string) => existingIds[table].has(id) && !conflictIds[table].has(id);
   const issueOf = (table: ProjectDataTable, row: ProjectDataRow): string | undefined => {
@@ -2218,7 +1988,7 @@ function makePlan(
     return parentIssue(table, row, parents, available);
   };
   const importedPageVersions = new Map<string, ProjectDataRow[]>();
-  for (const version of selectedBundle.tables.knowledge_page_versions) {
+  for (const version of fileRows.knowledge_page_versions) {
     const pageId = String(version.page_id);
     const list = importedPageVersions.get(pageId);
     if (list) list.push(version);
@@ -2254,34 +2024,21 @@ function makePlan(
       continue;
     }
     if (table === "session_decisions") {
-      decisionSets = planDecisionSets(
-        db,
-        selectedBundle.tables.session_decisions,
-        rows.sessions,
-        validated.lists,
-        (row) => issueOf(table, row),
-        new Set(
-          selectedBundle.tables.attention_preferences.flatMap((preference) =>
-            preference.kind === "decision" ? [String(preference.source_id)] : [],
-          ),
-        ),
+      decisionSets = planDecisionSets(db, fileRows.session_decisions, rows.sessions, validated.lists, (row) =>
+        issueOf(table, row),
       );
     }
     if (table === "outstanding_items") {
-      itemSets = planItemSets(db, selectedBundle.tables.outstanding_items, rows.sessions, validated.lists, (row) =>
+      itemSets = planItemSets(db, fileRows.outstanding_items, rows.sessions, validated.lists, (row) =>
         issueOf(table, row),
       );
-      selectedBundle.tables.outstanding_items = [
-        ...selectedBundle.tables.outstanding_items,
-        ...itemSets.create.map((item) => item.row),
-      ];
-      selectedBundle.tables.outstanding_item_events = [
-        ...selectedBundle.tables.outstanding_item_events,
+      fileRows.outstanding_items = [...fileRows.outstanding_items, ...itemSets.create.map((item) => item.row)];
+      fileRows.outstanding_item_events = [
+        ...fileRows.outstanding_item_events,
         ...itemSets.create.map((item) => item.event),
       ];
     }
-    const sourceRows =
-      table === "knowledge" ? orderKnowledgeRows(selectedBundle.tables.knowledge) : selectedBundle.tables[table];
+    const sourceRows = table === "knowledge" ? orderKnowledgeRows(fileRows.knowledge) : fileRows[table];
     for (const sourceRow of sourceRows) {
       const sets = table === "session_decisions" ? decisionSets : table === "outstanding_items" ? itemSets : undefined;
       const placement = sets?.place.get(String(sourceRow.id));
@@ -2365,11 +2122,6 @@ function makePlan(
         }
         continue;
       }
-      // A choice made here is about what was seen here, so this computer's row stays whole.
-      if (table === "attention_preferences" && (current || existingUniqueRow(db, table, row))) {
-        addPlan(table, row, "skip");
-        continue;
-      }
       if (table === "knowledge_feedback") {
         const full = hydrateRow(row);
         const local = current ? (sameReportRow(current, full) ? current : undefined) : storedSameReport(db, full);
@@ -2423,7 +2175,7 @@ function makePlan(
           () => {
             if (!fileDecisions) {
               fileDecisions = new Map();
-              for (const entry of selectedBundle.tables.session_decisions) {
+              for (const entry of fileRows.session_decisions) {
                 const key = String(entry.session_id);
                 const rows = fileDecisions.get(key);
                 if (rows) rows.push(entry);
@@ -2606,6 +2358,7 @@ function makePlan(
       takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
     ).length,
     openRequestsNotCarried,
+    notCarried,
     pages,
   };
 }
@@ -2797,12 +2550,10 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     }
   };
   countWritten("knowledge", [...plan.supersededKnowledge, ...plan.doubtedConventions]);
-  for (const table of ["knowledge_candidate_requests", "report_synthesis_requests"] as const) {
-    countWritten(
-      table,
-      plan.requestEffects.flatMap((effect) => (effect.table === table ? [effect.id] : [])),
-    );
-  }
+  countWritten(
+    "knowledge_candidate_requests",
+    plan.requestEffects.map((effect) => effect.id),
+  );
   return {
     outcome: "project_data_import_preview",
     planDigest: plan.digest,
@@ -2828,6 +2579,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     ...(Object.keys(plan.openRequestsNotCarried).length > 0
       ? { openRequestsNotCarried: plan.openRequestsNotCarried }
       : {}),
+    ...(Object.keys(plan.notCarried).length > 0 ? { notCarried: plan.notCarried } : {}),
   };
 }
 
@@ -3050,13 +2802,6 @@ export class ProjectDataTransferService {
         ]),
       ]);
       applyRequestEffects(this.db, plan.requestEffects);
-      // A summary from the file was not read here, so what its request's Agent read on this database says nothing of it.
-      this.db
-        .prepare(
-          `UPDATE report_synthesis_requests SET read_revision = NULL
-           WHERE read_revision IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
-        )
-        .run(JSON.stringify(written("report_summaries").map(({ row }) => String(row.request_id))));
       withdrawConventionsInDoubt(this.db, plan.doubtedConventions, nowIso());
       // After every planned row is in place and before nothing else moves a receipt revision.
       const transferred = plan.pages.imports.settle(plan.pages.transfers);

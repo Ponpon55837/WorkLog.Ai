@@ -25,27 +25,12 @@ const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 const REQUEST_TABLES = [
   "agent_review_requests",
   "knowledge_candidate_requests",
-  "metadata_backfill_requests",
-  "report_synthesis_requests",
   "outstanding_cleanup_requests",
 ] as const;
 
-const SCOPED = { scope_type: "project", source_session_ids_json: "[]" };
 const COLUMNS: Record<(typeof REQUEST_TABLES)[number], Record<string, string>> = {
   agent_review_requests: { idempotency_key: "review", item_count: "0" },
   knowledge_candidate_requests: {},
-  metadata_backfill_requests: { idempotency_key: "backfill", ...SCOPED },
-  report_synthesis_requests: {
-    idempotency_key: "report",
-    ...SCOPED,
-    period: "day",
-    range_from: "2030-01-01",
-    range_to: "2030-01-01",
-    time_zone: "UTC",
-    calendar_key: "k",
-    // Previous day, the day, its five slot hours, the next day.
-    calendar_json: JSON.stringify([0, 24, 24, 27, 30, 33, 36, 48].map((hour) => Date.UTC(2029, 11, 31, hour))),
-  },
   // A cleanup request is never processing, so it never stalls, however old.
   outstanding_cleanup_requests: { idempotency_key: "cleanup", item_count: "0" },
 };
@@ -158,15 +143,10 @@ describe("an export of requests that stalled", () => {
         expect(imported(afterReading)).toEqual(imported(direct));
 
         const { tables } = JSON.parse(direct) as ProjectDataExport;
-        for (const table of REQUEST_TABLES.slice(0, 4)) {
+        for (const table of REQUEST_TABLES.slice(0, 2)) {
           const row = tables[table].find((entry) => entry.id === `${table}-tracked`)!;
           expect(row.status).toBe(stalls ? "failed" : "processing");
           if (stalls) expect(row.failure_reason).toContain("超過 30 分鐘");
-        }
-        if (type === "all") {
-          // The backfill queue leaves the requests of a project that is not tracked as they are.
-          const paused = tables.metadata_backfill_requests.find((entry) => String(entry.id).endsWith("paused"))!;
-          expect(paused.status).toBe("processing");
         }
       });
     }

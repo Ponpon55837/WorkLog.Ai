@@ -271,6 +271,12 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": (count: number) =>
       `Requests in progress: ${count} will not be imported (with their submissions and items); finish them on the exporting computer and export again to include them.`,
   },
+  notCarried: {
+    "zh-TW": (count: number, kinds: readonly string[]) =>
+      `1.8 起不再匯入的資料：${count} 筆不帶入（${kinds.join("、")}）。報告可以重新產生；要保留手動改過的報告，請改用完整備份還原。`,
+    "en-US": (count: number, kinds: readonly string[]) =>
+      `No longer imported since 1.8: ${count} record(s) left out (${kinds.join(", ")}). Reports can be generated again; to keep a report you edited by hand, restore a full backup instead.`,
+  },
   conventionsWithdrawn: {
     "zh-TW": (count: number) =>
       `專案慣例：${count} 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。`,

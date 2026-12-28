@@ -5507,6 +5507,30 @@ export const PROJECT_DATA_TABLES = [
 ] as const;
 
 export type ProjectDataTable = (typeof PROJECT_DATA_TABLES)[number];
+
+/**
+ * Kinds that only files of 1.7.x and before hold: an export writes none and an import skips and counts them. A report
+ * can be made again, and a request to fill in metadata or the choice made about a reminder is state of one computer.
+ */
+export const PROJECT_DATA_TABLES_NOT_CARRIED = [
+  "report_synthesis_requests",
+  "report_summaries",
+  "report_presentations",
+  "report_summary_replacements",
+  "metadata_backfill_requests",
+  "attention_preferences",
+] as const satisfies readonly ProjectDataTable[];
+
+export type ProjectDataTableNotCarried = (typeof PROJECT_DATA_TABLES_NOT_CARRIED)[number];
+export type ProjectDataCarriedTable = Exclude<ProjectDataTable, ProjectDataTableNotCarried>;
+
+export function isCarriedProjectDataTable(table: ProjectDataTable): table is ProjectDataCarriedTable {
+  return !(PROJECT_DATA_TABLES_NOT_CARRIED as readonly ProjectDataTable[]).includes(table);
+}
+
+export const PROJECT_DATA_CARRIED_TABLES: readonly ProjectDataCarriedTable[] =
+  PROJECT_DATA_TABLES.filter(isCarriedProjectDataTable);
+
 export type ProjectDataValue = string | number | null;
 
 export type ProjectDataRow = Record<string, ProjectDataValue>;
@@ -5522,7 +5546,8 @@ export interface ProjectDataExport {
   schemaVersion: number;
   exportedAt: string;
   scope: ProjectDataExportScope;
-  tables: Record<ProjectDataTable, ProjectDataRow[]>;
+  tables: Record<ProjectDataCarriedTable, ProjectDataRow[]> &
+    Partial<Record<ProjectDataTableNotCarried, ProjectDataRow[]>>;
 }
 
 export interface ProjectPathRemap {
@@ -5630,6 +5655,8 @@ export interface ProjectDataImportPreview {
    * would be deleted with them); an import never carries them. Counted from the file alone, so not part of `planDigest`.
    */
   openRequestsNotCarried?: ProjectDataCounts;
+  /** Rows of the file, per table, of the kinds no import takes (`PROJECT_DATA_TABLES_NOT_CARRIED`). */
+  notCarried?: ProjectDataCounts;
 }
 
 export interface ProjectDataImportStagedHeader {

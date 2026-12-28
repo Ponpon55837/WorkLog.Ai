@@ -526,7 +526,7 @@ describe("every public write ranks the rows it changes above what they replace",
     );
   });
 
-  it("requests: report and backfill cancellation and retry", () => {
+  it("requests: report cancellation and retry", () => {
     const fixture = setup();
     const { store, projectId } = fixture;
     const same = { sameInstant: true };
@@ -547,17 +547,6 @@ describe("every public write ranks the rows it changes above what they replace",
       "retry report",
       ["report_synthesis_requests"],
       () => store.retryReportSynthesisRequest(report.id),
-      same,
-    );
-    const backfill = expectOutcome(
-      store.createMetadataBackfillRequest({ projectId }),
-      "metadata_backfill_request",
-    ).request;
-    step(
-      fixture,
-      "cancel backfill",
-      ["metadata_backfill_requests"],
-      () => store.cancelMetadataBackfillRequest(backfill.id),
       same,
     );
   });
@@ -853,7 +842,7 @@ describe("the remaining public writes", () => {
       return () => store.updateAttentionPreference(intent);
     };
     step(fixture, "hide pointer", [], prefer("hide"));
-    step(fixture, "restore pointer", ["attention_preferences"], prefer("restore"));
+    step(fixture, "restore pointer", [], prefer("restore"));
   });
 
   it("backfill read and apply, report read and save", () => {
@@ -862,15 +851,7 @@ describe("the remaining public writes", () => {
     const sessionId = fixture.finalize([], [], [], { verification: { status: "not_run" } });
     const backfill = expectOutcome(store.createMetadataBackfillRequest({ projectId }), "metadata_backfill_request")
       .request.id;
-    step(
-      fixture,
-      "read backfill",
-      ["metadata_backfill_requests"],
-      () => store.getMetadataBackfillContext({ requestId: backfill }),
-      {
-        writesAgain: "each read re-stamps when the Agent last acted",
-      },
-    );
+    store.getMetadataBackfillContext({ requestId: backfill });
     step(fixture, "apply backfill", ["sessions"], () =>
       expectOutcome(
         store.applyMetadataBackfill({

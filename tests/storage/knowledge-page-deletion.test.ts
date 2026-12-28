@@ -230,17 +230,14 @@ describe("importing an export made before the page was deleted", () => {
       expect(preview.additions).toMatchObject({
         knowledge_pages: 0,
         knowledge_page_versions: 0,
-        attention_preferences: 0,
       });
       expect(preview.conflicts).toMatchObject({
         knowledge_pages: 1,
         knowledge_page_versions: 2,
-        attention_preferences: 1,
       });
       expect(preview.conflictGroups).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ table: "knowledge_pages", category: "deleted", count: 1, sampleIds: [pageId] }),
-          expect.objectContaining({ table: "attention_preferences", category: "deleted", count: 1 }),
         ]),
       );
     }
@@ -250,7 +247,6 @@ describe("importing an export made before the page was deleted", () => {
     expect(imported.outcome).toBe("project_data_imported");
     expect(slugs(store, projectRoot)).toEqual([]);
     expect(countRows(store, "SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?", pageId)).toBe(0);
-    expect(countRows(store, "SELECT COUNT(*) AS count FROM attention_preferences WHERE source_id = ?", pageId)).toBe(0);
   });
 
   it("still imports a page another computer created later under the same slug", () => {

@@ -77,16 +77,15 @@ import {
   TIME_JSON_FIELDS,
   timeJsonFieldColumn,
   AGENT_REVIEW_ITEM_KINDS,
-  ATTENTION_KINDS,
   isTimeZone,
-  reportCalendarIssue,
+  isCarriedProjectDataTable,
+  type ProjectDataCarriedTable,
+  type ProjectDataTable,
   type StoredTimeFinding,
-  type WorkReportPeriod,
   MAX_PROJECT_DATA_ROWS,
 } from "@work-intelligence/core";
 import { z } from "zod";
 import { parseArchitectureDiagram } from "./architecture-diagram.js";
-import { reportPresentationStateSchema } from "./report-presentation.js";
 import { knowledgePageHeadingSchema, sessionReferenceSchema, storedRecordIdSchema } from "./stored-names.js";
 export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
@@ -2365,11 +2364,6 @@ const projectDataTablesShape = {
   knowledge_feedback: projectDataRows,
   knowledge_candidate_requests: projectDataRows,
   knowledge_candidates: projectDataRows,
-  report_synthesis_requests: projectDataRows,
-  report_summaries: projectDataRows,
-  report_presentations: projectDataRows.default([]),
-  attention_preferences: projectDataRows.default([]),
-  metadata_backfill_requests: projectDataRows,
   session_summary_updates: projectDataRows,
   session_work_summary_updates: projectDataRows,
   outstanding_items: projectDataRows,
@@ -2382,8 +2376,13 @@ const projectDataTablesShape = {
   agent_review_requests: projectDataRows.default([]),
   agent_review_submissions: projectDataRows.default([]),
   agent_review_request_items: projectDataRows.default([]),
-  // Which report version replaced which; a file from before it has none (a format-1 file's flag is converted on import).
+  // Only files of 1.7.x and before hold the kinds below; no import takes them (`PROJECT_DATA_TABLES_NOT_CARRIED`).
+  report_synthesis_requests: projectDataRows.default([]),
+  report_summaries: projectDataRows.default([]),
+  report_presentations: projectDataRows.default([]),
   report_summary_replacements: projectDataRows.default([]),
+  metadata_backfill_requests: projectDataRows.default([]),
+  attention_preferences: projectDataRows.default([]),
 };
 
 export const PROJECT_DATA_IMPORT_TABLE_ORDER: readonly string[] = Object.keys(projectDataTablesShape);
@@ -2393,9 +2392,7 @@ export const projectDataExportScopeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("project"), projectId: z.string().trim().min(1).max(200) }).strict(),
 ]);
 
-const projectDataImportStatusValues: Partial<
-  Record<(typeof PROJECT_DATA_TABLES)[number], Record<string, readonly string[]>>
-> = {
+const projectDataImportStatusValues: Partial<Record<ProjectDataCarriedTable, Record<string, readonly string[]>>> = {
   projects: { status: PROJECT_STATUSES },
   outstanding_cleanup_requests: { status: OUTSTANDING_CLEANUP_REQUEST_STATUSES },
   outstanding_cleanup_proposals: {
@@ -2425,16 +2422,6 @@ const projectDataImportStatusValues: Partial<
     status: ["proposed", "accepted", "rejected"],
     reviewed_by: ["user", "agent"],
   },
-  report_synthesis_requests: {
-    scope_type: REPORT_SYNTHESIS_SCOPE_TYPES,
-    period: WORK_REPORT_PERIODS,
-    status: REPORT_SYNTHESIS_STATUSES,
-  },
-  report_summaries: { period: WORK_REPORT_PERIODS },
-  report_summary_replacements: { period: WORK_REPORT_PERIODS },
-  report_presentations: { actor: ["web"] },
-  attention_preferences: { kind: [...ATTENTION_KINDS, "cleanup"], state: ["visible", "hidden", "snoozed"] },
-  metadata_backfill_requests: { scope_type: METADATA_BACKFILL_SCOPE_TYPES, status: METADATA_BACKFILL_REQUEST_STATUSES },
   session_summary_updates: { mode: SESSION_SUMMARY_UPDATE_MODES },
   session_work_summary_updates: { mode: WORK_SUMMARY_UPDATE_MODES },
   outstanding_items: { status: OUTSTANDING_ITEM_STATUSES },
@@ -2453,7 +2440,7 @@ const projectDataImportStatusValues: Partial<
 
 const NULLABLE_STATUS_COLUMNS = new Set(["from_status", "reviewed_by", "verdict", "outcome"]);
 
-const projectDataRequiredColumns: Record<(typeof PROJECT_DATA_TABLES)[number], readonly string[]> = {
+const projectDataRequiredColumns: Record<ProjectDataCarriedTable, readonly string[]> = {
   projects: ["id", "name", "root_path", "status", "created_at", "updated_at"],
   sessions: [
     "id",
@@ -2536,57 +2523,6 @@ const projectDataRequiredColumns: Record<(typeof PROJECT_DATA_TABLES)[number], r
     "rationale",
     "status",
     "created_at",
-  ],
-  report_synthesis_requests: [
-    "id",
-    "idempotency_key",
-    "scope_type",
-    "period",
-    "range_from",
-    "range_to",
-    "status",
-    "requested_at",
-    "source_session_ids_json",
-  ],
-  report_presentations: ["id", "summary_id", "state_json", "actor", "created_at"],
-  attention_preferences: [
-    "id",
-    "project_id",
-    "kind",
-    "source_id",
-    "source_revision",
-    "state",
-    "revision",
-    "updated_at",
-  ],
-  report_summaries: [
-    "id",
-    "request_id",
-    "period",
-    "range_from",
-    "range_to",
-    "title",
-    "executive_summary",
-    "themes_json",
-    "highlights_json",
-    "verification_json",
-    "comparison_json",
-    "risks_json",
-    "decisions_json",
-    "next_steps_json",
-    "source_session_ids_json",
-    "generated_by_agent",
-    "prompt_version",
-    "created_at",
-  ],
-  report_summary_replacements: ["id", "replaced_id", "replaced_by_id", "period", "range_from", "range_to"],
-  metadata_backfill_requests: [
-    "id",
-    "idempotency_key",
-    "scope_type",
-    "status",
-    "requested_at",
-    "source_session_ids_json",
   ],
   session_summary_updates: [
     "id",
@@ -2674,10 +2610,8 @@ const projectDataRequiredColumns: Record<(typeof PROJECT_DATA_TABLES)[number], r
   ],
   agent_review_request_items: ["id", "request_id", "project_id", "item_kind", "item_id", "position", "fingerprint"],
 };
-const projectDataNumericColumns: Partial<Record<(typeof PROJECT_DATA_TABLES)[number], readonly string[]>> = {
+const projectDataNumericColumns: Partial<Record<ProjectDataCarriedTable, readonly string[]>> = {
   knowledge_candidate_requests: ["candidate_count"],
-  report_presentations: ["revision"],
-  attention_preferences: ["revision"],
   sessions: ["changed_files_confirmed", "redaction_count"],
   session_decisions: ["position"],
   outstanding_items: ["position"],
@@ -2691,13 +2625,13 @@ const projectDataNumericColumns: Partial<Record<(typeof PROJECT_DATA_TABLES)[num
   knowledge_audit: ["sequence"],
 };
 
-function omittedColumns(table: (typeof PROJECT_DATA_TABLES)[number]): Record<string, null> {
+function omittedColumns(table: ProjectDataCarriedTable): Record<string, null> {
   return Object.fromEntries(projectDataExportTableColumns[table].map((column) => [column, null]));
 }
 
 /** Columns added after the portable format shipped, with the value to assume when an older export omits them. */
 export const projectDataColumnDefaults: Partial<
-  Record<(typeof PROJECT_DATA_TABLES)[number], Readonly<Record<string, string | number | null>>>
+  Record<ProjectDataTable, Readonly<Record<string, string | number | null>>>
 > = {
   sessions: {
     changed_files_confirmed: 0,
@@ -2711,10 +2645,6 @@ export const projectDataColumnDefaults: Partial<
   // Rows reviewed before Agent review existed carry no attribution and read as reviewed by the user.
   session_decisions: { reviewed_by: null, review_reason: null, review_request_id: null, retired_at: null },
   session_links: { removed_at: null, changed_at: null },
-  // A request from before stored calendars has none: its zone is not recorded, and the import closes it if it was open.
-  report_synthesis_requests: { time_zone: null, calendar_json: null, calendar_key: null },
-  // Taken from the summary's request on import.
-  report_summaries: { calendar_key: null },
   knowledge_feedback: { reversed_at: null, seen_json: null },
   // A format-1 audit row has no step number; 0 orders it after the numbered steps of its millisecond, then by ID.
   knowledge_audit: { sequence: 0 },
@@ -2726,8 +2656,6 @@ export const projectDataColumnDefaults: Partial<
   // Required and numeric columns still fail the row check when null, so only absent rows pass.
   agent_review_requests: omittedColumns("agent_review_requests"),
   agent_review_submissions: omittedColumns("agent_review_submissions"),
-  // A file from before records has none; its versions' `is_current` flags are read into records on import.
-  report_summary_replacements: omittedColumns("report_summary_replacements"),
   // A format-1 decision has no sequence; 0 orders it after the numbered decisions of its millisecond, then by ID.
   agent_review_request_items: { ...omittedColumns("agent_review_request_items"), decision_sequence: 0 },
   knowledge_page_versions: { read_from_completed_at: null, read_from_session_id: null },
@@ -2746,20 +2674,6 @@ export function projectDataColumnValue(
   column: string,
 ): string | number | null | undefined {
   return Object.hasOwn(row, column) ? row[column] : projectDataColumnDefaults[table]?.[column];
-}
-
-function validStoredPresentation(row: Readonly<Record<string, string | number | null>>): boolean {
-  try {
-    return (
-      typeof row.state_json === "string" &&
-      reportPresentationStateSchema.safeParse(JSON.parse(row.state_json)).success &&
-      typeof row.revision === "number" &&
-      Number.isSafeInteger(row.revision) &&
-      row.revision > 0
-    );
-  } catch {
-    return false;
-  }
 }
 
 function validStoredSeen(value: string | number | null | undefined): boolean {
@@ -2796,12 +2710,8 @@ export type ProjectDataRowChecker = (
   addIssue: ProjectDataBundleIssueSink,
 ) => void;
 
-/**
- * Columns an older file may carry that are no longer stored: read once on import and converted. `is_current` (1.7) is
- * the flag of the current report version; the import turns each group's flags into replacement records.
- */
-export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<(typeof PROJECT_DATA_TABLES)[number], readonly string[]>> = {
-  report_summaries: ["is_current"],
+/** Columns an older file may carry that are no longer stored. */
+export const PROJECT_DATA_LEGACY_COLUMNS: Partial<Record<ProjectDataCarriedTable, readonly string[]>> = {
   // 1.8 files before the source became this machine's own (#706 A3 r4): read, never stored.
   sessions: ["checkout"],
 };
@@ -2873,11 +2783,15 @@ export class ProjectDataTimeFindings extends StoredTimeFindings {
   }
 }
 
-/** A checker for one table's rows. Stored-time refusals are collected in `times`, over the whole file, not raised per row. */
+/**
+ * A checker for one table's rows. Stored-time refusals are collected in `times`, over the whole file, not raised per row.
+ * A kind no import takes has nothing to refuse: a bad row of it must not hold the rest of the file back.
+ */
 export function createProjectDataRowChecker(
   table: (typeof PROJECT_DATA_TABLES)[number],
   times: ProjectDataTimeFindings,
 ): ProjectDataRowChecker {
+  if (!isCarriedProjectDataTable(table)) return () => undefined;
   const expected = new Set<string>([
     ...projectDataExportTableColumns[table],
     ...(PROJECT_DATA_LEGACY_COLUMNS[table] ?? []),
@@ -2915,26 +2829,6 @@ export function createProjectDataRowChecker(
         message: "Invalid diagram version or architecture source.",
       });
     }
-    if (
-      table === "attention_preferences" &&
-      (typeof row.revision !== "number" ||
-        !Number.isSafeInteger(row.revision) ||
-        row.revision < 1 ||
-        typeof row.source_revision !== "string" ||
-        !/^[a-f0-9]{64}$/.test(row.source_revision) ||
-        (row.state === "snoozed"
-          ? typeof row.snoozed_until !== "string" || readInstant(row.snoozed_until).kind !== "instant"
-          : row.snoozed_until !== null))
-    )
-      addIssue({
-        path: ["tables", table, index],
-        message: "Invalid attention preference.",
-      });
-    if (table === "report_presentations" && !validStoredPresentation(row))
-      addIssue({
-        path: ["tables", table, index],
-        message: `tables.${table}[${index}].state_json 或 revision 不是有效的報告排版設定。`,
-      });
     if (table === "knowledge_feedback" && !validStoredSeen(row.seen_json))
       addIssue({
         path: ["tables", table, index, "seen_json"],
@@ -2944,49 +2838,6 @@ export function createProjectDataRowChecker(
       addIssue({
         path: ["tables", table, index, "overlaps_json"],
         message: `tables.${table}[${index}].overlaps_json 不是有效的重複提示。`,
-      });
-    if (
-      table === "report_synthesis_requests" &&
-      row.time_zone !== undefined &&
-      row.time_zone !== null &&
-      (typeof row.time_zone !== "string" || !isTimeZone(row.time_zone))
-    )
-      addIssue({
-        path: ["tables", table, index, "time_zone"],
-        message: "report_synthesis_requests.time_zone must be an IANA time zone name or null.",
-      });
-    if (table === "report_synthesis_requests" && row.calendar_json !== undefined && row.calendar_json !== null) {
-      const problem =
-        typeof row.calendar_json !== "string"
-          ? "is not text"
-          : typeof row.time_zone !== "string"
-            ? "has no zone label"
-            : typeof row.period !== "string" || typeof row.range_from !== "string" || typeof row.range_to !== "string"
-              ? "has no dates"
-              : reportCalendarIssue(row.calendar_json, row.period as WorkReportPeriod, {
-                  from: row.range_from,
-                  to: row.range_to,
-                });
-      if (problem)
-        addIssue({
-          path: ["tables", table, index, "calendar_json"],
-          message: `tables.${table}[${index}].calendar_json ${problem}.`,
-        });
-    }
-    if (table === "report_summaries" && row.is_current !== undefined && row.is_current !== 0 && row.is_current !== 1)
-      addIssue({
-        path: ["tables", table, index, "is_current"],
-        message: "report_summaries.is_current must be 0 or 1.",
-      });
-    if (
-      table === "report_summary_replacements" &&
-      (typeof row.replaced_id !== "string" ||
-        typeof row.replaced_by_id !== "string" ||
-        row.id !== JSON.stringify([row.replaced_id, row.replaced_by_id]))
-    )
-      addIssue({
-        path: ["tables", table, index, "id"],
-        message: "report_summary_replacements.id must be the JSON array of replaced_id and replaced_by_id.",
       });
     const keys = Object.keys(row);
     const missingRequired = projectDataExportTableColumns[table].some(
