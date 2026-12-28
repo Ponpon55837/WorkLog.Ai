@@ -1,5 +1,5 @@
 {
-  "most": 129,
+  "most": 128,
   "scale": {
     "getAttention": {
       "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
@@ -33,7 +33,6 @@
     "getAttention": {
       "packages/storage/src/attention-items.ts#Overturnable.counting:5913ee97c3": 1,
       "packages/storage/src/attention-walk.ts#AttentionReading.readChoices:e689577ed6": 1,
-      "packages/storage/src/attention-walk.ts#AttentionReading.storedChoices:2653e15af0": 1,
       "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
     },
     "getContext": {
