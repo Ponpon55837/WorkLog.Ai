@@ -391,6 +391,9 @@ function countMatched(context: ContextResult): void {
   }
 }
 
+/** The pages the focus matched, by the digests made of them: more pages can match than the digests hold. */
+const matchedPagesByDigests = new WeakMap<RelevantKnowledgePageDigest[], ReadonlySet<string>>();
+
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
 /** The pending items of each relevant Session, by Session id. */
 const pendingByRelevant = new WeakMap<RelevantContext, Map<string, OutstandingItem[]>>();
@@ -1047,8 +1050,14 @@ export class ContextRecallService {
     context.recentDecisions = rehead(remainingDecisions, decisionHeaders);
 
     const selectedPageIds = new Set((context.relevant.knowledgePages ?? []).map((page) => page.id));
+    const matchedPageIds =
+      context.relevant.knowledgePages && matchedPagesByDigests.get(context.relevant.knowledgePages);
+    const reasonOf = (pageId: string): string => {
+      if (selectedPageIds.has(pageId)) return "已列於 relevant.knowledgePages";
+      return matchedPageIds?.has(pageId) ? PAGE_BUDGET_REASON : "本次不相關";
+    };
     for (const page of this.store.knowledgePageTexts(context.project?.id)) {
-      omitKnowledgePage(context, page, selectedPageIds.has(page.id) ? "已列於 relevant.knowledgePages" : "本次不相關");
+      omitKnowledgePage(context, page, reasonOf(page.id));
     }
     context.knowledgePages = [];
     return context;
@@ -2054,7 +2063,9 @@ export class ContextRecallService {
           : {}),
       });
     }
-    return [...pageDigests.values()];
+    const digests = [...pageDigests.values()];
+    matchedPagesByDigests.set(digests, new Set(matches.map(({ page }) => page.id)));
+    return digests;
   }
 
   private getPendingRequests(projectId?: string): ContextResult["pendingRequests"] {

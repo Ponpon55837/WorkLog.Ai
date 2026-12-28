@@ -43,12 +43,22 @@ interface RequestedLink {
 }
 
 /** The links a request asks for, in the order they are written; a kept position counts in this list. */
-export function requestedLinks(request: Pick<Request, "parentSessionId" | "relatedSessionIds">): RequestedLink[] {
+function requestedLinks(request: Pick<Request, "parentSessionId" | "relatedSessionIds">): RequestedLink[] {
   const { parentSessionId, relatedSessionIds = [] } = request;
   return [
     ...(parentSessionId ? [{ id: parentSessionId, list: "parentSessionId", relation: "continues" } as const] : []),
     ...relatedSessionIds.map((id) => ({ id, list: "relatedSessionIds", relation: "related" }) as const),
   ];
+}
+
+/**
+ * The links a call writes: links(x) = the first of `requestedLinks` that names x, so each Session has one relation and
+ * the parent goes before related. `position` stays the place in `requestedLinks`, which a kept refusal counts in. O(k).
+ */
+export function linksToWrite(request: Pick<Request, "parentSessionId" | "relatedSessionIds">) {
+  const first = new Map<string, RequestedLink & { position: number }>();
+  requestedLinks(request).forEach((link, position) => first.has(link.id) || first.set(link.id, { ...link, position }));
+  return [...first.values()];
 }
 
 /** The first position in `list` of each of `ids`; an id the list does not hold is left out. O(|list| + |ids|). */
