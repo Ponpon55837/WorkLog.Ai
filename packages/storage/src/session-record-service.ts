@@ -512,8 +512,8 @@ export class SessionRecordService {
   }
   public linkSessions(input: LinkSessionsInput, source: VerificationUpdateSource = "agent"): LinkSessionsResult {
     const admit = () => this.writeAdmission(input.sessionId);
-    return writeAdmitted(this.db, admit, UNDER_LOCK, (): LinkSessionsResult => {
-      const problem = this.linkProblem(input.sessionId, input.relatedSessionId);
+    return writeAdmitted(this.db, admit, UNDER_LOCK, ({ project }): LinkSessionsResult => {
+      const problem = this.linkProblem(input.sessionId, input.relatedSessionId, project.id);
       if (problem) {
         return { outcome: "invalid_link", sessionId: input.sessionId, ...problem };
       }
@@ -555,7 +555,8 @@ export class SessionRecordService {
     });
   }
 
-  public linkProblem(sessionId: string, relatedSessionId: string): LinkProblem | undefined {
+  /** `admittedProjectId`: a project the caller's transaction found it may write to. */
+  public linkProblem(sessionId: string, relatedSessionId: string, admittedProjectId?: string): LinkProblem | undefined {
     if (sessionId === relatedSessionId) {
       return linkRefusal("same_session");
     }
@@ -564,7 +565,8 @@ export class SessionRecordService {
     if (!related) {
       return linkRefusal("related_not_found");
     }
-    if (!this.dependencies.checkProjectById(related.project_id).allowed) {
+    const { project_id: projectId } = related;
+    if (projectId !== admittedProjectId && !this.dependencies.checkProjectById(projectId).allowed) {
       return linkRefusal("related_not_tracked");
     }
     return undefined;

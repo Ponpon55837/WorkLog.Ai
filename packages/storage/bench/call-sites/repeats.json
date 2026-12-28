@@ -1,5 +1,5 @@
 {
-  "most": 30,
+  "most": 28,
   "scale": {
     "getGraphPath": {
       "packages/storage/src/graph-path-search.ts#GraphPathSearch.session:2b1612c047": 1,
@@ -34,10 +34,6 @@
     "getSessionVoidImpact": {
       "packages/storage/src/report-versions.ts#readReportGroup:73182b2bf1": 1,
       "packages/storage/src/report-versions.ts#readReportGroup:a69259740d": 1
-    },
-    "linkSessions": {
-      "packages/storage/src/project-repository.ts#ProjectRepository.getById:b6acedf26e": 1,
-      "packages/storage/src/project-repository.ts#ProjectRepository.readByRootPath:7d0797422e": 1
     },
     "recall": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
