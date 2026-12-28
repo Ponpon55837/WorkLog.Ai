@@ -307,7 +307,6 @@ describe("scale-answer-costs.json", () => {
       ["graph (first page)", "growth"],
       ["graph (path search)", "growth"],
       ["graph (path search)", "rows"],
-      ["graph (path search)", "aggregated"],
       ["fileHistory (hot file)", "growth"],
       ["fileHistory (hot file)", "rows"],
       ["hotspots (date range)", "growth"],
@@ -324,28 +323,28 @@ describe("scale-answer-costs.json", () => {
   });
 
   it.each([
-    { name: "one step more a Session", steps: 1, sessions: 0, runs: 0 },
-    { name: "one Session more", steps: 0, sessions: 1, runs: 0 },
-    { name: "a count more", steps: 0, sessions: 0, runs: 1 },
-  ])("fails a path search that weighs a project by $name", ({ steps, sessions, runs }) => {
+    { name: "one step more a candidate", steps: 1, candidates: 0, runs: 0 },
+    { name: "one candidate more", steps: 0, candidates: 1, runs: 0 },
+    { name: "a second read", steps: 0, candidates: 0, runs: 1 },
+  ])("fails a path search that weighs a project by $name", (wrong) => {
     const { statements, ...rest } = costs["graph (path search)"]!;
-    const project = statements.filter(({ statement }) => statement === "Sessions of the project");
-    const outcome = (wrong: { steps: number; sessions: number; runs: number }) => {
-      const [weighedSessions, weighings] = [176, 1];
-      const counted = weighedSessions + wrong.sessions;
-      const executions = weighings + wrong.runs;
+    const project = statements.filter(({ statement }) => statement === "candidates of the project");
+    const outcome = ({ steps, candidates, runs }: { steps: number; candidates: number; runs: number }) => {
+      const weighedCandidates = 176;
+      const rows = weighedCandidates + candidates;
+      const executions = 1 + runs;
       const work = {
-        statement: "Sessions of the project",
+        statement: "candidates of the project",
         executions,
-        vmSteps: (8 + wrong.steps) * counted + 18 * executions,
-        rows: executions,
-        aggregatedRows: counted,
+        vmSteps: (5 + steps) * rows + 9 * executions,
+        rows,
+        aggregatedRows: 0,
       };
-      const measurement = { shape: "case", facts: { weighedSessions, weighings }, answered: {}, statements: [work] };
+      const measurement = { shape: "case", facts: { weighedCandidates }, answered: {}, statements: [work] };
       return judgeAnswer("path", "M", { ...rest, statements: project }, measurement, tolerance).outcome;
     };
-    expect(outcome({ steps: 0, sessions: 0, runs: 0 })).toBe("pass");
-    expect(outcome({ steps, sessions, runs })).toBe("fail");
+    expect(outcome({ steps: 0, candidates: 0, runs: 0 })).toBe("pass");
+    expect(outcome(wrong)).toBe("fail");
   });
 
   it("names cases of scale-cases.json, with an issue and a reason for each gate and a reason for each statement", () => {
