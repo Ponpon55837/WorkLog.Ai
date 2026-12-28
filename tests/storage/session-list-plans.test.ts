@@ -417,6 +417,10 @@ describe("Sessions list query plans", () => {
             ).nextCursor;
           } while (cursor);
         },
+        idx_sessions_updated_later: (opened) =>
+          opened.getReport({ language: "zh-TW", period: "month", date: "2026-01-02" }),
+        idx_knowledge_conventions: (opened) => opened.getContext(projectRoot),
+        idx_void_audit_target: (opened) => opened.getKnowledgePageContext({ projectRoot, slug: "architecture" }),
         idx_projects_status_id: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
         idx_session_links_from_walk: (opened) => opened.getGraph({ projectId: project.id }),
         idx_session_links_to_walk: (opened) => opened.getGraph({ projectId: project.id }),

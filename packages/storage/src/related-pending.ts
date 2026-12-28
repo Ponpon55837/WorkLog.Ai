@@ -30,6 +30,8 @@ interface RelatedPendingPick {
 export interface RelatedPendingAnswer {
   picks: RelatedPendingPick[];
   total: number;
+  /** Every live pending item in scope, `excludeSourceSessionId`'s aside: absent when the request names nothing. */
+  pending?: number;
   completeness: ScanCompleteness;
 }
 
@@ -154,12 +156,9 @@ function readSources(
                           THEN s.changed_files_json END`
                   : "'[]'"
               } AS files
-       FROM (SELECT DISTINCT i.project_id, i.source_session_id
-             FROM ${perTrackedProject("idx_outstanding_items_project_status", "i", input.projectId !== undefined)}
-             WHERE i.status = 'pending' AND i.source_session_id <> ?) source
-       CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")}
-         ON s.id = source.source_session_id AND s.project_id = +source.project_id
-       WHERE s.voided_at IS NULL`,
+       FROM ${perTrackedProject("idx_open_sessions_order", "o", input.projectId !== undefined)}
+       CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.session_id
+       WHERE o.kind = 'outstanding' AND o.session_id <> ?`,
     [...(input.projectId === undefined ? [] : [input.projectId]), input.excludeSourceSessionId ?? ""],
   );
   const facts = new Map<string, SourceFacts>();
@@ -217,13 +216,16 @@ function itemScorer(question: RelatedPendingQuestion): (row: ItemRow, source: So
   };
 }
 
-function readItems(db: DatabaseSync, projectId: string | undefined): Iterable<ItemRow> {
+/** The items of the same Sessions (`readSources`), so none of a voided Session is read. */
+function readItems(db: DatabaseSync, { projectId, excludeSourceSessionId }: OutstandingItemFocus): Iterable<ItemRow> {
   return rowsOf<ItemRow>(
     db,
     `SELECT i.id, i.source_session_id, i.position, i.text
-       FROM ${perTrackedProject("idx_outstanding_items_project_status_walk", "i", projectId !== undefined)}
-       WHERE i.status = 'pending'`,
-    projectId === undefined ? [] : [projectId],
+       FROM ${perTrackedProject("idx_open_sessions_order", "o", projectId !== undefined)}
+       CROSS JOIN ${throughIndex("idx_outstanding_items_project_status", "i")}
+         ON i.project_id = +o.project_id AND i.status = 'pending' AND i.source_session_id = +o.session_id
+       WHERE o.kind = 'outstanding' AND o.session_id <> ?`,
+    [...(projectId === undefined ? [] : [projectId]), excludeSourceSessionId ?? ""],
   );
 }
 
@@ -231,7 +233,8 @@ function readItems(db: DatabaseSync, projectId: string | undefined): Iterable<It
  * Scores every pending item in scope. With R the items of a score above 0, D those that share an issue or version with
  * the work, and N the first three, in display order, that name an issue of a next step: the answer is N, then the best
  * of D, then of R, and `total` is |R ∪ D ∪ N|. At most three of the best five are in N, so five are enough to fill the
- * places after it. One pass; cost: the text of each item, and of each source Session once.
+ * places after it. One pass; cost: the text of each item, and of each source Session once. The Sessions with a pending
+ * item are `open_sessions`, which holds the live ones alone and is written with the item, never behind it.
  */
 export function relatedPendingAnswer(db: DatabaseSync, input: OutstandingItemFocus): RelatedPendingAnswer {
   const question = relatedPendingQuestion(db, input);
@@ -244,9 +247,11 @@ export function relatedPendingAnswer(db: DatabaseSync, input: OutstandingItemFoc
   const leading: ScoredItem[] = [];
   const skipped = new Set<SourceFacts>();
   let related = 0;
-  for (const row of readItems(db, input.projectId)) {
-    const source = sources.get(row.source_session_id);
-    if (!source || excluded.has(row.id)) continue;
+  let pending = 0;
+  for (const row of readItems(db, input)) {
+    pending += 1;
+    if (excluded.has(row.id)) continue;
+    const source = sources.get(row.source_session_id)!;
     if (source.filesSkipped) skipped.add(source);
     const item = scoreItem(row, source);
     if (item.possibleDuplicateOf !== undefined) keepFirst(leading, item, inDisplayOrder, MAX_LEADING_DUPLICATES);
@@ -257,6 +262,7 @@ export function relatedPendingAnswer(db: DatabaseSync, input: OutstandingItemFoc
   return {
     picks: [...leading, ...best.filter((item) => !leading.includes(item))].slice(0, RELATED_PENDING_LIMIT),
     total: related + leading.filter((item) => !isRelated(item)).length,
+    pending,
     completeness: skipped.size
       ? windowHit(CHANGED_FILES_WINDOW_ID, skipped.size, MAX_STORED_CHANGED_FILES_JSON_BYTES, "work_budget")
       : COMPLETE,

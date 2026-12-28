@@ -39,9 +39,6 @@ type Row = {
   walk_seq: number;
   verification: string;
   title: string;
-  started_at: string | null;
-  created_at: string;
-  updated_at: string;
   commit_sha: string | null;
 };
 type Filter = SessionListOptions & { verification?: "passed" | "failed" | "in_progress" };
@@ -71,7 +68,7 @@ function truthOf(filter: Filter): { keyed: Row[]; tested(row: Row): boolean } {
   const rows = db
     .prepare(
       `SELECT s.id, s.project_id, p.status, s.agent_client, s.voided_at, s.completed_at, s.walk_seq, s.title,
-         s.started_at, s.created_at, s.updated_at, s.commit_sha, s.verification_json ->> 'status' AS verification FROM sessions s JOIN projects p ON p.id = +s.project_id`,
+         s.commit_sha, s.verification_json ->> 'status' AS verification FROM sessions s JOIN projects p ON p.id = +s.project_id`,
     )
     .all() as unknown as Row[];
   const voided = filter.voided ?? "exclude";
@@ -90,10 +87,7 @@ function truthOf(filter: Filter): { keyed: Row[]; tested(row: Row): boolean } {
       (!filter.verification || row.verification === filter.verification) &&
       (!filter.inProgress || (row.verification === "in_progress") === (filter.inProgress === "only")) &&
       (!filter.query || row.title.toLowerCase().includes(filter.query)) &&
-      (!filter.commitSha || Boolean(row.commit_sha?.toLowerCase().startsWith(filter.commitSha))) &&
-      (!filter.startedIn || (row.started_at !== null && within(row.started_at, filter.startedIn))) &&
-      (!filter.updatedIn ||
-        (within(row.updated_at, filter.updatedIn) && Date.parse(row.updated_at) > Date.parse(row.created_at) + 60_000)),
+      (!filter.commitSha || Boolean(row.commit_sha?.toLowerCase().startsWith(filter.commitSha))),
   };
 }
 
@@ -216,8 +210,6 @@ describe("the Sessions list in display order", () => {
           ...(random.chance(0.12) ? { inProgress: random.pick(["exclude", "only"] as const) } : {}),
           ...(random.chance(0.15) ? { query: random.pick(["alpha", "beta"]) } : {}),
           ...(random.chance(0.1) ? { commitSha: random.pick(["abc", "def0000"]) } : {}),
-          ...(random.chance(0.1) ? { startedIn: range() } : {}),
-          ...(random.chance(0.1) ? { updatedIn: range() } : {}),
           ...(random.chance(0.4) ? { completedIn: range() } : {}),
         };
         const label = `history ${history} ${JSON.stringify(filter)}`;
@@ -272,9 +264,7 @@ describe("the Sessions list in display order", () => {
         const limit = 1 + random.below(4);
         const examine = 1 + random.below(6);
         // A commit prefix names its rows, so no page of it is cut by work.
-        const tests =
-          !filter.commitSha &&
-          [filter.verification, filter.inProgress, filter.query, filter.startedIn, filter.updatedIn].some(Boolean);
+        const tests = !filter.commitSha && [filter.verification, filter.inProgress, filter.query].some(Boolean);
         let cursor: string | undefined;
         let after: Row | undefined;
         for (let step = 0; step < 60; step += 1) {

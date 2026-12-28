@@ -137,6 +137,23 @@ function linkFacts(db, sessionIds) {
 }
 
 /**
+ * The Sessions that finished on the day after a range. One that lasted under a day and began in the range ended by
+ * then, so each is read to see when it began.
+ * @param {DatabaseSync} db
+ * @param {string} end the instant the range ends at
+ * @param {string} [projectId]
+ */
+const dayAfterCount = (db, end, projectId) =>
+  countOf(
+    db,
+    `SELECT COUNT(*) FROM sessions s WHERE s.project_id ${projectId === undefined ? `IN ${TRACKED}` : "= ?3"}
+        AND s.voided_at IS NULL AND s.completed_at >= ?1 AND s.completed_at < ?2`,
+    end,
+    new Date(Date.parse(end) + DAY_MS).toISOString(),
+    ...(projectId === undefined ? [] : [projectId]),
+  );
+
+/**
  * What the first page of a timeline and the totals of its range are made of.
  * @param {DatabaseSync} db
  * @param {TimelineQuestion} question
@@ -144,7 +161,6 @@ function linkFacts(db, sessionIds) {
  */
 function timelineFacts(db, question) {
   const [start, end] = instantsOf(question);
-  const nextDay = new Date(Date.parse(end) + DAY_MS).toISOString();
   const rows = streamRows(db, question);
   const { read, unfinished, page } = pageOfStreams(rows, question.limit ?? TIMELINE_PAGE);
   const of = (/** @type {StreamRow[]} */ list, /** @type {string} */ name) =>
@@ -162,15 +178,7 @@ function timelineFacts(db, question) {
     projectDays: projects * days,
     sessions: inRange.length,
     dataDays: new Set(inRange.map(({ at }) => at.slice(0, 10))).size,
-    // One that lasted under a day and began in the range ended by then; each is read to see when it began.
-    dayAfter: countOf(
-      db,
-      `SELECT COUNT(*) FROM sessions s WHERE s.project_id ${question.projectId === undefined ? `IN ${TRACKED}` : "= ?3"}
-          AND s.voided_at IS NULL AND s.completed_at >= ?1 AND s.completed_at < ?2`,
-      end,
-      nextDay,
-      ...(question.projectId === undefined ? [] : [question.projectId]),
-    ),
+    dayAfter: dayAfterCount(db, end, question.projectId),
     readSessions: of(read, "sessions").length,
     sessionLists: new Set(of(rows, "sessions").map(({ project }) => project)).size,
     readKnowledge: of(read, "knowledge").length,
@@ -211,32 +219,31 @@ function periodFacts(db, range) {
 }
 
 /**
- * The decisions that wait for a review: where they stand to the period, and how often one of the period enters the full
- * list of the newest and pushes another out (they are read by project, Session and row).
+ * The decisions of the period that wait for a review, and how often one enters the full list of the newest and pushes
+ * another out (they are read by project, each one's newest Session first).
  * @param {DatabaseSync} db
  * @param {[start: string, end: string]} period
  * @returns {AnswerFacts}
  */
 function decisionFacts(db, [start, end]) {
-  const rows = /** @type {Array<{ at: string, session: string, position: number }>} */ (
+  const waiting = /** @type {Array<{ at: string, session: string, position: number }>} */ (
     /** @type {unknown} */ (
       db
         .prepare(
           `SELECT s.completed_at AS at, d.session_id AS session, d.position
              FROM session_decisions d JOIN sessions s ON s.id = d.session_id
             WHERE d.project_id IN ${TRACKED} AND d.origin = 'agent_autonomous' AND d.review_status = 'pending'
-              AND d.retired_at IS NULL AND s.voided_at IS NULL
-            ORDER BY d.project_id, d.session_id, d.rowid`,
+              AND d.retired_at IS NULL AND s.voided_at IS NULL AND s.completed_at >= ? AND s.completed_at < ?
+            ORDER BY d.project_id, s.completed_at DESC, s.walk_seq DESC, d.position`,
         )
-        .all()
+        .all(start, end)
     )
   );
-  const waiting = rows.filter(({ at }) => at >= start && at < end);
-  const before = (/** @type {typeof rows[number]} */ a, /** @type {typeof rows[number]} */ b) =>
+  const before = (/** @type {typeof waiting[number]} */ a, /** @type {typeof waiting[number]} */ b) =>
     Number(a.at < b.at) - Number(a.at > b.at) ||
     Number(a.session < b.session) - Number(a.session > b.session) ||
     a.position - b.position;
-  /** @type {typeof rows} */
+  /** @type {typeof waiting} */
   const listed = [];
   let pushedOut = 0;
   for (const row of waiting) {
@@ -250,8 +257,6 @@ function decisionFacts(db, [start, end]) {
   }
   return {
     decisions: waiting.length,
-    earlierDecisions: rows.filter(({ at }) => at < start).length,
-    laterDecisions: rows.filter(({ at }) => at >= end).length,
     listedDecisions: listed.length,
     pushedOutDecisions: pushedOut,
   };
@@ -267,7 +272,6 @@ function reportFacts(db, { range, previousRange }) {
   const [start, end] = instantsOf(range);
   const current = periodFacts(db, range);
   const previous = periodFacts(db, previousRange);
-  const live = `SELECT COUNT(*) FROM sessions s WHERE s.project_id IN ${TRACKED} AND s.voided_at IS NULL`;
   return {
     ...hotspotFacts(db, { ...range, limit: REPORT_FILES }),
     sessions: current.sessions,
@@ -276,8 +280,7 @@ function reportFacts(db, { range, previousRange }) {
     previousSessions: previous.sessions,
     previousEvents: previous.events,
     previousProjects: previous.projects,
-    earlierSessions: countOf(db, `${live} AND s.completed_at < ?`, start),
-    laterSessions: countOf(db, `${live} AND s.completed_at >= ?`, end),
+    dayAfter: dayAfterCount(db, end),
     ...decisionFacts(db, [start, end]),
   };
 }

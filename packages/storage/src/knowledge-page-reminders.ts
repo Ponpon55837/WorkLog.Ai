@@ -265,7 +265,7 @@ export class KnowledgePageReminders {
     const rows = this.db
       .prepare(
         `SELECT s.id, s.completed_at,
-           (SELECT COUNT(*) FROM void_audit a WHERE a.target_type = 'session' AND a.target_id = s.id) AS voidChanges
+           (SELECT COUNT(*) FROM ${throughIndex("idx_void_audit_target", "a")} WHERE a.target_type = 'session' AND a.target_id = s.id) AS voidChanges
          FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
       )
       .all(idListJson([...new Set(sessionIds)])) as Array<{ id: string; completed_at: string; voidChanges: number }>;

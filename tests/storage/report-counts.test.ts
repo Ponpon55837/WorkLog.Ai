@@ -139,9 +139,9 @@ describe("report counts beyond the 200-Session detail limit", () => {
     expect(reads.filter((read) => read.sql.includes("GROUP BY project_id"))).toHaveLength(2);
     expect(reads.filter((read) => /COUNT\(\*\) FROM work_events/.test(read.sql))).toHaveLength(2);
     const decisions = reads.filter((read) => read.sql.includes("session_decisions d"));
-    expect(decisions.map((read) => /review_status IN \(([^)]*)\)/.exec(read.sql)?.[1])).toEqual([
-      "'confirmed', 'rejected', 'promoted'",
-      "'pending'",
+    expect(decisions.map((read) => /review_status (?:IN \(([^)]*)\)|= ('\w+'))/.exec(read.sql)?.slice(1))).toEqual([
+      ["'confirmed', 'rejected', 'promoted'", undefined],
+      [undefined, "'pending'"],
     ]);
   });
 

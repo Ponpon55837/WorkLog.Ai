@@ -285,6 +285,11 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (88, 'file-rewrite-debt', 'fixture')",
   ).run();
+  // Migration 89 indexes `sessions`, `knowledge` and `void_audit` by columns these stubs lack; session-list-plans.test.ts
+  // covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (89, 'answer-row-indexes', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

@@ -58,9 +58,11 @@ import {
   getReportTrendGranularity,
   type ReportTimelineRow,
 } from "./report-utils.js";
+import { OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
 import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL, GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
+import { continuedLaterSql, updatedInPeriodSql, type SpanningRead } from "./query/spanning-sessions.js";
 import { refusal } from "./policy-helper.js";
 
 /** A report's period: its days and the period before, and the calendar both are read from. */
@@ -130,6 +132,7 @@ interface ReportStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
   /** `names`: the tracked projects the caller's snapshot has read; the ones this reads are added. */
   listReportSessions(options: SessionListOptions, names: Map<string, string | null>): WorkSessionRecord[];
+  listSpanningSessions(read: SpanningRead, limit: number, names: Map<string, string | null>): WorkSessionRecord[];
 }
 
 interface WorkReportAgentDecisions {
@@ -225,17 +228,16 @@ export class ReportReadService {
     names: Map<string, string | null>,
   ): ReportSpanningSessions {
     const limit = 20;
-    const scope = { projectId, trackedOnly: true, limit, inProgress: "exclude" as const };
     return {
       startedEarlier: sessions
         .filter((session) => session.startedAt && session.startedAt < range.start)
         .slice(0, limit)
         .map(digestSpanningSession),
       continuedLater: this.store
-        .listReportSessions({ ...scope, startedIn: range, completedAfter: range }, names)
+        .listSpanningSessions(continuedLaterSql(range, projectId), limit, names)
         .map(digestSpanningSession),
       updatedInPeriod: this.store
-        .listReportSessions({ ...scope, updatedIn: range, completedBefore: range }, names)
+        .listSpanningSessions(updatedInPeriodSql(range, projectId), limit, names)
         .map(digestSpanningSession),
     };
   }
@@ -577,28 +579,31 @@ export class ReportReadService {
   private getAgentAutonomousDecisions(range: ClosedCalendarRange, projectId?: string): WorkReportAgentDecisions {
     const { start: from, end: to } = range;
     const scopeParams = projectId ? [projectId] : [];
-    // The Agent's decisions drive, each tracked project's (or the one project's) through its partial index, then each
-    // one's Session by its key: a year covers every Session, so driving from the completion range would read them all
-    // and probe decisions per Session (docs/architecture.md, "資料庫沒有規劃器統計"). The project ids lead even for one
-    // project, so the Session seek follows a loop without statistics and gets no Bloom filter. Cost: the tracked
-    // project ids, then the project's decisions and a Session seek each.
-    // Each decision is read once: |all| = |reviewed| + |pending|, two disjoint seeks of (project, review status).
-    const decisionsIn = (
-      statuses: string,
-    ) => `FROM ${perTrackedProject("idx_session_decisions_pending_project", "d", projectId !== undefined)}
+    const given = projectId !== undefined;
+    // |all| = |reviewed| + |pending|. The reviewed ones are counted from the decisions, each tracked project's through
+    // its partial index, then each one's Session by its key: a year covers every Session, and most have no reviewed one.
+    const reviewed = this.db
+      .prepare(
+        `SELECT COUNT(*) AS total
+         FROM ${perTrackedProject("idx_session_decisions_pending_project", "d", given)}
          CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id
          WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
-           AND d.origin = 'agent_autonomous' AND d.review_status IN (${statuses}) AND ${LIVE_DECISION_SQL("d")}
-           AND s.completed_at >= ? AND s.completed_at < ?`;
-    const reviewed = this.db
-      .prepare(`SELECT COUNT(*) AS total ${decisionsIn(REVIEWED_STATUSES_SQL)}`)
+           AND d.origin = 'agent_autonomous' AND d.review_status IN (${REVIEWED_STATUSES_SQL}) AND ${LIVE_DECISION_SQL("d")}
+           AND s.completed_at >= ? AND s.completed_at < ?`,
+      )
       .get(...scopeParams, from, to) as { total: number };
+    // The pending ones from the period's Sessions that have one (`open_sessions`, live ones only): none of another
+    // period is read. O(P log 20) for the P that wait.
     const rows = this.db
       .prepare(
         `SELECT d.id, d.session_id, d.project_id, d.position, d.text, d.origin, d.review_status,
                 d.knowledge_id, s.title AS session_title,
                 s.completed_at AS session_completed_at, COUNT(*) OVER () AS pending
-         ${decisionsIn("'pending'")}
+         FROM ${perTrackedProject("idx_open_sessions_order", "o", given)}
+         CROSS JOIN ${throughIndex("idx_session_decisions_open", "d")} ON d.session_id = +o.session_id
+         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id
+         WHERE o.kind = 'decision' AND o.completed_at >= ? AND o.completed_at < ?
+           AND ${SESSION_NOT_IN_PROGRESS_SQL} AND ${OPEN_DECISION_SQL("d.")}
          ORDER BY s.completed_at DESC, d.session_id DESC, d.position ASC
          LIMIT ${REPORT_PENDING_DECISION_LIMIT}`,
       )

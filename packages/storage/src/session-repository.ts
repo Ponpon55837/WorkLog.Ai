@@ -29,7 +29,7 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { parseJson } from "./session-record-codecs.js";
-import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
+import { instantClauses, intersectInstants, rangeFilterValue } from "./query/calendar-range.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import {
   keyBoundsSql,
@@ -67,6 +67,7 @@ import {
   type SessionOrderRequest,
 } from "./query/session-order.js";
 import { windowHit } from "./query/scan-window.js";
+import type { SpanningRead } from "./query/spanning-sessions.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
@@ -172,23 +173,12 @@ export type SessionListOptions = {
   trackedOnly?: boolean;
   voided?: SessionVoidedFilter;
   commitSha?: string;
-  /** Started within these days. */
-  startedIn?: CalendarRange;
-  /** Completed after the last day of this range. */
-  completedAfter?: ClosedCalendarRange;
-  /** Completed before the first day of this range. */
-  completedBefore?: ClosedCalendarRange;
-  /** Changed within these days, more than a minute after finalize. */
-  updatedIn?: CalendarRange;
   inProgress?: "exclude" | "only";
   verification?: SessionVerificationFilter;
 };
 
 /** A Sessions list as a caller asks for it: calendar dates of one zone, resolved by the store into `completedIn`. */
-export type SessionListQuery = Omit<
-  SessionListOptions,
-  "completedIn" | "startedIn" | "completedAfter" | "completedBefore" | "updatedIn"
-> & {
+export type SessionListQuery = Omit<SessionListOptions, "completedIn"> & {
   from?: string;
   to?: string;
   /** IANA zone of `from` and `to`; without it, the server's zone. */
@@ -293,17 +283,6 @@ function rowTestConditions(options: SessionListOptions) {
     clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
     parameters.push(options.verification);
   }
-  if (options.updatedIn) {
-    // Matches the Web's "更新於" rule: a change more than a minute after finalize.
-    clauses.push("s.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', s.created_at, '+60 seconds')");
-  }
-  for (const bound of [
-    rangeClauses("s.started_at", options.startedIn),
-    rangeClauses("s.updated_at", options.updatedIn),
-  ]) {
-    clauses.push(...bound.clauses);
-    parameters.push(...bound.parameters);
-  }
   return { clauses, parameters };
 }
 
@@ -326,12 +305,9 @@ type PageInfoBuilder = (
   maxPageSize?: number,
 ) => PageInfo;
 
-const RANGE_FILTERS = ["completedIn", "startedIn", "completedAfter", "completedBefore", "updatedIn"] as const;
-
 /** The zone the date filters were read in, echoed only when the list had one. */
 function zoneEcho(options: SessionListOptions): { timeZone?: string } {
-  const range = RANGE_FILTERS.map((key) => options[key]).find((value) => value !== undefined);
-  return range ? { timeZone: range.timeZone } : {};
+  return options.completedIn ? { timeZone: options.completedIn.timeZone } : {};
 }
 
 /** A row of the list by cursor: the record's columns and its key. */
@@ -340,19 +316,15 @@ type ListedSessionRow = SessionRow & SessionKeyRow;
 /** The window of a text search's per-record size cap, which a page by cursor names when it skipped a record. */
 const SESSION_SEARCH_ROW_BYTES_ID = "sessions.searchRowBytes";
 
-/** The completion filters, which a list by cursor states as its keyset range (`KeysetQuery.range`), not in its filter. */
-const COMPLETION_FILTERS = ["completedIn", "completedAfter", "completedBefore"] as const;
+/** The filters a list by cursor states as its keyset range (`KeysetQuery.range`), not in its filter. */
+const KEYSET_RANGE_FILTERS = ["completedIn"] as const;
 
-/** The cursor filter of a list: its options, each range as the instants it reads, without the options in `omit`. */
-export function sessionListFilter(options: object, omit: readonly string[] = []): KeysetFilter {
-  const ranges = options as Partial<Record<(typeof RANGE_FILTERS)[number], CalendarRange>>;
-  return keysetFilterOf(
-    {
-      ...options,
-      ...Object.fromEntries(RANGE_FILTERS.map((key) => [key, rangeFilterValue(ranges[key])])),
-    },
-    omit,
-  );
+/** The cursor filter of a list: its options, the range as the instants it reads, without the options in `omit`. */
+export function sessionListFilter(
+  options: { completedIn?: CalendarRange },
+  omit: readonly string[] = [],
+): KeysetFilter {
+  return keysetFilterOf({ ...options, completedIn: rangeFilterValue(options.completedIn) }, omit);
 }
 
 /**
@@ -364,8 +336,6 @@ const COMPLETION_INDEX_FILTERS: ReadonlySet<string> = new Set([
   "voided",
   "trackedOnly",
   "completedIn",
-  "completedAfter",
-  "completedBefore",
   "verification",
   "inProgress",
   "query",
@@ -416,12 +386,12 @@ export class SessionRepository {
 
   /**
    * The newest of a report's Sessions, in one statement. Most Sessions of a period are its Sessions, so the list is read
-   * in display order up to the limit (`display`). The Sessions that started or changed in a period but are listed apart,
-   * and the ones in progress, are few among many: there the projects drive and the matches are sorted, as in
-   * `listReportIds`, which costs less than merging past every row that fails. `names`: as in `buildFilter`.
+   * in display order up to the limit (`display`). The ones in progress are few among many: there the projects drive and
+   * the matches are sorted, as in `listReportIds`, which costs less than merging past every row that fails. `names`: as
+   * in `buildFilter`.
    */
   public listForReport(options: SessionListOptions, names = new Map<string, string | null>()): WorkSessionRecord[] {
-    const few = options.startedIn !== undefined || options.updatedIn !== undefined || options.inProgress === "only";
+    const few = options.inProgress === "only";
     const filter = this.buildFilter(options, { names, ...(few ? { tracked: "projects-driven" } : {}) });
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const read = few
@@ -434,6 +404,14 @@ export class SessionRepository {
       .prepare(`SELECT ${sessionColumns("s")} ${read.sql} LIMIT ?`)
       .all(...read.parameters, limit) as SessionRow[];
     return this.withProjectNames(rows, filter.names).map(this.mapSession);
+  }
+
+  /** The newest finished Sessions a report lists beside its period's: `continuedLater` or `updatedInPeriod`. */
+  public listSpanningReport(read: SpanningRead, limit: number, names: Map<string, string | null>): WorkSessionRecord[] {
+    const found = prepared(this.db, read.sql).all(...read.parameters, limit) as Array<{ id: string }>;
+    if (found.length === 0) return [];
+    const ids = found.map(({ id }) => id);
+    return this.withProjectNames([...this.readByIds<SessionRow>(sessionColumns("s"), ids)], names).map(this.mapSession);
   }
 
   /** The WHERE clauses and parameters of a list, for the keyset readers that page the same rows another way. */
@@ -472,7 +450,7 @@ export class SessionRepository {
     // them to the cursor as its range.
     const parsed = this.buildFilter(options);
     const { terms, warnings, completed, names } = parsed;
-    const filter = sessionListFilter(options, COMPLETION_FILTERS);
+    const filter = sessionListFilter(options, KEYSET_RANGE_FILTERS);
     // Each row is mapped once, without its project's name: the list statement does not read it. A name is read by need.
     // `weigh` takes the row's record and `projectName` to ask for the name. A weight that holds the name asks
     // (work_list_sessions: a digest has it), and the project is read then, once per project and call (call by need, kept
@@ -1071,8 +1049,8 @@ export class SessionRepository {
   }
 
   /**
-   * The WHERE of a list besides its words (`terms`). Every completion bound (`completedIn`, `completedAfter`, `completedBefore`) folds into one
-   * range on `s.completed_at` (`completed`). `tracked` says how a statement that takes the whole WHERE checks the
+   * The WHERE of a list besides its words (`terms`). `completedIn` is one range on `s.completed_at`
+   * (`completed`). `tracked` says how a statement that takes the whole WHERE checks the
    * project is tracked (`TrackedCheck`). A condition goes into the keys or into the row tests, and nowhere else.
    * `names` holds the tracked projects the caller's snapshot has read, which are not read again.
    */
@@ -1111,12 +1089,7 @@ export class SessionRepository {
     }
 
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");
-    const completed = intersectInstants(
-      { from: options.completedIn?.start, before: options.completedIn?.end },
-      // After the last day: from the range's end. Before the first day: up to its start.
-      { from: options.completedAfter?.end },
-      { before: options.completedBefore?.start },
-    );
+    const completed = intersectInstants({ from: options.completedIn?.start, before: options.completedIn?.end });
     const range = instantClauses("s.completed_at", completed);
     const trackedRow = options.trackedOnly && !options.projectId && tracked === "row";
     const sourceParameters = options.commitSha ? commitSource(options.commitSha).parameters : [];

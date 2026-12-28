@@ -5,7 +5,7 @@ import type { SessionFileColumns } from "./knowledge-page-progress.js";
 import { citedSessionIds, type PageRow, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
 import { baselineOf, parseMarks, sourceNeedsCheck, voidReasons } from "./knowledge-page-source-marks.js";
 import { prepared } from "./prepared-statements.js";
-import { byIdList, ID_PROJECT_MATCH, idProjectListJson } from "./query/single-candidate.js";
+import { byIdList, ID_PROJECT_MATCH, idListJson, idProjectListJson } from "./query/single-candidate.js";
 
 interface CitedSessionRow {
   id: string;
@@ -57,10 +57,10 @@ export function readCitedSources<Column extends keyof CitedFileColumns = never>(
   }
   for (const event of prepared(
     db,
-    `SELECT target_id, action, occurred_at FROM void_audit
-       WHERE target_type = 'session' AND target_id IN (SELECT value FROM json_each(?))
-       ORDER BY occurred_at ASC, rowid ASC`,
-  ).all(JSON.stringify(citedIds)) as CitedSessionVoidEventRow[]) {
+    `SELECT a.target_id, a.action, a.occurred_at
+       FROM ${byIdList("idx_void_audit_target", "a")} ON a.target_id = ids.value AND a.target_type = 'session'
+       ORDER BY a.occurred_at ASC, a.rowid ASC`,
+  ).all(idListJson(citedIds)) as CitedSessionVoidEventRow[]) {
     const events = voidEvents.get(event.target_id) ?? [];
     events.push(event);
     voidEvents.set(event.target_id, events);

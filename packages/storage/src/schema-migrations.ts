@@ -3249,6 +3249,18 @@ const MIGRATIONS: SchemaMigration[] = [
     // The data revision of the last permanent deletion that the file still holds the content of (`file-rewrite.ts`).
     sql: "ALTER TABLE change_revisions ADD COLUMN rewrite_owed_revision INTEGER",
   },
+  {
+    version: 89,
+    name: "answer-row-indexes",
+    // Reads that passed every row of a project, or of the table, for a few: the Sessions changed after they were
+    // finished, the confirmed conventions, and the void history of a Session.
+    sql: `CREATE INDEX idx_sessions_updated_later ON sessions(project_id, updated_at, completed_at)
+        WHERE voided_at IS NULL AND updated_at > completed_at
+          AND updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+60 seconds');
+      CREATE INDEX idx_knowledge_conventions ON knowledge(project_id, convention_confirmed_at, id)
+        WHERE status = 'active' AND convention_confirmed_at IS NOT NULL AND convention_confirmed_at <> '';
+      CREATE INDEX idx_void_audit_target ON void_audit(target_id, occurred_at) WHERE target_type = 'session';`,
+  },
 ];
 
 /**

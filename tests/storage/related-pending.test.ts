@@ -164,18 +164,18 @@ describe("what related pending items read", () => {
       const owner = f.project("alpha");
       for (let index = 0; index < 4; index += 1) addItems(f, owner, `source-${index}`, 25, "Renew the lease");
       const scope = { ...input, ...(given ? { projectId: owner.id } : {}) };
-      const calls = capture(f.db, /FROM outstanding_items|outstanding_items i/, () => relatedPending(f, scope));
-      expect(calls).toHaveLength(3);
+      const calls = capture(f.db, /open_sessions o/, () => relatedPending(f, scope));
+      expect(calls).toHaveLength(2);
       const [sources, items] = calls.map((call) => explain(f.db as DatabaseSync, call));
-      expect(sources).toMatch(
-        /SEARCH i USING COVERING INDEX idx_outstanding_items_project_status \(project_id=\? AND s/,
-      );
-      expect(sources).toMatch(/SEARCH s USING INDEX idx_sessions_id_project \(id=\? AND project_id=\?\)/);
+      const live = /SEARCH o USING (?:COVERING )?INDEX idx_open_sessions_order \(kind=\? AND project_id=\?\)/;
+      expect(sources).toMatch(live);
+      expect(sources).toMatch(/SEARCH s USING INDEX sqlite_autoindex_sessions_1 \(id=\?\)/);
+      expect(items).toMatch(live);
       expect(items).toMatch(
-        /SEARCH i USING INDEX idx_outstanding_items_project_status_walk \(project_id=\? AND status=\?\)/,
+        /SEARCH i USING INDEX idx_outstanding_items_project_status \(project_id=\? AND status=\? AND source_session_id=\?\)/,
       );
       expect(items).not.toContain("TEMP B-TREE");
-      const rows = calls.slice(0, 2).map((call) => f.db.prepare(call.sql).all(...(call.parameters as never[])).length);
+      const rows = calls.map((call) => f.db.prepare(call.sql).all(...(call.parameters as never[])).length);
       expect(rows).toEqual([4, 100]);
     },
   );
