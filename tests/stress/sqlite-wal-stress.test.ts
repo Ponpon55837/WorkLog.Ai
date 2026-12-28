@@ -156,6 +156,22 @@ function emptyCheckpointStat(): CheckpointStat {
   };
 }
 
+function countCheckpoint(stat: CheckpointStat, message: Message): void {
+  stat.calls += 1;
+  if (message.thrownBusy) {
+    stat.thrownBusy += 1;
+    return;
+  }
+  const log = Number(message.log);
+  const done = Number(message.checkpointed);
+  if (message.busy) stat.busyFlagged += 1;
+  if (log === done) stat.fullyCheckpointed += 1;
+  else stat.partial += 1;
+  stat.logFramesTotal += Math.max(0, log);
+  stat.logFramesMax = Math.max(stat.logFramesMax, log);
+  stat.checkpointedFramesTotal += Math.max(0, done);
+}
+
 function integrityResult(db: DatabaseSync): string {
   const rows = db.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check: string }>;
   return rows.map((row) => row.integrity_check).join("; ");
@@ -353,22 +369,9 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             dispatch(writer);
             break;
           }
-          case "checkpoint": {
-            const stat = checkpoints[message.mode as CheckpointMode];
-            stat.calls += 1;
-            if (message.thrownBusy) stat.thrownBusy += 1;
-            else {
-              const log = Number(message.log);
-              const done = Number(message.checkpointed);
-              if (message.busy) stat.busyFlagged += 1;
-              if (log === done) stat.fullyCheckpointed += 1;
-              else stat.partial += 1;
-              stat.logFramesTotal += Math.max(0, log);
-              stat.logFramesMax = Math.max(stat.logFramesMax, log);
-              stat.checkpointedFramesTotal += Math.max(0, done);
-            }
+          case "checkpoint":
+            countCheckpoint(checkpoints[message.mode as CheckpointMode], message);
             break;
-          }
           case "snapshot-begin-request":
             snapshots.push({ index: Number(message.index), path: "", before: [...highWater] });
             handle.waiter.send({ type: "snapshot-begin", index: message.index });

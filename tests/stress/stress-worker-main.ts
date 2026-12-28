@@ -334,6 +334,23 @@ async function checkpointInTime(db: DatabaseSync, mode: CheckpointMode): Promise
   }
 }
 
+async function reportCheckpoint(db: DatabaseSync, mode: CheckpointMode): Promise<void> {
+  try {
+    const row = await checkpointInTime(db, mode);
+    counters.ops += 1;
+    send({
+      type: "checkpoint",
+      mode,
+      busy: Number(row.busy),
+      log: Number(row.log),
+      checkpointed: Number(row.checkpointed),
+    });
+  } catch (error) {
+    if (isDatabaseBusyError(error)) send({ type: "checkpoint", mode, thrownBusy: true });
+    recordFailure(error, `checkpoint ${mode}`);
+  }
+}
+
 async function runCheckpointer(config: WorkerConfig): Promise<void> {
   const random = createRandom(config.seed ^ 0x3003);
   const db = new DatabaseSync(config.databasePath);
@@ -344,20 +361,7 @@ async function runCheckpointer(config: WorkerConfig): Promise<void> {
     while (!stopping) {
       const mode = CHECKPOINT_MODES[round % CHECKPOINT_MODES.length] ?? "PASSIVE";
       round += 1;
-      try {
-        const row = await checkpointInTime(db, mode);
-        counters.ops += 1;
-        send({
-          type: "checkpoint",
-          mode,
-          busy: Number(row.busy),
-          log: Number(row.log),
-          checkpointed: Number(row.checkpointed),
-        });
-      } catch (error) {
-        if (isDatabaseBusyError(error)) send({ type: "checkpoint", mode, thrownBusy: true });
-        recordFailure(error, `checkpoint ${mode}`);
-      }
+      await reportCheckpoint(db, mode);
       await sleep(30 + Math.floor(random() * 250));
     }
   } finally {
