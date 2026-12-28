@@ -129,6 +129,44 @@ describe("legacy project root canonicalization", () => {
   });
 });
 
+describe("a folder whose name starts or ends with a space", () => {
+  it.skipIf(process.platform === "win32")("stays the root it was registered as when the database opens again", () => {
+    const { databasePath, db } = openDatabase();
+    try {
+      initializeWorkIntelligenceDatabase(db, databasePath);
+      const roots = ["/fictional/orchard /", "/fictional/ orchard", "/fictional/orchard \u3000/"];
+      const stored = Object.fromEntries(roots.map((root, index) => [`p${index}`, canonicalizeProjectRoot(root)]));
+      for (const [id, root] of Object.entries(stored)) insertProject(db, id, root);
+      const before = changesOf(db);
+      initializeWorkIntelligenceDatabase(db, databasePath);
+      expect(rootPaths(db)).toEqual(stored);
+      expect(changesOf(db)).toBe(before);
+    } finally {
+      db.close();
+    }
+  });
+
+  it.each(["linux", "win32"] as const)("has one stored form, which is that of itself on %s", (platform) => {
+    const top = platform === "win32" ? "C:\\Work" : "/work";
+    for (const name of [
+      "orchard",
+      "orchard ",
+      " orchard",
+      "orchard /",
+      "orchard \t/",
+      "a/../orchard /",
+      "orchard\\\\",
+      "..\t/",
+      "",
+      " /",
+      "/ /",
+    ]) {
+      const stored = canonicalizeProjectRoot(`${top}/${name}`, platform);
+      expect(canonicalizeProjectRoot(stored, platform), name).toBe(stored);
+    }
+  });
+});
+
 describe("project root repairs on Windows", () => {
   const repairs = (written: readonly string[]) =>
     projectRootRepairs(

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContextResult } from "../../packages/core/src/index.js";
+import { servedLength as measured } from "../../packages/storage/src/context-recall-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 type Context = Extract<ContextResult, { outcome: "context" }>;
@@ -88,6 +89,26 @@ afterEach(() => {
 });
 
 describe("context budget trim order", () => {
+  it("measures the length that is served, however many items the lists have", () => {
+    const { read } = setup(1, 1);
+    const context = read();
+    const item = { id: "synthetic", text: '\u6587"\\' };
+    for (const [pages, decisions] of [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [2, 1],
+      [3, 5],
+    ] as const) {
+      const lists = {
+        knowledgePages: Array.from({ length: pages }, () => ({ ...item })),
+        recentDecisions: Array.from({ length: decisions }, () => ({ ...item })),
+      } as unknown as Pick<Context, "knowledgePages" | "recentDecisions">;
+      const filled = { ...context, ...lists };
+      expect(measured(filled), `${pages} and ${decisions}`).toBe(servedLength(filled));
+    }
+  });
+
   it("trims nothing when the task response fits", () => {
     const { read, sessionIds } = setup(1, 1);
     const context = read();
