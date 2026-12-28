@@ -8,6 +8,7 @@ import {
 } from "../../../packages/storage/src/report-agent-view.js";
 import { SESSION_DIGESTS_PAGE_LIMIT } from "../../../packages/schema/src/index.js";
 import { omitWhenComplete } from "../../../packages/core/src/index.js";
+import { buildProjections } from "../../../tests/helpers/build-projections.js";
 import { at, copyRows, fixture, seedKnowledge } from "../../../tests/helpers/repro-fixture.js";
 
 afterEach(() => vi.useRealTimers());
@@ -357,6 +358,31 @@ describe("six windows, just over", () => {
       appliesToBreadth: recorded.appliesToBreadth,
       warnings: recorded.warnings,
       completeness: recorded.completeness ?? "no such field",
+    });
+  });
+});
+
+describe("knowledge.breadth on the stale mark", () => {
+  it("201 focused Sessions after a broad rule: what a read of the Knowledge says", () => {
+    const f = fixture();
+    const owner = f.project("stale");
+    const recorded = f.store.recordKnowledge({
+      projectRoot: owner.root,
+      idempotencyKey: "broad",
+      kind: "gotcha",
+      title: "Broad rule",
+      body: "Applies to all of src.",
+      appliesTo: ["src/**"],
+    }) as Record<string, any>;
+    finalizeMany(f, owner, 201, (i) => ({ changedFiles: [`src/area/file-${i}.ts`] }));
+    buildProjections(f.store);
+    const history = f.store.getKnowledgeHistory({
+      projectRoot: owner.root,
+      knowledgeId: recorded.knowledge.id,
+    } as never) as Record<string, any>;
+    show("work_get_knowledge_history", {
+      possiblyStale: history.knowledge?.possiblyStale,
+      completeness: history.completeness,
     });
   });
 });
