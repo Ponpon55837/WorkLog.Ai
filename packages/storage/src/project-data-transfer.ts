@@ -53,6 +53,7 @@ import {
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
+import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
 import { UNAVAILABLE_KNOWLEDGE_REASON } from "./project-data-references.js";
 import { computePlanDigest, type PlanDigestEntry } from "./plan-digest.js";
@@ -636,6 +637,7 @@ function countNotCarried(tables: ProjectDataExport["tables"]): ProjectDataCounts
 type FileRows = Record<ProjectDataTable, ProjectDataRow[]>;
 
 function bundleForScope(
+  db: DatabaseSync,
   bundle: ProjectDataExport,
   projectId?: string,
 ): { tables: FileRows; missingParents: MissingParentRow[] } {
@@ -682,17 +684,11 @@ function bundleForScope(
   const filterSessionChildrenByScope = selectedIds.size < fileProjectIds.size;
   const sessionChildren = (table: ProjectDataCarriedTable): ProjectDataRow[] =>
     filterSessionChildrenByScope ? bySession(table, bundle.tables[table]) : bundle.tables[table];
-  const sessionLinks = bundle.tables.session_links.filter((row) => {
-    const linked =
-      sessionIds.has(String(row.session_id)) &&
-      (!filterSessionChildrenByScope || sessionIds.has(String(row.related_session_id)));
-    if (linked) return true;
-    const endpoints = filterSessionChildrenByScope ? [row.session_id, row.related_session_id] : [row.session_id];
-    if (endpoints.some((id) => !sessionIds.has(String(id)) && !unselectedSession(id))) {
-      reportMissing("session_links", row, MISSING_SESSION_REASON);
-    }
-    return false;
+  const links = linksOfSelection(db, bundle.tables.session_links, {
+    selected: sessionIds,
+    unselected: unselectedSession,
   });
+  for (const row of links.missing) reportMissing("session_links", row, MISSING_SESSION_REASON);
   const carried: Record<ProjectDataCarriedTable, ProjectDataRow[]> = {
     projects: selectedProjects,
     sessions,
@@ -701,7 +697,7 @@ function bundleForScope(
     evidence: byProject("evidence"),
     void_audit: byProject("void_audit"),
     session_verification_updates: sessionChildren("session_verification_updates"),
-    session_links: sessionLinks,
+    session_links: links.taken,
     knowledge: byProject("knowledge"),
     session_decisions: byProject("session_decisions"),
     knowledge_pages: byProject("knowledge_pages"),
@@ -1768,7 +1764,7 @@ function makePlan(
   const { input } = validated;
   const strategy: ProjectDataImportStrategy = input.strategy ?? "merge";
   const notCarried = countNotCarried(input.bundle.tables);
-  const { tables: fileRows, missingParents } = bundleForScope(input.bundle, input.projectId);
+  const { tables: fileRows, missingParents } = bundleForScope(db, input.bundle, input.projectId);
   const sourceRootPaths = new Map(fileRows.projects.map((project) => [String(project.id), String(project.root_path)]));
   // Before anything is planned, digested or written from a Session row.
   if (input.bundle.schemaVersion < CONTENT_TIME_SCHEMA_VERSION)

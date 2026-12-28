@@ -60,13 +60,7 @@ const sameProject = (reason = OTHER_PROJECT_REASON): ParentAgreement => same("pr
  */
 export const PROJECT_DATA_REFERENCES: readonly ProjectDataReference[] = [
   ...(
-    [
-      "work_events",
-      "session_verification_updates",
-      "session_links",
-      "session_summary_updates",
-      "session_work_summary_updates",
-    ] as const
+    ["work_events", "session_verification_updates", "session_summary_updates", "session_work_summary_updates"] as const
   ).map((table): ProjectDataReference => ({
     table,
     column: "session_id",
@@ -75,14 +69,14 @@ export const PROJECT_DATA_REFERENCES: readonly ProjectDataReference[] = [
     unavailable: SESSION_UNAVAILABLE,
     agree: [],
   })),
-  {
+  // A link is of both its Sessions, so either may be here and not in the file.
+  ...(["session_id", "related_session_id"] as const).map((column): ProjectDataReference => ({
     table: "session_links",
-    column: "related_session_id",
+    column,
     parent: "sessions",
-    travels: "Session 關聯的兩端都必須包含在匯入範圍內。",
-    unavailable: "關聯的另一端 Session 發生衝突或不存在。",
+    unavailable: "關聯的其中一端 Session 發生衝突或不存在。",
     agree: [],
-  },
+  })),
   ...(
     [
       "raw_snapshots",

@@ -18,6 +18,7 @@ import { withExportColumnsOf } from "../helpers/older-schema-export.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { uncheckedExport } from "../helpers/unchecked-export.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -134,7 +135,7 @@ describe("importing project data with cross-project references", () => {
     expect(full.tables.session_links.length).toBeGreaterThan(0);
   });
 
-  it("still refuses a single-project file whose link points outside the exported Sessions", () => {
+  it("still refuses a link to a Session that is neither in the file nor here", () => {
     const { store, projectIds, sessionIds } = seedWorld();
     const bundle = store.exportProjectData({ projectIds: [projectIds[0]] });
     const link = bundle.tables.session_links[0];
@@ -143,7 +144,7 @@ describe("importing project data with cross-project references", () => {
     const preview = openStore(":memory:").previewProjectDataImport({ bundle });
     expect(preview.conflicts.session_links).toBe(1);
     expect(preview.conflictDetails.map((detail) => detail.reason)).toContain(
-      "Session 關聯的兩端都必須包含在匯入範圍內。",
+      "關聯的其中一端 Session 發生衝突或不存在。",
     );
   });
 
@@ -182,7 +183,7 @@ describe("importing project data with cross-project references", () => {
     db.prepare("UPDATE knowledge SET session_id = 'no-such-session' WHERE id = ?").run(String(beta.id));
     db.exec("PRAGMA foreign_keys = ON");
     // The file the release of schema 59 wrote: its exporter named the columns that schema had.
-    const file = withExportColumnsOf(db, () => store.exportProjectData(everyProject(store)));
+    const file = withExportColumnsOf(db, () => uncheckedExport(db));
     const upgrade = () => {
       db.exec("BEGIN IMMEDIATE");
       applySchemaMigrations(db, { timeHashes: null });
@@ -269,8 +270,8 @@ describe("importing project data with cross-project references", () => {
       "UPDATE knowledge SET last_confirmed_session_id = 'no-such-session', last_confirmed_at = ? WHERE id = ?",
     ).run(at, String(beta.id));
     db.exec("PRAGMA foreign_keys = ON");
-    const file = withExportColumnsOf(db, () => store.exportProjectData(everyProject(store)));
-    const alphaFile = withExportColumnsOf(db, () => store.exportProjectData({ projectIds: [projectIds[0]] }));
+    const file = withExportColumnsOf(db, () => uncheckedExport(db));
+    const alphaFile = withExportColumnsOf(db, () => uncheckedExport(db, [projectIds[0]]));
     const cleared = [String(replaced.id), String(beta.id)];
 
     // (a) The 1.7.x file into a new database: everything imports, both citations and their times are gone.
@@ -385,10 +386,8 @@ describe("importing project data with cross-project references", () => {
         const { tables } = destination.exportProjectData(everyProject(destination));
         return held(tables.knowledge, tables.knowledge_feedback);
       });
-    const all = withExportColumnsOf(db, () => store.exportProjectData(everyProject(store)));
-    const perProject = projectIds.map((projectId) =>
-      withExportColumnsOf(db, () => store.exportProjectData({ projectIds: [projectId] })),
-    );
+    const all = withExportColumnsOf(db, () => uncheckedExport(db));
+    const perProject = projectIds.map((projectId) => withExportColumnsOf(db, () => uncheckedExport(db, [projectId])));
     const removedIn = (projectId: string) =>
       Object.keys(expected).filter(
         (id) =>
@@ -478,7 +477,7 @@ describe("importing project data with cross-project references", () => {
   it("imports a 1.4-1.7.x single-project file whose Knowledge cites another project's Session the same way", () => {
     const { store, projectIds, cleared } = legacyWorld();
     const file = withExportColumnsOf(store.databaseHandle, () =>
-      store.exportProjectData({ projectIds: [projectIds[0]] }),
+      uncheckedExport(store.databaseHandle, [projectIds[0]]),
     );
     const destination = openStore(":memory:");
     const preview = destination.previewProjectDataImport({ bundle: file });

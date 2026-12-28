@@ -45,6 +45,15 @@ function exportedBundle(sessions = 3): ProjectDataExport {
   return source.exportProjectData(everyProject(source));
 }
 
+function fileOfBoth(first: ProjectDataExport, second: ProjectDataExport): ProjectDataExport {
+  const projectIds = [first, second].flatMap((file) => file.tables.projects.map((project) => String(project.id)));
+  const tables = Object.entries(first.tables).map(([table, rows]) => [
+    table,
+    [...rows, ...second.tables[table as keyof ProjectDataExport["tables"]]],
+  ]);
+  return { ...first, scope: { projectIds: projectIds.sort() }, tables: Object.fromEntries(tables) };
+}
+
 function fileStore(backupDirectory?: string): {
   store: WorkIntelligenceStore;
   databasePath: string;
@@ -271,8 +280,8 @@ describe("rows whose parent is not in the file", () => {
     expect(store.getSessionById("synthetic-orphan")).toBeUndefined();
   });
 
-  it("reports a Session child whose Session is missing when one project is picked from an all-project file", () => {
-    const bundle = exportedBundle();
+  it("reports a Session child whose Session is missing when one project is picked from a file of two", () => {
+    const bundle = fileOfBoth(exportedBundle(), exportedBundle(1));
     const projectId = String(bundle.tables.projects[0]!.id);
     const event = { ...bundle.tables.work_events[0]!, id: "synthetic-event", session_id: "missing-session" };
     const withOrphan = { ...bundle, tables: { ...bundle.tables, work_events: [...bundle.tables.work_events, event] } };
@@ -286,15 +295,7 @@ describe("rows whose parent is not in the file", () => {
   it("does not report rows of a project in the file that was not selected", () => {
     const first = exportedBundle(2);
     const second = exportedBundle(1);
-    const both: ProjectDataExport = {
-      ...first,
-      tables: Object.fromEntries(
-        Object.entries(first.tables).map(([table, rows]) => [
-          table,
-          [...rows, ...second.tables[table as keyof ProjectDataExport["tables"]]],
-        ]),
-      ) as ProjectDataExport["tables"],
-    };
+    const both = fileOfBoth(first, second);
     const { store } = fileStore();
     const preview = store.previewProjectDataImport({ bundle: both, projectId: String(first.tables.projects[0]!.id) });
     expect(preview.additions.sessions).toBe(2);
@@ -305,8 +306,9 @@ describe("rows whose parent is not in the file", () => {
     const bundle = exportedBundle();
     const { store } = fileStore();
     store.importProjectData({ bundle });
-    const sessionsOnly = {
+    const sessionsOnly: ProjectDataExport = {
       ...bundle,
+      scope: { projectIds: ["other-project"] },
       tables: { ...bundle.tables, projects: [{ ...bundle.tables.projects[0]!, id: "other-project" }] },
     };
     const preview = store.previewProjectDataImport({ bundle: sessionsOnly });

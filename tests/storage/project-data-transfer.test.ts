@@ -1757,7 +1757,7 @@ describe("portable project data transfer", () => {
     expect(preview.conflictDetails.map((item) => item.reason)).toContain(
       "Knowledge 的 supersedes 關聯不在匯入範圍內。",
     );
-    expect(preview.conflictDetails.map((item) => item.reason)).toContain("Session 關聯的兩端都必須包含在匯入範圍內。");
+    expect(preview.conflictDetails.map((item) => item.reason)).toContain("關聯的其中一端 Session 發生衝突或不存在。");
 
     link.related_session_id = String(link.session_id);
     const selfLinkPreview = destination.previewProjectDataImport({ bundle });

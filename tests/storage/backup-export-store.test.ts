@@ -246,7 +246,7 @@ describe("BackupExportStore", () => {
         expect(await writtenExport(lean, scope)).toBe(JSON.stringify(actual));
         expect(actual.exportedAt).toBe("2026-06-07T08:09:10.000Z");
         expect(JSON.stringify(actual)).not.toContain(GOLDEN_TOKEN);
-        expect(actual.tables.report_summaries).toHaveLength(0);
+        expect(actual.tables).not.toHaveProperty("report_summaries");
         if (scope.projectIds.length > 1) {
           const sessionIds = actual.tables.sessions.map((row) => String(row.id));
           expect(sessionIds).toHaveLength(GOLDEN_PROJECT_COUNT + 3);
