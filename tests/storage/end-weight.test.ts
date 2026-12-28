@@ -82,4 +82,11 @@ describe("the lighter end", () => {
     const [uncounted, project] = [end(relations(5_000), 0), end(relations(1_001))];
     expect(compare(uncounted, project, 1_000).less).toBe(false);
   });
+
+  it("weighs the nodes not counted yet by what is kept of them", () => {
+    const node = (count: number) => ({ parts: relations(count), kept: count });
+    const [one, two] = [end(relations(5_000), 5_000), { nodes: [node(3_000), node(3_000)] }];
+    expect(compare(one, two, 1_000)).toEqual({ less: true, read: [1_001, 1_001] });
+    expect(compare(two, one, 1_000)).toEqual({ less: false, read: [1_001, 1_001] });
+  });
 });
