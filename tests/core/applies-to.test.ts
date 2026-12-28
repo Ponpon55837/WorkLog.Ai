@@ -44,6 +44,10 @@ describe("appliesTo glob syntax", () => {
     expect(tokenizeAppliesToGlob("***")).toEqual([{ kind: "any" }, { kind: "segment" }]);
   });
 
+  it("reads `**/` glued to other text as one `*` and the slash", () => {
+    expect(tokenizeAppliesToGlob("a**/b")).toEqual(tokenizeAppliesToGlob("a*/b"));
+  });
+
   it("counts wildcards and bounds them only for globs", () => {
     expect(countAppliesToWildcards("packages/*/src/**/*-service.ts")).toBe(3);
     expect(countAppliesToWildcards("???/a?b*?")).toBe(4);
