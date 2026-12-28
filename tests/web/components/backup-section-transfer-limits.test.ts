@@ -85,6 +85,19 @@ describe("a file with kinds an import leaves out", () => {
   });
 });
 
+describe("an export of no project", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("cannot be asked for while no project is known, so the page never sends an empty choice", async () => {
+    const html = await renderAfter(async () => undefined);
+    const buttons = html.match(/<button[^>]*>(?:(?!<\/button>).)*<\/button>/gs) ?? [];
+    const exportButton = buttons.find((button) => button.includes(t("common.exportJson")));
+    expect(exportButton).toMatch(/^<button[^>]* disabled/);
+  });
+});
+
 describe("data transfer refusals on the backup page", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

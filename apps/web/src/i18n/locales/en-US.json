@@ -1172,7 +1172,7 @@
     "deletedBackup": "Deleted backup: {fileName}",
     "deletedProjectRecords": "Deleted project records",
     "deletedProjectRecordsList": "Deleted project records list",
-    "deletionHappensOnlyAfterA": "Deletion happens only after a successful backup. That backup still holds this project’s data and is counted apart from manual backups: only the backups of later project deletions rotate it out, or you can delete it under Data backup. This removes the Sessions, handoffs, events, Evidence, Knowledge, candidates, audit records and search data of “{name}”. Reports or synthesis requests shared with other projects that reference these Sessions are removed too. The project folder and its files are not deleted.",
+    "deletionHappensOnlyAfterA": "Deletion happens only after a successful backup. That backup still holds this project’s data and is counted apart from manual backups: only the backups of later project deletions rotate it out, or you can delete it under Data backup. This removes the Sessions, handoffs, events, Evidence, Knowledge, candidates, audit records and search data of “{name}”. Reports or synthesis requests shared with other projects that reference these Sessions are removed too. Project exports do not hold reports: after deletion you can only create them again or restore a full backup. The project folder and its files are not deleted.",
     "deletionHistory": "Deletion history",
     "discovered": "Discovered",
     "doesNotExistOrHas": "{handoffDirectory} does not exist or has no readable Markdown files.",

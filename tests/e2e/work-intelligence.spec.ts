@@ -3409,6 +3409,8 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/projects/backup");
     const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
     await backups.getByLabel(tt("projects.exportScope")).selectOption("project");
+    // No project chosen yet: nothing to export, and not every project.
+    await expect(backups.getByRole("button", { name: tt("common.exportJson") })).toBeDisabled();
     await backups.getByLabel(tt("projects.exportProjects")).selectOption(projectId);
 
     const downloadPromise = page.waitForEvent("download");

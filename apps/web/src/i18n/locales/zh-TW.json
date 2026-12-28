@@ -1172,7 +1172,7 @@
     "deletedBackup": "已刪除備份：{fileName}",
     "deletedProjectRecords": "已刪除專案紀錄",
     "deletedProjectRecordsList": "已刪除專案紀錄清單",
-    "deletionHappensOnlyAfterA": "備份成功後才會刪除。這份刪除前備份仍含有這個專案的資料，和手動備份分開計算份數，只會被之後刪除專案前的備份輪替掉；也可以在「資料備份」自行刪除。這會移除「{name}」的 Sessions、handoff、事件、Evidence、Knowledge、候選、稽核記錄與搜尋資料；其他專案共用且引用這些 Sessions 的報告或整理請求也會一併移除。專案資料夾與原始檔案不會被刪除。",
+    "deletionHappensOnlyAfterA": "備份成功後才會刪除。這份刪除前備份仍含有這個專案的資料，和手動備份分開計算份數，只會被之後刪除專案前的備份輪替掉；也可以在「資料備份」自行刪除。這會移除「{name}」的 Sessions、handoff、事件、Evidence、Knowledge、候選、稽核記錄與搜尋資料；其他專案共用且引用這些 Sessions 的報告或整理請求也會一併移除。報告不在專案匯出檔裡，刪除後只能重新產生，或還原整份備份。專案資料夾與原始檔案不會被刪除。",
     "deletionHistory": "刪除紀錄",
     "discovered": "發現",
     "doesNotExistOrHas": "{handoffDirectory} 不存在或沒有可讀取的 Markdown 文件。",

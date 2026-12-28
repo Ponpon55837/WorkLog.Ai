@@ -28,6 +28,8 @@ const EXPECTED_ROUTES = [
   "GET /api/events",
   "PATCH /api/evidence/:evidenceId/void",
   "POST /api/export",
+  "POST /api/export/preview",
+  "GET /api/export/projects",
   "GET /api/graph",
   "GET /api/graph/path",
   "GET /api/health",

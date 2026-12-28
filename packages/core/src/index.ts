@@ -5545,6 +5545,32 @@ export interface ProjectDataExportScope {
   projectIds: string[];
 }
 
+/** The records people ask about before an export: how many of each one or several projects have. */
+export interface ProjectDataContentCounts {
+  sessions: number;
+  knowledge: number;
+  knowledgePages: number;
+}
+
+export interface ProjectDataProjectCounts extends ProjectDataContentCounts {
+  projectId: string;
+}
+
+/** Links in use between the projects of an export and a project that is not in it. */
+export interface ProjectDataLeftOutLinks {
+  projectId: string;
+  links: number;
+}
+
+/** What an export of the projects would hold, and what of them it would leave out. */
+export interface ProjectDataExportPreview {
+  projectIds: string[];
+  counts: ProjectDataContentCounts;
+  linksLeftOut: ProjectDataLeftOutLinks[];
+  /** Reports whose words were changed by hand; only a full backup keeps those. */
+  editedReports: number;
+}
+
 /** What a file's header says it holds; 1.7.x wrote the last two forms. */
 export type ProjectDataFileScope = ProjectDataExportScope | { type: "all" } | { type: "project"; projectId: string };
 

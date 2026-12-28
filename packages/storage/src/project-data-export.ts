@@ -298,11 +298,8 @@ function sourceSql(source: ExportRowSource, columns: string): string {
   return `SELECT ${columns} FROM ${source.table} WHERE ${source.where} ORDER BY ${orderBy(source.table)}`;
 }
 
-/**
- * Checks what an export was asked for, in the read transaction that will read it. The ids come back each once and in
- * order, so the same choice always writes the same header.
- */
-export function openProjectDataExport(db: DatabaseSync, scope: ProjectDataExportScope): ProjectDataExportScope {
+/** The ids an export was asked for, each once and in order, so the same choice always writes the same header. */
+export function exportedProjects(db: DatabaseSync, scope: ProjectDataExportScope): string[] {
   const projectIds = [...new Set(scope.projectIds)].sort();
   if (projectIds.length === 0) throw new ProjectDataTransferError("invalid_input", "請至少選擇一個要匯出的專案。");
   if (projectIds.length > MAX_EXPORT_PROJECTS) {
@@ -319,6 +316,12 @@ export function openProjectDataExport(db: DatabaseSync, scope: ProjectDataExport
   if (missing.length > 0) {
     throw new ProjectDataTransferError("project_not_found", `找不到要匯出的專案：${listedIds(missing)}。`);
   }
+  return projectIds;
+}
+
+/** Checks what an export was asked for, in the read transaction that will read it. */
+export function openProjectDataExport(db: DatabaseSync, scope: ProjectDataExportScope): ProjectDataExportScope {
+  const projectIds = exportedProjects(db, scope);
   const incomplete = incompleteTables(db, projectIds);
   if (incomplete.length > 0) {
     const tables = incomplete.map(({ table, count }) => `${table} ${count}`).join(", ");
