@@ -72,6 +72,7 @@ import {
 import { keysetScope } from "./query/keyset.js";
 import { cleanList, knowledgeColumns, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
+import type { ReadScope } from "./read-scope.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
 import {
@@ -413,8 +414,9 @@ export class KnowledgeService {
     private readonly dependencies: KnowledgeServiceDependencies,
     /** A read-only store writes nothing, so its reads do not catch the path projection up. */
     private readonly readOnly = false,
+    readScope?: ReadScope,
   ) {
-    this.breadthWindows = breadthWindows(db);
+    this.breadthWindows = breadthWindows(db, readScope);
     this.newestChanges = new DataRevisionCache(db);
   }
 

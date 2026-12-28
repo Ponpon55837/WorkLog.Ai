@@ -559,6 +559,27 @@ describe("the breadth of what an answer flags", () => {
     expect(reads()).toEqual([1, 0, 0, 0]);
   });
 
+  it("reads them once for the first page of a review, which takes the request in the same transaction", () => {
+    const w = flaggedWorld();
+    const review = (idempotencyKey: string) => {
+      const asked = w.store.requestAgentReview({ projectRoot: w.root, idempotencyKey });
+      if (asked.outcome !== "agent_review_request") throw new Error(asked.outcome);
+      let shown = 0;
+      const reads = windowReads(w.db, () => {
+        const page = w.store.getAgentReviewContext({ requestId: asked.request.id });
+        if (page.outcome !== "agent_review_context") throw new Error(page.outcome);
+        shown = page.items.length;
+      });
+      w.store.cancelAgentReviewRequest(asked.request.id);
+      return { shown, reads };
+    };
+    const { shown, reads } = review("first");
+    // The items of a page are read in batches, each twice the last.
+    expect(shown).toBeGreaterThan(3);
+    expect(reads).toBe(1);
+    expect(review("second").reads).toBe(1);
+  });
+
   it("is the same as read for each section", () => {
     const w = flaggedWorld();
     for (const focus of FOCUSES) {
