@@ -75,6 +75,22 @@ export function readProjectionStatus(
       .get() as { data_revision: number };
     const bound = Math.min(...rows.map((row) => row.last_revision));
     const names = [...new Set([...projections.map(({ name }) => name), ...rows.map(({ name }) => name)])];
+    const read = new Map<string, number | undefined>();
+    /** Read once for the projections of the same types and the same checkpoint. */
+    const pendingAbove = (revision: number, types: ProjectionDefinition["entityTypes"]): number | undefined => {
+      const key = JSON.stringify([revision, ...types]);
+      if (!read.has(key)) {
+        const found = db
+          .prepare(
+            `SELECT revision FROM record_changes
+             WHERE ${queuedAbove(types, "?")}
+             ORDER BY revision LIMIT 1`,
+          )
+          .get(revision, ...types) as { revision: number } | undefined;
+        read.set(key, found?.revision);
+      }
+      return read.get(key);
+    };
     return names.map((name) => {
       const definition = projections.find((projection) => projection.name === name);
       const row = rows.find((candidate) => candidate.name === name);
@@ -82,21 +98,13 @@ export function readProjectionStatus(
       const walk = db.prepare("SELECT position FROM projection_walks WHERE name = ? AND entity_type = ''").get(name) as
         { position: string | null } | undefined;
       const count = (sql: string) => (db.prepare(sql).get(name) as { n: number }).n;
-      const pending = runs
-        ? (db
-            .prepare(
-              `SELECT revision FROM record_changes
-               WHERE ${queuedAbove(definition.entityTypes, "?")}
-               ORDER BY revision LIMIT 1`,
-            )
-            .get(row.last_revision, ...definition.entityTypes) as { revision: number } | undefined)
-        : undefined;
+      const pending = runs ? pendingAbove(row.last_revision, definition.entityTypes) : undefined;
       return {
         name,
         ...(definition ? { codeVersion: definition.version } : {}),
         ...(row ? { state: { version: row.version, revisionGap: head - row.last_revision } } : {}),
         ...(runs ? { current: isProjectionCurrent(db, definition) } : {}),
-        ...(pending ? { pendingRevision: pending.revision } : {}),
+        ...(pending === undefined ? {} : { pendingRevision: pending }),
         ...(walk ? { build: walk } : {}),
         groupWalks: count("SELECT COUNT(*) AS n FROM projection_walks WHERE name = ? AND entity_type <> ''"),
         skipped: count("SELECT COUNT(*) AS n FROM projection_skips WHERE name = ?"),

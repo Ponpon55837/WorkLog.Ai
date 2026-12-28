@@ -1,14 +1,11 @@
 {
-  "most": 20,
+  "most": 19,
   "scale": {
     "recall": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
     }
   },
   "work": {
-    "evaluateRecallQuestions()": {
-      "packages/storage/src/projector/maintenance.ts#readProjectionStatus:a9f9255369": 1
-    },
     "finalizeSession": {
       "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 1,
       "packages/storage/src/projector/projector.ts#replaceRows:2a6b78e08d": 1,
