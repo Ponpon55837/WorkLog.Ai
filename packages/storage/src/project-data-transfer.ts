@@ -109,6 +109,7 @@ import {
   mergeOutcome,
   planRequestEffects,
   REQUEST_DERIVED_FIELDS,
+  SETTLED_TABLES,
   type RequestEffect,
 } from "./request-merge.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
@@ -2383,6 +2384,32 @@ function keepLocalValues(table: ProjectDataTable, current: ProjectDataRow, row: 
   }
 }
 
+/** Replaces the stored row by its newer copy, unless that would move the row or take the key of another. */
+function planNewerRow(
+  db: DatabaseSync,
+  table: ProjectDataTable,
+  { current, row, full }: Record<"current" | "row" | "full", ProjectDataRow>,
+  plan: {
+    addPlan: AddPlan;
+    onConventionWithdrawn: (id: string, projectId: string) => void;
+    releasedIds: ReadonlySet<string>;
+  },
+): void {
+  if (belongsToAnotherOwner(table, current, row)) {
+    plan.addPlan(table, row, "conflict", "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。", "dependency");
+    return;
+  }
+  if (existingUniqueRow(db, table, row, String(row.id), plan.releasedIds)) {
+    plan.addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
+    return;
+  }
+  keepLocalValues(table, current, row);
+  if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
+    plan.onConventionWithdrawn(String(row.id), String(current.project_id));
+  }
+  plan.addPlan(table, row, "update");
+}
+
 function planExistingRow(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -2452,19 +2479,7 @@ function planExistingRow(
       else addPlan(table, row, "conflict", NEWER_CONTENT_REASON, "newer_content");
       return;
     }
-    if (belongsToAnotherOwner(table, current, row)) {
-      addPlan(table, row, "conflict", "相同 ID 的既有資料屬於另一個專案或上層資料，不會被覆寫。", "dependency");
-      return;
-    }
-    if (existingUniqueRow(db, table, row, String(row.id), releasedIds)) {
-      addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");
-      return;
-    }
-    keepLocalValues(table, current, row);
-    if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
-      onConventionWithdrawn(String(row.id), String(current.project_id));
-    }
-    addPlan(table, row, "update");
+    planNewerRow(db, table, { current, row, full }, { addPlan, onConventionWithdrawn, releasedIds });
     return;
   }
   addPlan(table, row, "conflict", CONTENT_DIFFERS_REASON, "content");
@@ -3604,7 +3619,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     }
   };
   countWritten("knowledge", [...plan.supersededKnowledge, ...plan.doubtedConventions]);
-  for (const table of ["knowledge_candidate_requests", "report_synthesis_requests"] as const) {
+  for (const table of SETTLED_TABLES) {
     countWritten(
       table,
       plan.requestEffects.flatMap((effect) => (effect.table === table ? [effect.id] : [])),

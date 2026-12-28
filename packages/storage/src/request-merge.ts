@@ -127,48 +127,95 @@ function provenCompletion(table: RequestTable, status: unknown, children: readon
 
 const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
+const productFact = (row: ProjectDataRow): ChildFact => ({ concluded: true, at: textOrNull(row.created_at) });
+
+/** The child rows that say something about a request: where they are, the columns that say it and what they say. */
+const FACT_ROWS = {
+  knowledge_candidate_requests: {
+    children: "knowledge_candidates",
+    columns: ["id", "request_id", "created_at"],
+    fact: productFact,
+  },
+  report_synthesis_requests: {
+    children: "report_summaries",
+    columns: ["id", "request_id", "created_at"],
+    fact: productFact,
+  },
+  agent_review_requests: {
+    children: "agent_review_request_items",
+    columns: ["id", "request_id", "outcome", "decided_at"],
+    fact: (row) => ({ concluded: (row.outcome ?? null) !== null, at: textOrNull(row.decided_at) }),
+  },
+  outstanding_cleanup_requests: {
+    children: "outstanding_cleanup_request_items",
+    columns: ["id", "request_id", "examined_submission_id"],
+    // An item names the submission that concluded it, whose time is the conclusion's.
+    fact: (row, submittedAt) => ({
+      concluded: (row.examined_submission_id ?? null) !== null,
+      at: submittedAt.get(String(row.examined_submission_id)) ?? null,
+    }),
+  },
+} as const satisfies Partial<
+  Record<
+    RequestTable,
+    {
+      children: ProjectDataTable;
+      columns: readonly string[];
+      fact: (row: ProjectDataRow, submittedAt: ReadonlyMap<string, string | null>) => ChildFact;
+    }
+  >
+>;
+type FactTable = keyof typeof FACT_ROWS;
+
+const byId = (rows: readonly ProjectDataRow[]) => new Map(rows.map((row) => [String(row.id), row]));
+
+const submissionTimes = (submissions: readonly ProjectDataRow[]) =>
+  new Map(submissions.map((row) => [String(row.id), textOrNull(row.created_at)]));
+
+function factsByRequest(
+  table: FactTable,
+  children: Iterable<ProjectDataRow>,
+  submittedAt: ReadonlyMap<string, string | null>,
+): Map<string, ChildFact[]> {
+  const facts = new Map<string, ChildFact[]>();
+  for (const row of children) {
+    const requestId = String(row.request_id);
+    const fact = FACT_ROWS[table].fact(row, submittedAt);
+    const list = facts.get(requestId);
+    if (list) list.push(fact);
+    else facts.set(requestId, [fact]);
+  }
+  return facts;
+}
+
+/** What a completion writes. */
+function completedColumns(table: FactTable, completedAt: string): Record<string, string | null> {
+  const columns: readonly string[] = projectDataExportTableColumns[table];
+  return {
+    status: "completed",
+    completed_at: completedAt,
+    ...(columns.includes("failure_reason") ? { failure_reason: null } : {}),
+  };
+}
+
 /** The completions a file's own rows prove, written onto its request rows before they are planned. */
 export function completeFileRequests(tables: Record<ProjectDataTable, ProjectDataRow[]>): void {
-  const childrenOf = (rows: readonly ProjectDataRow[], fact: (row: ProjectDataRow) => ChildFact) => {
-    const map = new Map<string, ChildFact[]>();
-    for (const row of rows) {
-      const list = map.get(String(row.request_id));
-      if (list) list.push(fact(row));
-      else map.set(String(row.request_id), [fact(row)]);
-    }
-    return map;
-  };
-  const submitted = new Map(
-    tables.outstanding_cleanup_submissions.map((row) => [String(row.id), textOrNull(row.created_at)]),
-  );
-  const product = (row: ProjectDataRow) => ({ concluded: true, at: textOrNull(row.created_at) });
-  const children: Partial<Record<RequestTable, Map<string, ChildFact[]>>> = {
-    knowledge_candidate_requests: childrenOf(tables.knowledge_candidates, product),
-    report_synthesis_requests: childrenOf(tables.report_summaries, product),
-    agent_review_requests: childrenOf(tables.agent_review_request_items, (row) => ({
-      concluded: (row.outcome ?? null) !== null,
-      at: textOrNull(row.decided_at),
-    })),
-    outstanding_cleanup_requests: childrenOf(tables.outstanding_cleanup_request_items, (row) => ({
-      concluded: (row.examined_submission_id ?? null) !== null,
-      at: submitted.get(String(row.examined_submission_id)) ?? null,
-    })),
-  };
-  for (const [table, byRequest] of Object.entries(children) as Array<[RequestTable, Map<string, ChildFact[]>]>) {
+  const submittedAt = submissionTimes(tables.outstanding_cleanup_submissions);
+  for (const table of Object.keys(FACT_ROWS) as FactTable[]) {
+    const facts = factsByRequest(table, tables[FACT_ROWS[table].children], submittedAt);
     tables[table] = tables[table].map((row) => {
-      const facts = byRequest.get(String(row.id)) ?? [];
-      const completedAt = provenCompletion(table, row.status, facts);
-      if (completedAt === undefined) return row;
-      const completed: ProjectDataRow = { ...row, status: "completed", completed_at: completedAt };
-      if (table !== "outstanding_cleanup_requests") completed.failure_reason = null;
-      return completed;
+      const completedAt = provenCompletion(table, row.status, facts.get(String(row.id)) ?? []);
+      return completedAt === undefined ? row : { ...row, ...completedColumns(table, completedAt) };
     });
   }
 }
 
-/** What an import's new candidates and summaries make of their requests, beyond the planned rows. */
+/** The tables whose requests an import can settle. */
+export const SETTLED_TABLES = ["knowledge_candidate_requests", "report_synthesis_requests"] as const;
+
+/** What an import's new child rows make of their requests, beyond the planned rows. */
 export interface RequestEffect {
-  table: "knowledge_candidate_requests" | "report_synthesis_requests";
+  table: (typeof SETTLED_TABLES)[number];
   id: string;
   /** Set when the request is not completed as planned. */
   completedAt?: string;
@@ -178,69 +225,65 @@ export interface RequestEffect {
   stored: ProjectDataRow | undefined;
 }
 
-const PRODUCT_TABLES = [
-  { table: "knowledge_candidate_requests", children: "knowledge_candidates" },
-  { table: "report_synthesis_requests", children: "report_summaries" },
-] as const;
+type PlannedRows = (table: ProjectDataTable) => readonly ProjectDataRow[];
+
+/** The columns read are named in this module or by the schema, never by a file. */
+function storedRows(
+  db: DatabaseSync,
+  table: ProjectDataTable,
+  columns: readonly string[],
+  key: "id" | "request_id",
+  ids: readonly string[],
+): ProjectDataRow[] {
+  return db
+    .prepare(`SELECT ${columns.join(", ")} FROM ${table} WHERE ${key} IN (SELECT value FROM json_each(?))`)
+    .all(JSON.stringify(ids)) as ProjectDataRow[];
+}
+
+function requestEffect(
+  table: RequestEffect["table"],
+  row: ProjectDataRow,
+  stored: ProjectDataRow | undefined,
+  facts: readonly ChildFact[],
+): RequestEffect[] {
+  const completedAt = provenCompletion(table, row.status, facts);
+  // An update never writes a derived column, so what stays is the count stored here; an add writes the file's.
+  const counted = table === "knowledge_candidate_requests" && (stored ?? row).candidate_count !== facts.length;
+  if (completedAt === undefined && !counted) return [];
+  return [
+    {
+      table,
+      id: String(row.id),
+      ...(completedAt === undefined ? {} : { completedAt }),
+      ...(counted ? { count: facts.length } : {}),
+      stored,
+    },
+  ];
+}
+
+/** The effects on one table's requests: those the plan writes and those it writes a child row of. */
+function tableEffects(db: DatabaseSync, table: RequestEffect["table"], rows: PlannedRows): RequestEffect[] {
+  const { children, columns } = FACT_ROWS[table];
+  const planned = byId(rows(table));
+  const plannedChildren = rows(children);
+  const ids = [...new Set([...plannedChildren.map((row) => String(row.request_id)), ...planned.keys()])];
+  const stored = byId(storedRows(db, table, projectDataExportTableColumns[table], "id", ids));
+  // The planned copy of a child row stands over the stored one.
+  const childRows = byId([...storedRows(db, children, columns, "request_id", ids), ...plannedChildren]);
+  const facts = factsByRequest(table, childRows.values(), new Map());
+  return ids.flatMap((id) => {
+    const row = planned.get(id) ?? stored.get(id);
+    return row ? requestEffect(table, row, stored.get(id), facts.get(id) ?? []) : [];
+  });
+}
 
 /**
  * The requests that gain a result, or are written, by this plan: `rows(t)` are the rows the plan adds or updates.
  * Algorithm: one indexed read of the stored requests and their children, so O(children of the touched requests).
  */
-export function planRequestEffects(
-  db: DatabaseSync,
-  rows: (table: ProjectDataTable) => readonly ProjectDataRow[],
-): RequestEffect[] {
-  const effects: RequestEffect[] = [];
-  for (const { table, children } of PRODUCT_TABLES) {
-    const planned = new Map(rows(table).map((row) => [String(row.id), row]));
-    const childRows = rows(children);
-    const ids = JSON.stringify([...new Set([...childRows.map((row) => String(row.request_id)), ...planned.keys()])]);
-    const stored = new Map(
-      (
-        db
-          .prepare(
-            `SELECT ${projectDataExportTableColumns[table].join(", ")} FROM ${table}
-             WHERE id IN (SELECT value FROM json_each(?))`,
-          )
-          .all(ids) as ProjectDataRow[]
-      ).map((row) => [String(row.id), row]),
-    );
-    const times = new Map<string, Map<string, string | null>>();
-    const hold = (requestId: unknown, id: unknown, at: unknown) => {
-      const list = times.get(String(requestId)) ?? new Map<string, string | null>();
-      times.set(String(requestId), list.set(String(id), textOrNull(at)));
-    };
-    for (const child of db
-      .prepare(
-        `SELECT id, request_id, created_at FROM ${children}
-         WHERE request_id IN (SELECT value FROM json_each(?))`,
-      )
-      .all(ids) as ProjectDataRow[]) {
-      hold(child.request_id, child.id, child.created_at);
-    }
-    for (const child of childRows) hold(child.request_id, child.id, child.created_at);
-    for (const id of JSON.parse(ids) as string[]) {
-      const row = planned.get(id) ?? stored.get(id);
-      if (!row) continue;
-      const facts = [...(times.get(id)?.values() ?? [])].map((at) => ({ concluded: true, at }));
-      const completedAt = provenCompletion(table, row.status, facts);
-      // An update never writes a derived column, so what stays is the count stored here; an add writes the file's.
-      const current = stored.get(id) ?? row;
-      const count =
-        table === "knowledge_candidate_requests" && current.candidate_count !== facts.length ? facts.length : undefined;
-      if (completedAt === undefined && count === undefined) continue;
-      effects.push({
-        table,
-        id,
-        ...(completedAt === undefined ? {} : { completedAt }),
-        ...(count === undefined ? {} : { count }),
-        stored: stored.get(id),
-      });
-    }
-  }
+export function planRequestEffects(db: DatabaseSync, rows: PlannedRows): RequestEffect[] {
   // By code units, not by locale: the order is part of the plan digest.
-  return effects.sort((left, right) => {
+  return SETTLED_TABLES.flatMap((table) => tableEffects(db, table, rows)).sort((left, right) => {
     const [a, b] = [`${left.table} ${left.id}`, `${right.table} ${right.id}`];
     return a < b ? -1 : a > b ? 1 : 0;
   });
@@ -249,12 +292,11 @@ export function planRequestEffects(
 /** Written after every planned row, in the import's transaction. */
 export function applyRequestEffects(db: DatabaseSync, effects: readonly RequestEffect[]): void {
   for (const { table, id, completedAt, count } of effects) {
-    if (completedAt !== undefined) {
-      db.prepare(`UPDATE ${table} SET status = 'completed', completed_at = ?, failure_reason = NULL WHERE id = ?`).run(
-        completedAt,
-        id,
-      );
-    }
-    if (count !== undefined) db.prepare(`UPDATE ${table} SET candidate_count = ? WHERE id = ?`).run(count, id);
+    const written = {
+      ...(completedAt === undefined ? {} : completedColumns(table, completedAt)),
+      ...(count === undefined ? {} : { candidate_count: count }),
+    };
+    const sets = Object.keys(written).map((column) => `${column} = ?`);
+    db.prepare(`UPDATE ${table} SET ${sets.join(", ")} WHERE id = ?`).run(...Object.values(written), id);
   }
 }
