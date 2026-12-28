@@ -193,7 +193,7 @@ describe("broad Sessions in the staleness check", () => {
     expect(item.possiblyStale).toMatchObject({
       sessionCount: 3,
       reason: "broad_applies_to",
-      appliesToBreadth: { share: 0.25, sessions: 12 },
+      appliesToBreadth: { share: 0.25, sessions: 12, windowLimit: BREADTH_SCAN_LIMIT },
     });
     expect(item.broadChangesSince).toBeUndefined();
     expect(0.25).toBeGreaterThan(BROAD_APPLIES_TO_SHARE);
@@ -208,7 +208,7 @@ describe("broad Sessions in the staleness check", () => {
     small.finalize("t3", ["docs/c.md"]);
     expect(small.read(few.id).possiblyStale).toMatchObject({
       reason: "applies_to_changed",
-      appliesToBreadth: { share: 0.667, sessions: 3 },
+      appliesToBreadth: { share: 0.667, sessions: 3, windowLimit: BREADTH_SCAN_LIMIT },
     });
 
     const narrow = setup();
@@ -218,7 +218,7 @@ describe("broad Sessions in the staleness check", () => {
     // 1 of 12 (8.3%) is under the threshold even with a sample large enough to count.
     expect(narrow.read(one.id).possiblyStale).toMatchObject({
       reason: "applies_to_changed",
-      appliesToBreadth: { share: 0.083, sessions: 12 },
+      appliesToBreadth: { share: 0.083, sessions: 12, windowLimit: BREADTH_SCAN_LIMIT },
     });
   });
 
@@ -295,13 +295,14 @@ describe("project-wide breadth of a possibly stale Knowledge", () => {
     expect(item.possiblyStale).toMatchObject({
       sessionCount: 2,
       reason: "broad_applies_to",
-      appliesToBreadth: { share: 0.8, sessions: 15 },
+      appliesToBreadth: { share: 0.8, sessions: 15, windowLimit: BREADTH_SCAN_LIMIT },
     });
     const scan = writeTimeBreadth(context, ["src/**"]);
     expect(scan.breadth).toMatchObject({ share: 0.8, sessions: 15 });
     expect(item.possiblyStale!.appliesToBreadth).toEqual({
       share: scan.breadth!.share,
       sessions: scan.breadth!.sessions,
+      windowLimit: scan.breadth!.windowLimit,
     });
     expect(scan.broad).toBe(true);
   });
@@ -316,7 +317,7 @@ describe("project-wide breadth of a possibly stale Knowledge", () => {
     expect(context.read(knowledge.id).possiblyStale).toMatchObject({
       sessionCount: 1,
       reason: "applies_to_changed",
-      appliesToBreadth: { share: 0.071, sessions: 14 },
+      appliesToBreadth: { share: 0.071, sessions: 14, windowLimit: BREADTH_SCAN_LIMIT },
     });
   });
 
@@ -342,7 +343,7 @@ describe("project-wide breadth of a possibly stale Knowledge", () => {
     expect(item.possiblyStale).toMatchObject({
       sessionCount: 2,
       reason: "applies_to_changed",
-      appliesToBreadth: { share: 0.11, sessions: BREADTH_SCAN_LIMIT },
+      appliesToBreadth: { share: 0.11, sessions: BREADTH_SCAN_LIMIT, windowLimit: BREADTH_SCAN_LIMIT },
     });
     expect(writeTimeBreadth(context, ["src/**"]).breadth).toMatchObject({ share: 0.11, sessions: BREADTH_SCAN_LIMIT });
   });
@@ -374,11 +375,11 @@ describe("project-wide breadth of a possibly stale Knowledge", () => {
     // the 31 broad rows count. The plain project has the same Sessions without the template and the broad rows.
     expect(results[1]!.possiblyStale).toMatchObject({
       sessionCount: 1,
-      appliesToBreadth: { share: 0.286, sessions: 14 },
+      appliesToBreadth: { share: 0.286, sessions: 14, windowLimit: BREADTH_SCAN_LIMIT },
     });
     expect(results[0]!.possiblyStale).toMatchObject({
       sessionCount: 1,
-      appliesToBreadth: { share: 0.308, sessions: 13 },
+      appliesToBreadth: { share: 0.308, sessions: 13, windowLimit: BREADTH_SCAN_LIMIT },
     });
   });
 });
@@ -390,8 +391,8 @@ describe("appliesTo breadth when Knowledge is written", () => {
       finalize(`s${index}`, index < 6 ? [`src/field/${index}.ts`] : [`docs/${index}.md`]);
     }
     const result = record("broad", ["src/**"]);
-    expect(result.appliesToBreadth).toEqual({ share: 0.5, sessions: 12, truncated: false, broad: true });
-    expect(result.warnings).toEqual([expect.stringContaining("touches 50% of this project's recent Sessions")]);
+    expect(result.appliesToBreadth).toEqual({ share: 0.5, sessions: 12, windowLimit: BREADTH_SCAN_LIMIT, broad: true });
+    expect(result.warnings).toEqual([expect.stringContaining("touches 50% of this project's newest Sessions")]);
     expect(result.warnings![0]).toContain("Narrow it to the specific files or subdirectories");
   });
 
@@ -399,7 +400,7 @@ describe("appliesTo breadth when Knowledge is written", () => {
     const { finalize, record } = setup();
     for (let index = 0; index < 12; index += 1) finalize(`s${index}`, [`src/field/${index}.ts`]);
     const narrow = record("narrow", ["docs/readme.md"]);
-    expect(narrow.appliesToBreadth).toEqual({ share: 0, sessions: 12, truncated: false, broad: false });
+    expect(narrow.appliesToBreadth).toEqual({ share: 0, sessions: 12, windowLimit: BREADTH_SCAN_LIMIT, broad: false });
     expect(narrow.warnings).toBeUndefined();
 
     const fresh = setup();
@@ -408,7 +409,7 @@ describe("appliesTo breadth when Knowledge is written", () => {
     expect(small.appliesToBreadth).toEqual({
       share: 1,
       sessions: MIN_BREADTH_SESSIONS - 1,
-      truncated: false,
+      windowLimit: BREADTH_SCAN_LIMIT,
       broad: false,
     });
     expect(small.warnings).toBeUndefined();
@@ -435,7 +436,7 @@ describe("appliesTo breadth when Knowledge is written", () => {
     expect(duplicate).not.toHaveProperty("appliesToBreadth");
   });
 
-  it("scans only the newest Sessions and says when more matched", () => {
+  it("takes the share over the newest Sessions only, and says over how many", () => {
     const { insertRaw, record } = setup();
     const total = BREADTH_SCAN_LIMIT + 5;
     insertRaw(
@@ -445,8 +446,13 @@ describe("appliesTo breadth when Knowledge is written", () => {
         completedAt: new Date(Date.UTC(2029, 5, 1) + index * 1000).toISOString(),
       })),
     );
-    const result = record("truncated", ["src/field/**"]);
-    expect(result.appliesToBreadth).toEqual({ share: 0, sessions: BREADTH_SCAN_LIMIT, truncated: true, broad: false });
+    const result = record("over-the-window", ["src/field/**"]);
+    expect(result.appliesToBreadth).toEqual({
+      share: 0,
+      sessions: BREADTH_SCAN_LIMIT,
+      windowLimit: BREADTH_SCAN_LIMIT,
+      broad: false,
+    });
 
     // The copied template Session makes one more, so this project has exactly BREADTH_SCAN_LIMIT.
     const exact = setup();
@@ -457,9 +463,9 @@ describe("appliesTo breadth when Knowledge is written", () => {
         completedAt: new Date(Date.UTC(2029, 5, 1) + index * 1000).toISOString(),
       })),
     );
-    expect(exact.record("not-truncated", ["src/field/**"]).appliesToBreadth).toMatchObject({
+    expect(exact.record("exactly-the-window", ["src/field/**"]).appliesToBreadth).toMatchObject({
       sessions: BREADTH_SCAN_LIMIT,
-      truncated: false,
+      windowLimit: BREADTH_SCAN_LIMIT,
     });
   });
 
@@ -475,7 +481,7 @@ describe("appliesTo breadth when Knowledge is written", () => {
     ]);
     const result = record("damaged", ["src/field/**"]);
     expect(result.outcome).toBe("knowledge_recorded");
-    expect(result.appliesToBreadth).toMatchObject({ share: 0.5, sessions: 2, truncated: false });
+    expect(result.appliesToBreadth).toMatchObject({ share: 0.5, sessions: 2, windowLimit: BREADTH_SCAN_LIMIT });
   });
 
   it("is reported by an update only when appliesTo changes", () => {
@@ -501,8 +507,8 @@ describe("appliesTo breadth when Knowledge is written", () => {
     tick();
     const widened = store.updateKnowledge({ projectRoot: root, knowledgeId: knowledge.id, appliesTo: ["src/**"] });
     if (widened.outcome !== "knowledge_updated") throw new Error("Expected an update");
-    expect(widened.appliesToBreadth).toEqual({ share: 1, sessions: 12, truncated: false, broad: true });
-    expect(widened.warnings).toEqual([expect.stringContaining("touches 100% of this project's recent Sessions")]);
+    expect(widened.appliesToBreadth).toEqual({ share: 1, sessions: 12, windowLimit: BREADTH_SCAN_LIMIT, broad: true });
+    expect(widened.warnings).toEqual([expect.stringContaining("touches 100% of this project's newest Sessions")]);
 
     tick();
     const narrowed = store.updateKnowledge({
@@ -511,7 +517,7 @@ describe("appliesTo breadth when Knowledge is written", () => {
       appliesTo: ["src/field/3.ts"],
     });
     if (narrowed.outcome !== "knowledge_updated") throw new Error("Expected an update");
-    expect(narrowed.appliesToBreadth).toMatchObject({ sessions: 12, truncated: false });
+    expect(narrowed.appliesToBreadth).toMatchObject({ sessions: 12, windowLimit: BREADTH_SCAN_LIMIT });
     expect(narrowed.warnings).toBeUndefined();
   });
 

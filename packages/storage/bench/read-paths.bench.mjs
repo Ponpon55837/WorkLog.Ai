@@ -2347,8 +2347,8 @@ try {
         "src/other/**",
         "src/shared/lease.ts",
       ]);
-      if (result.unchecked || result.breadth?.sessions !== 200 || result.breadth.truncated !== true)
-        throw new Error("The breadth scan must read exactly the newest 200 focused Sessions and say it was cut.");
+      if (result.unchecked || result.breadth?.sessions !== 200 || result.breadth.windowLimit !== 200)
+        throw new Error("The breadth scan must read exactly the newest 200 focused Sessions and say so.");
       return result;
     },
     "searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files)": () => {

@@ -99,7 +99,11 @@ function oracleStaleness(
       ...newest,
       sessionCount,
       reason: compared >= 10 && windowTouched / compared > 0.15 ? "broad_applies_to" : "applies_to_changed",
-      appliesToBreadth: { share: Math.round((windowTouched / compared) * 1000) / 1000, sessions: compared },
+      appliesToBreadth: {
+        share: Math.round((windowTouched / compared) * 1000) / 1000,
+        sessions: compared,
+        windowLimit: 200,
+      },
     },
     ...broad,
   };

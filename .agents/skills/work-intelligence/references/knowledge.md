@@ -12,7 +12,7 @@ Record only reusable, source-supported facts, not guesses or a whole Session tra
 
 ## Check the scope of recorded Knowledge
 
-`work_record_knowledge`, and `work_update_knowledge` when it changes `appliesTo` on an active Knowledge, return `appliesToBreadth`: `share` is the fraction of the project's newest Sessions that changed 1–20 files and touched `appliesTo`, `sessions` is how many were compared, and `truncated` means more exist. When `broad` is `true` (at least 10 Sessions and a share above 0.15), `warnings` has `applies_to_broad`. Then replace wide entries (a whole folder or broad glob) with the specific files or subdirectories it is about, and update it again. Keep a wide scope only when the Knowledge really covers it, and say so when you report.
+`work_record_knowledge`, and `work_update_knowledge` when it changes `appliesTo` on an active Knowledge, return `appliesToBreadth`: `share` is the fraction of the project's newest 200 Sessions with 1–20 changed files that touched `appliesTo`, by definition not of older ones; `sessions` is how many there were. When `broad` is `true` (at least 10 Sessions and a share above 0.15), `warnings` has `applies_to_broad`. Then replace wide entries (a whole folder or broad glob) with the specific files or subdirectories it is about, and update it again. Keep a wide scope only when the Knowledge really covers it, and say so when you report.
 
 Restoring an archived Knowledge (`status: "active"`) that an active successor supersedes returns `outcome: "rejected"` with `reason: "superseded_by_active"`. Do not retry: update the successor instead, or leave the old record archived.
 

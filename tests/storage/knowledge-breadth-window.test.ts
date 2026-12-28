@@ -78,7 +78,7 @@ function truth(db: DatabaseSync, project: Project, rule: readonly string[]) {
     breadth: {
       share: Math.round((touching / window.length) * 1000) / 1000,
       sessions: window.length,
-      truncated: focused.length > 200,
+      windowLimit: 200,
       broad,
     },
     broad,
@@ -148,7 +148,7 @@ describe("the Sessions a breadth is taken over", () => {
       touching: 1 + Math.ceil((count - 1) / 5) - (count > 200 ? 1 : 0),
       share: expect.any(Number),
       sessions,
-      truncated: count > 200,
+      windowLimit: 200,
       broad: count >= 10,
     });
   });
@@ -196,7 +196,7 @@ describe("the Sessions a breadth is taken over", () => {
     const { add, scan } = world();
     const at = { completed_at: "2026-06-01T00:00:00.000Z" };
     for (let i = 0; i < 201; i += 1) add([i === 0 ? "src/first.ts" : i === 200 ? "src/last.ts" : "docs/a.md"], at);
-    expect(scan("src/first.ts")).toMatchObject({ touching: 0, truncated: true });
+    expect(scan("src/first.ts")).toMatchObject({ touching: 0, sessions: 200 });
     expect(scan("src/last.ts")).toMatchObject({ touching: 1 });
   });
 

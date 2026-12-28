@@ -130,11 +130,12 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/knowledge-breadth.ts",
     constant: "BREADTH_SCAN_LIMIT",
     limit: 200,
-    signal: "legacy-flag",
+    signal: "exact",
+    boundedBy: "The share is defined over these 200 Sessions; older ones are not part of the answer.",
     resumable: false,
-    removedIn: 4,
+    removedIn: "kept",
     reason:
-      "How many of the newest 200 Sessions an appliesTo covers. A write that asks says a cut by `appliesToBreadth.truncated`. The mark of a Knowledge that covers too much (knowledge-staleness.ts) does not: its Session counts are of the newest 200 and nothing says so. There is no exact total and no way to read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "The definition of a rule, not a cut: how wide an appliesTo is, is its share of the project's newest 200 Sessions with 1-20 changed files, so old work does not hide what is wide now. `appliesToBreadth.windowLimit` says the 200 wherever the share is given.",
   },
   {
     id: "agentReview.snapshot",

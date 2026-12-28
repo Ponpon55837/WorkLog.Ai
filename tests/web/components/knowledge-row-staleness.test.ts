@@ -54,7 +54,7 @@ describe("KnowledgeRow possibly stale", () => {
   });
 
   it("explains a broad appliesTo as a weak signal", async () => {
-    const appliesToBreadth = { share: 0.333, sessions: 12 };
+    const appliesToBreadth = { share: 0.333, sessions: 12, windowLimit: 200 };
     const html = await render(
       item({ possiblyStale: { ...possiblyStale, reason: "broad_applies_to", appliesToBreadth } }),
     );

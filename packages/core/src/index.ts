@@ -1162,12 +1162,13 @@ export type KnowledgeStalenessReason = (typeof KNOWLEDGE_STALENESS_REASONS)[numb
 export interface KnowledgeAppliesToBreadth {
   /** Touching Sessions divided by `sessions`, rounded to 3 decimals. */
   share: number;
-  /** The Sessions compared: the project's newest (up to 200) with 1-20 changed files, not only later ones. */
+  /** The Sessions compared: the project's newest (up to `windowLimit`) with 1-20 changed files, not only later ones. */
   sessions: number;
+  /** How many of the newest the share is of by definition: more in the project do not make it a cut answer. */
+  windowLimit: number;
 }
 
 export interface KnowledgeWriteBreadth extends KnowledgeAppliesToBreadth {
-  truncated: boolean;
   broad: boolean;
 }
 
