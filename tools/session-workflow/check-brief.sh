@@ -11,7 +11,7 @@ grep -qE "## (輸出|完成條件|驗收)" "$f" || { echo "缺：完成條件或
 line=$(grep -oE "輪次：[^｜]+ 第 [0-9]+ 輪｜產品改動：(有|無)" "$f" | head -1)
 if [ -z "$line" ]; then echo "缺：「輪次：<項目> 第 N 輪｜產品改動：有/無」"; fail=1
 else
-  n=$(echo "$line" | grep -oE "第 [0-9]+ 輪" | grep -oE "[0-9]+"); p=$(echo "$line" | grep -oE "(有|無)$")
+  n=$(echo "$line" | grep -oE "第 [0-9]+ 輪" | grep -oE "[0-9]+"); p=$(echo "$line" | grep -oE "(有|無)$"); p_item=$p
   # 12-27：使用者可以對一個項目的一輪破例。破例只認問過的那一題：任務書寫「使用者破例：第 N 輪 asks/<檔>.md」，該檔要有使用者的回答，
   # 而且題目裡寫了破例的那一輪；換一個項目或再多一輪都不算。
   exc=$(grep -oE "使用者破例：第 $n 輪 asks/[A-Za-z0-9._-]+\.md" "$f" | head -1 | grep -oE "asks/.*"); exempt=0
@@ -213,4 +213,6 @@ if grep -qE '截圖|螢幕畫面' "$f" && ! grep -qE '^畫面基準：不適用�
 # v29（12-27，第二階段預跑：storage 全套在 Node 24 有 4 個紅，開發時只跑 Node 26 沒人看到，CI 的 storage 腿會擋合併）
 if [[ "$(basename "$f")" == prompt-impl-* ]] && grep -qE 'storage.{0,40}全套' "$f"; then
   grep -qF '24.24.0' "$f" && grep -qF '26.15.1' "$f" || { echo "擋（Node 版本）：storage 全套要在 24.24.0 與 26.15.1 各跑一次（24 沒有 VM 步數，只略過步數斷言）"; fail=1; }; fi
+# v30（12-28 使用者：後端系統的四問，補上規則）：有產品改動、而且會碰後端的實作任務書，要先寫不變式並附後端四問全文；純介面的不用。
+case "$(basename "$f")" in prompt-impl-ui-*) : ;; prompt-impl-*) if [ "${p_item:-}" = "有" ]; then bash "$d0/check-backend.sh" brief "$f" || fail=1; fi ;; esac
 [ $fail = 0 ] && echo "通過：$f"; exit $fail

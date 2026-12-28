@@ -18,4 +18,11 @@ bash "$S/wi-upkeep.sh" || bad=1
 bash "$S/cloud-slots.sh" idle || bad=1
 # phase-due.at: "<ref> <phase>" of the newest stack; an entry that ends there and has no card is work nobody planned.
 [ ! -s "$S/phase-due.at" ] || bash "$S/phase-due.sh" $(cat "$S/phase-due.at") || bad=1
+# 12-28: a stack is collected only once the four GitHub checks were started on it (ci-early.sh): from the eighth stack on.
+for f in redesign/cloud/rep-phase[3-9]-stack-*.md; do n=$(basename "$f" .md); k=${n##*-}; [ "${n%-stack-*}" = rep-phase3 ] && [ "${k//[!0-9]/}" -lt 8 ] && continue
+  grep -q "claude/${n#rep-}	" ci-early.tsv 2>/dev/null || { echo "沒跑 GitHub 檢查：$n，跑 ci-early.sh claude/${n#rep-}"; bad=1; }; done
+# 12-28 (the user's four backend questions): a report whose brief carries them is collected only once it answers them.
+for f in redesign/cloud/rep-*.md; do n=$(basename "$f" .md); n=${n#rep-}
+  grep -qs '^## 後端四問' redesign/prompt-impl-"$n".md || continue
+  out=$(bash check-backend.sh report "$f") || { echo "$out" | sed "s/^/$n：/"; bad=1; }; done
 [ $bad = 0 ] && echo "收尾齊全"; exit $bad
