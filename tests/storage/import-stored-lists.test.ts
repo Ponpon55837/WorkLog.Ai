@@ -436,7 +436,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     // within the structural bound is above the byte bound (project-data-stored-lists.test.ts), so a hand edit is the
     // only source.
     expect(() => store.exportProjectData({ projectIds: [project.id] })).toThrow(
-      expect.objectContaining({ code: "export_too_large", limit: "value" }),
+      expect.objectContaining({ code: "export_too_large", limit: "values" }),
     );
     const exported = withValue(bundle, "knowledge", "applies_to_json", huge);
     for (const path of IMPORT_PATHS) {

@@ -78,6 +78,7 @@ export interface SerializedWorkerError {
   statusCode?: unknown;
   limit?: ProjectDataTransferError["limit"];
   incomplete?: ProjectDataTransferError["incomplete"];
+  oversize?: ProjectDataTransferError["oversize"];
   cause?: SerializedWorkerError;
 }
 
@@ -197,8 +198,8 @@ const RESTORED_ERRORS = new Map<string, (error: SerializedWorkerError) => Error>
   ],
   [
     "ProjectDataTransferError",
-    ({ code, message, limit, incomplete }) =>
-      new ProjectDataTransferError(code as ProjectDataTransferErrorCode, message, limit, incomplete),
+    ({ code, message, limit, incomplete, oversize }) =>
+      new ProjectDataTransferError(code as ProjectDataTransferErrorCode, message, limit, { incomplete, oversize }),
   ],
   ["ProjectDeletionError", ({ code }) => new ProjectDeletionError(code as ProjectDeletionErrorCode)],
   ["SessionDeletionError", ({ code }) => new SessionDeletionError(code as SessionDeletionErrorCode)],

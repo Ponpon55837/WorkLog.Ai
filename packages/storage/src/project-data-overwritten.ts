@@ -6,6 +6,7 @@ import { byIdList, idListJson, SESSION_EVENTS_FROM } from "./query/single-candid
 import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "./secret-redaction.js";
 import { HISTORY_EVENT_SQL, insertServerFacts, serverFact, type ServerFact } from "./server-facts.js";
 import { storedShape } from "./stored-json-shapes.js";
+import { keptCopy } from "./stored-value-limits.js";
 
 type Details = Record<string, unknown>;
 
@@ -198,7 +199,7 @@ export function noteReplacedValues(db: DatabaseSync, before: ReadonlyMap<string,
       if (!differs(pair, value.columns)) continue;
       const details = maskedDetails({ field: value.field, ...value.details(pair), source: "import" });
       if (held.has(heldKey(sessionId, value.field, value.held(details)[0]))) continue;
-      notes.push({ sessionId, fact: serverFact({ type: "note", summary: value.summary, details }) });
+      notes.push({ sessionId, fact: serverFact({ type: "note", summary: value.summary, details: keptCopy(details) }) });
     }
   }
   insertServerFacts(db, notes, at);

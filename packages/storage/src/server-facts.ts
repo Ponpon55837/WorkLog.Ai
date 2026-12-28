@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { prepared } from "./prepared-statements.js";
+import { refuseOversizedRow } from "./stored-value-limits.js";
 
 /*
  * What the server says of a Session, kept apart from what an Agent says (#706 A3 r3, M-3).
@@ -72,24 +73,38 @@ export const HISTORY_EVENT_SQL = `(e.origin IS NOT NULL AND CASE WHEN json_valid
 
 type Insertable = { type: string; summary: string; details?: Record<string, unknown>; occurredAt?: string };
 
-const EVENT_COLUMNS = "id, session_id, type, summary, details_json, occurred_at, origin";
+const EVENT_COLUMNS = ["id", "session_id", "type", "summary", "details_json", "occurred_at", "origin"] as const;
 
 /** The one place a work event is made a row: `origin` is 'server' for a fact and NULL for anything else. */
 function eventRow(sessionId: string, event: Insertable, fallbackOccurredAt: string) {
-  return [
-    randomUUID(),
-    sessionId,
-    event.type,
-    event.summary,
-    event.details ? JSON.stringify(event.details) : null,
-    event.occurredAt ?? fallbackOccurredAt,
-    isServerFact(event) ? "server" : null,
-  ];
+  return {
+    id: randomUUID(),
+    session_id: sessionId,
+    type: event.type,
+    summary: event.summary,
+    details_json: event.details ? JSON.stringify(event.details) : null,
+    occurred_at: event.occurredAt ?? fallbackOccurredAt,
+    origin: isServerFact(event) ? "server" : null,
+  };
 }
 
-export function insertEvent(db: DatabaseSync, sessionId: string, event: Insertable, fallbackOccurredAt: string): void {
-  prepared(db, `INSERT INTO work_events (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
-    ...eventRow(sessionId, event, fallbackOccurredAt),
+/** `field` names the event in the refusal of one over a limit of the import. */
+export function insertEvent(
+  db: DatabaseSync,
+  sessionId: string,
+  event: Insertable,
+  fallbackOccurredAt: string,
+  field = "event",
+): void {
+  const row = eventRow(sessionId, event, fallbackOccurredAt);
+  refuseOversizedRow(
+    "work_events",
+    row,
+    (column) => (column === "details_json" ? `${field}.details` : field),
+    "resend",
+  );
+  prepared(db, `INSERT INTO work_events (${EVENT_COLUMNS.join(", ")}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+    ...EVENT_COLUMNS.map((column) => row[column]),
   );
 }
 
@@ -103,13 +118,13 @@ export function insertServerFacts(
   occurredAt: string,
 ): void {
   const insert = db.prepare(
-    `INSERT INTO work_events (${EVENT_COLUMNS})
+    `INSERT INTO work_events (${EVENT_COLUMNS.join(", ")})
      SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6 FROM json_each(?)`,
   );
   for (let at = 0; at < facts.length; at += FACTS_AT_ONCE) {
     const rows = facts
       .slice(at, at + FACTS_AT_ONCE)
-      .map(({ sessionId, fact }) => eventRow(sessionId, fact, occurredAt));
+      .map(({ sessionId, fact }) => Object.values(eventRow(sessionId, fact, occurredAt)));
     insert.run(JSON.stringify(rows));
   }
 }

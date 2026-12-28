@@ -3,6 +3,8 @@ import { closeSync, openSync, readSync, rmSync, writeSync } from "node:fs";
 import {
   MAX_PROJECT_DATA_ROWS,
   PROJECT_DATA_FORMAT_VERSION,
+  projectDataRowExcess,
+  type ProjectDataExcess,
   PROJECT_DATA_CARRIED_TABLES,
   type ProjectDataCarriedTable,
   type ProjectDataExportScope,
@@ -14,10 +16,13 @@ import {
   assertEveryRow,
   ExportMask,
   fileRows,
+  oversizeRefusal,
   openProjectDataExport,
   ProjectDataTransferError,
+  redactRow,
   runReadTransaction,
 } from "./project-data-export.js";
+import { OversizeFindings } from "./project-data-oversize.js";
 import { rowsOfProjects } from "./project-data-export-rows.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -32,6 +37,7 @@ const COUNT_KEY = '"redaction_count":';
 interface HeldSession {
   id: ProjectDataRow["id"];
   redaction_count: ProjectDataRow["redaction_count"];
+  excess: readonly ProjectDataExcess[];
   headBytes: number;
   tailBytes: number;
 }
@@ -150,6 +156,23 @@ class ExportFileWriter {
   }
 }
 
+/** What every table of one export is written with. */
+interface ExportPass {
+  readonly scope: ProjectDataExportScope;
+  readonly mask: ExportMask;
+  /** From the first value no import takes on, rows are still read but no longer written. */
+  readonly findings: OversizeFindings;
+}
+
+function maskedTitle(
+  db: DatabaseSync,
+  sessionId: string,
+  redactArchitectureDiagram: ArchitectureDiagramRedactor,
+): string | undefined {
+  const row = db.prepare("SELECT id, title FROM sessions WHERE id = ?").get(sessionId) as ProjectDataRow | undefined;
+  return row && String(redactRow("sessions", row, redactArchitectureDiagram).row.title);
+}
+
 /** A row is flat and its strings have their quotes escaped, so the key appears in its text once. */
 function holdSession(side: ExportFileWriter, row: ProjectDataRow): HeldSession {
   const text = JSON.stringify(row);
@@ -161,6 +184,7 @@ function holdSession(side: ExportFileWriter, row: ProjectDataRow): HeldSession {
   return {
     id: row.id ?? null,
     redaction_count: row.redaction_count ?? null,
+    excess: projectDataRowExcess("sessions", row),
     headBytes,
     tailBytes: side.bytes - before - headBytes,
   };
@@ -171,11 +195,14 @@ function writeHeldSessions(
   side: ExportFileWriter,
   held: readonly HeldSession[],
   mask: ExportMask,
+  findings: OversizeFindings,
 ): void {
   writer.write(`,${JSON.stringify("sessions")}:[`);
   const read = side.reader();
   try {
     held.forEach((session, index) => {
+      findings.add("sessions", index, { id: session.id }, session.excess);
+      if (findings.oversize) return;
       const head = read.take(session.headBytes);
       const count = JSON.stringify(
         mask.counted({ id: session.id, redaction_count: session.redaction_count }).redaction_count,
@@ -207,14 +234,15 @@ function writeTable(
   writer: ExportFileWriter,
   db: DatabaseSync,
   table: ProjectDataCarriedTable,
-  scope: ProjectDataExportScope,
-  mask: ExportMask,
+  { scope, mask, findings }: ExportPass,
 ): void {
   writer.write(`${table === "projects" ? "" : ","}${JSON.stringify(table)}:[`);
   let index = 0;
   const source = rowsOfProjects(table, scope.projectIds);
   for (const row of fileRows(db, source)) {
-    writer.writeRow(`${index === 0 ? "" : ","}${JSON.stringify(mask.row(table, row))}`);
+    const written = mask.row(table, row);
+    findings.add(table, index, written);
+    if (!findings.oversize) writer.writeRow(`${index === 0 ? "" : ","}${JSON.stringify(written)}`);
     index += 1;
   }
   assertEveryRow(db, source, index);
@@ -236,6 +264,8 @@ export function writeProjectDataExport(
     runReadTransaction(db, () => {
       const scope = openProjectDataExport(db, asked);
       const mask = new ExportMask(redactArchitectureDiagram);
+      const findings = new OversizeFindings((id) => maskedTitle(db, id, redactArchitectureDiagram));
+      const pass: ExportPass = { scope, mask, findings };
       // No limit on this side file: its rows and bytes are counted as they are copied to their place.
       sessionSide = new ExportFileWriter(`${target}.sessions`);
       const held: HeldSession[] = [];
@@ -245,18 +275,19 @@ export function writeProjectDataExport(
       sessionSide.close();
       const [prefix, suffix] = exportOutline(scope);
       output.write(`${prefix}{`);
-      writeTable(output, db, "projects", scope, mask);
+      writeTable(output, db, "projects", pass);
       later = new ExportFileWriter(`${target}.later`);
       // The side file and the main file together are the export: each counts what the other has written.
       later.limit = output.limit;
       later.carried = output.bytes;
       later.carriedRows = output.rows;
-      for (const table of PROJECT_DATA_CARRIED_TABLES.slice(2)) writeTable(later, db, table, scope, mask);
+      for (const table of PROJECT_DATA_CARRIED_TABLES.slice(2)) writeTable(later, db, table, pass);
       later.close();
       output.carried = later.bytes;
       output.carriedRows = later.rows;
       // Every later row is counted by now.
-      writeHeldSessions(output, sessionSide, held, mask);
+      writeHeldSessions(output, sessionSide, held, mask, findings);
+      if (findings.oversize) throw oversizeRefusal(findings.oversize);
       output.carried = 0;
       output.append(later);
       output.write(`}${suffix}`);

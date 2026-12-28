@@ -130,6 +130,7 @@ describe("strict REST input", () => {
   it("names unknown fields in bounded form, also on export and import", async () => {
     const keys = Array.from({ length: 500 }, (_, index) => `${"k".repeat(1_500)}${index}`);
     const flood = Object.fromEntries(keys.map((key) => [key, 1]));
+    store.addProject("Flood Fixture", join(tmpdir(), "flood-fixture"));
     for (const [path, body] of [
       ["/api/export", { projectIds: ["p"], ...flood }],
       ["/api/sessions/probe-id/work-summary", { workSummary: { outcomes: ["Fictional outcome."] }, ...flood }],

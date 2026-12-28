@@ -85,9 +85,12 @@ import {
   type ProjectDataFileScope,
   type ProjectDataTable,
   type StoredTimeFinding,
+  jsonTextExceedsDepth,
+  jsonValueExceedsDepth,
   MAX_EXPORT_PROJECTS,
   MAX_PROJECT_DATA_ROWS,
   MAX_PROJECT_DATA_VALUE_LENGTH,
+  MAX_STORED_JSON_DEPTH,
 } from "@work-intelligence/core";
 import { z } from "zod";
 import { parseArchitectureDiagram } from "./architecture-diagram.js";
@@ -384,7 +387,13 @@ export function workTimestampSchema(field: string) {
 const eventSchema = z.object({
   type: workEventTypeSchema,
   summary: z.string().trim().min(1).max(4_000),
-  details: z.record(z.string(), z.unknown()).optional(),
+  // The one free-form value a request stores: its depth is refused here, before anything recursive reads it.
+  details: z
+    .record(z.string(), z.unknown())
+    .refine((details) => !jsonValueExceedsDepth(details), {
+      message: `details must not nest deeper than ${MAX_STORED_JSON_DEPTH} levels. Nothing was stored. Flatten the deep part (or put it in one string) and send the call again with the same idempotencyKey. / details 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層；這次沒有寫入任何資料。請把深的部分攤平（或放進一個字串），用同一個 idempotencyKey 重送。`,
+    })
+    .optional(),
   occurredAt: workTimestampSchema("occurredAt").optional(),
 });
 
@@ -2299,33 +2308,6 @@ export const outstandingCleanupProposalQuerySchema = z.object({
 });
 export const projectDataExportTableColumns = PROJECT_DATA_EXPORT_COLUMNS;
 
-// Far below what recursive consumers (JSON.stringify, zod, structured clone) can survive.
-export const MAX_STORED_JSON_DEPTH = 100;
-
-/** A single linear scan outside strings, safe on hostile text before JSON.parse. */
-export function jsonTextExceedsDepth(text: string, limit: number = MAX_STORED_JSON_DEPTH): boolean {
-  let depth = 0;
-  let inString = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    if (inString) {
-      if (code === 0x5c) {
-        index += 1; // A backslash escapes the next character, including a quote.
-      } else if (code === 0x22) {
-        inString = false;
-      }
-    } else if (code === 0x22) {
-      inString = true;
-    } else if (code === 0x5b || code === 0x7b) {
-      depth += 1;
-      if (depth > limit) return true;
-    } else if ((code === 0x5d || code === 0x7d) && depth > 0) {
-      depth -= 1;
-    }
-  }
-  return false;
-}
-
 /**
  * Names the value by table, row and column, as `tables.sessions[0].summary`, from a bundle path or a row path. The
  * column is a key of the uploaded row, so it enters the message only through `boundedText` (the table too: this takes
@@ -2346,7 +2328,7 @@ const projectDataValueSchema = z.union([
   z.number().finite(),
   z.null(),
 ]);
-export { MAX_PROJECT_DATA_ROWS, MAX_PROJECT_DATA_VALUE_LENGTH };
+export { jsonTextExceedsDepth, MAX_PROJECT_DATA_ROWS, MAX_PROJECT_DATA_VALUE_LENGTH, MAX_STORED_JSON_DEPTH };
 export const projectDataImportRowSchema = z.record(z.string().regex(/^[a-z_]+$/), projectDataValueSchema);
 const projectDataRows = z.array(projectDataImportRowSchema).max(MAX_PROJECT_DATA_ROWS);
 const projectDataTablesShape = {
@@ -2824,7 +2806,7 @@ export function createProjectDataRowChecker(
     if (tooDeep) {
       addIssue({
         path: ["tables", table, index, tooDeep[0]],
-        message: `${table}.${boundedText(tooDeep[0])} 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
+        message: `tables.${table}[${index}].${boundedText(tooDeep[0])} 的巢狀層數不可超過 ${MAX_STORED_JSON_DEPTH} 層。`,
       });
       return;
     }

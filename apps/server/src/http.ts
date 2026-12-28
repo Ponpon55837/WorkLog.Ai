@@ -7,8 +7,8 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
   MAX_PROJECT_DATA_ROWS,
-  MAX_PROJECT_DATA_VALUE_LENGTH,
   type ApiErrorCode,
+  type ProjectDataExcess,
   type ProjectDataImportPreview,
   type ProjectDataImportResult,
   type ProjectFolderStatus,
@@ -16,6 +16,7 @@ import {
 } from "@work-intelligence/core";
 import {
   ProjectDataImportSyntaxError,
+  type ProjectDataOversize,
   ProjectDataTransferError,
   readProjectDataImportFile,
   type IncompleteExportTable,
@@ -40,19 +41,17 @@ const MAX_PROJECT_IMPORT_MIB = MAX_PROJECT_IMPORT_BYTES / 1024 / 1024;
 export const PROJECT_IMPORT_TOO_LARGE_MESSAGE = `匯入檔不可超過 ${MAX_PROJECT_IMPORT_MIB} MiB。`;
 const EXPORT_TOO_LARGE_TEXT: Record<
   DisplayLanguage,
-  Record<NonNullable<ProjectDataTransferError["limit"]> | "fewerProjects" | "fullBackup", string>
+  Record<"rows" | "bytes" | "fewerProjects" | "fullBackup", string>
 > = {
   "zh-TW": {
     rows: `資料超過 ${MAX_PROJECT_DATA_ROWS.toLocaleString("en-US")} 筆，匯出的檔案會無法匯入。`,
     bytes: `檔案超過 ${MAX_PROJECT_IMPORT_MIB} MiB，匯出後會無法匯入。`,
-    value: `有一個值超過 ${MAX_PROJECT_DATA_VALUE_LENGTH.toLocaleString("en-US")} 個字元，匯出的檔案會無法匯入。`,
     fewerProjects: "請分成幾次匯出，每次少選幾個專案，或用整份備份。",
     fullBackup: "請改用整份備份。",
   },
   "en-US": {
     rows: `The data has more than ${MAX_PROJECT_DATA_ROWS.toLocaleString("en-US")} records, so the exported file could not be imported. `,
     bytes: `The file is larger than ${MAX_PROJECT_IMPORT_MIB} MiB, so it could not be imported after export. `,
-    value: `One value is longer than ${MAX_PROJECT_DATA_VALUE_LENGTH.toLocaleString("en-US")} characters, so the exported file could not be imported. `,
     fewerProjects: "Export fewer projects at a time, or use a full backup.",
     fullBackup: "Use a full backup.",
   },
@@ -70,6 +69,79 @@ function exportIncompleteMessage(incomplete: readonly IncompleteExportTable[], l
   return EXPORT_INCOMPLETE_TEXT[language](count, incomplete.map((table) => `${table.table} ${table.count}`).join(", "));
 }
 
+/** One value of a refused export as its message names it, each part already worded. */
+interface SaidOversizeItem {
+  /** The title of the Session it belongs to; without one its record's ID stands for it. */
+  readonly title: string | undefined;
+  readonly id: string;
+  readonly where: string;
+  readonly size: string;
+  readonly unit: string;
+  readonly max: string;
+}
+
+const OVERSIZE_TEXT: Record<
+  DisplayLanguage,
+  {
+    lead: (total: number) => string;
+    units: Record<ProjectDataExcess["limit"], string>;
+    item: (item: SaidOversizeItem) => string;
+    list: (items: string[]) => string;
+    more: (count: number) => string;
+    fix: string;
+    deleteOnly: string;
+  }
+> = {
+  "zh-TW": {
+    lead: (total) => `沒有匯出：有 ${total.toLocaleString("en-US")} 處超過匯入能接受的大小，匯出的檔案會無法匯入。`,
+    units: { length: "字元", depth: "層", bytes: "位元組" },
+    item: ({ title, id, where, size, unit, max }) =>
+      `${title === undefined ? id : `「${title}」`} ${where}：${size} ${unit}（上限 ${max}）`,
+    list: (items) => `${items.join("；")}。`,
+    more: (count) => `另外還有 ${count.toLocaleString("en-US")} 處。`,
+    fix: "請縮短或刪除這些內容後再匯出，或改用整份備份。",
+    deleteOnly: "請刪除該筆記錄後再匯出，或改用整份備份。",
+  },
+  "en-US": {
+    lead: (total) =>
+      `Nothing was exported: ${total.toLocaleString("en-US")} ${total === 1 ? "value is" : "values are"} over what an import accepts, so the file could not be imported. `,
+    units: { length: "characters", depth: "levels", bytes: "bytes" },
+    item: ({ title, id, where, size, unit, max }) =>
+      `${title === undefined ? id : `“${title}”`} ${where}: ${size} ${unit} (limit ${max})`,
+    list: (items) => `${items.join("; ")}.`,
+    more: (count) => ` And ${count.toLocaleString("en-US")} more.`,
+    fix: " Shorten or delete them and export again, or use a full backup.",
+    deleteOnly: " Delete the record and export again, or use a full backup.",
+  },
+};
+
+/** The exported tables whose text a person can shorten; the text of any other goes only with its record. */
+const EDITABLE_TABLES: ReadonlySet<string> = new Set([
+  "sessions",
+  "session_decisions",
+  "outstanding_items",
+  "knowledge",
+  "knowledge_pages",
+]);
+
+/** Names every value the refusal carries, then counts the rest. */
+function oversizeMessage({ total, items }: ProjectDataOversize, language: DisplayLanguage): string {
+  const text = OVERSIZE_TEXT[language];
+  const lines = items.map(({ table, index, column, id, sessionTitle, size, max, limit }) =>
+    text.item({
+      title: sessionTitle,
+      id,
+      where: column === undefined ? `${table}[${index}]` : `${table}[${index}].${column}`,
+      size: size.toLocaleString("en-US"),
+      unit: text.units[limit],
+      max: max.toLocaleString("en-US"),
+    }),
+  );
+  const more = total > items.length ? text.more(total - items.length) : "";
+  const editable = total > items.length || items.some(({ table }) => EDITABLE_TABLES.has(table));
+  return `${text.lead(total)}${text.list(lines)}${more}${editable ? text.fix : text.deleteOnly}`;
+}
+
 /** The one wording of a refused project export, for REST (and so the Web) and the CLI; none for any other refusal. */
 export function projectExportRefusal(
   error: ProjectDataTransferError,
@@ -78,10 +150,9 @@ export function projectExportRefusal(
 ): string | undefined {
   if (error.code === "export_incomplete") return exportIncompleteMessage(error.incomplete ?? [], language);
   if (error.code !== "export_too_large") return undefined;
+  if (error.oversize) return oversizeMessage(error.oversize, language);
   const text = EXPORT_TOO_LARGE_TEXT[language];
-  // The value is in one project, so fewer projects would not help; the error says which value it is.
-  if (error.limit === "value") return `${text.value}${text.fullBackup}（${error.message}）`;
-  return `${text[error.limit ?? "bytes"]}${projects > 1 ? text.fewerProjects : text.fullBackup}`;
+  return `${text[error.limit === "rows" ? "rows" : "bytes"]}${projects > 1 ? text.fewerProjects : text.fullBackup}`;
 }
 
 export const JSON_HEADERS = {

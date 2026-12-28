@@ -241,7 +241,7 @@ describe("a choice that cannot be exported", () => {
     expect(target.exportProjectData({ projectIds: [id] }).tables.sessions).toHaveLength(1);
     write(MAX_PROJECT_DATA_VALUE_LENGTH + 1);
     expect(() => target.exportProjectData({ projectIds: [id] })).toThrow(
-      expect.objectContaining({ code: "export_too_large", limit: "value" }),
+      expect.objectContaining({ code: "export_too_large", limit: "values" }),
     );
   });
 });

@@ -460,6 +460,7 @@ import {
   type SelectedByField,
 } from "./session-text-writes.js";
 import { hideSessionCopies } from "./database-redaction.js";
+import { beginFinalizeCheck } from "./stored-value-limits.js";
 import type { EvidenceRow, KnowledgeRow } from "./session-record-codecs.js";
 import {
   normalizeWorkSummarySections,
@@ -3155,6 +3156,7 @@ export class WorkIntelligenceStore {
         requestFingerprint: finalizeCellOf(written),
       };
       const dateContent = rewritten && holdSessionContent(this.db, rewritten.id);
+      const checkGrown = beginFinalizeCheck(this.db, rewritten?.id, sessionColumns);
       if (rewritten) {
         sessionId = rewritten.id;
         this.db
@@ -3309,7 +3311,7 @@ export class WorkIntelligenceStore {
           : []),
       ];
       // An Agent's events and the server's facts are written by one function, which marks a fact as the server's.
-      for (const event of storedEvents) insertEvent(this.db, sessionId, event, completedAt);
+      storedEvents.forEach((event, index) => insertEvent(this.db, sessionId, event, completedAt, `events[${index}]`));
 
       if (capturedHandoff && sanitizedHandoff) {
         if (rewritten) {
@@ -3359,6 +3361,7 @@ export class WorkIntelligenceStore {
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
         : [];
       hideSessionCopies(this.db, sessionId, hidden);
+      checkGrown(sessionId, hidden.length > 0);
       dateContent?.(createdAt);
       const entry = this.keepFirstWrite(sessionId, written, {
         ...written,

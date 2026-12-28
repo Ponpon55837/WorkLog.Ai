@@ -3,7 +3,6 @@ import {
   boundedMessage,
   listedIds,
   MAX_EXPORT_PROJECTS,
-  MAX_PROJECT_DATA_VALUE_LENGTH,
   PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_FORMAT_VERSION,
@@ -19,6 +18,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { withClearedReferences } from "./deletion-record.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { incompleteTables, type IncompleteExportTable } from "./project-data-completeness.js";
+import { OversizeFindings, type ProjectDataOversize } from "./project-data-oversize.js";
 import { countRows, JSON_IDS, rowsOfProjects, type ExportRowSource } from "./project-data-export-rows.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -46,17 +46,22 @@ export type ProjectDataTransferErrorCode =
   | "export_incomplete";
 
 export class ProjectDataTransferError extends Error {
+  public readonly incomplete?: IncompleteExportTable[];
+  public readonly oversize?: ProjectDataOversize;
+
   public constructor(
     public readonly code: ProjectDataTransferErrorCode,
     message: string,
     /** Which import limit an `export_too_large` export passed. */
-    public readonly limit?: "rows" | "bytes" | "value",
-    /** The rows an `export_incomplete` export stopped at. */
-    public readonly incomplete?: IncompleteExportTable[],
+    public readonly limit?: "rows" | "bytes" | "values",
+    /** The rows an `export_incomplete` export stopped at, or the values an `export_too_large` one did. */
+    found: { incomplete?: IncompleteExportTable[]; oversize?: ProjectDataOversize } = {},
   ) {
     // The one source of every import and export refusal: whatever worded the message, it does not follow the file's size.
     super(boundedMessage(message));
     this.name = "ProjectDataTransferError";
+    if (found.incomplete) this.incomplete = found.incomplete;
+    if (found.oversize) this.oversize = found.oversize;
   }
 }
 
@@ -242,15 +247,9 @@ class ListProjection {
   }
 }
 
-function assertImportableValues(table: ProjectDataTable, row: ProjectDataRow): void {
-  for (const [column, value] of Object.entries(row)) {
-    if (typeof value !== "string" || value.length <= MAX_PROJECT_DATA_VALUE_LENGTH) continue;
-    throw new ProjectDataTransferError(
-      "export_too_large",
-      `${table} ${listedIds([String(row.id)])} ${column}: ${value.length} > ${MAX_PROJECT_DATA_VALUE_LENGTH}`,
-      "value",
-    );
-  }
+export function oversizeRefusal(oversize: ProjectDataOversize): ProjectDataTransferError {
+  const message = "The export has values no import accepts.";
+  return new ProjectDataTransferError("export_too_large", message, "values", { oversize });
 }
 
 /** Masks the rows of one export. The Sessions come first, and a Session's count is known once every table is masked. */
@@ -264,9 +263,7 @@ export class ExportMask {
     const redacted = redactRow(table, row, this.redactArchitectureDiagram);
     this.tally.add(table, row, redacted.row, redacted.redactions);
     if (table === "sessions") this.projection.session(row, redacted.row);
-    const masked = table === "outstanding_items" ? this.projection.row(row, redacted.row) : redacted.row;
-    assertImportableValues(table, masked);
-    return masked;
+    return table === "outstanding_items" ? this.projection.row(row, redacted.row) : redacted.row;
   }
 
   public counted(session: ProjectDataRow): ProjectDataRow {
@@ -330,7 +327,7 @@ export function openProjectDataExport(db: DatabaseSync, scope: ProjectDataExport
       "export_incomplete",
       `The export would not hold every row of the projects: ${tables}.`,
       undefined,
-      incomplete,
+      { incomplete },
     );
   }
   return { projectIds };
@@ -422,12 +419,21 @@ export function readProjectDataRows(db: DatabaseSync, asked: ProjectDataExportSc
   });
 }
 
+function assertImportableValues(tables: CarriedRows): void {
+  const titles = new Map(tables.sessions.map(({ id, title }) => [id, String(title)]));
+  const findings = new OversizeFindings((sessionId) => titles.get(sessionId));
+  for (const table of PROJECT_DATA_CARRIED_TABLES)
+    tables[table].forEach((row, index) => findings.add(table, index, row));
+  if (findings.oversize) throw oversizeRefusal(findings.oversize);
+}
+
 export function buildProjectDataExport(
   { scope, rows }: ReadProjectData,
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
 ): ProjectDataExport {
   const mask = new ExportMask(redactArchitectureDiagram);
   const tables = tablesOf((table) => rows[table].map((row) => mask.row(table, row)));
+  assertImportableValues(tables);
   tables.sessions = tables.sessions.map((session) => mask.counted(session));
   return {
     format: "work-intelligence-export",

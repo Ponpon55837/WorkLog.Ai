@@ -66,6 +66,7 @@ import {
   TOLD_STATUS_SQL,
 } from "./stalled-requests.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { refuseOversizedRow } from "./stored-value-limits.js";
 import { redactFields } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
@@ -510,6 +511,15 @@ export class ReportSynthesisService {
       range: input.range,
       instants: input.instants,
     });
+    const sourceSessionIds = JSON.stringify(
+      this.store.listReportIds({ completedIn: periods.range, projectId: input.projectId ?? undefined }),
+    );
+    refuseOversizedRow(
+      "report_synthesis_requests",
+      { source_session_ids_json: sourceSessionIds },
+      () => "sourceSessionIds",
+      "report_request",
+    );
     this.db
       .prepare(
         `INSERT INTO report_synthesis_requests (
@@ -530,9 +540,7 @@ export class ReportSynthesisService {
         calendarJson,
         calendarKey: reportCalendarKey(calendarJson),
         requestedAt: nowIso(),
-        sourceSessionIds: JSON.stringify(
-          this.store.listReportIds({ completedIn: periods.range, projectId: input.projectId ?? undefined }),
-        ),
+        sourceSessionIds,
       });
     const row = this.readRequest(id);
     if (!row) throw new Error("Report synthesis request was inserted but could not be loaded.");
@@ -1084,6 +1092,42 @@ export class ReportSynthesisService {
           .get(request.id) as ReportGroup,
       );
       const replaced = reportGroupUnreplaced(this.db, group);
+      const version = {
+        id: summaryId,
+        requestId: request.id,
+        title: sanitizedInput.value.title,
+        executiveSummary: sanitizedInput.value.executiveSummary,
+        themes: JSON.stringify(sanitizedInput.value.themes),
+        highlights: JSON.stringify(sanitizedInput.value.highlights),
+        verification: JSON.stringify(sanitizedInput.value.verification),
+        comparison: JSON.stringify(sanitizedInput.value.comparison),
+        risks: JSON.stringify(sanitizedInput.value.risks),
+        decisions: JSON.stringify(sanitizedInput.value.decisions),
+        nextSteps: JSON.stringify(sanitizedInput.value.nextSteps),
+        sourceSessionIds: JSON.stringify(sourceSessionIds),
+        generatedByAgent: sanitizedInput.value.generatedByAgent,
+        generatedByModel: sanitizedInput.value.generatedByModel ?? null,
+        promptVersion: sanitizedInput.value.promptVersion,
+        createdAt,
+      };
+      refuseOversizedRow(
+        "report_summaries",
+        {
+          title: version.title,
+          executive_summary: version.executiveSummary,
+          themes_json: version.themes,
+          highlights_json: version.highlights,
+          verification_json: version.verification,
+          comparison_json: version.comparison,
+          risks_json: version.risks,
+          decisions_json: version.decisions,
+          next_steps_json: version.nextSteps,
+          source_session_ids_json: version.sourceSessionIds,
+        },
+        (column) =>
+          column?.replace(/_json$/, "").replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()) ?? "report",
+        "report_summary",
+      );
       // The version's scope is its request's, copied by SQL from the request row.
       this.db
         .prepare(
@@ -1098,24 +1142,7 @@ export class ReportSynthesisService {
              @generatedByAgent, @generatedByModel, @promptVersion, @createdAt
            FROM report_synthesis_requests r WHERE r.id = @requestId`,
         )
-        .run({
-          id: summaryId,
-          requestId: request.id,
-          title: sanitizedInput.value.title,
-          executiveSummary: sanitizedInput.value.executiveSummary,
-          themes: JSON.stringify(sanitizedInput.value.themes),
-          highlights: JSON.stringify(sanitizedInput.value.highlights),
-          verification: JSON.stringify(sanitizedInput.value.verification),
-          comparison: JSON.stringify(sanitizedInput.value.comparison),
-          risks: JSON.stringify(sanitizedInput.value.risks),
-          decisions: JSON.stringify(sanitizedInput.value.decisions),
-          nextSteps: JSON.stringify(sanitizedInput.value.nextSteps),
-          sourceSessionIds: JSON.stringify(sourceSessionIds),
-          generatedByAgent: sanitizedInput.value.generatedByAgent,
-          generatedByModel: sanitizedInput.value.generatedByModel ?? null,
-          promptVersion: sanitizedInput.value.promptVersion,
-          createdAt,
-        });
+        .run(version);
       // One record per version this publish saw as unreplaced: the new version replaces each of them.
       const record = this.db.prepare(
         `INSERT INTO report_summary_replacements
