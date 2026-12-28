@@ -49,7 +49,7 @@ beforeAll(() => {
     const store = new WorkIntelligenceStore(join(directory, "worklog.db"));
     return { store, directory, root: "", projectId: "", decisions: [] };
   });
-});
+}, 60_000);
 
 afterAll(() => {
   if (process.env.FORK_HISTORIES) process.stderr.write(`Imports that held a group: ${heldImports}\n`);

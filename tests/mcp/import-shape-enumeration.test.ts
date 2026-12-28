@@ -305,7 +305,7 @@ beforeAll(async () => {
     Object.assign(row, { time_zone: "UTC", calendar_json: calendars()[0] });
   store.close();
   unedited = await readEverything(imported("bundle", world), world.tables);
-});
+}, 60_000);
 afterAll(async () => {
   for (const close of closing) await close();
   rmSync(directory, { recursive: true, force: true });

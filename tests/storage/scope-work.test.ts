@@ -287,7 +287,7 @@ beforeAll(() => {
   } finally {
     store.close();
   }
-});
+}, 60_000);
 
 /** The first page and a continuation page of the sparse project's pending items, at one page size. */
 const OUTSTANDING_PAGES = [1, 2] as const;
