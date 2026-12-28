@@ -12,6 +12,7 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
+import KnowledgeListTitle from "./KnowledgeListTitle.vue";
 import KnowledgePageEditorDialog from "./KnowledgePageEditorDialog.vue";
 import RecordFacts from "./RecordFacts.vue";
 import ReaderBackButton from "../layout/ReaderBackButton.vue";
@@ -36,7 +37,8 @@ const props = defineProps<{ projects: readonly ProjectRecord[] }>();
 const projectId = defineModel<string>("projectId", { required: true });
 
 const pagesStore = useKnowledgePagesStore();
-const { pages, pagesLoading, pagesError, openPage, shownVersionId, shownVersion } = storeToRefs(pagesStore);
+const { pages, pagesLoading, pagesLoaded, pagesError, openPage, shownVersionId, shownVersion } =
+  storeToRefs(pagesStore);
 const { showToast } = useToast();
 const chosenId = useChosenPageRow();
 const { statusFilter, statusItems, rows, filteredRows, labelledRows, projectsById, projectName } = useKnowledgePageRows(
@@ -167,6 +169,11 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
       aria-labelledby="knowledge-tab-pages"
       data-testid="knowledge-pages"
     >
+      <KnowledgeListTitle
+        :title="t('common.knowledgePages')"
+        :total="pagesLoaded ? rows.length : undefined"
+        :matched="statusFilter === 'all' ? undefined : filteredRows.length"
+      />
       <UiFlash v-if="pagesError" tone="danger">{{ pagesError }}</UiFlash>
       <div v-if="waitingCount > 0" class="pages__handoff" data-testid="knowledge-pages-handoff">
         <AgentHandoffNotice

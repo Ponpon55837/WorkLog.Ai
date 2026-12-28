@@ -6,12 +6,14 @@ import KnowledgePages from "../../../apps/web/src/components/domain/KnowledgePag
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 const pages = ref<KnowledgePageRecord[]>([]);
+const pagesLoaded = ref(true);
 
 vi.mock("../../../apps/web/src/stores/knowledge-pages", () => ({
   useKnowledgePagesStore: () =>
     reactive({
       pages,
       pagesLoading: false,
+      pagesLoaded,
       pagesError: "",
       openPageId: ref(null),
       openPage: ref(null),
@@ -84,6 +86,24 @@ beforeAll(async () => {
 
 beforeEach(() => {
   pages.value = [];
+  pagesLoaded.value = true;
+});
+
+describe("the title of the Knowledge page list", () => {
+  it("counts every row listed, the pages not created yet included", async () => {
+    pages.value = [page("architecture"), page("one-of-its-own")];
+    const html = await render();
+
+    const rows = html.match(/data-testid="knowledge-page-row"/g)!.length;
+    expect(rows).toBeGreaterThan(2);
+    expect(html).toContain(t("knowledge.listTotal", { total: rows }));
+  });
+
+  it("gives no number before the list is known", async () => {
+    pagesLoaded.value = false;
+
+    expect(await render()).not.toMatch(/knowledge-list-title__count/);
+  });
 });
 
 describe("KnowledgePages handoff", () => {

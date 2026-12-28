@@ -39,7 +39,6 @@ const knowledgeStore = useKnowledgeStore();
 const {
   knowledgePage,
   knowledgePageSize,
-  knowledgePageInfo,
   knowledgeQuery,
   knowledgeKind,
   knowledgeProjectId,
@@ -47,7 +46,6 @@ const {
   knowledgeConvention,
   knowledgePossiblyStale,
   knowledgeUnreported,
-  knowledgeBaselineTotal,
 } = storeToRefs(knowledgeStore);
 const kindCountsStore = useKnowledgeKindCountsStore();
 
@@ -70,18 +68,17 @@ useRouteQuery(
 );
 const route = useRoute();
 
-// The page owns the candidate and decision queries so every tab can show its count, not only the open one.
+// The page owns the candidate and decision queries, so the tab of what waits shows its count from the other tabs too.
 const agentReviewStore = useAgentReviewStore();
 const { filter: reviewFilter } = storeToRefs(agentReviewStore);
 useRouteQuery("review", reviewFilter, enumQuery(["pending", "agent"] as const, "pending"));
 const decisionStore = useSessionDecisionsStore();
 const { pendingCount, decisionsLoaded, decisionsError } = storeToRefs(decisionStore);
-const { candidateTotal, candidatesLoaded, knowledgeLoaded, staleKnowledgeTotal, staleKnowledgeSettled } =
-  storeToRefs(knowledgeStore);
+const { candidateTotal, candidatesLoaded, staleKnowledgeTotal, staleKnowledgeSettled } = storeToRefs(knowledgeStore);
 const projectsStore = useProjectsStore();
 const { trackedProjects, projectsLoaded } = storeToRefs(projectsStore);
 const pagesStore = useKnowledgePagesStore();
-const { pages, pagesLoaded, openPageId } = storeToRefs(pagesStore);
+const { openPageId } = storeToRefs(pagesStore);
 useRouteQuery("knowledgePage", openPageId, {
   defaultValue: null,
   parse: (raw) => raw || null,
@@ -114,28 +111,14 @@ const headTab = computed<KnowledgeTab>({
 });
 const tabPending = computed(() => routeTab.value === null && entryTab.value === null);
 
-const knowledgeTabCount = computed(() =>
-  knowledgeBaselineTotal.value === undefined || knowledgeBaselineTotal.value === knowledgePageInfo.value.total
-    ? knowledgePageInfo.value.total
-    : t("common.filteredCount", { shown: knowledgePageInfo.value.total, total: knowledgeBaselineTotal.value }),
-);
-
 /** Decisions, Knowledge that may be out of date and candidates: the number the tab and the reader both show. */
 const waitingTotal = computed(() => pendingCount.value + staleKnowledgeTotal.value + candidateTotal.value);
 const waitingCounted = computed(() => decisionsLoaded.value && candidatesLoaded.value && staleKnowledgeSettled.value);
 
-// A tab shows its count only once that count has loaded; "0" before then would read as "nothing here".
+// Only what waits for an answer has a number, once it is counted: "0" before then would read as "nothing here".
 const tabs = computed(() => [
-  {
-    value: "list" as const,
-    label: t("knowledge.entries"),
-    count: knowledgeLoaded.value ? knowledgeTabCount.value : undefined,
-  },
-  {
-    value: "pages" as const,
-    label: t("common.knowledgePages"),
-    count: pagesLoaded.value ? pages.value.length : undefined,
-  },
+  { value: "list" as const, label: t("knowledge.entries") },
+  { value: "pages" as const, label: t("common.knowledgePages") },
   {
     value: "decisions" as const,
     label: t("knowledge.pendingTab"),
@@ -185,15 +168,6 @@ watch(
 
 watch(knowledgeProjectId, (projectId) => knowledgeStore.setStaleKnowledgeActive(true, projectId), { immediate: true });
 
-// The entries tab reads its own list; the other tabs read it for the count alone. After the flush, so that leaving
-// the entries tab cannot switch the read off again.
-watch(
-  tab,
-  (value) => {
-    if (value !== "list") knowledgeStore.setKnowledgeListActive(true);
-  },
-  { immediate: true, flush: "post" },
-);
 watch(
   () => !knowledgeProjectId.value || projectsLoaded.value,
   (ready) => pagesStore.setScopeReady(ready),
@@ -206,17 +180,19 @@ watch(
     decisionStore.setListActive(true, root);
     agentReviewStore.setScope(root ? knowledgeProjectId.value : "", root);
     agentReviewStore.setActive(true);
-    pagesStore.setListActive(true, root);
     void knowledgeStore.loadCandidates(root);
   },
   { immediate: true },
 );
 
+watch([tab, selectedProjectRoot], ([value, root]) => pagesStore.setListActive(value === "pages", root), {
+  immediate: true,
+});
+
 onBeforeUnmount(() => {
   kindCountsStore.scope = null;
   knowledgeStore.setCandidatesActive(false);
   knowledgeStore.setStaleKnowledgeActive(false);
-  knowledgeStore.setKnowledgeListActive(false);
 });
 onBeforeUnmount(() => {
   decisionStore.setListActive(false);

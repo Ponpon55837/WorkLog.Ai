@@ -20,6 +20,7 @@ import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
 import RecordFacts from "./RecordFacts.vue";
+import KnowledgeListTitle from "./KnowledgeListTitle.vue";
 import KnowledgeReader from "./KnowledgeReader.vue";
 import PendingNotice from "./PendingNotice.vue";
 import { useKnowledgeRecordAction } from "../../composables/useKnowledgeRecordAction";
@@ -55,6 +56,7 @@ const {
   knowledgeConvention,
   knowledgePossiblyStale,
   knowledgeUnreported,
+  knowledgeTotals,
   conventionCounts,
   knowledgeLoaded,
   knowledgeLoading,
@@ -352,6 +354,11 @@ onBeforeUnmount(() => {
       aria-labelledby="knowledge-tab-list"
       class="entries__panel"
     >
+      <KnowledgeListTitle
+        :title="t('knowledge.entries')"
+        :total="knowledgeTotals?.total"
+        :matched="knowledgeTotals?.matched"
+      />
       <UiFlash v-if="knowledgeError" tone="danger">
         {{ knowledgeError }}
         <template #actions

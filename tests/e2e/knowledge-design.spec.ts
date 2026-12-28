@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
+import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
 import { TOOLS_INSET, toolsInset } from "./helpers/reader-edges.js";
 
@@ -188,6 +189,50 @@ test.describe("Knowledge design", () => {
     await expect(listedRows(page)).toHaveCount(3);
     await listedRows(page).first().getByRole("button").click();
     await expectCounts(page, 3);
+  });
+
+  test("numbers only the tab of what waits, and says in each list's title how much it holds", async ({
+    page,
+    request,
+  }) => {
+    const fixture = await seedWaiting(request);
+    const read: string[] = [];
+    page.on("request", (asked) => {
+      const { pathname, searchParams } = new URL(asked.url());
+      if (pathname === "/api/knowledge-pages") read.push("pages");
+      const ownList = searchParams.has("page") && !searchParams.has("possiblyStale");
+      if (pathname === "/api/knowledge" && ownList) read.push("entries");
+    });
+    await page.goto(`/knowledge/decisions?project=${fixture.id}`);
+    await expect.poll(() => tabCount(page)).toBe(4);
+    await expect(page.locator("#knowledge-tab-list")).toHaveText(tt("knowledge.entries"));
+    await expect(page.locator("#knowledge-tab-pages")).toHaveText(tt("common.knowledgePages"));
+    // Neither list is read for a tab that has no number.
+    expect(read).toEqual([]);
+
+    const title = page.getByTestId("knowledge-list-title");
+    await page.locator("#knowledge-tab-pages").click();
+    const pageRows = page.getByTestId("knowledge-page-row");
+    await expect(pageRows).not.toHaveCount(0);
+    const total = await pageRows.count();
+    await expect(title).toContainText(tt("knowledge.listTotal", { total }));
+    await filterSelect(page, tt("common.status")).selectOption("fresh");
+    await expect(title).toContainText(tt("knowledge.listMatched", { matched: 0, total }));
+
+    await page.locator("#knowledge-tab-list").click();
+    // Other tests write to the same database, so the number to expect is asked for again on each try.
+    const count = async (scope: string): Promise<number> =>
+      (await (await request.get(`/api/knowledge?status=active&page=1&pageSize=1${scope}`)).json()).pageInfo.total;
+    const matched = await count(`&projectId=${fixture.id}`);
+    await expect(async () => {
+      const text = tt("knowledge.listMatched", { matched, total: await count("") });
+      await expect(title).toContainText(text, { timeout: 500 });
+    }).toPass();
+    await page.goto("/knowledge/list");
+    await expect(async () => {
+      const text = tt("knowledge.listTotal", { total: await count("") });
+      await expect(title).toContainText(text, { timeout: 500 });
+    }).toPass();
   });
 
   test("shows only the last chosen decision's work when switching fast", async ({ page, request }) => {

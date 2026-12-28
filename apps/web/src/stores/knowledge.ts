@@ -284,12 +284,17 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       ? listQuery.data.value.pageInfo
       : { ...emptyPageInfo, pageSize: pageSizeToQuery(knowledgePageSize.value) },
   );
-  /** The status-scoped total with no other filter, shown beside the filtered count; undefined until it is known. */
-  const knowledgeBaselineTotal = computed(() =>
-    knowledgeNarrowed.value && baselineQuery.data.value?.outcome === "knowledge"
-      ? baselineQuery.data.value.pageInfo.total
-      : undefined,
-  );
+  /**
+   * How many records the list holds and, while a filter is on, how many of the status's records it leaves. The last
+   * known pair stays, like the rows do, until both numbers of the new question are known.
+   */
+  const knowledgeTotals = computed<{ total: number; matched?: number } | undefined>((previous) => {
+    if (listQuery.isPlaceholderData.value || listQuery.data.value?.outcome !== "knowledge") return previous;
+    const listed = listQuery.data.value.pageInfo.total;
+    if (!knowledgeNarrowed.value) return { total: listed };
+    const all = baselineQuery.data.value;
+    return all?.outcome === "knowledge" ? { total: all.pageInfo.total, matched: listed } : previous;
+  });
   const knowledgeLoading = computed(() => listQuery.isLoading.value);
   const knowledgeLoaded = computed(() => listQuery.data.value !== undefined);
   const knowledgeSkippedRecords = computed(() => {
@@ -562,7 +567,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgePossiblyStale,
     knowledgeUnreported,
     conventionCounts,
-    knowledgeBaselineTotal,
+    knowledgeTotals,
     knowledgeLoading,
     knowledgeLoaded,
     knowledgeSkippedRecords,
