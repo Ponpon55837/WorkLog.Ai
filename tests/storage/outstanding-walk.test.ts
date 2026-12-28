@@ -121,59 +121,62 @@ describe("outstanding items' walk (keyset, pages cut by the answer budget)", () 
   });
 
   // Acceptance 2: inserts, deletes, closes, reopens and rewritten Session times between pages.
-  it("lists every item pending throughout exactly once over 300 random interleavings", () => {
-    const f = fixture();
-    let failures = 0;
-    for (let run = 0; run < 300; run += 1) {
-      const next = random(run + 1);
-      const { owner, sessionIds, insert } = seed(60, { sessions: 6, f });
-      const ids = () =>
-        (
-          f.db.prepare("SELECT id, status FROM outstanding_items WHERE project_id = ?").all(owner.id) as Array<{
-            id: string;
-            status: string;
-          }>
-        ).filter((row) => row.status === "pending");
-      const initial = new Set(ids().map((row) => row.id));
-      const touched = new Set<string>();
-      const seen: string[] = [];
-      walk(f.store, { projectId: owner.id, limit: 7 }, (page) => {
-        seen.push(...page.items.map((item) => item.id));
-        for (let step = 0; step < 3; step += 1) {
-          const pending = ids();
-          const pick = pending[Math.floor(next() * pending.length)]?.id;
-          const action = Math.floor(next() * 5);
-          if (action === 0) insert(Math.floor(next() * sessionIds.length));
-          else if (action === 1 && pick) {
-            touched.add(pick);
-            f.db.prepare("DELETE FROM outstanding_items WHERE id = ?").run(pick);
-          } else if (action === 2 && pick) {
-            touched.add(pick);
-            f.store.updateOutstandingItemStatus(pick, "completed");
-          } else if (action === 3) {
-            const closed = f.db
-              .prepare("SELECT id FROM outstanding_items WHERE project_id = ? AND status <> 'pending' LIMIT 1")
-              .get(owner.id) as { id: string } | undefined;
-            if (closed) {
-              touched.add(closed.id);
-              f.store.updateOutstandingItemStatus(closed.id, "pending");
+  it.each([1, 101, 201])(
+    "lists every item pending throughout exactly once over random interleavings %i to 99 more",
+    (first) => {
+      const f = fixture();
+      let failures = 0;
+      for (let run = first; run < first + 100; run += 1) {
+        const next = random(run);
+        const { owner, sessionIds, insert } = seed(60, { sessions: 6, f });
+        const ids = () =>
+          (
+            f.db.prepare("SELECT id, status FROM outstanding_items WHERE project_id = ?").all(owner.id) as Array<{
+              id: string;
+              status: string;
+            }>
+          ).filter((row) => row.status === "pending");
+        const initial = new Set(ids().map((row) => row.id));
+        const touched = new Set<string>();
+        const seen: string[] = [];
+        walk(f.store, { projectId: owner.id, limit: 7 }, (page) => {
+          seen.push(...page.items.map((item) => item.id));
+          for (let step = 0; step < 3; step += 1) {
+            const pending = ids();
+            const pick = pending[Math.floor(next() * pending.length)]?.id;
+            const action = Math.floor(next() * 5);
+            if (action === 0) insert(Math.floor(next() * sessionIds.length));
+            else if (action === 1 && pick) {
+              touched.add(pick);
+              f.db.prepare("DELETE FROM outstanding_items WHERE id = ?").run(pick);
+            } else if (action === 2 && pick) {
+              touched.add(pick);
+              f.store.updateOutstandingItemStatus(pick, "completed");
+            } else if (action === 3) {
+              const closed = f.db
+                .prepare("SELECT id FROM outstanding_items WHERE project_id = ? AND status <> 'pending' LIMIT 1")
+                .get(owner.id) as { id: string } | undefined;
+              if (closed) {
+                touched.add(closed.id);
+                f.store.updateOutstandingItemStatus(closed.id, "pending");
+              }
+            } else {
+              // A Session finalized again moves its completion time; a walk key must not depend on it.
+              const session = sessionIds[Math.floor(next() * sessionIds.length)]!;
+              f.db
+                .prepare("UPDATE sessions SET completed_at = ? WHERE id = ?")
+                .run(at(1 + Math.floor(next() * 30), Math.floor(next() * 24)), session);
             }
-          } else {
-            // A Session finalized again moves its completion time; a walk key must not depend on it.
-            const session = sessionIds[Math.floor(next() * sessionIds.length)]!;
-            f.db
-              .prepare("UPDATE sessions SET completed_at = ? WHERE id = ?")
-              .run(at(1 + Math.floor(next() * 30), Math.floor(next() * 24)), session);
           }
-        }
-      });
-      const throughout = [...initial].filter((id) => !touched.has(id));
-      const missed = throughout.filter((id) => !seen.includes(id));
-      const repeated = seen.length - new Set(seen).size;
-      if (missed.length > 0 || repeated > 0) failures += 1;
-    }
-    expect(failures).toBe(0);
-  });
+        });
+        const throughout = [...initial].filter((id) => !touched.has(id));
+        const missed = throughout.filter((id) => !seen.includes(id));
+        const repeated = seen.length - new Set(seen).size;
+        if (missed.length > 0 || repeated > 0) failures += 1;
+      }
+      expect(failures).toBe(0);
+    },
+  );
 
   // Acceptance 3, and the last page is complete, not partial (a source that ended has no look-ahead row).
   it("reads 121 items in at most four answers, each within the budget, none empty, the last complete", () => {
