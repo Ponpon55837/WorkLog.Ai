@@ -58,7 +58,7 @@ import { knowledgeMarks, reminderRow } from "./waiting-truth.mjs";
  * One thing both builds are asked, and how the two answers are compared. `base` and `branch` are called as
  * `(store, input, context)` and return a Projection (child.mjs validates it at run time); they are open `Function`s
  * because the two builds do not share a store type: only the case knows which methods of which build it calls.
- * @typedef {{ exportProjectData: (scope: ReturnType<typeof oneProject>) => unknown, getSessionDetailForAgent: (request: { sessionId: string }) => unknown }} PrepareStore the reads a `prepare` hook makes on either build
+ * @typedef {{ exportProjectData: (scope: object) => unknown, previewProjectDataExport?: unknown, getSessionDetailForAgent: (request: { sessionId: string }) => unknown }} PrepareStore the reads a `prepare` hook makes on either build
  * @typedef {object} EquivalenceCase
  * @property {string} name
  * @property {number} sincePhase
@@ -84,9 +84,13 @@ const RECALL_LIMIT = 30;
 const CONFIDENCE = { none: 0, low: 1, high: 2 };
 const MATCH = { none: 0, relaxed: 1, strict: 2 };
 
-/** One project, as an export of either build is asked for it: a build of 1.7 reads `type`, a later one the list. */
-function oneProject(projectId) {
-  return { type: "project", projectId, projectIds: [projectId] };
+/**
+ * An export of one project, asked for as the build reads it. A 1.7 build writes the scope it is given into the file and
+ * refuses a file whose scope has a field it does not know, so neither build is given the other's form.
+ */
+function exportOfProject(store, projectId) {
+  const listsProjects = typeof store.previewProjectDataExport === "function";
+  return store.exportProjectData(listsProjects ? { projectIds: [projectId] } : { type: "project", projectId });
 }
 
 function rows(result) {
@@ -1458,7 +1462,7 @@ const coverageCases = [
     sharedPrepare: true,
     prepare: (store, input) => ({
       ...input,
-      upload: { bundle: store.exportProjectData(oneProject(input.id)), strategy: "newer-wins" },
+      upload: { bundle: exportOfProject(store, input.id), strategy: "newer-wins" },
     }),
   },
 ];
@@ -1630,7 +1634,7 @@ const decisionRewriteCase = {
  * deletes the withdrawn or removed row, so the import adds it back; the branch keeps the row in its removed state.
  */
 function exportBeforeChange(store, projectId, change) {
-  const bundle = store.exportProjectData(oneProject(projectId));
+  const bundle = exportOfProject(store, projectId);
   change();
   store.importProjectData({ bundle, strategy: "newer-wins" });
 }

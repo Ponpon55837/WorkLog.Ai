@@ -592,6 +592,8 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
           id: `oie-${projectIndex}-${item}`,
           item_id: id,
           project_id: project.id,
+          // Listed by its own Session: an event names no Session of another project, and an export refuses one that does.
+          actor_session_id: ids[sessionIndex],
           created_at: at(sessionIndex),
         });
         // A completed item was completed by a later Session, as in a real file: the Agent transitions fill the actor

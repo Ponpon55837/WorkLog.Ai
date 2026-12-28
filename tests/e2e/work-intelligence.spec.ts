@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { AxeBuilder } from "@axe-core/playwright";
 import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import type { ProjectDataExport, SystemAgentConnections } from "../../packages/core/src/index.js";
+import type { SystemAgentConnections } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot, WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { nameStartingWith } from "./helpers/accessible-name.js";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
@@ -3558,22 +3558,12 @@ test.describe("Work Intelligence browser regression", () => {
     const secretFileContent = "folder-picker-preview-must-not-read-this-file";
     writeFileSync(join(alphaTarget, "private.txt"), secretFileContent, "utf8");
 
-    const created = withAgentStore((store) => {
-      const alpha = store.addProject("Round 6 Alpha Fixture", alphaSource);
-      const beta = store.addProject("Round 6 Beta Fixture", betaSource);
-      const bundle = store.exportProjectData({ projectIds: [alpha.id] });
-      const second = store.exportProjectData({ projectIds: [beta.id] });
-      bundle.tables.projects.push(...second.tables.projects);
-      bundle.scope = { projectIds: [alpha.id, beta.id] };
-      return { bundle, ids: [alpha.id, beta.id] as const };
-    });
-    const exported: ProjectDataExport = structuredClone(created.bundle);
-    const db = new DatabaseSync(databasePath, { timeout: 5_000 });
-    try {
-      db.prepare("DELETE FROM projects WHERE id = ? OR id = ?").run(...created.ids);
-    } finally {
-      db.close();
-    }
+    // The file of another computer: projects deleted here would be remembered, and an import would leave them out.
+    const otherComputer = new WorkIntelligenceStore(":memory:");
+    const alpha = otherComputer.addProject("Round 6 Alpha Fixture", alphaSource);
+    const beta = otherComputer.addProject("Round 6 Beta Fixture", betaSource);
+    const exported = otherComputer.exportProjectData({ projectIds: [alpha.id, beta.id] });
+    otherComputer.close();
 
     try {
       await page.route("**/api/system/pick-folder", (route) =>
@@ -3627,11 +3617,11 @@ test.describe("Work Intelligence browser regression", () => {
       const verifyDb = new DatabaseSync(databasePath, { timeout: 5_000 });
       try {
         // The import stores the canonical root key (case-folded on Windows); it is identical to the picked path on Linux.
-        expect(verifyDb.prepare("SELECT root_path, status FROM projects WHERE id = ?").get(created.ids[0])).toEqual({
+        expect(verifyDb.prepare("SELECT root_path, status FROM projects WHERE id = ?").get(alpha.id)).toEqual({
           root_path: canonicalizeProjectRoot(alphaTarget),
           status: "paused",
         });
-        expect(verifyDb.prepare("SELECT root_path, status FROM projects WHERE id = ?").get(created.ids[1])).toEqual({
+        expect(verifyDb.prepare("SELECT root_path, status FROM projects WHERE id = ?").get(beta.id)).toEqual({
           root_path: canonicalizeProjectRoot(betaTarget),
           status: "paused",
         });
@@ -3642,7 +3632,7 @@ test.describe("Work Intelligence browser regression", () => {
     } finally {
       const cleanupDb = new DatabaseSync(databasePath, { timeout: 5_000 });
       try {
-        cleanupDb.prepare("DELETE FROM projects WHERE id = ? OR id = ?").run(...created.ids);
+        cleanupDb.prepare("DELETE FROM projects WHERE id = ? OR id = ?").run(alpha.id, beta.id);
       } finally {
         cleanupDb.close();
       }
