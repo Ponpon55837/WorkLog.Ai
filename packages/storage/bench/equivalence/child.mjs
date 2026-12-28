@@ -92,7 +92,11 @@ function validateProjection(projection) {
   }
   if (projection.leftOut !== undefined && !Object.values(projection.leftOut).every(isCount))
     throw new Error("Projection leftOut counts must be non-negative integers.");
+  if (projection.covers !== undefined && !projection.covers.every((section) => typeof section === "string"))
+    throw new Error("Projection covers must be a list of section names.");
   return {
+    ordered: projection.ordered === true,
+    covers: projection.covers,
     shown: projection.shown,
     matched: projection.matched,
     leftOut: projection.leftOut,
@@ -115,6 +119,8 @@ function sealed(projection) {
     ...(valid.groups ? { groups: valid.groups.map(hashed) } : {}),
     // Section names are labels the case chose, not data, so they stay readable.
     ...(valid.sections ? { sections: valid.sections } : {}),
+    ...(valid.covers ? { covers: valid.covers } : {}),
+    ...(valid.ordered ? { ordered: true } : {}),
     ...(valid.shown ? { shown: hashedSets(valid.shown) } : {}),
     ...(valid.matched ? { matched: hashedSets(valid.matched) } : {}),
     ...(valid.leftOut ? { leftOut: valid.leftOut } : {}),

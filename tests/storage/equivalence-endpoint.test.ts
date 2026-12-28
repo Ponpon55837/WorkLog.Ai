@@ -729,7 +729,8 @@ describe("judging one cell", () => {
 
 describe("the ledger's judgement is given first, to every cell that has answers (RT4 H1, the guards)", () => {
   const ledger = {};
-  const name = "knowledge.list";
+  // A case without a truth query.
+  const name = "sessions.list (cursor)";
   const v = { executions: 10, rows: 8 };
   const less = { executions: 1, rows: 1 };
   type Side = Parameters<typeof verdictOf>[0]["anchor"];
@@ -1462,6 +1463,44 @@ describe("a projection's ids are rows of the answer (EP-HIT-1, I')", () => {
     expect(await project(name, counting(some))).toMatchObject({
       ids: ["needsBackfill", "verificationMissing"],
       facts: some,
+    });
+  });
+
+  it("attention (grouped): the rows say how many reminders each stands for, and one alone counts as one", async () => {
+    const name = "attention (grouped)";
+    const attention = (items: unknown[], total: number) => ({ getAttention: () => ({ items, total }) });
+    expect(await project(name, attention([], 0))).toMatchObject({ ids: [], facts: { total: 0, reminders: 0 } });
+    const grouped = { id: "g", count: 2, preview: [{ id: "a" }, { id: "b" }] };
+    expect(await project(name, attention([grouped, { id: "c", count: 7 }], 3))).toEqual({
+      ids: ['["g",2,["a","b"]]', "c"],
+      facts: { total: 3, reminders: 3 },
+    });
+  });
+
+  it("getContext (no focus): the rows are the pages asked for, the unfinished items wherever shown, and the lists", async () => {
+    const name = "getContext (no focus)";
+    const empty = {
+      outcome: "context",
+      recentSessions: [],
+      recentDecisions: [],
+      recentKnowledge: [],
+      pendingOutstandingItems: [],
+      pendingOutstandingItemsOmitted: 0,
+    };
+    const context = (more: Record<string, unknown>) => ({ getContext: () => ({ ...empty, ...more }) });
+    expect(await project(name, context({}))).toMatchObject({ ids: [], facts: { waiting: 0 } });
+    const shown = await project(
+      name,
+      context({
+        recentSessions: [{ id: "s1", openItems: ["first"] }],
+        pendingOutstandingItems: [{ id: "i2", sourceSessionId: "s2", text: "second" }],
+        pendingRequests: { knowledgePages: [{ slug: "page" }], morePagesWaiting: 4 },
+      }),
+    );
+    expect(shown).toMatchObject({
+      ids: ["p:page", "o:s1|first", "o:s2|second", "recentSessions:s1"],
+      sections: ["waiting", "items", "items", "recentSessions"],
+      facts: { waiting: 5 },
     });
   });
 
