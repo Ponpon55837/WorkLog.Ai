@@ -99,6 +99,7 @@ export interface RestoreMessages {
   readonly relocateFolderTitle: string;
   readonly relocateNoMatch: string;
   readonly confirmRemapLine: string;
+  readonly doneViolations: string;
   readonly doneRemapped: string;
   /** The way out of `migrationBlocked` (#666), named as the App names it for a database. */
   readonly toLocal: string;
@@ -251,6 +252,7 @@ const zhTW: RestoreMessages = {
   relocateNoMatch: "選的資料夾裡沒有名稱相符的專案。",
   confirmRemapLine: "{mapped} 個專案的路徑會改到你選的新位置。",
   doneRemapped: "{mapped} 個專案的路徑已改到新位置。",
+  doneViolations: "備份裡原本就有 {count} 筆資料指向不存在的項目，已照原樣還原。",
   toLocal: TO_LOCAL_ZH,
   toLocalConfirmMessage: "要把這份備份還原成本機的新資料庫，並改用它嗎？",
   toLocalConfirmDetail:
@@ -411,6 +413,8 @@ const en: RestoreMessages = {
   relocateNoMatch: "The folder you chose has no project with a matching name.",
   confirmRemapLine: "{mapped} projects will point at the new place you chose.",
   doneRemapped: "{mapped} projects now point at the new place.",
+  doneViolations:
+    "The backup already had {count} row(s) pointing to an item that does not exist; they were restored as they were.",
   toLocal: TO_LOCAL_EN,
   toLocalConfirmMessage: "Restore this backup to a new local database and switch to it?",
   toLocalConfirmDetail:
@@ -558,7 +562,13 @@ export function runSuccessText(messages: RestoreMessages, result: Extract<Restor
       ? messages.done
       : messages.doneNoSafety;
   const base = formatMessage(template, values);
-  return result.remapped
+  const moved = result.remapped
     ? `${base} ${formatMessage(messages.doneRemapped, { mapped: String(result.remapped) })}`
     : base;
+  return withRestoredViolations(messages, moved, result.foreignKeyViolations);
+}
+
+/** `message`, followed by what the restored data already broke when it did (#665). */
+export function withRestoredViolations(messages: RestoreMessages, message: string, violations?: number): string {
+  return violations ? `${message} ${formatMessage(messages.doneViolations, { count: String(violations) })}` : message;
 }

@@ -8,7 +8,7 @@ import type {
   ProjectDataImportStrategy,
   ProjectPathRemap,
 } from "@work-intelligence/core";
-import { PROJECT_DATA_IMPORT_STRATEGIES, storedTimeFindingLine } from "@work-intelligence/core";
+import { isMissingProjectRoot, PROJECT_DATA_IMPORT_STRATEGIES, storedTimeFindingLine } from "@work-intelligence/core";
 import {
   assertNodeSqliteSupported,
   maintainDatabase,
@@ -775,7 +775,7 @@ export async function runDatabaseCli(
             Boolean(dependencies.chooseImportProjectLocation) || (process.stdin.isTTY && process.stdout.isTTY);
           if (!dryRun && canAskForLocations) {
             for (const project of preview.selectedProjects) {
-              if (isLocalProjectFolder(project.rootPath)) continue;
+              if (isMissingProjectRoot(project.sourceRootPath) || isLocalProjectFolder(project.rootPath)) continue;
               const selectedRoot = (await chooseImportProjectLocation(project)).trim();
               if (!selectedRoot) continue;
               if (!isLocalProjectFolder(selectedRoot)) {
@@ -784,7 +784,9 @@ export async function runDatabaseCli(
               }
               const { bundle: _bundle, ...current } = validatedInput.input;
               const remapsBySource = new Map((current.remap ?? []).map((mapping) => [mapping.from, mapping]));
-              remapsBySource.set(project.rootPath, { from: project.rootPath, to: selectedRoot });
+              // A placeholder here whose folder in the file is another project's keeps its own root: the file's one moves.
+              const from = isMissingProjectRoot(project.rootPath) ? project.sourceRootPath : project.rootPath;
+              remapsBySource.set(from, { from, to: selectedRoot });
               validatedInput = withOptions({ ...current, remap: [...remapsBySource.values()] });
               preview = runWithStore((store) => store.previewProjectDataImport(validatedInput));
             }
@@ -843,6 +845,9 @@ export async function runDatabaseCli(
         );
       }
       print(CLI_TEXT.restored[language](result.projects, result.sessions, result.schemaVersion));
+      if (result.foreignKeyViolations > 0) {
+        print(CLI_TEXT.restoredViolations[language](result.foreignKeyViolations));
+      }
       if (remap.length) {
         print(CLI_TEXT.remapped[language](result.remapped.projects, result.remapped.handoffSnapshots));
       }

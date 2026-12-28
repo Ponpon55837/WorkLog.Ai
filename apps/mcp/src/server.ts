@@ -224,12 +224,7 @@ import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts
 import { serverLanguage } from "./server-language.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
-import {
-  isTransientStartupFailure,
-  McpStoreAccess,
-  type McpStartupFailure,
-  type StoreResolution,
-} from "./store-access.js";
+import { McpStoreAccess, type McpStartupFailure, type StoreResolution } from "./store-access.js";
 import {
   toSessionLinkReceipt,
   toSessionMetadataReceipt,
@@ -750,18 +745,6 @@ function auditRead(store: WorkIntelligenceStore, input: Parameters<WorkIntellige
   }
 }
 
-function startupFailureInstructions(failure: McpStartupFailure | undefined, retried: boolean): string {
-  if (!failure) return "";
-  if (retried && failure.code === "DATABASE_BUSY") {
-    return ` The database is not open yet (${failure.code}): ${failure.message} The first tool call opens it. Each tool call tries to open the database again, and may wait up to ${SAVE_WAIT_MS / 1000} seconds.`;
-  }
-  const recovery =
-    retried && isTransientStartupFailure(failure)
-      ? "Each tool call tries to open the database again; retry after the user resolves it."
-      : "All tools return this startup error until the MCP process is restarted.";
-  return ` Database startup failed (${failure.code}): ${failure.message} ${recovery}`;
-}
-
 export function createWorkIntelligenceMcpServer(
   storeOrAccess: WorkIntelligenceStore | McpStoreAccess | null,
   version: string,
@@ -779,7 +762,9 @@ export function createWorkIntelligenceMcpServer(
 
   const access = storeOrAccess instanceof McpStoreAccess ? storeOrAccess : undefined;
   let store = (access ? undefined : storeOrAccess) as WorkIntelligenceStore;
-  const failureInstructions = startupFailureInstructions(access ? access.startupFailure : startupFailure, !!access);
+  const failureInstructions = startupFailure
+    ? ` Database startup failed (${startupFailure.code}): ${startupFailure.message} All tools return this startup error until the MCP process is restarted.`
+    : "";
   const instructions = `${serverInstructions} Application version: ${version}; schema version: ${schemaVersion}.${failureInstructions}`;
   const server = new McpServer({ name: "work-intelligence", version }, { instructions });
   registerAgentResources(server, language);

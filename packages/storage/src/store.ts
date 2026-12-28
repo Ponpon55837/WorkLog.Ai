@@ -757,8 +757,6 @@ export interface WorkIntelligenceStoreOptions {
   expectedSchemaVersion?: number;
   /** So a file swapped away after verification is reported instead of silently replaced by a new empty database. */
   requireExistingDatabase?: boolean;
-  /** Fail with `DATABASE_BUSY` instead of upgrading a file that needs it; the caller opens it again without this. */
-  deferUpgrade?: boolean;
   /** How long the open waits for each lock: 5 s unless given, and an upgrade 10 minutes. The opened store waits 5 s. */
   lockTimeoutMs?: number;
   /** Asked under the write lock before an upgrade changes anything (`DatabaseInitializationOptions.upgradeFence`). */
@@ -907,8 +905,8 @@ export class WorkIntelligenceStore {
         "找不到先前確認的資料庫檔案；Work Intelligence 不會建立新的資料庫。",
       );
     }
-    const { deferUpgrade, lockTimeoutMs, upgradeFence } = options;
-    const initialization = { deferUpgrade, lockTimeoutMs, upgradeFence };
+    const { lockTimeoutMs, upgradeFence } = options;
+    const initialization = { lockTimeoutMs, upgradeFence };
     // A missing file is built aside and published whole; then it is opened below like any existing file.
     if (!existingOnly && databasePath !== ":memory:") {
       createDatabaseFile(databasePath, initialization, backup.directory);

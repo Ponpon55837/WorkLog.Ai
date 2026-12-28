@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -48,10 +48,11 @@ import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
+import { addsNoViolation, countViolations, foreignKeyViolations } from "./foreign-key-violations.js";
 import { projectRootMoves, remapPathPrefix } from "./project-path-remap.js";
 import { clearFileRewriteDebt } from "./file-rewrite.js";
 import { clearDerived, clearOwedDerived } from "./projector/derived-tables.js";
-import { currentKey, type RestoreExpectation, sourceKey } from "./restore-keys.js";
+import { currentKey, hashOpenFile, type RestoreExpectation, sourceKey } from "./restore-keys.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
 
@@ -61,14 +62,15 @@ const DEFAULT_AUTOMATIC_BACKUP_KEEP = 3;
 /** @internal test-only */
 export const SESSION_DELETION_BACKUP_KEEP = 3;
 /**
- * @internal test-only. Pre-migration backups keep their own two: a retried upgrade writes another copy of the same
- * state, which must not push the user's manual, pre-delete or pre-maintenance backups out (#667).
+ * @internal test-only. Pre-migration backups keep their own two, so upgrades never push the user's manual, pre-delete or
+ * pre-maintenance backups out (#667).
  */
 export const MIGRATION_BACKUP_KEEP = 2;
 
 /**
  * Rule G (#659 M-r1, a theorem from rule P and locks that exist; pruning takes none): a backup is in use from the moment
- * it takes its name until the write it was taken for has ended (no time at all for a backup no write follows). While a
+ * it takes its name (a pre-upgrade backup used again: from the moment it is found under the upgrade's lock) until the
+ * write it was taken for has ended (no time at all for a backup no write follows). While a
  * backup is in use, no other backup of its group takes a name. So what any backup `b` ranks out (`D(b)`, fixed before
  * `b` took its name, rule P) holds no backup in use when it is removed. Each group keeps the rule by one of two
  * disciplines, and no group mixes them:
@@ -147,6 +149,22 @@ function retentionBucket(kind: DatabaseBackupKind): RetentionBucket {
     : "manual";
 }
 
+/** The file at the database's name, links followed. A file system that gives no index (0) has no two names for a file. */
+function liveFile(databasePath: string): { dev: bigint; ino: bigint } | undefined {
+  try {
+    const stats = statSync(databasePath, { bigint: true });
+    return stats.ino === 0n ? undefined : stats;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The backups in the folder, newest first. A backup's name can also name the live database (a hard link, or a database
+ * path that is a link to a backup), and that is no backup: whoever opens and closes it drops this process's locks on
+ * the database, whoever removes it removes the database (#676). Every caller that opens or removes a backup takes its
+ * name from here, so it is told here, by stat, which opens nothing.
+ */
 export function listDatabaseBackups(
   databasePath: string,
   directory = defaultBackupDirectory(databasePath),
@@ -160,6 +178,7 @@ export function listDatabaseBackups(
   if (!directoryStats.isDirectory() || directoryStats.isSymbolicLink()) {
     return [];
   }
+  const live = liveFile(databasePath);
   return readdirSync(directory)
     .flatMap((fileName) => {
       const parsed = parseDatabaseBackupFileName(databasePath, fileName);
@@ -168,14 +187,14 @@ export function listDatabaseBackups(
       }
       let stats;
       try {
-        stats = lstatSync(join(directory, fileName));
+        stats = lstatSync(join(directory, fileName), { bigint: true });
       } catch {
         return [];
       }
-      if (!stats.isFile() || stats.isSymbolicLink()) {
+      if (!stats.isFile() || stats.isSymbolicLink() || (live && stats.dev === live.dev && stats.ino === live.ino)) {
         return [];
       }
-      const bytes = stats.size;
+      const bytes = Number(stats.size);
       return [
         { backup: { kind: parsed.kind, fileName, createdAt: parsed.createdAt, bytes }, sequence: parsed.sequence },
       ];
@@ -682,10 +701,12 @@ function holdStale(
   room: number,
   lineage: string | null,
   spared?: string,
+  /** The group's backup this attempt uses again: it has one of the kept places already and is not ranked itself. */
+  reused?: string,
 ): HeldBackup[] {
   if (lineage === null) return [];
   const group = listDatabaseBackups(databasePath, directory).filter(
-    (backup) => retentionBucket(backup.kind) === bucket,
+    (backup) => retentionBucket(backup.kind) === bucket && backup.fileName !== reused,
   );
   if (group.length <= room) return [];
   const source = spared === undefined ? undefined : statSync(spared, { bigint: true, throwIfNoEntry: false });
@@ -872,21 +893,35 @@ export function deleteDatabaseBackup(
 /**
  * A snapshot whose fate follows the write it was taken before: an upgrade, or a write a person asked for (an import, a
  * project or Session deletion). Nothing older is pruned until the write has committed, so a write that does not commit
- * leaves the older snapshots as it found them; its own goes only when the file is shown unchanged, and otherwise stays
- * beside them (B32 round 10, L-1). The older snapshots it ranked out are held open until `keep`, `discard` or `close`.
+ * leaves the older snapshots as it found them (B32 round 10, L-1). Its own goes only by `discard`; an upgrade calls it
+ * only where enough other backups stay (`MigrationBackup.isSpare`), since the next attempt may use its backup (#676).
+ * The older snapshots it ranked out are held open until `keep`, `discard` or `close`.
  */
 export interface PendingBackup {
   readonly fileName: string;
   readonly bytes: number;
   /** The write committed: the snapshot stays, and what it ranked out goes. */
   keep(): DatabaseBackupCreated;
-  /** The write was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. */
+  /**
+   * The write was shown to have rolled back whole: the snapshot copies the file as it still is, so it goes. One that was
+   * there before this write (an upgrade's backup used again) is not this write's to remove and is only let go.
+   */
   discard(): void;
   /** Lets go of what it ranked out without removing it; `keep` and `discard` end with it, and a second call does nothing. */
   close(): void;
 }
 
-function pendingBackup(databasePath: string, written: WrittenBackup<PendingBucket>): PendingBackup {
+/** The backup an upgrade is made under. */
+export interface MigrationBackup extends PendingBackup {
+  /**
+   * Whether this attempt made the backup and at least `MIGRATION_BACKUP_KEEP` others of the same upgrade are there, each
+   * the database's own and passing its check now. Without the check, a file damaged later could be all that is left. Reads
+   * the others newest first until enough pass: O(size) each. Only the write lock keeps the answer true.
+   */
+  isSpare(): boolean;
+}
+
+function pendingBackup(databasePath: string, written: WrittenBackup<PendingBucket>, made = true): PendingBackup {
   const close = (): void => letGo(written.doomed);
   return {
     fileName: basename(written.target),
@@ -894,7 +929,7 @@ function pendingBackup(databasePath: string, written: WrittenBackup<PendingBucke
     keep: () => settle(databasePath, written),
     discard: () => {
       try {
-        rmSync(written.target, { force: true });
+        if (made) rmSync(written.target, { force: true });
       } finally {
         close();
       }
@@ -922,39 +957,143 @@ export function backupFromSeparateReader<T>(databasePath: string, backUp: (sourc
   }
 }
 
+/**
+ * What state a backup copies is named by the copy itself (#676): `VACUUM INTO` of one state, by one SQLite version,
+ * gives the same bytes every time, and equal bytes are equal content whatever wrote them. So nothing is read into
+ * memory to name the state and nothing about it is kept beside or inside a backup.
+ */
+function sha256Of(fd: number): string {
+  const hash = createHash("sha256");
+  hashOpenFile(hash, fd);
+  return hash.digest("hex");
+}
+
+/**
+ * The newest pre-upgrade backup that is the same as the finished, unpublished copy at `copy` and that passes, now, the
+ * check a new one passes. same(f) ⟺ f is a single-file database ∧ size(f) = size(copy) ∧ SHA-256(f) = SHA-256(copy) ∧
+ * quick_check(f) ∧ the name still names the file that was read. The copy is hashed once, for every candidate; a
+ * candidate of another size is not read. Any doubt is no answer: the copy is then published beside it.
+ */
+function findMigrationBackup(databasePath: string, directory: string, copy: string): string | undefined {
+  const made = openSync(copy, "r");
+  let size: number;
+  let hash: string;
+  try {
+    size = fstatSync(made).size;
+    hash = sha256Of(made);
+  } finally {
+    closeSync(made);
+  }
+  for (const { kind, fileName, bytes } of listDatabaseBackups(databasePath, directory)) {
+    if (kind !== "migration" || bytes !== size) continue;
+    const path = join(directory, fileName);
+    let fd: number | undefined;
+    try {
+      fd = openSync(path, "r");
+      if (!isSingleFileDatabase(fd) || sha256Of(fd) !== hash) continue;
+      assertHealthy(path, "The backup");
+      if (namesHeldFile(path, fd)) return fileName;
+    } catch {
+      // Damaged, unreadable or gone: not shown to be the same.
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  }
+  return undefined;
+}
+
+const migrationFilePrefix = (schemaVersion: number): string => `pre-migration-v${schemaVersion}-`;
+
+/** Whether the folder holds `MIGRATION_BACKUP_KEEP` backups of this upgrade other than `fileName`, own and healthy. */
+function hasEnoughOthers(
+  databasePath: string,
+  directory: string,
+  schemaVersion: number,
+  lineage: string | null,
+  fileName: string,
+): boolean {
+  if (lineage === null) return false;
+  const prefix = `${backupPrefix(databasePath)}${migrationFilePrefix(schemaVersion)}`;
+  let others = 0;
+  for (const backup of listDatabaseBackups(databasePath, directory)) {
+    if (backup.fileName === fileName || !backup.fileName.startsWith(prefix)) continue;
+    const path = join(directory, backup.fileName);
+    const fd = holdOwnBackup(path, lineage);
+    if (fd === undefined) continue;
+    try {
+      assertHealthy(path, "The backup");
+      if (namesHeldFile(path, fd)) others += 1;
+    } catch {
+      // Damaged or gone: not one of them.
+    } finally {
+      closeSync(fd);
+    }
+    if (others >= MIGRATION_BACKUP_KEEP) return true;
+  }
+  return false;
+}
+
+/**
+ * The backup an upgrade is made under, taken under its write lock before its first write. The copy is made first, in a
+ * staging folder, and compared: when a backup of this very state is already there that one is used and the copy goes,
+ * else the copy is published. Nothing that was there is removed until the upgrade commits, so an attempt that does not
+ * commit leaves the folder with every file it had (#676); then the group goes down to its kept count, never the one used
+ * here. Such an attempt adds a file only while the folder holds fewer than the kept count of this upgrade (`isSpare`).
+ * `beforeUpgrade` is asked once that is settled, the copy gone or about to take its name; when it throws, the copy goes.
+ */
 export function backupDatabaseBeforeMigration(
   db: DatabaseSync,
   databasePath: string,
   schemaVersion: number,
   options: BackupRetentionOptions = {},
-): PendingBackup {
+  beforeUpgrade: () => void = () => undefined,
+): MigrationBackup {
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
     throw new TypeError("The pre-migration schema version must be a positive integer.");
   }
-  // What earlier attempts left goes down to the kept count first (an attempt that did not commit prunes nothing, and
-  // one killed or not shown to have rolled back leaves its copy), so the snapshots of upgrades never pass that count by
-  // more than this one. Only such an extra copy is removed here; an attempt that discards this one leaves the count.
-  // The caller holds the write lock, as every writer of this group does, so none of its backups is pending (rule G).
-  const stale = holdStale(
-    databasePath,
-    options.directory ?? defaultBackupDirectory(databasePath),
-    "migration",
-    MIGRATION_BACKUP_KEEP,
-    lineageOf(db),
-  );
+  const directory = options.directory ?? defaultBackupDirectory(databasePath);
+  const lineage = lineageOf(db);
+  const staged = stageBackup(db, databasePath, options);
+  let same: string | undefined;
   try {
-    removeHeld(stale);
-  } finally {
-    letGo(stale);
+    same = findMigrationBackup(databasePath, directory, staged.file);
+    if (same !== undefined) discardStaged(staged);
+    beforeUpgrade();
+  } catch (error) {
+    discardStaged(staged);
+    throw error;
   }
-  const written = writeBackupFile(
-    db,
-    databasePath,
-    { ...options, kind: "manual" },
-    `pre-migration-v${schemaVersion}-`,
-    "migration",
-  );
-  return pendingBackup(databasePath, written);
+  if (same !== undefined) return reusedMigrationBackup(databasePath, directory, same, options, lineage);
+  const prefix = migrationFilePrefix(schemaVersion);
+  const written = writeBackupFile(db, databasePath, { ...options, kind: "manual", staged }, prefix, "migration");
+  return {
+    ...pendingBackup(databasePath, written),
+    isSpare: () => hasEnoughOthers(databasePath, directory, schemaVersion, lineage, basename(written.target)),
+  };
+}
+
+/** The backup `fileName`, found to be the one this attempt needs: it stays, and the others are ranked beside it. */
+function reusedMigrationBackup(
+  databasePath: string,
+  directory: string,
+  fileName: string,
+  options: BackupRetentionOptions,
+  lineage: string | null,
+): MigrationBackup {
+  const target = join(directory, fileName);
+  const room = MIGRATION_BACKUP_KEEP - 1;
+  const reused: WrittenBackup<PendingBucket> = {
+    bucket: "migration",
+    directory,
+    target,
+    kind: "manual",
+    keep: Math.max(1, Math.trunc(options.keep ?? DEFAULT_BACKUP_KEEP)),
+    automaticKeep: Math.max(1, Math.trunc(options.automaticKeep ?? DEFAULT_AUTOMATIC_BACKUP_KEEP)),
+    kindKeep: MIGRATION_BACKUP_KEEP,
+    bytes: statSync(target).size,
+    doomed: holdStale(databasePath, directory, "migration", room, lineage, undefined, fileName),
+  };
+  return { ...pendingBackup(databasePath, reused, false), isSpare: () => false };
 }
 
 /** The writes a person asks for that are backed up first, with each one's file name prefix and retention group. */
@@ -1067,6 +1206,8 @@ export interface RestoreDatabaseResult {
   projects: number;
   sessions: number;
   remapped: { projects: number; handoffSnapshots: number };
+  /** Rows of the restored data that break a foreign key; every one was in the backup, and none was repaired (#665). */
+  foreignKeyViolations: number;
   safetyBackup?: string;
   /**
    * The previous database could not be read, so it and its side files were renamed, unchanged; this names the database
@@ -1277,21 +1418,31 @@ function holdFileExclusively(db: DatabaseSync): void {
   db.exec("ROLLBACK");
 }
 
-/** Checked after migration and remap, because the snapshot check ran before them. */
-function assertRestoredCopyHealthy(db: DatabaseSync): void {
-  let healthy: boolean;
+/** A copy whose check cannot be run is refused like one that fails it. */
+function verifying<T>(check: () => T): T {
   try {
-    const checked = db.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check: string }>;
-    healthy =
-      checked.length === 1 &&
-      checked[0]?.integrity_check === "ok" &&
-      db.prepare("PRAGMA foreign_key_check").all().length === 0;
+    return check();
   } catch (error) {
     throw new RestoreDatabaseError("RESTORE_VERIFY_FAILED", RESTORE_VERIFY_MESSAGE, { cause: error });
   }
-  if (!healthy) {
+}
+
+/**
+ * Checked after migration and remap, because the snapshot check ran before them. `before` is what the backup broke
+ * already: a violation it had is its content, one it did not have was made here (#665). Answers how many are left.
+ */
+function assertRestoredCopyHealthy(db: DatabaseSync, before: ReadonlyMap<string, number>): number {
+  const { intact, after } = verifying(() => {
+    const checked = db.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check: string }>;
+    return {
+      intact: checked.length === 1 && checked[0]?.integrity_check === "ok",
+      after: foreignKeyViolations(db),
+    };
+  });
+  if (!intact || !addsNoViolation(before, after)) {
     throw new RestoreDatabaseError("RESTORE_VERIFY_FAILED", RESTORE_VERIFY_MESSAGE);
   }
+  return countViolations(after);
 }
 
 /**
@@ -1567,8 +1718,9 @@ function buildCopy(
   staging: string,
   remap: readonly RestorePathRemap[],
   initializeStaging: (database: DatabaseSync) => void,
-): RestoreDatabaseResult["remapped"] {
+): Pick<RestoreDatabaseResult, "remapped" | "foreignKeyViolations"> {
   const remapped = { projects: 0, handoffSnapshots: 0 };
+  let violations: number;
   const reader = openDatabaseConnection(source, { readOnly: true });
   try {
     reader.prepare("VACUUM INTO ?").run(staging);
@@ -1578,6 +1730,7 @@ function buildCopy(
   chmodSync(staging, 0o600);
   const db = openDatabaseConnection(staging);
   try {
+    const before = verifying(() => foreignKeyViolations(db));
     initializeStaging(db);
     db.exec("BEGIN IMMEDIATE");
     remapped.projects = moveProjectRoots(db, remap);
@@ -1585,12 +1738,12 @@ function buildCopy(
     // What the copy carries was derived from the database it came from: projections build again from these facts.
     clearDerived(db);
     db.exec("COMMIT");
-    assertRestoredCopyHealthy(db);
+    violations = assertRestoredCopyHealthy(db, before);
   } finally {
     // Closing rolls back a transaction left open; the copy is discarded with it.
     db.close();
   }
-  return remapped;
+  return { remapped, foreignKeyViolations: violations };
 }
 
 /**
@@ -1724,7 +1877,7 @@ export function restoreDatabase(options: {
   mkdirSync(own, { mode: 0o700 });
   const staging = join(own, basename(databasePath));
   try {
-    const remapped = buildCopy(source, staging, options.remap ?? [], options.initializeStaging);
+    const built = buildCopy(source, staging, options.remap ?? [], options.initializeStaging);
     // After the copy, so that an unchanged key means the copy read the bytes that were compared.
     if (expected && sourceKey(source) !== expected.source) throw previewChangedError();
     const swapped = holdDatabaseName(databasePath, 0, (name) => {
@@ -1747,7 +1900,7 @@ export function restoreDatabase(options: {
     });
     if (!swapped) throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", NAME_HELD_MESSAGE);
     const { projects, sessions } = inspected;
-    return { projects, sessions, schemaVersion: LATEST_SCHEMA_VERSION, remapped, ...swapped.done };
+    return { projects, sessions, schemaVersion: LATEST_SCHEMA_VERSION, ...built, ...swapped.done };
   } finally {
     try {
       rmSync(own, { recursive: true, force: true });

@@ -21,7 +21,8 @@ function refuse(error: string, code = "payload_too_large", status = 413): Respon
 
 async function renderAfter(
   act: (store: ReturnType<typeof useProjectDataTransferStore>) => Promise<void>,
-  answer = (url: string): Response => refuse(url.endsWith("/api/export") ? EXPORT_REFUSAL : IMPORT_REFUSAL),
+  answer: (input: string) => Response | Promise<Response> = (input) =>
+    refuse(input.endsWith("/api/export") ? EXPORT_REFUSAL : IMPORT_REFUSAL),
 ) {
   vi.stubGlobal(
     "fetch",
@@ -125,5 +126,39 @@ describe("data transfer refusals on the backup page", () => {
 
     expect(html).toContain(IMPORT_REFUSAL);
     expect(html).not.toContain(EXPORT_REFUSAL);
+  });
+
+  it("offers a folder for a project of the file, not for a placeholder in it", async () => {
+    const project = { rootPath: "/work/a", resolution: "new", folderStatus: "missing" };
+    const placeholder = "/dev/null/missing-project:gone";
+    const selectedProjects = [
+      { ...project, id: "a", name: "Alpha", sourceRootPath: "/work/a" },
+      { ...project, id: "gone", name: "Gone", sourceRootPath: placeholder, rootPath: placeholder },
+    ];
+    const counts = { additions: { projects: 2 }, skipped: {}, conflicts: {}, updates: {}, keptLocal: {} };
+    const preview = {
+      ...counts,
+      renumbered: {},
+      replacedLocal: {},
+      conflictGroups: [],
+      autoRemaps: [],
+      remappedPaths: [],
+    };
+    const header = { schemaVersion: 40, exportedAt: "2026-09-27T00:00:00.000Z", scope: { type: "all" }, projects: [] };
+    const staged = {
+      stagingId: "stage-1",
+      expiresAt: "2026-09-27T00:30:00.000Z",
+      header,
+      preview: { ...preview, planDigest: "a", strategy: "merge", writesData: true, selectedProjects },
+    };
+    const html = await renderAfter(
+      (store) => store.loadImportFile(new File(["{}"], "export.json")),
+      async () =>
+        new Response(JSON.stringify(staged), { status: 201, headers: { "content-type": "application/json" } }),
+    );
+
+    expect(html).toContain(placeholder);
+    expect(html).toContain(t("projects.chooseANewLocationFor", { name: "Alpha" }));
+    expect(html).not.toContain(t("projects.chooseANewLocationFor", { name: "Gone" }));
   });
 });

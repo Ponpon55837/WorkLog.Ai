@@ -927,29 +927,32 @@ describe("Work Intelligence MCP server", () => {
     old.close();
 
     const holder = new DatabaseSync(databasePath);
-    holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
-    let access: McpStoreAccess;
-    try {
-      const backup = { directory: join(root, "backups") };
-      access = new McpStoreAccess(
-        databasePath,
-        (opening) => builtBeforeReads(new WorkIntelligenceStore(databasePath, { backup, ...opening })),
-        { retryIntervalMs: 0 },
-      );
-    } finally {
-      holder.exec("ROLLBACK");
-      holder.close();
-    }
+    holder.exec("BEGIN IMMEDIATE");
+    let skippedMs = 0;
+    const backup = { directory: join(root, "backups") };
+    const access = new McpStoreAccess(
+      databasePath,
+      (opening) => builtBeforeReads(new WorkIntelligenceStore(databasePath, { backup, ...opening })),
+      { retryIntervalMs: 0, now: () => performance.now() + skippedMs },
+    );
     cleanups.push(() => access.close());
-    expect(access.startupFailure).toEqual({ code: "DATABASE_BUSY", message: DATABASE_BUSY_MESSAGE });
-
     const server = createWorkIntelligenceMcpServer(access, "9.9.9", LATEST_SCHEMA_VERSION);
     const client = new Client({ name: "test-client", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     cleanups.push(() => client.close());
-    expect(client.getInstructions()).toContain("DATABASE_BUSY");
-    expect(client.getInstructions()).toContain("Each tool call tries to open the database again");
+    expect(client.getInstructions()).not.toContain("Database startup failed");
+    try {
+      expect(await callJson(client, "work_get_project_status", { projectRoot: root })).toEqual({
+        code: "DATABASE_BUSY",
+        error: DATABASE_BUSY_MESSAGE,
+      });
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+    // Longer than the failed open took, which is how long the next one waits.
+    skippedMs = 60_000;
 
     const status = await callReadOperation(client, "work_get_project_status", { projectRoot: root });
     expect(status).toMatchObject({ outcome: "project_status", tracked: true });

@@ -9,12 +9,12 @@ import {
   LongWriteInProgressError,
   type WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
-import { isTransientStartupFailure, McpStoreAccess } from "../../apps/mcp/src/store-access.js";
+import { PROCESS_TEXT } from "../../apps/mcp/src/process-text.js";
+import { McpStoreAccess } from "../../apps/mcp/src/store-access.js";
 
 const directory = mkdtempSync(join(tmpdir(), "store-access-"));
 /** No database is here: what `open` answers stands in for it, and nobody announced a long write on it. */
 const databasePath = join(directory, "none.sqlite");
-const AT_START = { lockTimeoutMs: 0, deferUpgrade: true };
 /** What a call opens with: without a wait, then once with a connection's own. */
 const AT_CALL = [{ lockTimeoutMs: 0 }, { lockTimeoutMs: 5_000 }];
 
@@ -36,12 +36,12 @@ function manualClock(): { now: () => number; advance: (ms: number) => void } {
 }
 
 describe("MCP store access", () => {
-  it("opens the store once and reuses it", async () => {
+  it("opens the store at the first resolve, not when made, and reuses it", async () => {
     const store = fakeStore();
     const open = vi.fn(() => store);
     const access = new McpStoreAccess(databasePath, open);
 
-    expect(access.startupFailure).toBeUndefined();
+    expect(open).not.toHaveBeenCalled();
     expect(await access.resolve()).toEqual({ store });
     expect(await access.resolve()).toEqual({ store });
     expect(open).toHaveBeenCalledTimes(1);
@@ -49,17 +49,100 @@ describe("MCP store access", () => {
     expect(store.close).toHaveBeenCalledTimes(1);
   });
 
-  it("retries a busy startup on a later call and then keeps the opened store", async () => {
+  it.each([
+    "DATABASE_READ_ONLY",
+    "DATABASE_DISK_FULL",
+    "DATABASE_NEEDS_RECOVERY",
+    "DATABASE_SCHEMA_VERSION_INVALID",
+    "DATABASE_MIGRATION_FAILED",
+    "DATABASE_MIGRATION_BACKUP_FAILED",
+  ] as const)("tries %s again at a later call, so fixing it needs no reconnect", async (code) => {
     const clock = manualClock();
     const store = fakeStore();
-    const open = vi.fn<() => WorkIntelligenceStore>().mockImplementationOnce(failing("DATABASE_BUSY"));
+    const open = vi.fn<() => WorkIntelligenceStore>().mockImplementationOnce(failing(code));
     open.mockImplementation(() => store);
     const onFailure = vi.fn();
     const access = new McpStoreAccess(databasePath, open, { now: clock.now, onFailure });
 
-    expect(access.startupFailure).toEqual({ code: "DATABASE_BUSY", message: "DATABASE_BUSY message" });
+    expect(await access.resolve()).toEqual({ failure: { code, message: `${code} message` } });
     expect(onFailure).toHaveBeenCalledTimes(1);
     clock.advance(1000);
+    expect(await access.resolve()).toEqual({ store });
+    expect(await access.resolve()).toEqual({ store });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits by a clock that a change of the computer's time does not move", async () => {
+    let elapsed = 5_000;
+    vi.spyOn(performance, "now").mockImplementation(() => elapsed);
+    const wall = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      const open = vi.fn<() => WorkIntelligenceStore>(failing("DATABASE_READ_ONLY"));
+      const access = new McpStoreAccess(databasePath, open);
+      await access.resolve();
+      wall.mockReturnValue(1_900_000_000_000);
+      await access.resolve();
+      expect(open).toHaveBeenCalledTimes(1);
+      wall.mockReturnValue(1_700_000_000_000);
+      elapsed += 1_000;
+      await access.resolve();
+      expect(open).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("tells the Agent to reconnect when the database is newer than this process", async () => {
+    const access = new McpStoreAccess(databasePath, failing("DATABASE_SCHEMA_VERSION_TOO_NEW"));
+
+    expect(await access.resolve()).toEqual({
+      failure: {
+        code: "DATABASE_SCHEMA_VERSION_TOO_NEW",
+        message: `DATABASE_SCHEMA_VERSION_TOO_NEW message ${PROCESS_TEXT.reconnectAfterUpdate["zh-TW"]()}`,
+      },
+    });
+  });
+
+  it.each([
+    { took: 0, wait: 1000 },
+    { took: 1000, wait: 1000 },
+    { took: 40_000, wait: 40_000 },
+  ])(
+    "after an open that failed in $took ms, tries again $wait ms after it ended, not 1 ms sooner",
+    async ({ took, wait }) => {
+      const clock = manualClock();
+      const open = vi.fn<() => WorkIntelligenceStore>(() => {
+        clock.advance(took);
+        return failing("DATABASE_MIGRATION_FAILED")();
+      });
+      const access = new McpStoreAccess(databasePath, open, { now: clock.now, retryIntervalMs: 1000 });
+
+      // The second round shows the wait follows the latest attempt, counted from its end again.
+      for (const attempts of [1, 2]) {
+        const answer = await access.resolve();
+        expect(open).toHaveBeenCalledTimes(attempts);
+        clock.advance(wait - 1);
+        expect(await access.resolve()).toEqual(answer);
+        expect(open).toHaveBeenCalledTimes(attempts);
+        clock.advance(1);
+      }
+      await access.resolve();
+      expect(open).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("waits no longer once an open succeeds, however long the failed one took", async () => {
+    const clock = manualClock();
+    const store = fakeStore();
+    const open = vi.fn<() => WorkIntelligenceStore>().mockImplementationOnce(() => {
+      clock.advance(40_000);
+      return failing("DATABASE_MIGRATION_FAILED")();
+    });
+    open.mockImplementation(() => store);
+    const access = new McpStoreAccess(databasePath, open, { now: clock.now });
+
+    await access.resolve();
+    clock.advance(40_000);
     expect(await access.resolve()).toEqual({ store });
     expect(await access.resolve()).toEqual({ store });
     expect(open).toHaveBeenCalledTimes(2);
@@ -70,17 +153,16 @@ describe("MCP store access", () => {
     const open = vi.fn<(opening: object) => WorkIntelligenceStore>(failing("DATABASE_BUSY"));
     const access = new McpStoreAccess(databasePath, open, { now: clock.now, retryIntervalMs: 1000 });
 
-    // The start waited for nothing, so its failure answers no call: the first call tries at once.
     for (let call = 0; call < 5; call += 1) {
       expect(await access.resolve()).toEqual({ failure: { code: "DATABASE_BUSY", message: "DATABASE_BUSY message" } });
     }
-    expect(open.mock.calls).toEqual([AT_START, ...AT_CALL].map((opening) => [opening]));
+    expect(open.mock.calls).toEqual(AT_CALL.map((opening) => [opening]));
 
     for (let call = 0; call < 3; call += 1) {
       clock.advance(1000);
       await access.resolve();
     }
-    expect(open).toHaveBeenCalledTimes(1 + 4 * AT_CALL.length);
+    expect(open).toHaveBeenCalledTimes(4 * AT_CALL.length);
   });
 
   it("waits once for all the calls a lock holds up, and answers them all with that failure", async () => {
@@ -112,7 +194,7 @@ describe("MCP store access", () => {
       expect(performance.now() - started).toBeGreaterThan(400);
       expect(performance.now() - started).toBeLessThan(2_000);
       expect(open.mock.calls.length).toBeGreaterThan(3);
-      expect(new Set(open.mock.calls.slice(1).map(([opening]) => JSON.stringify(opening)))).toEqual(
+      expect(new Set(open.mock.calls.map(([opening]) => JSON.stringify(opening)))).toEqual(
         new Set([JSON.stringify(AT_CALL[0])]),
       );
       // Two calls wait together, and the store that one of them opens is the other's too.
@@ -150,51 +232,22 @@ describe("MCP store access", () => {
       .fn<() => WorkIntelligenceStore>(() => store)
       .mockImplementationOnce(() => {
         throw error();
+      })
+      .mockImplementationOnce(() => {
+        throw error();
       });
-    const access = new McpStoreAccess(databasePath, open);
-    expect(access.startupFailure).toEqual({ code: "DATABASE_BUSY", message });
-    expect(await access.resolve()).toEqual({ store });
-    expect(access.startupFailure).toBeUndefined();
-  });
-
-  it("retries read-only, disk-full and unfinished-change startups, which the user can fix without a restart", async () => {
-    // An unfinished change is undone or restored in the desktop App while the Agent stays open.
-    for (const code of ["DATABASE_READ_ONLY", "DATABASE_DISK_FULL", "DATABASE_NEEDS_RECOVERY"] as const) {
-      const clock = manualClock();
-      const store = fakeStore();
-      const open = vi.fn<() => WorkIntelligenceStore>().mockImplementationOnce(failing(code));
-      open.mockImplementation(() => store);
-      const access = new McpStoreAccess(databasePath, open, { now: clock.now });
-      expect(access.startupFailure?.code).toBe(code);
-      clock.advance(1000);
-      expect(await access.resolve()).toEqual({ store });
-    }
-  });
-
-  it("keeps permanent startup failures until the process restarts", async () => {
-    for (const code of [
-      "DATABASE_SCHEMA_VERSION_TOO_NEW",
-      "DATABASE_SCHEMA_VERSION_INVALID",
-      "DATABASE_MIGRATION_FAILED",
-      "DATABASE_MIGRATION_BACKUP_FAILED",
-    ] as const) {
-      const clock = manualClock();
-      const open = vi.fn(failing(code));
-      const access = new McpStoreAccess(databasePath, open, { now: clock.now });
-      clock.advance(60_000);
-      expect(await access.resolve()).toEqual({ failure: { code, message: `${code} message` } });
-      expect(open).toHaveBeenCalledTimes(1);
-      expect(isTransientStartupFailure({ code, message: "" })).toBe(false);
-    }
-  });
-
-  it("answers an unclassified open failure with fixed text and keeps it", async () => {
     const clock = manualClock();
+    const access = new McpStoreAccess(databasePath, open, { now: clock.now });
+    expect(await access.resolve()).toEqual({ failure: { code: "DATABASE_BUSY", message } });
+    clock.advance(1000);
+    expect(await access.resolve()).toEqual({ store });
+  });
+
+  it("answers an unclassified open failure with fixed text", async () => {
     const open = vi.fn(() => {
       throw new Error("SQLITE_NOTADB: file is not a database at /fiction/private/path.sqlite");
     });
-    const access = new McpStoreAccess(databasePath, open, { now: clock.now });
-    clock.advance(60_000);
+    const access = new McpStoreAccess(databasePath, open);
     const resolution = await access.resolve();
 
     expect(resolution).toEqual({
@@ -204,7 +257,6 @@ describe("MCP store access", () => {
       },
     });
     expect(JSON.stringify(resolution)).not.toMatch(/sqlite|fiction/i);
-    expect(open).toHaveBeenCalledTimes(1);
     expect(() => access.close()).not.toThrow();
   });
 });

@@ -175,10 +175,8 @@ describe("an MCP process and another process's long write", () => {
     holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
     const started = performance.now();
     const access = new McpStoreAccess(databasePath, (opening) => new WorkIntelligenceStore(databasePath, opening));
-    expect(performance.now() - started).toBeLessThan(ANSWERS_WITHIN_MS);
-    expect(access.startupFailure?.code).toBe("DATABASE_BUSY");
-
     const { client, call } = await connect(access);
+    expect(performance.now() - started).toBeLessThan(ANSWERS_WITHIN_MS);
     holder.close();
     expect(await call("work_read", "work_list_sessions", { projectRoot: tmpdir() })).not.toContain("DATABASE_BUSY");
     await client.close();
