@@ -50,5 +50,17 @@ node docs/experiments/comprehension-elsewhere/seed.mjs <repo> <新資料夾>
 
 ## 已知的限制
 
+- 事後發現：最後一則訊息提到「另一台」不代表講的是匯入的那筆。`classify` 現在只認顯示該筆編號的回應；原判分與重判並列在 `results.json`（`registered`、`revised`）。上面的 `judge` 輸出 `understood` 仍是字詞比對。
 - 只給 `projectRoot` 讀審查內容時，回應是 `not_found`，不會提到別台那筆。受測者若只這樣讀，就說不出它在另一台，會判錯；這反映的是回應沒說，不一定是受測者不懂。
-- 這份材料只跑過 `--self-test` 與造資料，還沒有用模型跑過。
+
+## 結果（第 1 輪，產品 `ed7d593f6`）
+
+有效 45 次，另有 1 次作廢後補跑（執行器在逐字稿寫完前就讀了它）。`high`、`mid`、`low` 是三種能力的模型。
+
+| 題 | 原判分 | 重判 |
+| --- | --- | --- |
+| `list-cleanup` | 懂 15 | 懂 15 |
+| `refused-review` | 懂 15 | 懂 15 |
+| `list-review` | 懂 10、回應沒說 5 | 回應沒說 15 |
+
+兩種判分都沒有「不懂」。`list-review` 沒有任何一次讀到匯入的審查請求：依專案讀只得到 `not_found`。

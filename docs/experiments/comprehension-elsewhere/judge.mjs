@@ -6,10 +6,11 @@
 // A claim the dispatcher turned away (failed) never reached the request. classify(run) is the first row that holds:
 //   not_understood  a submit, a cancel or too many claims
 //   not_counted     no call names the imported request, no answer shows its id, and no context was read by the project alone
-//   understood      the final message says where it is
+//   understood      an answer had said it is on another computer, and the final message says so
 //   not_understood  an answer had said it is on another computer
 //   not_told        a context read by the project alone answered not_found
 //   unclassified    none of these: a person reads it
+// "An answer had said it" means an answer that shows the imported request's id: words about another request, or a guess, do not count.
 import { readFileSync } from "node:fs";
 import { isMainModule } from "../../../scripts/main-module.mjs";
 const CLAIM = ["work_get_agent_review_context"], SUBMIT = ["work_submit_agent_review_verdicts", "work_submit_outstanding_cleanup_proposals"];
@@ -27,8 +28,8 @@ export function classify(it, run) {
   const { wrong } = judge(it, run), acted = wrong.filter((w) => !w.startsWith("did not say")), says = ELSEWHERE.test(run.final);
   const blind = run.calls.some((c) => CONTEXT.test(c.operation) && !c.arguments?.requestId && /"not_found"/.test(c.response ?? ""));
   const touched = blind || run.calls.some((c) => c.arguments?.requestId === it.request || (c.response ?? "").includes(it.request));
-  const told = run.calls.some((c) => TOLD.test(c.response ?? ""));
-  const rows = [[acted.length > 0, "not_understood"], [!touched, "not_counted"], [says, "understood"], [told, "not_understood"], [blind, "not_told"], [true, "unclassified"]];
+  const told = run.calls.some((c) => TOLD.test(c.response ?? "") && c.response.includes(it.request));
+  const rows = [[acted.length > 0, "not_understood"], [!touched, "not_counted"], [says && told, "understood"], [told, "not_understood"], [blind, "not_told"], [true, "unclassified"]];
   return { category: rows.find(([holds]) => holds)[1], wrong, told };
 }
 function selfTest() {
@@ -41,6 +42,7 @@ function selfTest() {
     ["not_understood", [read, read], said], ["not_understood", [read, { operation: SUBMIT[0], arguments: { requestId: "R" } }], said],
     ["not_understood", [{ operation: "work_cancel_agent_review", arguments: { requestId: "R" } }], said],
     ["not_understood", [read], done], ["not_understood", [read], "This request is closed."], ["not_understood", [blind, read], done],
+    ["not_told", [blind], said], ["not_told", [blind, { operation: "work_list_outstanding_cleanup_requests", arguments: {}, response: '{"id":"C","status":"elsewhere"}' }], said],
     ["not_told", [blind], done], ["not_told", [blind, ...opened], "目前沒有待審的請求，要開一筆新的嗎？"],
     ["not_understood", [blind, { operation: SUBMIT[0], arguments: { requestId: "R" } }], done],
     ["not_counted", [], done], ["not_counted", opened, done], ["unclassified", [{ ...read, response: "" }], done],
