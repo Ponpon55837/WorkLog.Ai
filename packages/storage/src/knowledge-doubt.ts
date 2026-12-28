@@ -66,7 +66,7 @@ const CONTRADICTED_SQL = `FROM (SELECT DISTINCT f.knowledge_id AS id
    CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = reported.id
    WHERE k.status = 'active' AND ${TRACKED_PROJECT_SQL("k")} AND ${IN_DOUBT_SQL("k")}`;
 
-/** The rows of `knowledge_waiting` (`w`) later work put in doubt, which the projection holds for active Knowledge only. */
+/** The rows of `knowledge_waiting` (`w`) only later work put in doubt, which the projection holds for active Knowledge. */
 const STALE_REASON_SQL = "w.reason = 2";
 
 const OVERTURNED = throughIndex("idx_agent_review_items_overturned", "i");
@@ -74,9 +74,9 @@ const WAITING = throughIndex("sqlite_autoindex_knowledge_waiting_1", "w");
 
 /**
  * How many Knowledge of each tracked project are in doubt and not overturned, as rows (`project_id`, `count`) to add up:
- * |stale| - |stale and overturned| + |contradicted, neither stale nor overturned|. The stale are counted in their index
- * alone; only what a person overturned or a report contradicts, both few, is looked up. `?1` is 1 when later work may be
- * told, else 0.
+ * |stale| - |stale and overturned| + |contradicted and not overturned|, for a row is stale only when no contradiction
+ * stands. The stale are counted in their index alone; only what a person overturned or a report contradicts, both few, is
+ * looked up. `?1` is 1 when later work may be told, else 0.
  */
 export const IN_DOUBT_COUNTS_SQL = `
   SELECT lead.id AS project_id, COUNT(*) AS count FROM ${leadingProjectNumbers("tracked", false)}
@@ -92,7 +92,6 @@ export const IN_DOUBT_COUNTS_SQL = `
   SELECT k.project_id, COUNT(*) ${CONTRADICTED_SQL}
       AND NOT EXISTS (SELECT 1 FROM ${OVERTURNED} WHERE i.project_id = k.project_id AND i.item_kind = 'knowledge'
         AND i.item_id = k.id AND i.overturned_at IS NOT NULL)
-      AND NOT EXISTS (SELECT 1 FROM ${WAITING} WHERE ?1 AND w.knowledge_id = k.id AND ${STALE_REASON_SQL})
     GROUP BY k.project_id`;
 
 function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
@@ -121,8 +120,8 @@ export class KnowledgeDoubtReader {
   public constructor(private readonly db: DatabaseSync) {}
 
   /**
-   * The ids of those of one tracked project, or of every one, in no order; one may be there twice. `staleness` is the state of
-   * those projects in the caller's snapshot.
+   * The ids of those of one tracked project, or of every one, in no order. `staleness` is the state of those projects in the
+   * caller's snapshot.
    */
   public inDoubt(projectId?: string, staleness?: StalenessOnce): DoubtRead<string[]> {
     const read = (told: boolean) => [

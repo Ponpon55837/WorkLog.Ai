@@ -222,6 +222,39 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     expect(fixture.store.listAgentReviewPending()).toMatchObject({ projects: [{ knowledgeCount: listed.length }] });
   });
 
+  it("counts a Knowledge in doubt for two reasons once, and none that a person overturned", () => {
+    const fixture = setup();
+    const inDoubt = (state: string) => {
+      const both = staleKnowledge(fixture, `${state}-both`);
+      const contradicted = fixture.record(`${state}-contradicted`, [`src/${state}-contradicted/**`]);
+      return { stale: staleKnowledge(fixture, `${state}-stale`), both, contradicted };
+    };
+    const open = inDoubt("open");
+    const overturned = inDoubt("overturned");
+    fixture.finalize("contradicting", [], {
+      contradictedKnowledgeIds: [open.both, open.contradicted, overturned.both, overturned.contradicted],
+    });
+    const first = fixture.open();
+    const ids = Object.values(overturned);
+    fixture.submit(
+      first.id,
+      ids.map((id) => verdict(id, "confirm")),
+    );
+    fixture.store.cancelAgentReviewRequest(first.id);
+    // Confirmed again after newer work: both of its confirmations are overturned, and it is still one Knowledge.
+    fixture.finalize("touch-again", ["src/overturned-stale/file.ts"]);
+    const second = fixture.open("review-2");
+    fixture.submit(second.id, [verdict(overturned.stale, "confirm")], "submit-2");
+    fixture.store.cancelAgentReviewRequest(second.id);
+    for (const id of [...ids, overturned.stale])
+      expect(fixture.overturn(id)).toMatchObject({ outcome: "agent_review_overturned" });
+
+    expect(fixture.store.listAgentReviewPending()).toMatchObject({ projects: [{ knowledgeCount: 3 }] });
+    const next = fixture.open("review-3");
+    const listed = fixture.context(next.id).items.map((item) => item.id);
+    expect(listed.sort()).toEqual(Object.values(open).sort());
+  });
+
   it("answers agent_review_not_needed when only broad Sessions touched the Knowledge", () => {
     const fixture = setup();
     fixture.record("broad", ["src/broad/**"]);
