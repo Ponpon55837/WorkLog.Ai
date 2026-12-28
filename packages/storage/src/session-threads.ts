@@ -245,6 +245,16 @@ function workspaceOf(checkout: string | undefined): ThreadWorkspace {
   return checkout === "main" ? { kind: "main" } : { kind: "worktree", name: checkout.slice("linked:".length) };
 }
 
+/** How soon a member between a thread's two ends is shown: the lowest first. */
+function layerOf(
+  member: { owes: boolean } & Pick<ThreadMember, "rejectedDecisionCount" | "continuedByCount" | "knowledgeCount">,
+): ThreadMember["layer"] {
+  if (member.owes) return 1;
+  if (member.rejectedDecisionCount > 0) return 2;
+  if (member.continuedByCount >= 2) return 3;
+  return member.knowledgeCount > 0 ? 4 : 9;
+}
+
 /** A visible member with its facts and layer; `isEnd`: the thread's first or latest. */
 function memberOf(
   walk: ThreadWalk,
@@ -260,18 +270,6 @@ function memberOf(
   const rejectedDecisionCount = facts.rejectedDecisions.get(node.id) ?? 0;
   const continuedByCount = explored.continuedBy.get(node.id) ?? 0;
   const knowledgeCount = facts.knowledge.get(node.id) ?? 0;
-  const owes = OWED_VERIFICATION.has(status ?? "") || pendingDecisionCount > 0 || openItemCount > 0;
-  const layer = isEnd
-    ? 0
-    : owes
-      ? 1
-      : rejectedDecisionCount > 0
-        ? 2
-        : continuedByCount >= 2
-          ? 3
-          : knowledgeCount > 0
-            ? 4
-            : 9;
   // A member's upstream was read on the way to it; a meter that ran out leaves the list short, which `atLeast` says.
   const upstream = walk.upstream(node.id);
   // Gaps are the latest member's alone, and in the owed list they follow its verification.
@@ -283,7 +281,14 @@ function memberOf(
     projectId: node.projectId,
     projectName: node.projectName,
     verificationStatus: status ?? "not_supplied",
-    layer,
+    layer: isEnd
+      ? 0
+      : layerOf({
+          owes: OWED_VERIFICATION.has(status ?? "") || pendingDecisionCount > 0 || openItemCount > 0,
+          rejectedDecisionCount,
+          continuedByCount,
+          knowledgeCount,
+        }),
     openItemCount,
     pendingDecisionCount,
     ...(gapsAreCut ? { gapCount } : {}),
