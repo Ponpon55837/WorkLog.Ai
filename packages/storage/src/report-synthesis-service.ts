@@ -1124,11 +1124,12 @@ export class ReportSynthesisService {
     });
   }
 
-  public getReportSummaryById(summaryId: string): ReportSummary | undefined {
+  /** `current` holds the current version of the report's group, from a caller whose snapshot has read it. */
+  public getReportSummaryById(summaryId: string, current?: ReadonlySet<string>): ReportSummary | undefined {
     const row = this.db
       .prepare(`${SUMMARY_BY_ID} AND (s.project_id IS NULL OR p.status = 'tracked')`)
       .get(summaryId) as ReportSummaryRow | undefined;
-    return row ? toReportSummary(row, this.currentOfGroups([row]).has(row.id)) : undefined;
+    return row ? toReportSummary(row, (current ?? this.currentOfGroups([row])).has(row.id)) : undefined;
   }
 
   public listReportSummaries(options: ReportSummaryQuery = {}): ReportSummaryQueryResult {

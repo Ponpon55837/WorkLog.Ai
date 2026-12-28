@@ -2322,14 +2322,16 @@ export class WorkIntelligenceStore {
   }
 
   public getSessionVoidImpact(sessionId: string, budget?: VoidImpactBudget): SessionVoidImpactResult {
-    const reports = new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id));
+    const reports = new ReportPresentationService(this.db, (id, current) =>
+      this.reportSynthesis.getReportSummaryById(id, current),
+    );
     return readSessionVoidImpact(
       this.db,
       {
         writeAdmission: (id) => this.sessionRecords.writeAdmission(id),
         getSessionById: (id) => this.getSessionById(id),
         pagesCitingSessions: (projectId, ids) => this.knowledgePages.pagesCitingSessions(projectId, ids),
-        reportBase: (id) => reports.base(id),
+        reportBase: (id, current) => reports.base(id, current),
       },
       sessionId,
       budget,

@@ -143,9 +143,10 @@ function citingReports(
   };
 }
 
-function visibleTitle(reportBase: VoidImpactDependencies["reportBase"], summaryId: string): string | undefined {
+/** `headId`: the current version of its group. */
+function visibleTitle(reportBase: VoidImpactDependencies["reportBase"], headId: string): string | undefined {
   try {
-    return reportBase(summaryId).summary.title;
+    return reportBase(headId, new Set([headId])).summary.title;
   } catch (error) {
     if (error instanceof ReportPresentationError) return undefined;
     throw error;

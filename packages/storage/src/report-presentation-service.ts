@@ -39,11 +39,17 @@ export class ReportPresentationError extends Error {
 export class ReportPresentationService {
   public constructor(
     private readonly db: DatabaseSync,
-    private readonly summaries: (summaryId: string) => ReportSummary | undefined,
+    private readonly summaries: (summaryId: string, current?: ReadonlySet<string>) => ReportSummary | undefined,
   ) {}
 
-  /** The report as stored and masked, and its sources as they are now: a missing report and an unreadable one are refused apart. */
-  public base(summaryId: string): { summary: ReportSummary; sources: ReportSourceNotice[] } {
+  /**
+   * The report as stored and masked, and its sources as they are now: a missing report and an unreadable one are refused apart.
+   * `current` is that of `ReportSynthesisService.getReportSummaryById`.
+   */
+  public base(
+    summaryId: string,
+    current?: ReadonlySet<string>,
+  ): { summary: ReportSummary; sources: ReportSourceNotice[] } {
     const row = this.db
       .prepare(
         `SELECT s.id,s.request_id,s.project_id,s.source_session_ids_json
@@ -64,7 +70,7 @@ export class ReportPresentationService {
     // A source of another project is no report of this one.
     if (row.project_id !== null && rows.some((source) => source.here && source.project_id !== row.project_id))
       throw new ReportPresentationError("not_found");
-    const summary = this.summaries(summaryId);
+    const summary = this.summaries(summaryId, current);
     if (!summary) throw new ReportPresentationError("not_found");
     // The read shape, without the input's lengths: masking may have lengthened what was saved within them.
     const allowed = new Set(ids);

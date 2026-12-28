@@ -1,5 +1,5 @@
 {
-  "most": 23,
+  "most": 21,
   "scale": {
     "recall": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
@@ -19,10 +19,6 @@
     },
     "getContext": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
-    },
-    "getSessionVoidImpact": {
-      "packages/storage/src/report-versions.ts#readReportGroup:73182b2bf1": 1,
-      "packages/storage/src/report-versions.ts#readReportGroup:a69259740d": 1
     },
     "recall": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
