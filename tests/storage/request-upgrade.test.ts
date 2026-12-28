@@ -6,7 +6,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataRow, ProjectDataTable } from "../../packages/core/src/index.js";
 import { completeFileRequests } from "../../packages/storage/src/request-merge.js";
-import type { RequestTable } from "../../packages/storage/src/request-statuses.js";
+import type { RequestTable } from "../../packages/core/src/index.js";
 import { schemaMigrationSql } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 

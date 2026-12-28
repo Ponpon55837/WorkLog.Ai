@@ -1,3 +1,4 @@
+import { requestStatuses } from "./request-statuses.js";
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
@@ -14,6 +15,7 @@ export * from "./bounded-text.js";
 export * from "./json-width.js";
 export * from "./file-history.js";
 export * from "./instant.js";
+export * from "./request-statuses.js";
 export * from "./keyset-cursor.js";
 export * from "./knowledge-page-limits.js";
 export * from "./list-search-terms.js";
@@ -1744,17 +1746,11 @@ export type WorkReportPeriod = (typeof WORK_REPORT_PERIODS)[number];
 export type ReportTrendGranularity = "day" | "month";
 export const REPORT_EXPORT_FORMATS = ["json", "markdown"] as const;
 export type ReportExportFormat = (typeof REPORT_EXPORT_FORMATS)[number];
-export const REPORT_SYNTHESIS_STATUSES = ["pending", "processing", "completed", "failed", "cancelled"] as const;
+export const REPORT_SYNTHESIS_STATUSES = requestStatuses("report_synthesis_requests");
 export type ReportSynthesisStatus = (typeof REPORT_SYNTHESIS_STATUSES)[number];
 export const REPORT_SYNTHESIS_SCOPE_TYPES = ["all", "project"] as const;
 export type ReportSynthesisScopeType = (typeof REPORT_SYNTHESIS_SCOPE_TYPES)[number];
-export const METADATA_BACKFILL_REQUEST_STATUSES = [
-  "pending",
-  "processing",
-  "completed",
-  "failed",
-  "cancelled",
-] as const;
+export const METADATA_BACKFILL_REQUEST_STATUSES = requestStatuses("metadata_backfill_requests");
 export type MetadataBackfillRequestStatus = (typeof METADATA_BACKFILL_REQUEST_STATUSES)[number];
 export const METADATA_BACKFILL_SCOPE_TYPES = ["all", "project"] as const;
 export type MetadataBackfillScopeType = (typeof METADATA_BACKFILL_SCOPE_TYPES)[number];
@@ -3260,13 +3256,7 @@ export interface DecisionDigest {
 export type RelevantDecisionDigest = Omit<DecisionDigest, "sessionTitle" | "completedAt"> &
   Partial<Pick<DecisionDigest, "sessionTitle" | "completedAt">>;
 
-export const KNOWLEDGE_CANDIDATE_REQUEST_STATUSES = [
-  "pending",
-  "processing",
-  "completed",
-  "failed",
-  "cancelled",
-] as const;
+export const KNOWLEDGE_CANDIDATE_REQUEST_STATUSES = requestStatuses("knowledge_candidate_requests");
 export type KnowledgeCandidateRequestStatus = (typeof KNOWLEDGE_CANDIDATE_REQUEST_STATUSES)[number];
 export type KnowledgeCandidateStatus = "proposed" | "accepted" | "rejected";
 
@@ -4242,7 +4232,7 @@ export interface RecallInput extends DateRange {
   types?: Array<"session" | "knowledge">;
 }
 
-export const OUTSTANDING_CLEANUP_REQUEST_STATUSES = ["pending", "awaiting_review", "completed", "cancelled"] as const;
+export const OUTSTANDING_CLEANUP_REQUEST_STATUSES = requestStatuses("outstanding_cleanup_requests");
 export type OutstandingCleanupRequestStatus = (typeof OUTSTANDING_CLEANUP_REQUEST_STATUSES)[number];
 export const OUTSTANDING_CLEANUP_PROPOSAL_STATUSES = ["pending", "accepted", "rejected"] as const;
 export type OutstandingCleanupProposalStatus = (typeof OUTSTANDING_CLEANUP_PROPOSAL_STATUSES)[number];
@@ -4481,7 +4471,7 @@ export type CancelOutstandingCleanupRequestResult =
   | { outcome: "outstanding_cleanup_request_cancelled"; request: OutstandingCleanupRequest; duplicate: boolean }
   | OutstandingCleanupFailure;
 
-export const AGENT_REVIEW_REQUEST_STATUSES = ["pending", "processing", "completed", "failed", "cancelled"] as const;
+export const AGENT_REVIEW_REQUEST_STATUSES = requestStatuses("agent_review_requests");
 export type AgentReviewRequestStatus = (typeof AGENT_REVIEW_REQUEST_STATUSES)[number];
 /** Every kind of item an Agent review holds; `agent_review_request_items.item_kind` allows exactly these. */
 export const AGENT_REVIEW_ITEM_KINDS = ["decision", "candidate", "knowledge"] as const;

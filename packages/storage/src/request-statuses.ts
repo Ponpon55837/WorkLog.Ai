@@ -1,21 +1,13 @@
-/** Which requests are open. It imports nothing: the worker that writes a backup reads it too. */
-export type RequestTable =
-  | "metadata_backfill_requests"
-  | "agent_review_requests"
-  | "outstanding_cleanup_requests"
-  | "knowledge_candidate_requests"
-  | "report_synthesis_requests";
+/** The open requests of each table (level 0 in `REQUEST_STATUS_LEVELS`) and their SQL. */
+import { openRequestStatuses, type RequestTable } from "@work-intelligence/core";
 
-/**
- * The statuses of level 0 (`request-merge.ts`), the open ones. The partial indexes in database-schema.ts repeat them as literals, which a test
- * compares.
- */
+/** The partial indexes in database-schema.ts repeat them as literals, which a test compares. */
 export const OPEN_STATUSES: Record<RequestTable, readonly string[]> = {
-  metadata_backfill_requests: ["pending", "processing"],
-  agent_review_requests: ["pending", "processing", "failed"],
-  outstanding_cleanup_requests: ["pending", "awaiting_review"],
-  knowledge_candidate_requests: ["pending", "processing", "failed"],
-  report_synthesis_requests: ["pending", "processing"],
+  metadata_backfill_requests: openRequestStatuses("metadata_backfill_requests"),
+  agent_review_requests: openRequestStatuses("agent_review_requests"),
+  outstanding_cleanup_requests: openRequestStatuses("outstanding_cleanup_requests"),
+  knowledge_candidate_requests: openRequestStatuses("knowledge_candidate_requests"),
+  report_synthesis_requests: openRequestStatuses("report_synthesis_requests"),
 };
 
 /** A table's open statuses as the list of an `IN`. */
