@@ -34,6 +34,10 @@ const EXAMPLES: Record<string, { refused: string[]; accepted: string[] }> = {
       `insert("projects", { id, root_path: canonicalizeProjectRoot(\`/p/\${id}\`) });`,
     ],
   },
+  "a folder is resolved by the file system": {
+    refused: [`const root = realpathSync(mkdtempSync(join(tmpdir(), "a-")));`, `const real = realpathSync(root);`],
+    accepted: [`const root = realpathSync.native(mkdtempSync(join(tmpdir(), "a-")));`],
+  },
 };
 
 describe.each(Object.entries(EXAMPLES))("%s", (_rule, { refused, accepted }) => {

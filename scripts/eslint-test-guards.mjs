@@ -23,4 +23,10 @@ export const projectRowGuards = [
   },
 ];
 
-export const portabilityGuards = [];
+export const portabilityGuards = [
+  {
+    // The JavaScript one keeps a Windows 8.3 short name (RUNNER~1), so a folder under it has two names.
+    selector: "CallExpression[callee.name='realpathSync']",
+    message: "Use realpathSync.native: only it gives a Windows folder its long name, as the product sees it.",
+  },
+];
