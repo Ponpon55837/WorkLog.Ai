@@ -22,7 +22,7 @@ interface Kind {
 }
 interface Answer {
   outcome: string;
-  request?: { id: string; status: string };
+  request?: { id?: string; status: string };
   reason?: string;
 }
 
@@ -110,8 +110,9 @@ function addProject(store: WorkIntelligenceStore, name: string) {
 function copy(store: WorkIntelligenceStore, kind: Kind, requestId: string, id: string, status: string, at: string) {
   const db = databaseOf(store);
   const row = db.prepare(`SELECT * FROM ${kind.table} WHERE id = ?`).get(requestId) as object;
-  const key = "idempotency_key" in row ? { idempotency_key: id } : {};
-  insertShared(db, kind.table, [row], { id, status, requested_at: at, ...key });
+  const columns: Record<string, string> = { id, status, requested_at: at };
+  if ("idempotency_key" in row) columns.idempotency_key = id;
+  insertShared(db, kind.table, [row], columns);
 }
 
 function set(store: WorkIntelligenceStore, kind: Kind, requestId: string, status: string, at = EARLIER) {
