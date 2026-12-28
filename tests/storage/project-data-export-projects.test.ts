@@ -274,6 +274,9 @@ describe("the counts of every project", () => {
     grow(4, 44);
     const after = read();
     expect(after.result).toEqual(before.result);
-    expect(after.reads.map(({ vmSteps }) => vmSteps)).toEqual(before.reads.map(({ vmSteps }) => vmSteps));
+    // Ids are random, and a walk ends a step early at the last key of its index: a constant, where a row each is 40.
+    expect(after.reads).toHaveLength(before.reads.length);
+    for (const [index, { sql, vmSteps }] of after.reads.entries())
+      expect(Math.abs((vmSteps ?? 0) - (before.reads[index]!.vmSteps ?? 0)), sql).toBeLessThanOrEqual(4);
   });
 });
