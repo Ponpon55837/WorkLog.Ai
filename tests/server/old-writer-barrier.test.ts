@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -275,6 +275,32 @@ async function callMcpFinalize(
   const result = answer.result as { isError?: boolean; content: Array<{ text: string }> };
   return { isError: result.isError === true, payload: JSON.parse(result.content[0]?.text ?? "null") };
 }
+
+describe("the sandbox of the old writer barrier", () => {
+  it("has stopped only once what its children started has ended too", async () => {
+    const sandbox = createSandbox();
+    const outlives = join(sandbox.root, "outlives.mjs");
+    const lastWords = join(sandbox.root, "last-words");
+    writeFileSync(
+      outlives,
+      `import { writeFileSync } from "node:fs";
+process.on("disconnect", () => setTimeout(() => (writeFileSync(${JSON.stringify(lastWords)}, ""), process.exit(0)), 700));
+process.send("ready");
+`,
+    );
+    const starts = join(sandbox.root, "starts.mjs");
+    writeFileSync(
+      starts,
+      `import { fork } from "node:child_process";
+const outlives = fork(${JSON.stringify(outlives)}, [], { stdio: ["ignore", "inherit", "pipe", "ipc"], execArgv: [] });
+outlives.once("message", () => process.send({ type: "started" }));
+`,
+    );
+    await sandbox.spawnIpc(starts).waitFor("started");
+    await sandbox.stopAll();
+    expect(existsSync(lastWords)).toBe(true);
+  });
+});
 
 describe("old writer barrier (DT-04, design R4 section 10.4)", () => {
   it("1. long-lived MCP server over stdio refuses a write after another process migrated the database", async () => {
