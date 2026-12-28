@@ -135,19 +135,32 @@ function citedFileColumns(
     .all(idListJson(ids), projectId) as unknown as Array<SessionFileColumns & { voided_at: string | null }>;
 }
 
+/** The bases of several contents of a project's page in one snapshot: a source that more than one cites is read once. */
+export function pageBasisReader(
+  db: DatabaseSync,
+  projectId: string,
+): (sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[]) => PageBasis {
+  const files = new Map<string, ReadonlySet<string> | undefined>();
+  const linked = new Map<string, string[]>();
+  return (sections) => {
+    const unread = sorted(sections.flatMap((section) => section.sourceSessionIds)).filter((id) => !files.has(id));
+    for (const id of unread) files.set(id, undefined);
+    for (const row of citedFileColumns(db, projectId, unread)) files.set(row.id, citedSessionFiles(row));
+    for (const [id, others] of readLinkedSessions(db, unread)) linked.set(id, others);
+    return pageBasis(
+      sections,
+      (id) => files.get(id),
+      (id) => linked.get(id) ?? [],
+    );
+  };
+}
+
 export function readPageBasis(
   db: DatabaseSync,
   projectId: string,
   sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[],
 ): PageBasis {
-  const cited = sorted(sections.flatMap((section) => section.sourceSessionIds));
-  const files = new Map(citedFileColumns(db, projectId, cited).map((row) => [row.id, citedSessionFiles(row)]));
-  const linked = readLinkedSessions(db, cited);
-  return pageBasis(
-    sections,
-    (id) => files.get(id),
-    (id) => linked.get(id) ?? [],
-  );
+  return pageBasisReader(db, projectId)(sections);
 }
 
 export function serializeBasis({ lack, cited, files, linked, h, w }: ReviewBasis): string {

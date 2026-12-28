@@ -1,5 +1,5 @@
 {
-  "most": 43,
+  "most": 36,
   "scale": {
     "getAttention": {
       "packages/storage/src/projector/projector.ts#projectionStanding:aaf54b56c5": 1
@@ -48,11 +48,6 @@
       "packages/storage/src/project-repository.ts#ProjectRepository.getById:b6acedf26e": 1,
       "packages/storage/src/project-repository.ts#ProjectRepository.readByRootPath:7d0797422e": 1
     },
-    "markKnowledgePageChecked": {
-      "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 1,
-      "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 1,
-      "packages/storage/src/session-receipt.ts#currentDataRevision:98168d3107": 1
-    },
     "recall": {
       "packages/storage/src/search-repository.ts#SearchRepository.pathContexts:779fb63153": 1
     },
@@ -61,11 +56,6 @@
       "packages/storage/src/projector/knowledge-page-state.ts#citedSessions:906575d5ec": 2,
       "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 2,
       "packages/storage/src/session-receipt.ts#currentDataRevision:98168d3107": 2
-    },
-    "saveKnowledgePage": {
-      "packages/storage/src/knowledge-page-progress.ts#citedFileColumns:6492ea996c": 1,
-      "packages/storage/src/query/link-candidates.ts#linkedSessionRows:763bef0657": 1,
-      "packages/storage/src/session-receipt.ts#currentDataRevision:98168d3107": 1
     },
     "searchKnowledge": {
       "packages/storage/src/project-repository.ts#ProjectRepository.readByRootPath:7d0797422e": 1,
@@ -80,9 +70,6 @@
     },
     "updateAttentionPreference": {
       "packages/storage/src/attention-items.ts#Overturnable.counting:5913ee97c3": 1
-    },
-    "updateKnowledgePage": {
-      "packages/storage/src/knowledge-page-service.ts#KnowledgePageService.findPageById:d69d95c468": 1
     }
   }
 }
