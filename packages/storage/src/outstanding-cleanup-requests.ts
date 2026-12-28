@@ -3,6 +3,7 @@ import {
   KEYSET_CURSOR_SHAPES,
   type OutstandingCleanupRequest,
   type OutstandingCleanupRequestStatus,
+  isWorkableStatus,
 } from "@work-intelligence/core";
 import { CLEANUP_REQUESTS_PAGE_LIMIT } from "@work-intelligence/schema";
 import { throughIndex } from "./database-schema.js";
@@ -16,7 +17,7 @@ import {
 } from "./query/keyset.js";
 import { PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
-import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
+import { openStatusSql } from "./request-statuses.js";
 
 export type RequestRow = {
   id: string;
@@ -78,7 +79,7 @@ export function listedRequestsOf(status: OutstandingCleanupRequestStatus | undef
   select: string;
   terms: string;
 } {
-  const open = status !== undefined && OPEN_STATUSES.outstanding_cleanup_requests.includes(status);
+  const open = status !== undefined && isWorkableStatus("outstanding_cleanup_requests", status);
   const from = open ? OPEN_CLEANUP_REQUESTS : LISTED_REQUESTS;
   return {
     from,

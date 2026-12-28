@@ -27,6 +27,18 @@ export function requestStatusLevel(table: RequestTable, status: string): Request
   return levels[status];
 }
 
+export const isWorkableLevel = (level: RequestStatusLevel): boolean => level === 0;
+/** What the request names counts as done or being done. */
+export const isCoveringLevel = (level: RequestStatusLevel): boolean => level === 0 || level === 2;
+/** Whether having asked paces the next reminder. */
+export const isPacingLevel = (level: RequestStatusLevel): boolean => level >= 0;
+
+/** False for a status the table does not hold. Only a workable request can be claimed, submitted to or cancelled. */
+export function isWorkableStatus(table: RequestTable, status: string): boolean {
+  const level = requestStatusLevel(table, status);
+  return level !== undefined && isWorkableLevel(level);
+}
+
 /** A table's statuses, or those whose level is accepted. */
 export function requestStatuses<Table extends RequestTable>(
   table: Table,
@@ -39,5 +51,5 @@ export function requestStatuses<Table extends RequestTable>(
 
 /** The statuses of level 0. */
 export function openRequestStatuses<Table extends RequestTable>(table: Table): StatusOf<Table>[] {
-  return requestStatuses(table, (level) => level === 0);
+  return requestStatuses(table, isWorkableLevel);
 }

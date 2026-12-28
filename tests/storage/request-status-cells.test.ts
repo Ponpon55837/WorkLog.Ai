@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REQUEST_STATUS_LEVELS, requestStatusLevel } from "../../packages/core/src/index.js";
 import { loadUncoveredBacklogSessions } from "../../packages/storage/src/knowledge-candidate-backlog.js";
 import { dropOpenRequests, mergeOutcome } from "../../packages/storage/src/request-merge.js";
 import { SessionDeletionError } from "../../packages/storage/src/index.js";
@@ -17,6 +18,8 @@ const TABLES = {
   report_synthesis_requests: ["pending", "processing", "completed", "failed", "cancelled"],
 } as const;
 type Table = keyof typeof TABLES;
+
+const CLAIMED = ["agent_review_requests", "outstanding_cleanup_requests", "knowledge_candidate_requests"] as const;
 
 const AT = "2030-01-01T00:00:00.000Z";
 const undo: Array<() => void> = [];
@@ -96,6 +99,12 @@ const CANCEL: Record<Table, (w: World) => Answer> = {
   outstanding_cleanup_requests: (w) => w.store.cancelOutstandingCleanupRequest("r"),
   knowledge_candidate_requests: (w) => w.store.cancelKnowledgeCandidateRequest("r"),
   report_synthesis_requests: (w) => w.store.cancelReportSynthesisRequest("r"),
+};
+
+const CLAIM: Record<(typeof CLAIMED)[number], (w: World) => unknown> = {
+  agent_review_requests: (w) => w.store.getAgentReviewContext({ requestId: "r" }),
+  outstanding_cleanup_requests: (w) => w.store.getOutstandingCleanupContext({ requestId: "r" }),
+  knowledge_candidate_requests: (w) => w.store.getKnowledgeCandidateContext({ requestId: "r" }),
 };
 
 /** `cancel`: the answer, then the status it left. */
@@ -338,5 +347,41 @@ describe("what each request status can still do", () => {
         },
       }
     `);
+  });
+});
+
+// A status added to the table as work going on elsewhere must not be read as open, as ended or as covering.
+describe("a status of level -1", () => {
+  const added = CLAIMED;
+  const levelsOf = (table: Table) => REQUEST_STATUS_LEVELS[table] as Record<string, number>;
+
+  beforeEach(() => {
+    for (const table of added) levelsOf(table).elsewhere = -1;
+  });
+  afterEach(() => {
+    for (const table of added) delete levelsOf(table).elsewhere;
+  });
+
+  it.each(added)("%s: cannot be cancelled, has not ended and is not workable to a merge", (table) => {
+    expect(cancelCell(table, "elsewhere")).toMatch(/(rejected|not_open) -> elsewhere$/);
+    expect(requestStatusLevel(table, "elsewhere")).toBe(-1);
+    expect(mergeCell(table, "elsewhere")).toBe(`carried; loses to ${TABLES[table].join(",")}`);
+  });
+
+  it("claims nothing", () => {
+    for (const table of added) {
+      const w = world();
+      request(w, table, "elsewhere");
+      CLAIM[table](w);
+      expect(statusOfR(w, table), table).toBe("elsewhere");
+    }
+  });
+
+  it("covers no Session and paces no reminder", () => {
+    expect(coveredCell("elsewhere")).toBe("false/false; open false; asked never");
+  });
+
+  it("blocks no deletion", () => {
+    expect(deletionCell("elsewhere")).toBe("deleted");
   });
 });

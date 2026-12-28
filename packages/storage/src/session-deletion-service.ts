@@ -9,6 +9,7 @@ import { deletePermanently } from "./projector/maintenance.js";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
 import { throughIndex } from "./database-schema.js";
+import { uncoveringStatusSql } from "./request-statuses.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { openRequestHolding, type ItemRequestKind } from "./request-settlement.js";
@@ -192,7 +193,7 @@ export class SessionDeletionService {
            ON ri.id = p.request_item_id
          WHERE e.session_id = ? AND e.project_id = ?
            AND p.review_status = 'pending'
-           AND r.status <> 'cancelled'
+           AND r.status NOT IN ${uncoveringStatusSql("outstanding_cleanup_requests")}
            AND ri.source_session_id <> e.session_id
          LIMIT 1`,
       )

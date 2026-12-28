@@ -3,6 +3,7 @@ import { throughIndex } from "./database-schema.js";
 import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { CONTINUES_FAILED_LINK_SQL, INBOUND_LINK_COUNT_SQL } from "./query/link-candidates.js";
 import { perTrackedProject } from "./query/single-candidate.js";
+import { uncoveringStatusSql } from "./request-statuses.js";
 
 /** @internal test-only */
 export const BACKLOG_SCORE_WEIGHTS = {
@@ -130,7 +131,7 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
        FROM ${projectId ? throughIndex("idx_sessions_project_voided_completed", "s") : perTrackedProject("idx_sessions_project_voided_completed", "s")}
        WHERE ${projectId ? "s.project_id = ? AND" : ""} s.voided_at IS NULL
          AND s.id NOT IN (
-           SELECT j.value FROM ${requests} r.status <> 'cancelled'
+           SELECT j.value FROM ${requests} r.status NOT IN ${uncoveringStatusSql("knowledge_candidate_requests")}
              AND j.value IS NOT NULL
          )`,
     )

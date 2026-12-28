@@ -30,7 +30,7 @@ import type {
   UpdateSessionMetadataResult,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import { KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
+import { KEYSET_CURSOR_SHAPES, isWorkableStatus } from "@work-intelligence/core";
 import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
@@ -655,7 +655,7 @@ export class MetadataBackfillService {
       if (request.status === "cancelled") {
         return { outcome: "metadata_backfill_request_cancelled", duplicate: true, request };
       }
-      if (request.status !== "pending" && request.status !== "processing") {
+      if (!isWorkableStatus("metadata_backfill_requests", request.status)) {
         return {
           outcome: "metadata_backfill_cancel_rejected",
           requestId,

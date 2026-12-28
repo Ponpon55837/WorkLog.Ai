@@ -36,6 +36,7 @@ import {
   serializedLength,
   widestCompleteness,
   type Completeness,
+  isWorkableStatus,
 } from "@work-intelligence/core";
 import { CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT, CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
@@ -903,8 +904,9 @@ export class OutstandingCleanupService {
     return writeAdmitted(this.db, admit, UNDER_LOCK, (): CancelOutstandingCleanupRequestResult => {
       const current = this.request(request.id);
       if (!current) return { outcome: "not_found", requestId };
-      if (current.status === "completed") return { outcome: "rejected", reason: "request_closed" };
       const duplicate = current.status === "cancelled";
+      if (!duplicate && !isWorkableStatus("outstanding_cleanup_requests", current.status))
+        return { outcome: "rejected", reason: "request_closed" };
       if (!duplicate)
         this.db
           .prepare("UPDATE outstanding_cleanup_requests SET status = 'cancelled', completed_at = ? WHERE id = ?")
