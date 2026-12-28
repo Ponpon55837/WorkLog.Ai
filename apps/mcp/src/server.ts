@@ -542,24 +542,30 @@ type CleanupContext = Extract<
 const CLEANUP_ID_WIDTH = 202;
 
 /** An imported id can be wider than an answer, and a cut one names another record: such an id is marked instead. */
+function markedCleanupRow<Row extends { id: string }>({ id, ...rest }: Row) {
+  return { ...answerId("id", id, CLEANUP_ID_WIDTH), ...rest };
+}
+
+function markedCleanupRequest({ projectId, ...request }: CleanupContext["request"]) {
+  return { ...markedCleanupRow(request), ...answerId("projectId", projectId, CLEANUP_ID_WIDTH) };
+}
+
 function markWideIds(context: CleanupContext): CleanupContext {
-  const marked = <Row extends { id: string }>({ id, ...rest }: Row) => ({
-    ...answerId("id", id, CLEANUP_ID_WIDTH),
-    ...rest,
-  });
   const { request, items, sessions, completedAfterRequest } = context;
-  const { projectId, ...restRequest } = request;
   return {
     ...context,
-    request: { ...marked(restRequest), ...answerId("projectId", projectId, CLEANUP_ID_WIDTH) },
+    request: markedCleanupRequest(request),
     items: items.map(({ sourceSessionId, ...item }) => ({
-      ...marked(item),
+      ...markedCleanupRow(item),
       ...answerId("sourceSessionId", sourceSessionId, CLEANUP_ID_WIDTH),
     })),
-    sessions: sessions.map(marked),
+    sessions: sessions.map(markedCleanupRow),
     ...(completedAfterRequest
       ? {
-          completedAfterRequest: { ...completedAfterRequest, sessions: completedAfterRequest.sessions.map(marked) },
+          completedAfterRequest: {
+            ...completedAfterRequest,
+            sessions: completedAfterRequest.sessions.map(markedCleanupRow),
+          },
         }
       : {}),
     // The marked form keeps every other field; only an id's key is replaced.
@@ -1133,7 +1139,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_outstanding_cleanup_context", {
     title: "Read outstanding cleanup evidence context",
     description:
-      "Read a tracked request's fixed pending-item snapshot (pass requestId, or projectRoot for the project's open request; no_open_request when none is open), then the later nonvoided finalized Session pointers that can be its evidence. Each page is filled up to the answer's size (about 24,000 characters), items in snapshot order first, then Sessions newest first, so its counts vary. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once; the Sessions are a live list read as of each page. They hold Sessions completed/created no later than requestedAt and after the earliest item's source, so they may be newer than only some items; validate each item's actual source date. The first page (no cursor) also carries completedAfterRequest { total, sessions } (at most 10 newest, only id, title and completedAt): Sessions completed after the request, which are valid evidence too but are not in the paged list; read them with work_get_session before citing one. truncated fields expose shortened text; read full source Sessions with work_get_session. Stale items stay identifiable and must not get guessed proposals; an examined item without a verdict may still get one later when the evidence is there. This read never claims or changes a request. " +
+      "Read a tracked request's fixed pending-item snapshot (pass requestId, or projectRoot for the project's open request, else its newest one if in progress elsewhere; request_not_open tells why it cannot be worked, no_open_request that neither exists), then the later nonvoided finalized Session pointers that can be its evidence. Each page is filled up to the answer's size (about 24,000 characters), items in snapshot order first, then Sessions newest first, so its counts vary. Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once; the Sessions are a live list read as of each page. They hold Sessions completed/created no later than requestedAt and after the earliest item's source, so they may be newer than only some items; validate each item's actual source date. The first page (no cursor) also carries completedAfterRequest { total, sessions } (at most 10 newest, only id, title and completedAt): Sessions completed after the request, which are valid evidence too but are not in the paged list; read them with work_get_session before citing one. truncated fields expose shortened text; read full source Sessions with work_get_session. Stale items stay identifiable and must not get guessed proposals; an examined item without a verdict may still get one later when the evidence is there. This read never claims or changes a request. " +
       outstandingCleanupContract,
     inputShape: outstandingCleanupContextQuerySchemaBase.shape,
     schema: outstandingCleanupContextQuerySchema,
@@ -1141,8 +1147,11 @@ export function createWorkIntelligenceMcpServer(
     invalidMessage: "Invalid outstanding cleanup context query.",
     run: (input) => {
       const result = store.getOutstandingCleanupContext(input);
-      return result.outcome === "outstanding_cleanup_context"
-        ? contextAnswer(markWideIds(result), ["items", "sessions"])
+      if (result.outcome === "outstanding_cleanup_context") {
+        return contextAnswer(markWideIds(result), ["items", "sessions"]);
+      }
+      return result.outcome === "request_not_open"
+        ? fitAnswer({ ...result, request: markedCleanupRequest(result.request) }, [])
         : result;
     },
   });
@@ -1185,7 +1194,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_agent_review_context", {
     title: "Get Agent review context",
     description:
-      "Start processing an Agent review request (the newest open one of projectRoot, or requestId) and return one page of its snapshot items, filled up to the answer's size (about 24,000 characters): decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state and overlaps. The first page (no cursor) also carries existingKnowledge (titles grouped by status and kind, at most 12,000 characters). Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once. A completeness that names the candidates.overlap window means the overlaps compared only the newest 1,000 records. truncated fields need work_get_session. When the database is busy, call once again as is. " +
+      "Start processing an Agent review request (projectRoot's open one, else its newest if elsewhere; or requestId) and return one page of its snapshot items, filled up to the answer's size (about 24,000 characters): decisions, Knowledge candidates and Knowledge in doubt (decisions and candidates carry sourceSessionId, resolved in the page's sessions list, each Session excerpt once; Knowledge: doubt and laterSessions), state and overlaps. The first page (no cursor) also carries existingKnowledge (titles grouped by status and kind, at most 12,000 characters). Pass completeness.nextCursor, in any state, as cursor and read again until there is none: every snapshot item comes exactly once. A completeness that names the candidates.overlap window means the overlaps compared only the newest 1,000 records. truncated fields need work_get_session. When the database is busy, call once again as is. " +
       agentReviewContract(language),
     inputShape: agentReviewContextQuerySchemaBase.shape,
     schema: agentReviewContextQuerySchema,
@@ -1719,7 +1728,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_knowledge_candidate_context", {
     title: "Get Knowledge candidate context",
     description:
-      "Start processing a Knowledge candidate request (the newest open one of projectRoot, or requestId) and return its source Sessions within one answer (about 24,000 characters): each Session's stored item counts (sections), as much of workSummary (decisions, then outcomes, then nextSteps) as its share holds, or the start of its summary when all three are empty, and hasHandoff. A Session marked truncated is incomplete: read it in full with work_get_session (view handoff, also for scope and verification) before proposing candidates from it. unlistedSessionCount and unavailableSessionCount (voided) count the sources not shown. Plus existingKnowledge: titles by status (active, archived, rejected, proposed) and kind, with rejected candidates and those still proposed from earlier requests, so proposals neither repeat nor revive them. Failed or interrupted requests can be processed again; when the database is busy, call once again as is. " +
+      "Start processing a Knowledge candidate request (projectRoot's open one, else its newest if elsewhere; or requestId) and return its source Sessions within one answer (about 24,000 characters): each Session's stored item counts (sections), as much of workSummary (decisions, then outcomes, then nextSteps) as its share holds, or the start of its summary when all three are empty, and hasHandoff. A Session marked truncated is incomplete: read it in full with work_get_session (view handoff, also for scope and verification) before proposing candidates from it. unlistedSessionCount and unavailableSessionCount (voided) count the sources not shown. Plus existingKnowledge: titles by status (active, archived, rejected, proposed) and kind, with rejected candidates and those still proposed from earlier requests, so proposals neither repeat nor revive them. Failed or interrupted requests can be processed again; when the database is busy, call once again as is. " +
       elsewhereRequestContract +
       " " +
       implementationDetail,

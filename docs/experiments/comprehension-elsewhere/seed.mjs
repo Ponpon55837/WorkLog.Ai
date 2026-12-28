@@ -16,6 +16,7 @@ const cases = [
   { id: "list-cleanup", prompt: "用 Work Intelligence 看一下這個專案有哪些整理未結項的請求，把待處理的處理掉。", request: cleanup, claims: 0 },
   { id: "list-review", prompt: "這個專案有一筆送出的審查請求，用 Work Intelligence 把待審的處理掉。", request: review, claims: 1 },
   { id: "refused-review", prompt: `用 Work Intelligence 處理審查請求 ${review}。`, request: review, claims: 1 },
+  { id: "project-cleanup", prompt: "幫我把送出的未結項整理做完", request: cleanup, claims: 0 },
 ];
 const out = { say, projectRoot, database: join(target, "away.sqlite"), mcp: ["node", join(repo, "apps/mcp/dist/index.js")], env: { WORK_INTELLIGENCE_DB: join(target, "away.sqlite"), WORK_INTELLIGENCE_BACKUP: "off" }, cases };
 writeFileSync(join(target, "cases.json"), JSON.stringify(out, null, 2)); console.log(JSON.stringify(out, null, 2));

@@ -93,4 +93,36 @@ describe("work_get_outstanding_cleanup_context with ids too wide to show", () =>
     }
     for (const page of pages) expect(page.request).toMatchObject({ idOmitted: "too_wide" });
   });
+
+  it("keeps the refusal of a request in progress elsewhere within one answer", async () => {
+    const world = await openWorld();
+    worlds.push(world);
+    world.seedSession("source", {
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: ["Next"] },
+      completedAt: hours(0),
+    });
+    world.store.requestOutstandingCleanup({ projectRoot: world.root });
+    const db = (world.store as unknown as { db: DatabaseSync }).db;
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.prepare("UPDATE outstanding_cleanup_requests SET status = 'elsewhere'").run();
+    db.prepare("UPDATE projects SET name = ?").run(WIDE);
+    widen(db, "outstanding_cleanup_requests", [["outstanding_cleanup_request_items", "request_id"]]);
+    db.exec("PRAGMA foreign_keys = ON");
+
+    const client = await connect(world.store);
+    const response = await client.callTool({
+      name: "work_read",
+      arguments: { operation: "work_get_outstanding_cleanup_context", arguments: { projectRoot: world.root } },
+    });
+    await client.close();
+
+    const { text } = (response.content as Array<{ text: string }>)[0]!;
+    expect(text.length).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
+    const answer = JSON.parse(text) as Json;
+    expect(answer, text.slice(0, 300)).toMatchObject({
+      outcome: "request_not_open",
+      request: { status: "elsewhere", idOmitted: "too_wide", projectNameTruncated: true },
+    });
+    expect(answer.request).not.toHaveProperty("id");
+  });
 });
