@@ -361,7 +361,7 @@ function sentWorkSummary(workSummary: UpdateSessionWorkSummaryInput["workSummary
   return { decisionInputs, sentPatch };
 }
 
-export interface WritableSession {
+interface WritableSession {
   readonly project: ProjectRecord;
   readonly voided: boolean;
 }
