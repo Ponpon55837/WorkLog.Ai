@@ -1,6 +1,16 @@
 import type { ProjectPathRemap } from "@work-intelligence/core";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 
+interface ProjectRoot {
+  id: string;
+  rootPath: string;
+}
+
+interface ProjectRootMoves {
+  moves: ProjectRoot[];
+  collision?: { roots: [string, string]; target: string };
+}
+
 function isWindowsPath(value: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(value) || /^\\\\/.test(value);
 }
@@ -46,4 +56,32 @@ export function remapPathPrefix(value: string, mapping: ProjectPathRemap): strin
 export function storedProjectRoot(value: string, platform: NodeJS.Platform = process.platform): string {
   const absolute = platform === "win32" ? isWindowsPath(value) || value.startsWith("//") : value.startsWith("/");
   return absolute ? canonicalizeProjectRoot(value, platform) : value;
+}
+
+/**
+ * Each root through the mappings in order, compared in the stored form on both sides, so a later mapping finds what an
+ * earlier one produced however either is written. A collision is a moved root that ends where another project is.
+ */
+export function projectRootMoves(
+  projects: readonly ProjectRoot[],
+  mappings: readonly ProjectPathRemap[],
+  platform: NodeJS.Platform = process.platform,
+): ProjectRootMoves {
+  const steps = mappings.map(({ from, to }) => ({ from: storedProjectRoot(from, platform), to }));
+  const moveRoot = (root: string, step: ProjectPathRemap): string => {
+    const stored = storedProjectRoot(root, platform);
+    const moved = remapPathPrefix(stored, step);
+    return moved === stored ? root : storedProjectRoot(moved, platform);
+  };
+  const ends = projects.map(({ id, rootPath }) => ({ id, from: rootPath, rootPath: steps.reduce(moveRoot, rootPath) }));
+  const moved = ends.filter((end) => end.rootPath !== end.from);
+  const holders = new Map(
+    ends.filter((end) => end.rootPath === end.from).map(({ from }) => [storedProjectRoot(from, platform), from]),
+  );
+  for (const { from, rootPath } of moved) {
+    const holder = holders.get(rootPath);
+    if (holder !== undefined) return { moves: [], collision: { roots: [holder, from], target: rootPath } };
+    holders.set(rootPath, from);
+  }
+  return { moves: moved.map(({ id, rootPath }) => ({ id, rootPath })) };
 }
