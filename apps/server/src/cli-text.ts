@@ -265,12 +265,6 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": (updates: number, kept: number, renumbered: number) =>
       `${updates} will be updated from the imported data, ${kept} newer local ones kept, ${renumbered} knowledge page version(s) renumbered.`,
   },
-  openRequests: {
-    "zh-TW": (count: number) =>
-      `進行中的請求：${count} 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。`,
-    "en-US": (count: number) =>
-      `Requests in progress: ${count} will not be imported (with their submissions and items); finish them on the exporting computer and export again to include them.`,
-  },
   conventionsWithdrawn: {
     "zh-TW": (count: number) =>
       `專案慣例：${count} 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。`,

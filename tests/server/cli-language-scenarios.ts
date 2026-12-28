@@ -210,7 +210,6 @@ export async function cliTranscript(language: DisplayLanguage): Promise<string> 
     renumbered: counts,
     replacedLocal: counts,
     strategy: "newer-wins",
-    openRequestsNotCarried: { agent_review_requests: 1 },
     conventionsWithdrawn: 1,
     knowledgeForks: 1,
     knowledgeSessionCleared: 1,
