@@ -10326,5 +10326,24 @@
       "issue": "#659",
       "reason": "First registered: a day's writes that no case ran before, with the reads around them: projects and the Sessions around a Session are read, linked and deleted (501dca06a). Every statement is reached and none is asked twice with the same values, so the value is what those steps cost"
     }
+  ],
+  "daily: what a period did to Knowledge": [
+    {
+      "to": {
+        "executions": 121,
+        "rows": 216,
+        "bytes": 25057,
+        "vmSteps": 19359,
+        "changes": 38,
+        "appliesToUnits": 2012,
+        "ftsSegments": 1,
+        "lockTransactions": 4,
+        "lockExecutions": 73,
+        "lockVmSteps": 6176,
+        "result": "061b4c4fb51ec7117591e91a69cf25a0"
+      },
+      "issue": "#659",
+      "reason": "First registered: a day's writes that no case ran before, with the read behind the Knowledge numbers of the report's overview: what one project's period created and what it revised"
+    }
   ]
 }

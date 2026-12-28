@@ -1237,8 +1237,8 @@
     "[].items[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W).",
-      "digests": { "W": "850670e5fb4bb825e8b7237fe4d462ebbdf03eacdcf01849651314c8dc0c104f" }
+      "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W). This build's items also count their passed and partial Sessions, which the file hotspots of the Relations screen show.",
+      "digests": { "W": "04dffc63c3c005700dfdebd2885bcf37f2e6009347131ae98b73753786e074de" }
     },
     "[].timeZone": {
       "tiers": ["W", "S", "M"],
@@ -1295,8 +1295,8 @@
     "[].items[]": {
       "tiers": ["W"],
       "issue": "#659",
-      "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W).",
-      "digests": { "W": "dad9e573b5b50a7c3e94bce6a3687aa969f2858c1f37c788d33891cac7ed6df1" }
+      "why": "The base build repeats rows that tie on every sort column (#657, old_duplicated on W). This build's items also count their passed and partial Sessions, which the file hotspots of the Relations screen show.",
+      "digests": { "W": "2d19e46451669ef05647a48a206e317b22f4e29fedff0f92f2b452b3d935fecb" }
     },
     "[].timeZone": {
       "tiers": ["W", "S", "M"],

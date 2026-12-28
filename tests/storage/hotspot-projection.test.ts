@@ -3,6 +3,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectedSteps, readAnswerCosts } from "../../packages/storage/bench/lib/answer-costs.mjs";
+import { hotspotFacts } from "../../packages/storage/bench/lib/answer-facts.mjs";
 import type { HotspotResult, VerificationStatus } from "../../packages/core/src/index.js";
 import { HotspotRepository } from "../../packages/storage/src/hotspot-repository.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
@@ -313,7 +315,14 @@ describe("what a hotspot read costs", () => {
       const rows = count("SELECT COUNT(*) AS n FROM session_paths");
       const fixed = 5_000;
       expect(steps({})).toBeLessThanOrEqual(10 * paths + fixed);
-      expect(steps({ from: "2026-01-01" })).toBeLessThanOrEqual(60 * rows + fixed);
+      // What the scale gates give the same read (scale-answer-costs.json), for the answer of this one.
+      const { costs } = readAnswerCosts({ node: process.versions.node, sqlite: process.versions.sqlite! });
+      const facts = hotspotFacts(db, { from: "2026-01-01", to: "9999-12-31", limit: 20 });
+      const cost = costs["hotspots (date range)"]!.statements.reduce(
+        (sum, each) => sum + expectedSteps(each, facts),
+        0,
+      );
+      expect(steps({ from: "2026-01-01" })).toBeLessThanOrEqual(cost + fixed);
       expect(steps({ groupBy: "directory" })).toBeLessThanOrEqual(120 * rows + fixed);
       expect(steps({ groupBy: "directory", from: "2026-01-01" })).toBeLessThanOrEqual(120 * rows + fixed);
     },
