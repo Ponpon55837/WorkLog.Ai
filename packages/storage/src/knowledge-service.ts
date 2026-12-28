@@ -38,12 +38,7 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
-import {
-  breadthWindows,
-  broadAppliesToWarning,
-  scanAppliesToBreadth,
-  type BreadthWindows,
-} from "./knowledge-breadth.js";
+import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
 import {
@@ -416,7 +411,7 @@ export class KnowledgeService {
     private readonly readOnly = false,
     readScope?: ReadScope,
   ) {
-    this.breadthWindows = breadthWindows(db, readScope);
+    this.breadthWindows = new BreadthWindows(db, readScope);
     this.newestChanges = new DataRevisionCache(db);
   }
 

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Completeness, KnowledgeRecord } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { DataRevisionCache } from "../../packages/storage/src/data-revision-cache.js";
-import { breadthWindows } from "../../packages/storage/src/knowledge-breadth.js";
+import { BreadthWindows } from "../../packages/storage/src/knowledge-breadth.js";
 import { laterChanges, newestChanges } from "../../packages/storage/src/knowledge-staleness.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
@@ -624,7 +624,7 @@ describe("the breadth of what an answer flags", () => {
       .prepare("UPDATE sessions SET changed_files_json = ? WHERE project_id = ?")
       .run(JSON.stringify([`${other}/lib/0/c.ts`]), id);
     buildProjections(w.store);
-    const windows = breadthWindows(w.db);
+    const windows = new BreadthWindows(w.db);
     const asked = [...w.rules, saved.knowledge.id];
     const apart = newestChanges(w.db, asked);
     expect(apart.get(saved.knowledge.id)!.appliesToBreadth).toEqual({ share: 1, sessions: 1 });

@@ -59,23 +59,29 @@ export interface KeptWindow {
   units: number;
 }
 
-/** The windows a connection keeps while its data is as it was. */
-export type BreadthWindows = Pick<DataRevisionCache<KeptWindow>, "get">;
-
 const WINDOWS = Symbol("breadth windows");
 
-/** In a write transaction, where nothing is kept by revision, the reads of one `scope` share a window. */
-export function breadthWindows(db: DatabaseSync, scope?: ReadScope): BreadthWindows {
-  const kept = new DataRevisionCache<KeptWindow>(db, KEPT_WINDOWS);
-  return {
-    get: (key, read) =>
-      kept.get(key, () => {
-        const shared = db.isTransaction && !readSnapshot(db) ? scope?.mapOf<KeptWindow>(WINDOWS) : undefined;
-        const window = shared?.get(key) ?? read();
-        shared?.set(key, window);
-        return window;
-      }),
-  };
+/**
+ * The windows a connection keeps while its data is as it was. In a write transaction, where nothing is kept by
+ * revision, the reads of one `scope` share a window.
+ */
+export class BreadthWindows extends DataRevisionCache<KeptWindow> {
+  public constructor(
+    private readonly connection: DatabaseSync,
+    private readonly scope?: ReadScope,
+  ) {
+    super(connection, KEPT_WINDOWS);
+  }
+
+  public override get(key: string, read: () => KeptWindow): KeptWindow {
+    return super.get(key, () => {
+      const writing = this.connection.isTransaction && !readSnapshot(this.connection);
+      const shared = writing ? this.scope?.mapOf<KeptWindow>(WINDOWS) : undefined;
+      const window = shared?.get(key) ?? read();
+      shared?.set(key, window);
+      return window;
+    });
+  }
 }
 
 export function appliesToBreadthOf(touching: number, sessions: number): KnowledgeAppliesToBreadth | undefined {
@@ -290,7 +296,7 @@ export function scanAppliesToBreadth(
   projectId: string,
   context: PathContext,
   appliesTo: readonly string[],
-  windows = breadthWindows(db),
+  windows = new BreadthWindows(db),
 ): AppliesToBreadthScan {
   const subject = subjectOf(context, appliesTo);
   if (subject.patterns.length === 0) return { broad: false, unchecked: false };

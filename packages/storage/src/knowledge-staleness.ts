@@ -13,13 +13,7 @@ import {
 } from "@work-intelligence/core";
 import { createAppliesToBudget, hasAppliesToSql } from "./applies-to-match.js";
 import { byRowid, throughIndex } from "./database-schema.js";
-import {
-  appliesToBreadthOf,
-  breadthTouched,
-  breadthWindows,
-  isBroadAppliesTo,
-  type BreadthWindows,
-} from "./knowledge-breadth.js";
+import { appliesToBreadthOf, breadthTouched, isBroadAppliesTo, BreadthWindows } from "./knowledge-breadth.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
 import { prepared } from "./prepared-statements.js";
 import {
@@ -198,7 +192,7 @@ function breadthLabels(
 export function newestChanges(
   db: DatabaseSync,
   ids: readonly string[],
-  windows = breadthWindows(db),
+  windows = new BreadthWindows(db),
 ): Map<string, KnowledgeStaleness> {
   const rows = prepared(
     db,
