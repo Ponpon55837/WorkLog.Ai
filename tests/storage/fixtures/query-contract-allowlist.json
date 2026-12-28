@@ -3,44 +3,12 @@
     "offset": {
       "count": 2,
       "reason": "Agent reads page (class B) and retention delete (class D)"
-    },
-    "selectStar": {
-      "count": 1,
-      "reason": "audit rows of one page"
     }
   },
   "packages/storage/src/agent-review-service.ts": {
     "offset": {
       "count": 1,
       "reason": "review requests page (class B)"
-    },
-    "selectStar": {
-      "count": 8,
-      "reason": "snapshot and decision rows of one review request; the open items whose fingerprints migration 57 carries (Knowledge rows name their columns since #659 U1)"
-    }
-  },
-  "packages/storage/src/diagram-service.ts": {
-    "selectStar": {
-      "count": 3,
-      "reason": "diagrams of one Session or by id"
-    }
-  },
-  "packages/storage/src/hotspot-repository.ts": {
-    "selectStar": {
-      "count": 1,
-      "reason": "windowed rank over an already grouped set"
-    }
-  },
-  "packages/storage/src/knowledge-candidates.ts": {
-    "selectStar": {
-      "count": 2,
-      "reason": "candidate and request rows are read by id or by a bounded list"
-    }
-  },
-  "packages/storage/src/knowledge-context-pages.ts": {
-    "selectStar": {
-      "count": 4,
-      "reason": "the written pages a context shows, searches or names, by project or id, at most four at a time for the digests"
     }
   },
   "packages/storage/src/knowledge-page-reminder.ts": {
@@ -49,32 +17,16 @@
       "reason": "constant offset to the third newest readable Session of a project (class D)"
     }
   },
-  "packages/storage/src/knowledge-page-service.ts": {
-    "selectStar": {
-      "count": 2,
-      "reason": "Knowledge page rows by id, slug or project"
-    }
-  },
   "packages/storage/src/knowledge-repository.ts": {
     "offset": {
       "count": 1,
       "reason": "Web page-number list (class B); Phase 1 adds cursor mode"
     }
   },
-  "packages/storage/src/metadata-backfill-service.ts": {
-    "selectStar": {
-      "count": 5,
-      "reason": "backfill request rows by id (Session rows name their columns since #659 U1)"
-    }
-  },
   "packages/storage/src/outstanding-cleanup-service.ts": {
     "offset": {
       "count": 2,
       "reason": "cleanup requests and proposals pages (class B)"
-    },
-    "selectStar": {
-      "count": 4,
-      "reason": "snapshot and proposal rows of one cleanup request; the open snapshots' sources whose fingerprints migration 57 carries (Session rows name their columns since #659 U1)"
     },
     "windows": {
       "constants": ["COMPLETED_AFTER_REQUEST_LIMIT"],
@@ -88,69 +40,17 @@
       "reason": "Web page-number list (class B); Phase 1 adds cursor mode"
     }
   },
-  "packages/storage/src/query/session-parts.ts": {
-    "selectStar": {
-      "count": 6,
-      "reason": "children of one Session read by session_id through their Session index, shared by the Session record and the Agent read (Knowledge rows name their columns since #659 U1)"
-    }
-  },
   "packages/storage/src/report-service.ts": {
-    "selectStar": {
-      "count": 1,
-      "reason": "Evidence rows of one frozen report source set"
-    },
     "windows": {
       "constants": ["REPORT_PENDING_DECISION_LIMIT"],
       "reason": "pending decisions shown in a report",
       "displayCaps": ["REPORT_PENDING_DECISION_LIMIT"]
     }
   },
-  "packages/storage/src/report-source-evidence.ts": {
-    "selectStar": {
-      "count": 1,
-      "reason": "Evidence rows of one frozen report source set"
-    }
-  },
-  "packages/storage/src/report-synthesis-service.ts": {
-    "selectStar": {
-      "count": 10,
-      "reason": "report request and summary rows by id, by idempotency key, the latest of one group (LIMIT 1) or a summary page"
-    }
-  },
-  "packages/storage/src/schema-migrations.ts": {
-    "selectStar": {
-      "count": 1,
-      "reason": "migration copy of a shipped table"
-    }
-  },
-  "packages/storage/src/session-agent-read-service.ts": {
-    "selectStar": {
-      "count": 1,
-      "reason": "children of one Session read by session_id"
-    }
-  },
-  "packages/storage/src/session-decision-service.ts": {
-    "selectStar": {
-      "count": 3,
-      "reason": "decision rows by id or one page"
-    }
-  },
-  "packages/storage/src/session-record-service.ts": {
-    "selectStar": {
-      "count": 3,
-      "reason": "child rows of one Session (the Session rows name their columns since #659 U1)"
-    }
-  },
   "packages/storage/src/session-repository.ts": {
     "offset": {
       "count": 1,
       "reason": "Sessions page-number list (class B); the frozen report source list is a keyset walk since #699 card 3b"
-    }
-  },
-  "packages/storage/src/store.ts": {
-    "selectStar": {
-      "count": 1,
-      "reason": "by-id and by-id-set reads"
     }
   }
 }

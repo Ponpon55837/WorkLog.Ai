@@ -1194,11 +1194,11 @@ describe("a walk reads to the end in the endpoint mode (M3)", () => {
 });
 
 describe("the coverage of the read-paths baseline, by a set difference", () => {
-  const source = readFileSync(
-    fileURLToPath(new URL("../../packages/storage/bench/read-paths.bench.mjs", import.meta.url)),
-    "utf8",
+  const names = ["read-paths.bench.mjs", "lib/daily-cases.mjs"].flatMap((file) =>
+    readPathsNames(
+      readFileSync(fileURLToPath(new URL(`../../packages/storage/bench/${file}`, import.meta.url)), "utf8"),
+    ),
   );
-  const names = readPathsNames(source);
 
   it("reads the baseline's case names from its source, and none of them is missing from the table or stale in it", () => {
     expect(names.length).toBeGreaterThan(100);

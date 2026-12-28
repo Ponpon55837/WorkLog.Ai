@@ -66,6 +66,16 @@ export const COMPUTED_LOADS: ReadonlyArray<{ file: string; argument: string; why
     why: "loads the storage build of the checkout under test, a path given at run time",
   },
   {
+    file: "packages/storage/bench/lib/point-reads.mjs",
+    argument: "pathToFileURL(built).href",
+    why: "asks the built module of a SQL fragment's builder for its text; the scan of the source finds which",
+  },
+  {
+    file: "packages/storage/bench/lib/point-reads.mjs",
+    argument: 'pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href',
+    why: "loads the storage build of the checkout under test, a path given at run time",
+  },
+  {
     file: "packages/storage/bench/lib/settle-projections.mjs",
     argument: 'pathToFileURL(join(dist, "index.js")).href',
     why: "loads the storage build of the checkout under test, a path given at run time",
