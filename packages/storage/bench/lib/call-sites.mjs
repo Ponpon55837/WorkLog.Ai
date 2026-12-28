@@ -242,6 +242,33 @@ function calledAs(checker, wrapper) {
   return declaration && ts.isMethodSignature(declaration) ? declaration : wrapper;
 }
 
+/** @type {ts.CompilerOptions} */
+const OPTIONS = {
+  target: ts.ScriptTarget.ES2022,
+  module: ts.ModuleKind.NodeNext,
+  moduleResolution: ts.ModuleResolutionKind.NodeNext,
+  strict: true,
+  noEmit: true,
+  skipLibCheck: true,
+  typeRoots: [join(repositoryRoot, "node_modules", "@types")],
+  types: ["node"],
+};
+
+/** The declaration files read so far, TypeScript's own and Node's: no source, so one parse serves every scan. */
+const declarations = new Map();
+
+/** @param {string[]} files */
+function programOf(files) {
+  const host = ts.createCompilerHost(OPTIONS);
+  const read = host.getSourceFile;
+  host.getSourceFile = (name, ...rest) => {
+    if (!name.endsWith(".d.ts")) return read(name, ...rest);
+    if (!declarations.has(name)) declarations.set(name, read(name, ...rest));
+    return declarations.get(name);
+  };
+  return ts.createProgram(files, OPTIONS, host);
+}
+
 /**
  * Every call that hands SQL to SQLite. A call inside a wrapper (a function whose parameter is, or builds, the text)
  * is no site: the calls of the wrapper are, however many wrappers deep.
@@ -250,16 +277,7 @@ function calledAs(checker, wrapper) {
  * @returns {Scan}
  */
 export function scanCallSites(files = productSources(), root = repositoryRoot) {
-  const program = ts.createProgram(files, {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.NodeNext,
-    moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    strict: true,
-    noEmit: true,
-    skipLibCheck: true,
-    typeRoots: [join(repositoryRoot, "node_modules", "@types")],
-    types: ["node"],
-  });
+  const program = programOf(files);
   const checker = program.getTypeChecker();
   /** @type {Array<{ call: ts.CallExpression, source: ts.SourceFile }>} */
   const calls = [];
@@ -267,7 +285,7 @@ export function scanCallSites(files = productSources(), root = repositoryRoot) {
     const source = program.getSourceFile(file);
     if (!source) throw new Error(`TypeScript did not read ${file}.`);
     const visit = (/** @type {ts.Node} */ node) => {
-      if (ts.isCallExpression(node)) calls.push({ call: node, source });
+      if (ts.isCallExpression(node) && node.arguments.length > 0) calls.push({ call: node, source });
       ts.forEachChild(node, visit);
     };
     visit(source);
