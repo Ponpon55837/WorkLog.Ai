@@ -1,3 +1,5 @@
+import { referencesIn, referencesWithin } from "./outstanding-item-relevance.js";
+
 export const REWORD_SIMILARITY_THRESHOLD = 0.5;
 
 /** The schema allows at most 20 x 20 pairs; above this a malformed caller gets no quadratic fuzzy pairing. */
@@ -57,6 +59,10 @@ export function outstandingTextSimilarity(a: string, b: string): number {
   return diceFromCounts(bigramCounts(a), bigramCounts(b));
 }
 
+/**
+ * One-to-one pairs of the stored rows and the new texts they were reworded into, greedy on the best similarity. A row
+ * a can become text b only if R(a) = ∅ or R(b) ⊆ R(a), R being `referencesIn`: else the id would move to other work.
+ */
 export function pairRewordedItems(
   previous: readonly RewordPreviousItem[],
   next: readonly RewordNextEntry[],
@@ -66,9 +72,13 @@ export function pairRewordedItems(
   if (previous.length * next.length > MAX_REWORD_PAIR_COUNT) return [];
   const previousCounts = previous.map((item) => bigramCounts(item.text));
   const nextCounts = next.map((entry) => bigramCounts(entry.text));
+  const previousReferences = previous.map((item) => referencesIn(item.text));
+  const nextReferences = next.map((entry) => referencesIn(entry.text));
   const candidates: Array<RewordPair & { distance: number }> = [];
   previous.forEach((item, previousIndex) => {
     next.forEach((entry, nextIndex) => {
+      const named = previousReferences[previousIndex]!;
+      if (named.length > 0 && !referencesWithin(nextReferences[nextIndex]!, named)) return;
       const similarity = diceFromCounts(previousCounts[previousIndex]!, nextCounts[nextIndex]!);
       if (similarity >= threshold) {
         candidates.push({

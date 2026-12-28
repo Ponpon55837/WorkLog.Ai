@@ -98,3 +98,49 @@ describe("pairRewordedItems", () => {
     ).toEqual([]);
   });
 });
+
+describe("pairRewordedItems and the references a text names", () => {
+  const pairsOf = (before: string, after: string) =>
+    pairRewordedItems([{ id: "a", position: 0, text: before }], [{ index: 0, text: after }]).length;
+
+  it.each([
+    ["等 PR #123 合併後驗證", "等 PR #124 合併後驗證"],
+    ["等 #123 與 #200 合併後驗證", "等 #124 與 #200 合併後驗證"],
+    ["等 #123 合併後驗證上線", "等 #123 與 #124 合併後驗證上線"],
+    ["等 PR 123 合併後驗證", "等 PR 124 合併後驗證"],
+    ["等 example/orbit#123 合併後驗證", "等 example/atlas#123 合併後驗證"],
+    ["等 ＃123 合併後驗證", "等 ＃124 合併後驗證"],
+    ["等 issue 123 處理後驗證", "等 issue 124 處理後驗證"],
+    ["等 #120-#125 合併後驗證", "等 #120-#130 合併後驗證"],
+  ])("keeps %s apart from %s", (before, after) => {
+    expect(pairsOf(before, after)).toBe(0);
+  });
+
+  it.each([
+    ["等上游合併後再驗證上線流程", "等上游 PR #123 合併後再驗證上線流程"],
+    ["等上游 PR #123 合併後再驗證上線流程", "等上游合併後再驗證上線流程"],
+    ["等 #123 與 #124 合併後驗證", "等 #124 合併後驗證"],
+    ["等 PR #123 合併後驗證", "等 PR 123 合併後，再驗證。"],
+    ["等 #123 合併後驗證上線流程", "等 example/orbit#123 合併後驗證上線流程"],
+    ["等 https://github.com/Example/Orbit/pull/123 合併後驗證", "等 example/orbit#123 合併後驗證"],
+    [
+      "等 https://github.com/example/orbit/issues/123 處理完成後，再到測試環境驗證整個上線流程與回復步驟",
+      "等 #123 處理完成後，再到測試環境驗證整個上線流程與回復步驟",
+    ],
+    ["等 #120-#125 合併後驗證", "等 #123 合併後驗證"],
+    ["發布 1.7.19 後驗證上線流程", "發布 1.7.20 後驗證上線流程"],
+  ])("pairs %s with %s", (before, after) => {
+    expect(pairsOf(before, after)).toBe(1);
+  });
+
+  it("leaves a text to the next row when the closest row names another reference", () => {
+    const pairs = pairRewordedItems(
+      [
+        { id: "other", position: 0, text: "等 PR #123 合併後再驗證上線流程" },
+        { id: "plain", position: 1, text: "合併後再驗證上線流程" },
+      ],
+      [{ index: 0, text: "等 PR #124 合併後再驗證上線流程" }],
+    );
+    expect(pairs.map((pair) => pair.id)).toEqual(["plain"]);
+  });
+});
