@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { prepared } from "./prepared-statements.js";
+import { readSnapshot, undoneReadTransactions } from "./sqlite-transaction.js";
 
 const MAX_CACHED_KEYS = 64;
 
@@ -39,9 +40,10 @@ export function readConnectionDatabaseId(db: DatabaseSync): string {
 /*
  * A cached value is never stale because the key joins `change_revisions.data_revision` (bumped by triggers in the
  * write's own transaction, shared by all processes), `database_id` and SQLite's `schema_version`, read in one
- * statement before the value is computed. Nothing is cached or served inside an open transaction: a rollback plus
- * another process's commit could reuse a revision number for different data. Callers key by everything else the read
- * depends on, such as the project id.
+ * statement before the value is computed. A read snapshot (`readSnapshot`) has one revision from its first read to its
+ * end, and it is of committed rows, so what is computed there is what that revision holds. In any other transaction, and
+ * in a snapshot once its connection wrote, nothing is cached or served: a rollback plus another process's commit could
+ * reuse a revision number for different data. Callers key by everything else the read depends on, such as the project id.
  */
 export class DataRevisionCache<T> {
   private revisionKey: string | undefined;
@@ -53,7 +55,7 @@ export class DataRevisionCache<T> {
   ) {}
 
   public get(key: string, compute: () => T, cacheable: (value: T) => boolean = () => true): T {
-    const revisionKey = this.db.isTransaction ? undefined : this.readRevisionKey();
+    const revisionKey = this.currentRevision();
     if (revisionKey === undefined) {
       return compute();
     }
@@ -76,7 +78,7 @@ export class DataRevisionCache<T> {
     computeMissing: (missing: string[], revisionKey?: string) => { values: Map<string, T>; cacheable: boolean },
   ): Map<string, T> {
     if (keys.length === 0) return new Map();
-    const revisionKey = this.db.isTransaction ? undefined : this.readRevisionKey();
+    const revisionKey = this.currentRevision();
     if (revisionKey !== undefined && revisionKey !== this.revisionKey) {
       this.values.clear();
       this.revisionKey = revisionKey;
@@ -100,9 +102,9 @@ export class DataRevisionCache<T> {
     return result;
   }
 
-  /** What the values are keyed by, and `undefined` where none may be kept: inside a transaction. */
+  /** What the values are keyed by, and `undefined` where none may be kept: in a transaction that is no read snapshot. */
   public currentRevision(): string | undefined {
-    return this.db.isTransaction ? undefined : this.readRevisionKey();
+    return this.db.isTransaction && !readSnapshot(this.db) ? undefined : this.readRevisionKey();
   }
 
   private readRevisionKey(): string | undefined {
@@ -112,6 +114,7 @@ export class DataRevisionCache<T> {
                 (SELECT schema_version FROM pragma_schema_version) AS schemaVersion
          FROM change_revisions WHERE singleton = 1`,
     ).get() as { databaseId?: string; dataRevision?: number; schemaVersion?: number } | undefined;
-    return row?.databaseId ? JSON.stringify([row.databaseId, row.dataRevision, row.schemaVersion]) : undefined;
+    if (!row?.databaseId) return undefined;
+    return JSON.stringify([row.databaseId, row.dataRevision, row.schemaVersion, undoneReadTransactions(this.db)]);
   }
 }
