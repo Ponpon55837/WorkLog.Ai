@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SESSION_READ_FIELDS, type SessionProjectionResult } from "../../packages/core/src/index.js";
 import { sessionDetailQuerySchema } from "../../packages/schema/src/index.js";
 import { extractAgentReadRecords } from "../../packages/storage/src/agent-read-audit-service.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 
@@ -128,14 +129,13 @@ describe("Agent Session projection", () => {
   });
   it("returns no unselected family; the revision alone reads the full detail, once", () => {
     const { store, id, db } = setup();
-    const prepared = vi.spyOn(db, "prepare");
-    const result = projectRead(store, id, ["session.summary"]);
+    const { value: result, totals } = withReadProbe(db, () => projectRead(store, id, ["session.summary"]));
     for (const family of ["events", "evidence", "diagrams", "decisions", "links", "knowledge", "rawSnapshots"])
       expect(result).not.toHaveProperty(family);
     expect(result.session).not.toHaveProperty("workSummary");
-    const sql = prepared.mock.calls.map(([text]) => text);
+    const reads = [...totals.bySql];
     for (const table of ["work_events", "raw_snapshots", "FROM session_diagrams", "FROM void_audit"])
-      expect(sql.filter((text) => text.includes(table))).toHaveLength(1);
+      expect(reads.flatMap(([sql, { executions }]) => (sql.includes(table) ? [executions] : []))).toEqual([1]);
   });
   it("gates project policy before reading content or any heavy family", () => {
     const { store, id, db, project } = setup();
@@ -305,10 +305,8 @@ describe("Agent Session projection", () => {
     );
     const first = projectRead(store, id, ["knowledge"]);
     expect(first.knowledge?.[0]?.possiblyStale).toBeDefined();
-    const prepared = vi.spyOn(db, "prepare");
-    projectRead(store, id, ["knowledge"]);
-    const oneCount = prepared.mock.calls.length;
-    prepared.mockClear();
+    const reads = () => withReadProbe(db, () => projectRead(store, id, ["knowledge"]));
+    const one = reads().totals.executions;
     for (let index = 0; index < 9; index++)
       store.recordKnowledge({
         projectRoot: root,
@@ -319,10 +317,9 @@ describe("Agent Session projection", () => {
         body: "Synthetic batch detail",
         appliesTo: ["src/example.ts"],
       });
-    prepared.mockClear();
-    const many = projectRead(store, id, ["knowledge"]);
-    expect(many.knowledge).toHaveLength(10);
-    expect(prepared.mock.calls.length).toBe(oneCount);
+    const many = reads();
+    expect(many.value.knowledge).toHaveLength(10);
+    expect(many.totals.executions).toBe(one);
     store.setSessionVoid({ sessionId: later.session.id, voided: true, reason: "Fictional stale link" });
     const links = projectRead(store, id, ["links"]);
     expect(links.links?.items[0]).toMatchObject({ sessionId: later.session.id, voided: true });
