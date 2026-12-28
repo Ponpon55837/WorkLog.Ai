@@ -3084,19 +3084,15 @@ describe("session link import planning", () => {
     expect(preview.conflicts.session_links ?? 0).toBe(0);
   });
 
-  it.each(reads)("keeps a unique conflict when the same pair has a different relation from %s", (_, read) => {
+  it.each(reads)("settles a different relation set at the same time by the relation, from %s", (_, read) => {
     const { source, bundle, link } = linkedSource();
     link.id = "link-renamed";
-    link.relation = "related";
+    link.relation = link.relation === "related" ? "continues" : "related";
 
     const preview = source.store.previewProjectDataImport(read(bundle, source.root));
 
-    expect(preview.conflictDetails).toContainEqual({
-      table: "session_links",
-      id: "link-renamed",
-      reason: "唯一識別值已被另一筆資料使用。",
-      category: "unique",
-    });
+    expect(preview.conflictDetails).not.toContainEqual(expect.objectContaining({ table: "session_links" }));
+    expect((preview.updates.session_links ?? 0) + (preview.keptLocal.session_links ?? 0)).toBe(1);
   });
 });
 

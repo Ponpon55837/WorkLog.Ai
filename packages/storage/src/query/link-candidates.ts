@@ -306,17 +306,6 @@ export const LINKED_TO_LISTED_SQL = `EXISTS (
              WHERE l.session_id = c.value AND l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
            )`;
 
-/** True when a person removed the link between the two Sessions (in either direction) and it was not linked again. */
-export function linkRemovedByPerson(db: DatabaseSync, sessionId: string, relatedSessionId: string): boolean {
-  const row = prepared(
-    db,
-    `SELECT COUNT(*) AS total, SUM(CASE WHEN ${LIVE_LINK_SQL("l")} THEN 1 ELSE 0 END) AS live
-         FROM session_links l
-         WHERE (l.session_id = ? AND l.related_session_id = ?) OR (l.session_id = ? AND l.related_session_id = ?)`,
-  ).get(sessionId, relatedSessionId, relatedSessionId, sessionId) as { total: number; live: number | null };
-  return row.total > 0 && (row.live ?? 0) === 0;
-}
-
 /** The live links, either way, of each id of the JSON list `list` with a Session of its own project. */
 export function linkedSessionRows(db: DatabaseSync, list: string): Array<{ cited_id: string; other_id: string }> {
   return db

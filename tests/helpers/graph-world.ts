@@ -173,8 +173,10 @@ export function buildWorld(seed: number, shape: WorldShape): World {
   });
   const seen = new Set<string>();
   const link = (from: string, to: string, removed: boolean) => {
-    if (from === to || seen.has(`${from}|${to}`)) return;
-    seen.add(`${from}|${to}`);
+    // The database keeps one link per pair of Sessions.
+    const pair = from < to ? `${from}|${to}` : `${to}|${from}`;
+    if (from === to || seen.has(pair)) return;
+    seen.add(pair);
     addLink({
       id: `l-${seen.size}`,
       session_id: from,

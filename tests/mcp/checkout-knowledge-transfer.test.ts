@@ -374,7 +374,7 @@ describe("a record made in one worktree and sent again from another, whose link 
     { joined: "nothing", duplicate: false, relation: "related" },
     { joined: "the other Session, as its continuation,", duplicate: true, relation: "continued_by" },
   ])(
-    "stays the first one's, names what it lacks and is completed once, with $joined joined to it meanwhile",
+    "stays the first one's, names what it lacks or how it is linked otherwise, with $joined joined to it meanwhile",
     { timeout: 120_000 },
     async ({ duplicate, relation }) => {
       const { directory, top, wtA, wtB, store, db, add, count, agent } = await world();
@@ -438,7 +438,8 @@ describe("a record made in one worktree and sent again from another, whose link 
       if (duplicate) expect(links()).toEqual(joined);
       else expect(links()).toHaveLength(joined.length + 1);
 
-      expect(await sentAgain(wtB)).not.toHaveProperty("unresolved");
+      const standing = { id: beside, list: "relatedSessionIds", code: "linked_otherwise", relation };
+      expect((await sentAgain(wtB)).unresolved).toEqual(duplicate ? { items: [standing] } : undefined);
       expect(record()).toMatchObject({ id: sessionId, checkout: "linked:wt-a", commit_sha: head(wtA) });
       expect(count("sessions")).toBe(sessions);
     },

@@ -27,7 +27,7 @@ function source() {
   stores.push(store);
   const project = store.addProject("Format fixture", projectRoot);
   store.updateProject(project.id, { status: "tracked" });
-  const finalize = (key: string, completedAt: string) => {
+  const finalize = (key: string, completedAt: string, parentSessionId?: string) => {
     const result = store.finalizeSession({
       projectRoot,
       idempotencyKey: `format-${key}`,
@@ -43,13 +43,14 @@ function source() {
       },
       changedFiles: ["src/format.ts"],
       verification: { status: "passed" },
+      parentSessionId,
     });
     if (result.outcome !== "finalized") throw new Error("Expected a finalized Session.");
     return result.session.id;
   };
   const earlier = finalize("earlier", "2026-03-01T00:00:00.000Z");
-  const later = finalize("later", "2026-03-02T00:00:00.000Z");
-  store.linkSessions({ sessionId: later, relatedSessionId: earlier, relation: "continues", linked: true });
+  // Linked by the finalize: a link a person set has a `changed_at`, which a version 1 file cannot carry.
+  finalize("later", "2026-03-02T00:00:00.000Z", earlier);
   const recorded = store.recordKnowledge({
     projectRoot,
     idempotencyKey: "format-rule",

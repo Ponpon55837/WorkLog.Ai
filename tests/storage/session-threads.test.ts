@@ -336,7 +336,8 @@ function history(seed: number): { specs: Spec[]; links: Link[] } {
   const links: Link[] = [];
   const pairs = new Set<string>();
   const add = (from: number, to: number, extra: Partial<Link> = {}) => {
-    const key = `${from}>${to}`;
+    // The database keeps one link per pair of Sessions.
+    const key = `${Math.min(from, to)}>${Math.max(from, to)}`;
     if (from === to || from < 0 || to < 0 || pairs.has(key)) return;
     pairs.add(key);
     links.push({ from: specs[from]!.id, to: specs[to]!.id, ...extra });

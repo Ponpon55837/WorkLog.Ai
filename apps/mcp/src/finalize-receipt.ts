@@ -5,6 +5,7 @@ import {
   type FinalizeRejectionCode,
   type FinalizeSessionInput,
   type PrivateSelectionRejectedResult,
+  type SessionLinkDirection,
   type SessionLinkRelation,
   type TransientNextStepCategory,
   KEY_CONFLICT_CAUSES,
@@ -180,11 +181,13 @@ const ITEM_ACTIONS = {
     "a cleanup request holds it (requestId): answer via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
   not_earlier: LEAVE_IT,
 } as const satisfies Record<BlockedCode<"resolvedOutstandingItemIds">, string>;
+const LEAVE_LINK = "a person unlinked it, or it has another `relation`: leave it unless the user asks";
 const LINK_ACTIONS = {
   same_session: NOTHING_TO_DO,
-  related_not_found: "no such Session: find it with work_list_sessions, then work_link_sessions",
+  related_not_found: "find it with work_list_sessions, then work_link_sessions",
   related_not_tracked: NOTHING_TO_DO,
-  removed_by_person: "a person unlinked it: leave it unless the user asks",
+  removed_by_person: LEAVE_LINK,
+  linked_otherwise: LEAVE_LINK,
 } as const satisfies Record<BlockedCode<"parentSessionId">, string>;
 const KNOWLEDGE_ACTIONS = {
   not_found: "not in this project: see work_search_knowledge",
@@ -323,7 +326,8 @@ const ITEMS = {
     code: oneOf("not_saved", ...new Set(UNRESOLVED_LISTS.flatMap((list) => Object.keys(UNRESOLVED_ACTIONS[list])))),
     requestId: ID,
     tool: oneOf(...UNRESOLVED_LISTS.map((list) => SAVED_BY[list].tool)),
-    relation: oneOf(SAVED_BY.parentSessionId.relation),
+    // of not_saved, the one to send; of linked_otherwise, the one stored
+    relation: oneOf(...everyCode<SessionLinkDirection>({ continues: true, continued_by: true, related: true })),
   },
   nextStepsFlags: { index: COUNT, category: oneOf(...NEXT_STEP_CATEGORIES) },
   continued: { id: ID, sourceSessionId: ID, possiblyDone: TRUE, possibleDuplicateOf: COUNT },
@@ -372,8 +376,8 @@ export const FINALIZE_RECEIPT_GUIDE = [
   "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
   "A `rejected` code (fix, then resend with the same idempotencyKey):",
   ...actionLines(REJECTION_ACTIONS),
-  "`unresolved`: ids you sent, still not done, by `list` (your argument; index: place in it) and `code`.",
-  "- not_saved: nothing is in the way now: call its `tool` with this sessionId and the id (same list, or relatedSessionId with its `relation`)",
+  "`unresolved`: ids you sent, not done, by `list` (your argument; index: place in it) and `code`.",
+  "- not_saved: call its `tool` now with this sessionId and the id (same list, or relatedSessionId with its `relation`)",
   ...[...new Set(Object.values(UNRESOLVED_ACTIONS))].flatMap((actions) => [
     `${UNRESOLVED_LISTS.filter((list) => UNRESOLVED_ACTIONS[list] === actions).join(", ")}:`,
     ...actionLines(actions),
@@ -474,7 +478,8 @@ function unresolvedEntries(
     appliedKnowledgeIds: positionsOf(input.appliedKnowledgeIds),
     contradictedKnowledgeIds: positionsOf(input.contradictedKnowledgeIds),
   } satisfies Record<Exclude<LeftOutList, "parentSessionId">, Map<string, number>>;
-  const named = ({ id, list, code, requestId }: LeftOut): Candidate[] => {
+  const named = (entry: LeftOut): Candidate[] => {
+    const { id, list, code, requestId } = entry;
     if (code === "both_lists" || code === "no_next_steps") return []; // no line in the guide
     if (NAMED_BY_PLACE.has(code)) {
       if (list === "parentSessionId") return [{ list, code }];
@@ -489,6 +494,7 @@ function unresolvedEntries(
         code: codeOf(ITEMS.unresolved.code, code),
         ...(requestId !== undefined ? { requestId } : {}),
         ...(code === "not_saved" ? SAVED_BY[list] : {}),
+        ...(entry.code === "linked_otherwise" ? { relation: entry.relation } : {}),
       },
     ];
   };

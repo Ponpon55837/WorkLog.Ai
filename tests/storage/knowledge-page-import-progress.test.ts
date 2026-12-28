@@ -510,9 +510,10 @@ describe("a Knowledge page's progress through a file", () => {
   });
 
   it.each([
-    ["the other direction was removed", false, true],
-    ["the only link was removed", true, false],
-  ])("judges a pending Session by the links left after the import: %s", (_, sameDirection, pending) => {
+    ["removed from the other Session, before the link here", "removed first", true],
+    ["removed from the other Session, after the link here", "linked first", false],
+    ["the link both have was removed", "same", false],
+  ])("judges a pending Session by the links left after the import: %s", (_, order, pending) => {
     const env = setup();
     const { left, a, b } = env.written();
     const x = left.finalize(["src/z.ts"], at(12, 30));
@@ -522,14 +523,13 @@ describe("a Knowledge page's progress through a file", () => {
       upsertSections: [section("A", [a], "Reworded.")],
       checkedThroughSessionId: b,
     });
-    const [from, to] = sameDirection ? [a, x] : [x, a];
-    if (sameDirection) left.link(a, x);
+    const [from, to] = order === "same" ? [a, x] : [x, a];
+    if (order === "same") left.link(a, x);
     const right = env.machine(left.dump());
-    if (!sameDirection) {
-      left.link(a, x);
-      right.link(from, to);
-    }
+    if (order === "linked first") left.link(a, x);
+    if (order !== "same") right.link(from, to);
     right.link(from, to, false);
+    if (order === "removed first") left.link(a, x);
     right.finalize(["src/a.ts"], at(13));
     right.drain();
 

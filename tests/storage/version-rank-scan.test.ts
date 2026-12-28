@@ -109,6 +109,7 @@ const LEDGER: Record<string, Classification[]> = {
   ],
   "stalled-requests.ts ${table} status": [STALE],
   "schema-migrations.ts ${table} walk_seq": [UPGRADE],
+  "schema-migrations.ts session_links changed_at": [UPGRADE],
   "schema-migrations.ts ${table} $": [UPGRADE],
   "schema-migrations.ts ${table} change_seq": [UPGRADE],
   "schema-migrations.ts sessions change_seq": [UPGRADE],
@@ -150,8 +151,8 @@ const LEDGER: Record<string, Classification[]> = {
   "session-deletion-service.ts knowledge_candidates session_id": [DELETION],
   "session-deletion-service.ts knowledge_pages checked_through_session_id": [DELETION],
   "session-record-service.ts sessions verification_json": [advances("verification")],
-  "session-record-service.ts session_links removed_at": [now("unlink")],
-  "session-record-service.ts session_links relation": [now("relink"), now("link")],
+  // The one write of every entry, an import's too, which keeps the version the merge chose.
+  "session-link-merge.ts session_links id": [advances("link", "unlink", "relink")],
   // Only `updated_at`: no version of the Session, which the writes beside it leave as it is.
   "session-record-service.ts sessions updated_at": [now("link", "void diagram", "void evidence")],
   "session-record-service.ts sessions changed_files_json": [advances("metadata")],

@@ -18,14 +18,14 @@ const allowlist = JSON.parse(
 /** Product reads of `session_links` go through query/link-candidates.ts; each other file is here for its own reason. */
 const SESSION_LINK_FILES = [
   "database-schema.ts", // index definitions
-  "knowledge-page-import.ts", // the import planner reads the rows it is about to write
   "project-data-export.ts", // the export copies the table
   "project-data-transfer.ts", // the import writes the table
   "project-deletion-service.ts", // counts and deletes the rows of a project
   "query/link-candidates.ts",
   "schema-migrations.ts",
   "session-deletion-service.ts", // counts the rows of a Session it deletes
-  "session-record-service.ts", // the writer, and its read-back before a write
+  "session-link-merge.ts", // the one read and write of a pair's row
+  "session-record-service.ts", // names the outcome `session_links_page`
   "version-rank.ts", // the columns that version a row
 ];
 
