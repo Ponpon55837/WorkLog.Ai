@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
-import { ANSWERS_WITHIN_MS, holdLongWrite, leaveUpkeep, watchWriteLocks } from "../helpers/held-by-long-write.js";
+import { holdLongWrite, leaveUpkeep, NO_LOCK_WAITED_MS, watchWriteLocks } from "../helpers/held-by-long-write.js";
 import { upgradeUnderneath } from "../helpers/upgrade-underneath.js";
 
 const CONTRACT_URI = "work-intelligence://agent/tool-contracts";
@@ -112,7 +112,7 @@ describe("an MCP read while another process writes for long", () => {
       for (const name of reads) {
         const started = performance.now();
         expect([name, (await call(name)).isError]).toEqual([name, false]);
-        expect(performance.now() - started, name).toBeLessThan(ANSWERS_WITHIN_MS);
+        expect(performance.now() - started, name).toBeLessThan(NO_LOCK_WAITED_MS);
       }
     } finally {
       holder.release();
