@@ -564,9 +564,14 @@ type NotAdvanced = Exclude<ProgressResult, "advanced">;
 
 type ReviewTokenRefusal = KnowledgePageTokenRefusal;
 
-/** The revision a page is reviewed through once a write knows everything up to `revision`. */
-function raisedTo(row: PageRow, revision: number): number {
+/** The revision a page is reviewed through once a write knows everything up to `revision`; as it was without one. */
+function raisedTo(row: PageRow, revision = 0): number {
   return Math.max(row.reviewed_through_revision, revision);
+}
+
+/** The same for a first version, whose write knows up to `known` but counts only when its read claimed a revision. */
+function raisedByClaim(row: PageRow, claimed: number | undefined, known: number): number {
+  return raisedTo(row, claimed === undefined ? undefined : known);
 }
 
 /** Whether `cursor` is at or past `coverage`; a coverage without a Session id is reached by its time alone. */
@@ -2060,7 +2065,7 @@ export class KnowledgePageService {
       this.startProgress(current, {
         position: this.firstPosition(current.project_id, read.readStart, reviewedThrough({ completedAt: "" }, checked)),
         // What the first read claimed, whether or not this write marks any Session.
-        revision: read.revision === undefined ? current.reviewed_through_revision : raisedTo(current, known),
+        revision: raisedByClaim(current, read.revision, known),
         known,
         sections: redacted.value,
         ...(checked ? { label: checked.id } : {}),
@@ -2278,7 +2283,7 @@ export class KnowledgePageService {
       move && position ? (through ? laterCoverage(through, position) : reviewedThrough(position, cursor)) : position;
     this.writeProgress(before.id, {
       position: target,
-      revision: known === undefined ? before.reviewed_through_revision : raisedTo(before, known),
+      revision: raisedTo(before, known),
       // A page never written has no passed Sessions, so no basis.
       basis:
         before.version === 0
@@ -2567,7 +2572,6 @@ export class KnowledgePageService {
   ): NotAdvanced | undefined {
     if (current.version === 0) {
       const known = this.knownByWrite(read?.revision);
-      const reviewed = current.reviewed_through_revision;
       this.startProgress(current, {
         position: byWeb
           ? { completedAt: now }
@@ -2575,11 +2579,9 @@ export class KnowledgePageService {
             ? this.firstPosition(current.project_id, read.readStart, read.through)
             : { completedAt: "" },
         revision: read
-          ? read.revision === undefined
-            ? reviewed
-            : raisedTo(current, known)
+          ? raisedByClaim(current, read.revision, known)
           : keepReviewedPoint
-            ? reviewed
+            ? current.reviewed_through_revision
             : this.revisionWithoutToken(current, known),
         known,
         sections: saved,

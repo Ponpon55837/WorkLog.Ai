@@ -1064,6 +1064,15 @@ export class SessionRepository {
     return rows.map((row) => ({ ...row, project_name: names.get(row.project_id) ?? null }));
   }
 
+  /** Its name goes into `names`, whose projects are known to be tracked. */
+  private isTracked(projectId: string, names: Map<string, string | null>): boolean {
+    if (names.has(projectId)) return true;
+    const project = this.db.prepare("SELECT name, status FROM projects WHERE id = ?").get(projectId) as
+      { name: string; status: string } | undefined;
+    names.set(projectId, project?.name ?? null);
+    return project?.status === "tracked";
+  }
+
   /**
    * The WHERE of a list besides its words (`terms`). Every completion bound (`completedIn`, `completedAfter`, `completedBefore`) folds into one
    * range on `s.completed_at` (`completed`). `tracked` says how a statement that takes the whole WHERE checks the
@@ -1091,14 +1100,8 @@ export class SessionRepository {
     // A list of tracked projects reads its one project here, once: the check is a clause (`0` when the project is not
     // tracked), and the name is a constant of the list. Any other list reads no project here: a name is read by need,
     // when a row or a weight asks for it (`readProjectNames`), so a walk of ids or an empty page reads none.
-    let inScope = true;
-    if (options.projectId && options.trackedOnly && !names.has(options.projectId)) {
-      const project = this.db.prepare("SELECT name, status FROM projects WHERE id = ?").get(options.projectId) as
-        { name: string; status: string } | undefined;
-      names.set(options.projectId, project?.name ?? null);
-      inScope = project?.status === "tracked";
-      if (!inScope) keys.clauses.push("0");
-    }
+    const inScope = !options.projectId || !options.trackedOnly || this.isTracked(options.projectId, names);
+    if (!inScope) keys.clauses.push("0");
 
     // A prefix range rather than LIKE, so idx_sessions_commit_sha seeks it: the statement reads from `commitSource`.
 

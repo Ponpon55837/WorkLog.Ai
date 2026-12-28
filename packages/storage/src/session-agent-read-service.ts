@@ -156,6 +156,7 @@ export function sessionDetailRevision(detail: object): string {
   return createHash("sha256").update(JSON.stringify(content)).digest("base64url").slice(0, SESSION_REVISION_LENGTH);
 }
 
+/** Exported for its test. @internal test-only */
 export function sameSessionRevision(known: string | undefined, current: string): boolean {
   if (known === undefined) return false;
   const left = Buffer.from(known);
