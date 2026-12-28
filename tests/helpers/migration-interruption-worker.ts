@@ -40,8 +40,10 @@ function wrappedForMigration(db: DatabaseSync): DatabaseSync {
       if (property === "exec") {
         return (sql: string) => {
           const result = target.exec(sql);
-          // The migration's text is generated from the tables and is the same after it ran.
-          if (target.isTransaction && sql === schemaMigrationSql(LATEST_SCHEMA_VERSION, target)) hold(true);
+          // The migration's text is generated from the tables and is the same after it ran. The last one has none: it
+          // writes the stored schema, and this is the statement right after that write.
+          const last = schemaMigrationSql(LATEST_SCHEMA_VERSION, target) || "PRAGMA writable_schema = RESET";
+          if (target.isTransaction && sql === last) hold(true);
           return result;
         };
       }

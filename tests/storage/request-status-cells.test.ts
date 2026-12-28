@@ -3,8 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { REQUEST_STATUS_LEVELS, requestStatusLevel } from "../../packages/core/src/index.js";
+import { afterEach, describe, expect, it } from "vitest";
 import { loadUncoveredBacklogSessions } from "../../packages/storage/src/knowledge-candidate-backlog.js";
 import { dropOpenRequests, mergeOutcome } from "../../packages/storage/src/request-merge.js";
 import { SessionDeletionError } from "../../packages/storage/src/index.js";
@@ -12,9 +11,9 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const TABLES = {
   metadata_backfill_requests: ["pending", "processing", "completed", "failed", "cancelled"],
-  agent_review_requests: ["pending", "processing", "completed", "failed", "cancelled"],
-  outstanding_cleanup_requests: ["pending", "awaiting_review", "completed", "cancelled"],
-  knowledge_candidate_requests: ["pending", "processing", "completed", "failed", "cancelled"],
+  agent_review_requests: ["pending", "processing", "completed", "failed", "cancelled", "elsewhere"],
+  outstanding_cleanup_requests: ["pending", "awaiting_review", "completed", "cancelled", "elsewhere"],
+  knowledge_candidate_requests: ["pending", "processing", "completed", "failed", "cancelled", "elsewhere"],
   report_synthesis_requests: ["pending", "processing", "completed", "failed", "cancelled"],
 } as const;
 type Table = keyof typeof TABLES;
@@ -234,6 +233,10 @@ describe("what each request status can still do", () => {
             "cancel": "rejected -> completed",
             "merge": "carried; loses to none",
           },
+          "elsewhere": {
+            "cancel": "rejected -> elsewhere",
+            "merge": "carried; loses to pending,processing,completed,failed,cancelled",
+          },
           "failed": {
             "cancel": "agent_review_request_cancelled -> cancelled",
             "merge": "left out; loses to pending,processing,completed,cancelled",
@@ -257,6 +260,11 @@ describe("what each request status can still do", () => {
             "cancel": "request_not_open -> completed",
             "covered": "true/true; open false; asked 2030-01-01T00:00:00.000Z",
             "merge": "carried; loses to none",
+          },
+          "elsewhere": {
+            "cancel": "request_not_open -> elsewhere",
+            "covered": "false/false; open false; asked never",
+            "merge": "carried; loses to pending,processing,completed,failed,cancelled",
           },
           "failed": {
             "cancel": "knowledge_candidate_request_cancelled -> cancelled",
@@ -312,6 +320,11 @@ describe("what each request status can still do", () => {
             "deletion": "session_cited_by_pending_cleanup",
             "merge": "carried; loses to none",
           },
+          "elsewhere": {
+            "cancel": "rejected -> elsewhere",
+            "deletion": "deleted",
+            "merge": "carried; loses to pending,awaiting_review,completed,cancelled",
+          },
           "pending": {
             "cancel": "outstanding_cleanup_request_cancelled -> cancelled",
             "deletion": "session_cited_by_pending_cleanup",
@@ -350,38 +363,11 @@ describe("what each request status can still do", () => {
   });
 });
 
-// A status added to the table as work going on elsewhere must not be read as open, as ended or as covering.
-describe("a status of level -1", () => {
-  const added = CLAIMED;
-  const levelsOf = (table: Table) => REQUEST_STATUS_LEVELS[table] as Record<string, number>;
-
-  beforeEach(() => {
-    for (const table of added) levelsOf(table).elsewhere = -1;
-  });
-  afterEach(() => {
-    for (const table of added) delete levelsOf(table).elsewhere;
-  });
-
-  it.each(added)("%s: cannot be cancelled, has not ended and is not workable to a merge", (table) => {
-    expect(cancelCell(table, "elsewhere")).toMatch(/(rejected|not_open) -> elsewhere$/);
-    expect(requestStatusLevel(table, "elsewhere")).toBe(-1);
-    expect(mergeCell(table, "elsewhere")).toBe(`carried; loses to ${TABLES[table].join(",")}`);
-  });
-
-  it("claims nothing", () => {
-    for (const table of added) {
-      const w = world();
-      request(w, table, "elsewhere");
-      CLAIM[table](w);
-      expect(statusOfR(w, table), table).toBe("elsewhere");
-    }
-  });
-
-  it("covers no Session and paces no reminder", () => {
-    expect(coveredCell("elsewhere")).toBe("false/false; open false; asked never");
-  });
-
-  it("blocks no deletion", () => {
-    expect(deletionCell("elsewhere")).toBe("deleted");
+describe("a request in progress on another computer", () => {
+  it.each(CLAIMED)("%s: is not claimed by reading it", (table) => {
+    const w = world();
+    request(w, table, "elsewhere");
+    CLAIM[table](w);
+    expect(statusOfR(w, table)).toBe("elsewhere");
   });
 });

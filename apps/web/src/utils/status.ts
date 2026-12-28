@@ -19,6 +19,7 @@ import {
   Info,
   ListOrdered,
   LoaderCircle,
+  MonitorDot,
   Replace,
   Scale,
   Shapes,
@@ -34,6 +35,7 @@ import type {
   AgentMcpRegistrationState,
   AgentRegistrationSource,
   AgentSkillCopyState,
+  KnowledgeCandidateRequestStatus,
   KnowledgeKind,
   KnowledgePageStatus,
   KnowledgePageReviewReason,
@@ -321,6 +323,13 @@ export const requestStatus: Record<RequestStatus, StatusVisual> = {
   cancelled: visual("neutral", CircleSlash, "common.cancelled"),
 };
 
+const elsewhere: StatusVisual = visual("neutral", MonitorDot, "status.elsewhere");
+
+export const candidateRequestVisual: Record<KnowledgeCandidateRequestStatus, StatusVisual> = {
+  ...requestStatus,
+  elsewhere,
+};
+
 export const metadataGapStatus: Record<MetadataGapKind, StatusVisual> = {
   changed_files: visual("attention", FileQuestion, "status.fileMetadataMissing"),
   verification_missing: visual("attention", CircleDashed, "status.verificationNotReported"),
@@ -353,6 +362,7 @@ export const outstandingCleanupRequestVisual: Record<OutstandingCleanupRequestSt
   awaiting_review: visual("done", CircleAlert, "status.awaitingReview"),
   completed: visual("done", Check, "status.cleanupFinished"),
   cancelled: visual("neutral", CircleSlash, "common.cancelled"),
+  elsewhere,
 };
 
 export const agentReviewRequestVisual: Record<AgentReviewRequestStatus, StatusVisual> = {
@@ -361,6 +371,7 @@ export const agentReviewRequestVisual: Record<AgentReviewRequestStatus, StatusVi
   completed: visual("success", Check, "status.agentReviewCompleted"),
   failed: visual("danger", CircleX, "common.failed"),
   cancelled: visual("neutral", CircleSlash, "common.cancelled"),
+  elsewhere,
 };
 
 export type AgentVerdictKind = "confirmed" | "rejected" | "promoted" | "accepted" | "confirm" | "archive" | "supersede";

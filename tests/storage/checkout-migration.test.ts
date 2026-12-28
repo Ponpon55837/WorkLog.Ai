@@ -53,7 +53,9 @@ function schema67(): DatabaseSync {
     -- Migration 87 adds indexes, which an older schema has not.
     (87, 'foreign-key-child-indexes', 'fixture'),
     -- Migration 88 adds a column to \`change_revisions\`, which an older schema has not.
-    (88, 'file-rewrite-debt', 'fixture')`);
+    (88, 'file-rewrite-debt', 'fixture'),
+    -- Migration 90 widens a CHECK that an older schema has not.
+    (90, 'request-status-elsewhere', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");

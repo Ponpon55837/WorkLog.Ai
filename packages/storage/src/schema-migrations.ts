@@ -30,6 +30,7 @@ import { clearDerived } from "./projector/derived-tables.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
 import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
+import { allowElsewhereStatus } from "./request-status-migration.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
@@ -3248,6 +3249,13 @@ const MIGRATIONS: SchemaMigration[] = [
     name: "file-rewrite-debt",
     // The data revision of the last permanent deletion that the file still holds the content of (`file-rewrite.ts`).
     sql: "ALTER TABLE change_revisions ADD COLUMN rewrite_owed_revision INTEGER",
+  },
+  {
+    // 89 belongs to another work stream.
+    version: 90,
+    name: "request-status-elsewhere",
+    sql: "",
+    after: allowElsewhereStatus,
   },
 ];
 

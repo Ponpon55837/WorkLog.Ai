@@ -1887,6 +1887,7 @@
     "currentVersion": "目前版本",
     "directRegistration": "直接執行，建置後需重連",
     "disabled": "已停用",
+    "elsewhere": "在另一台電腦進行中",
     "explicitlyNotRun": "明確未執行",
     "fileMetadataMissing": "檔案 metadata 缺漏",
     "globalHook": "全域 hook",

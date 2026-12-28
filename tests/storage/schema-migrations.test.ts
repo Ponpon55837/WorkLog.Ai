@@ -285,6 +285,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (88, 'file-rewrite-debt', 'fixture')",
   ).run();
+  // Migration 90 changes a CHECK these stubs lack; request-status-migration.test.ts covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (90, 'request-status-elsewhere', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

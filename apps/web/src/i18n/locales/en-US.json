@@ -1887,6 +1887,7 @@
     "currentVersion": "Current version",
     "directRegistration": "Direct; reconnect after builds",
     "disabled": "Disabled",
+    "elsewhere": "In progress on another computer",
     "explicitlyNotRun": "Explicitly not run",
     "fileMetadataMissing": "File metadata missing",
     "globalHook": "Global hook",

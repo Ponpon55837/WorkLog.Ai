@@ -16,7 +16,7 @@ import { useSessionsStore } from "../../stores/sessions";
 import { formatPercent, formatRelative } from "../../utils/format";
 import { knowledgeRoute } from "../../utils/knowledge-route";
 import { knowledgeCandidateOverlapLabels } from "../../utils/labels";
-import { knowledgeKindVisual, requestStatus } from "../../utils/status";
+import { candidateRequestVisual, knowledgeKindVisual } from "../../utils/status";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiBox from "../ui/UiBox.vue";
@@ -214,7 +214,7 @@ function onRequest(projectId: string): void {
             :key="request.id"
             data-testid="knowledge-candidates-open-request"
           >
-            <StatusLabel :status="requestStatus[request.status]" />
+            <StatusLabel :status="candidateRequestVisual[request.status]" />
             <span>
               {{
                 remaining > 0
