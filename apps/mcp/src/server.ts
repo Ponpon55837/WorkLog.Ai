@@ -128,7 +128,7 @@ import {
   type UnrecognizedKeys,
 } from "@work-intelligence/schema";
 import { truncateAtCodeUnitLimit, truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
-import type { McpRestartStatus } from "@work-intelligence/shared/mcp-runtime";
+import type { McpBuildCheck, McpRestartStatus } from "@work-intelligence/shared/mcp-runtime";
 import {
   DIGEST_ITEM_LENGTH,
   DIGEST_OPEN_ITEMS,
@@ -678,11 +678,13 @@ function compactSearchExcerpt(
   };
 }
 
-function withServerRestartStatus(result: unknown, getRestartStatus: () => McpRestartStatus): unknown {
-  if (result && typeof result === "object" && !Array.isArray(result)) {
-    return { ...result, server: getRestartStatus() };
-  }
-  return { result, server: getRestartStatus() };
+function withServerRestartStatus(result: unknown, server: McpRestartStatus): unknown {
+  return result && typeof result === "object" && !Array.isArray(result) ? { ...result, server } : { result, server };
+}
+
+/** An older server is refused a write, so a write is worth the whole check; a read only tells of the new build. */
+function buildCheckFor({ readOnlyHint }: ToolAnnotations): McpBuildCheck {
+  return readOnlyHint ? "marks" : "full";
 }
 
 function isRestartRequiredError(error: unknown): boolean {
@@ -749,7 +751,10 @@ export function createWorkIntelligenceMcpServer(
   version: string,
   schemaVersion: number,
   startupFailure?: McpStartupFailure,
-  getRestartStatus: () => McpRestartStatus = () => ({ restartRequired: false, monitoringAvailable: false }),
+  getRestartStatus: (check: McpBuildCheck) => McpRestartStatus = () => ({
+    restartRequired: false,
+    monitoringAvailable: false,
+  }),
   language: DisplayLanguage = serverLanguage(),
 ): McpServer {
   if (!storeOrAccess && !startupFailure) {
@@ -834,8 +839,8 @@ export function createWorkIntelligenceMcpServer(
         const startedAt = performance.now();
         let audited = false;
         try {
-          const restartStatus = getRestartStatus();
-          if (!definition.annotations.readOnlyHint && restartStatus.restartRequired) {
+          const restartStatus = getRestartStatus(buildCheckFor(definition.annotations));
+          if (!readOnly && restartStatus.restartRequired) {
             return {
               isError: true,
               ...textResult({
@@ -979,7 +984,7 @@ export function createWorkIntelligenceMcpServer(
                 matchingProjects: matchingProjectCount(stored, observedRoot, (root) => store.matchingProjects(root)),
               })
             : appendsServer
-              ? withServerRestartStatus(result, () => restartStatus)
+              ? withServerRestartStatus(result, restartStatus)
               : result;
           const response = definition.sessionResult ? sessionTextResult(output) : textResult(output);
           if (readOnly) {

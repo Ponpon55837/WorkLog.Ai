@@ -1,3 +1,4 @@
+import { forgetStatements, keepStatements, prepared } from "./prepared-statements.js";
 import { readThread, readThreadOwed, readThreadSegment, readThreads } from "./session-threads.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -335,6 +336,7 @@ import { ReportReadService, type ReportReadOptions } from "./report-service.js";
 import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
 import { REPORT_HOTSPOT_TEXT } from "./report-summary-text.js";
 import { reportInLanguage } from "./report-wording.js";
+import { BACKFILL_REQUESTS, failStalledRequests, SYNTHESIS_REQUESTS } from "./stalled-requests.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
 import {
   SessionRepository,
@@ -910,6 +912,7 @@ export class WorkIntelligenceStore {
       this.db.close();
       throw error;
     }
+    keepStatements(this.db);
     // Every write transaction checks, under the write lock, that no newer process migrated the file.
     const expectedSchemaVersion = options.expectedSchemaVersion ?? LATEST_SCHEMA_VERSION;
     this.schemaWriteGate = new SchemaWriteGate(this.db, expectedSchemaVersion);
@@ -1077,9 +1080,8 @@ export class WorkIntelligenceStore {
     this.policyGate = new ProjectPolicyGate(this);
     this.attention = new AttentionService(this.db, {
       checkProjectById: (id) => this.checkProjectById(id),
-      refreshRequests: (kind) => {
-        if (kind === "synthesis") this.reportSynthesis.recoverStaleReportSynthesisRequests();
-        else this.metadataBackfillService.recoverStaleRequests();
+      refreshRequests: (kind, projectId) => {
+        failStalledRequests(this.db, kind === "synthesis" ? SYNTHESIS_REQUESTS : BACKFILL_REQUESTS, { projectId });
       },
       readOnly: this.readOnly,
       doubt: this.knowledgeDoubt,
@@ -1096,11 +1098,10 @@ export class WorkIntelligenceStore {
       getKnowledgeWithTrustMany: (knowledgeIds, scans) => {
         if (knowledgeIds.length === 0) return new Map();
         catchUpStaleness(this.db, this.readOnly);
-        const rows = this.db
-          .prepare(
-            `SELECT ${knowledgeColumns("k")}, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
-          )
-          .all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
+        const rows = prepared(
+          this.db,
+          `SELECT ${knowledgeColumns("k")}, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
+        ).all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
         const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge), scans);
         return new Map(trusted.map((knowledge) => [knowledge.id, knowledge]));
       },
@@ -1232,6 +1233,7 @@ export class WorkIntelligenceStore {
 
   public close(): void {
     this.stopSweep?.();
+    forgetStatements(this.db);
     this.db.close();
   }
 
@@ -3188,9 +3190,9 @@ export class WorkIntelligenceStore {
           );
         }
       } else {
-        this.db
-          .prepare(
-            `INSERT INTO sessions (
+        prepared(
+          this.db,
+          `INSERT INTO sessions (
                id, project_id, external_session_id, idempotency_key, title, summary,
                work_summary_json, status, execution_status, completed_at, created_at, commit_sha, git_branch, checkout,
                changed_files_json, changed_files_confirmed, changed_files_provenance_json, changed_file_changes_json, verification_json,
@@ -3203,14 +3205,13 @@ export class WorkIntelligenceStore {
                @startedAt, @createdAt, @createdAt, @redactionCount, @agentClient, @agentModel, ${NEXT_RECEIPT_REVISION_SQL},
                @requestFingerprint
              )`,
-          )
-          .run({
-            ...sessionColumns,
-            id: sessionId,
-            projectId: project.id,
-            idempotencyKey: input.idempotencyKey,
-            createdAt,
-          });
+        ).run({
+          ...sessionColumns,
+          id: sessionId,
+          projectId: project.id,
+          idempotencyKey: input.idempotencyKey,
+          createdAt,
+        });
       }
 
       const sanitizedDecisionTexts = normalizedWorkSummary
@@ -3298,24 +3299,25 @@ export class WorkIntelligenceStore {
         if (rewritten) {
           this.db.prepare("DELETE FROM raw_snapshots WHERE session_id = ? AND kind = 'handoff'").run(sessionId);
         }
-        this.db
-          .prepare(
-            `INSERT INTO raw_snapshots (id, session_id, project_id, kind, source_path, content, captured_at)
+        prepared(
+          this.db,
+          `INSERT INTO raw_snapshots (id, session_id, project_id, kind, source_path, content, captured_at)
              VALUES (@id, @sessionId, @projectId, 'handoff', @sourcePath, @content, @capturedAt)`,
-          )
-          .run({
-            id: randomUUID(),
-            sessionId,
-            projectId: project.id,
-            sourcePath: capturedHandoff.sourcePath ?? null,
-            content: sanitizedHandoff.value,
-            capturedAt: createdAt,
-          });
+        ).run({
+          id: randomUUID(),
+          sessionId,
+          projectId: project.id,
+          sourcePath: capturedHandoff.sourcePath ?? null,
+          content: sanitizedHandoff.value,
+          capturedAt: createdAt,
+        });
       }
 
-      this.db
-        .prepare("UPDATE projects SET last_ingested_at = ?, updated_at = ? WHERE id = ?")
-        .run(createdAt, createdAt, project.id);
+      prepared(this.db, "UPDATE projects SET last_ingested_at = ?, updated_at = ? WHERE id = ?").run(
+        createdAt,
+        createdAt,
+        project.id,
+      );
 
       const linkedSessionIds = new Set<string>();
       const links = requestedLinks(input).flatMap(({ id, relation }, position): RefusedLink[] => {
@@ -3392,7 +3394,6 @@ export class WorkIntelligenceStore {
       // writes no fact; derived data is caught up at most once) looks them up again.
       runAfterImmediateTransaction(this.db, () => {
         try {
-          this.knowledgePageList.catchUp();
           if (somePageWaits(this.knowledgePageList, session.projectId))
             result.knowledgePageMaintenanceHint = PAGE_WAITS_HINT;
         } catch {
@@ -3822,7 +3823,7 @@ export class WorkIntelligenceStore {
   private keepFirstWrite(sessionId: string, written: FinalizeLogEntry, entry: FinalizeLogEntry): FinalizeLogEntry {
     const cell = finalizeCellOf(entry);
     if (cell !== finalizeCellOf(written)) {
-      this.db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(cell, sessionId);
+      prepared(this.db, "UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(cell, sessionId);
     }
     return readFinalizeCell(cell).entry!;
   }

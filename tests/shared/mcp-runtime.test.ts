@@ -260,6 +260,66 @@ describe("MCP runtime build identity and process leases", () => {
     expect(readMcpBuildIdentity(root)).toBeUndefined();
   });
 
+  describe("checked by the marks of a build", () => {
+    /** The build read in full, as the first call of a process does; `quick` then answers it from the marks. */
+    function known() {
+      const root = createFixture();
+      const build = readMcpBuildIdentity(root)!;
+      expect(build).toBeDefined();
+      return { root, build, quick: () => readMcpBuildIdentity(root, "marks") };
+    }
+    const dependency = "packages/storage/dist/index.js";
+    const handEdit = (root: string, text = "export const edited = true;\n") =>
+      writeFileSync(join(root, dependency), text);
+
+    it("lists no directory", () => {
+      const { build, quick } = known();
+      vi.mocked(fs.readdirSync).mockClear();
+      expect(quick()).toEqual(build);
+      expect(fs.readdirSync).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, (root: string) => void]>([
+      ["a finished build", (root) => (handEdit(root), void finalizeFixtureBuild(root))],
+      [
+        "a build that failed and took its marker away",
+        (root) => {
+          const marker = join(root, ".work-intelligence-build-in-progress");
+          writeFileSync(marker, "building");
+          rmSync(join(root, "packages/storage/dist"), { recursive: true });
+          rmSync(marker);
+        },
+      ],
+      ["a build that runs", (root) => writeFileSync(join(root, ".work-intelligence-build-in-progress"), "building")],
+      [
+        "another version",
+        (root) =>
+          writeFileSync(join(root, "package.json"), JSON.stringify({ name: "runtime-fixture", version: "1.2.4" })),
+      ],
+      ["an entry that is gone", (root) => rmSync(join(root, "apps/mcp/dist/index.js"))],
+    ])("sees %s as the full check does", (_name, change) => {
+      const { root, build, quick } = known();
+      change(root);
+      const seen = quick();
+      expect(seen).toEqual(readMcpBuildIdentity(root));
+      expect(seen).not.toEqual(build);
+    });
+
+    // The one difference: nothing marks an edit by hand, so only the check before a write looks for it.
+    it("sees a file edited by hand only after the next full check, and then until it is put back", () => {
+      const { root, build, quick } = known();
+      const before = readFileSync(join(root, dependency), "utf8");
+      handEdit(root);
+      expect(quick()).toEqual(build);
+      expect(getMcpRestartStatus(root, build, "marks")).toMatchObject({ restartRequired: false });
+      expect(getMcpRestartStatus(root, build)).toMatchObject({ restartRequired: true, monitoringAvailable: false });
+      expect(quick()).toBeUndefined();
+      expect(getMcpRestartStatus(root, build, "marks")).toMatchObject({ restartRequired: true });
+      handEdit(root, before);
+      expect(quick()).toEqual(build);
+    });
+  });
+
   it("keeps the candidate identity stable after the build hash is embedded in the MCP entry", () => {
     const root = createFixture();
     const candidateBuild = computeMcpBuildIdentity(root);

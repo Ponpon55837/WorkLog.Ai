@@ -13,6 +13,8 @@ import { cancelOpen, diagramInput, reportOf, type Answer, type Call, type WriteE
 
 const SERVER_ENTRY = fileURLToPath(new URL("./old-writer-barrier-mcp-entry.ts", import.meta.url));
 
+type BuildStatus = Parameters<typeof createWorkIntelligenceMcpServer>[4];
+
 const cancelled: WriteEntry["given"] = (w) => cancelOpen(w.user, w.ids);
 
 /** Projects, Sessions and what hangs on them. */
@@ -185,8 +187,9 @@ export const REQUEST_WRITES: Readonly<Record<string, WriteEntry>> = {
   },
 };
 
-async function connect(store: WorkIntelligenceStore): Promise<Client> {
-  const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
+/** `status` answers for the build on disk, as the server's own entry would. */
+export async function connect(store: WorkIntelligenceStore, status?: BuildStatus): Promise<Client> {
+  const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION, undefined, status);
   const client = new Client({ name: "test-client", version: "1.0.0" });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
@@ -210,7 +213,7 @@ export async function connectProcess(sandbox: BarrierSandbox, path: string): Pro
 /** An entry is named by its operation, and by what it is asked of where one input does not show both. */
 export const operationOf = (name: string): string => name.split(" ")[0]!;
 
-/** The dispatcher of each write operation, read from the server's own contracts. */
+/** The dispatcher of each operation, read from the server's own contracts. */
 async function readDispatchers(): Promise<ReadonlyMap<string, string>> {
   const store = new WorkIntelligenceStore(":memory:");
   const client = await connect(store);
@@ -224,7 +227,7 @@ async function readDispatchers(): Promise<ReadonlyMap<string, string>> {
     for (const name of new Set(index.match(/\bwork_[a-z_]+\b/gu))) {
       const contract = await text(`work-intelligence://agent/tool-contracts/${name}`).catch(() => "");
       const dispatcher = /\bwork_(?:read|write_[a-z]+)\b/u.exec(contract)?.[0];
-      if (dispatcher?.startsWith("work_write_")) found.set(name, dispatcher);
+      if (dispatcher) found.set(name, dispatcher);
     }
     return found;
   } finally {
@@ -234,7 +237,10 @@ async function readDispatchers(): Promise<ReadonlyMap<string, string>> {
 }
 
 const dispatchers = await readDispatchers();
-export const REGISTERED_WRITES: readonly string[] = [...dispatchers.keys()].sort();
+const registered = (writes: boolean): readonly string[] =>
+  [...dispatchers].flatMap(([name, by]) => (by.startsWith("work_write_") === writes ? [name] : [])).sort();
+export const REGISTERED_WRITES = registered(true);
+export const REGISTERED_READS = registered(false);
 
 /** Sends the entry's input as an Agent does. */
 export async function send(client: Client, name: string, input: object): Promise<Answer> {

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { ftsTermExpression } from "../../packages/storage/src/search-text.js";
 import { type SessionConditions, withWords } from "../../packages/storage/src/session-text-predicate.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -371,15 +372,19 @@ describe("join-order rewrites", () => {
 describe("the text of the pages shared within one context read", () => {
   it("is read once per getContext and again on the next call", () => {
     const { store, roots } = seedCorpus();
-    const prepare = vi.spyOn(searchIndexOf(store).db, "prepare");
+    // The first read of this helper builds the projections.
+    store.getContext(roots[0]);
     const texts = () => {
-      prepare.mockClear();
-      expect(store.getContext(roots[0], { task: "kiln vent" }).outcome).toBe("context");
-      return prepare.mock.calls.filter(([sql]) =>
-        sql.includes("knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value"),
-      ).length;
+      const { value, totals } = withReadProbe(searchIndexOf(store).db, () =>
+        store.getContext(roots[0], { task: "kiln vent" }),
+      );
+      expect(value.outcome).toBe("context");
+      return [...totals.bySql].flatMap(([sql, { executions }]) =>
+        sql.includes("knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value")
+          ? [executions]
+          : [],
+      );
     };
-    expect([texts(), texts()]).toEqual([1, 1]);
-    prepare.mockRestore();
+    expect([texts(), texts()]).toEqual([[1], [1]]);
   });
 });

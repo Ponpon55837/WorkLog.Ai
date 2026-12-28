@@ -3,8 +3,7 @@ import type { KnowledgePageAuthor, KnowledgePageSection } from "@work-intelligen
 import { compareSqlText } from "./sql-text-order.js";
 import { parseJson } from "./stored-json.js";
 
-/** What a page record and its text are made of. */
-export type PageBodyRow = {
+export type PageRow = {
   id: string;
   project_id: string;
   slug: string;
@@ -18,20 +17,41 @@ export type PageBodyRow = {
   created_at: string;
   updated_at: string;
   checked_through_session_id: string | null;
-  source_marks_json: string | null;
-};
-
-export const PAGE_BODY_COLUMNS = `k.id, k.project_id, k.slug, k.title, k.question, k.sections_json, k.version,
-  k.sourced_through, k.update_requested_at, k.last_author, k.created_at, k.updated_at, k.checked_through_session_id,
-  k.source_marks_json`;
-
-/** With how far the page's Sessions have been read. */
-export type PageRow = PageBodyRow & {
   covered_through_completed_at: string | null;
   covered_through_session_id: string | null;
   reviewed_through_revision: number;
   review_basis_json: string | null;
+  source_marks_json: string | null;
 };
+
+/** What a page record and its text are made of. */
+export const PAGE_BODY_COLUMNS = [
+  "id",
+  "project_id",
+  "slug",
+  "title",
+  "question",
+  "sections_json",
+  "version",
+  "sourced_through",
+  "update_requested_at",
+  "last_author",
+  "created_at",
+  "updated_at",
+  "checked_through_session_id",
+  "source_marks_json",
+] as const satisfies ReadonlyArray<keyof PageRow>;
+
+/** With how far the page's Sessions have been read. */
+export const PAGE_COLUMNS = [
+  ...PAGE_BODY_COLUMNS,
+  "covered_through_completed_at",
+  "covered_through_session_id",
+  "reviewed_through_revision",
+  "review_basis_json",
+] as const satisfies ReadonlyArray<keyof PageRow>;
+
+export type PageBodyRow = Pick<PageRow, (typeof PAGE_BODY_COLUMNS)[number]>;
 
 /** sourcedThrough: a string is that time, null is unknown, an absent key means the page's own sourced_through. */
 export type StoredKnowledgePageSection = KnowledgePageSection & { sourcedThrough?: string | null };
@@ -75,7 +95,7 @@ export function sectionsText(json: string): string {
   return JSON.stringify(parseStoredSections(json));
 }
 
-export function publicSections(row: PageRow): KnowledgePageSection[] {
+export function publicSections(row: Pick<PageRow, "sections_json">): KnowledgePageSection[] {
   return parseStoredSections(row.sections_json).map(publicSection);
 }
 

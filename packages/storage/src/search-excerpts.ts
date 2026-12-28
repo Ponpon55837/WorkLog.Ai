@@ -7,7 +7,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
-import { preparedOnce, type PrepareOnce } from "./projector/projector.js";
+import { preparedOnce, type PrepareOnce } from "./prepared-statements.js";
 import { readColumnChunks, type DocType, type SearchChunk } from "./search-documents.js";
 import { chunkEntry, CHUNKS_PER_DOCUMENT, chunkKind, entryAt, firstEntryOf } from "./search-entries.js";
 

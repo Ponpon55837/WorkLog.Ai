@@ -38,6 +38,7 @@ import {
   type OutstandingItemListResult,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { prepared } from "./prepared-statements.js";
 import { advancedAtSql } from "./version-rank.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
 import {
@@ -352,7 +353,8 @@ function appendEvent(
   actorSessionId: string | undefined,
   createdAt: string,
 ): void {
-  db.prepare(
+  prepared(
+    db,
     `INSERT INTO outstanding_item_events
        (id, item_id, project_id, from_status, to_status, source, actor_session_id, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -509,9 +511,9 @@ export class OutstandingItemService {
           ? "sessions"
           : "idx_outstanding_items_project_status";
     return (
-      this.db
-        .prepare(baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, scope.sessionWhere))
-        .get(...(countWalk === "sessions" ? sessionsParameters(scope) : scope.params)) as { count: number }
+      prepared(this.db, baseSelect(scope.itemWhere, "COUNT(*) AS count", countWalk, scope.sessionWhere)).get(
+        ...(countWalk === "sessions" ? sessionsParameters(scope) : scope.params),
+      ) as { count: number }
     ).count;
   }
 
@@ -545,9 +547,11 @@ export class OutstandingItemService {
             sql: `${baseSelect(scope.itemWhere, ITEM_COLUMNS, "tracked", scope.sessionWhere)} ${ITEM_ORDER_SQL}`,
             parameters: params,
           };
-    const rows = this.db
-      .prepare(`${read.sql} LIMIT ? OFFSET ?`)
-      .all(...read.parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as OutstandingItemRow[];
+    const rows = prepared(this.db, `${read.sql} LIMIT ? OFFSET ?`).all(
+      ...read.parameters,
+      pageInfo.pageSize,
+      (pageInfo.page - 1) * pageInfo.pageSize,
+    ) as OutstandingItemRow[];
     return {
       outcome: "outstanding_items",
       items: rows.map(toOutstandingItem),
@@ -669,7 +673,7 @@ export class OutstandingItemService {
     }
     return runReadTransaction(this.db, () => {
       const { picks, total, completeness } = relatedPendingAnswer(this.db, input);
-      const rows = this.db.prepare(baseSelect("")).all(idListJson(picks.map(({ id }) => id))) as OutstandingItemRow[];
+      const rows = prepared(this.db, baseSelect("")).all(idListJson(picks.map(({ id }) => id))) as OutstandingItemRow[];
       const byId = new Map(rows.map((row) => [row.id, row]));
       return {
         items: picks.map(({ id, possiblyDone, possibleDuplicateOf }) => ({
@@ -710,7 +714,7 @@ export class OutstandingItemService {
     }
     const admit = () => this.admitItems(itemIds);
     return writeAdmitted(this.db, admit, UNDER_LOCK, (): BatchUpdateOutstandingItemStatusResult => {
-      const rows = this.db.prepare(baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[];
+      const rows = prepared(this.db, baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[];
       const byId = new Map(rows.map((row) => [row.id, row]));
       const invalidItemIds = itemIds.filter((id) => !byId.has(id));
       if (invalidItemIds.length) return { outcome: "rejected", reason: "invalid_items", invalidItemIds };
@@ -732,7 +736,10 @@ export class OutstandingItemService {
       }
       // Re-read so closedBy reflects the events just appended.
       const fresh = new Map(
-        (this.db.prepare(baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[]).map((row) => [row.id, row]),
+        (prepared(this.db, baseSelect("")).all(idListJson(itemIds)) as OutstandingItemRow[]).map((row) => [
+          row.id,
+          row,
+        ]),
       );
       return {
         outcome: "outstanding_items_updated",
@@ -831,13 +838,12 @@ export class OutstandingItemService {
      */
     asSent: readonly string[] = nextSteps,
   ): OutstandingItemSyncSummary {
-    const existing = this.db
-      .prepare(
-        `SELECT id, position, text, status, retired_at AS retiredAt, updated_at AS updatedAt,
+    const existing = prepared(
+      this.db,
+      `SELECT id, position, text, status, retired_at AS retiredAt, updated_at AS updatedAt,
                 created_at AS createdAt
          FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id`,
-      )
-      .all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
+    ).all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
     // An Agent's compatibility-array edit must not close obligations awaiting human cleanup review.
     const heldIds =
       source === "agent" && existing.some((row) => row.status === "pending")
@@ -869,7 +875,8 @@ export class OutstandingItemService {
       // A status someone already chose keeps a time of its own, so it never reads as closed by leaving.
       retireAt: (row) => (row.status === "not_needed" ? row.createdAt : updatedAt),
     });
-    const setStatus = this.db.prepare(
+    const setStatus = prepared(
+      this.db,
       `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? RETURNING updated_at AS at`,
     );
     /** Close what left the list on this write, and reopen what leaving had closed and the list holds again. */
@@ -889,7 +896,8 @@ export class OutstandingItemService {
       turned.push({ id: row.id, from: row.status, to });
     }
     applyMembership(this.db, "outstanding_items", existing, place);
-    const insert = this.db.prepare(
+    const insert = prepared(
+      this.db,
       `INSERT INTO outstanding_items
          (id, source_session_id, project_id, position, text, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
@@ -1134,16 +1142,15 @@ export class OutstandingItemService {
    * transitions drive the join, so the read is the Session's own items, never a walk of the item list.
    */
   public notNeededByActorSession(sessionId: string): NotNeededItems {
-    const rows = this.db
-      .prepare(
-        `SELECT i.id, i.source_session_id FROM (
+    const rows = prepared(
+      this.db,
+      `SELECT i.id, i.source_session_id FROM (
            SELECT DISTINCT e.item_id FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
            WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = 'not_needed'
          ) moved
          CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = moved.item_id
          ORDER BY i.position, i.id`,
-      )
-      .all(sessionId) as Array<{ id: string; source_session_id: string }>;
+    ).all(sessionId) as Array<{ id: string; source_session_id: string }>;
     return {
       supersededIds: rows.filter((row) => row.source_session_id !== sessionId).map((row) => row.id),
       rewrittenIds: rows.filter((row) => row.source_session_id === sessionId).map((row) => row.id),
@@ -1159,16 +1166,15 @@ export class OutstandingItemService {
    */
   public pendingForSessions(sessionIds: readonly string[]): OutstandingItem[] {
     if (sessionIds.length === 0) return [];
-    const rows = this.db
-      .prepare(
-        `SELECT ${itemColumns(PROJECT_NAME_SQL("i"), (column) => `s.${column}`)}
+    const rows = prepared(
+      this.db,
+      `SELECT ${itemColumns(PROJECT_NAME_SQL("i"), (column) => `s.${column}`)}
          FROM ${byIdList("idx_outstanding_items_session", "i")} ON i.source_session_id = ids.value
          CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")}
            ON s.id = +i.source_session_id AND s.project_id = +i.project_id
          WHERE i.status = 'pending' AND s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("i")}
          ORDER BY i.source_session_id, i.position, i.id`,
-      )
-      .all(idListJson(sessionIds)) as OutstandingItemRow[];
+    ).all(idListJson(sessionIds)) as OutstandingItemRow[];
     return rows.map(toOutstandingItem);
   }
 
@@ -1189,9 +1195,9 @@ export class OutstandingItemService {
         : "AND s.id <> ? AND s.completed_at < ?"
       : "";
     const laterParams = later ? [actorSessionId, later.actorCompletedAt] : [];
-    const pending = this.db
-      .prepare(
-        `SELECT i.id FROM outstanding_items i
+    const pending = prepared(
+      this.db,
+      `SELECT i.id FROM outstanding_items i
          JOIN sessions s ON s.id = i.source_session_id AND s.project_id = i.project_id
          WHERE i.project_id = ? AND i.status = 'pending' AND s.voided_at IS NULL
            AND NOT EXISTS (
@@ -1200,9 +1206,9 @@ export class OutstandingItemService {
            )
            ${laterSql}
            AND i.id IN (${placeholders})`,
-      )
-      .all(projectId, ...laterParams, ...requestedIds) as Array<{ id: string }>;
-    const update = this.db.prepare(
+    ).all(projectId, ...laterParams, ...requestedIds) as Array<{ id: string }>;
+    const update = prepared(
+      this.db,
       `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")}
        WHERE id = ? AND status = 'pending' AND project_id = ?
          AND EXISTS (
@@ -1222,6 +1228,6 @@ export class OutstandingItemService {
   }
 
   private getRow(itemId: string): OutstandingItemRow | undefined {
-    return this.db.prepare(baseSelect("")).get(idListJson([itemId])) as OutstandingItemRow | undefined;
+    return prepared(this.db, baseSelect("")).get(idListJson([itemId])) as OutstandingItemRow | undefined;
   }
 }

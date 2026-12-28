@@ -15,6 +15,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { PROJECT_DATA_EXPORT_COLUMNS, type ProjectDataRow, type ProjectDataValue } from "@work-intelligence/core";
 import { readInstant } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
+import { prepared } from "./prepared-statements.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 
@@ -322,18 +323,18 @@ export function recordSessionReport(
     now: string;
   },
 ): SessionReportOutcome {
-  const rows = db
-    .prepare(
-      `SELECT f.id, f.kind, f.reversed_at FROM ${throughIndex("idx_knowledge_feedback_session", "f")}
+  const rows = prepared(
+    db,
+    `SELECT f.id, f.kind, f.reversed_at FROM ${throughIndex("idx_knowledge_feedback_session", "f")}
        WHERE f.knowledge_id = ? AND f.session_id = ?`,
-    )
-    .all(report.knowledgeId, report.sessionId) as Array<{ id: string; kind: string; reversed_at: string | null }>;
+  ).all(report.knowledgeId, report.sessionId) as Array<{ id: string; kind: string; reversed_at: string | null }>;
   const same = rows.find((row) => row.kind === report.kind);
   if (same?.reversed_at) return "used";
   const other = rows.find((row) => row.kind !== report.kind && row.reversed_at === null);
   if (other) db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(report.now, other.id);
   if (!same) {
-    db.prepare(
+    prepared(
+      db,
       `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
     ).run(report.id, report.knowledgeId, report.projectId, report.sessionId, report.kind, report.at);
@@ -345,12 +346,11 @@ export function recordSessionReport(
 export function reportedKnowledgeIds(db: DatabaseSync, sessionIds: readonly string[]): string[] {
   if (sessionIds.length === 0) return [];
   return (
-    db
-      .prepare(
-        `SELECT DISTINCT f.knowledge_id AS id FROM json_each(?) ids
+    prepared(
+      db,
+      `SELECT DISTINCT f.knowledge_id AS id FROM json_each(?) ids
          CROSS JOIN ${throughIndex("idx_knowledge_feedback_session_occurred", "f")} ON f.session_id = ids.value`,
-      )
-      .all(JSON.stringify(sessionIds)) as Array<{ id: string }>
+    ).all(JSON.stringify(sessionIds)) as Array<{ id: string }>
   ).map(({ id }) => id);
 }
 

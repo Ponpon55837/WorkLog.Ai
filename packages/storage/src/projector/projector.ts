@@ -9,8 +9,9 @@
  * incomplete, or every project where the projection cannot tell it (`projectOf`).
  * `sweep.ts` decides when a slice runs.
  */
-import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { oweFileRewrite } from "../file-rewrite.js";
+import { prepared, preparedOnce, type PrepareOnce } from "../prepared-statements.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
@@ -71,19 +72,8 @@ export interface Derived {
   readonly unfinished?: true;
 }
 
-/** `db.prepare`, once for each text. */
-export type PrepareOnce = (sql: string) => StatementSync;
 /** Owners of an input group taken at once by a permanent deletion. */
 const GROUP_BATCH = 100;
-
-export function preparedOnce(db: DatabaseSync): PrepareOnce {
-  const statements = new Map<string, StatementSync>();
-  return (sql) => {
-    let found = statements.get(sql);
-    if (!found) statements.set(sql, (found = db.prepare(sql)));
-    return found;
-  };
-}
 
 /** @internal test-only until a product projection is written. */
 export interface ProjectionDefinition {
@@ -232,7 +222,7 @@ function sliceOf(db: DatabaseSync): Slice {
     table(name) {
       let found = tables.get(name);
       if (!found) {
-        const info = db.prepare(`PRAGMA table_info(${name})`).all() as Array<{ name: string; pk: number }>;
+        const info = prepared(db, `PRAGMA table_info(${name})`).all() as Array<{ name: string; pk: number }>;
         found = {
           columns: info.map((column) => column.name),
           key: info
@@ -420,15 +410,14 @@ function applyChanges(
 ): number {
   const { db } = slice;
   // The unary `+` keeps the walk on the revision index rather than the primary key.
-  const rows = db
-    .prepare(
-      `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
+  const rows = prepared(
+    db,
+    `SELECT entity_type AS type, entity_id AS id, revision, op FROM record_changes
        WHERE revision > $after AND revision <= (
          SELECT MAX(revision) FROM (
            SELECT revision FROM record_changes WHERE revision > $after ORDER BY revision LIMIT $limit))
        ORDER BY revision, entity_type, entity_id`,
-    )
-    .all({ $after: checkpoint, $limit: maxEntities }) as unknown as QueueRow[];
+  ).all({ $after: checkpoint, $limit: maxEntities }) as unknown as QueueRow[];
   const started = now();
   let applied = checkpoint;
   let units = 0;
@@ -442,7 +431,7 @@ function applyChanges(
     applied = revision;
   }
   if (applied !== checkpoint) {
-    db.prepare("UPDATE projection_state SET last_revision = ? WHERE name = ?").run(applied, projection.name);
+    prepared(db, "UPDATE projection_state SET last_revision = ? WHERE name = ?").run(applied, projection.name);
   }
   return units;
 }
@@ -537,7 +526,7 @@ export function hasReclaimableRows(db: DatabaseSync): boolean {
 
 /** Drops at most `maxEntities` reclaimable rows. */
 function reclaim(db: DatabaseSync, maxEntities: number): void {
-  db.prepare(`DELETE FROM record_changes WHERE (entity_type, entity_id) IN (${RECLAIMABLE_SQL})`).run(maxEntities);
+  prepared(db, `DELETE FROM record_changes WHERE (entity_type, entity_id) IN (${RECLAIMABLE_SQL})`).run(maxEntities);
 }
 
 interface State {
@@ -548,7 +537,7 @@ interface State {
 }
 
 function stateOf(db: DatabaseSync, name: string): State | undefined {
-  return db.prepare("SELECT version, last_revision, owed_segments FROM projection_state WHERE name = ?").get(name) as
+  return prepared(db, "SELECT version, last_revision, owed_segments FROM projection_state WHERE name = ?").get(name) as
     State | undefined;
 }
 
@@ -850,16 +839,15 @@ export function projectionStanding(
     ...(projects && ofTypes ? ofTypes : []),
     ...(projects && projects !== "tracked" ? [JSON.stringify(projects)] : []),
   ];
-  const row = db
-    .prepare(
-      `SELECT s.version,
+  const row = prepared(
+    db,
+    `SELECT s.version,
          EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type = '') AS building,
          EXISTS (SELECT 1 FROM projection_walks AS w WHERE w.name = s.name AND w.entity_type <> ''${among("w")})
            OR EXISTS (SELECT 1 FROM record_changes WHERE ${queuedAbove(types, "s.last_revision")}) AS behind,
          ${skipped} AS skipped
        FROM projection_state AS s WHERE s.name = ?`,
-    )
-    .get(...(ofTypes ?? []), ...types, ...skipParameters, projection.name) as
+  ).get(...(ofTypes ?? []), ...types, ...skipParameters, projection.name) as
     { version: number; building: number; behind: number; skipped: number } | undefined;
   return (
     row && {

@@ -307,7 +307,7 @@ describe("the written pages a context shows and searches", () => {
     let read = 0;
     const prepare = vi.spyOn(world.db, "prepare").mockImplementation((sql) => {
       const statement = DatabaseSync.prototype.prepare.call(world.db, sql);
-      if (!/SELECT k\.\* FROM/.test(sql)) return statement;
+      if (!/k\.sections_json[\s\S]* FROM .* k INDEXED BY idx_knowledge_pages_project_walk/.test(sql)) return statement;
       const all = statement.all.bind(statement);
       statement.all = ((...values: Parameters<typeof all>) => {
         const rows = all(...values);
@@ -320,6 +320,7 @@ describe("the written pages a context shows and searches", () => {
     prepare.mockRestore();
     expect(knowledgePages.length).toBeLessThan(8);
     // The pages are read four at a time.
+    expect(read).toBeGreaterThanOrEqual(knowledgePages.length);
     expect(read).toBeLessThan(knowledgePages.length + 4);
     expect(knowledgePages.every(({ sourceSessionIds }) => sourceSessionIds.length === 1)).toBe(true);
   });

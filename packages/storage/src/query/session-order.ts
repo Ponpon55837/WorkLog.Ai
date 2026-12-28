@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { throughIndex, type NamedReadIndex } from "../database-schema.js";
+import { prepared, rowsOf } from "../prepared-statements.js";
 import { keyBoundsSql, type KeyRange } from "./keyset.js";
 import { SESSIONS_BY_COMPLETED } from "./keyset-specs.js";
 import { leadingProjects } from "./single-candidate.js";
@@ -242,7 +243,7 @@ export function testedInOrder<Row extends SessionKey>(
       const group = from.filter((each) => each.batch === count);
       const asked = group.map((each) => [...each.values, each.last.completed_at, each.last.walk_seq]);
       const bound = [...far.parameters, count];
-      const found = db.prepare(keysSql).all(...bound, ...bound, JSON.stringify(asked)) as unknown as Array<{
+      const found = prepared(db, keysSql).all(...bound, ...bound, JSON.stringify(asked)) as unknown as Array<{
         part: number;
         level: string;
         older: string;
@@ -280,10 +281,7 @@ export function testedInOrder<Row extends SessionKey>(
       if (final.length === 0) return;
       const round = final.sort(newerFirst).slice(0, left);
       left -= round.length;
-      const examined = db
-        .prepare(rowsSql)
-        .iterate(JSON.stringify(round.map((key) => key.walk_seq)), ...tests.parameters);
-      yield* examined as Iterable<unknown> as Iterable<Row>;
+      yield* rowsOf<Row>(db, rowsSql, [JSON.stringify(round.map((key) => key.walk_seq)), ...tests.parameters]);
       if (left > 0) continue;
       let goesOn = final.length > round.length || partitions.some((each) => each.held.length > 0);
       // A partition that filled its last batch may hold no more: one key of each tells.

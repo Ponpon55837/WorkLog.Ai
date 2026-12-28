@@ -11,12 +11,14 @@ import { keptCounts } from "./knowledge-page-counts.js";
 import { digestKnowledgePages } from "./knowledge-page-digest.js";
 import {
   PAGE_BODY_COLUMNS,
+  PAGE_COLUMNS,
   parseStoredSections,
   publicSection,
   type PageBodyRow,
   type PageRow,
 } from "./knowledge-page-row.js";
 import { readCitedSources, reviewSectionsOf } from "./knowledge-page-source-review.js";
+import { prepared } from "./prepared-statements.js";
 import { byIdList, idListJson, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import type { ReadScope } from "./read-scope.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -27,6 +29,22 @@ const PAGE_TEXTS = Symbol("knowledge page texts");
 const DEFAULT_SLUGS = JSON.stringify(KNOWLEDGE_PAGE_DEFAULTS.map(({ slug }) => slug));
 const DEFAULT_ORDER = new Map(KNOWLEDGE_PAGE_DEFAULTS.map(({ slug }, index) => [slug as string, index]));
 
+/** What `KnowledgePageText` is made of, and what tells whether a source changed while the kept state is behind. */
+const TEXT_COLUMNS = [
+  "id",
+  "project_id",
+  "slug",
+  "title",
+  "question",
+  "sections_json",
+  "version",
+  "updated_at",
+  "sourced_through",
+  "source_marks_json",
+] as const satisfies ReadonlyArray<keyof PageRow>;
+
+const columnsSql = (columns: ReadonlyArray<keyof PageRow>) => columns.map((column) => `k.${column}`).join(", ");
+const PAGE_BODY_COLUMNS_SQL = columnsSql(PAGE_BODY_COLUMNS);
 const defaultPlace = (slug: string) => DEFAULT_ORDER.get(slug) ?? DEFAULT_ORDER.size;
 
 /** What a context searches of a page, and whether it has a source to check. */
@@ -41,14 +59,19 @@ export interface KnowledgePageText {
   needsReview: boolean;
 }
 
+type PageTextRow = Pick<PageRow, (typeof TEXT_COLUMNS)[number]>;
+
 /** The pages of `projectIds`: by project, the default pages in their order, then the others by their creation. */
-export function readPagesInOrder(db: DatabaseSync, projectIds: readonly string[]): PageBodyRow[] {
-  const rows = db
-    .prepare(
-      `SELECT ${PAGE_BODY_COLUMNS} FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ids.value
+export function readPagesInOrder<Column extends keyof PageRow>(
+  db: DatabaseSync,
+  projectIds: readonly string[],
+  columns: readonly Column[],
+): Array<Pick<PageRow, Column | "project_id" | "slug">> {
+  const rows = prepared(
+    db,
+    `SELECT ${columnsSql(columns)} FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ids.value
        ORDER BY k.project_id, k.created_at ASC, k.slug ASC`,
-    )
-    .all(idListJson(projectIds)) as PageBodyRow[];
+  ).all(idListJson(projectIds)) as Array<Pick<PageRow, Column | "project_id" | "slug">>;
   return rows.sort(
     (left, right) =>
       left.project_id.localeCompare(right.project_id) || defaultPlace(left.slug) - defaultPlace(right.slug),
@@ -57,12 +80,14 @@ export function readPagesInOrder(db: DatabaseSync, projectIds: readonly string[]
 
 export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow[] {
   return db
-    .prepare(`SELECT k.* FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ids.value`)
+    .prepare(
+      `SELECT ${columnsSql(PAGE_COLUMNS)} FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ids.value`,
+    )
     .all(idListJson(ids)) as PageRow[];
 }
 
 /** Which of `rows` have a source to check: from the kept state, or from the sources while it is behind. */
-function pagesToReview(db: DatabaseSync, rows: readonly PageBodyRow[]): (row: PageBodyRow) => boolean {
+function pagesToReview(db: DatabaseSync, rows: readonly PageTextRow[]): (row: PageTextRow) => boolean {
   const kept = keptCounts(db, rows);
   if (kept) return (row) => kept.get(row.id)?.stale === true;
   const sections = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
@@ -77,23 +102,24 @@ export class KnowledgeContextPages {
     private readonly pages: { catchUp(): void; records(rows: readonly PageBodyRow[]): KnowledgePageRecord[] },
   ) {}
 
-  /** The first pages of a project as far as their text fits. Cost: the default pages and the pages shown. */
+  /** The first pages of a project as far as their text fits. Cost: the text of the default pages, and the pages shown. */
   public digests(projectId: string): KnowledgePageDigest[] {
     this.pages.catchUp();
-    return runReadTransaction(this.db, () => digestKnowledgePages(this.inTurn(projectId)));
+    return runReadTransaction(this.db, () =>
+      digestKnowledgePages(this.inTurn(projectId), (shown) => this.pages.records(shown)),
+    );
   }
 
   /** The default pages in their order, then the others by the number of their row, read as they are asked for. */
-  private *inTurn(projectId: string): Generator<KnowledgePageRecord> {
-    const defaults = this.db
-      .prepare(
-        `SELECT ${PAGE_BODY_COLUMNS} FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ? AND k.slug = ids.value
+  private *inTurn(projectId: string): Generator<PageBodyRow> {
+    yield* prepared(
+      this.db,
+      `SELECT ${PAGE_BODY_COLUMNS_SQL} FROM ${byIdList("idx_knowledge_pages_project_slug", "k")} ON k.project_id = ? AND k.slug = ids.value
          WHERE k.version > 0 ORDER BY ids.key`,
-      )
-      .all(DEFAULT_SLUGS, projectId) as PageBodyRow[];
-    yield* this.pages.records(defaults);
-    const next = this.db.prepare(
-      `SELECT ${PAGE_BODY_COLUMNS}, k.walk_seq FROM ${throughIndex("idx_knowledge_pages_project_walk", "k")}
+    ).all(DEFAULT_SLUGS, projectId) as PageBodyRow[];
+    const next = prepared(
+      this.db,
+      `SELECT ${PAGE_BODY_COLUMNS_SQL}, k.walk_seq FROM ${throughIndex("idx_knowledge_pages_project_walk", "k")}
        WHERE k.project_id = ? AND k.walk_seq > ? AND k.version > 0 AND k.slug NOT IN (SELECT value FROM json_each(?))
        ORDER BY k.walk_seq LIMIT ?`,
     );
@@ -101,7 +127,7 @@ export class KnowledgeContextPages {
     let passed = 0;
     do {
       rows = next.all(projectId, passed, DEFAULT_SLUGS, DIGEST_BATCH) as typeof rows;
-      yield* this.pages.records(rows);
+      yield* rows;
       passed = rows.at(-1)?.walk_seq ?? passed;
     } while (rows.length === DIGEST_BATCH);
   }
@@ -117,7 +143,7 @@ export class KnowledgeContextPages {
       const projectIds = projectId
         ? [projectId]
         : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map(({ id }) => id);
-      const rows = readPagesInOrder(this.db, projectIds).filter((row) => row.version > 0);
+      const rows = readPagesInOrder(this.db, projectIds, TEXT_COLUMNS).filter((row) => row.version > 0);
       const needsReview = pagesToReview(this.db, rows);
       return rows.map((row) => ({
         id: row.id,

@@ -39,6 +39,7 @@ import {
 } from "@work-intelligence/core";
 import { CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT, CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT } from "@work-intelligence/schema";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
+import { prepared } from "./prepared-statements.js";
 import { openStatusSql } from "./request-merge.js";
 import { advancedAtSql } from "./version-rank.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
@@ -378,12 +379,14 @@ export class OutstandingCleanupService {
     const where = `WHERE ${projectId ? "r.project_id = ?" : TRACKED_PROJECT_SQL("r")} ${listed.terms}`;
     const parameters = [...(projectId ? [projectId] : []), ...(input.status ? [input.status] : [])];
     const total = (
-      this.db.prepare(`SELECT COUNT(*) AS count FROM ${listed.from} ${where}`).get(...parameters) as { count: number }
+      prepared(this.db, `SELECT COUNT(*) AS count FROM ${listed.from} ${where}`).get(...parameters) as { count: number }
     ).count;
     const pageInfo = createPageInfo(input.page, input.pageSize ?? 5, total, 100);
-    const rows = this.db
-      .prepare(`${listed.select} ${where} ${LISTED_REQUESTS_ORDER} LIMIT ? OFFSET ?`)
-      .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as RequestRow[];
+    const rows = prepared(this.db, `${listed.select} ${where} ${LISTED_REQUESTS_ORDER} LIMIT ? OFFSET ?`).all(
+      ...parameters,
+      pageInfo.pageSize,
+      (pageInfo.page - 1) * pageInfo.pageSize,
+    ) as RequestRow[];
     return { outcome: "outstanding_cleanup_requests", requests: rows.map(toRequest), pageInfo };
   }
 

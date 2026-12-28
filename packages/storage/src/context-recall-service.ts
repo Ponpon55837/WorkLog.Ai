@@ -127,6 +127,9 @@ const MATCHED_LISTS = [
   { type: "session", section: "relevant.sessions", readWith: matchedReadWith("session") },
   { type: "knowledge", section: "relevant.knowledge", readWith: matchedReadWith("knowledge") },
 ] as const;
+/** Lists the fit only takes whole items from: an item's length is worked out once, not at every step. */
+const WHOLE_ITEM_LISTS = ["knowledgePages", "recentDecisions"] as const;
+const itemLengths = new WeakMap<object, number>();
 const DUPLICATE_REASON_PREFIX = "已列於";
 const CONTEXT_RECENT_SESSION_FLOOR = 3;
 const CONTEXT_PAGE_SECTION_LIMIT = 5;
@@ -629,12 +632,21 @@ function contextSupplementOmission(supplements: ContextSupplementIndicator[], in
 }
 
 /**
- * The length of the longest form any caller receives: REST sends this object as compact JSON, and the Agent form MCP sends
- * only leaves out complete completeness fields, so it is never longer. Every field is counted, including ones whose length
- * depends on the machine (the project root, the zone name).
+ * `JSON.stringify(context).length`, the length of the longest form any caller receives: REST sends this object as compact
+ * JSON, and the Agent form MCP sends only leaves out complete completeness fields, so it is never longer. Every field is
+ * counted, including ones whose length depends on the machine (the project root, the zone name).
  */
 function servedLength(context: ContextResult): number {
-  return JSON.stringify(context).length;
+  let length = JSON.stringify({ ...context, knowledgePages: [], recentDecisions: [] }).length;
+  for (const list of WHOLE_ITEM_LISTS) {
+    for (const item of context[list]) {
+      const known = itemLengths.get(item) ?? JSON.stringify(item).length;
+      itemLengths.set(item, known);
+      length += known;
+    }
+    length += Math.max(0, context[list].length - 1);
+  }
+  return length;
 }
 
 /** The open calendar range of a recall or search, resolved in its reading zone; none when the read has no dates. */
@@ -1392,27 +1404,29 @@ export class ContextRecallService {
     // a cut read's partial completeness is part of the text the fit measures, and stays as it is.
     const supplementRead = context.relevant ? this.readSupplementSources(context) : undefined;
     let trimmed = false;
-    while (responseLength() > limit() && (shortenPathTitles() || trimNext() || shortenNext() || trimLast())) {
+    let length = responseLength();
+    while (length > limit() && (shortenPathTitles() || trimNext() || shortenNext() || trimLast())) {
       trimmed = true;
+      length = responseLength();
     }
 
     // The unmodified main response is fitted first; optional indicators never change its selection.
-    if (supplementRead) {
-      const supplements = this.contextSupplementsFor(context, supplementRead);
-      if (supplements.length > 0 && responseLength() <= limit()) this.fitSupplements(context, supplements, limit());
+    const supplements = supplementRead ? this.contextSupplementsFor(context, supplementRead) : [];
+    if (supplements.length > 0 && length <= limit()) {
+      this.fitSupplements(context, supplements, limit());
+      length = responseLength();
     }
-    if (responseLength() <= limit()) this.nameMatched(context, limit(), conventions);
 
-    if (responseLength() > limit()) {
+    if (length <= limit()) this.nameMatched(context, limit(), conventions);
+    else {
       addOmission(
         context,
         "budget",
         { id: "critical-metadata", reason: "必要的來源、可信度標記或待處理請求本身超出整份回應預算，因此完整保留" },
         "work_get_context",
       );
-    } else if (!trimmed && !context.omitted?.length) {
-      delete context.omitted;
     }
+    if (!trimmed && !context.omitted?.length) delete context.omitted;
     return context;
   }
 

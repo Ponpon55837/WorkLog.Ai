@@ -102,6 +102,8 @@ const QUERIES = [
   "%11;/a.ts",
   "%/a.ts",
 ];
+/** As many as a request may name, with too many last segments to look for each. */
+const MANY_QUERIES = [...QUERIES.slice(0, 11), ...Array.from({ length: 9 }, (_, n) => `none/${n}.ts`)];
 const TERMS = [
   "zone",
   "timezone",
@@ -211,7 +213,8 @@ function world(seed: number) {
     // One in six asks by the next steps alone, where only the first three items that name one count.
     const stepsOnly = r(6) === 0;
     const terms = [...new Set(Array.from({ length: stepsOnly ? 0 : r(6) }, () => pick(TERMS)))];
-    const paths = [...new Set(Array.from({ length: stepsOnly ? 0 : r(3) }, () => pick(QUERIES)))];
+    const some = [...new Set(Array.from({ length: stepsOnly ? 0 : r(3) }, () => pick(QUERIES)))];
+    const paths = some.length > 0 && r(5) === 0 ? MANY_QUERIES : some;
     const sources = [...new Set(Array.from({ length: stepsOnly || r(3) ? 0 : 1 + r(4) }, () => pick(ids("sessions"))))];
     const rest = {
       ...(r(2) ? { excludeItems: [pick(ids("outstanding_items")), pick(ids("outstanding_items"))] } : {}),

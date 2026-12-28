@@ -89,6 +89,9 @@
     "packages/storage/src/knowledge-service.ts": {
       "FORK_RULES_LIMIT": "display-cap-with-count"
     },
+    "packages/storage/src/prepared-statements.ts": {
+      "KEPT_LIMIT": "cache"
+    },
     "packages/storage/src/project-data-import-history.ts": {
       "HISTORY_LIMIT": "display-cap-with-count"
     },

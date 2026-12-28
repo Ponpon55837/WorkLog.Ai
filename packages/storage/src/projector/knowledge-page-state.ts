@@ -23,10 +23,19 @@ import {
   type ReviewBasis,
 } from "../knowledge-page-progress.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-source-marks.js";
+import { prepared, type PrepareOnce } from "../prepared-statements.js";
 import { byIdList, idListJson, PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { parseStoredSections, type StoredKnowledgePageSection } from "../knowledge-page-row.js";
 import { ReadableSessions, type ReadableSession, type SessionFiles } from "./readable-sessions.js";
-import type { Derived, EntityRef, OwnerBatch, PrepareOnce, ProjectionDefinition, ProjectionRow } from "./projector.js";
+import {
+  projectionStanding,
+  unreadableReason,
+  type Derived,
+  type EntityRef,
+  type OwnerBatch,
+  type ProjectionDefinition,
+  type ProjectionRow,
+} from "./projector.js";
 import { KeptCountError } from "./row-difference.js";
 
 /** A page needs an update from this many Sessions that wait for it. */
@@ -70,17 +79,23 @@ type Sections = readonly StoredKnowledgePageSection[];
 
 const READABLE = `voided_at IS NULL AND ${NOT_IN_PROGRESS}`;
 
-const COUNT_READABLE = `SELECT COUNT(*) AS count FROM ${throughIndex("idx_sessions_readable", "sessions")}
+const READABLE_OF_PROJECT = `FROM ${throughIndex("idx_sessions_readable", "sessions")}
     WHERE project_id = ? AND ${READABLE}`;
 
-/** The readable Sessions of a project, or those after a position. O(those), in the index alone. */
-export function countReadable(db: DatabaseSync, projectId: string, after?: PagePoint): number {
+const TRACKED_NUMBER_SQL = "(SELECT walk_seq FROM projects WHERE id = ? AND status = 'tracked')";
+
+/** The readable Sessions of a project, or those after a position, up to `atMost`. O(those), in the index alone. */
+export function countReadable(db: DatabaseSync, projectId: string, after?: PagePoint, atMost?: number): number {
   const [where, values] = !after
     ? ["", []]
     : after.id === undefined
       ? ["AND completed_at > ?", [after.completedAt]]
       : ["AND (completed_at, id) > (?, ?)", [after.completedAt, after.id]];
-  return (db.prepare(`${COUNT_READABLE} ${where}`).get(projectId, ...values) as { count: number }).count;
+  const [sql, limit] =
+    atMost === undefined
+      ? [`SELECT COUNT(*) AS count ${READABLE_OF_PROJECT} ${where}`, []]
+      : [`SELECT COUNT(*) AS count FROM (SELECT 1 ${READABLE_OF_PROJECT} ${where} LIMIT ?)`, [atMost]];
+  return (prepared(db, sql).get(projectId, ...values, ...limit) as { count: number }).count;
 }
 
 interface Passed {
@@ -367,3 +382,37 @@ export const KNOWLEDGE_PAGE_STATE: ProjectionDefinition = {
   },
   forgetProject,
 };
+
+/** The types of the changes that can move a row of `knowledge_page_state`; `page_project` moves R alone. */
+const PAGE_ROW_TYPES = KNOWLEDGE_PAGE_STATE.entityTypes.filter((type) => type !== "page_project");
+
+/**
+ * Whether some page of a tracked project waits, from the facts of now though R(P) is not kept up: undefined where the
+ * rows of the pages themselves may be old. In the caller's read transaction. n(p) = R(P) − seen(p) is largest for the
+ * page p* with the least `seen`, and it is also what is after p* and what of its past waits again, so
+ *
+ *   some page waits ⟺ some page is requested or stale ∨ after(p*) + late(p*) >= 3
+ *
+ * and `after` is read up to the threshold only. Cost: two seeks and at most three index entries, whatever P holds.
+ */
+export function somePageWaitsNow(db: DatabaseSync, projectId: string): boolean | undefined {
+  const standing = projectionStanding(db, { projection: KNOWLEDGE_PAGE_STATE, types: PAGE_ROW_TYPES });
+  if (unreadableReason(standing, KNOWLEDGE_PAGE_STATE) || standing!.behind) return undefined;
+  const asked = prepared(
+    db,
+    `SELECT 1 FROM ${throughIndex("idx_knowledge_page_state_project_waiting", "st")}
+     WHERE st.project = ${TRACKED_NUMBER_SQL} AND st.reason < ${WAITING_REASONS.newWork} LIMIT 1`,
+  ).get(projectId);
+  if (asked) return true;
+  const furthest = prepared(
+    db,
+    `SELECT st.late, k.covered_through_completed_at AS completedAt, k.covered_through_session_id AS id
+     FROM ${throughIndex("idx_knowledge_page_state_seen", "st")}
+     CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = st.page_id
+     WHERE st.project = ${TRACKED_NUMBER_SQL} AND st.seen IS NOT NULL ORDER BY st.seen LIMIT 1`,
+  ).get(projectId) as { late: number; completedAt: string; id: string | null } | undefined;
+  if (!furthest) return false;
+  const missing = NEW_WORK_THRESHOLD - furthest.late;
+  const position = { completedAt: furthest.completedAt, id: furthest.id ?? undefined };
+  return missing <= 0 || countReadable(db, projectId, position, missing) === missing;
+}

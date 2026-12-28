@@ -158,7 +158,8 @@ export function observeCallSites({ scan: { sites, passages }, entries, root = re
       return db.isTransaction ? `${id}.${transactions}` : `alone ${(alone += 1)}`;
     };
     const { prepare, exec } = target;
-    target.prepare = function (/** @type {string} */ sql) {
+    /** @this {Connection} @param {string} sql */
+    function observed(sql) {
       const statement = prepare.call(this, sql);
       const from = siteOf(sql);
       if (from === undefined) return statement;
@@ -176,7 +177,17 @@ export function observeCallSites({ scan: { sites, passages }, entries, root = re
           };
         },
       });
-    };
+    }
+    // Another function at each look, so the product's kept statements (prepared-statements.ts) start empty at each use:
+    // a statement kept from one site would run for every other site of the same text.
+    Object.defineProperty(target, "prepare", {
+      configurable: true,
+      enumerable: true,
+      get: () =>
+        /** @this {Connection} @param {string} sql */ function (sql) {
+          return observed.call(this, sql);
+        },
+    });
     target.exec = function (/** @type {string} */ sql) {
       const from = siteOf(sql);
       if (from) execute(from, sql, [], snapshotOf(/** @type {any} */ (this)));
@@ -196,7 +207,13 @@ export function observeCallSites({ scan: { sites, passages }, entries, root = re
       /** The sites that prepared a statement since `attach`, by its text as the read probe keys it. */
       sitesOf: (/** @type {string} */ text) => [...(sitesOfText.get(text) ?? [])],
       detach() {
-        Object.assign(target, { prepare, exec });
+        Object.defineProperty(target, "prepare", {
+          configurable: true,
+          enumerable: true,
+          writable: true,
+          value: prepare,
+        });
+        target.exec = exec;
         for (const [name, { value }] of originals) methods[name] = value;
         attached = false;
         for (const request of loose.values()) settle(request);

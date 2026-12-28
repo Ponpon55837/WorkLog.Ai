@@ -9,7 +9,7 @@
 import { pathExact, pathKey } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { ofPathRowId, rowsOfSpelling } from "../session-path-rows.js";
-import type { PrepareOnce } from "./projector.js";
+import type { PrepareOnce } from "../prepared-statements.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 import type { PathRow } from "./session-paths.js";
 
@@ -22,11 +22,10 @@ export interface CountedFile {
   readonly name: string;
 }
 
-interface CountOptions {
-  /** The number of a Session whose rows are not counted. */
-  readonly besides?: number;
-  /** `countedAsKey` of the file, where the caller has it. */
-  readonly asKey?: number | null;
+/** Some of a file's rows that stand for its key once: whether they changed it, or are a rename's other end. */
+interface PlainRows {
+  readonly rows: number;
+  readonly changed: number;
 }
 
 /** `stored_as` of a row: the names one list spells `exact` with, or null when that is `exact` once. */
@@ -39,32 +38,29 @@ function listedNames(row: NamedRow): readonly string[] {
   return row.stored_as === null ? [row.path_exact] : (JSON.parse(row.stored_as) as string[]);
 }
 
-/** Whether a name is its key as `pathExact` writes it: `path_stats` keeps counts of keys. */
-export function isKeyName(name: string): boolean {
-  const exact = pathExact(name);
-  return exact === name && pathKey(exact) === exact;
+function keyOf(name: string): string {
+  return pathKey(pathExact(name)!);
 }
 
 /** Of the odd rows a count from `path_stats` has to take off, one for this many of the rows it saves. */
 const ODD_SHARE = 32;
 
-/**
- * How many counted rows spell a key as the key itself and nothing else, from what `path_stats` keeps of the key:
- *   session_count              its counted rows, one per Session
- *   − |{ r counted : r.folded_key or r.stored_as is set }|
- *                              those of another spelling, or that stand for other names: all in the index of the spellings
- * Exact, or null for a name that is no key and where the rows to take off are more than a 32nd of those a count row by row
- * would read: that count then follows, and the two together read at most that much more than it alone.
- */
-export function countedAsKey(
-  prepare: PrepareOnce,
-  { project, keyHash, name }: CountedFile,
-  enough: number,
-): number | null {
-  // One row is found as fast as a count is read.
-  if (enough <= 1 || !isKeyName(name)) return null;
+/** The counted rows of a file's key, whatever they spell: one seek. */
+export function countedRowsOfKey(prepare: PrepareOnce, { project, name }: CountedFile): number {
   const kept = prepare("SELECT session_count AS n FROM path_stats WHERE project = ? AND path_key = ?");
-  const sessions = (kept.get(project, name) as { n: number } | undefined)?.n ?? 0;
+  return (kept.get(project, keyOf(name)) as { n: number } | undefined)?.n ?? 0;
+}
+
+/**
+ * How many counted rows spell a key as the key itself and nothing else:
+ *   `countedRowsOfKey` − |{ r counted : r.folded_key or r.stored_as is set }|, all in the index of the spellings
+ * Exact, or null where the rows to take off are more than a 32nd of those a count row by row would read: that count then
+ * follows, and the two together read at most that much more than it alone.
+ */
+function countedAsKey(prepare: PrepareOnce, file: CountedFile, enough: number): number | null {
+  // One row is found as fast as a count is read.
+  if (enough <= 1) return null;
+  const sessions = countedRowsOfKey(prepare, file);
   const most = Math.floor(Math.min(sessions, enough) / ODD_SHARE);
   // The LIMIT is on every row the range holds: one of another key with the same hash is read too.
   const odd = prepare(
@@ -72,62 +68,87 @@ export function countedAsKey(
        SELECT sp.counted AND sp.project = ? AND sp.path_key = ? AS held
        FROM ${throughIndex("idx_session_paths_spelling", "sp")}
        WHERE sp.key_hash = ? AND (sp.folded_key IS NOT NULL OR sp.stored_as IS NOT NULL) LIMIT ?) AS o`,
-  ).get(project, name, keyHash, most + 1) as { n: number; held: number };
+  ).get(file.project, keyOf(file.name), file.keyHash, most + 1) as { n: number; held: number };
   return odd.n > most ? null : sessions - odd.held;
 }
 
-/** Whether a file's key has fewer than `rows` rows that `path_stats` does not count, whatever they stand for. */
-export function hasFewUncounted(prepare: PrepareOnce, { keyHash }: CountedFile, rows: number): boolean {
-  const uncounted = prepare(
-    `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${throughIndex("idx_session_paths_key", "sp")}
-       WHERE sp.key_hash = ? AND sp.counted = 0 LIMIT ?)`,
+/** The rows of a file's project and spelling but for Session `besides`, whose values follow the names of the file. */
+const ROWS_OF_FILE = `sp.key_hash = ? AND ${rowsOfSpelling("?", "?")} AND sp.project = ? AND sp.session_walk_seq <> ?`;
+
+function rowsSought(file: CountedFile, besides: number) {
+  return [file.keyHash, file.tag, pathExact(file.name)!, file.project, besides] as const;
+}
+
+/**
+ * The rows of a file that spell its key as the key itself and nothing else: the counted ones at once by `countedAsKey`,
+ * or row by row, newest first. After a rename in case only, the Sessions of the old spelling are the older ones, and a
+ * reader that needs `enough` stops before them.
+ */
+function* plainRows(prepare: PrepareOnce, file: CountedFile, enough: number, besides = -1): Generator<PlainRows> {
+  if (pathExact(file.name) !== keyOf(file.name)) return;
+  const asKey = besides < 0 ? countedAsKey(prepare, file, enough) : null;
+  if (asKey !== null) yield { rows: asKey, changed: 1 };
+  const byRow = prepare(
+    `SELECT 1 AS rows, sp.changed FROM ${throughIndex("idx_session_paths_key", "sp")}
+     WHERE ${ROWS_OF_FILE} AND sp.folded_key IS NULL AND sp.stored_as IS NULL ${asKey === null ? "" : "AND sp.counted = 0"}
+     ORDER BY sp.counted DESC, sp.completed_at DESC`,
   );
-  return (uncounted.get(keyHash, rows) as { n: number }).n < rows;
+  yield* byRow.iterate(...rowsSought(file, besides)) as unknown as Iterable<PlainRows>;
+}
+
+/** The other rows of a file, each one seek of the index of the spellings, in its order, the last written first. */
+function spelledRows(prepare: PrepareOnce, file: CountedFile, besides = -1): Iterable<NamedRow & { changed: number }> {
+  const spelled = prepare(
+    `SELECT sp.changed, sp.path_exact, sp.stored_as FROM ${throughIndex("idx_session_paths_spelling", "sp")}
+     WHERE ${ROWS_OF_FILE} AND (sp.folded_key IS NOT NULL OR sp.stored_as IS NOT NULL)
+     ORDER BY sp.id DESC`,
+  );
+  return spelled.iterate(...rowsSought(file, besides)) as unknown as Iterable<NamedRow & { changed: number }>;
+}
+
+/** Some of a file's rows, and how often the lists they are of name the file so. */
+export interface FileRows {
+  readonly rows: number;
+  /** Not told until asked: a row with more spellings than one keeps them as JSON. */
+  readonly entries: () => number;
+}
+
+/** The rows of a file that can name it so: the plain ones only when `pathExact` writes the name as it is. */
+export function* namingRows(
+  prepare: PrepareOnce,
+  file: CountedFile,
+  enough: number,
+  besides = -1,
+): Generator<FileRows> {
+  if (pathExact(file.name) === file.name) {
+    for (const { rows, changed } of plainRows(prepare, file, enough, besides))
+      yield { rows, entries: () => rows * changed };
+  }
+  for (const row of spelledRows(prepare, file, besides)) {
+    yield { rows: 1, entries: () => (row.changed ? listedNames(row).filter((name) => name === file.name).length : 0) };
+  }
+}
+
+/** The rows of a file `namingRows` leaves out. With them, `sessionsOfFile` returns one Session for each, listed or not. */
+export function* otherRows(prepare: PrepareOnce, file: CountedFile, enough: number): Generator<number> {
+  if (pathExact(file.name) === file.name) return;
+  for (const { rows } of plainRows(prepare, file, enough)) yield rows;
 }
 
 /**
  * How often the lists of the project's live Sessions, other than Session `besides`, name the file so: exact below
- * `enough`, where it stops. With r the file's changed rows, those of its project and spelling,
- *   entries = |{ r counted, no stored_as }|       `countedAsKey` for a name that is its key, or row by row
- *           + |{ r not counted, no stored_as }|   row by row: a broad Session's, a second spelling of its Session's
- *           + Σ over { r with stored_as } of how often it holds the name
- * The first two are the lists that hold the name as `pathExact` writes it, once. A spelling that is not its key, and
- * every `stored_as`, is one seek of `idx_session_paths_spelling`; one that is passes over the ids of the key's other
- * spellings, newest first: after a rename in case only, the Sessions of the old spelling are the older ones, and
- * `enough` is met before them.
+ * `enough`, where it stops. With r the file's changed rows,
+ *   entries = |{ r plain }| for a name `pathExact` writes so + Σ over the other r of how often it holds the name
  */
 export function entriesOf(
   prepare: PrepareOnce,
   file: CountedFile,
   enough: number,
-  { besides, asKey = besides === undefined ? countedAsKey(prepare, file, enough) : null }: CountOptions = {},
+  { besides }: { readonly besides?: number } = {},
 ): number {
-  const exact = pathExact(file.name)!;
-  const sought = [file.keyHash, file.tag, exact, file.project, besides ?? -1] as const;
-  const listing = `sp.key_hash = ? AND ${rowsOfSpelling("?", "?")} AND sp.project = ?
-    AND sp.session_walk_seq <> ? AND sp.changed = 1`;
   let entries = 0;
-  if (exact === file.name) {
-    entries = asKey ?? 0;
-    if (entries >= enough) return entries;
-    // The index of the spellings holds no time, so an order there would sort every match first.
-    const [index, spelling, order] = isKeyName(exact)
-      ? (["idx_session_paths_key", "NULL", "ORDER BY sp.counted DESC, sp.completed_at DESC"] as const)
-      : (["idx_session_paths_spelling", "NOT NULL", ""] as const);
-    const plain = prepare(
-      `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${throughIndex(index, "sp")}
-         WHERE ${listing} AND sp.folded_key IS ${spelling} AND sp.stored_as IS NULL
-         ${asKey === null ? "" : "AND sp.counted = 0"} ${order} LIMIT ?)`,
-    );
-    entries += (plain.get(...sought, enough - entries) as { n: number }).n;
-    if (entries >= enough) return entries;
-  }
-  const spelled = prepare(
-    `SELECT sp.path_exact, sp.stored_as FROM ${throughIndex("idx_session_paths_spelling", "sp")}
-     WHERE ${listing} AND sp.stored_as IS NOT NULL`,
-  );
-  for (const row of spelled.iterate(...sought) as unknown as Iterable<NamedRow>) {
-    entries += listedNames(row).filter((name) => name === file.name).length;
+  for (const part of namingRows(prepare, file, enough, besides)) {
+    entries += part.entries();
     if (entries >= enough) break;
   }
   return entries;

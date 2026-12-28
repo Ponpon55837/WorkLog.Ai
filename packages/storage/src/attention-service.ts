@@ -25,7 +25,8 @@ const REQUEST_KINDS = ["synthesis", "backfill"] as const;
 export interface AttentionDependencies extends AttentionWalkDependencies {
   readonly readOnly: boolean;
   checkProjectById(projectId: string): PolicyDecision;
-  refreshRequests(kind: (typeof REQUEST_KINDS)[number]): void;
+  /** Marks the requests an Agent left, those of the project when one is given. */
+  refreshRequests(kind: (typeof REQUEST_KINDS)[number], projectId?: string): void;
 }
 
 export class AttentionPreferenceError extends Error {
@@ -52,7 +53,7 @@ export class AttentionService {
     }
     this.catchUp();
     // Between two pages nothing is moved by the read itself.
-    const page = this.walk.page(query, query.cursor === undefined ? this.unrefreshed(query.kind) : []);
+    const page = this.walk.page(query, query.cursor === undefined ? this.unrefreshed(query) : []);
     return "outcome" in page ? page : { outcome: "attention", ...page };
   }
 
@@ -100,11 +101,11 @@ export class AttentionService {
   }
 
   /** Brings back the requests an Agent left; the kinds asked about whose requests could not be. */
-  private unrefreshed(asked?: AttentionKind): AttentionKind[] {
+  private unrefreshed({ kind: asked, projectId }: AttentionQuery): AttentionKind[] {
     return REQUEST_KINDS.filter((kind) => {
       if (asked && asked !== kind) return false;
       try {
-        this.dependencies.refreshRequests(kind);
+        this.dependencies.refreshRequests(kind, projectId);
         return false;
       } catch (error) {
         throwIfUpgraded(this.dependencies, error);
@@ -116,8 +117,8 @@ export class AttentionService {
   /** What the reminder is about now, for a choice made about it as it is now and no other. */
   private factsAsShown({ kind, projectId, sourceId, sourceRevision }: UpdateAttentionPreference): ReminderFacts {
     const { doubt, pages, refreshRequests } = this.dependencies;
-    if (kind === "synthesis" || kind === "backfill") refreshRequests(kind);
-    const sources = new AttentionSources(this.db, (of) => doubt.doubted(of), { kind, projectId });
+    if (kind === "synthesis" || kind === "backfill") refreshRequests(kind, projectId);
+    const sources = new AttentionSources(this.db, (of) => doubt.doubted(of), { kind, projectId, asOf: nowIso() });
     const row = sources.current(kind, [sourceId]).get(sourceId);
     // One that cannot be told yet to wait is not gone: the client reads the list again.
     if (!row) throw new AttentionPreferenceError(sources.pending(kind) ? "conflict" : "not_found");

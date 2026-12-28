@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { COMPLETE, type ScanCompleteness } from "@work-intelligence/core";
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
+import { segmentsOf } from "./applies-to-keys.js";
 import { throughIndex } from "./database-schema.js";
+import { filesHolding, filesIn, listedFiles } from "./listed-files.js";
 import {
   compareBinary,
   identifiersIn,
@@ -11,6 +13,7 @@ import {
 } from "./outstanding-item-relevance.js";
 import type { OutstandingItemFocus } from "./outstanding-item-service.js";
 import { createPathQueryCounter } from "./path-query-counter.js";
+import { prepared, rowsOf } from "./prepared-statements.js";
 import { windowHit } from "./query/scan-window.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { parseQueryWords, pathKeys, type PathContext } from "./search-text.js";
@@ -85,6 +88,9 @@ const RELATED_PENDING_LIMIT = 5;
 const MAX_LEADING_DUPLICATES = 3;
 const CHANGED_FILES_WINDOW_ID = "outstanding.changedFiles";
 
+/** With more last segments than this, the key of every file costs less than a search for each of them. */
+const SEGMENTS_IN_TEXT = 12;
+
 const TASK_CHARACTERS = 2_000;
 const MAX_TERMS = 24;
 const MAX_PATHS = 20;
@@ -95,11 +101,10 @@ function firstDistinct<T>(values: Iterable<T>, count: number): T[] {
 }
 
 function pathContexts(db: DatabaseSync, projectId: string | undefined): PathContext[] {
-  return db
-    .prepare(
-      `SELECT name, root_path AS rootPath FROM projects WHERE status = 'tracked' ${projectId ? "AND id = ?" : ""}`,
-    )
-    .all(...(projectId ? [projectId] : [])) as unknown as PathContext[];
+  return prepared(
+    db,
+    `SELECT name, root_path AS rootPath FROM projects WHERE status = 'tracked' ${projectId ? "AND id = ?" : ""}`,
+  ).all(...(projectId ? [projectId] : [])) as unknown as PathContext[];
 }
 
 /** Undefined when the request names nothing to compare with. */
@@ -123,16 +128,10 @@ function relatedPendingQuestion(db: DatabaseSync, input: OutstandingItemFocus): 
     : undefined;
 }
 
-function storedPaths(json: string): string[] {
-  try {
-    const value: unknown = JSON.parse(json);
-    return Array.isArray(value) ? value.filter((path): path is string => typeof path === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-/** The facts of every live source Session with a pending item in scope; a Session left out takes its items with it. */
+/**
+ * The facts of every live source Session with a pending item in scope; a Session left out takes its items with it. A path
+ * asked for and a stored one match only where both have the last segment of the first, so the other files get no key.
+ */
 function readSources(
   db: DatabaseSync,
   input: OutstandingItemFocus,
@@ -140,10 +139,13 @@ function readSources(
 ): Map<string, SourceFacts> {
   const countTerms = createTermCounter(terms);
   const countPaths = createPathQueryCounter(paths);
+  const segments = [...new Set(paths.map((path) => segmentsOf(path).at(-1) ?? ""))];
+  const filesOf = (json: string) =>
+    segments.length > SEGMENTS_IN_TEXT ? filesIn(json) : filesHolding(listedFiles(json), segments);
   const recalled = new Map(sources.map((id, index) => [id, (SOURCE_WEIGHT_STEPS - index) / SOURCE_WEIGHT_STEPS]));
-  const rows = db
-    .prepare(
-      `SELECT s.id, s.completed_at,
+  const rows = rowsOf<SourceRow>(
+    db,
+    `SELECT s.id, s.completed_at,
               ${terms.length ? "s.title" : "''"} AS title,
               ${terms.length ? "substr(s.summary, 1, 2000)" : "''"} AS summary,
               ${
@@ -158,18 +160,15 @@ function readSources(
        CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")}
          ON s.id = source.source_session_id AND s.project_id = +source.project_id
        WHERE s.voided_at IS NULL`,
-    )
-    .iterate(
-      ...(input.projectId === undefined ? [] : [input.projectId]),
-      input.excludeSourceSessionId ?? "",
-    ) as IterableIterator<SourceRow>;
+    [...(input.projectId === undefined ? [] : [input.projectId]), input.excludeSourceSessionId ?? ""],
+  );
   const facts = new Map<string, SourceFacts>();
   for (const row of rows)
     facts.set(row.id, {
       completedAt: row.completed_at,
       words: countTerms(row.title) * TITLE_WEIGHT + countTerms(row.summary) * SUMMARY_WEIGHT,
       recalled: recalled.get(row.id) ?? 0,
-      paths: row.files === null ? 0 : countPaths(storedPaths(row.files).map(keyOf)) * PATH_WEIGHT,
+      paths: row.files === null ? 0 : countPaths(filesOf(row.files).map(keyOf)) * PATH_WEIGHT,
       filesSkipped: row.files === null,
     });
   return facts;
@@ -218,14 +217,14 @@ function itemScorer(question: RelatedPendingQuestion): (row: ItemRow, source: So
   };
 }
 
-function readItems(db: DatabaseSync, projectId: string | undefined): IterableIterator<ItemRow> {
-  return db
-    .prepare(
-      `SELECT i.id, i.source_session_id, i.position, i.text
+function readItems(db: DatabaseSync, projectId: string | undefined): Iterable<ItemRow> {
+  return rowsOf<ItemRow>(
+    db,
+    `SELECT i.id, i.source_session_id, i.position, i.text
        FROM ${perTrackedProject("idx_outstanding_items_project_status_walk", "i", projectId !== undefined)}
        WHERE i.status = 'pending'`,
-    )
-    .iterate(...(projectId === undefined ? [] : [projectId])) as IterableIterator<ItemRow>;
+    projectId === undefined ? [] : [projectId],
+  );
 }
 
 /**

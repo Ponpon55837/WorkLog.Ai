@@ -9,6 +9,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { appliesToEntryKeys } from "../applies-to-keys.js";
 import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../applies-to-match.js";
 import { throughIndex } from "../database-schema.js";
+import { prepared } from "../prepared-statements.js";
 import { WAITING_FACTS_SQL, waitingRow, type WaitingFacts } from "./knowledge-waiting.js";
 import type { Derived, SkipReason } from "./projector.js";
 
@@ -22,15 +23,14 @@ function storedEntries(text: string): readonly unknown[] | SkipReason {
 }
 
 export function deriveKnowledge(db: DatabaseSync, id: string): Derived {
-  const row = db
-    .prepare(
-      `SELECT ${WAITING_FACTS_SQL},
+  const row = prepared(
+    db,
+    `SELECT ${WAITING_FACTS_SQL},
          CASE WHEN octet_length(k.applies_to_json) <= ? THEN k.applies_to_json END AS entries
        FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
        CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = k.project_id
        WHERE k.id = ?`,
-    )
-    .get(MAX_STORED_APPLIES_TO_JSON_BYTES, id) as (WaitingFacts & { entries: string | null }) | undefined;
+  ).get(MAX_STORED_APPLIES_TO_JSON_BYTES, id) as (WaitingFacts & { entries: string | null }) | undefined;
   if (!row) return { rows: { knowledge_applies: [], knowledge_waiting: [] } };
   const entries = row.entries === null ? "oversized" : storedEntries(row.entries);
   if (typeof entries === "string") {

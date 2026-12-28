@@ -45,7 +45,7 @@ import { openForks, type UndecidedFork } from "./knowledge-forks.js";
 import type { PageReminders } from "./knowledge-page-reminders.js";
 import { decodeCursor, type CursorValue } from "./query/cursor-codec.js";
 import { keysetFilterOf, keysetScope, readKeysetCursor, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
-import { byIdList } from "./query/single-candidate.js";
+import { byIdList, perTrackedProject } from "./query/single-candidate.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -145,6 +145,12 @@ function extentOf({ rows, limit, cursor }: AttentionQuery, examine: number): Ext
 
 const CHOICE_COLUMNS = ", t.kind, t.source_revision, t.state, t.snoozed_until, t.revision";
 
+/** The choices about one kind that are not to show, in no order: a seek per project of the key of a choice. */
+const kindChoicesSql = (given: boolean) =>
+  `SELECT t.project_id, t.source_id${CHOICE_COLUMNS}
+   FROM ${perTrackedProject("sqlite_autoindex_attention_preferences_2", "t", given)}
+   WHERE t.kind = ? AND ${PUT_AWAY_ROWS.where("t.")}`;
+
 function stands({ state, snoozed_until: until }: Choice, asOf: string): boolean {
   return state === "hidden" || (state === "snoozed" && (until ?? "") > asOf);
 }
@@ -221,7 +227,7 @@ class AttentionReading {
   private readonly grouped: boolean;
   /** Everything put away, once asked for. */
   private away?: PutAway;
-  /** Every choice that is not to show, once read. */
+  /** Every choice that is not to show, in the order of a walk, once read. */
   private stored?: readonly ChoiceRow[];
   /** Of the rows listed, when they are grouped. */
   private groups?: AttentionGroups;
@@ -348,8 +354,17 @@ class AttentionReading {
       .iterate(at!, seq!, ...(projectId === undefined ? [] : [projectId])) as IterableIterator<ChoiceRow>;
   }
 
+  /** Every choice in scope that is not to show. */
+  private choicesInScope(): readonly Choice[] {
+    const { projectId, kind } = this.query;
+    if (kind === undefined) return (this.stored = [...this.storedChoices()]);
+    return this.db
+      .prepare(kindChoicesSql(projectId !== undefined))
+      .all(...(projectId === undefined ? [] : [projectId]), kind) as Choice[];
+  }
+
   /** The reminders these choices are about, those that still wait. */
-  private rowsOf(choices: readonly ChoiceRow[]): AttentionRow[] {
+  private rowsOf(choices: readonly Choice[]): AttentionRow[] {
     return this.sources.kinds.flatMap((kind) => {
       const own = new Set(choices.filter((choice) => choice.kind === kind).map(choiceKey));
       if (own.size === 0) return [];
@@ -360,9 +375,9 @@ class AttentionReading {
 
   private everythingPutAway(): ReadonlyMap<string, AttentionRow> {
     if (!this.away) {
-      this.stored = [...this.storedChoices()];
-      for (const choice of this.stored) this.choices.set(choiceKey(choice), choice);
-      const standing = this.stored.filter((choice) => stands(choice, this.known.asOf));
+      const choices = this.choicesInScope();
+      for (const choice of choices) this.choices.set(choiceKey(choice), choice);
+      const standing = choices.filter((choice) => stands(choice, this.known.asOf));
       const rows = this.putAwayAmong(this.rowsOf(standing));
       const undetermined = [...this.facts].flatMap(([id, facts]) =>
         facts.undetermined ? [[id, facts.undetermined] as const] : [],

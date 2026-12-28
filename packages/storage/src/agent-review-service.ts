@@ -84,7 +84,14 @@ import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
 import type { GaveUp } from "./read-upkeep.js";
-import { failStalledRequests, markActive, readContext, AGENT_REVIEW_REQUESTS } from "./stalled-requests.js";
+import {
+  AGENT_REVIEW_REQUESTS,
+  asMarkedAt,
+  failStalledRequests,
+  markActive,
+  readContext,
+  TOLD_STATUS_SQL,
+} from "./stalled-requests.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
@@ -95,7 +102,7 @@ import {
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
 import { lastConfirmationOf } from "./knowledge-feedback.js";
-import { supplement } from "./sqlite-transaction.js";
+import { runReadTransaction, supplement } from "./sqlite-transaction.js";
 import { readAhead } from "./change-revisions.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import { IN_DOUBT_COUNTS_SQL, type KnowledgeDoubtReader } from "./knowledge-doubt.js";
@@ -546,24 +553,29 @@ export class AgentReviewService {
   ) {}
 
   public listRequests(input: AgentReviewRequestQuery = {}): AgentReviewRequestListResult {
-    this.recoverStale();
-    if (input.projectId) {
-      const policy = this.dependencies.checkProjectById(input.projectId);
-      if (!policy.allowed) return skippedById(input.projectId, policy);
+    const { projectId, status } = input;
+    failStalledRequests(this.db, AGENT_REVIEW_REQUESTS, { projectId });
+    if (projectId) {
+      const policy = this.dependencies.checkProjectById(projectId);
+      if (!policy.allowed) return skippedById(projectId, policy);
     }
-    const from = trackedRequests(input.projectId !== undefined);
-    const where = `WHERE 1 ${input.status ? "AND r.status = ?" : ""}`;
-    const parameters = [...(input.projectId ? [input.projectId] : []), ...(input.status ? [input.status] : [])];
-    const total = (
-      this.db.prepare(`SELECT COUNT(*) AS count FROM ${from} ${where}`).get(...parameters) as { count: number }
-    ).count;
-    const pageInfo = createPageInfo(input.page, input.pageSize ?? 5, total, 20);
-    const rows = this.db
-      .prepare(
-        `${requestSelect(from, "tracked_project.name")} ${where}
-         ORDER BY r.requested_at DESC, r.id DESC LIMIT ? OFFSET ?`,
-      )
-      .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as RequestRow[];
+    const from = trackedRequests(projectId !== undefined);
+    const { rows, pageInfo } = runReadTransaction(this.db, () => {
+      const marked = asMarkedAt(this.db, AGENT_REVIEW_REQUESTS, { projectId });
+      const where = status ? `WHERE ${TOLD_STATUS_SQL} = ?` : "";
+      const parameters = [...(projectId ? [projectId] : []), ...(status ? [idListJson(marked.stalled), status] : [])];
+      const total = (
+        this.db.prepare(`SELECT COUNT(*) AS count FROM ${from} ${where}`).get(...parameters) as { count: number }
+      ).count;
+      const pageInfo = createPageInfo(input.page, input.pageSize ?? 5, total, 20);
+      const stored = this.db
+        .prepare(
+          `${requestSelect(from, "tracked_project.name")} ${where}
+           ORDER BY r.requested_at DESC, r.id DESC LIMIT ? OFFSET ?`,
+        )
+        .all(...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as RequestRow[];
+      return { rows: stored.map(marked.row), pageInfo };
+    });
     return {
       outcome: "agent_review_requests",
       requests: this.withKnowledgePages(this.toRequests(rows), rows),
@@ -970,7 +982,8 @@ export class AgentReviewService {
       .get(idempotencyKey) as { id: string; project_id: string } | undefined;
     if (!previous) return undefined;
     if (previous.project_id !== projectId) return { outcome: "rejected", reason: "idempotency_conflict" };
-    return { outcome: "agent_review_request", request: this.request(previous.id)!, duplicate: true };
+    const row = asMarkedAt(this.db, AGENT_REVIEW_REQUESTS, { projectId }).row(this.requestRow(previous.id)!);
+    return { outcome: "agent_review_request", request: this.toRequests([row])[0]!, duplicate: true };
   }
 
   /** The request the project has open, once the stale ones are recovered: one read before would be told as it was. */

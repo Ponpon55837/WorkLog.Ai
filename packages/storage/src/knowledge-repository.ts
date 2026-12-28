@@ -23,6 +23,7 @@ import {
   widestOverBoundWarning,
 } from "./list-search-scan.js";
 import { createPageInfo } from "./pagination.js";
+import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
 import { forkMarksOf } from "./knowledge-forks.js";
@@ -339,13 +340,12 @@ export class KnowledgeRepository {
     const source = knowledgeSource(options.projectId);
     const countWhere = () =>
       (
-        this.db
-          .prepare(
-            `SELECT COUNT(*) AS count
+        prepared(
+          this.db,
+          `SELECT COUNT(*) AS count
              FROM ${source.from}
              WHERE ${where}`,
-          )
-          .get(...source.parameters, ...parameters) as { count: number }
+        ).get(...source.parameters, ...parameters) as { count: number }
       ).count;
     if (terms.length === 0) return { count: countWhere(), truncated: false };
     const { value, scan } = runListSearchScan(this.db, 1, countWhere, KNOWLEDGE_SEARCH_ROW_BYTES);
@@ -362,24 +362,22 @@ export class KnowledgeRepository {
   ): KnowledgePage<Row> {
     const source = knowledgeSource(projectId);
     const total = (
-      this.db
-        .prepare(
-          `SELECT COUNT(*) AS count
+      prepared(
+        this.db,
+        `SELECT COUNT(*) AS count
            FROM ${source.from}
            WHERE ${where}`,
-        )
-        .get(...source.parameters, ...parameters) as { count: number }
+      ).get(...source.parameters, ...parameters) as { count: number }
     ).count;
     const pageInfo = this.buildPageInfo(page, pageSize, total, 200);
-    const rows = this.db
-      .prepare(
-        `SELECT ${columns}
+    const rows = prepared(
+      this.db,
+      `SELECT ${columns}
          FROM ${source.from}
          WHERE ${where}
          ORDER BY k.updated_at DESC, k.walk_seq DESC
          LIMIT ? OFFSET ?`,
-      )
-      .all(...source.parameters, ...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as Row[];
+    ).all(...source.parameters, ...parameters, pageInfo.pageSize, (pageInfo.page - 1) * pageInfo.pageSize) as Row[];
     return { rows, pageInfo, warnings: [] };
   }
 
@@ -397,14 +395,13 @@ export class KnowledgeRepository {
       1,
       () =>
         (
-          this.db
-            .prepare(
-              `SELECT k.id
+          prepared(
+            this.db,
+            `SELECT k.id
              FROM ${source.from}
              WHERE ${where}
              ORDER BY k.updated_at DESC, k.walk_seq DESC`,
-            )
-            .all(...source.parameters, ...parameters) as Array<{ id: string }>
+          ).all(...source.parameters, ...parameters) as Array<{ id: string }>
         ).map((row) => row.id),
       KNOWLEDGE_SEARCH_ROW_BYTES,
     );
@@ -413,15 +410,14 @@ export class KnowledgeRepository {
     const rows =
       pageIds.length === 0
         ? []
-        : (this.db
-            .prepare(
-              `SELECT ${columns}
+        : (prepared(
+            this.db,
+            `SELECT ${columns}
                FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
                CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")}
                  ON tracked_project.id = k.project_id
                ORDER BY ids.key`,
-            )
-            .all(idListJson(pageIds)) as Row[]);
+          ).all(idListJson(pageIds)) as Row[]);
     const truncated = listSearchOverBoundWarning(scan);
     return { rows, pageInfo, warnings: truncated ? [truncated] : [], skippedRecords: scan.overBound };
   }

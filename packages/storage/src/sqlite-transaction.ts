@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseSync } from "node:sqlite";
+import { prepared } from "./prepared-statements.js";
 import { isDatabaseBusyError, LongWriteInProgressError } from "./sqlite-errors.js";
 
 const immediateTransactions = new WeakSet<DatabaseSync>();
@@ -203,7 +204,17 @@ const readSnapshots = new WeakMap<DatabaseSync, ReadSnapshot>();
 
 /** The rows this connection has ever written; a rollback does not take it back. */
 const totalChanges = (db: DatabaseSync): number =>
-  (db.prepare("SELECT total_changes() AS changes").get() as { changes: number }).changes;
+  (prepared(db, "SELECT total_changes() AS changes").get() as { changes: number }).changes;
+
+const undoneReads = new WeakMap<DatabaseSync, number>();
+
+/**
+ * How many read transactions of the connection were rolled back. A row one of them wrote before it first asked for its
+ * snapshot is gone, and another process may give the revision it had made to other rows.
+ */
+export function undoneReadTransactions(db: DatabaseSync): number {
+  return undoneReads.get(db) ?? 0;
+}
 
 /**
  * The one moment the connection reads at, the same object from the first time it is asked for in a read transaction until
@@ -233,6 +244,7 @@ export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
     result = operation();
     db.exec("COMMIT");
   } catch (error) {
+    undoneReads.set(db, undoneReadTransactions(db) + 1);
     try {
       db.exec("ROLLBACK");
     } catch {

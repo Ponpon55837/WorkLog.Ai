@@ -13,6 +13,7 @@ import type {
 } from "@work-intelligence/core";
 import { diagramContentInputSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
+import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactNewDiagramSource } from "./diagram-source-redaction.js";
 import { type Admission, UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
@@ -279,9 +280,10 @@ export class DiagramService {
 
   /** The diagram the key holds, against the one sent under it; undefined for a new key. */
   private storedDiagram(sessionId: string, idempotencyKey: string, sent: MaskedDiagram): WrittenDiagram | undefined {
-    const existing = this.db
-      .prepare("SELECT * FROM session_diagrams WHERE session_id = ? AND idempotency_key = ?")
-      .get(sessionId, idempotencyKey) as DiagramRow | undefined;
+    const existing = prepared(
+      this.db,
+      "SELECT * FROM session_diagrams WHERE session_id = ? AND idempotency_key = ?",
+    ).get(sessionId, idempotencyKey) as DiagramRow | undefined;
     if (!existing) return undefined;
     const same =
       existing.title === sent.title &&
@@ -311,23 +313,22 @@ export class DiagramService {
       voided_at: null,
       void_reason: null,
     };
-    this.db
-      .prepare(
-        `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, format_version, source, created_at, state_changed_at)
+    prepared(
+      this.db,
+      `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, format_version, source, created_at, state_changed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        row.id,
-        sessionId,
-        projectId,
-        row.idempotency_key,
-        row.title,
-        row.kind,
-        row.format_version,
-        row.source,
-        createdAt,
-        createdAt,
-      );
+    ).run(
+      row.id,
+      sessionId,
+      projectId,
+      row.idempotency_key,
+      row.title,
+      row.kind,
+      row.format_version,
+      row.source,
+      createdAt,
+      createdAt,
+    );
     return { diagram: toDiagram(row), duplicate: false, redactions, conflict: false };
   }
 }

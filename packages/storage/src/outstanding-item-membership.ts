@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { projectListRow, type OutstandingItemStatus } from "@work-intelligence/core";
+import { prepared } from "./prepared-statements.js";
 import { redactJsonText } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";
 
@@ -259,7 +260,7 @@ const PLACE_SQL: Record<PlacedTable, string> = {
  */
 export function moveAside(db: DatabaseSync, table: PlacedTable, ids: readonly string[], taken: Iterable<number>): void {
   const busy = new Set(taken);
-  const move = db.prepare(MOVE_SQL[table]);
+  const move = prepared(db, MOVE_SQL[table]);
   let free = 0;
   for (const id of ids) {
     while (busy.has(free)) free += 1;

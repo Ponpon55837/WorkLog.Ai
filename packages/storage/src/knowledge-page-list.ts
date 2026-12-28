@@ -16,7 +16,8 @@ import {
   type KnowledgePageSummary,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
-import { KNOWLEDGE_PAGE_STATE } from "./projector/knowledge-page-state.js";
+import { prepared } from "./prepared-statements.js";
+import { KNOWLEDGE_PAGE_STATE, somePageWaitsNow } from "./projector/knowledge-page-state.js";
 import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import type { ProjectsAsked } from "./projector/projector.js";
 import { runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
@@ -179,6 +180,17 @@ export class KnowledgePageList {
     return this.reading(projectId ? [projectId] : "tracked", (standing) => this.waitingIn(standing, projectId, limit));
   }
 
+  /**
+   * Whether `waiting` would name a page of the project once the state is caught up: from the rows of the pages where they
+   * are current, so that a new Session leaves the count of the project's Sessions to the next reader that shows it.
+   */
+  public someWaits(projectId: string): boolean {
+    const now = runReadTransaction(this.db, () => somePageWaitsNow(this.db, projectId));
+    if (now !== undefined) return now;
+    this.catchUp();
+    return this.waiting(projectId, 1).items.length > 0;
+  }
+
   /** The pages that need an update as the startup context names them. */
   public pendingRequests(
     projectId: string | undefined,
@@ -248,17 +260,16 @@ export class KnowledgePageList {
   /** `waiting`, for a reader whose snapshot has the state. */
   private waitingIn({ readable, state }: Standing, projectId: string | undefined, limit: number): WaitingPages {
     if (!readable) return { items: this.requested(projectId, limit), state };
-    const rows = this.db
-      .prepare(
-        `SELECT ${SUMMARY_COLUMNS}, ${STATE_COLUMNS}
+    const rows = prepared(
+      this.db,
+      `SELECT ${SUMMARY_COLUMNS}, ${STATE_COLUMNS}
          FROM ${throughIndex(projectId ? "idx_knowledge_page_state_project_waiting" : "idx_knowledge_page_state_waiting", "st")}
            ${TRACKED_PROJECT_OF}
            ${PAGE_OF("st.page_id")}
            ${READABLE_OF}
          WHERE ${projectId ? `st.project = ${PROJECT_NUMBER_SQL} AND ` : ""}st.reason IS NOT NULL
          ORDER BY st.reason, st.at, st.walk_seq LIMIT ?`,
-      )
-      .all(...(projectId ? [projectId] : []), limit) as unknown as SummaryRow[];
+    ).all(...(projectId ? [projectId] : []), limit) as unknown as SummaryRow[];
     const counted = state.state === "complete";
     return {
       items: rows.map((row) => summary(row, counted ? row : undefined)),
@@ -295,12 +306,11 @@ export class KnowledgePageList {
 
   /** The row of the project, or one per tracked project. */
   private totals(projectId: string | undefined): { pages: number; waiting: number } {
-    return this.db
-      .prepare(
-        `SELECT COALESCE(SUM(pages), 0) AS pages, COALESCE(SUM(waiting), 0) AS waiting FROM knowledge_page_counts
+    return prepared(
+      this.db,
+      `SELECT COALESCE(SUM(pages), 0) AS pages, COALESCE(SUM(waiting), 0) AS waiting FROM knowledge_page_counts
          WHERE project IN (SELECT p.walk_seq FROM projects p WHERE p.status = 'tracked' ${projectId ? "AND p.id = ?" : ""})`,
-      )
-      .get(...(projectId ? [projectId] : [])) as { pages: number; waiting: number };
+    ).get(...(projectId ? [projectId] : [])) as { pages: number; waiting: number };
   }
 
   /** One snapshot for the state, the rows and the totals. */

@@ -24,12 +24,13 @@ import { appliesToAnchor, appliesToLookupKeys, segmentsOf } from "../applies-to-
 import { compileAppliesTo, type AppliesToMatcher } from "../applies-to-match.js";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { DOUBTED_AT_SQL, LAST_CONFIRMATION_SQL, lastConfirmationOf } from "../knowledge-feedback.js";
+import type { PrepareOnce } from "../prepared-statements.js";
 import { idListJson, SESSION_COLUMN_SQL } from "../query/single-candidate.js";
 import { normalizePath, prefixKey, type PathContext } from "../search-text.js";
 import { NEWEST_FIRST_SQL, ofPathRowId, pathsOfSession } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
 import type { PathHash } from "./path-hash.js";
-import type { PrepareOnce, ProjectionRow } from "./projector.js";
+import type { ProjectionRow } from "./projector.js";
 import type { PathRow } from "./session-paths.js";
 
 /** Of the newest changes of a path at most one is a Knowledge's own, as a Session has one counted row per path. */
@@ -264,7 +265,7 @@ function store(prepare: PrepareOnce, held: ReadonlyMap<number, Held>): void {
  * anchor is a segment of the path. Patterns and paths are both of that form, so no context is left to cut and equal
  * segments are equal text.
  */
-export function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<Subject> {
+function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<Subject> {
   const anchors = new Map<string, Set<Subject>>();
   for (const subject of subjects) {
     for (const anchor of new Set(subject.patterns.map(appliesToAnchor))) {
