@@ -80,6 +80,9 @@ const selectionSummary = computed(() => {
   return t("outstanding.selectedCount", { count });
 });
 const selectionBusy = computed(() => batchBusy.value || selectingAll.value || changingItemIds.value.length > 0);
+const listId = computed(() =>
+  JSON.stringify([projectId.value, status.value, page.value, pageSize.value, from.value, to.value, closedFilter.value]),
+);
 const dateRange = computed({
   get: () => ({ from: from.value, to: to.value }),
   set: (range) => {
@@ -384,6 +387,7 @@ onBeforeUnmount(() => selectAbort?.abort());
       v-else-if="!error && items.length > 0"
       ref="listRef"
       :items="items"
+      :list-id="listId"
       :item-key="(item) => item.id"
       :enabled="!narrow"
       :fit-viewport="!narrow"

@@ -37,6 +37,7 @@ Do not add hero banners, decorative illustrations or slogan-sized headings. The 
 - Rows: leading status icon, title (600), one meta line. Trailing Labels ≤ 2 (hide the less important one below 640px).
 - Group by date with `UiGroupLabel` where time ordering matters (Sessions).
 - Footer: `UiPagination`. Use `VirtualList` only when page size is "all".
+- `VirtualList` keeps the first row in view in place when a height or the items change; do not correct its scroll position from outside. Pass `list-id` (the filters, page or record the items were asked for) wherever those can change while the list stays mounted: a new value starts at the top, a re-read stays where it is.
 - Timestamps: relative in the list, absolute in tooltip and in panels.
 
 ## Detail views

@@ -198,6 +198,7 @@ watch(decisions, settleFocus, { flush: "post" });
       v-else
       ref="listRef"
       :items="orderedDecisions"
+      :list-id="`${filter}|${projectRoot ?? ''}|${highlightId ?? ''}`"
       :item-key="(item) => item.id"
       :enabled="true"
       fit-viewport

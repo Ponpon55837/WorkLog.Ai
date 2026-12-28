@@ -11,6 +11,7 @@ import UiSplitLayout from "../ui/UiSplitLayout.vue";
 import VirtualList from "../VirtualList.vue";
 import { formatDate, formatRelative } from "../../utils/format";
 import { insightKindLabels } from "../../utils/labels";
+import { reportScopeId } from "../../utils/report";
 import { t } from "../../i18n";
 
 const { report } = defineProps<{ report: WorkReport }>();
@@ -33,6 +34,7 @@ const emit = defineEmits<{
         <VirtualList
           v-else
           :items="report.risks"
+          :list-id="reportScopeId(report)"
           :enabled="true"
           fit-viewport
           fit-viewport-to-panel
@@ -87,6 +89,7 @@ const emit = defineEmits<{
         <VirtualList
           v-else
           :items="report.agentAutonomousDecisions.pendingItems"
+          :list-id="reportScopeId(report)"
           :enabled="true"
           fit-viewport
           fit-viewport-to-panel
@@ -118,6 +121,7 @@ const emit = defineEmits<{
         <VirtualList
           v-else
           :items="report.decisions"
+          :list-id="reportScopeId(report)"
           :enabled="true"
           fit-viewport
           fit-viewport-to-panel

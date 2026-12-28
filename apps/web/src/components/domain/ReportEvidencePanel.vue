@@ -12,6 +12,7 @@ import UiPagination from "../ui/UiPagination.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
 import { evidenceKindLabels } from "../../utils/labels";
+import { reportScopeId } from "../../utils/report";
 import { t } from "../../i18n";
 
 const {
@@ -79,6 +80,7 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
       <VirtualList
         v-else-if="report.evidence.length > 0"
         :items="report.evidence"
+        :list-id="`${reportScopeId(report)}|${kind}|${query}|${report.evidencePageInfo.page}`"
         :enabled="true"
         fit-viewport
         fit-viewport-to-panel

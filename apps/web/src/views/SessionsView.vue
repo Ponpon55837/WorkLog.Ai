@@ -57,6 +57,7 @@ const {
   sessionsCreatedKnowledge,
   sessionsLoading,
   sessionsLoaded,
+  sessionsListId,
   sessionsAppliedScope,
   sessionsError,
   sessionsSkippedRecords,
@@ -381,6 +382,7 @@ onBeforeUnmount(() => {
       <VirtualList
         v-else-if="sessions.length > 0"
         :items="sessions"
+        :list-id="sessionsListId"
         :item-key="(item) => item.id"
         :enabled="!narrow"
         :fit-viewport="!narrow"
