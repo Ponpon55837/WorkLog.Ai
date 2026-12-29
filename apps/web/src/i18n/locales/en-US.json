@@ -1098,6 +1098,8 @@
     "searchSessionsKnowledgeOrPages": "Search Sessions, Knowledge, Knowledge pages or app pages…",
     "searching": "Searching Sessions and Knowledge…",
     "searchingKnowledgePages": "Searching Knowledge pages…",
+    "moreKnowledgePages": "{count} more Knowledge page matches and is not listed here.|{count} more Knowledge pages match and are not listed here.",
+    "moreSections": "{count} more section|{count} more sections",
     "knowledgePagesPartial": "Too many Knowledge pages to check them all. A less common word checks more of them.",
     "sourceFailed": "The {source} search failed. Other results are not affected. Change the words to try again.",
     "sourceNotice": "{source}: {notice}",

@@ -3943,11 +3943,17 @@ export interface KnowledgePageSearchItem {
   titleMatched: boolean;
   /** The best matching sections; empty only when `titleMatched`. */
   sections: KnowledgePageSearchSection[];
+  /** How many more sections of the page match; absent for none. */
+  moreSections?: number;
+  /** A section has a source to check, as `KnowledgePageRecord.needsReview`. */
+  needsReview?: true;
 }
 
 export interface KnowledgePageSearchResult {
   outcome: "knowledge_page_search";
   items: KnowledgePageSearchItem[];
+  /** How many more pages match; absent for none, and when the search was cut (`completeness`), which cannot say. */
+  morePages?: number;
   completeness: ScanCompleteness;
 }
 

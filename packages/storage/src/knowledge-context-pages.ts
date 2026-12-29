@@ -87,7 +87,7 @@ export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow
  * Which of `rows` have a source to check: from the kept state, or from the sources while it is behind, which `sourcesOf`
  * gives. `isCurrent` is `isKept` of their projects, from a caller that has read it.
  */
-function pagesToReview<Row extends PageKey>(
+export function pagesToReview<Row extends PageKey>(
   db: DatabaseSync,
   rows: readonly Row[],
   sourcesOf: (rows: readonly Row[]) => readonly PageSourceRow[],
