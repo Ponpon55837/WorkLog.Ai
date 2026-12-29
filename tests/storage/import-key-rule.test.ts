@@ -149,15 +149,3 @@ describe("own id: every arriving key is replaced by the row's id", () => {
     expect(decisionUnder("own id")).toEqual(["eligible"]);
   });
 });
-
-describe("blind id: a row that is here takes the file's key too", () => {
-  it("makes a second Session of a call sent again after its own record came home", () => {
-    const [a, b] = pair();
-    const started = finalizedId(finalizeUnderKey(a, "one", "in_progress"));
-    move(a, b, "yield");
-    finalizeUnderKey(b, "one, finished");
-
-    move(b, a, "blind id");
-    expect(finalizedId(finalizeUnderKey(a, "one, finished"))).not.toBe(started);
-  });
-});

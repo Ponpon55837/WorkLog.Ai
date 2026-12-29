@@ -1,16 +1,8 @@
-// The other tables with an idempotency key: two rows under one key, today and with a taken key yielding (#659).
+// The other tables with an idempotency key: two rows under one key, where a taken key yields (#659).
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { ProjectDataTable } from "../../packages/core/src/index.js";
-import {
-  arriving,
-  bringIn,
-  exportOf,
-  firstComputer,
-  KEY,
-  nextComputer,
-  type Computer,
-} from "../helpers/two-computers.js";
+import { bringIn, exportOf, firstComputer, KEY, nextComputer, type Computer } from "../helpers/two-computers.js";
 
 const PAGE = { slug: "hive-inspections", title: "Hive inspections", question: "How are hives inspected?" };
 const ARCHITECTURE = JSON.stringify({ version: 1, nodes: [{ id: "hive", label: "Hive" }], edges: [] });
@@ -86,8 +78,8 @@ const WRITES: Partial<Record<ProjectDataTable, Write>> = {
   },
 };
 
-/** Both rows made, B's file brought to A: how many rows A has, and the conflicts of the preview. */
-function broughtTogether(table: ProjectDataTable, yields: boolean) {
+/** Both rows made, then each file brought to the other computer. */
+function twoRows(table: ProjectDataTable) {
   const a = firstComputer();
   if (table === "knowledge_page_versions") a.f.store.requestKnowledgePageUpdate({ projectRoot: a.root, ...PAGE });
   if (table in REQUESTS) {
@@ -101,25 +93,55 @@ function broughtTogether(table: ProjectDataTable, yields: boolean) {
   const b = nextComputer(a);
   WRITES[table]!(a, "one");
   WRITES[table]!(b, "two");
-  const bundle = exportOf(b);
-  const preview = bringIn(a, yields ? arriving(a.f.db, bundle, "yield") : bundle);
-  return {
-    rows: Number(a.f.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n),
-    conflicts: preview.conflictGroups.map((group) => `${group.table}×${group.count} ${group.category}`).sort(),
-  };
+  return { a, b };
 }
 
+const keysOf = (on: Computer, table: ProjectDataTable) =>
+  Object.fromEntries(
+    (
+      on.f.db.prepare(`SELECT id, idempotency_key AS key FROM ${table}`).all() as Array<{ id: string; key: string }>
+    ).map(({ id, key }) => [id, key]),
+  );
+
 describe("two rows under one key", () => {
-  it.each<[ProjectDataTable, string[]]>([
-    ["knowledge", ["knowledge_audit×1 dependency", "knowledge×1 unique"]],
-    ["session_summary_updates", ["session_summary_updates×1 unique"]],
-    ["session_work_summary_updates", ["session_work_summary_updates×1 unique"]],
-    ["knowledge_page_versions", ["knowledge_page_versions×1 unique"]],
-    ["session_diagrams", ["session_diagrams×1 unique"]],
-    ["agent_review_submissions", ["agent_review_submissions×1 unique"]],
-    ["outstanding_cleanup_submissions", ["outstanding_cleanup_submissions×1 unique"]],
-  ])("%s: today one is left out, and none is when a taken key yields", (table, conflicts) => {
-    expect(broughtTogether(table, false)).toEqual({ rows: 1, conflicts });
-    expect(broughtTogether(table, true)).toEqual({ rows: 2, conflicts: [] });
+  it.each<ProjectDataTable>([
+    "knowledge",
+    "session_summary_updates",
+    "session_work_summary_updates",
+    "knowledge_page_versions",
+    "session_diagrams",
+    "agent_review_submissions",
+    "outstanding_cleanup_submissions",
+  ])("%s: each computer keeps its own under the key and holds the other by its id", (table) => {
+    const { a, b } = twoRows(table);
+    const [mine] = Object.keys(keysOf(a, table));
+    const [theirs] = Object.keys(keysOf(b, table));
+    expect(bringIn(a, exportOf(b)).conflictGroups).toEqual([]);
+    expect(bringIn(b, exportOf(a)).conflictGroups).toEqual([]);
+    expect(keysOf(a, table)).toEqual({ [mine!]: KEY, [theirs!]: `record:${theirs}` });
+    expect(keysOf(b, table)).toEqual({ [theirs!]: KEY, [mine!]: `record:${mine}` });
+    // Again, and to a third computer: nothing changes, and nothing is left out.
+    const before = [exportOf(a), exportOf(b)].map(({ tables }) => tables[table]);
+    expect(bringIn(a, exportOf(b)).conflictGroups).toEqual([]);
+    expect(bringIn(b, exportOf(a)).conflictGroups).toEqual([]);
+    expect([exportOf(a), exportOf(b)].map(({ tables }) => tables[table])).toEqual(before);
+    const c = nextComputer(b);
+    expect(bringIn(c, exportOf(a)).conflictGroups).toEqual([]);
+    expect(Object.keys(keysOf(c, table)).sort()).toEqual([mine, theirs].sort());
+  });
+
+  it("a call sent again after the import still finds its own row, and one with other content is refused", () => {
+    const { a, b } = twoRows("knowledge");
+    bringIn(a, exportOf(b));
+    const send = (text: string) =>
+      a.f.store.recordKnowledge({
+        projectRoot: a.root,
+        idempotencyKey: KEY,
+        kind: "gotcha",
+        title: `Rule ${text}`,
+        body: `Body ${text}.`,
+      });
+    expect(send("one")).toMatchObject({ outcome: "knowledge_recorded", duplicate: true });
+    expect(send("two")).toMatchObject({ outcome: "idempotency_conflict" });
   });
 });

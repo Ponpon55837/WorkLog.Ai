@@ -92,6 +92,7 @@ import {
   settleLinks,
   writeLink,
 } from "./session-link-merge.js";
+import { keepKeyHere, takeFreeKey } from "./import-keys.js";
 import { importForks } from "./knowledge-forks.js";
 import {
   convertFileReports,
@@ -1053,7 +1054,7 @@ function importedVersionEntry(row: ProjectDataRow): PageVersionEntry {
 function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly ProjectDataRow[]): PageHistory {
   const stored = db
     .prepare(
-      `SELECT id, version, created_at, author, idempotency_key, title, question, sections_json
+      `SELECT id, version, created_at, author, title, question, sections_json
        FROM knowledge_page_versions WHERE page_id = ?`,
     )
     .all(pageId) as Array<{
@@ -1061,22 +1062,11 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
     version: number;
     created_at: string;
     author: string;
-    idempotency_key: string | null;
     title: string;
     question: string;
     sections_json: string;
   }>;
   const takenIds = new Set(stored.map((version) => version.id));
-  const takenKeys = new Set(
-    stored.flatMap((version) => (version.idempotency_key === null ? [] : [version.idempotency_key])),
-  );
-  const added: PageVersionEntry[] = [];
-  for (const row of importedRows) {
-    const key = typeof row.idempotency_key === "string" ? row.idempotency_key : undefined;
-    if (takenIds.has(String(row.id)) || (key !== undefined && takenKeys.has(key))) continue;
-    if (key !== undefined) takenKeys.add(key);
-    added.push(importedVersionEntry(row));
-  }
   return {
     local: stored.map((version) => ({
       id: version.id,
@@ -1085,7 +1075,7 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
       author: () => version.author,
       content: () => JSON.stringify([version.title, version.question, sectionsText(version.sections_json)]),
     })),
-    added,
+    added: importedRows.filter((row) => !takenIds.has(String(row.id))).map(importedVersionEntry),
   };
 }
 
@@ -2038,6 +2028,7 @@ function makePlan(
       const dependencyError = issueOf(table, row);
       const id = String(row.id);
       const stored = existingRowsById[table].get(id);
+      keepKeyHere(row, stored);
       // Both sides of an item take its place; each copy that left keeps the time it left (`settleShared`).
       const current = stored && placement ? placedRow(stored, placement) : stored;
       // A local decision that stays listed and moves is written even where the two copies now agree.
@@ -2161,7 +2152,9 @@ function makePlan(
         continue;
       }
 
-      const taken = takenValueReason(db, table, row, plannedUniqueKeys[table], decisionSets.released);
+      const taken = takeFreeKey(table, row, (keyed) =>
+        takenValueReason(db, table, keyed, plannedUniqueKeys[table], decisionSets.released),
+      );
       if (taken) {
         addPlan(table, row, "conflict", taken, "unique");
         continue;
@@ -2238,6 +2231,7 @@ function makePlan(
     for (const { row, reason } of entries) {
       const current = localRows.get(String(row.id));
       const comparable = { ...row };
+      keepKeyHere(comparable, current);
       fillStateChangedAt(table, comparable, importedVoidEvents);
       fillOverturnedTime(table, comparable, overturns);
       fillDecidedAt(table, comparable);
