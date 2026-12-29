@@ -1,0 +1,382 @@
+/** Random histories over whole projects: every row is followed by itself, with the set of edits each copy knows. */
+import { PROJECT_DATA_FIELDS } from "../../../packages/storage/src/project-data-fields.js";
+import { VERSIONED_TABLES, type VersionedTable } from "../../../packages/core/src/index.js";
+import { bring, DIAGRAM, fileOf, first, twin, type Pc } from "./world.js";
+import { union, within } from "./model.js";
+
+const COUNTED = new Set(["content", "parent", "state"]);
+/** What a row says: the product's own content columns, and a person's choice of Knowledge, which it calls a reference. */
+const said = Object.fromEntries(
+  VERSIONED_TABLES.map((table) => [
+    table,
+    Object.entries(PROJECT_DATA_FIELDS[table]).flatMap(([column, field]) => {
+      const kind = typeof field === "string" ? field : field.kind;
+      if (table === "knowledge" && column === "status")
+        return [`CASE WHEN status_overridden = 1 THEN 'active' ELSE status END`];
+      // The key of a row is read as the one it has here (`keepKeyHere`), so it says nothing of an edit.
+      if (column === "idempotency_key") return [];
+      if (kind === "state") return [`${column} IS NOT NULL`];
+      return COUNTED.has(kind) || (process.env.RT_REFS && column === "knowledge_id") ? [column] : [];
+    }),
+  ]),
+) as Record<VersionedTable, string[]>;
+type Seen = Map<string, { says: string; vv: string; session: string }>;
+export function read(pc: Pc): Seen {
+  const out: Seen = new Map();
+  for (const table of VERSIONED_TABLES) {
+    const session =
+      table === "outstanding_items"
+        ? "source_session_id"
+        : table === "sessions"
+          ? "id"
+          : table === "knowledge_pages"
+            ? "''"
+            : "ifnull(session_id, '')";
+    for (const r of pc.db
+      .prepare(
+        `SELECT id, vv, ${table === "session_links" ? "min(session_id, related_session_id) || max(session_id, related_session_id)" : "id"} AS key, ${session} AS session, json_array(${said[table].join(", ")}) AS says FROM ${table}`,
+      )
+      .all() as Array<{ id: string; vv: string; says: string; session: string; key: string }>)
+      out.set(`${table}|${r.key}`, r);
+  }
+  return out;
+}
+
+export function random(seed: number) {
+  let state = (seed * 2654435761) >>> 0 || 1;
+  return (n: number) => {
+    state ^= state << 13;
+    state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return state % n;
+  };
+}
+const pick = <T>(pc: Pc, sql: string) => pc.db.prepare(sql).get() as T | undefined;
+const at = "2026-03-01T00:00:00.000Z";
+type Op = (pc: Pc, r: (n: number) => number, k: number) => void;
+const items = ["Measure the valve.", "Oil it.", "Paint it.", "Call them."],
+  choices = ["Keep it dry.", "Use steel.", "Ask first."];
+const some = (list: string[], r: (n: number) => number) => list.filter(() => r(2) === 0);
+export const OPS: Record<string, Op> = {
+  title: (pc, r) => {
+    const s = pick<{ id: string }>(pc, `SELECT id FROM sessions ORDER BY id LIMIT 1 OFFSET ${r(2)}`)!;
+    pc.store.updateSessionTitle({ sessionId: s.id, title: `T${r(4)}` });
+  },
+  summary: (pc, r, k) => {
+    const s = pick<{ id: string }>(pc, "SELECT session_id AS id FROM session_decisions LIMIT 1");
+    if (s)
+      pc.store.updateSessionWorkSummary({
+        sessionId: s.id,
+        idempotencyKey: `w${pc.name}${k}`,
+        mode: "replace",
+        workSummary: {
+          outcomes: ["O"],
+          scope: ["s"],
+          decisions: some(choices, r).map((text) => ({ text, origin: "agent_autonomous" as const })),
+          verification: ["V"],
+          nextSteps: some(items, r),
+        },
+      });
+  },
+  voidSession: (pc, r) => {
+    const s = pick<{ id: string; v: number }>(
+      pc,
+      "SELECT id, voided_at IS NOT NULL AS v FROM sessions WHERE title <> 'Other' LIMIT 1",
+    );
+    if (s) pc.store.setSessionVoid({ sessionId: s.id, voided: !s.v, reason: `R${r(2)}` });
+  },
+  evidence: (pc, r) => {
+    const e = pick<{ id: string; v: number }>(pc, "SELECT id, voided_at IS NOT NULL AS v FROM evidence LIMIT 1");
+    if (e) pc.store.setEvidenceVoid({ evidenceId: e.id, voided: !e.v, reason: `R${r(2)}` });
+  },
+  attach: (pc, r) => {
+    const s = pick<{ id: string }>(pc, "SELECT id FROM sessions WHERE voided_at IS NULL ORDER BY id LIMIT 1");
+    if (s)
+      pc.store.attachDiagram({
+        sessionId: s.id,
+        idempotencyKey: `d${r(3)}`,
+        kind: "architecture",
+        formatVersion: 1,
+        title: `D${r(3)}`,
+        source: DIAGRAM("D"),
+      } as never);
+  },
+  diagram: (pc, r) => {
+    const d = pick<{ id: string; v: number }>(
+      pc,
+      "SELECT id, voided_at IS NOT NULL AS v FROM session_diagrams ORDER BY id LIMIT 1",
+    );
+    if (d) pc.store.setDiagramVoid({ diagramId: d.id, voided: !d.v, reason: `R${r(2)}` });
+  },
+  item: (pc, r) => {
+    const all = pc.db.prepare("SELECT id FROM outstanding_items ORDER BY id").all() as Array<{ id: string }>;
+    const i = all[r(all.length || 1)];
+    if (i) pc.store.updateOutstandingItemStatus(i.id, (["pending", "completed", "not_needed"] as const)[r(3)]!);
+  },
+  review: (pc, r) => {
+    const all = pc.db.prepare("SELECT id, session_id FROM session_decisions ORDER BY id").all() as Array<{
+      id: string;
+      session_id: string;
+    }>;
+    const d = all[r(all.length || 1)];
+    if (!d) return;
+    const known = pc.db
+      .prepare("SELECT id FROM knowledge WHERE session_id = ? ORDER BY id")
+      .all(d.session_id) as Array<{ id: string }>;
+    const status = (["confirmed", "rejected", "promoted"] as const)[r(process.env.RT_PROMOTE && known.length ? 3 : 2)]!;
+    pc.store.reviewSessionDecision({
+      decisionId: d.id,
+      projectRoot: pc.root,
+      reviewStatus: status,
+      ...(status === "promoted" ? { knowledgeId: known[r(known.length)]!.id } : {}),
+    } as never);
+  },
+  record: (pc, r, k) => {
+    const s = pick<{ id: string }>(pc, "SELECT session_id AS id FROM session_decisions LIMIT 1");
+    const old = pick<{ id: string }>(pc, "SELECT id FROM knowledge WHERE status = 'active' ORDER BY id LIMIT 1");
+    if (s)
+      pc.store.recordKnowledge({
+        projectRoot: pc.root,
+        idempotencyKey: `n${pc.name}${k}`,
+        kind: "gotcha",
+        title: `N${k}`,
+        body: "N",
+        sessionId: s.id,
+        ...(old && r(2) ? { supersedesId: old.id } : {}),
+      });
+  },
+  knowledge: (pc, r) => {
+    const all = pc.db.prepare("SELECT id FROM knowledge ORDER BY id").all() as Array<{ id: string }>;
+    const i = all[r(all.length || 1)];
+    if (i)
+      pc.store.updateKnowledge({
+        projectRoot: pc.root,
+        knowledgeId: i.id,
+        ...(r(2) ? { body: `B${r(3)}` } : { status: r(2) ? ("archived" as const) : ("active" as const) }),
+      });
+  },
+  page: (pc, r) => {
+    const p = pick<{ id: string }>(pc, "SELECT id FROM knowledge_pages LIMIT 1"),
+      s = pick<{ id: string }>(pc, "SELECT id FROM sessions WHERE voided_at IS NULL ORDER BY id LIMIT 1");
+    if (p && s)
+      pc.store.updateKnowledgePage({
+        pageId: p.id,
+        title: `P${r(3)}`,
+        sections: [{ heading: "H", content: `v${r(3)}`, sourceSessionIds: [s.id] }],
+      });
+  },
+  link: (pc, r) => {
+    const s = pc.db.prepare("SELECT id FROM sessions ORDER BY id").all() as Array<{ id: string }>;
+    const turned = r(2);
+    if (s.length > 1)
+      pc.store.linkSessions(
+        {
+          sessionId: s[turned]!.id,
+          relatedSessionId: s[1 - turned]!.id,
+          relation: r(2) ? "continues" : "related",
+          linked: r(3) > 0,
+        } as never,
+        r(2) ? "web" : "agent",
+      );
+  },
+  candidate: (pc, r) => {
+    const c = pick<{ id: string }>(pc, "SELECT id FROM knowledge_candidates WHERE status = 'proposed' LIMIT 1");
+    if (c) pc.store.decideKnowledgeCandidate({ candidateId: c.id, decision: r(2) ? "accept" : "reject" });
+  },
+  refinalize: (pc, r) => {
+    pc.store.finalizeSession({
+      projectRoot: pc.root,
+      idempotencyKey: "open",
+      title: "Open",
+      summary: "S.",
+      startedAt: at,
+      completedAt: at,
+      workSummary: {
+        outcomes: ["O"],
+        scope: ["s"],
+        decisions: some(choices, r).map((text) => ({ text, origin: "agent_autonomous" })),
+        verification: ["V"],
+        nextSteps: some(items, r),
+      },
+      diagrams: [{ kind: "architecture", formatVersion: 1, title: `F${r(3)}`, source: DIAGRAM("F") }],
+      changedFiles: [],
+      verification: { status: "in_progress" },
+    } as never);
+  },
+};
+
+export interface Found {
+  kind: string;
+  text: string;
+}
+export interface Options {
+  computers: number;
+  steps: number;
+  merges?: boolean;
+  ops?: string[];
+}
+/** The histories of one seed: what the product did that no reading of the edits allows. */
+export function play(
+  seed: number,
+  { computers, steps, merges = true, ops = Object.keys(OPS) }: Options,
+): { found: Found[]; imports: number; edits: number } {
+  const r = random(seed);
+  const a = first("A");
+  const s = pick<{ id: string }>(a, "SELECT session_id AS id FROM session_decisions LIMIT 1")!.id;
+  if (ops.includes("refinalize")) OPS.refinalize!(a, r, 0);
+  if (ops.includes("link"))
+    a.store.linkSessions(
+      {
+        sessionId: s,
+        relatedSessionId: pick<{ id: string }>(a, "SELECT id FROM sessions WHERE title = 'Other'")!.id,
+        relation: "related",
+        linked: true,
+      },
+      "web",
+    );
+  if (ops.includes("candidate")) {
+    const q = a.store.requestKnowledgeCandidates(a.root);
+    if (q.outcome === "knowledge_candidate_request")
+      a.store.submitKnowledgeCandidates({
+        requestId: q.request.id,
+        candidates: [{ sourceSessionId: s, kind: "gotcha", title: "C", body: "C", appliesTo: [], rationale: "r" }],
+      });
+  }
+  if (ops.includes("review"))
+    for (const key of ["K1", "K2"])
+      a.store.recordKnowledge({
+        projectRoot: a.root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: key,
+        body: key,
+        sessionId: s,
+      });
+  const pcs = [a, ...["B", "C"].slice(0, computers - 1).map((name) => twin(a, name))];
+  const knows = pcs.map(
+    (pc) => new Map([...read(pc).keys()].map((key) => [key, new Set(["0"])] as [string, Set<string>])),
+  );
+  const found: Found[] = [];
+  const trail: string[] = [];
+  let imports = 0,
+    edits = 0;
+  const say = (kind: string, text: string) =>
+    found.push({ kind, text: `seed ${seed}: ${trail.join(" · ")} ⇒ ${text}` });
+  for (let step = 1; step <= steps && found.length === 0; step += 1) {
+    const i = r(computers),
+      pc = pcs[i]!;
+    const before = read(pc);
+    if (r(5) < 3) {
+      const name = ops[r(ops.length)]!;
+      trail.push(`${pc.name}.${name}`);
+      OPS[name]!(pc, r, step);
+      for (const [key, now] of read(pc)) {
+        const was = before.get(key);
+        if (was?.says === now.says) {
+          if (was.vv !== now.vv) say("多數", `${key} 內容沒變，次數 ${was.vv} → ${now.vv}：${now.says}`);
+          continue;
+        }
+        edits += 1;
+        if (was && was.vv === now.vv) say("漏數", `${key} ${was.says} → ${now.says}`);
+        knows[i]!.set(
+          key,
+          union(
+            was ? (knows[i]!.get(key) ?? ([] as never)) : new Set<string>(),
+            new Set([`${pc.name}${step}`]),
+          ) as Set<string>,
+        );
+      }
+      continue;
+    }
+    const j = (i + 1 + r(computers - 1)) % computers,
+      from = pcs[j]!;
+    const merge = merges && r(4) === 0;
+    trail.push(`${from.name}→${pc.name}${merge ? "(只新增)" : ""}`);
+    const file = read(from);
+    const result = bring(pc, fileOf(from), merge ? "merge" : "newer-wins");
+    imports += 1;
+    const after = read(pc);
+    const pairOf = new Map(
+      [from, pc]
+        .flatMap(
+          (side) =>
+            side.db
+              .prepare(
+                "SELECT id, min(session_id, related_session_id) || max(session_id, related_session_id) AS key FROM session_links",
+              )
+              .all() as Array<{ id: string; key: string }>,
+        )
+        .map((l) => [l.id, l.key]),
+    );
+    const nameOf = (c: { table: string; id: string }) =>
+      `${c.table}|${c.table === "session_links" ? pairOf.get(c.id) : c.id}`;
+    const listed = new Set(result.conflictDetails.map(nameOf));
+    const sessionListed = (id: string) => listed.has(`sessions|${id}`);
+    for (const key of new Set([...before.keys(), ...file.keys(), ...after.keys()])) {
+      const [was, theirs, now] = [before.get(key), file.get(key), after.get(key)];
+      const [mine, others] = [knows[i]!.get(key) ?? new Set<string>(), knows[j]!.get(key) ?? new Set<string>()];
+      // A decision nobody judged stands for its words: another row of the same words takes its place.
+      const bare = (row: { says: string } | undefined) =>
+        key.startsWith("session_decisions") &&
+        row !== undefined &&
+        (JSON.parse(row.says) as unknown[]).includes("pending");
+      if ((was && !now && bare(was)) || (!now && bare(theirs))) {
+        knows[i]!.delete(key);
+        continue;
+      }
+      if (was && !now) {
+        if (!within(mine, others)) say("刪掉本機", `${key} ${was.says} 檔案沒有見過本機的修改`);
+        knows[i]!.delete(key);
+        continue;
+      }
+      if (!now) {
+        if (!listed.has(key) && !sessionListed(theirs!.session)) say("沒收也沒列出", `${key} ${theirs!.says}`);
+        continue;
+      }
+      if (was && theirs && was.says !== now.says && now.says === theirs.says && !within(mine, others))
+        say("蓋掉本機", `${key} ${was.says} → ${now.says}（本機知道 ${[...mine]}，檔案知道 ${[...others]}）`);
+      if (theirs && now.says !== theirs.says && !within(others, mine)) {
+        if (!listed.has(key))
+          say(
+            sessionListed(theirs.session) ? "只列出所屬工作" : "無聲丟掉檔案的修改",
+            `${key} 檔案 ${theirs.says} 本機 ${now.says}${result.changed ? "" : "（changed=false）"}`,
+          );
+      }
+      if (
+        theirs &&
+        was &&
+        listed.has(key) &&
+        was.says !== theirs.says &&
+        within(mine, others) !== within(others, mine) &&
+        !merge
+      ) {
+        const why = result.conflictDetails.find((c) => nameOf(c) === key)!;
+        say("多問", `${key} 先後看得出來仍列為 ${why.category}：${why.reason}`);
+      }
+      if (now.says === theirs?.says) knows[i]!.set(key, union(mine, others) as Set<string>);
+      else if (!was) knows[i]!.set(key, new Set(others));
+    }
+    const same = fileOf(from),
+      again = bring(pc, same, merge ? "merge" : "newer-wins");
+    if (again.changed) {
+      const then = read(pc),
+        third = bring(pc, same, merge ? "merge" : "newer-wins").changed;
+      say(
+        "重送仍寫入",
+        JSON.stringify({
+          updates: Object.entries(again.updates).filter(([, n]) => n),
+          additions: Object.entries(again.additions).filter(([, n]) => n),
+          replaced: again.replacedLocal,
+          rows: [...then]
+            .filter(([k, v]) => after.get(k)?.vv !== v.vv || after.get(k)?.says !== v.says)
+            .map(([k, v]) => [k, after.get(k)?.vv, v.vv, after.get(k)?.says, v.says]),
+          third,
+        }),
+      );
+    }
+  }
+  for (const pc of pcs) pc.store.close();
+  return { found, imports, edits };
+}
