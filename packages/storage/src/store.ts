@@ -1713,6 +1713,7 @@ export class WorkIntelligenceStore {
     summaryId: string;
     revision: number;
     locale: "zh-TW" | "en-US";
+    sources?: "count" | "list";
   }): ReportPresentationExport {
     return new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id)).export(input);
   }
@@ -1848,6 +1849,16 @@ export class WorkIntelligenceStore {
       ({ evidenceRows } = period);
     }
     const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
+    const { from, to } = scope.range;
+    const frame: ReportPageFrame = {
+      query: {
+        ...(options.from && options.to ? { from, to } : { period: options.period, date: from }),
+        ...(scope.project ? { projectId: scope.project.id } : {}),
+        ...(filter.evidenceKind ? { evidenceKind: filter.evidenceKind } : {}),
+        ...(filter.evidenceQuery ? { evidenceQuery: filter.evidenceQuery } : {}),
+      },
+      ...(report ? { report } : {}),
+    };
     // Each Session's sources are read once, whether a weight or the page reads them first.
     const sources = new Map<string, ReportSource>();
     const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
@@ -1866,7 +1877,7 @@ export class WorkIntelligenceStore {
           ? {
               budget: {
                 capacity: budget.capacity,
-                frame: () => budget.frame(report ? { report } : {}),
+                frame: () => budget.frame(frame),
                 // A Session's own size is a lower bound of its source's: its evidence is read for the page only. A source's
                 // preview holds no project name, so this weight does not ask for it (listByCursor reads the page's names in
                 // one statement before `exact`).
@@ -1881,7 +1892,7 @@ export class WorkIntelligenceStore {
     if (page.outcome !== "sessions") return page;
     return {
       outcome: "report_sources" as const,
-      ...(report ? { report } : {}),
+      ...frame,
       sources: sourcesOf(page.items),
       completeness: page.completeness,
     };
@@ -3636,10 +3647,10 @@ export class WorkIntelligenceStore {
     if ("outcome" in scope) {
       return scope;
     }
+    // Everything but the two names of the scope is passed on as given: a field added to the input cannot be left behind.
+    const { projectRoot: _projectRoot, projectId: _projectId, ...request } = input;
     return this.reportSynthesis.createRequestFor(scope.write, {
-      period: input.period,
-      ...(input.date ? { date: input.date } : {}),
-      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+      ...request,
       ...(scope.projectId ? { projectId: scope.projectId } : {}),
     });
   }

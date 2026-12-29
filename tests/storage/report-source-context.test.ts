@@ -128,7 +128,10 @@ describe("fixed report source pages", () => {
     const filtered = context(original.id);
     expect(filtered.coverage).toMatchObject({ requestedSessions: 4, eligibleSessions: 3, unavailableSessions: 1 });
     expect(filtered.sessions.map((session) => session.id)).not.toContain(ids[0]);
-    expect(() => store.saveReportSummary(fixtureSaveInput(original.id, ids))).toThrow(/nonvoided/);
+    expect(store.saveReportSummary(fixtureSaveInput(original.id, ids))).toMatchObject({
+      outcome: "report_summary_blocks_invalid",
+      invalidSources: [{ sessionId: ids[0], problem: "voided" }],
+    });
     store.updateProject(project.id, { status: "paused" });
     expect(store.getReportSynthesisContext({ requestId: original.id }).outcome).toBe("skipped");
   });

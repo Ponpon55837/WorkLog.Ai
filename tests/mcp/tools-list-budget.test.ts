@@ -308,9 +308,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     const outstandingItems = sections.get("work_list_outstanding_items") ?? "";
     expect(outstandingItems).toContain("This is read-only");
     expect(outstandingItems).toContain("projectRoot is policy-gated before reading");
-    expect(outstandingItems).toContain(
-      "Pass completeness.nextCursor, in any state, as cursor and read again until there is none",
-    );
+    expect(outstandingItems).toContain("Every item that stays in the list is listed exactly once");
     expect(outstandingItems).not.toContain("capped at 5");
     expect(contractSchema(outstandingItems).properties).toHaveProperty("projectRoot");
     const outstandingProperties = contractSchema(outstandingItems).properties as Record<string, unknown>;
@@ -550,7 +548,7 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     expect(countResponseChars(response)).toBeLessThanOrEqual(2 * (10 * (66 + 100) + 500));
   });
 
-  it("keeps the MCP wording of an unknown key through the one flattening exit, hints and accepted keys included", async () => {
+  it("keeps the MCP wording of an unknown key through the one flattening exit, its hint included", async () => {
     const { client } = await connect();
     const pageSize = await callOperation(client, "work_read", "work_list_sessions", {
       projectRoot: PROJECT_ROOT,
@@ -561,7 +559,6 @@ describe("Work Intelligence MCP dispatcher tools/list budget", () => {
     // The finding is the one `safeParseStrict` built, by identity; a rewrite would say "Unknown field(s)" and lose these.
     expect(text).toContain("Unknown argument(s): pageSize. Unknown keys are rejected, not ignored.");
     expect(text).toContain("`pageSize` is not a key here: use `limit`.");
-    expect(text).toMatch(/Accepted keys: [^"]*projectRoot/);
     expect(text).not.toContain("Unknown field(s)");
   });
 

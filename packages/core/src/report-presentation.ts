@@ -1,5 +1,6 @@
 import type { ReportSummary, ReportSummaryBlock } from "./index.js";
 import type { Page } from "./query-contract.js";
+import type { ReportWorks } from "./report-works.js";
 
 export const REPORT_SOURCE_SESSION_LIMIT = 10_000;
 export const REPORT_BLOCK_SOURCE_SESSION_LIMIT = 100;
@@ -39,6 +40,8 @@ export interface ReportPresentation {
   history: ReportPresentationHistoryPage;
   /** One entry per source not confirmed unchanged, in the report's order; empty means none changed. */
   sources: ReportSourceNotice[];
+  /** Only for a report written by work: each work and the other sources as the records stand now. */
+  works?: ReportWorks;
 }
 export interface ReportPresentationHistoryEntry {
   revision: number;

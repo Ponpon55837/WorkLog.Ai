@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   emptyReportPresentation,
+  isWorkReport,
   REPORT_SECTION_KEYS,
   REPORT_SOURCE_SESSION_LIMIT,
   type ReportPresentation,
@@ -10,6 +11,7 @@ import {
   type ReportPresentationHistoryResult,
   type ReportSourceNotice,
   type ReportSummary,
+  type ReportWorks,
 } from "@work-intelligence/core";
 import {
   importedReportBlocksSchema,
@@ -28,6 +30,8 @@ import { UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
 import { throughIndex } from "./database-schema.js";
 import { TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { readReportSourceRows, reportSourceNotices } from "./report-source-states.js";
+import { readReportWorks } from "./report-works-service.js";
+import { reportPeriodsFromCalendar, storedCalendar } from "./report-service.js";
 
 type Base = { id: string; project_id: string | null; source_session_ids_json: string; request_id: string };
 export class ReportPresentationError extends Error {
@@ -89,7 +93,8 @@ export class ReportPresentationService {
 
   public get(summaryId: string): ReportPresentation {
     return runReadTransaction(this.db, () => {
-      return this.read(summaryId, this.base(summaryId).sources);
+      const { summary, sources } = this.base(summaryId);
+      return { ...this.read(summaryId, sources), ...this.works(summary) };
     });
   }
 
@@ -105,19 +110,31 @@ export class ReportPresentationService {
     });
   }
 
-  public export(input: { summaryId: string; revision: number; locale: "zh-TW" | "en-US" }): ReportPresentationExport {
+  public export(input: {
+    summaryId: string;
+    revision: number;
+    locale: "zh-TW" | "en-US";
+    sources?: "count" | "list";
+  }): ReportPresentationExport {
     const parsed = reportPresentationExportQuerySchema.safeParse(input);
     if (!parsed.success) throw new ReportPresentationError("invalid_input");
     return runReadTransaction(this.db, () => {
       const { summary: base, sources } = this.base(parsed.data.summaryId);
-      const presentation = this.read(base.id, sources);
-      if (presentation.revision !== parsed.data.revision) throw new ReportPresentationError("conflict");
+      const current = this.read(base.id, sources);
+      if (current.revision !== parsed.data.revision) throw new ReportPresentationError("conflict");
+      const presentation = { ...current, ...this.works(base, true) };
       return {
         outcome: "report_presentation_export",
         summaryId: base.id,
         revision: presentation.revision,
-        filename: `report-${base.id.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80)}-r${presentation.revision}.md`,
-        content: reportPresentationMarkdown(base, presentation, parsed.data.locale),
+        // A copy without internal ids names its file by the report's days.
+        filename: `report-${(presentation.works && parsed.data.sources === "count"
+          ? `${base.range.from.slice(0, 10)}-${base.range.to.slice(0, 10)}`
+          : base.id
+        )
+          .replace(/[^a-zA-Z0-9_-]/g, "-")
+          .slice(0, 80)}-r${presentation.revision}.md`,
+        content: reportPresentationMarkdown(base, presentation, parsed.data.locale, parsed.data.sources),
       };
     });
   }
@@ -148,14 +165,45 @@ export class ReportPresentationService {
         (a, b) =>
           REPORT_SECTION_KEYS.indexOf(a.section) - REPORT_SECTION_KEYS.indexOf(b.section) || a.ordinal - b.ordinal,
       );
-      if (JSON.stringify(state) === JSON.stringify(current.state)) return current;
+      if (JSON.stringify(state) === JSON.stringify(current.state)) return { ...current, ...this.works(base) };
       this.db
         .prepare(
           `INSERT INTO report_presentations (id,summary_id,revision,state_json,actor,created_at) VALUES (?,?,?,?,?,?)`,
         )
         .run(randomUUID(), base.id, current.revision + 1, JSON.stringify(state), "web", nowIso());
-      return this.read(input.summaryId, sources);
+      return { ...this.read(input.summaryId, sources), ...this.works(base) };
     });
+  }
+
+  /** `works` for a report written by work; nothing for any other, whose answer keeps its shape. */
+  private works(summary: ReportSummary, forExport = false): { works?: ReportWorks } {
+    if (!isWorkReport(summary)) return {};
+    const request = this.db
+      .prepare(
+        `SELECT id, source_session_ids_json, read_revision, time_zone, period, range_from, range_to, calendar_json
+         FROM report_synthesis_requests WHERE id = ?`,
+      )
+      .get(summary.requestId) as
+      | (Parameters<typeof storedCalendar>[0] & { source_session_ids_json: string; read_revision: number | null })
+      | undefined;
+    let ids: unknown;
+    try {
+      ids = JSON.parse(request?.source_session_ids_json ?? "");
+    } catch {
+      throw new ReportPresentationError("not_found");
+    }
+    if (!Array.isArray(ids) || ids.length > REPORT_SOURCE_SESSION_LIMIT || !ids.every((id) => typeof id === "string"))
+      throw new ReportPresentationError("not_found");
+    // A request from before stored calendars does not say which instants its days are.
+    const calendar = forExport ? storedCalendar(request!) : undefined;
+    const works = readReportWorks(this.db, summary, {
+      sourceSessionIds: ids,
+      readRevision: request!.read_revision,
+      ...(calendar ? { running: reportPeriodsFromCalendar(calendar).range } : {}),
+    });
+    if (!forExport) return { works };
+    const notices = reportSourceNotices(this.db, summary.requestId, readReportSourceRows(this.db, ids));
+    return { works: { ...works, requested: { ids, notices } } };
   }
 
   private read(summaryId: string, sources: ReportSourceNotice[]): ReportPresentation {

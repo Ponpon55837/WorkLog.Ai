@@ -1,4 +1,5 @@
 import { requestStatuses } from "./request-statuses.js";
+import type { WorkReportProblem } from "./report-works.js";
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
@@ -27,6 +28,7 @@ export * from "./project-data-limits.js";
 export * from "./query-contract.js";
 export * from "./related-work.js";
 export * from "./report-presentation.js";
+export * from "./report-works.js";
 export * from "./safe-text.js";
 export * from "./stored-json-shape.js";
 export * from "./time-columns.js";
@@ -2198,6 +2200,8 @@ export interface ReportSourcePreview {
   completedAt: string;
   verificationStatus: ReportVerificationStatus;
   truncatedFields: string[];
+  /** In a synthesis context, the same number for the Sessions that continuation links join; absent for the others. */
+  continuation?: number;
 }
 
 /** The period's report without its source Sessions and their evidence, which a report read pages (`ReportSource`). */
@@ -2212,8 +2216,16 @@ export interface ReportSource {
   evidence: ReportEvidence[];
 }
 
-/** What frames the sources of a report page: the period's report, on the first page only. */
+/** The arguments that ask for the same report again: a named period by its first day, so not by today, or a custom one. */
+export type ReportQueryArguments = ({ period: ReportPeriod; date: string } | ReportRange) & {
+  projectId?: string;
+  evidenceKind?: ReportEvidenceKind;
+  evidenceQuery?: string;
+};
+
+/** What frames the sources of a report page: its query and, on the first page only, the period's report. */
 export interface ReportPageFrame {
+  query: ReportQueryArguments;
   report?: WorkReport;
 }
 
@@ -2221,9 +2233,8 @@ export interface ReportPageFrame {
  * One page of a period's source Sessions with their evidence, newest completion first (the report's order). The first
  * page (no cursor) also carries the period's report, whose own Session list and evidence are not this page's.
  */
-export interface ReportSourcesResult {
+export interface ReportSourcesResult extends ReportPageFrame {
   outcome: "report_sources";
-  report?: WorkReport;
   sources: ReportSource[];
   completeness: Completeness;
 }
@@ -2249,7 +2260,7 @@ export interface ReportSynthesisContextResult {
   request: ReportSynthesisRequest;
   report?: ReportBlock;
   coverage?: ReportSynthesisContextCoverage;
-  sessions: WorkSessionRecord[];
+  sessions: Array<WorkSessionRecord & Pick<ReportSourcePreview, "continuation">>;
   /** The evidence of this page's Sessions, Session by Session. */
   evidence: ReportEvidence[];
   handoffSummaries: ReportSynthesisContextHandoff[];
@@ -2334,11 +2345,31 @@ export interface ReportSummarySourcesIncompleteResult {
   reason: string;
 }
 
+/** Why a cited Session cannot be a source of the report. */
+export type ReportSummarySourceProblem =
+  "not_in_request" | "not_available" | "voided" | "in_progress" | "after_request" | "in_two_blocks";
+
+/**
+ * Everything wrong with a summary that was not saved: the blocks that do not divide its sources, the cited Sessions that
+ * cannot be sources, and the blocks citing a Session its top-level list lacks.
+ */
+export interface ReportSummaryBlocksInvalidResult {
+  outcome: "report_summary_blocks_invalid";
+  requestId: string;
+  problems: WorkReportProblem[];
+  invalidSources: Array<{ sessionId: string; problem: ReportSummarySourceProblem }>;
+  /** Those past the list's limit. */
+  invalidSourcesOmitted: number;
+  incompleteBlocks: ReportSummaryIncompleteSource[];
+  reason: string;
+}
+
 export type SaveReportSummaryResult =
   | ReportSummarySavedResult
   | ReportSummarySaveNotFoundResult
   | ReportSummaryRequestNotReadyResult
   | ReportSummarySourcesIncompleteResult
+  | ReportSummaryBlocksInvalidResult
   | SkippedReportResult;
 
 export interface ReportSummaryQuery extends ReportSynthesisRequestQuery {

@@ -81,7 +81,7 @@ function told({ store, root }: ReturnType<typeof world>, path: string) {
   const recalled = store.recall({ projectRoot: root, paths: [path], limit: 20 });
   if (history.outcome !== "file_history" || context.outcome !== "context" || recalled.outcome !== "recall")
     throw new Error("Expected answers.");
-  const ids = (items: ReadonlyArray<{ id: string }> = []) => items.map(({ id }) => id).sort();
+  const ids = (items: ReadonlyArray<{ id?: string }> = []) => items.map(({ id }) => id).sort();
   const hits = (type: string) => ids(recalled.hits.filter((hit) => hit.type === type));
   return {
     history: [ids(history.files[0]!.recent.items), ids(history.knowledge)],

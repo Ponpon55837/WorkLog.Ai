@@ -22,6 +22,8 @@ const REMOVED_DESCRIPTION_TEXT: readonly RegExp[] = [
   /unresumable/i,
   /read on until/i,
   /keep paging/i,
+  /nextCursor, in any state/i,
+  /read again until/i,
   /appliesToScanTruncated/,
   /completeness[^.]*not (proof|evidence)/i,
 ];
