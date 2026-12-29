@@ -32,12 +32,12 @@ const learn = (pc: Pc, key: string): string => {
   if (made.outcome !== "knowledge_recorded") throw new Error(made.outcome);
   return made.knowledge.id;
 };
-const review = (pc: Pc, reviewStatus: "promoted" | "rejected", knowledgeId?: string) =>
+type Review = { reviewStatus: "rejected" } | { reviewStatus: "promoted"; knowledgeId: string };
+const review = (pc: Pc, given: Review) =>
   pc.store.reviewSessionDecision({
     decisionId: String(row(pc, "session_decisions").id),
     projectRoot: pc.root,
-    reviewStatus,
-    ...(knowledgeId ? { knowledgeId } : {}),
+    ...given,
   });
 const rewrite = (pc: Pc, body: string) =>
   pc.store.updateKnowledge({ projectRoot: pc.root, knowledgeId: String(row(pc, "knowledge").id), body });
@@ -56,7 +56,7 @@ const upgraded = (pc: Pc): Pc => {
 function promoted() {
   const a = first();
   const [k1, k2] = [learn(a, "K1"), learn(a, "K2")];
-  review(a, "promoted", k1);
+  review(a, { reviewStatus: "promoted", knowledgeId: k1 });
   return { a, b: twin(a, "B"), k1, k2 };
 }
 afterAll(cleanup);
@@ -64,30 +64,30 @@ afterAll(cleanup);
 describe("H1: the Knowledge a decision or a candidate became is counted and compared", () => {
   it("(a) another choice on A reaches B", () => {
     const { a, b, k2 } = promoted();
-    review(a, "promoted", k2);
+    review(a, { reviewStatus: "promoted", knowledgeId: k2 });
     bring(b, fileOf(a));
     expect(chosen(b)).toBe(k2);
   });
   it("(b) another choice on B is not replaced without a word by a review on A", () => {
     const { a, b, k2 } = promoted();
-    review(b, "promoted", k2);
-    review(a, "rejected");
+    review(b, { reviewStatus: "promoted", knowledgeId: k2 });
+    review(a, { reviewStatus: "rejected" });
     const told = conflicts(bring(b, fileOf(a)));
     expect([chosen(b), told]).toEqual([k2, ["session_decisions:both_changed"]]);
   });
   it("(c) another choice after the preview refuses the import", () => {
     const { a, b, k2 } = promoted();
-    review(a, "rejected");
+    review(a, { reviewStatus: "rejected" });
     const input = { bundle: fileOf(a), strategy: "newer-wins" as const };
     const { planDigest } = b.store.previewProjectDataImport(input);
-    review(b, "promoted", k2);
+    review(b, { reviewStatus: "promoted", knowledgeId: k2 });
     expect(() => b.store.importProjectData({ ...input, expectedPlanDigest: planDigest })).toThrow();
   });
   it("(d) two choices made apart are listed", () => {
     const a = first();
     const b = twin(a, "B");
-    review(a, "promoted", learn(a, "KA"));
-    review(b, "promoted", learn(b, "KB"));
+    review(a, { reviewStatus: "promoted", knowledgeId: learn(a, "KA") });
+    review(b, { reviewStatus: "promoted", knowledgeId: learn(b, "KB") });
     expect(conflicts(bring(b, fileOf(a)))).toContain("session_decisions:both_changed");
   });
 });
