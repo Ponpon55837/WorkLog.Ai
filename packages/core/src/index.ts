@@ -1892,11 +1892,12 @@ export interface ReportSpanningSession {
   updatedAt: string;
 }
 
-export interface ReportSpanningSessions {
-  startedEarlier: ReportSpanningSession[];
-  continuedLater: ReportSpanningSession[];
-  updatedInPeriod: ReportSpanningSession[];
-}
+export type ReportSpanningList = "startedEarlier" | "continuedLater" | "updatedInPeriod";
+
+export type ReportSpanningSessions = Record<ReportSpanningList, ReportSpanningSession[]> & {
+  /** How many Sessions each list that is cut has over the whole period; a list not named here is whole. */
+  total?: Partial<Record<ReportSpanningList, number>>;
+};
 
 export interface ReportInProgressSessions {
   total: number;
@@ -1975,7 +1976,7 @@ export interface ReportListHead {
 }
 
 /** The lists whose first rows a report page holds itself. */
-export type ReportHeadList = "sessions" | "startedEarlier" | "continuedLater" | "updatedInPeriod" | "inProgress";
+export type ReportHeadList = "sessions" | ReportSpanningList | "inProgress";
 
 export type ReportRiskCode = "not_supplied" | "not_run" | "failed" | "gaps" | "no_handoff" | "no_files";
 
@@ -1994,7 +1995,11 @@ export interface ReportPageRisk extends Omit<ReportInsight, "sourceSessionIds"> 
  * The report as the Web reads it: every number counts the whole period, and each list holds its first rows with its
  * total and the cursor of the rest. The lists of `ReportListItems` that are not here are read on their own.
  */
-export type ReportPage = Omit<WorkReport, "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks"> & {
+export type ReportPage = Omit<
+  WorkReport,
+  "sourceSessionIds" | "completedWork" | "evidence" | "projects" | "risks" | "spanning"
+> & {
+  spanning: Omit<ReportSpanningSessions, "total">;
   projects: Array<Omit<ReportProjectSummary, "sourceSessionIds">>;
   risks: ReportPageRisk[];
   lists: Record<ReportHeadList, ReportListHead>;

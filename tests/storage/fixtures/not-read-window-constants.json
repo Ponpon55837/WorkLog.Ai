@@ -4,7 +4,7 @@
   "notes": {
     "packages/storage/src/projector/session-paths.ts|SESSION_PATH_LIMIT": "A Session over it has no rows and an oversized skip, so no project holding it may read as complete.",
     "packages/storage/src/file-history-service.ts|ATTENTION_LIMIT": "Shows the first 3 failing Sessions of a file history; it inherits the file-history window (Phase 2), so it is not a separate window.",
-    "packages/storage/src/report-service.ts|REPORT_SPANNING_LIMIT": "The report page gives each of the three lists its total and a cursor, and an export lists all of them; an Agent's report shows the newest 20 without their number, as before."
+    "packages/storage/src/report-service.ts|REPORT_SPANNING_LIMIT": "The report page gives each of the three lists its total and a cursor, and an export lists all of them; an Agent's report shows the newest 20 and gives the number of a list that has more."
   },
   "files": {
     "packages/storage/src/agent-read-audit-service.ts": {

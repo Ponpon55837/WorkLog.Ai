@@ -13,7 +13,9 @@ import type {
   ReportSource,
   ReportSourcePreview,
   ReportSourcesResult,
+  ReportSpanningList,
   ReportSpanningSession,
+  ReportSpanningSessions,
   ReportSynthesisContextFrame,
   ReportSynthesisContextQueryResult,
   ReportSynthesisContextResult,
@@ -88,7 +90,7 @@ type ShownBlock = Omit<
   agentAutonomousDecisions: Omit<ReportBlock["agentAutonomousDecisions"], "pendingItems"> & {
     pendingItems: Array<WithRecordIds<SessionDecisionRecord, "id" | "sessionId" | "projectId" | "knowledgeId">>;
   };
-  spanning: Record<keyof ReportBlock["spanning"], SpanningSession[]>;
+  spanning: Record<ReportSpanningList, SpanningSession[]> & Pick<ReportSpanningSessions, "total">;
   inProgress: { total: number; sessions: SpanningSession[] };
 };
 type SpanningSession = WithRecordIds<ReportSpanningSession, "id">;
@@ -366,6 +368,7 @@ function shownBlock({ project, ...block }: ReportBlock, sourceIdLimit = Infinity
       ),
     },
     spanning: {
+      ...block.spanning,
       startedEarlier: sessions(block.spanning.startedEarlier),
       continuedLater: sessions(block.spanning.continuedLater),
       updatedInPeriod: sessions(block.spanning.updatedInPeriod),

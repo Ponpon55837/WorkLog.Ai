@@ -4,7 +4,7 @@
  * before the rest; `newestFirst` orders them.
  */
 import type { ClosedCalendarRange } from "@work-intelligence/core";
-import type { SQLInputValue } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { NamedReadIndex } from "../database-schema.js";
 import { keyBoundsSql } from "./keyset.js";
 import { overlapWalks } from "./overlap-walks.js";
@@ -93,4 +93,10 @@ export function updatedInPeriodSql(
 /** The Sessions of `read` in the order of a list; the statement binds its limit last. */
 export function newestFirst({ sql, parameters }: SpanningRead): SpanningRead {
   return { sql: `${sql} ORDER BY completed_at DESC, walk_seq DESC LIMIT ?`, parameters };
+}
+
+/** How many Sessions `read` has. */
+export function countSpanning(db: DatabaseSync, { sql, parameters }: SpanningRead): number {
+  const row = db.prepare(`SELECT COUNT(*) AS total FROM (${sql})`).get(...parameters) as { total: number };
+  return row.total;
 }

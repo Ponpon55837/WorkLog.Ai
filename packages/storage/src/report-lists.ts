@@ -14,6 +14,7 @@ import {
   type ReportPage,
   type ReportPageRisk,
   type ReportSource,
+  type ReportSpanningList,
   type SessionDecisionRecord,
   type TimelineDayTotal,
   type WorkReport,
@@ -37,6 +38,7 @@ import type { SessionKeyRow } from "./query/keyset-specs.js";
 import { byIdList, idListJson, perTrackedProject, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import {
   continuedLaterSql,
+  countSpanning,
   newestFirst,
   startedEarlierSql,
   updatedInPeriodSql,
@@ -145,17 +147,15 @@ export class ReportListReader {
     read: { days?: TimelineDayTotal[]; risks?: readonly ReportRiskFact[]; hotspots?: readonly Hotspot[] },
   ): ReportPage {
     const { sourceSessionIds: _ids, completedWork: _completed, evidence: _evidence, projects, risks, ...page } = report;
-    const reads = this.reads(scope, {});
+    const { total: cut = {}, ...lists } = report.spanning;
     const head = (list: ReportHeadList, shown: readonly { id: string }[], total: number): ReportListHead => {
       if (shown.length >= total) return { total };
       return { total, nextCursor: this.cursor(this.queryOf(list, scope, {}), this.sessions.keyOf(shown.at(-1)!.id)) };
     };
-    const spanning = (list: keyof WorkReport["spanning"]) => {
-      const shown = report.spanning[list];
-      return head(list, shown, shown.length < SHORT_PAGE ? shown.length : reads[list]().total());
-    };
+    const spanning = (list: ReportSpanningList) => head(list, lists[list], cut[list] ?? lists[list].length);
     return {
       ...page,
+      spanning: lists,
       projects: projects.map(({ sourceSessionIds: _sources, ...project }) => project),
       risks: pageRisks(risks, read),
       lists: {
@@ -318,11 +318,7 @@ export class ReportListReader {
         const items = found.slice(0, SHORT_PAGE).map(digestSpanningSession);
         return { items, ...(found.length > SHORT_PAGE ? { next: this.sessions.keyOf(items.at(-1)!.id) } : {}) };
       },
-      total: () => {
-        const { sql, parameters } = read();
-        const row = this.db.prepare(`SELECT COUNT(*) AS total FROM (${sql})`).get(...parameters);
-        return (row as { total: number }).total;
-      },
+      total: () => countSpanning(this.db, read()),
     };
   }
 

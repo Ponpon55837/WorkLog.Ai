@@ -11,6 +11,7 @@ import type {
   ReportQueryResult,
   ReportDecision,
   ReportProjectSummary,
+  ReportSpanningList,
   ReportSpanningSession,
   ReportSpanningSessions,
   ReportVerificationStatus,
@@ -67,6 +68,7 @@ import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL, GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
 import {
   continuedLaterSql,
+  countSpanning,
   startedEarlierSql,
   newestFirst,
   updatedInPeriodSql,
@@ -361,13 +363,20 @@ export class ReportReadService {
     names: Map<string, string | null>,
     limit: number,
   ): ReportSpanningSessions {
-    const newest = (read: SpanningRead) =>
-      this.store.listSpanningSessions(newestFirst(read), limit, names).map(digestSpanningSession);
-    return {
-      startedEarlier: newest(startedEarlierSql(range, projectId)),
-      continuedLater: newest(continuedLaterSql(range, projectId)),
-      updatedInPeriod: newest(updatedInPeriodSql(range, projectId)),
+    const total: ReportSpanningSessions["total"] = {};
+    const newest = (list: ReportSpanningList, read: SpanningRead) => {
+      const listed = this.store.listSpanningSessions(newestFirst(read), limit, names).map(digestSpanningSession);
+      // Only a full list can be cut.
+      const count = listed.length === limit ? countSpanning(this.db, read) : listed.length;
+      if (count > listed.length) total[list] = count;
+      return listed;
     };
+    const lists = {
+      startedEarlier: newest("startedEarlier", startedEarlierSql(range, projectId)),
+      continuedLater: newest("continuedLater", continuedLaterSql(range, projectId)),
+      updatedInPeriod: newest("updatedInPeriod", updatedInPeriodSql(range, projectId)),
+    };
+    return Object.keys(total).length === 0 ? lists : { ...lists, total };
   }
 
   private getReportInProgress(

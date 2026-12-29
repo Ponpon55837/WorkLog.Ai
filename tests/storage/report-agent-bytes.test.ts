@@ -1,7 +1,7 @@
 // What an Agent is answered about a report, byte for byte as before the Web could read past its first page (#659).
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import type { WorkReport } from "../../packages/core/src/index.js";
+import type { ReportSpanningSessions, WorkReport } from "../../packages/core/src/index.js";
 import {
   agentContextFrameLength,
   agentReportFrameLength,
@@ -81,31 +81,31 @@ describe("an Agent's report answers", () => {
   it.each([
     [
       0,
-      "dd13b631da5029c3c9d161a4277dbb74a80601a10e3051f806b4d434067d85ad",
-      "e294aab894e9da549539dfd7e7da0c678aa5bc61f43b54dc6ddbb88adf4552ea",
-      "e464c06d29c50723253f1643d6c5374d02c59da97e4c2af671f51e57148366be",
+      "47fd1c3af0916c8e57d0ad3799c5bd8a76280e0e16a0c61b671f1f0cb583adb7",
+      "27bf4f76186434526fa77bc2b05b6dd6a82228c6f60147122e6099dec9ded6b1",
+      "0f9ac51207926e0202d79e4df772a18ad15f7204c67bf780262f718bbbbfad2d",
     ],
     [
       200,
-      "2b8b52b87a6a870bcf88f76fb88dac1f5454897605d079782d97cc68df3d92ce",
-      "ba85966ae893a9083736110285daa8949922d46fc7d360b8233be2572bc99e90",
-      "775a39dfaafe32ed5bdaf7439127dcfa062dbfdd6e93026fbfdcd5218b4faa9d",
+      "29006365c989c68f3bf7d60ca1dbdca1791d845b917b748c2b4097736671f811",
+      "08c02c771d545e844f6ebe643e64f7faecca6c26c24cf2c5330083276cb7b2b4",
+      "b304c3e500183d4470e748fb5376b9347291af9520dd7a39d71263fde372ae82",
     ],
     [
       201,
-      "526ca318c1f0f12a3bd564868a88bb82fcf4028d2d920540dd4c600d28d46ce6",
-      "c8416adbe47692986c12670638b27a8fa8256a6746dfa33944270f661f485434",
-      "2988ec9b392af59f71a75c58537f10577d997dfafedcbbb7aca5d32901063972",
+      "cb945c7c33f7007ddac223af1c36a2d871994da7cc8c1c02822b0428391cbc37",
+      "125a806f287be0f6f53325012490d1c275bd1903e474ccbe663a885a3085b66b",
+      "4c0c00b7b4bbac6bbbb6eeba5e8fd6e5b023571955bbcd36fa3ef2e14f4e2ee3",
     ],
     [
       450,
-      "228e6dafb3d7715632908ce99ca98d3804657190be7f2a6534f1229dc274b667",
-      "6131f722abddef17cbb7bd0f331296448231bc8313b010c6f563cf27a63579fa",
-      "7515bb3a47498f157bd9c757a12e4a18bb0ddacfad2b56f8b38d023e580b418b",
+      "0cd0825930dd61b97896e3774d79583c4c69147f31c975e3795be3694cd99481",
+      "16e7e8b5817dd981df73109a4ee7c9ee6ebee555035036e1435872c6d2a25811",
+      "7f33df56d36e07dfb023f12d941b9c16efc06d0c0a42dd2af79d831a3a3681a1",
     ],
   ])("are the bytes recorded before the change for %i Sessions", (total, paged, full, context) => {
     const f = fixture();
-    const seed = seedPeriod(f, total, { beside: 25 });
+    const seed = seedPeriod(f, total, { beside: 20 });
     expect({
       paged: digest(agentPages(f), seed),
       full: digest(f.store.getReport(JANUARY), seed),
@@ -137,5 +137,19 @@ describe("an Agent's report answers", () => {
     expect(report).toMatchObject({ decisions });
     expect(synthesisContext(f)).toMatchObject({ report: { decisions } });
     expect(exported.decisions).toEqual(decisions);
+  });
+
+  it.each([20, 21, 45])("say how many of %i Sessions each spanning list has when it is cut", (beside) => {
+    const f = fixture();
+    seedPeriod(f, 60, { beside });
+    const cut = { startedEarlier: beside, continuedLater: beside, updatedInPeriod: beside };
+    const [paged] = agentPages(f) as Array<{ spanning: ReportSpanningSessions }>;
+    const context = synthesisContext(f) as { report: { spanning: ReportSpanningSessions } };
+    const full = f.store.getReport(JANUARY);
+    if (full.outcome !== "report") throw new Error(full.outcome);
+    for (const { total, ...lists } of [paged!.spanning, context.report.spanning, full.spanning]) {
+      expect(Object.values(lists).map((list) => list.length)).toEqual([20, 20, 20]);
+      expect(total).toEqual(beside > 20 ? cut : undefined);
+    }
   });
 });
