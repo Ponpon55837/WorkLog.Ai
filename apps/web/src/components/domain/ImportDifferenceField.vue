@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { ImportDifferenceRow, ImportSide } from "@work-intelligence/core";
-import { formatDate } from "../../utils/format";
+import { differenceText } from "../../utils/import-difference-text";
 import { importDifferenceFieldLabels } from "../../utils/labels";
 import { textDifference } from "../../utils/text-difference";
 import UiButton from "../ui/UiButton.vue";
 import { t } from "../../i18n";
 
 /** Both copies of one field beside each other, cut to the part that differs when the text around it is long. */
-const props = defineProps<{ entry: ImportDifferenceRow["fields"][number]; side: ImportSide | "undecided" }>();
+const props = defineProps<{
+  table: ImportDifferenceRow["table"];
+  entry: ImportDifferenceRow["fields"][number];
+  side: ImportSide | "undecided";
+}>();
 
 const AROUND = 60;
 
@@ -22,8 +26,7 @@ const before = computed(() => (cut.value ? lastOf(difference.value.before) : dif
 const after = computed(() => (cut.value ? firstOf(difference.value.after) : difference.value.after));
 
 function textOf(value: string | null): string | null {
-  const isTime = props.entry.field === "started_at" || props.entry.field === "completed_at";
-  return value && isTime ? formatDate(value) : value;
+  return differenceText(props.table, props.entry.field, value);
 }
 
 function lastOf(text: string): string {

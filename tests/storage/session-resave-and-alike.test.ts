@@ -228,9 +228,9 @@ describe("a content time the old backfill took from a completion time after the 
     b = upgrade(b, () => open("b"));
     for (const store of [a, b]) expect(version(store, id)).toBe(String(row(store, id).updated_at));
 
-    const { conflictDetails } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
+    const { asked } = importThrough(path, a, exportOf(b), { strategy: "newer-wins" });
 
-    expect(conflictDetails).toMatchObject([{ table: "sessions", id, category: "order_unknown", newer: "file" }]);
+    expect(asked).toMatchObject([{ table: "sessions", id, origin: "order_unknown", newer: "file" }]);
     expect(row(a, id).title).toBe("Title one");
   });
 });

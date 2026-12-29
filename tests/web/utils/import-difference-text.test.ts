@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import type { ImportDifferenceField, ProjectDataTable } from "@work-intelligence/core";
+import { t } from "../../../apps/web/src/i18n/index.js";
+import { differenceText } from "../../../apps/web/src/utils/import-difference-text.js";
+
+const REASON = "Fictional reason.\nagent";
+
+describe("a field of a difference in the words of the page", () => {
+  it.each<[ProjectDataTable, ImportDifferenceField, string, string]>([
+    ["sessions", "status", "completed", t("common.completedStatus")],
+    ["sessions", "verification", `failed\n${REASON}`, `${t("common.failed")}\n${REASON}`],
+    ["sessions", "void_state", `voided\n${REASON}`, `${t("session.voidedLabel")}\n${REASON}`],
+    ["session_links", "void_state", "removed", t("importDifferences.linkRemoved")],
+    ["session_links", "kind", "continues", t("labels.continues")],
+    ["evidence", "kind", "screenshot", t("session.kindScreenshot")],
+    ["evidence", "kind", "a kind of its own", "a kind of its own"],
+    ["knowledge", "kind", "gotcha", t("status.gotcha")],
+    ["knowledge", "status", "archived", t("status.archived")],
+    ["knowledge_candidates", "status", "proposed", t("status.awaitingReview")],
+    ["knowledge_candidates", "review", `user\n${REASON}`, `${t("importDifferences.reviewedByYou")}\n${REASON}`],
+    ["session_decisions", "kind", "agent_autonomous", t("session.agentSOwnChoice")],
+    [
+      "session_decisions",
+      "review",
+      `rejected\nagent\n${REASON}`,
+      `${t("status.decisionOverturned")}\n${t("labels.agent")}\n${REASON}`,
+    ],
+    ["session_diagrams", "kind", "architecture", t("importDifferences.diagramArchitecture")],
+    ["outstanding_items", "status", "not_needed", t("common.noLongerNeeded")],
+  ])("%s %s: %j", (table, field, stored, shown) => {
+    expect(differenceText(table, field, stored)).toBe(shown);
+  });
+
+  it("leaves what was written as it is, and an empty side empty", () => {
+    expect(differenceText("sessions", "title", "completed")).toBe("completed");
+    expect(differenceText("sessions", "status", null)).toBeNull();
+  });
+});

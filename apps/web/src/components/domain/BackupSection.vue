@@ -153,7 +153,7 @@ const importResultMessage = computed(() => {
   if (!result.changed) return t("projects.importFinishedNothingChanged");
   return t("projects.importFinishedAddedSkippedIn", {
     value: totalCount(result.additions),
-    updates: totalCount(result.updates),
+    updates: totalCount(result.updates) + (result.taken?.file ?? 0),
     value2: totalCount(result.skipped),
     value3: totalCount(result.conflicts),
   });
@@ -171,8 +171,6 @@ const importConflictCategoryLabels: Record<ProjectDataImportConflictCategory, st
   path: t("projects.conflictCategoryPath"),
   newer_content: t("projects.conflictCategoryNewerContent"),
   content: t("projects.conflictCategoryContent"),
-  both_changed: t("projects.conflictCategoryBothChanged"),
-  order_unknown: t("projects.conflictCategoryOrderUnknown"),
   blocked: t("projects.conflictCategoryBlocked"),
   unique: t("projects.conflictCategoryUnique"),
   dependency: t("projects.conflictCategoryDependency"),

@@ -70,6 +70,7 @@ import {
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_TABLES,
+  VERSIONED_TABLES,
   boundedText,
   readInstant,
   readStoredJsonTimes,
@@ -3075,6 +3076,47 @@ export const projectPathRemapSchema = z
     "The source and destination path prefixes must be absolute paths.",
   );
 
+const importedTableSchema = z.enum(VERSIONED_TABLES);
+
+/** Two answers for one row would leave the order they were sent in to decide. */
+function refineOneAnswerEach<Entry>(field: "rules" | "picks", keyOf: (entry: Entry) => string[]) {
+  return (entries: readonly Entry[], context: z.RefinementCtx) => {
+    const seen = new Set<string>();
+    for (const [index, entry] of entries.entries()) {
+      const key = JSON.stringify(keyOf(entry));
+      if (seen.has(key))
+        context.addIssue({ code: "custom", path: [index], message: `Each entry of ${field} can be given only once.` });
+      seen.add(key);
+    }
+  };
+}
+
+const importChoicesSchema = z
+  .object({
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    rules: z
+      .array(
+        z
+          .object({
+            projectId: z.string().min(1).max(200),
+            table: importedTableSchema,
+            take: z.enum(["newer", "undecided", "local", "file"]),
+          })
+          .strict(),
+      )
+      .max(MAX_PROJECT_DATA_ROWS)
+      .superRefine(refineOneAnswerEach("rules", ({ projectId, table }) => [projectId, table])),
+    picks: z
+      .array(
+        z
+          .object({ table: importedTableSchema, id: z.string().min(1).max(200), side: z.enum(["local", "file"]) })
+          .strict(),
+      )
+      .max(MAX_PROJECT_DATA_ROWS)
+      .superRefine(refineOneAnswerEach("picks", ({ table, id }) => [table, id])),
+  })
+  .strict();
+
 const projectDataImportOptionsShape = {
   projectId: z.string().trim().min(1).max(200).optional(),
   remap: z.array(projectPathRemapSchema).max(20).optional(),
@@ -3084,6 +3126,7 @@ const projectDataImportOptionsShape = {
     .string()
     .regex(/^[0-9a-f]{64}$/)
     .optional(),
+  choices: importChoicesSchema.optional(),
 };
 
 function refineUniqueRemapSources(input: { remap?: Array<{ from: string }> }, context: z.RefinementCtx): void {
@@ -3105,6 +3148,19 @@ export const projectDataImportOptionsSchema = z
   .object(projectDataImportOptionsShape)
   .strict()
   .superRefine(refineUniqueRemapSources);
+
+/** A page of the rows of a staged preview; the options are the ones it was made with, and its digest. */
+export const importDifferencesQuerySchema = z
+  .object({
+    options: projectDataImportOptionsSchema,
+    projectId: z.string().min(1).max(200).optional(),
+    table: importedTableSchema.optional(),
+    cursor: z
+      .string()
+      .regex(/^\d{1,9}$/)
+      .optional(),
+  })
+  .strict();
 
 export const projectDataImportInputSchema = z
   .object({ bundle: projectDataExportSchema, ...projectDataImportOptionsShape })

@@ -111,14 +111,7 @@ describe("rows that differed before the upgrade", () => {
       [a, b],
       [b, a],
     ] as const) {
-      expect(bring(to, from, path).conflictDetails).toMatchObject([
-        {
-          table: "sessions",
-          id,
-          category: "order_unknown",
-          reason: expect.stringContaining("升級到 1.8.0 之前就不同"),
-        },
-      ]);
+      expect(bring(to, from, path).asked).toMatchObject([{ table: "sessions", id, origin: "order_unknown" }]);
     }
     expect([titleOf(a, id), titleOf(b, id)]).toEqual(["Said on A", "Said on B"]);
   });

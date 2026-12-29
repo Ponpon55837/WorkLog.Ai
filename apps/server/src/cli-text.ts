@@ -28,8 +28,6 @@ const CONFLICT_CATEGORIES: Record<DisplayLanguage, Record<ProjectDataImportConfl
     path: "路徑",
     newer_content: "匯入資料較新",
     content: "內容不同",
-    both_changed: "兩台各自改過",
-    order_unknown: "順序未知",
     blocked: "含有會遮蔽的文字",
     unique: "唯一識別值",
     dependency: "依賴連帶",
@@ -39,8 +37,6 @@ const CONFLICT_CATEGORIES: Record<DisplayLanguage, Record<ProjectDataImportConfl
     path: "Path",
     newer_content: "Imported data is newer",
     content: "Different content",
-    both_changed: "Changed on both computers",
-    order_unknown: "Order unknown",
     blocked: "Contains text that is masked here",
     unique: "Unique identifier",
     dependency: "Dependent data",
@@ -120,12 +116,16 @@ export const CLI_TEXT = {
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料`,
     "en-US": () => `import options:
   --project <name or id>             import only this project from the file; all by default
   --remap-root <old path>=<new path> replace a path prefix when changing computers (repeatable); the same project ID keeps the local path automatically
   --strategy <merge|newer-wins>     merge only adds (default); newer-wins overwrites with the newer one when the same ID differs, and keeps the local one if it is newer
   --take-back <name or id>          put back a project permanently deleted here (repeatable); records deleted by themselves stay out
+  --differences <newer|local|file>   which side every record takes that differs on both sides with nothing to say which came later: newer takes the one changed later and leaves records without a time;
+                                    without it they are left: the local content stays and the next import lists them again. To choose one by one, use the App
   --dry-run                         only show the preview; write nothing`,
   },
   restoreOptions: {
@@ -164,6 +164,41 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   backupKind: {
     "zh-TW": (kind: DatabaseBackupKind) => BACKUP_KINDS["zh-TW"][kind],
     "en-US": (kind: DatabaseBackupKind) => BACKUP_KINDS["en-US"][kind],
+  },
+  differenceValues: {
+    "zh-TW": () => "--differences 只能指定一次，值是 newer、local 或 file。",
+    "en-US": () => "--differences can be given once, as newer, local or file.",
+  },
+  differencesFound: {
+    "zh-TW": (count: number) => `兩邊內容不同、無法判斷先後：${count} 筆（不算在上面的筆數裡）。`,
+    "en-US": (count: number) =>
+      `Records that differ on both sides with nothing to say which came later: ${count} (not in the counts above).`,
+  },
+  differencesTake: {
+    "zh-TW": (take: "newer" | "local" | "file") =>
+      ({
+        newer: "全部用修改時間較新的一邊；時間未知的不處理。",
+        local: "全部保留本機內容。",
+        file: "全部換成檔案的內容。",
+      })[take],
+    "en-US": (take: "newer" | "local" | "file") =>
+      ({
+        newer: "All take the side changed later; those without a time are left.",
+        local: "All keep the local content.",
+        file: "All take the file's content.",
+      })[take],
+  },
+  differencesLeft: {
+    "zh-TW": () =>
+      "沒有指定用哪一邊，所以都保留本機內容，下次匯入會再列出。加 --differences newer、local 或 file 全部選同一邊，或在 App 的匯入預覽逐筆選。",
+    "en-US": () =>
+      "No side was given, so the local content stays and the next import lists them again. Add --differences newer, local or file to choose one side for all, or choose one by one in the App's import preview.",
+  },
+  differencesTaken: {
+    "zh-TW": (file: number, local: number, undecided: number) =>
+      `內容不同的紀錄：換成檔案的 ${file} 筆、保留本機 ${local} 筆、沒選的 ${undecided} 筆（保留本機，下次匯入再列出）。`,
+    "en-US": (file: number, local: number, undecided: number) =>
+      `Records that differed: ${file} taken from the file, ${local} kept as here, ${undecided} not chosen (kept as here; the next import lists them again).`,
   },
   conflictCategory: {
     "zh-TW": (category: ProjectDataImportConflictCategory) => CONFLICT_CATEGORIES["zh-TW"][category],

@@ -7,11 +7,12 @@ import { t } from "../../i18n";
 
 const { pending, settle } = useConfirmState();
 const open = computed(() => Boolean(pending.value));
+const paragraphs = computed(() => pending.value?.message?.split("\n") ?? []);
 </script>
 
 <template>
   <UiDialog :open="open" :title="pending?.title ?? ''" size="sm" stacked @close="settle(false)">
-    <p v-if="pending?.message" class="ui-confirm__message">{{ pending.message }}</p>
+    <p v-for="paragraph in paragraphs" :key="paragraph" class="ui-confirm__message">{{ paragraph }}</p>
     <template #footer>
       <UiButton data-autofocus @click="settle(false)">{{ pending?.cancelLabel ?? t("common.cancel") }}</UiButton>
       <UiButton :variant="pending?.danger ? 'danger' : 'primary'" @click="settle(true)">{{
@@ -26,5 +27,9 @@ const open = computed(() => Boolean(pending.value));
   color: var(--fg);
   font-size: var(--text-md);
   line-height: 1.6;
+}
+
+.ui-confirm__message + .ui-confirm__message {
+  margin-top: var(--space-3);
 }
 </style>

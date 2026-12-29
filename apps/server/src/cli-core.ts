@@ -4,8 +4,10 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
   DatabaseBackup,
   ProjectDataImportInput,
+  ImportTake,
   ProjectDataCounts,
   ProjectDataImportPreview,
+  ProjectDataImportResult,
   ProjectDataImportStrategy,
   ProjectPathRemap,
 } from "@work-intelligence/core";
@@ -91,7 +93,7 @@ const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
     valued: ["--project", "--session", "--before", "--field"],
   },
   export: { flags: ["--all"], valued: ["--project", "--out"] },
-  import: { flags: ["--dry-run"], valued: ["--project", "--remap-root", "--strategy", "--take-back"] },
+  import: { flags: ["--dry-run"], valued: ["--project", "--remap-root", "--strategy", "--take-back", "--differences"] },
   restore: { valued: ["--remap-root"] },
 };
 
@@ -313,6 +315,17 @@ interface ImportChoices {
   takeBack: readonly string[];
   strategy: ProjectDataImportStrategy | undefined;
   remap: ProjectPathRemap[];
+  /** The side every difference takes; undefined leaves them all. */
+  differences: DifferencesTake | undefined;
+}
+
+const DIFFERENCES_TAKES = ["newer", "local", "file"] as const satisfies readonly ImportTake[];
+type DifferencesTake = (typeof DIFFERENCES_TAKES)[number];
+
+function differencesTake(values: readonly string[] = [], language: DisplayLanguage): DifferencesTake | undefined {
+  const take = DIFFERENCES_TAKES.find((value) => value === values[0]);
+  if (values.length > 1 || (values.length === 1 && !take)) fail(CLI_TEXT.differenceValues[language]());
+  return take;
 }
 
 function importChoices(values: ReadonlyMap<string, readonly string[]>, language: DisplayLanguage): ImportChoices {
@@ -322,7 +335,8 @@ function importChoices(values: ReadonlyMap<string, readonly string[]>, language:
   const strategy = strategyValues[0] as ProjectDataImportStrategy | undefined;
   if (strategy && !PROJECT_DATA_IMPORT_STRATEGIES.includes(strategy)) fail(CLI_TEXT.strategyValues[language]());
   const remap = (values.get("--remap-root") ?? []).map((value) => parseRemap(value, language));
-  return { project: projectValues[0], takeBack: values.get("--take-back") ?? [], strategy, remap };
+  const differences = differencesTake(values.get("--differences"), language);
+  return { project: projectValues[0], takeBack: values.get("--take-back") ?? [], strategy, remap, differences };
 }
 
 function importOptions(
@@ -360,6 +374,41 @@ function logReplacedLocal(
 ): void {
   const replaced = totalCounts(counts);
   if (replaced > 0) log(CLI_TEXT.replacedLocal[language](replaced));
+}
+
+const totalDifferences = ({ differences }: ProjectDataImportPreview) =>
+  (differences?.groups ?? []).reduce((total, { count }) => total + count, 0);
+
+function logDifferences(
+  preview: ProjectDataImportPreview,
+  take: DifferencesTake | undefined,
+  log: (message: string) => void,
+  language: DisplayLanguage,
+): void {
+  const count = totalDifferences(preview);
+  if (count === 0) return;
+  log(CLI_TEXT.differencesFound[language](count));
+  log(take ? CLI_TEXT.differencesTake[language](take) : CLI_TEXT.differencesLeft[language]());
+}
+
+/** The options of the preview with the one choice made for all of its differences, and held to what it showed. */
+function chosenOptions(
+  { bundle: _bundle, ...options }: ProjectDataImportInput,
+  { differences, planDigest }: ProjectDataImportPreview,
+  take: ImportTake,
+): Omit<ProjectDataImportInput, "bundle"> {
+  const cells = new Map(
+    (differences?.groups ?? []).map(({ projectId, table }) => [`${table} ${projectId}`, { projectId, table, take }]),
+  );
+  return {
+    ...options,
+    expectedPlanDigest: planDigest,
+    ...(differences ? { choices: { digest: differences.digest, rules: [...cells.values()], picks: [] } } : {}),
+  };
+}
+
+function logTaken({ taken }: ProjectDataImportResult, log: (message: string) => void, language: DisplayLanguage): void {
+  if (taken) log(CLI_TEXT.differencesTaken[language](taken.file, taken.local, taken.undecided));
 }
 
 function printImportPreview(
@@ -824,9 +873,13 @@ export async function runDatabaseCli(
             }
           }
           printImportPreview(preview, print, language);
+          logDifferences(preview, choices.differences, print, language);
           if (dryRun) {
             print(CLI_TEXT.previewOnly[language]());
           } else if (await confirmImport()) {
+            validatedInput = withOptions(
+              chosenOptions(validatedInput.input, preview, choices.differences ?? "undecided"),
+            );
             const result = runWithStore((store) => store.importProjectData(validatedInput));
             const { additions, updates, keptLocal, skipped, conflicts } = result;
             print(
@@ -838,6 +891,7 @@ export async function runDatabaseCli(
                 totalCounts(conflicts),
               ),
             );
+            logTaken(result, print, language);
             logReplacedLocal(result.replacedLocal, print, language);
             if (result.backupFileName) print(CLI_TEXT.importBackup[language](result.backupFileName));
             if (result.changed) {

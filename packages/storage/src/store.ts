@@ -266,6 +266,8 @@ import type {
   ProjectDataImportHistory,
   ProjectDataImportInput,
   ProjectDataImportPreview,
+  ImportDifferencesPage,
+  ImportDifferencesQuery,
   ProjectDataProjectCounts,
   ProjectDataImportResult,
   ProjectStatusResult,
@@ -4073,8 +4075,17 @@ export class WorkIntelligenceStore extends AgentStore {
 
   public previewProjectDataImport(
     input: ProjectDataImportInput | ValidatedProjectDataImport,
+    differencesDirectory?: string,
   ): ProjectDataImportPreview {
-    return this.projectDataTransfer.preview(ValidatedProjectDataImport.from(input));
+    return this.projectDataTransfer.preview(ValidatedProjectDataImport.from(input), differencesDirectory);
+  }
+
+  /** A page of the differences a preview left in the directory; undefined when the data here changed since. */
+  public listImportDifferences(
+    differencesDirectory: string,
+    query: ImportDifferencesQuery,
+  ): ImportDifferencesPage | undefined {
+    return this.projectDataTransfer.differences(differencesDirectory, query);
   }
 
   public importProjectData(input: ProjectDataImportInput | ValidatedProjectDataImport): ProjectDataImportResult {

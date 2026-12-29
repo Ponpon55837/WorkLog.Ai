@@ -515,6 +515,41 @@ describe("database maintenance CLI", () => {
     expect(messages.error.join("\n")).toContain("--strategy 只接受 merge 或 newer-wins");
   });
 
+  it.each([
+    [undefined, "這裡改的標題", "換成檔案的 0 筆、保留本機 0 筆、沒選的 1 筆"],
+    ["file", "檔案的標題", "換成檔案的 1 筆、保留本機 0 筆、沒選的 0 筆"],
+    ["local", "這裡改的標題", "換成檔案的 0 筆、保留本機 1 筆、沒選的 0 筆"],
+    ["newer", "檔案的標題", "換成檔案的 1 筆、保留本機 0 筆、沒選的 0 筆"],
+  ])("says how many Sessions both sides changed and takes the side given: %s", async (take, title, taken) => {
+    const root = createRoot();
+    const source = createStore();
+    const { project, finalized } = createPortableProject(source, root);
+    const sessionId = finalized.session.id;
+    const bundle = source.exportProjectData({ projectIds: [project.id] });
+    const destination = createStore();
+    destination.importProjectData({ bundle });
+    destination.updateProject(project.id, { status: "tracked" });
+    destination.updateSessionTitle({ sessionId, title: "這裡改的標題" });
+    const session = bundle.tables.sessions.find((item) => item.id === sessionId)!;
+    session.title = "檔案的標題";
+    session.vv = countedUp(session);
+    session.content_updated_at = session.updated_at = new Date(Date.now() + 60_000).toISOString();
+    writeFileSync(join(root, "portable.json"), JSON.stringify(bundle));
+
+    const messages = { log: [] as string[], error: [] as string[] };
+    const deps = dependencies(destination, root, messages, async () => true);
+    const args = ["import", "portable.json", "--strategy", "newer-wins", ...(take ? ["--differences", take] : [])];
+    expect(await runDatabaseCli(args, deps)).toBe(0);
+    const output = messages.log.join("\n");
+    expect(output).toContain("兩邊內容不同、無法判斷先後：1 筆");
+    expect(output.includes("沒有指定用哪一邊")).toBe(take === undefined);
+    expect(output).toContain(taken);
+    expect(destination.getSessionById(sessionId)?.title).toBe(title);
+
+    expect(await runDatabaseCli(["import", "portable.json", "--differences", "both"], deps)).toBe(1);
+    expect(messages.error.join("\n")).toContain("--differences 只能指定一次");
+  });
+
   it("reports the outdated local decisions an import replaces, in the preview and the result", async () => {
     const root = createRoot();
     const source = createStore();

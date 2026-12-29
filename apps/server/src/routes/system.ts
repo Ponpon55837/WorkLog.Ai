@@ -9,6 +9,7 @@ import {
   databaseBackupFileNameSchema,
   deleteDatabaseBackupBodySchema,
   discardStagedImportBodySchema,
+  importDifferencesQuerySchema,
   projectDataImportOptionsSchema,
   projectDataExportRequestSchema,
   flattenInputError,
@@ -40,6 +41,11 @@ const EXPORT_READ_CHUNK_BYTES = 1024 * 1024;
 const IMPORT_OPTIONS_INVALID: Record<DisplayLanguage, string> = {
   "zh-TW": "匯入選項格式錯誤。",
   "en-US": "The import options are not valid.",
+};
+
+const IMPORT_DIFFERENCES_CHANGED: Record<DisplayLanguage, string> = {
+  "zh-TW": "預覽之後這台電腦的資料變動了；請重新預覽。",
+  "en-US": "The data on this computer changed after the preview. Preview the file again.",
 };
 
 async function sendDatabaseExport(services: RouteContext["services"], response: ServerResponse): Promise<void> {
@@ -162,6 +168,32 @@ async function useStagedImport(context: RouteContext, apply: boolean): Promise<v
     // A failed import keeps the file, so the user can change a choice and retry.
     if (apply) services.stagedImports.remove(id);
     sendJson(response, 200, result);
+  } catch (error) {
+    if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error)) throw error;
+  }
+}
+
+/**
+ * The rows are read from what the preview left beside the file. Where the data here changed since, the file is previewed
+ * once more: another plan is refused, the same one goes on with its rows.
+ */
+async function listImportDifferences(context: RouteContext): Promise<void> {
+  const { request, response, services, store, params, language } = context;
+  try {
+    const parsed = parseRequestInput(importDifferencesQuerySchema, await readJsonBody(request));
+    if (!parsed.success) {
+      sendError(response, 400, IMPORT_OPTIONS_INVALID[language], flattenInputError(parsed.error));
+      return;
+    }
+    const query = parsed.data;
+    const page = await services.stagedImports.use(params.stagingId ?? "", query.options, async (upload) => {
+      const kept = store.listImportDifferences(upload.directory, query);
+      if (kept) return kept;
+      await services.backgroundStore.previewProjectDataImport(upload);
+      return store.listImportDifferences(upload.directory, query);
+    });
+    if (page) sendJson(response, 200, page);
+    else sendError(response, 409, IMPORT_DIFFERENCES_CHANGED[language], undefined, "import_plan_changed");
   } catch (error) {
     if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error)) throw error;
   }
@@ -426,6 +458,7 @@ export const systemRoutes: Route[] = [
     pattern: "/api/import/staged/:stagingId/preview",
     handler: (context) => useStagedImport(context, false),
   },
+  { method: "POST", pattern: "/api/import/staged/:stagingId/differences", handler: listImportDifferences },
   { method: "POST", pattern: "/api/import/staged/:stagingId", handler: (context) => useStagedImport(context, true) },
   { method: "DELETE", pattern: "/api/import/staged/:stagingId", handler: discardStagedImport },
 ];

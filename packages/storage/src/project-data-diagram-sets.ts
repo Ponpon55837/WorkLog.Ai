@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow } from "@work-intelligence/core";
+import type { ImportSide, ProjectDataRow } from "@work-intelligence/core";
 import { finalizeDiagramKeys } from "./diagram-service.js";
 import type { PlannedSession } from "./project-data-decision-sets.js";
 import { hydrateRow } from "./project-data-spill.js";
@@ -13,9 +13,14 @@ export interface DiagramSetPlan {
   keepIds: ReadonlySet<string>;
   /** Local rows of a text that lost: they are deleted before the file's are written. */
   removed: ReadonlySet<string>;
+  /** The rows both sides have of a Session a person decided: the answer is written on each, and each takes that side. */
+  taken: ReadonlyMap<string, ImportSide>;
 }
 
-export const NO_DIAGRAM_SETS: DiagramSetPlan = { keepIds: new Set(), removed: new Set() };
+export const NO_DIAGRAM_SETS: DiagramSetPlan = { keepIds: new Set(), removed: new Set(), taken: new Map() };
+
+const sameVoid = (file: ProjectDataRow, stored: ProjectDataRow): boolean =>
+  Boolean(file.voided_at) === Boolean(stored.voided_at) && file.void_reason === stored.void_reason;
 
 interface LocalSet {
   keys: ReadonlySet<unknown>;
@@ -51,8 +56,8 @@ function localSets(db: DatabaseSync, sessionIds: readonly string[]): Map<string,
  *   the local Session stays    the local set stays: no row of the file comes in
  *
  * A row that both sides hold stands by the counts of its own changes. Only where the Session is listed for a person does
- * the local copy stay unasked: its drawings are part of that question. A row the import refuses replaces none. O(m) for
- * m rows.
+ * the local copy stay unasked: its drawings are part of that question, and of its answer. A row the import refuses
+ * replaces none. O(m) for m rows.
  */
 export function planDiagramSets(
   db: DatabaseSync,
@@ -61,17 +66,19 @@ export function planDiagramSets(
   storedRows: ReadonlyMap<string, ProjectDataRow>,
   issueOf: (row: ProjectDataRow) => string | undefined,
 ): DiagramSetPlan {
-  const outcomes = new Map(sessions.map(({ row, disposition }) => [String(row.id), disposition]));
-  const won = [...outcomes].flatMap(([id, disposition]) => (disposition === "update" ? [id] : []));
+  const outcomes = new Map(sessions.map((session) => [String(session.row.id), session]));
+  const won = [...outcomes].flatMap(([id, { disposition }]) => (disposition === "update" ? [id] : []));
   const sets = localSets(db, [...new Set([...won, ...fileRows.map((row) => String(row.session_id))])]);
   const removed = new Set(won.flatMap((id) => [...(sets.get(id)?.ids.values() ?? [])]));
   const keepIds = new Set<string>();
+  const taken = new Map<string, ImportSide>();
   for (const row of fileRows) {
     const id = String(row.id);
     const sessionId = String(row.session_id);
     const set = sets.get(sessionId);
     if (!set?.keys.has(row.idempotency_key)) continue;
-    const outcome = outcomes.get(sessionId);
+    const session = outcomes.get(sessionId);
+    const outcome = session?.disposition;
     const stored = storedRows.get(id);
     removed.delete(id);
     if (issueOf({ ...row }) !== undefined) {
@@ -80,12 +87,17 @@ export function planDiagramSets(
     }
     if (stored) {
       const file = hydrateRow(row);
-      if (outcome === "conflict" && CONTENT.some((column) => file[column] !== stored[column])) keepIds.add(id);
+      const drawnAlike = CONTENT.every((column) => file[column] === stored[column]);
+      // Whether it is voided is asked about by itself.
+      if (drawnAlike && !sameVoid(file, stored)) continue;
+      if (session?.taken) taken.set(id, session.taken);
+      else if (drawnAlike) continue;
+      else if (outcome === "conflict" || outcome === "undecided") keepIds.add(id);
     } else if (outcome !== "update" && (outcome !== "skip" || set.ids.has(row.idempotency_key))) {
       keepIds.add(id);
     }
   }
-  return { keepIds, removed };
+  return { keepIds, removed, taken };
 }
 
 export function applyDiagramSets(db: DatabaseSync, { removed }: DiagramSetPlan): void {

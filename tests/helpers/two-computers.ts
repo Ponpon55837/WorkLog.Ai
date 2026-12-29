@@ -6,6 +6,7 @@ import type {
   ProjectDataImportStrategy,
   ProjectDataTable,
 } from "../../packages/core/src/index.js";
+import { importChoosing } from "./import-choices.js";
 import { at, fixture, type Fixture } from "./repro-fixture.js";
 
 export const KEY = "issue-42";
@@ -135,6 +136,6 @@ export function bringIn(
 ) {
   const request = { bundle, strategy, ...(only ? { projectId: only } : {}) };
   const preview = into.f.store.previewProjectDataImport(request);
-  into.f.store.importProjectData(request);
+  importChoosing(into.f.store, request);
   return preview;
 }

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
+  ImportDifferencesPage,
   ProjectDataExport,
   ProjectDataImportPreview,
   ProjectDataImportResult,
@@ -432,6 +433,90 @@ describe("staged import over HTTP", () => {
     expect(store.listProjects()).toHaveLength(2);
     expect(stagedDirectories(transferRoot)).toEqual([]);
   });
+
+  it.each(["in this process", "in the background process"])(
+    "lists a Session both sides changed, refuses to import without a choice, and writes the side chosen (%s)",
+    async (where) => {
+      const root = tempRoot();
+      const transferRoot = join(root, "tmp");
+      const database = where === "in this process" ? undefined : join(root, "work-intelligence.sqlite");
+      const { baseUrl, store } = await startApi(transferRoot, database);
+      const { v1, v2 } = sharedSessionExports(root);
+      importDirect(store, v1);
+      store.updateProject(String(v1.tables.projects[0]!.id), { status: "tracked" });
+      const sessionId = String(v1.tables.sessions[0]!.id);
+      store.updateSessionTitle({ sessionId, title: "Renamed here" });
+
+      const { body: staged } = await post<ProjectDataImportStaged>(
+        baseUrl,
+        "/api/import/staged?strategy=newer-wins",
+        JSON.stringify(v2),
+      );
+      const path = `/api/import/staged/${staged.stagingId}`;
+      const { differences, planDigest } = staged.preview;
+      expect(differences).toMatchObject({
+        preselected: "newer",
+        groups: [{ table: "sessions", origin: "both_changed", count: 1 }],
+      });
+      const options = { strategy: "newer-wins", expectedPlanDigest: planDigest };
+      const page = () => post<ImportDifferencesPage & { code: string }>(baseUrl, `${path}/differences`, { options });
+      expect(await page()).toMatchObject({
+        status: 200,
+        body: {
+          items: [
+            {
+              id: sessionId,
+              name: "Renamed here",
+              fields: [
+                { field: "title", local: "Renamed here", file: "Shared Session" },
+                { field: "summary", local: "First version of the summary.", file: "Second version of the summary." },
+              ],
+            },
+          ],
+          completeness: { state: "complete" },
+        },
+      });
+      expect(await post(baseUrl, path, options)).toMatchObject({
+        status: 409,
+        body: { code: "import_choices_required" },
+      });
+      expect(await post(baseUrl, `${path}/differences`, { options, cursor: "elsewhere" })).toMatchObject({
+        status: 400,
+        body: { code: "invalid_input" },
+      });
+
+      const { projectId } = differences!.groups[0]!;
+      const rules = [{ projectId, table: "sessions", take: "undecided" }];
+      const choices = {
+        digest: differences!.digest,
+        rules,
+        picks: [{ table: "sessions", id: sessionId, side: "file" }],
+      };
+      store.updateSessionTitle({ sessionId, title: "Renamed again" });
+      expect(await page()).toMatchObject({ status: 409, body: { code: "import_plan_changed" } });
+      expect(await post(baseUrl, path, { ...options, choices })).toMatchObject({
+        status: 409,
+        body: { code: "import_plan_changed" },
+      });
+      expect(store.getSessionById(sessionId)).toMatchObject({
+        title: "Renamed again",
+        summary: "First version of the summary.",
+      });
+
+      const next = await post<ProjectDataImportPreview>(baseUrl, `${path}/preview`, { strategy: "newer-wins" });
+      const imported = await post<ProjectDataImportResult>(baseUrl, path, {
+        strategy: "newer-wins",
+        expectedPlanDigest: next.body.planDigest,
+        choices: { ...choices, digest: next.body.differences!.digest },
+      });
+      expect(imported).toMatchObject({ status: 200, body: { taken: { file: 1, local: 0, undecided: 0 } } });
+      expect(store.getSessionById(sessionId)).toMatchObject({
+        title: "Shared Session",
+        summary: "Second version of the summary.",
+      });
+      expect(stagedDirectories(transferRoot)).toEqual([]);
+    },
+  );
 
   it("does not keep a file that fails validation, and answers with the usual messages", async () => {
     const root = tempRoot();

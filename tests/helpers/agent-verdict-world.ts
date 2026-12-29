@@ -8,6 +8,7 @@ import { fixture } from "./repro-fixture.js";
 import { MCP_BUDGET } from "./review-budget.js";
 import { buildProjections } from "./build-projections.js";
 import { everyProject } from "./every-project.js";
+import { importChoosing } from "./import-choices.js";
 
 export const START = Date.UTC(2030, 0, 1);
 export const tick = (ms = 60_000) => vi.setSystemTime(Date.now() + ms);
@@ -125,7 +126,7 @@ export function verdictWorld() {
       to: WorkIntelligenceStore,
       strategy: "newer-wins" | "merge" = "newer-wins",
     ) => {
-      const result = to.importProjectData({ bundle: from.exportProjectData(everyProject(from)), strategy } as never);
+      const result = importChoosing(to, { bundle: from.exportProjectData(everyProject(from)), strategy } as never);
       if (result.outcome !== "project_data_imported") throw new Error(JSON.stringify(result).slice(0, 2000));
     };
     move(f.store, g.store);

@@ -79,6 +79,7 @@ export const API_ERROR_CODES = [
   "project_name_mismatch",
   "project_backup_failed",
   "import_plan_changed",
+  "import_choices_required",
   "export_incomplete",
   "project_delete_failed",
   "session_not_found",
@@ -5895,10 +5896,6 @@ export type ProjectDataImportConflictCategory =
   | "path"
   | "newer_content"
   | "content"
-  /** Both computers changed the row, each without knowing the other's change; the local one stays. */
-  | "both_changed"
-  /** The file does not count the changes of the row, so neither copy can be shown to come after the other. */
-  | "order_unknown"
   /** The file's copy comes after the local one but holds text that is masked here. */
   | "blocked"
   | "unique"
@@ -5910,8 +5907,6 @@ export interface ProjectDataImportConflict {
   id: string;
   reason: string;
   category?: ProjectDataImportConflictCategory;
-  /** Of `both_changed`, `order_unknown` and `blocked`: the copy with the later time; `null` where the times say nothing. */
-  newer?: "file" | "local" | null;
 }
 
 export interface ProjectDataImportConflictGroup {

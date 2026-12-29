@@ -29,6 +29,7 @@ import { withProcessReadProbe } from "../../packages/storage/src/query/read-prob
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countedUp } from "../helpers/row-versions.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -1643,10 +1644,10 @@ describe("portable project data transfer", () => {
 
     const preview = destination.previewProjectDataImport({ bundle });
     const { id: arriving, idempotency_key: taken } = bundle.tables.sessions[1]!;
-    expect(preview.conflicts.sessions).toBe(1);
+    expect(preview.conflicts.sessions).toBe(0);
     expect(preview.additions.sessions).toBe(1);
-    expect(preview.conflictDetails.map((item) => item.category)).toContain("order_unknown");
-    destination.importProjectData({ bundle });
+    expect(preview.differences!.groups).toMatchObject([{ table: "sessions", origin: "order_unknown", count: 1 }]);
+    importChoosing(destination, { bundle });
     expect(destination.getSessionById(String(bundle.tables.sessions[0]?.id ?? ""))?.summary).toBe(
       "不同內容的既有 Session",
     );

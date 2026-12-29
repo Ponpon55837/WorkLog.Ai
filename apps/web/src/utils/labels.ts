@@ -18,6 +18,7 @@ import type {
   WorkSummarySections,
 } from "@work-intelligence/core";
 import { formatCount } from "./format";
+import { ownEntry } from "./own-entry";
 import { countedTables, totalCount } from "./project-data-import";
 import {
   knowledgeKindVisual,
@@ -287,6 +288,23 @@ export const evidenceKindLabels: Record<ReportEvidence["kind"], string> = transl
   event: "labels.event",
   attached: "labels.attachedEvidenceTerm",
 });
+
+const attachedKinds: Readonly<Record<string, string>> = translatedRecord({
+  test: "session.kindTest",
+  screenshot: "session.kindScreenshot",
+  command: "session.kindCommand",
+});
+
+/** The kind an Agent gave attached evidence; one the page has no words for reads as it was given. */
+export const attachedKindLabel = (kind: string): string => ownEntry(attachedKinds, kind, kind);
+
+const decisionOrigins: Readonly<Record<string, string>> = translatedRecord({
+  user_requested: "session.requestedByYou",
+  agent_autonomous: "session.agentSOwnChoice",
+});
+
+export const decisionOriginLabel = (origin: string): string =>
+  ownEntry(decisionOrigins, origin, t("session.sourceNotMarked"));
 
 export const knowledgeAuditActionLabels: Record<KnowledgeAuditAction, string> = translatedRecord({
   created: "labels.create",

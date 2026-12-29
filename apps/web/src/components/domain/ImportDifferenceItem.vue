@@ -44,6 +44,9 @@ const standing = computed(() => {
 const fieldNames = computed(() =>
   props.row.fields.map(({ field }) => importDifferenceFieldLabels[field]).join(t("common.listSeparator")),
 );
+const toggleLabel = computed(() =>
+  open.value ? t("importDifferences.hideDifference") : t("importDifferences.showDifference"),
+);
 
 function changedAt(side: ImportSide, at: string | null): string {
   const time = at ? formatDate(at) : t("importDifferences.timeUnknown");
@@ -70,9 +73,9 @@ function changedAt(side: ImportSide, at: string | null): string {
           size="sm"
           :aria-expanded="open"
           :aria-controls="open ? panelId : undefined"
-          :aria-label="t('importDifferences.showDifferenceOf', { name: row.name })"
+          :aria-label="t('importDifferences.differenceActionOf', { action: toggleLabel, name: row.name })"
           @click="open = !open"
-          >{{ open ? t("importDifferences.hideDifference") : t("importDifferences.showDifference") }}</UiButton
+          >{{ toggleLabel }}</UiButton
         >
       </span>
     </div>
@@ -87,7 +90,13 @@ function changedAt(side: ImportSide, at: string | null): string {
       <span class="import-difference__meta">{{ standing }}</span>
     </fieldset>
     <div v-if="open" :id="panelId" class="import-difference__fields">
-      <ImportDifferenceField v-for="entry in row.fields" :key="entry.field" :entry="entry" :side="side" />
+      <ImportDifferenceField
+        v-for="entry in row.fields"
+        :key="entry.field"
+        :table="row.table"
+        :entry="entry"
+        :side="side"
+      />
     </div>
   </article>
 </template>

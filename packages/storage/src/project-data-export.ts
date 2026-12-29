@@ -43,6 +43,7 @@ export type ProjectDataTransferErrorCode =
   | "project_not_found"
   | "project_backup_failed"
   | "import_plan_changed"
+  | "import_choices_required"
   | "export_too_large"
   | "export_incomplete";
 

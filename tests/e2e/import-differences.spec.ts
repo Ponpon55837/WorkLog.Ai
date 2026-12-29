@@ -36,7 +36,12 @@ test("shows both sides of every record, and imports what the page shows", async 
   await expect(choiceOf(page, "Sort the orchard list").getByRole("radio", { checked: true })).toHaveCount(0);
 
   await box
-    .getByRole("button", { name: tt("importDifferences.showDifferenceOf", { name: "Sort the orchard list" }) })
+    .getByRole("button", {
+      name: tt("importDifferences.differenceActionOf", {
+        action: tt("importDifferences.showDifference"),
+        name: "Sort the orchard list",
+      }),
+    })
     .click();
   const field = box.getByTestId("import-difference-field");
   await expect(field.locator("mark")).toHaveText(["Local", "File"]);
@@ -45,9 +50,18 @@ test("shows both sides of every record, and imports what the page shows", async 
   const willTake = tt("importDifferences.willTake", { file: 2, local: 1 });
   await expect(page.getByTestId("import-differences-summary")).toHaveText(willTake);
   await expect(page.getByTestId("import-differences-taken")).toHaveText(willTake);
-  await importNow(page);
+  await page.getByRole("button", { name: tt("projects.confirmAndImport") }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("paragraph")).toHaveText([
+    tt("projects.recordsWillBeAddedAnd", { additions: 0, updates: 0, keptLocal: 0, skipped: 0, conflicts: 0 }),
+    willTake,
+  ]);
+  await dialog.getByRole("button", { name: tt("projects.import"), exact: true }).click();
   await expect(page.getByTestId("import-differences-result")).toHaveText(
     tt("importDifferences.took", { file: 2, local: 1 }),
+  );
+  await expect(page.getByTestId("project-import-result")).toContainText(
+    tt("projects.importFinishedAddedSkippedIn", { value: 0, updates: 2, value2: 0, value3: 0 }),
   );
   expect(server.rows.map((row) => sideTaken(row, imported[0]!))).toEqual(["file", "local", "file"]);
 });

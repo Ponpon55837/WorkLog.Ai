@@ -10,6 +10,7 @@ import { SessionContentTimeError } from "../../packages/storage/src/session-cont
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
+import { importChoosing } from "../helpers/import-choices.js";
 
 /*
  * A Session has a content time <=> this schema or a later one wrote its content (#659): 1.7.x did not move the column for
@@ -152,12 +153,12 @@ describe("a content time written before the upgrade", () => {
     const [fromA, fromB] = [exportOf(a), exportOf(b)];
 
     const results = [
-      a.importProjectData({ bundle: fromB, strategy: "newer-wins" }),
-      b.importProjectData({ bundle: fromA, strategy: "newer-wins" }),
+      importChoosing(a, { bundle: fromB, strategy: "newer-wins" }),
+      importChoosing(b, { bundle: fromA, strategy: "newer-wins" }),
     ];
 
-    const asked = ["local", "file"].map((newer) => [{ table: "sessions", id, category: "order_unknown", newer }]);
-    expect(results.map(({ conflictDetails }) => conflictDetails)).toMatchObject(asked);
+    const expected = ["local", "file"].map((newer) => [{ table: "sessions", id, origin: "order_unknown", newer }]);
+    expect(results.map(({ asked }) => asked)).toMatchObject(expected);
     expect([said(a, id), said(b, id)]).toEqual(kept);
   });
 
@@ -172,10 +173,10 @@ describe("a content time written before the upgrade", () => {
     times(a, id, at(3), at(0));
     const file = { ...exportOf(a), schemaVersion: 77 };
 
-    const { conflictDetails } = b.importProjectData(read(file, directory));
+    const { asked } = importChoosing(b, read(file, directory));
 
     // Its own column says h0, before the edit here; without it the last touch, h3, is what dates the copy.
-    expect(conflictDetails).toMatchObject([{ table: "sessions", id, newer: "file" }]);
+    expect(asked).toMatchObject([{ table: "sessions", id, newer: "file" }]);
     expect(row(b, id)).toMatchObject({ title: "Edited at h1", content_updated_at: null });
   });
 

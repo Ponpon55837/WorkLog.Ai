@@ -7,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { attentionPage, shownReminders } from "./attention-pages.js";
 import { buildProjections } from "./build-projections.js";
 import { everyProject } from "./every-project.js";
+import { importChoosing } from "./import-choices.js";
 
 /** One computer: a real store, a clock the test moves, and short names for the writes on Knowledge reports. */
 const scratch: string[] = [];
@@ -78,7 +79,7 @@ export class Machine {
 
   public receive(bundle: ReturnType<Machine["file"]>): void {
     tick();
-    const result = this.store.importProjectData({ bundle, strategy: "newer-wins" });
+    const result = importChoosing(this.store, { bundle, strategy: "newer-wins" });
     const refused = result.conflictDetails.filter(({ category }) => category !== "dependency");
     if (refused.length > 0) throw new Error(`Import conflicts: ${JSON.stringify(refused).slice(0, 400)}`);
   }

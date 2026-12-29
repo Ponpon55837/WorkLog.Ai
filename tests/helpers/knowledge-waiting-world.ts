@@ -16,6 +16,7 @@ import { fileKeyTruth } from "./file-key-truth.js";
 import { referenceGlobMatches } from "./glob-reference.js";
 import { all, run } from "./projector-toy.js";
 import { closeStore, openStore, settle, slice, type Opened } from "./session-paths-world.js";
+import { importChoosing } from "./import-choices.js";
 
 export interface Waiting {
   knowledge_id: string;
@@ -416,7 +417,7 @@ export class WaitingHistory {
       }) as { knowledge: { id: string } };
       save();
       const send = () =>
-        this.store.importProjectData({
+        importChoosing(this.store, {
           bundle: JSON.parse(JSON.stringify(other.store.exportProjectData({ projectIds: [id] }))),
           remap: [{ from: root, to: target.root }],
           strategy: "newer-wins",

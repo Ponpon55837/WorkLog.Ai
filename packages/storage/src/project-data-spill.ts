@@ -125,6 +125,8 @@ export function hashProjectDataImportInput(hash: Hash, input: ProjectDataImportI
   const outline = JSON.stringify({
     ...input,
     expectedPlanDigest: undefined,
+    // What was chosen counts, not which preview it was chosen on.
+    ...(input.choices ? { choices: { ...input.choices, digest: undefined } } : {}),
     bundle: { ...input.bundle, tables: marker },
   });
   const [prefix, suffix] = outline.split(JSON.stringify(marker));

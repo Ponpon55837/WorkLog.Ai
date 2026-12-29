@@ -487,7 +487,7 @@ describe("two replacements of one Knowledge item", () => {
     },
   );
 
-  it("names the fork in the conflict of a replaced rule that both computers edited", () => {
+  it("tells of the fork beside the question about a replaced rule that both computers edited", () => {
     const [a, b] = [machine(), machine()];
     const rule = record(a, "Old rule");
     carry(a, b);
@@ -495,9 +495,9 @@ describe("two replacements of one Knowledge item", () => {
       on.store.updateKnowledge({ projectRoot: on.root, knowledgeId: rule, title });
       record(on, `${title}, replaced`, rule);
     }
-    const [conflict] = carry(b, a).conflictGroups.filter(({ table }) => table === "knowledge");
-    expect(conflict).toMatchObject({ count: 1, sampleIds: [rule], category: "both_changed" });
-    expect(conflict?.reason).toContain("都保留有效");
+    const { asked, knowledgeForks } = carry(b, a);
+    expect(asked).toMatchObject([{ table: "knowledge", id: rule, origin: "both_changed" }]);
+    expect(knowledgeForks).toBe(1);
   });
 
   it.each(["{}", '{"keptSuccessorIds":null}', '{"keptSuccessorIds":7}'])(
