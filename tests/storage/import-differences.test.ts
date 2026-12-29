@@ -160,6 +160,25 @@ describe.each(IMPORT_PATHS)("differences nobody can order (%s)", (path) => {
     },
   );
 
+  it.each<ImportSide>(["file", "local"])("asks again where both computers chose, each its own content: %s", (side) => {
+    const { a, b } = pair();
+    changeEach(a, "a");
+    changeEach(b, "b");
+    // Each answers from the file made before the other did.
+    const [toB, toA] = [requestTo(b, a, path), requestTo(a, b, path)];
+    const asked = importChoosing(b.store, toB, side).asked.map(({ table }) => table);
+    importChoosing(a.store, toA, side);
+    // A change after its own answer has not seen the other computer's.
+    a.store.updateSessionTitle({ sessionId: oneId(a, "sessions"), title: "Title after the answer" });
+    expect(contentOf(a)).not.toEqual(contentOf(b));
+
+    const again = bring(b, a, path, "file");
+    expect(again.asked.map(({ table }) => table)).toEqual(asked);
+    expect(new Set(again.asked.map(({ origin }) => origin))).toEqual(new Set(["both_changed"]));
+    expect(bring(a, b, path).asked).toEqual([]);
+    expect(contentOf(a)).toEqual(contentOf(b));
+  });
+
   it("leaves what nobody chose, writes nothing for it and lists it again", () => {
     const { a, b } = pair();
     changeEach(a, "a");

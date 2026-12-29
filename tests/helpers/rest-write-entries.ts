@@ -24,6 +24,7 @@ export const OUTSIDE: Readonly<Record<string, string>> = {
   "POST /api/import": "imports whole projects by its own policy, in a worker",
   "POST /api/import/staged": "keeps an uploaded file",
   "POST /api/import/staged/:stagingId/preview": "reads",
+  "POST /api/import/staged/:stagingId/differences": "reads",
   "POST /api/import/staged/:stagingId": "imports whole projects by its own policy, in a worker",
   "DELETE /api/import/staged/:stagingId": "removes an uploaded file",
   "DELETE /api/sessions/:sessionId/links": "always refused: it names no other Session",
