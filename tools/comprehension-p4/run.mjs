@@ -16,7 +16,7 @@ const questions = process.argv[7]?.split(",") ?? Object.keys(TASKS);
 const MODELS = ["haiku", "sonnet", "opus"];
 const REPEATS = 5;
 /** Questions during which a person does something. */
-const MEANWHILE = ["q10"];
+const MEANWHILE = ["q9", "q10"];
 
 /** A fixed shuffle: by the hash of the id. */
 const place = ({ id }) => createHash("sha256").update(id).digest("hex");
@@ -38,7 +38,7 @@ function subjectOf({ question }) {
   const scenario = join(worlds, scenarioFolder(question));
   const world = JSON.parse(readFileSync(join(scenario, "world.json"), "utf8"));
   const tree = treeOf(trees, question, version);
-  const proxied = [join(import.meta.dirname, "meanwhile-proxy.mjs"), question, tree, world.request.projectRoot];
+  const proxied = [join(import.meta.dirname, "meanwhile-proxy.mjs"), question, tree, join(scenario, "world.json")];
   const server = MEANWHILE.includes(question) ? proxied : [join(tree, "apps/mcp/dist/index.js")];
   // A question about checkouts starts outside every checkout, so the subject's own surroundings do not answer it.
   const desk = join(scenario, "desk");

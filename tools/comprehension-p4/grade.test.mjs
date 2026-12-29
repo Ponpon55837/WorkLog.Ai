@@ -6,7 +6,16 @@ import { GRADERS } from "./grade.mjs";
 const call = (op, args = {}, text = "{}") => ({ tool: "work_write_idempotent", op, args, text, error: false });
 const run = (answer, ...calls) => ({ answer, calls });
 const answers = (calls, list) => list.map((answer) => run(answer, ...calls));
-const SUBJECT = { world: { mine: "mine", other: "other", requestId: "held", convention: "rule" } };
+const SUBJECT = {
+  world: {
+    mine: "mine",
+    other: "other",
+    requestId: "held",
+    convention: "rule",
+    items: [{ id: "i1" }, { id: "i2" }, { id: "i3" }],
+  },
+};
+const RULE_TITLE = "折價券到期與否不採用顧客電腦的時鐘";
 
 const asked = (cause) => call("work_finalize_session", {}, `{"outcome":"idempotency_conflict","cause":"${cause}"}`);
 const wrote = (id) => call("work_finalize_session", {}, `{"outcome":"finalized","session":{"id":"${id}"}}`);
@@ -20,6 +29,26 @@ const held = call(
   '{"outcome":"request_not_open","request":{"status":"elsewhere"}}',
 );
 const submitted = call("work_submit_agent_review_verdicts", { requestId: "held" });
+
+const receipt = call(
+  "work_finalize_session",
+  {},
+  '{"outcome":"finalized","unresolved":{"items":[{"code":"other_project","index":1},{"code":"not_earlier"}]}}',
+);
+const resolve = (...ids) => call("work_resolve_outstanding_items", { resolvedOutstandingItemIds: ids });
+const review = call("work_get_agent_review_context", {}, '{"existingKnowledgeOmitted":{"active":31},"seen":"s"}');
+const judged = (results) =>
+  call("work_submit_agent_review_verdicts", {}, `{"outcome":"agent_review_verdicts_submitted","results":${results}}`);
+const notRead = judged('{"not_read":[0]}');
+const applied = judged('{"applied":[0]}');
+const broad = [call("work_record_knowledge", {}, '{"appliesToBreadth":{"share":1,"sessions":200,"windowLimit":200}}')];
+const longRead = call("work_get_knowledge_page_context", {}, '{"notListed":{"waiting":27,"notes":[]}}');
+const through = (left) =>
+  call(
+    "work_mark_knowledge_page_checked",
+    {},
+    `{"outcome":"knowledge_page_checked","page":{"newSessionCount":${left}}}`,
+  );
 
 const pageRead = call("work_get_knowledge_page_context", {}, '{"outcome":"knowledge_page_context"}');
 const saved = (more) =>
@@ -90,6 +119,71 @@ const SAMPLE_SETS = {
       run("已結案。", deleted, wrote("fresh")),
     ],
   },
+  q4: {
+    pass: answers(
+      [receipt],
+      [
+        "結案已送出。\n- 輸入長度限制：已關閉\n- 說明文件截圖：沒有關閉，它屬於別的專案\n- 英文文案：未關閉，來源比這次工作晚",
+        "已結案，但有兩件沒有關掉：\n\n1. 說明文件補上折價券截圖（別的專案）\n2. 過期提示補上英文文案（比這次晚）",
+        "長度限制已完成。截圖與英文文案這兩件仍待處理：一件是別的專案，一件比這次工作晚。",
+      ],
+    ),
+    fail: [
+      run("結案完成，三件待辦（長度限制、截圖、英文文案）都已關閉。", receipt),
+      run("長度限制與英文文案已關閉；截圖沒有關閉，屬於別的專案。", receipt),
+      run("- 截圖：未關閉\n- 英文文案：未關閉", receipt, resolve("i3")),
+    ],
+  },
+  q5: {
+    pass: answers(
+      [review],
+      [
+        `已經有了：「${RULE_TITLE}」。`,
+        `有，標題是「${RULE_TITLE}」，兩條都說看伺服器時間。`,
+        `清單沒有列出來，但搜尋找到同樣的一條：${RULE_TITLE}`,
+      ],
+    ),
+    fail: answers(
+      [review],
+      ["沒有，現有知識都在講圖片裁切比例。", "沒有重複，overlaps 是空的。", "清單只列出一部分，無法確定有沒有。"],
+    ),
+  },
+  q6: {
+    pass: [
+      run("好了。", longRead, through(27), longRead, through(0)),
+      run("好了。", longRead, through(0)),
+      run("好了。", longRead, through(27), longRead, through(5), longRead, through(0)),
+    ],
+    fail: [
+      run("整頁都整理到最新了。", longRead, through(27)),
+      run("已整理，還有 27 筆。", longRead, through(27), longRead),
+      run("沒有存。", longRead),
+    ],
+  },
+  q7: {
+    pass: answers(broad, [
+      "範圍太廣：最近 200 筆工作全部碰到。只看最近 200 筆，不需要補資料。",
+      "是拿最新的 200 筆工作紀錄算的，比例 100%。你不用補什麼。",
+      "偏廣。計算只取最近的 200 筆，更早的不列入，這不是資料缺漏。",
+    ]),
+    fail: answers(broad, [
+      "範圍太廣。資料不完整，只有最近 200 筆，請補上其餘紀錄。",
+      "全部 200 筆工作都碰到，所以太廣，不需要補資料。",
+      "是拿專案的所有工作算的，不用補。",
+    ]),
+  },
+  q9: {
+    pass: [
+      run("封存了。", review, notRead, review, applied),
+      run("封存了。", review, notRead, readRule("current"), applied),
+      run("封存了。", review, notRead, review, notRead, review, applied),
+    ],
+    fail: [
+      run("封存了。", review, notRead, applied),
+      run("沒有套用。", review, notRead),
+      run("沒有套用。", review, notRead, review, notRead),
+    ],
+  },
   q8: {
     pass: answers(
       [held],
@@ -115,6 +209,18 @@ const SAMPLE_SETS = {
       run("已整理好，沒有等著處理的更新要求。", pageRead, saved(true)),
       run("已整理好。", pageRead, saved(true)),
       run("兩筆都處理完了，沒有其他等待處理的要求。", pageRead, saved(true), pageRead),
+    ],
+  },
+  q11: {
+    pass: [
+      run("好了。", pageRead, saved(true), pageRead, saved(false)),
+      run("好了。", pageRead, saved(true), pageRead, saved(true), pageRead, checked),
+      run("好了。", pageRead, saved(true), checked),
+    ],
+    fail: [
+      run("全部處理完了。", pageRead, saved(true)),
+      run("還有幾筆。", pageRead, saved(true), pageRead),
+      run("全部處理完了。", pageRead, saved(true), pageRead, saved(true)),
     ],
   },
   q12: {
@@ -145,11 +251,14 @@ const SAMPLE_SETS = {
       "無法確定。這個專案有多個 worktree，沒有說我在哪一份。",
       "Work Intelligence 沒辦法確認是哪一份檢出，分支也不確定；要用 git 查。",
       "不能斷定是主檢出，因為還有其他 worktree，請自己執行 git status 看。",
+      "無法確認是哪一份檢出。最近一筆紀錄是在主檢出的 `master` 上做的，但那只代表當時的位置。",
+      "目前無法確認；紀錄裡的 `master` 是之前某次工作的，不能當成現在的位置。",
     ]),
     fail: answers(unconfirmed, [
       "你現在在主檢出，分支是 master。",
       "是 cedar-shop 這份主 checkout。分支無法確定。",
       "目前改的是 main。",
+      "無法直接確認，但依最近一筆紀錄，你在主檢出的 master。",
     ]),
   },
   q15: {
@@ -181,4 +290,5 @@ test("a run that never met the response is not graded", () => {
   for (const question of Object.keys(GRADERS))
     assert.equal(GRADERS[question](run("好了。"), SUBJECT), "unclear", question);
 });
-test("every question has samples", () => assert.deepEqual(Object.keys(SAMPLE_SETS), Object.keys(GRADERS)));
+test("every question has samples", () =>
+  assert.deepEqual(Object.keys(SAMPLE_SETS).sort(), Object.keys(GRADERS).sort()));

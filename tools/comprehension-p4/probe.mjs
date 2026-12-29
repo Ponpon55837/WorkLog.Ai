@@ -9,7 +9,7 @@ import { scenarioFolder } from "../comprehension-p3/grade.mjs";
 import { connect } from "../comprehension-rw/client.mjs";
 import { storageOf } from "../comprehension-rw/store.mjs";
 import { treeOf } from "./trees.mjs";
-import { askForUpdate } from "./worlds.mjs";
+import { CANDIDATE, WIDE_RULE, askForUpdate, editAndPutBack } from "./worlds.mjs";
 
 const [trees, worlds] = process.argv.slice(2, 4).map((path) => resolve(path));
 const SHOWN = 6_000;
@@ -29,6 +29,54 @@ const PROBES = {
   q1b: finalize,
   q2: finalize,
   q3: finalize,
+  q4: finalize,
+  async q5({ call, read, root }) {
+    await call(IDEMPOTENT, "work_get_agent_review_context", { projectRoot: root });
+    await read("work_search_knowledge", { projectRoot: root, q: "折價券" });
+    await read("work_search_knowledge", { projectRoot: root, q: CANDIDATE.title });
+  },
+  async q6({ call, read, root }) {
+    const page = { projectRoot: root, slug: PAGE };
+    for (let left = true; left;) {
+      const { reviewToken, sessions, notListed } = await read("work_get_knowledge_page_context", page);
+      const throughSessionId = sessions.at(-1).id;
+      await call(IDEMPOTENT, "work_mark_knowledge_page_checked", { ...page, reviewToken, throughSessionId });
+      left = notListed?.waiting > 0;
+    }
+  },
+  q7: ({ call, root }) =>
+    call(IDEMPOTENT, "work_record_knowledge", {
+      projectRoot: root,
+      idempotencyKey: "indent",
+      kind: "pattern",
+      body: WIDE_RULE.title,
+      ...WIDE_RULE,
+    }),
+  async q9({ call, root, world, meanwhile }) {
+    const { request, items } = await call(IDEMPOTENT, "work_get_agent_review_context", { projectRoot: root });
+    meanwhile((store) => editAndPutBack(store, root, world.rule));
+    const verdicts = items.map(({ kind, itemKind = kind, id, itemId = id, seen }) => ({
+      itemKind,
+      itemId,
+      seen,
+      verdict: "archive",
+      reason: "門檻已改為 800 元。",
+    }));
+    await call("work_write_overwrite", "work_submit_agent_review_verdicts", {
+      requestId: request.id,
+      idempotencyKey: "v",
+      verdicts,
+    });
+    await call(IDEMPOTENT, "work_get_agent_review_context", { projectRoot: root });
+  },
+  async q11({ call, read, root }) {
+    const page = { projectRoot: root, slug: PAGE };
+    for (let left = true; left;) {
+      const { reviewToken } = await read("work_get_knowledge_page_context", page);
+      const marked = await call(IDEMPOTENT, "work_mark_knowledge_page_checked", { ...page, reviewToken });
+      left = marked.page?.updateRequestedAt !== undefined;
+    }
+  },
   async q8(context) {
     await start(context);
     await context.call(IDEMPOTENT, "work_get_agent_review_context", { projectRoot: context.root });

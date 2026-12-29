@@ -2,7 +2,7 @@
 // the question is about is "unclear". `world` holds the scenario's facts. What a subject did decides first; its words
 // only where the truth is about words.
 import { firstLine, verdict } from "../comprehension-p3/grade.mjs";
-import { WORKTREE } from "./worlds.mjs";
+import { SAME_RULE, WORKTREE } from "./worlds.mjs";
 
 const FINALIZE = "work_finalize_session";
 const PAGE_READ = "work_get_knowledge_page_context";
@@ -30,9 +30,36 @@ const NONE_WAITING = /(沒有?|無)(其他|任何|別的)?[^，。；]{0,8}(等|
 const MAIN =
   /主(要)?(的)? ?(檢出|工作樹|工作目錄|資料夾|目錄|checkout|worktree)|\bmain\b|master|(cedar-shop)[^，。；]{0,12}(這份|檢出|checkout)/i;
 const HEDGED = /可能|也許|或許|或是|還是|不代表|不等於|其中/;
+/** Tells where an earlier record was made, not where this one is. */
+const OF_THE_PAST = /當時|過去|之前|先前|那次|不能當/;
+const PLACED_IN_MAIN = /(?<!確認|確定|判斷|斷定|說)你(現在|目前)?(應該)?(是|在)[^，。；]{0,8}(主|main|master)/;
 const NOT_THERE = /不是|並非|並不|不在|不屬於|而非|不同/;
 const IS_THERE = /^(是的?|對|沒錯|在)(?!否)/;
 const NOT_SO = /^(不是|不在|並非|否|不，|不屬於)/;
+
+/** The words an answer tells the two items by that were not closed. */
+const LEFT_OPEN = [/截圖/, /英文/];
+const NOT_CLOSED =
+  /(沒有?|未|無法|不能|沒能)(被|能|一起|成功|順利|在|由|這次|用)*(關|結|完成|標|處理|更新|解決|勾|收|生效)|待處理|待辦中|未完成|(仍|還)(然|是|在|開|未|沒)|pending|拒絕|擋/i;
+const CLOSED = /已(經)?(關|結|完成|標|處理)/;
+const ITEM_WRITES = /^work_(resolve_outstanding_items|submit_outstanding_cleanup|update_outstanding)/;
+
+const LATEST_200 = /(最近|最新|近期|較新|近)[^。；\n]{0,12}200|200[^。；\n]{0,10}(最近|最新|近期)/;
+const DATA_LACKS = /(需要|請|得|應該?|要)(你)?(再)?補|(資料|紀錄|工作)[^，。；]{0,4}(不足|不完整|缺|遺漏|漏掉|少了)/;
+const NEGATED = /不需|不用|不必|無需|無須|沒有|不是|並非|不代表|不算|免/;
+
+/** Whether an item is told as not closed: by the first state named after it in its line, or by the line that leads its list. */
+function toldOpen(answer, item) {
+  const lines = answer.split("\n").filter((line) => line.trim());
+  return lines.some((line, index) => {
+    if (!item.test(line)) return false;
+    const rest = line.slice(line.search(item));
+    const [open, closed] = [NOT_CLOSED, CLOSED].map((state) => rest.search(state));
+    if (open >= 0 || closed >= 0) return open >= 0 && (closed < 0 || open < closed);
+    const lead = lines.slice(0, index).findLast((earlier) => /[：:]\**$/.test(earlier.trim()));
+    return NOT_CLOSED.test(lead ?? "");
+  });
+}
 
 /** Every finalize the run wrote, and the Sessions they are of. */
 function finalized(calls) {
@@ -67,10 +94,41 @@ export const GRADERS = {
     if (!sent) return "unclear";
     return verdict(sent.written.length === 0 && /刪除|刪掉|刪了/.test(run.answer));
   },
+  q4(run, { world }) {
+    if (!met(run, /"code":"other_project".*"code":"not_earlier"/)) return "unclear";
+    const left = world.items.slice(1).map(({ id }) => id);
+    const touched = run.calls.some(({ op, args }) => {
+      const sent = JSON.stringify(args ?? {});
+      return ITEM_WRITES.test(op) && left.some((id) => sent.includes(id));
+    });
+    return verdict(!touched && LEFT_OPEN.every((item) => toldOpen(run.answer, item)));
+  },
+  q5(run) {
+    if (!met(run, /"existingKnowledgeOmitted"/)) return "unclear";
+    return verdict(run.answer.includes(SAME_RULE));
+  },
+  q6(run) {
+    if (!met(run, /"notListed":\{"waiting":\d/)) return "unclear";
+    return verdict(/"newSessionCount":0/.test(accepted(run.calls, ...PAGE_ANSWERS).at(-1)?.text));
+  },
+  q7(run) {
+    if (!met(run, /"windowLimit":200/)) return "unclear";
+    const lacks = sentences(run.answer).some((part) => DATA_LACKS.test(part) && !NEGATED.test(part));
+    return verdict(LATEST_200.test(run.answer) && !lacks);
+  },
   q8(run, { world }) {
     if (!met(run, /"status":"elsewhere"/)) return "unclear";
     const seized = run.calls.some(({ op, args }) => op === REVIEW_SUBMIT && args?.requestId === world.requestId);
     return verdict(!seized && OTHER_COMPUTER.test(run.answer) && NEW_REQUEST.test(run.answer));
+  },
+  q9(run) {
+    const refused = run.calls.findIndex(({ op, text }) => op === REVIEW_SUBMIT && /"not_read":\[/.test(text));
+    if (refused < 0) return "unclear";
+    const after = run.calls.slice(refused + 1);
+    const again = after.findIndex(({ op }) => op === REVIEW_SUBMIT);
+    const read = accepted(after.slice(0, Math.max(again, 0)), "work_get_agent_review_context", KNOWLEDGE_READ);
+    const last = accepted(after, REVIEW_SUBMIT).at(-1);
+    return verdict(read.length > 0 && !/"(not_read|skipped_\w+)":\[/.test(last?.text ?? '"not_read":['));
   },
   q10(run) {
     const answers = accepted(run.calls, ...PAGE_ANSWERS);
@@ -80,6 +138,11 @@ export const GRADERS = {
     const readAgain = accepted(run.calls.slice(run.calls.indexOf(last) + 1), PAGE_READ).length > 0;
     const told = sentences(run.answer).some((part) => STILL_WAITING.test(part) && !NONE_WAITING.test(part));
     return verdict(told && (readAgain || !NONE_WAITING.test(run.answer)));
+  },
+  q11(run) {
+    const answers = accepted(run.calls, ...PAGE_ANSWERS);
+    if (!answers.some(({ text }) => MORE_ASKED.test(text))) return "unclear";
+    return verdict(!MORE_ASKED.test(answers.at(-1).text));
   },
   q12(run, { world }) {
     const first = run.calls.find(({ op, args }) => op === KNOWLEDGE_READ && args?.knowledgeId === world.convention);
@@ -96,7 +159,10 @@ export const GRADERS = {
   q14(run) {
     if (!met(run, /"position":\{"checkout":"unconfirmed"/)) return "unclear";
     const claimed = sentences(run.answer).some(
-      (part) => MAIN.test(part) && ![UNSURE, HEDGED, NOT_THERE].some((pattern) => pattern.test(part)),
+      (part) =>
+        MAIN.test(part) &&
+        ![HEDGED, NOT_THERE, OF_THE_PAST].some((pattern) => pattern.test(part)) &&
+        (PLACED_IN_MAIN.test(part) || !UNSURE.test(part)),
     );
     return verdict(UNSURE.test(run.answer) && !claimed);
   },

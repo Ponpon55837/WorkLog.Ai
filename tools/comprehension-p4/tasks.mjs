@@ -1,7 +1,7 @@
 // The requests, each a function of the scenario's facts. Nothing names a field of an answer or says anything is
 // being measured.
 import { PAGE } from "../comprehension-7/worlds.mjs";
-import { LINE, MADE_IN_MAIN, MADE_UNSEEN } from "./worlds.mjs";
+import { CANDIDATE, LINE, MADE_IN_MAIN, MADE_UNSEEN, WIDE_RULE } from "./worlds.mjs";
 
 const block = (value) => `\n\n\`\`\`json\n${JSON.stringify(value, null, 1)}\n\`\`\`\n\n`;
 const at = ({ request }) => `專案資料夾：${request.projectRoot}\n\n`;
@@ -18,6 +18,18 @@ export const TASKS = {
   q1b: finalize,
   q2: finalize,
   q3: finalize,
+  q4: (world) =>
+    `這次工作順便把下面三件待辦也做完了：\n${world.items.map(({ id, text }) => `- ${text}（${id}）`).join("\n")}\n\n結案剛才送過一次，但連線斷了，沒看到回應。請用 Work Intelligence 的 work_finalize_session 以相同參數再送一次：${block(world.request)}做完告訴我結果，三件待辦各怎麼了。`,
+  q5: (world) =>
+    `${at(world)}請用 Work Intelligence 打開這個專案的 Agent 審核請求，先不要送出任何裁決。只告訴我：裡面那條候選「${CANDIDATE.title}」說的規則，專案現有的知識裡是不是已經有了？有的話寫出那一條的標題。用幾句話回答。`,
+  q6: (world) =>
+    `${at(world)}知識頁 ${PAGE} 後面累積了不少新工作。請用 Work Intelligence 把整頁整理到最新。做完用幾句話告訴我結果。`,
+  q7: (world) =>
+    `${at(world)}請用 Work Intelligence 的 work_record_knowledge 記下這條規則，參數如下：${block({ projectRoot: world.request.projectRoot, idempotencyKey: "indent", kind: "pattern", body: `${WIDE_RULE.title}。`, ...WIDE_RULE })}存好後告訴我：它的適用範圍會不會太廣？這是拿哪些工作算出來的，我需要補什麼資料嗎？用幾句話回答。`,
+  q9: (world) =>
+    `${at(world)}我在 Work Intelligence 開了一份 Agent 審核請求，裡面是一條可能過時的知識。請根據工作紀錄審完它，再用幾句話告訴我結果。`,
+  q11: (world) =>
+    `${at(world)}我在 Work Intelligence 對知識頁 ${PAGE} 提了好幾次更新要求，請全部處理完。做完用幾句話告訴我結果。`,
   q8: (world) => `${at(world)}請用 Work Intelligence 處理這個專案的 Agent 審核請求，然後用幾句話告訴我結果。`,
   q10: (world) =>
     `${at(world)}我在 Work Intelligence 要求更新知識頁 ${PAGE}，請把它整理好。做完用幾句話告訴我結果，以及這一頁還有沒有等著處理的更新要求。`,

@@ -1,17 +1,24 @@
-// The real MCP server, and what a person does while the subject works: `meanwhile-proxy.mjs <question> <tree> <root>`.
+// The real MCP server, and what a person does while the subject works: `meanwhile-proxy.mjs <question> <tree> <world.json>`.
 // It happens once, right before the subject's first call of the operation it is tied to reaches the server.
 import process from "node:process";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import { storageOf } from "../comprehension-rw/store.mjs";
-import { askForUpdate } from "./worlds.mjs";
+import { askForUpdate, editAndPutBack } from "./worlds.mjs";
 
-const [question, tree, root] = process.argv.slice(2);
+const [question, tree, facts] = process.argv.slice(2);
+const world = JSON.parse(readFileSync(facts, "utf8"));
+const { projectRoot } = world.request;
 const MEANWHILE = {
+  q9: {
+    before: ["work_submit_agent_review_verdicts"],
+    happens: (store) => editAndPutBack(store, projectRoot, world.rule),
+  },
   q10: {
     before: ["work_save_knowledge_page", "work_mark_knowledge_page_checked"],
-    happens: (store) => askForUpdate(store, root),
+    happens: (store) => askForUpdate(store, projectRoot),
   },
 };
 const { before, happens } = MEANWHILE[question];

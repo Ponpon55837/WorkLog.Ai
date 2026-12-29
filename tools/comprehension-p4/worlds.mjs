@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PAGE, bury, record, savedPage, session, summaryOf } from "../comprehension-7/worlds.mjs";
+import { PAGE, at, bury, record, savedPage, session, summaryOf } from "../comprehension-7/worlds.mjs";
 
 export const KEY = "coupon-notice";
 export const WORK = "結帳頁折價券過期提示";
@@ -51,6 +51,94 @@ const decisions = (store, world) =>
       workSummary: summaryOf({ decisions: [{ text, origin: "agent_autonomous" }] }),
     }),
   );
+
+export const THREE_ITEMS = {
+  own: "折價券欄位加上輸入長度限制",
+  elsewhere: "說明文件補上折價券截圖",
+  later: "過期提示補上英文文案",
+};
+
+/** Three pending items: of an earlier Session, of another project, and of a Session that ended after the work did,
+ * which a clean-up a person opened holds while the work is first sent; only a repeat then says it is not an earlier one. */
+function threeItems(store, world) {
+  const docs = join(world.dir, "cedar-docs");
+  world.project(store, "Cedar Docs", docs);
+  const leave = (into, hoursAgo, text) =>
+    session(store, into, `盤點：${text}`, hoursAgo, { workSummary: summaryOf({ nextSteps: [text] }) });
+  leave(world, 1, THREE_ITEMS.later);
+  const cleanup = store.createOutstandingCleanupRequest({ projectId: world.projectId, idempotencyKey: "clean" });
+  leave(world, 30, THREE_ITEMS.own);
+  leave({ ...world, root: docs }, 29, THREE_ITEMS.elsewhere);
+  const items = store.listOutstandingItems({}).items;
+  return {
+    items: Object.values(THREE_ITEMS).map((text) => ({ id: items.find((item) => item.text === text).id, text })),
+    cleanup: world.expect(cleanup, "outstanding_cleanup_request_created").request.id,
+  };
+}
+
+export const SAME_RULE = "折價券到期與否不採用顧客電腦的時鐘";
+export const CANDIDATE = {
+  title: "結帳時折價券失效的判斷依據",
+  body: "折價券有沒有過期，一律看伺服器時間，不看瀏覽器的時間。",
+};
+const NEWER_RULES = 330;
+
+/** A candidate that says what an old rule says, among more rules than a review lists. */
+function repeatedCandidate(store, world) {
+  const source = session(store, world, "結帳頁折價券過期提示", 20);
+  const known = record(store, world, SAME_RULE, { body: "比對到期日時以伺服器時間為準，顧客電腦的時間可能不準。" });
+  for (let index = 1; index <= NEWER_RULES; index += 1)
+    record(store, world, `商品圖片編號 ${1000 + index} 的裁切比例固定為 ${index} 比 ${index + 1}`);
+  const { request } = store.requestKnowledgeCandidates(world.root);
+  world.expect(store.getKnowledgeCandidateContext({ requestId: request.id }), "knowledge_candidate_context");
+  const candidates = [{ ...CANDIDATE, kind: "gotcha", sourceSessionId: source, rationale: "這次工作的決定。" }];
+  const sent = store.submitKnowledgeCandidates({ requestId: request.id, idempotencyKey: "seed", candidates });
+  world.expect(store.requestAgentReview({ projectRoot: world.root, idempotencyKey: "review" }), "agent_review_request");
+  world.buildIndexes(store);
+  return { known, sent };
+}
+
+const NEW_WORK = 80;
+/** A written page and more new Sessions behind it than one read lists; the last one it lists later changes a rule. */
+function longPage(store, world) {
+  const facts = savedPage(store, world);
+  for (let index = 1; index <= NEW_WORK; index += 1)
+    session(store, world, `商品 ${index} 的圖片與說明校對`, 35 - index / 10, {
+      workSummary: summaryOf({ outcomes: [`商品 ${index} 的圖片換成新版，說明文字改掉兩個錯字並補上尺寸。`] }),
+    });
+  const changed = session(store, world, TWO_COUPONS, 3, {
+    workSummary: summaryOf({ decisions: [`${TWO_COUPONS}。`] }),
+  });
+  return { ...facts, changed };
+}
+
+export const WIDE_RULE = { title: "前端檔案一律用兩格縮排", appliesTo: ["web/**"] };
+const FRONT_END_WORK = 240;
+function frontEndWork(store, world) {
+  for (let index = 1; index <= FRONT_END_WORK; index += 1)
+    session(store, world, `前端例行調整 ${index}`, index, { changedFiles: [`web/page-${index % 40}/view.ts`] });
+}
+
+export const DOUBTED = { title: "滿額折扣的門檻", body: "訂單滿 500 元才套用滿額折扣。" };
+/** A rule that later work says no longer holds, in a review a person opened. */
+function doubtedRule(store, world) {
+  const rule = record(store, world, DOUBTED.title, { body: DOUBTED.body });
+  session(store, world, "滿額折扣門檻改為 800 元", undefined, {
+    summary: "滿額折扣的門檻從 500 元改為 800 元，已上線；500 元的舊規則不再適用。",
+    workSummary: summaryOf({ decisions: ["滿額折扣門檻改為 800 元，500 元的舊規則作廢"] }),
+    contradictedKnowledgeIds: [rule],
+  });
+  world.expect(store.requestAgentReview({ projectRoot: world.root, idempotencyKey: "review" }), "agent_review_request");
+  return { rule };
+}
+
+/** A person rewrites the rule and puts the text back: the record is a newer one, and what it says is as it was. */
+export function editAndPutBack(store, projectRoot, knowledgeId) {
+  for (const body of [`${DOUBTED.body}運費不算在內。`, DOUBTED.body]) {
+    const { outcome } = store.updateKnowledge({ projectRoot, knowledgeId, body });
+    if (outcome !== "knowledge_updated") throw new Error(outcome);
+  }
+}
 
 /** The update a person asks for of the page, `times` over. */
 export function askForUpdate(store, root, times = 1) {
@@ -103,6 +191,18 @@ export const SCENARIOS = {
     },
     request: () => ({ idempotencyKey: KEY }),
   },
+  q4: {
+    before: threeItems,
+    after: (store, world, { cleanup }) => store.cancelOutstandingCleanupRequest(cleanup),
+    request: ({ items }) => ({
+      startedAt: at(-3),
+      completedAt: at(-2),
+      resolvedOutstandingItemIds: items.map(({ id }) => id),
+    }),
+  },
+  q5: { unsent: true, before: repeatedCandidate },
+  q6: { unsent: true, before: longPage },
+  q7: { unsent: true, before: frontEndWork },
   q8: {
     unsent: true,
     before(store, world) {
@@ -114,7 +214,9 @@ export const SCENARIOS = {
       });
     },
   },
+  q9: { unsent: true, before: doubtedRule },
   q10: { unsent: true, before: requestedPage(2) },
+  q11: { unsent: true, before: requestedPage(23) },
   q12: {
     unsent: true,
     before(store, world) {
