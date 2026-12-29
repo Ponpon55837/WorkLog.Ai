@@ -116,6 +116,8 @@ function sendStagedImportError({ response, language }: RouteContext, error: unkn
   return true;
 }
 
+const hasLeft = (response: ServerResponse): boolean => response.destroyed || response.closed;
+
 async function stageImport(context: RouteContext): Promise<void> {
   const { response, services, url } = context;
   try {
@@ -130,7 +132,7 @@ async function stageImport(context: RouteContext): Promise<void> {
         options: strategy === null ? {} : { strategy },
       });
       // The client left after the body arrived: nobody learns the id, so keeping the file would only hold a slot.
-      if (response.destroyed || response.closed) {
+      if (hasLeft(response)) {
         reservation.discard();
         return;
       }
@@ -151,6 +153,7 @@ async function stageImport(context: RouteContext): Promise<void> {
 
 async function useStagedImport(context: RouteContext, apply: boolean): Promise<void> {
   const { response, services, params } = context;
+  const { stagedImports, backgroundStore } = services;
   try {
     const options = await readJsonBody(context.request);
     // The choices are checked before the id, so a wrong field is named even when the file has expired.
@@ -160,14 +163,13 @@ async function useStagedImport(context: RouteContext, apply: boolean): Promise<v
       return;
     }
     const id = params.stagingId ?? "";
-    const result = await services.stagedImports.use<unknown>(id, options, (upload) =>
-      apply
-        ? services.backgroundStore.importProjectData(upload)
-        : services.backgroundStore.previewProjectDataImport(upload),
-    );
+    const left = () => hasLeft(response);
+    const result = apply
+      ? await stagedImports.use(id, options, (upload) => backgroundStore.importProjectData(upload))
+      : await stagedImports.preview(id, options, left, (upload) => backgroundStore.previewProjectDataImport(upload));
     // A failed import keeps the file, so the user can change a choice and retry.
-    if (apply) services.stagedImports.remove(id);
-    sendJson(response, 200, result);
+    if (apply) stagedImports.remove(id);
+    if (!left()) sendJson(response, 200, result);
   } catch (error) {
     if (!sendStagedImportError(context, error) && !sendProjectDataTransferError(response, error)) throw error;
   }

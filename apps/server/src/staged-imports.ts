@@ -49,6 +49,8 @@ interface StagedImport {
   readonly createdAt: number;
   readonly expiresAt: number;
   uses: number;
+  /** The end of the newest preview asked for, whatever became of it. */
+  previewed: Promise<unknown>;
   removed: boolean;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -85,6 +87,7 @@ export class StagedImports {
       createdAt,
       expiresAt: createdAt + this.ttlMs,
       uses: 1,
+      previewed: Promise.resolve(),
       removed: false,
       timer: this.expireLater(id, this.ttlMs),
     };
@@ -114,6 +117,25 @@ export class StagedImports {
     } finally {
       this.release(entry);
     }
+  }
+
+  /**
+   * A preview reads the whole file, and the page asks for one at each change of a choice. One at a time per file, and
+   * none for a client that left while it waited: with p for one preview, the answer to the newest of any number of
+   * requests comes within 2p, not one p for each.
+   */
+  public preview<T>(
+    id: string,
+    options: unknown,
+    left: () => boolean,
+    operation: (upload: ProjectDataImportUpload) => Promise<T>,
+  ): Promise<T | undefined> {
+    return this.use(id, options, (upload) => {
+      const entry = this.find(id);
+      const preview = entry.previewed.then(() => (left() ? undefined : operation(upload)));
+      entry.previewed = preview.catch(() => undefined);
+      return preview;
+    });
   }
 
   public remove(id: string): void {

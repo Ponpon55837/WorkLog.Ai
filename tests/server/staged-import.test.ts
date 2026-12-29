@@ -302,6 +302,49 @@ describe("StagedImports", () => {
     staged.clear();
   });
 
+  it("makes one preview at a time, and none for a client that left while it waited", async () => {
+    const staged = new StagedImports(tempRoot());
+    const reservation = staged.reserve();
+    reservation.commit();
+    const made: string[] = [];
+    const release = new Map<string, () => void>();
+    const left = new Set<string>();
+    const ask = (name: string) =>
+      staged.preview(
+        reservation.id,
+        {},
+        () => left.has(name),
+        async () => {
+          made.push(name);
+          await new Promise<void>((resolve) => release.set(name, resolve));
+          if (name === "first") throw new Error("Fictional failure.");
+          return name;
+        },
+      );
+    const answers = ["first", "second", "third", "last"].map(ask);
+    const settled = Promise.allSettled(answers);
+    for (const name of ["first", "second", "third"]) left.add(name);
+    await vi.waitFor(() => expect(made).toEqual(["last"]));
+    release.get("last")!();
+    expect((await settled).map((answer) => answer.status === "fulfilled" && answer.value)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      "last",
+    ]);
+
+    // One that fails does not hold up the next.
+    left.clear();
+    const [failing, next] = [ask("first"), ask("second")];
+    await vi.waitFor(() => expect(made).toEqual(["last", "first"]));
+    release.get("first")!();
+    await expect(failing).rejects.toThrow("Fictional failure.");
+    await vi.waitFor(() => expect(made).toEqual(["last", "first", "second"]));
+    release.get("second")!();
+    expect(await next).toBe("second");
+    expect(staged.inUse).toBe(false);
+  });
+
   it("removes the directory of an idle preview when the staged files are cleared", () => {
     const root = tempRoot();
     const staged = new StagedImports(root);
