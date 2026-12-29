@@ -1,6 +1,6 @@
 # 時鐘慢或同一刻存檔：頁面正文與歷史最新一版
 
-這一輪不改產品。模型在 `p4-page-order.model.mjs`，重現在 `tests/storage/knowledge-page-reimport.test.ts` 的 `a page saved under a clock that is behind`（`it.fails`），建議的改動在 `p4-page-order.diff`。
+已採用「丙，加上包含關係」。模型在 `p4-page-order.model.mjs`，測試在 `tests/storage/knowledge-page-reimport.test.ts` 的 `a page saved under a clock that is behind`、`knowledge-page-times-went-back.test.ts`（1.7 留下的倒退時間）與 `knowledge-page-import-merge.test.ts`（同一毫秒）。下面的「現況」是改之前的樣子。
 
 不變式：適用對象＝每一張寫過的知識頁｜時間點＝任一次匯入完成後｜正確答案＝頁面正文 ＝ 歷史中號碼最大的那一版；同一檔再匯一次不新增衝突。
 
@@ -47,9 +47,9 @@
 - Hybrid logical clock：時間不倒退，同值再比計數與節點。<https://cse.buffalo.edu/~demirbas/publications/hlc.pdf>
 - 這個 repo 已有同一條規則：`version-rank.ts` 的 `advancedAtSql`，`max(now, rank(row) + 1 ms)`。
 
-## 要使用者決定的
+## 同一毫秒的決定
 
-`knowledge-page-import-merge.test.ts` 的 `keeps the local body and reports a conflict when two versions share a created_at but differ` 要求同一刻必須報衝突。建議的做法改由 id 決定，兩份都留在歷史裡。不能保留原規則：兩台都慢時，丙會讓兩邊得到同一個時間，衝突會更常見，而且再匯也不會消失。
+派工會話決定：由 id 決定，兩份都留在歷史裡，不報衝突。`knowledge-page-import-merge.test.ts` 原本要求報衝突的那個測試已改成新的期望。不能保留原規則：兩台都慢時，丙會讓兩邊得到同一個時間，衝突會更常見，而且再匯也不會消失。
 
 ## 範圍
 

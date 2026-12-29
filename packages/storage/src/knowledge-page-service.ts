@@ -2598,11 +2598,16 @@ export class KnowledgePageService {
         ? undefined
         : (this.db
             .prepare(
-              `SELECT read_from_completed_at, read_from_session_id FROM knowledge_page_versions
+              `SELECT created_at, read_from_completed_at, read_from_session_id FROM knowledge_page_versions
                WHERE page_id = ? ORDER BY version DESC LIMIT 1`,
             )
             .get(page.id) as
-            { read_from_completed_at: string | null; read_from_session_id: string | null } | undefined);
+            | { created_at: string; read_from_completed_at: string | null; read_from_session_id: string | null }
+            | undefined);
+    // Later than the version it follows whatever the clock says: an import orders the versions by this time.
+    const savedAt = previous
+      ? new Date(Math.max(Date.parse(createdAt), (Date.parse(previous.created_at) || 0) + 1)).toISOString()
+      : createdAt;
     const start = page.version === 0 ? firstReadStart : undefined;
     this.db
       .prepare(
@@ -2621,7 +2626,7 @@ export class KnowledgePageService {
         sectionsJson,
         author,
         idempotencyKey ?? null,
-        createdAt,
+        savedAt,
         previous ? previous.read_from_completed_at : (start?.completedAt ?? null),
         previous ? previous.read_from_session_id : (start?.id ?? null),
       );

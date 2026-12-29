@@ -233,20 +233,16 @@ describe("the same file imported twice", () => {
   });
 });
 
-// The number of a version follows its creation time, and the page's text does not: `it.each` once one order decides both.
 describe("a page saved under a clock that is behind", () => {
-  it.fails.each(IMPORT_PATHS)(
-    "says what its last version says when both computers saved behind the opening (%s)",
-    (path) => {
-      const { first, second, source } = twoComputers(path);
-      behind(10, () => first.save("Text y.", source));
-      behind(9, () => second.save("Text x.", source));
-      first.take(second.file());
-      expectBothSay(first.texts().page, first, second);
-    },
-  );
+  it.each(IMPORT_PATHS)("says what its last version says when both computers saved behind the opening (%s)", (path) => {
+    const { first, second, source } = twoComputers(path);
+    behind(10, () => first.save("Text y.", source));
+    behind(9, () => second.save("Text x.", source));
+    first.take(second.file());
+    expectBothSay(first.texts().page, first, second);
+  });
 
-  it.fails.each(IMPORT_PATHS)("keeps a text saved over the one it had taken from the other computer (%s)", (path) => {
+  it.each(IMPORT_PATHS)("keeps a text saved over the one it had taken from the other computer (%s)", (path) => {
     const { first, second, source } = twoComputers(path);
     first.save("Text y.", source);
     behind(10, () => second.save("Text x.", source));
@@ -255,7 +251,7 @@ describe("a page saved under a clock that is behind", () => {
     expectBothSay("Text over y.", first, second);
   });
 
-  it.fails.each(IMPORT_PATHS)("ends alike when both computers saved at one instant (%s)", (path) => {
+  it.each(IMPORT_PATHS)("ends alike when both computers saved at one instant (%s)", (path) => {
     const { first, second, source } = twoComputers(path);
     const now = Date.now();
     first.saveInBrowser("Text y.", source);
