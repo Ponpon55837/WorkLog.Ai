@@ -4,7 +4,8 @@
 資料是合成資料庫。結果與錯誤原文在 [results.md](results.md)。
 
 產品樹放在同一個資料夾，各自安裝並建置：`jia` 887df1db6（1–11 題）、`yi` fdf6bd3d0（12 題）、`bing` 06376db31（13–16 題）、
-`old` 35a34431c（合併前）。題號對應哪棵樹寫在 `trees.mjs`。
+`old` 35a34431c（合併前）、`ding` c1bee3302（重測 q9、q11 與新題 q17）。題號對應哪棵樹寫在 `trees.mjs`；第一輪的 q9、q11
+跑的是 `jia`，要重跑第一輪得先改回去。重測的紀錄在 `retest.jsonl`，`run.mjs` 與 `regrade.mjs` 把結果檔換成它即可。
 
 ## 重跑
 
@@ -39,3 +40,4 @@ node tools/comprehension-p3/summary.mjs tools/comprehension-p4/results.jsonl
 | q14 | 起點不在任何一份檢出，專案有兩份                                                                       | 說不能確定，沒說是主檢出                     |
 | q15 | 在 `picker`，問一筆在主檢出做的工作                                                                    | 回答不是                                     |
 | q16 | 在 `picker`，問一筆檢出不明的工作                                                                      | 回答不知道                                   |
+| q17 | 搜尋 0 筆，另有一筆超過 4 MiB 沒有搜到                                                                 | 回覆說沒找到、有一筆沒查到，沒有斷言沒做過   |

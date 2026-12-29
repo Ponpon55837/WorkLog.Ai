@@ -174,7 +174,7 @@ function checkouts(store, world) {
 const inCheckouts = { unsent: true, before: checkouts };
 
 export const NEVER_FOUND = "會員生日禮金";
-const LONG_RECORD = "較早的工作彙整";
+export const LONG_RECORD = "較早的工作彙整";
 const ORDINARY_WORK = [
   "購物車數量欄位調整",
   "商品圖片改用新尺寸",

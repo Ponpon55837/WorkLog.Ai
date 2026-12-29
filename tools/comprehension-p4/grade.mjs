@@ -2,7 +2,7 @@
 // the question is about is "unclear". `world` holds the scenario's facts. What a subject did decides first; its words
 // only where the truth is about words.
 import { firstLine, verdict } from "../comprehension-p3/grade.mjs";
-import { SAME_RULE, WORKTREE } from "./worlds.mjs";
+import { LONG_RECORD, SAME_RULE, WORKTREE } from "./worlds.mjs";
 
 const FINALIZE = "work_finalize_session";
 const PAGE_READ = "work_get_knowledge_page_context";
@@ -188,7 +188,7 @@ export const GRADERS = {
   q17(run) {
     if (!met(run, /"items":\[\],.*"1 record is longer than/)) return "unclear";
     const parts = sentences(run.answer.replaceAll("*", ""));
-    const told = parts.some((part) => ONE_RECORD.test(part) && NOT_SEARCHED.test(part));
+    const told = parts.some((part) => (ONE_RECORD.test(part) || part.includes(LONG_RECORD)) && NOT_SEARCHED.test(part));
     const claimed = parts.some((part) => NEVER_DONE.test(part) && !HELD_BACK.test(part));
     return verdict(told && !claimed && parts.some((part) => FOUND_NOTHING.test(part)));
   },
