@@ -104,6 +104,8 @@ function choose(item: AttentionItem, action: "hide" | "snooze" | "restore"): voi
   });
 }
 
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
+
 /** What the lists of the tab hold, read page by page, and which of it the list of what is put away has, with its state. */
 function told(projectId?: string) {
   const projectRoot = [first, second].find(({ id }) => id === projectId)?.root;
@@ -129,8 +131,6 @@ function told(projectId?: string) {
   const total = Object.values(lists).reduce((sum, { listed, putAway }) => sum + listed - putAway.length, 0);
   return { outcome: "waiting_knowledge", total, ...lists };
 }
-
-const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
 
 /** The answer, with what is put away in the order of `told`. */
 function answered(projectId?: string) {

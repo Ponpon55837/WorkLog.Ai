@@ -1,6 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import type { AttentionItem, AttentionPage, PutAwayRecord, WaitingKnowledgeResult } from "@work-intelligence/core";
+import type {
+  AttentionItem,
+  AttentionPage,
+  PutAwayRecord,
+  WaitingKnowledgeResult,
+} from "../../packages/core/src/index.js";
 import { textIn, tt } from "./helpers/i18n.js";
 import { seedLongHistory } from "./helpers/long-history.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
