@@ -1037,12 +1037,13 @@ export const mcpReportQuerySchema = mcpReportQueryObjectSchema
   .superRefine(checkCustomReportRange)
   .superRefine(checkPagedView);
 
-export const reportExportQueryObjectSchema = reportQueryObjectSchema.extend({
-  format: z.enum(REPORT_EXPORT_FORMATS).default("markdown"),
-});
+const reportExportFormatSchema = z.enum(REPORT_EXPORT_FORMATS).default("markdown");
+export const reportExportQueryObjectSchema = reportQueryObjectSchema
+  .omit({ evidencePage: true, evidencePageSize: true })
+  .extend({ format: reportExportFormatSchema });
 export const reportExportQuerySchema = reportExportQueryObjectSchema.superRefine(checkCustomReportRange);
-export const webReportExportQuerySchema = reportExportQueryObjectSchema
-  .extend({ timeZone: timeZoneSchema.optional() })
+export const webReportExportQuerySchema = reportQueryObjectSchema
+  .extend({ format: reportExportFormatSchema, timeZone: timeZoneSchema.optional() })
   .superRefine(checkCustomReportRange);
 
 export const reportSynthesisStatusSchema = z.enum(REPORT_SYNTHESIS_STATUSES);

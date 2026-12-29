@@ -6,6 +6,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Removed
 
+- `work_export_report` (MCP) no longer takes `evidencePage` and `evidencePageSize`; sending one is now an unknown-argument error. An export always held all the evidence, so they never changed which evidence it had. The REST export is unchanged.
+  `work_export_report`（MCP）不再收 `evidencePage`、`evidencePageSize`，送了會回未知參數的錯誤。匯出一直都含全部 evidence，這兩個從來不影響匯出哪些 evidence。REST 的匯出不變。
 - The Claude Code and Codex plugin, its marketplaces, the Claude Desktop `.mcpb` extension and `pnpm plugin:link` / `pnpm build:plugin`. Releases no longer attach the plugin zip or the `.mcpb`, and nothing detects them any more. Set Agents up on the App's "Agent" tab; see the 1.8.0 notes for how to remove an old install. (#728)
 - 不再提供 Claude Code、Codex 的 plugin 與其 marketplace、Claude Desktop 的 `.mcpb` 擴充功能，以及 `pnpm plugin:link`、`pnpm build:plugin`。發行版本不再附 plugin zip 與 `.mcpb`，也不再偵測它們。請在 App 的「Agent」分頁設定 Agent；舊安裝的移除方式見 1.8.0 更新說明。（#728）
 - The light theme and “Follow system”: the web app and the desktop App window are always dark, whatever the operating system asks for. The header button, the two command palette entries and the Appearance setting are gone. A light choice saved by an earlier version is no longer read, and a port change from an earlier App that still sends one carries the other preferences over.
