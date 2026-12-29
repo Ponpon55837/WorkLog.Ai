@@ -12,7 +12,10 @@ export function isOnlyNew(reasons: readonly KnowledgePageContextSessionReason[] 
   return reasons?.length === 1 && reasons[0] === "new";
 }
 
-/** A Session of a page's context as the Agent is sent it: a new one is what the read lists, so that alone is no reason to name. */
+/**
+ * A Session of a page's context as the Agent is sent it: a new one is what the read lists, so that alone is no reason to
+ * name. @internal test-only: exported for the test that holds the budget to this form.
+ */
 export function agentPageSession(session: PageSession): PageSession | Omit<PageSession, "reasons"> {
   if (!isOnlyNew(session.reasons)) return session;
   const { reasons: _reasons, ...rest } = session;
