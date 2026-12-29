@@ -83,6 +83,12 @@ function beforeTheSecondSave(file: ProjectDataExport): ProjectDataExport {
 
 type Computer = ReturnType<typeof computer>;
 
+function expectQuestion(target: Computer, source: Computer) {
+  const before = [target.page(), target.versions()];
+  expect(target.take(source.file()).conflictDetails.map(({ table }) => table)).toContain("knowledge_pages");
+  expect([target.page(), target.versions()]).toEqual(before);
+}
+
 function expectAlike(one: Computer, two: Computer, text: string) {
   for (const target of [one, two]) expect([target.page(), target.versions().at(-1)!.text]).toEqual([text, text]);
   for (const [target, source] of [
@@ -95,49 +101,64 @@ function expectAlike(one: Computer, two: Computer, text: string) {
 }
 
 describe("a page of 1.7 whose second save is older than its first", () => {
-  it.each(IMPORT_PATHS)("keeps the second text on both computers, also one that had only the first (%s)", (path) => {
-    const { upgraded, file, other } = upgradedFrom17(path);
-    const second = upgraded.page();
-    const fresh = other();
-    fresh.take(file);
-    expectAlike(upgraded, fresh, second);
+  it.each(IMPORT_PATHS)(
+    "keeps the second text on both computers, and asks one that had only the first (%s)",
+    (path) => {
+      const { upgraded, file, other } = upgradedFrom17(path);
+      const second = upgraded.page();
+      const fresh = other();
+      fresh.take(file);
+      expectAlike(upgraded, fresh, second);
 
-    const behindOne = other();
-    behindOne.take(beforeTheSecondSave(file));
-    expect(behindOne.page()).not.toBe(second);
-    upgraded.take(behindOne.file());
-    expect(upgraded.page()).toBe(second);
-    behindOne.take(upgraded.file());
-    expectAlike(upgraded, behindOne, second);
-  });
+      const behindOne = other();
+      behindOne.take(beforeTheSecondSave(file));
+      expect(behindOne.page()).not.toBe(second);
+      upgraded.take(behindOne.file());
+      expect(upgraded.page()).toBe(second);
+      expectQuestion(behindOne, upgraded);
+      upgraded.save(second);
+      behindOne.take(upgraded.file());
+      expectAlike(upgraded, behindOne, second);
+      // The file 1.7 left is answered.
+      const held = behindOne.versions();
+      expect(behindOne.take(file).conflictDetails).toEqual([]);
+      expect([behindOne.page(), behindOne.versions()]).toEqual([second, held]);
+    },
+  );
 
-  it.each(IMPORT_PATHS)("takes a text saved apart over the first, and keeps all three versions (%s)", (path) => {
+  it.each(IMPORT_PATHS)("asks about a text saved apart, and changes nothing until it is answered (%s)", (path) => {
     const { upgraded, file, other } = upgradedFrom17(path);
     const second = upgraded.page();
     const apart = other();
     apart.take(beforeTheSecondSave(file));
     apart.save("Saved apart.");
-    upgraded.take(apart.file());
+    for (const [target, source] of [
+      [upgraded, apart],
+      [apart, upgraded],
+    ] as const)
+      expectQuestion(target, source);
+    vi.advanceTimersByTime(1000);
+    upgraded.save(`${second} Kept.`);
     apart.take(upgraded.file());
-    expectAlike(upgraded, apart, "Saved apart.");
-    expect(upgraded.versions().map(({ text }) => text)).toContain(second);
-    expect(upgraded.versions()).toHaveLength(3);
+    upgraded.take(apart.file());
+    expectAlike(upgraded, apart, `${second} Kept.`);
+    expect(upgraded.versions()).toHaveLength(4);
   });
 
-  it.each(IMPORT_PATHS)(
-    "saves the next version later than the one it replaces, whatever the clock says (%s)",
-    (path) => {
-      const { upgraded, file, other } = upgradedFrom17(path);
-      const fresh = other();
-      fresh.take(file);
-      vi.setSystemTime(Date.parse(WENT_BACK) - 60_000);
-      upgraded.save("Third text.");
-      expect(upgraded.versions().at(-1)!.at).toBe("2026-12-02T13:48:41.697Z");
-      vi.setSystemTime(BETWEEN);
-      upgraded.save("Fourth text.");
-      fresh.take(upgraded.file());
-      upgraded.take(fresh.file());
-      expectAlike(upgraded, fresh, "Fourth text.");
-    },
-  );
+  it.each(IMPORT_PATHS)("saves the next version later than every other, whatever the clock says (%s)", (path) => {
+    const { upgraded, file, other } = upgradedFrom17(path);
+    const fresh = other();
+    fresh.take(file);
+    vi.setSystemTime(Date.parse(WENT_BACK) - 60_000);
+    upgraded.save("Third text.");
+    expect(upgraded.versions().at(-1)!.at).toBe("2026-12-02T14:48:41.693Z");
+    vi.setSystemTime(BETWEEN);
+    upgraded.save("Fourth text.");
+    // The page here is still the one 1.7 left out of order.
+    expectQuestion(fresh, upgraded);
+    fresh.save("Fourth text.");
+    fresh.take(upgraded.file());
+    upgraded.take(fresh.file());
+    expectAlike(upgraded, fresh, "Fourth text.");
+  });
 });

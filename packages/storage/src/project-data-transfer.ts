@@ -1072,12 +1072,13 @@ interface PageVersionEntry {
   version: number;
   createdAt: string;
   author: () => string | undefined;
+  sections: () => string;
   row?: ProjectDataRow;
 }
 
 interface PageHistory {
   local: PageVersionEntry[];
-  added: PageVersionEntry[];
+  file: PageVersionEntry[];
 }
 
 type OrderedPageVersion = PageVersionEntry & { next: number };
@@ -1112,6 +1113,7 @@ function importedVersionEntry(row: ProjectDataRow): PageVersionEntry {
     version: Number(row.version),
     createdAt: String(row.created_at),
     author: () => String(hydrateRow(row).author),
+    sections: () => String(hydrateRow(row).sections_json),
     row,
   };
 }
@@ -1125,54 +1127,68 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
     created_at: string;
     author: string;
   }>;
-  const takenIds = new Set(stored.map((version) => version.id));
+  const sections = db.prepare("SELECT sections_json FROM knowledge_page_versions WHERE id = ?");
   return {
     local: stored.map((version) => ({
       id: version.id,
       version: version.version,
       createdAt: version.created_at,
       author: () => version.author,
+      sections: () => (sections.get(version.id) as { sections_json: string }).sections_json,
     })),
-    added: importedRows.filter((row) => !takenIds.has(String(row.id))).map(importedVersionEntry),
+    file: importedRows.map(importedVersionEntry),
   };
 }
 
-/** The version a page row of the file has as its current one: the latest, should the file number two alike. */
-const currentVersionIn = (versions: readonly ProjectDataRow[], page: ProjectDataRow): ProjectDataRow | undefined =>
-  versions
-    .filter((version) => Number(version.version) === Number(page.version))
-    .sort((left, right) => byCreation(importedVersionEntry(right), importedVersionEntry(left)))[0];
+/** What a page says, without the check time of each section, which only the page row carries. */
+const pageText = (sectionsJson: string): string =>
+  JSON.stringify(parseStoredSections(sectionsJson).map(({ sourcedThrough: _time, ...section }) => section));
+
+const latestFirst = (versions: readonly PageVersionEntry[]): PageVersionEntry[] =>
+  [...versions].sort((left, right) => byCreation(right, left));
 
 /**
- * The version that is current after the import: that of the side whose history holds the other's, else the later by
- * (creation time, id). One answer for the body and for the largest number (`orderPageVersions`).
+ * The latest version with the text `page` shows. An import of 1.7 could number another version last than the one whose
+ * text it kept, so the number does not tell; nor do the title and the question, which a request changes on its own.
  */
-function currentAfterImport(
-  { local, added }: PageHistory,
-  current: ProjectDataRow,
-  imported: ProjectDataRow,
-  importedVersions: readonly ProjectDataRow[],
-): PageVersionEntry | undefined {
-  const here = local.find((version) => version.version === Number(current.version));
-  if (added.length === 0) return here;
-  const theirs = currentVersionIn(importedVersions, imported);
-  if (!theirs) return here;
-  const known = [...local, ...added].find((version) => version.id === String(theirs.id));
-  const held = new Set(importedVersions.map((version) => String(version.id)));
-  if (!here || !known || local.every((version) => held.has(version.id))) return known;
-  return byCreation(here, known) < 0 ? known : here;
+function shownVersion(page: ProjectDataRow, versions: readonly PageVersionEntry[]): PageVersionEntry | undefined {
+  const text = pageText(String(page.sections_json));
+  return latestFirst(versions).find((version) => pageText(version.sections()) === text);
 }
 
-/** The imported body is a version this machine already holds and has since moved past, so there is nothing to take. */
-function importedBodyIsSettledHistory(
-  history: PageHistory,
-  current: ProjectDataRow,
-  imported: ProjectDataRow,
-  importedVersions: readonly ProjectDataRow[],
-): boolean {
-  const theirs = currentVersionIn(importedVersions, imported);
-  const known = theirs && history.local.find((version) => version.id === String(theirs.id));
-  return known !== undefined && known.version !== Number(current.version);
+/** Whether a page shows the latest of its own history; one never written has nothing out of order. */
+const inOrder = (shown: PageVersionEntry | undefined, versions: readonly PageVersionEntry[]): boolean =>
+  versions.length === 0 || (shown !== undefined && latestFirst(versions)[0]?.id === shown.id);
+
+const pageOrderUnknown = (where: string): string =>
+  `${where}顯示的正文不是該台版本歷史中時間最晚的一版，無法判斷哪一份正文較新，正文與歷史都沒有改。請核對兩台的正文，在${where}把要保留的內容存一次，再匯入。`;
+
+interface PageOrder {
+  here?: PageVersionEntry | undefined;
+  theirs?: PageVersionEntry | undefined;
+  /** The version current after the import; `here` or `theirs`. */
+  current?: PageVersionEntry | undefined;
+  /** Why it cannot be told. */
+  unknown?: string;
+}
+
+/**
+ * The version current after the import, the later by (creation time, id) where each side shows the latest of its own
+ * history. A release before 1.8 could date a save before the text it replaced, and take versions into a history without
+ * showing them: a text that is not its history's latest proves nothing, and a history that has a version may never have
+ * shown it. Then it is a question, unless both show one text, or the file brings nothing to a text it does not know.
+ */
+function orderOfPage({ local, file }: PageHistory, current: ProjectDataRow, imported: ProjectDataRow): PageOrder {
+  const [here, theirs] = [shownVersion(current, local), shownVersion(imported, file)];
+  const later = here && theirs && byCreation(here, theirs) < 0 ? theirs : (here ?? theirs);
+  if (pageText(String(current.sections_json)) === pageText(String(imported.sections_json)))
+    return { here, theirs, current: later };
+  const astray = [inOrder(here, local) ? "" : "這台", inOrder(theirs, file) ? "" : "另一台"].filter(Boolean);
+  // A page never written has nothing to lose.
+  if (astray.length === 0 || (local.length === 0 && theirs)) return { here, theirs, current: later };
+  const held = new Set(local.map(({ id }) => id));
+  if (here && file.every(({ id }) => held.has(id) && id !== here.id)) return { here, theirs, current: here };
+  return { here, theirs, unknown: pageOrderUnknown(astray.join("與")) };
 }
 
 function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDataValue | undefined): boolean {
@@ -1194,26 +1210,6 @@ function mergedUpdateRequest(
   return answered ? null : latest;
 }
 
-/** A page row without the check time of each section. */
-function withoutCheckTimes(row: ProjectDataRow): ProjectDataRow {
-  const sections = parseStoredSections(String(row.sections_json));
-  return { ...row, sections_json: JSON.stringify(sections.map(({ sourcedThrough: _time, ...section }) => section)) };
-}
-
-/** Whether the file's current version of a page is the one current here; import may have numbered it differently. */
-function sharesCurrentVersion(
-  db: DatabaseSync,
-  current: ProjectDataRow,
-  imported: ProjectDataRow,
-  importedVersions: readonly ProjectDataRow[],
-): boolean {
-  const local = db
-    .prepare("SELECT id FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
-    .get(String(current.id), Number(current.version)) as { id: string } | undefined;
-  const theirs = currentVersionIn(importedVersions, imported);
-  return local !== undefined && theirs !== undefined && local.id === String(theirs.id);
-}
-
 function samePage(current: ProjectDataRow, imported: ProjectDataRow): boolean {
   return PAGE_IDENTITY_COLUMNS.every(
     (column) => (projectDataColumnValue("knowledge_pages", current, column) ?? null) === (imported[column] ?? null),
@@ -1229,43 +1225,20 @@ interface PageBody {
   newest?: PageVersionEntry | undefined;
 }
 
-/** Whether the file's body is the one to take, or why that cannot be told. */
+/** Whether the file's body is the one to take. */
 function pageBodyOf(
-  db: DatabaseSync,
+  { here, theirs, current: settled }: PageOrder,
   current: ProjectDataRow,
   imported: ProjectDataRow,
-  versions: readonly ProjectDataRow[],
-): PageBody | { unknown: string } {
-  if (equalRows("knowledge_pages", current, imported, PAGE_NON_BODY_COLUMNS)) return { same: true, imported: false };
-  if (
-    sharesCurrentVersion(db, current, imported, versions) &&
-    equalRows("knowledge_pages", withoutCheckTimes(current), withoutCheckTimes(imported), PAGE_NON_BODY_COLUMNS)
-  ) {
-    // A file carries an earlier check time for a source its computer still names (`exportedPageRow`). Under the same
-    // version that is the same content, and the times held here stay.
-    return { same: true, imported: false };
-  }
-  const history = pageHistoryOf(db, String(current.id), versions);
-  // A page never written has no body, however late its update was asked for.
-  const written = Number(imported.version) !== 0;
-  if (history.added.length > 0) {
-    const newest = currentAfterImport(history, current, imported, versions);
-    return { same: false, imported: written && newest?.row !== undefined, newest };
-  }
-  if (!written || importedBodyIsSettledHistory(history, current, imported, versions))
-    return { same: false, imported: false };
-  return { unknown: CONTENT_DIFFERS_REASON };
-}
-
-/** Whether the version that ends up current is the file's, where both sides hold its text under a version of their own. */
-function adoptsFileVersion(
-  db: DatabaseSync,
-  current: ProjectDataRow,
-  imported: ProjectDataRow,
-  versions: readonly ProjectDataRow[],
-): boolean {
-  const history = pageHistoryOf(db, String(current.id), versions);
-  return currentAfterImport(history, current, imported, versions)?.row !== undefined;
+  brings: boolean,
+): PageBody {
+  const newest = brings ? settled : undefined;
+  // A file carries an earlier check time for a source its computer still names (`exportedPageRow`). Under the same
+  // version that is the same content, and the times held here stay.
+  const same =
+    (here !== undefined && here.id === theirs?.id) ||
+    equalRows("knowledge_pages", current, imported, PAGE_NON_BODY_COLUMNS);
+  return { same, imported: !same && settled !== undefined && settled.id !== here?.id, newest };
 }
 
 interface PageCopies {
@@ -1354,19 +1327,22 @@ function planKnowledgePage(db: DatabaseSync, current: ProjectDataRow, row: Proje
     return;
   }
   const identical = equalRows("knowledge_pages", current, row);
-  const body = pageBodyOf(db, current, imported, versions);
-  if ("unknown" in body) {
-    addPlan("knowledge_pages", row, "conflict", body.unknown, "content");
+  const history = pageHistoryOf(db, String(current.id), versions);
+  const order = orderOfPage(history, current, imported);
+  if (order.unknown !== undefined) {
+    addPlan("knowledge_pages", row, "conflict", order.unknown, "content");
     return;
   }
+  const brings = history.file.some(({ id }) => history.local.every((version) => version.id !== id));
+  const body = pageBodyOf(order, current, imported, brings);
   const names = pageNamesOf(current, imported, rules);
   if (!names.take && names.category) {
     addPlan("knowledge_pages", row, "conflict", names.reason, names.category);
     return;
   }
-  // The same text under another current version is the content of whichever version ends up current.
-  const sameVersion = body.same && sharesCurrentVersion(db, current, imported, versions);
-  const adopted = body.same && !sameVersion ? adoptsFileVersion(db, current, imported, versions) : body.imported;
+  const sameVersion = body.same && order.here?.id === order.theirs?.id;
+  // Also where both show one text under versions of their own.
+  const adopted = order.current?.id !== order.here?.id;
   if (body.imported && strategy !== "newer-wins") {
     addPlan("knowledge_pages", row, "conflict", NEWER_CONTENT_REASON, "newer_content");
     return;
@@ -1375,6 +1351,8 @@ function planKnowledgePage(db: DatabaseSync, current: ProjectDataRow, row: Proje
     sameVersion && strategy === "newer-wins" ? pages.imports.sameContent(String(current.id), imported) : undefined;
   const merged = mergedPage(row, { current, imported, body, named: names.take, same });
   const takes = adopted && strategy === "newer-wins";
+  const last = takes ? order.current : order.here;
+  if (last) pages.last.set(String(current.id), last.id);
   if (!takes && !same?.writes && equalRows("knowledge_pages", current, merged)) {
     if (same) pages.transfers.push(same.transfer);
     addPlan("knowledge_pages", row, identical ? "skip" : "keep");
@@ -1385,10 +1363,7 @@ function planKnowledgePage(db: DatabaseSync, current: ProjectDataRow, row: Proje
     return;
   }
   if (same) pages.transfers.push(same.transfer);
-  if (takes) {
-    pages.transfers.push(pages.imports.adopted(imported));
-    pages.taken.set(String(current.id), String(currentVersionIn(versions, imported)!.id));
-  }
+  if (takes) pages.transfers.push(pages.imports.adopted(imported));
   addPlan("knowledge_pages", merged, "update");
 }
 
@@ -1396,8 +1371,8 @@ function planKnowledgePage(db: DatabaseSync, current: ProjectDataRow, row: Proje
 interface PagePlan {
   imports: PageImport;
   transfers: PageTransfer[];
-  /** Per page whose current version is the file's after the import, the ID of that version. */
-  taken: Map<string, string>;
+  /** Per page the ID of the version that is current after the import: it is numbered last. */
+  last: Map<string, string>;
 }
 
 interface EvidenceVoidEvent {
@@ -1741,16 +1716,10 @@ function withdrawConventionOnUpdate(current: ProjectDataRow, full: ProjectDataRo
   return true;
 }
 
-const newestId = (versions: readonly PageVersionEntry[] = []): string | undefined =>
-  versions.reduce<PageVersionEntry | undefined>(
-    (best, one) => (best && best.version > one.version ? best : one),
-    undefined,
-  )?.id;
-
 function planPageVersionNumbers(
   db: DatabaseSync,
   plannedVersions: PlannedRow[],
-  taken: ReadonlyMap<string, string>,
+  last: ReadonlyMap<string, string>,
 ): { localRenumbers: Array<{ id: string; version: number }>; count: number } {
   const addedByPage = new Map<string, ProjectDataRow[]>();
   for (const entry of plannedVersions) {
@@ -1782,6 +1751,7 @@ function planPageVersionNumbers(
       version: local.version,
       createdAt: local.created_at,
       author: () => undefined,
+      sections: () => "[]",
     };
     const list = localByPage.get(local.page_id);
     if (list) list.push(entry);
@@ -1790,7 +1760,7 @@ function planPageVersionNumbers(
   let count = 0;
   for (const [pageId, added] of addedByPage) {
     const versions = [...(localByPage.get(pageId) ?? []), ...added.map(importedVersionEntry)];
-    const ordered = orderPageVersions(versions, taken.get(pageId) ?? newestId(localByPage.get(pageId)));
+    const ordered = orderPageVersions(versions, last.get(pageId));
     for (const version of ordered) {
       if (version.version === version.next) continue;
       count += 1;
@@ -2064,7 +2034,7 @@ class ImportPlanner {
         sessionContentDiffers(db, row),
       ),
       transfers: [],
-      taken: new Map(),
+      last: new Map(),
     };
   }
 
@@ -2490,7 +2460,7 @@ class ImportPlanner {
     const requestEffects = planRequestEffects(this.db, (table) =>
       rows[table].filter(({ disposition }) => disposition === "add" || disposition === "update").map(({ row }) => row),
     );
-    const renumbering = planPageVersionNumbers(this.db, rows.knowledge_page_versions, this.pages.taken);
+    const renumbering = planPageVersionNumbers(this.db, rows.knowledge_page_versions, this.pages.last);
     return {
       digest: this.digest(tail, requestEffects, renumbering.localRenumbers),
       strategy: this.strategy,
