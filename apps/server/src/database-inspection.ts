@@ -58,9 +58,38 @@ export interface ReadOnlyDatabaseInspection {
   state: "missing" | "ok" | "unhealthy" | "unreadable";
   bytes?: number;
   integrity?: "ok" | "failed";
+  /** Rows that break a foreign key, counted with the integrity check; absent when none or not counted. */
+  foreignKeyViolations?: number;
   schemaVersion?: number;
   maintenance?: DatabaseMaintenanceInspection | null;
   reclaimableBytes?: number;
+}
+
+/**
+ * A row that refers to something that is not there is kept and restored as it is (#665), so it does not make a database
+ * unhealthy. A schema SQLite cannot check this on answers nothing.
+ */
+function countForeignKeyViolations(database: ReadOnlySqliteDatabase): number {
+  try {
+    const row = database.prepare("SELECT count(*) AS violations FROM pragma_foreign_key_check").get() as {
+      violations?: number;
+    };
+    return Number(row.violations ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+/** What reading the whole file finds: whether SQLite calls it sound, and the rows that break a foreign key, if any. */
+function checkWholeFile(
+  database: ReadOnlySqliteDatabase,
+): Pick<ReadOnlyDatabaseInspection, "integrity" | "foreignKeyViolations"> {
+  const checks = database.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check?: unknown }>;
+  const foreignKeyViolations = countForeignKeyViolations(database);
+  return {
+    integrity: checks.length > 0 && checks.every((row) => row.integrity_check === "ok") ? "ok" : "failed",
+    ...(foreignKeyViolations > 0 ? { foreignKeyViolations } : {}),
+  };
 }
 
 export async function inspectDatabaseReadOnlyMetadata(
@@ -123,16 +152,12 @@ export async function inspectDatabaseReadOnlyMetadata(
       ?.freelist_count;
     const reclaimableBytes = Number(pageSize ?? 0) * Number(freePages ?? 0);
 
-    let integrity: ReadOnlyDatabaseInspection["integrity"];
-    if (options.checkIntegrity) {
-      const checks = database.prepare("PRAGMA integrity_check").all() as Array<{ integrity_check?: unknown }>;
-      integrity = checks.length > 0 && checks.every((row) => row.integrity_check === "ok") ? "ok" : "failed";
-    }
+    const checked = options.checkIntegrity ? checkWholeFile(database) : {};
 
     return {
-      state: integrity === "failed" ? "unhealthy" : "ok",
+      state: checked.integrity === "failed" ? "unhealthy" : "ok",
       bytes,
-      ...(integrity ? { integrity } : {}),
+      ...checked,
       schemaVersion,
       ...(maintenanceTable ? { maintenance: maintenance ?? null } : {}),
       ...(Number.isSafeInteger(reclaimableBytes) && reclaimableBytes >= 0 ? { reclaimableBytes } : {}),

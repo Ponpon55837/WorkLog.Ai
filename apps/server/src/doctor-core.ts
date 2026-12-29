@@ -451,6 +451,11 @@ function formatBytes(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1) + " MiB";
 }
 
+/** What the finding of a sound database adds when some rows break a foreign key. */
+function violationsNote(count: number | undefined, language: DisplayLanguage): string {
+  return count ? DOCTOR_TEXT.foreignKeyViolations[language](count) : "";
+}
+
 function expectedDistFiles(repositoryRoot: string): string[] {
   const expected = new Set<string>(REQUIRED_DIST_FILES);
   for (const sourceDirectory of BUILD_SOURCE_DIRECTORIES) {
@@ -1044,7 +1049,8 @@ export async function collectDoctorFindings(
       findings,
       "ok",
       DOCTOR_TEXT.databaseTitle[language](),
-      DOCTOR_TEXT.dbOk[language](dbPath, formatBytes(database.bytes ?? 0), database.schemaVersion ?? 0, backupDetail),
+      DOCTOR_TEXT.dbOk[language](dbPath, formatBytes(database.bytes ?? 0), database.schemaVersion ?? 0, backupDetail) +
+        violationsNote(database.foreignKeyViolations, language),
     );
   }
 

@@ -198,7 +198,7 @@ describe("KnowledgeReader later changes", () => {
   });
 
   it("explains a broad appliesTo as a weak signal", async () => {
-    const appliesToBreadth = { share: 0.333, sessions: 12 };
+    const appliesToBreadth = { share: 0.333, sessions: 12, windowLimit: 200 };
     const broad = { ...possiblyStale, reason: "broad_applies_to" as const, appliesToBreadth };
     const note = t("knowledge.broadAppliesToWeakSignal", { sessions: 12, percent: 33 });
     expect(await render({ item: item({ possiblyStale: broad }) })).toContain(note.replaceAll("'", "&#39;"));

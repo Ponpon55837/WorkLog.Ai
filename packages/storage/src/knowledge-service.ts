@@ -23,6 +23,8 @@ import type {
   KnowledgeRecord,
   KnowledgeSkippedResult,
   KnowledgeStaleness,
+  KnowledgeVerdictRefusal,
+  KnowledgeVerdictRefusedResult,
   KnowledgeWarningCode,
   PendingCompleteness,
   PolicyDecision,
@@ -38,6 +40,7 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
+import { storableAppliesTo } from "./applies-to-match.js";
 import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
@@ -67,8 +70,10 @@ import { CONFIRMED_CONVENTION_SQL } from "./query/knowledge-index-sql.js";
 import { cleanList, knowledgeColumns, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import type { ReadScope } from "./read-scope.js";
-import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
+import { combineRedactionSummaries, redactFields, redactText } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
+import { knowledgeRevision } from "./agent-decision-order.js";
+import { judgeDirectWrite, personStanding, recordDirectVerdict, type VerdictId } from "./agent-verdicts.js";
 import {
   COUNTED_FEEDBACK_SQL,
   IN_DOUBT_SQL,
@@ -80,11 +85,12 @@ import {
   REPORT_TOTALS_SQL,
   type ReportTotals,
 } from "./knowledge-feedback.js";
-import { DataRevisionCache } from "./data-revision-cache.js";
+import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cache.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { admitting, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
+import { keptCopy } from "./stored-value-limits.js";
 
 export interface KnowledgeFeedbackResult {
   /** Each id not recorded as sent, with the code that says which list holds it. */
@@ -128,13 +134,22 @@ export interface LaterSessions {
   shown?: { sessions: readonly AgentReviewLaterSession[]; counts: LaterCounts };
 }
 
+/** Where a record comes from, when that is not an Agent's own call. */
+interface RecordOrigin {
+  actor?: KnowledgeConventionActor;
+  /** The Agent review verdict this replaces `supersedesId` for, already judged. */
+  verdictId?: VerdictId;
+  /** That of the input's folder, from a caller whose transaction has asked for it. */
+  decision?: PolicyDecision;
+}
+
 interface AppliedKnowledgeRow {
   session_id: string;
   knowledge_id: string;
 }
 
 /** One Knowledge item by its key, with its project's name; the project is checked by the caller. */
-const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
+const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k", ["change_seq"])}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.project_id = ?`;
 const KNOWLEDGE_BY_IDS_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value ORDER BY ids.key`;
@@ -246,6 +261,8 @@ export function archiveKnowledge(
   db: DatabaseSync,
   ids: readonly string[],
   now?: string,
+  /** The Agent verdict that archives one of them, whose audit row takes its ID. */
+  verdict?: { id: VerdictId; knowledgeId: string },
 ): { conventionsWithdrawn: number } {
   let conventionsWithdrawn = 0;
   for (const id of ids) {
@@ -269,6 +286,7 @@ export function archiveKnowledge(
       ) as { updated_at: string };
     after.updatedAt = written.updated_at;
     insertKnowledgeAuditRow(db, {
+      ...(verdict?.knowledgeId === id ? { id: verdict.id } : {}),
       knowledge: after,
       before,
       action: "archived",
@@ -291,6 +309,42 @@ function withdrawConvention(
   return true;
 }
 
+/** The Agent verdict a write carries, whose ID its audit row takes; `direct` when the write itself is the verdict. */
+interface JudgedWrite {
+  verdictId?: VerdictId;
+  direct?: true;
+}
+
+const VERDICT_FIXES: Record<KnowledgeVerdictRefusal, string> = {
+  review_needed:
+    "A person confirmed this Knowledge, so nothing was written. Read it with work_get_knowledge_history (view current), then send the same call with review { seen, reason }: seen from that read, reason the evidence.",
+  read_again:
+    "The Knowledge changed after the read seen came from, so nothing was written. Read it again with work_get_knowledge_history (view current) and send its seen.",
+  person_only:
+    "A person confirmed this Knowledge, so nothing was written. Its title and body are theirs: replace it with work_record_knowledge (supersedesId and review), or archive or confirm it with review. Restoring is the person's, in Web.",
+  overturned_by_person: "A person reversed an Agent's verdict on this Knowledge, so nothing was written. Ask them.",
+};
+
+function refusedVerdict(judged: {
+  refusal: KnowledgeVerdictRefusal;
+  knowledgeId: string;
+}): KnowledgeVerdictRefusedResult {
+  return {
+    outcome: "rejected",
+    reason: judged.refusal,
+    knowledgeId: judged.knowledgeId,
+    fix: VERDICT_FIXES[judged.refusal],
+  };
+}
+
+/**
+ * Whether a write changes what a person confirmed or takes as their convention: the title or the body. A value sent as it
+ * stands is no change, and tags, references, paths and kind say where the text applies, not what it says.
+ */
+function textEdited(before: Pick<KnowledgeRecord, "title" | "body">, after: Pick<KnowledgeRecord, "title" | "body">) {
+  return before.title !== after.title || before.body !== after.body;
+}
+
 function countsOf({ sessions, direct }: LaterCount): LaterCounts {
   return {
     sessionCount: sessions,
@@ -299,6 +353,7 @@ function countsOf({ sessions, direct }: LaterCount): LaterCounts {
 }
 
 interface KnowledgeAuditInput {
+  /** The Agent verdict behind the change (`agent-verdicts.ts`); a new ID otherwise. */
   id?: string;
   knowledge: KnowledgeRecord;
   before?: KnowledgeRecord;
@@ -336,9 +391,9 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
     // Each snapshot of the record is one stored field, so it is masked as one document, as export reads it; its parts
     // were masked field by field already.
     before: audit.before
-      ? JSON.stringify(redactStoredCopy("knowledge_audit", "before_json", audit.before).value)
+      ? JSON.stringify(keptCopy(redactStoredCopy("knowledge_audit", "before_json", audit.before).value))
       : null,
-    after: JSON.stringify(redactStoredCopy("knowledge_audit", "after_json", audit.after).value),
+    after: JSON.stringify(keptCopy(redactStoredCopy("knowledge_audit", "after_json", audit.after).value)),
     changedFields: JSON.stringify(audit.changedFields),
     occurredAt: audit.occurredAt,
   });
@@ -399,13 +454,14 @@ type SanitizedKnowledge = ReturnType<typeof sanitizedKnowledge>;
 
 /** The content of a record request, cleaned and masked as it is stored. */
 function sanitizedKnowledge(input: RecordKnowledgeInput) {
-  return redactFields({
+  const { value, redactions } = redactFields({
     title: input.title.trim(),
     body: input.body.trim(),
     tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
     references: [...new Set((input.references ?? []).map((reference) => reference.trim()).filter(Boolean))],
     appliesTo: cleanList(input.appliesTo),
   });
+  return { value: { ...value, appliesTo: storableAppliesTo(value.appliesTo) }, redactions };
 }
 
 /** The fields an edit can change, as an audit names them. */
@@ -442,28 +498,9 @@ function editedKnowledge(
     references: input.references ? [...new Set(inputSanitized.value.references ?? [])] : before.references,
     status: input.status ?? current.status,
     updatedAt,
-    appliesTo: input.appliesTo ? (inputSanitized.value.appliesTo ?? []) : before.appliesTo,
+    appliesTo: input.appliesTo ? storableAppliesTo(inputSanitized.value.appliesTo ?? []) : before.appliesTo,
   };
   return { next, before, redactions };
-}
-
-/** Ends the convention mark when the edit archives the record, or when an Agent rewrites its text. */
-function withdrawnByEdit(
-  next: KnowledgeRecord,
-  before: KnowledgeRecord,
-  input: UpdateKnowledgeInput,
-  actor: KnowledgeConventionActor,
-): boolean {
-  const textEdited =
-    (input.title !== undefined && next.title !== before.title) ||
-    (input.body !== undefined && next.body !== before.body);
-  const reason: KnowledgeConventionWithdrawalReason | undefined =
-    next.status === "archived" && before.status !== "archived"
-      ? "archived"
-      : actor === "agent" && textEdited
-        ? "agent_edit"
-        : undefined;
-  return reason ? withdrawConvention(next, reason, actor, next.updatedAt) : false;
 }
 
 /** What an audit calls the edit. */
@@ -764,11 +801,9 @@ export class KnowledgeService {
     return evidence;
   }
 
-  /** `decision` is that of the input's folder, from a caller whose transaction has asked for it. */
-  public recordKnowledge(
-    input: RecordKnowledgeInput,
-    decision = this.dependencies.checkProjectRoot(input.projectRoot),
-  ): RecordKnowledgeResult {
+  /** Without `origin` an Agent's own write. */
+  public recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin = {}): RecordKnowledgeResult {
+    const { actor = "agent", verdictId, decision = this.dependencies.checkProjectRoot(input.projectRoot) } = origin;
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
@@ -776,12 +811,7 @@ export class KnowledgeService {
     const sanitizedContent = sanitizedKnowledge(input);
     const { sessionId } = input;
     /** The Session the request names and this project does not hold. */
-    const readForeign = () => {
-      if (!sessionId) return undefined;
-      const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
-        { project_id: string } | undefined;
-      return session?.project_id === project.id ? undefined : sessionId;
-    };
+    const readForeign = () => (sessionId && !this.isSessionOf(sessionId, project.id) ? sessionId : undefined);
     const admit = () => admitting(this.db, forFolder(decision), readForeign);
     const replay = ({ read: foreign }: { read: string | undefined }) =>
       foreign === undefined ? this.repeatedRecord(input, project.id, sanitizedContent) : undefined;
@@ -814,51 +844,26 @@ export class KnowledgeService {
       if (superseded) {
         knowledge.supersedesId = superseded.id;
       }
+      const judged = this.judgeSupersede(knowledge, input, actor, verdictId);
+      if ("outcome" in judged) return judged;
 
-      this.db
-        .prepare(
-          `INSERT INTO knowledge (
-             id, project_id, session_id, idempotency_key, kind, title, body,
-             tags_json, references_json, status, created_at, updated_at, applies_to_json, supersedes_id
-           ) VALUES (
-             @id, @projectId, @sessionId, @idempotencyKey, @kind, @title, @body,
-             @tags, @references, @status, @createdAt, @updatedAt, @appliesTo, @supersedesId
-           )`,
-        )
-        .run({
-          id: knowledge.id,
-          projectId: knowledge.projectId,
-          sessionId: knowledge.sessionId ?? null,
-          idempotencyKey: knowledge.idempotencyKey,
-          kind: knowledge.kind,
-          title: knowledge.title,
-          body: knowledge.body,
-          tags: JSON.stringify(knowledge.tags),
-          references: JSON.stringify(knowledge.references),
-          status: knowledge.status,
-          createdAt: knowledge.createdAt,
-          updatedAt: knowledge.updatedAt,
-          appliesTo: JSON.stringify(knowledge.appliesTo),
-          supersedesId: knowledge.supersedesId ?? null,
-        });
-      this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, project.id);
-      this.insertKnowledgeAudit({
-        knowledge,
-        action: "created",
-        changedFields: [
-          "kind",
-          "title",
-          "body",
-          "tags",
-          "references",
-          "status",
-          ...(knowledge.appliesTo.length > 0 ? ["appliesTo"] : []),
-          ...(knowledge.supersedesId ? ["supersedesId"] : []),
-        ],
-        occurredAt: createdAt,
-      });
+      this.insertKnowledge(knowledge);
       if (superseded) {
-        const archived = archiveKnowledge(this.db, supersededKnowledge(this.db, [knowledge.id]), createdAt);
+        const archived = archiveKnowledge(
+          this.db,
+          supersededKnowledge(this.db, [knowledge.id]),
+          createdAt,
+          judged.verdictId ? { id: judged.verdictId, knowledgeId: superseded.id } : undefined,
+        );
+        this.recordVerdictOf(judged, {
+          projectId: project.id,
+          knowledgeId: superseded.id,
+          verdict: "supersede",
+          seen: input.review?.seen,
+          reason: input.review && redactText(input.review.reason.trim()).value,
+          successorId: knowledge.id,
+          at: createdAt,
+        });
         if (archived.conventionsWithdrawn > 0) warnings.push(["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]);
       }
 
@@ -903,6 +908,58 @@ export class KnowledgeService {
     });
   }
 
+  private isSessionOf(sessionId: string, projectId: string): boolean {
+    const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
+      { project_id: string } | undefined;
+    return session?.project_id === projectId;
+  }
+
+  /** Stores a new Knowledge record and the audit row of its creation. */
+  private insertKnowledge(knowledge: KnowledgeRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO knowledge (
+         id, project_id, session_id, idempotency_key, kind, title, body,
+         tags_json, references_json, status, created_at, updated_at, applies_to_json, supersedes_id
+       ) VALUES (
+         @id, @projectId, @sessionId, @idempotencyKey, @kind, @title, @body,
+         @tags, @references, @status, @createdAt, @updatedAt, @appliesTo, @supersedesId
+       )`,
+      )
+      .run({
+        id: knowledge.id,
+        projectId: knowledge.projectId,
+        sessionId: knowledge.sessionId ?? null,
+        idempotencyKey: knowledge.idempotencyKey,
+        kind: knowledge.kind,
+        title: knowledge.title,
+        body: knowledge.body,
+        tags: JSON.stringify(knowledge.tags),
+        references: JSON.stringify(knowledge.references),
+        status: knowledge.status,
+        createdAt: knowledge.createdAt,
+        updatedAt: knowledge.updatedAt,
+        appliesTo: JSON.stringify(knowledge.appliesTo),
+        supersedesId: knowledge.supersedesId ?? null,
+      });
+    this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(knowledge.createdAt, knowledge.projectId);
+    this.insertKnowledgeAudit({
+      knowledge,
+      action: "created",
+      changedFields: [
+        "kind",
+        "title",
+        "body",
+        "tags",
+        "references",
+        "status",
+        ...(knowledge.appliesTo.length > 0 ? ["appliesTo"] : []),
+        ...(knowledge.supersedesId ? ["supersedesId"] : []),
+      ],
+      occurredAt: knowledge.createdAt,
+    });
+  }
+
   /**
    * Whether a record request asks for what its key already stored, read from the creation audit because the item may
    * have been edited since; both sides under today's masking. A supersedesId naming nothing here stores nothing, so it
@@ -935,7 +992,7 @@ export class KnowledgeService {
         value.body,
         value.tags,
         value.references,
-        value.appliesTo,
+        storableAppliesTo(value.appliesTo),
         value.supersedesId,
       ];
     };
@@ -1006,6 +1063,60 @@ export class KnowledgeService {
     if (confirmed.review) next.review = confirmed.review;
   }
 
+  /**
+   * Restoring a replaced item would leave two active versions of one rule. Asked under the write lock, because the
+   * successor may have been recorded since the caller last looked.
+   */
+  private restoreRefused(row: KnowledgeRow, input: UpdateKnowledgeInput): UpdateKnowledgeResult | undefined {
+    if (input.status !== "active" || row.status === "active") return undefined;
+    const successor = this.successorInForce(row.id, row.project_id);
+    if (!successor) return undefined;
+    return {
+      outcome: "rejected",
+      reason: "superseded_by_active",
+      knowledgeId: row.id,
+      successorId: successor.id,
+    };
+  }
+
+  /** Writes what an update leaves behind: the confirmation it carries, its audit entry and the verdict it was. */
+  private auditEdited(
+    input: UpdateKnowledgeInput,
+    judged: JudgedWrite,
+    edit: {
+      current: KnowledgeRecord;
+      /** `current` as the audit stores it: masked. */
+      before: KnowledgeRecord;
+      next: KnowledgeRecord;
+      changedFields: string[];
+      updatedAt: string;
+    },
+  ): void {
+    const { current, before, next, changedFields, updatedAt } = edit;
+    const id = judged.verdictId ?? randomUUID();
+    const confirmed: string[] = [];
+    if (input.confirm) {
+      this.confirmEdited(next, id, updatedAt);
+      confirmed.push("lastConfirmedAt", ...(current.review && !next.review ? ["review"] : []));
+    }
+    this.insertKnowledgeAudit({
+      id,
+      knowledge: next,
+      before,
+      action: actionOf(current, next),
+      changedFields: [...changedFields, ...confirmed],
+      occurredAt: updatedAt,
+    });
+    this.recordVerdictOf(judged, {
+      projectId: next.projectId,
+      knowledgeId: next.id,
+      verdict: input.confirm ? "confirm" : "archive",
+      seen: input.review?.seen,
+      reason: input.review && redactText(input.review.reason.trim()).value,
+      at: updatedAt,
+    });
+  }
+
   /** Archives again what a restored record replaced; how many conventions that ends. */
   private archiveReplaced(current: KnowledgeRecord, next: KnowledgeRecord, updatedAt: string): number {
     if (current.status === "active" || next.status !== "active") return 0;
@@ -1015,6 +1126,8 @@ export class KnowledgeService {
   public updateKnowledge(
     input: UpdateKnowledgeInput,
     actor: KnowledgeConventionActor = "agent",
+    /** The Agent review verdict behind the update, already judged. */
+    verdictId?: VerdictId,
   ): UpdateKnowledgeResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
@@ -1028,24 +1141,17 @@ export class KnowledgeService {
         return { outcome: "not_found", knowledgeId: input.knowledgeId };
       }
 
-      // Restoring a replaced item would leave two active versions of one rule. Checked here, under the write lock,
-      // because the successor may have been recorded since the caller last looked.
-      if (input.status === "active" && row.status !== "active") {
-        const successor = this.successorInForce(input.knowledgeId, project.id);
-        if (successor) {
-          return {
-            outcome: "rejected",
-            reason: "superseded_by_active",
-            knowledgeId: input.knowledgeId,
-            successorId: successor.id,
-          };
-        }
-      }
+      const refused = this.restoreRefused(row, input);
+      if (refused) return refused;
 
       const current = toKnowledge(row);
       const updatedAt = nowIso();
       const { next, before: cleanCurrent, redactions } = editedKnowledge(current, input, updatedAt);
-      const conventionWithdrawn = withdrawnByEdit(next, cleanCurrent, input, actor);
+      const edited = textEdited(cleanCurrent, next);
+      const judged = actor === "agent" && !verdictId ? this.judgeUpdate(row, input, edited) : { verdictId };
+      if ("outcome" in judged) return judged;
+      const conventionWithdrawn =
+        actionOf(current, next) === "archived" && withdrawConvention(next, "archived", actor, updatedAt);
       const changedFields = [
         ...EDITED_FIELDS.filter((field) => !isDeepStrictEqual(current[field], next[field])),
         ...(conventionWithdrawn ? ["convention"] : []),
@@ -1053,19 +1159,7 @@ export class KnowledgeService {
 
       this.storeEdited(next);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
-      const auditId = randomUUID();
-      if (input.confirm) {
-        this.confirmEdited(next, auditId, updatedAt);
-        changedFields.push("lastConfirmedAt", ...(current.review && !next.review ? ["review"] : []));
-      }
-      this.insertKnowledgeAudit({
-        id: auditId,
-        knowledge: next,
-        before: cleanCurrent,
-        action: actionOf(current, next),
-        changedFields,
-        occurredAt: updatedAt,
-      });
+      this.auditEdited(input, judged, { current, before: cleanCurrent, next, changedFields, updatedAt });
       const predecessorConventions = this.archiveReplaced(current, next, updatedAt);
 
       const updated = this.trustedOnceCommitted<UpdatedKnowledgeResult>({
@@ -1082,6 +1176,81 @@ export class KnowledgeService {
       return updated;
     };
     return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
+  }
+
+  /**
+   * What an Agent's replacement would archive, judged before anything is written. A review is compared also when its
+   * record is not here: nothing has that seen.
+   */
+  private judgeSupersede(
+    planned: KnowledgeRecord,
+    input: RecordKnowledgeInput,
+    actor: KnowledgeConventionActor,
+    verdictId: VerdictId | undefined,
+  ): JudgedWrite | KnowledgeVerdictRefusedResult {
+    if (actor !== "agent" || !(planned.supersedesId || input.review)) return {};
+    const archived = this.archivedBy({ ...planned, supersedesId: input.supersedesId! });
+    const touched = verdictId ? archived.filter((id) => id !== input.supersedesId) : archived;
+    const judged = judgeDirectWrite(this.db, {
+      named: input.supersedesId!,
+      touched,
+      alone: true,
+      review: input.review,
+    });
+    if ("refusal" in judged) return refusedVerdict(judged);
+    if (verdictId) return { verdictId };
+    return judged.verdict ? { verdictId: randomUUID(), direct: true } : {};
+  }
+
+  /** What `planned` would archive once it is active. */
+  private archivedBy(planned: { id: string; projectId: string; supersedesId: string | null }): string[] {
+    const { id, projectId, supersedesId } = planned;
+    return supersededKnowledge(this.db, [id], new Map([[id, { id, projectId, status: "active", supersedesId }]]));
+  }
+
+  /** Stores the verdict a general tool's write was, its reason masked; one an Agent review gave is stored by the review. */
+  private recordVerdictOf(
+    judged: JudgedWrite,
+    write: Omit<Parameters<typeof recordDirectVerdict>[1], "id" | "seen" | "reason"> & {
+      seen: string | undefined;
+      reason: string | undefined;
+    },
+  ): void {
+    if (!judged.direct) return;
+    const { seen = "", reason = "", ...verdict } = write;
+    recordDirectVerdict(this.db, { ...verdict, id: judged.verdictId!, seen, reason });
+  }
+
+  /**
+   * An Agent's confirmation is always a verdict, so it is never taken for a person's. On a record a person stands behind,
+   * what changes its state or its text is one too (archive or confirm) or is refused: a new text belongs in a
+   * replacement, which keeps the one the person confirmed. A restore may not archive a person's earlier version either.
+   */
+  private judgeUpdate(
+    row: KnowledgeRow,
+    input: UpdateKnowledgeInput,
+    edited: boolean,
+  ): JudgedWrite | KnowledgeVerdictRefusedResult {
+    // The same status sent again, as after a lost answer, changes nothing.
+    const archive = input.status === "archived" && row.status !== "archived";
+    const restore = input.status === "active" && row.status !== "active";
+    const changes = archive || restore || edited || input.confirm === true;
+    const judged = judgeDirectWrite(this.db, {
+      named: row.id,
+      touched: this.touchedByUpdate(row, { changes, restore }),
+      alone: !edited && !restore && row.status === "active" && !(archive && input.confirm),
+      review: input.review,
+    });
+    if ("refusal" in judged) return refusedVerdict(judged);
+    return input.confirm || judged.verdict ? { verdictId: randomUUID(), direct: true } : {};
+  }
+
+  /** What an update touches that may be a person's: the record they stand behind, else what restoring it would archive. */
+  private touchedByUpdate(row: KnowledgeRow, update: { changes: boolean; restore: boolean }): string[] {
+    if (personStanding(this.db, row.id)) return update.changes ? [row.id] : [];
+    return update.restore
+      ? this.archivedBy({ id: row.id, projectId: row.project_id, supersedesId: row.supersedes_id ?? null })
+      : [];
   }
 
   public setKnowledgeConvention(input: {
@@ -1258,6 +1427,8 @@ export class KnowledgeService {
     projectId: string,
     knowledgeId: string,
     confirmedSince: string,
+    /** The verdict being taken back: its own report, when it left one, else the first from `confirmedSince`. */
+    verdictId: VerdictId = "",
   ): WithdrawnConfirmation | undefined {
     const row = knowledgeRowById(this.db, knowledgeId);
     if (row?.project_id !== projectId) return undefined;
@@ -1265,10 +1436,12 @@ export class KnowledgeService {
     const confirmation = this.db
       .prepare(
         `SELECT f.id, f.occurred_at FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
-           WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.occurred_at >= ? AND f.reversed_at IS NULL
+           WHERE f.knowledge_id = @knowledgeId AND f.kind = 'manual_confirm' AND f.reversed_at IS NULL
+             AND CASE WHEN EXISTS (SELECT 1 FROM knowledge_feedback own WHERE own.id = @verdictId)
+                      THEN f.id = @verdictId ELSE f.occurred_at >= @since END
            ORDER BY f.occurred_at ASC, f.id ASC LIMIT 1`,
       )
-      .get(knowledgeId, confirmedSince) as { id: string; occurred_at: string } | undefined;
+      .get({ knowledgeId, verdictId, since: confirmedSince }) as { id: string; occurred_at: string } | undefined;
     // The latest confirmation is this one only when no later one, by a person or a Session, stands.
     if (current.lastConfirmedSessionId || current.lastConfirmedAt !== confirmation?.occurred_at || !confirmation) {
       return { withdrawn: false };
@@ -1337,6 +1510,7 @@ export class KnowledgeService {
         outcome: "knowledge_current",
         project: { id, name },
         ...this.withKnowledgeTrust(toKnowledge(row)),
+        seen: knowledgeRevision(readConnectionDatabaseId(this.db), { ...row, change_seq: row.change_seq! }),
       };
     }
 

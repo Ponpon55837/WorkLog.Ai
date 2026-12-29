@@ -91,7 +91,7 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
     readonly report: Awaited<ReturnType<BackendSupervisor["queryMaintenanceHint"]>>;
   } | null = null;
   let refreshing = false;
-  let check: { readonly ok: boolean; readonly at: string } | null = null;
+  let check: RepairMaintenanceSection["check"] = null;
 
   function refresh(): void {
     if (refreshing || supervisor.running === undefined) return;
@@ -148,8 +148,10 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
     });
     const reason = maintenanceFailureOf(outcome);
     if (reason === null) {
-      check = { ok: true, at: new Date(now()).toISOString() };
-      return { ok: true, mode: "check" };
+      const violations = outcome.outcome === "checked" ? outcome.result.foreignKeyViolations : undefined;
+      const counted = violations ? { foreignKeyViolations: violations } : {};
+      check = { ok: true, at: new Date(now()).toISOString(), ...counted };
+      return { ok: true, mode: "check", ...counted };
     }
     if (reason === "integrity-failed") check = { ok: false, at: new Date(now()).toISOString() };
     // A damaged file is not reassured about, unchanged or not.

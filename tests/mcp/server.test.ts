@@ -919,7 +919,7 @@ describe("Work Intelligence MCP server", () => {
     const old = new DatabaseSync(databasePath);
     // Migrations 58, 59, 82, 83 and 86 index migration 55's `walk_seq` columns, and a trigger of 85 names a table of 76,
     // so they are undone first, as are 91, which names a column of 85, and 92, which indexes `updated_at`.
-    for (const version of [92, 91, 86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
+    for (const version of [93, 92, 91, 86, 85, 83, 82, 79, 78, 77]) undoSchemaMigration(old, version);
     undoSchemaMigration(old, 76);
     undoSchemaMigration(old, 59);
     undoSchemaMigration(old, 58);
@@ -927,29 +927,32 @@ describe("Work Intelligence MCP server", () => {
     old.close();
 
     const holder = new DatabaseSync(databasePath);
-    holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
-    let access: McpStoreAccess;
-    try {
-      const backup = { directory: join(root, "backups") };
-      access = new McpStoreAccess(
-        databasePath,
-        (opening) => builtBeforeReads(new WorkIntelligenceStore(databasePath, { backup, ...opening })),
-        { retryIntervalMs: 0 },
-      );
-    } finally {
-      holder.exec("ROLLBACK");
-      holder.close();
-    }
+    holder.exec("BEGIN IMMEDIATE");
+    let skippedMs = 0;
+    const backup = { directory: join(root, "backups") };
+    const access = new McpStoreAccess(
+      databasePath,
+      (opening) => builtBeforeReads(new WorkIntelligenceStore(databasePath, { backup, ...opening })),
+      { retryIntervalMs: 0, now: () => performance.now() + skippedMs },
+    );
     cleanups.push(() => access.close());
-    expect(access.startupFailure).toEqual({ code: "DATABASE_BUSY", message: DATABASE_BUSY_MESSAGE });
-
     const server = createWorkIntelligenceMcpServer(access, "9.9.9", LATEST_SCHEMA_VERSION);
     const client = new Client({ name: "test-client", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     cleanups.push(() => client.close());
-    expect(client.getInstructions()).toContain("DATABASE_BUSY");
-    expect(client.getInstructions()).toContain("Each tool call tries to open the database again");
+    expect(client.getInstructions()).not.toContain("Database startup failed");
+    try {
+      expect(await callJson(client, "work_get_project_status", { projectRoot: root })).toEqual({
+        code: "DATABASE_BUSY",
+        error: DATABASE_BUSY_MESSAGE,
+      });
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+    // Longer than the failed open took, which is how long the next one waits.
+    skippedMs = 60_000;
 
     const status = await callReadOperation(client, "work_get_project_status", { projectRoot: root });
     expect(status).toMatchObject({ outcome: "project_status", tracked: true });
@@ -987,7 +990,7 @@ describe("Work Intelligence MCP server", () => {
     }
     const catalog = await getToolContractCatalog(client);
     const withReportContract = [...catalog.sections.entries()]
-      .filter(([, section]) => section.includes("Report synthesis contract v4"))
+      .filter(([, section]) => section.includes("Report synthesis contract v5"))
       .map(([operation]) => operation);
     expect(withReportContract.sort()).toEqual(["work_get_report_context", "work_save_report_summary"]);
 
@@ -2280,7 +2283,7 @@ describe("Work Intelligence MCP server", () => {
 
     type Page = {
       items: Array<{ id: string; action?: string }>;
-      completeness?: { state: string; nextCursor?: string };
+      completeness?: { state: string; seen: string; nextCursor?: string };
     };
     const first = await callJson<{ outcome: string; history: Page; feedback: Page }>(
       client,
@@ -2714,7 +2717,7 @@ describe("Work Intelligence MCP server", () => {
     const context = await callJson<{
       outcome: string;
       request: { status: string };
-      items: Array<{ itemKind: string; id: string; text?: string; state: string }>;
+      items: Array<{ itemKind: string; id: string; text?: string; state: string; seen: string }>;
     }>(client, "work_get_agent_review_context", { projectRoot: root });
     expect(context).toMatchObject({ outcome: "agent_review_context", request: { status: "processing" } });
     expect(context.items.map((item) => [item.itemKind, item.state])).toEqual([
@@ -2730,6 +2733,7 @@ describe("Work Intelligence MCP server", () => {
         {
           itemKind: "decision",
           itemId: kept!.id,
+          seen: kept!.seen,
           verdict: "confirm",
           reason: `The Session ${finalized.session.id} outcomes state the budget was verified.`,
         },
@@ -2753,7 +2757,13 @@ describe("Work Intelligence MCP server", () => {
         requestId: request.request.id,
         idempotencyKey: "mcp-review-complete",
         verdicts: [
-          { itemKind: "decision", itemId: cached!.id, verdict: "reject", reason: "Contradicted by later work." },
+          {
+            itemKind: "decision",
+            itemId: cached!.id,
+            seen: cached!.seen,
+            verdict: "reject",
+            reason: "Contradicted by later work.",
+          },
         ],
         complete: true,
       },
@@ -2821,6 +2831,7 @@ describe("Work Intelligence MCP server", () => {
           itemKind: string;
           id: string;
           state: string;
+          seen: string;
           title: string;
           doubt: { possiblyStale?: { sessionCount: number } };
           laterSessions?: Array<{ title: string; paths: string[] }>;
@@ -2837,6 +2848,7 @@ describe("Work Intelligence MCP server", () => {
       });
       expect(context.items[0]!.createdAt).toBeTruthy();
 
+      const seen = (name: string) => context.items.find((item) => item.id === ids.get(name))!.seen;
       const submitted = await callJson<{
         results: Record<string, number[]>;
         knowledgeIds: Record<string, string>;
@@ -2848,18 +2860,21 @@ describe("Work Intelligence MCP server", () => {
           {
             itemKind: "knowledge",
             itemId: ids.get("hives"),
+            seen: seen("hives"),
             verdict: "confirm",
             reason: "The current hive code still matches the Knowledge.",
           },
           {
             itemKind: "knowledge",
             itemId: ids.get("bees"),
+            seen: seen("bees"),
             verdict: "archive",
             reason: "The later Session removed the bee handling this described.",
           },
           {
             itemKind: "knowledge",
             itemId: ids.get("wax"),
+            seen: seen("wax"),
             verdict: "supersede",
             reason: "The later Session changed how wax is handled.",
             knowledge: { title: "Orchard wax now", body: "Wax is handled in the new module." },
@@ -2883,9 +2898,13 @@ describe("Work Intelligence MCP server", () => {
 
     it("keeps a Knowledge item open when its write is refused and applies it when resubmitted", async () => {
       const { client, store, root, ids, request, status } = await knowledgeInDoubt(["hives"]);
+      const context = await callJson<{ items: Array<{ seen: string }> }>(client, "work_get_agent_review_context", {
+        projectRoot: root,
+      });
       const supersede = {
         itemKind: "knowledge",
         itemId: ids.get("hives"),
+        seen: context.items[0]!.seen,
         verdict: "supersede",
         reason: "The later Session changed how hives are handled.",
         knowledge: { title: "Orchard hives now", body: "Hives are handled in the new module." },

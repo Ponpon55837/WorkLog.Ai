@@ -493,7 +493,6 @@ describe("outstanding items", () => {
         },
       ),
     ).toThrow();
-    expect(store.getSessionByIdempotencyKey("outstanding-finalize-rollback-actor")).toBeUndefined();
     expect(store.exportProjectData({ projectIds: [project.id] }).tables).toEqual(before);
   });
 

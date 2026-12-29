@@ -699,7 +699,7 @@ describe("a record with no readable entry", () => {
     expect(fingerprintConnection(here.db)).toEqual(before);
   });
 
-  it("is refused as unconfirmed in a database it was imported into, and still told in its own", () => {
+  it("is asked about in a database it was imported into, and still told in its own", () => {
     const { here, owner, late } = world();
     const input = request(owner, { relatedSessionIds: [late.session] });
     const first = send(here.store, input);
@@ -710,7 +710,8 @@ describe("a record with no readable entry", () => {
     target.store.importProjectData({ bundle, remap: [{ from: owner.root, to: there.root }] } as never);
     expect(target.store.finalizeSession({ ...input, projectRoot: there.root })).toMatchObject({
       outcome: "idempotency_conflict",
-      cause: "unconfirmed",
+      cause: "which_record",
+      candidates: { total: 1, items: [{ sessionId: first.session.id, madeHere: false }] },
     });
     here.store.importProjectData({ bundle, strategy: "newer-wins" } as never);
     expectSaidAgain(here, input, first);

@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { capture } from "../helpers/query-plan.js";
 import { fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const SESSIONS = 6;
 
@@ -305,11 +306,13 @@ describe("a write into a request", () => {
     const page = opened.f.store.getAgentReviewContext({ requestId: id });
     if (page.outcome !== "agent_review_context") throw new Error(page.outcome);
     minutes(29);
-    const submitted = opened.f.store.submitAgentReviewVerdicts({
-      requestId: id,
-      idempotencyKey: "one",
-      verdicts: [{ itemKind: "decision", itemId: page.items[0]!.id, verdict: "confirm", reason: "Seen." }],
-    });
+    const submitted = opened.f.store.submitAgentReviewVerdicts(
+      asRead(opened.f.store, {
+        requestId: id,
+        idempotencyKey: "one",
+        verdicts: [{ itemKind: "decision", itemId: page.items[0]!.id, verdict: "confirm", reason: "Seen." }],
+      }),
+    );
     expect(submitted).toMatchObject({ outcome: "agent_review_verdicts_submitted", request: { status: "processing" } });
 
     minutes(29);
@@ -324,11 +327,13 @@ describe("a write into a request", () => {
     if (page.outcome !== "agent_review_context") throw new Error(page.outcome);
     minutes(1);
     const itemReads = capture(opened.f.db, /agent_review_request_items WHERE request_id = \? AND item_id IN/, () => {
-      opened.f.store.submitAgentReviewVerdicts({
-        requestId: id,
-        idempotencyKey: "one",
-        verdicts: [{ itemKind: "decision", itemId: page.items[0]!.id, verdict: "confirm", reason: "Seen." }],
-      });
+      opened.f.store.submitAgentReviewVerdicts(
+        asRead(opened.f.store, {
+          requestId: id,
+          idempotencyKey: "one",
+          verdicts: [{ itemKind: "decision", itemId: page.items[0]!.id, verdict: "confirm", reason: "Seen." }],
+        }),
+      );
     });
 
     expect(itemReads).toHaveLength(1);

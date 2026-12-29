@@ -39,6 +39,16 @@ const EXTERNAL_SESSION_ID = `session:${"0123456789abcdef".repeat(5)}`.padEnd(91,
 /** The unknown id of a request (a query input): nothing of it may come back. */
 const UNKNOWN_ID = "unknown-query-id-0123456789-0123456789-0123456789-0123456789";
 
+/** The widest record a key question can offer, but for its key. */
+const CANDIDATE = {
+  sessionId: WIDE,
+  title: "\u0002".repeat(300),
+  summary: "\u0002".repeat(200),
+  completedAt: "2026-09-01T00:00:00.000Z",
+  inProgress: true,
+  madeHere: true,
+};
+
 function measure(name: string, response: { content: Array<{ text: string }>; structuredContent?: unknown }) {
   const T = response.content.reduce((sum, item) => sum + item.text.length, 0);
   const S = response.structuredContent === undefined ? 0 : JSON.stringify(response.structuredContent).length;
@@ -185,12 +195,13 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       {
         "fixed": {
           "finalized": 1640,
-          "idempotency_conflict": 360,
+          "idempotency_conflict": 464,
           "private_selection_rejected": 365,
           "rejected": 261,
           "skipped": 253,
         },
         "item": {
+          "candidates": 369,
           "continued": 208,
           "knowledgeToReview": 73,
           "nextStepsFlags": 50,
@@ -465,6 +476,40 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(files(undefined, ["a"])).not.toHaveProperty("changedFilesDiffer");
   });
 
+  it("(2) a key question offers what tells its records apart, and counts the ones left out", () => {
+    const offer = (idempotencyKey: string, total: number, deleted = 0) =>
+      toFinalizeReceipt({}, {
+        outcome: "idempotency_conflict",
+        idempotencyKey: "k",
+        cause: "which_record",
+        reason: "r",
+        candidates: {
+          total,
+          deleted,
+          items: [{ ...CANDIDATE, idempotencyKey, title: "The comb", summary: "The comb is drawn.", madeHere: false }],
+        },
+      } as unknown as Result);
+    expect(offer(`record:${UUID(1)}`, 1)).toEqual({
+      outcome: "idempotency_conflict",
+      cause: "which_record",
+      candidates: {
+        items: [
+          {
+            idempotencyKey: `record:${UUID(1)}`,
+            title: "The comb",
+            summary: "The comb is drawn.",
+            completedAt: CANDIDATE.completedAt,
+            inProgress: true,
+          },
+        ],
+      },
+    });
+    expect(offer(`record:${UUID(1)}`, 7)).toMatchObject({ candidates: { items: [{}], omitted: 6 } });
+    expect(offer(`record:${UUID(1)}`, 1, 2)).toMatchObject({ deleted: 2, candidates: { items: [{}] } });
+    // A key too wide to show could not be sent back: its record is counted, not cut.
+    expect(offer(`record:${WIDE}`, 1)).toMatchObject({ candidates: { omitted: 1 } });
+  });
+
   it.each([
     ["skipped", { outcome: "skipped", projectRoot: WIDE, projectStatus: "unregistered", reason: WIDE }],
     [
@@ -483,6 +528,19 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       { outcome: "idempotency_conflict", idempotencyKey: WIDE, sessionId: WIDE, existingSummary: WIDE, reason: WIDE },
     ],
     ["idempotency_conflict, key held by another project", { outcome: "idempotency_conflict", reason: WIDE }],
+    [
+      "idempotency_conflict, records to choose from",
+      {
+        outcome: "idempotency_conflict",
+        idempotencyKey: WIDE,
+        cause: "which_record",
+        reason: WIDE,
+        candidates: {
+          total: 9_000_000,
+          items: Array.from({ length: 5 }, (_, index) => ({ ...CANDIDATE, idempotencyKey: `record:${UUID(index)}` })),
+        },
+      },
+    ],
     [
       "rejected",
       {

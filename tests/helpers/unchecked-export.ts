@@ -15,9 +15,14 @@ export function uncheckedExport(db: DatabaseSync, projectIds?: string[]): Projec
       .prepare("SELECT id FROM projects ORDER BY id")
       .all()
       .map(({ id }) => String(id));
+  db.exec("SAVEPOINT unchecked_export");
+  // A database of an earlier release has no first keys: its keys are the ones its records were made under.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'first_idempotency_key'").get())
+    db.exec("ALTER TABLE sessions ADD COLUMN first_idempotency_key TEXT");
   const rows = Object.fromEntries(
     PROJECT_DATA_CARRIED_TABLES.map((table) => [table, [...fileRows(db, rowsOfProjects(table, ids))]]),
   ) as ReadProjectData["rows"];
+  db.exec("ROLLBACK TO unchecked_export; RELEASE unchecked_export");
   return buildProjectDataExport({ scope: { projectIds: ids }, rows }, (value) => ({
     value,
     redactions: { total: 0, byKind: {} },

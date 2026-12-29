@@ -139,7 +139,7 @@ describe("review-only Knowledge page reads", () => {
       review: "sections",
       page: { slug, version: 1, status: "has_new_data", newSessionCount: 3 },
       size: { sectionCount: 6, maxSections: 12, maxContentChars: 8_000 },
-      truncated: false,
+      completeness: { state: "complete" },
       checkedThroughCandidate: sharedFile,
     });
     expect(result.size.contentChars).toBe(
@@ -274,7 +274,13 @@ describe("review-only Knowledge page reads", () => {
   it("says when nothing needs review and sends an empty or requested page to the full read", () => {
     const { store, projectRoot, read } = writtenPage();
     const idle = reviewOnly(read({ reviewOnly: true }));
-    expect(idle).toMatchObject({ review: "none", sections: [], sessions: [], unmappedSessions: [], truncated: false });
+    expect(idle).toMatchObject({
+      review: "none",
+      sections: [],
+      sessions: [],
+      unmappedSessions: [],
+      completeness: { state: "complete" },
+    });
     expect(idle).not.toHaveProperty("checkedThroughCandidate");
     expect(idle.otherSections.map((section) => section.heading)).toEqual([
       "Hive layout",
@@ -308,7 +314,7 @@ describe("review-only Knowledge page reads", () => {
     const ids = Array.from({ length: 61 }, (_, index) => finalize(`bulk-${index}`));
 
     const result = reviewOnly(read({ reviewOnly: true }));
-    expect(result.truncated).toBe(true);
+    expect(result.completeness.state).toBe("partial");
     const listed = result.unmappedSessions.map((session) => session.id);
     expect(listed).toEqual(ids.slice(0, listed.length));
     expect(listed.length).toBeLessThan(61);
@@ -376,6 +382,9 @@ describe("review-only Knowledge page reads", () => {
     const { finalize, read } = writtenPage();
     expect(reviewOnly(read({ reviewOnly: true })).review).toBe("none");
     for (let index = 0; index < 61; index += 1) finalize(`bulk-${index}`);
-    expect(reviewOnly(read({ reviewOnly: true }))).toMatchObject({ review: "new_sessions", truncated: true });
+    expect(reviewOnly(read({ reviewOnly: true }))).toMatchObject({
+      review: "new_sessions",
+      completeness: { state: "partial" },
+    });
   });
 });

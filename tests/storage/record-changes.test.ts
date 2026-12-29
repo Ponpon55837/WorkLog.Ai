@@ -40,8 +40,8 @@ function rowFor(db: DatabaseSync, table: string, id: string): Row {
   const row: Row = {};
   for (const column of infoOf(db, table)) {
     const { name, type } = column;
-    // Stamps are the database's, and `checkout` takes only a full id or nothing.
-    if (name === "walk_seq" || name === "change_seq" || name === "checkout") continue;
+    // Stamps are the database's, `checkout` takes only a full id or nothing, and a first key comes with an address.
+    if (["walk_seq", "change_seq", "checkout", "first_idempotency_key"].includes(name)) continue;
     const allowed = new RegExp(`\\b${name}\\s+(?:IN\\s*\\(|=\\s*)'([^']*)'`).exec(sql)?.[1];
     if (allowed) row[name] = allowed;
     else if (name === "id") row[name] = id;
@@ -353,8 +353,8 @@ describe("the upgrade to the change queue", () => {
     db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
-    // Migration 77 gives the rows that exist `content_seq` 0, and the one project the counter's next value.
-    const sessions = before.sessions.map((row) => ({ ...row, content_seq: 0 }));
+    // Migration 77 gives the rows that exist `content_seq` 0 (and 92 an empty first key), and the one project the counter's next value.
+    const sessions = before.sessions.map((row) => ({ ...row, content_seq: 0, first_idempotency_key: null }));
     const counter = before.counter + 1;
     expect(read()).toEqual({ ...before, sessions, counter });
     expect(queueOf(db)).toEqual([]);

@@ -72,7 +72,7 @@ describe("MCP Knowledge staleness signals", () => {
     const recorded = await callJson<{
       outcome: string;
       knowledge: KnowledgeRecord;
-      appliesToBreadth: { share: number; sessions: number; truncated: boolean; broad: boolean };
+      appliesToBreadth: { share: number; sessions: number; windowLimit: number; broad: boolean };
       warnings: string[];
     }>(client, "work_write_idempotent", "work_record_knowledge", {
       projectRoot: root,
@@ -83,7 +83,7 @@ describe("MCP Knowledge staleness signals", () => {
       appliesTo: ["src/**"],
     });
     expect(recorded.outcome).toBe("knowledge_recorded");
-    expect(recorded.appliesToBreadth).toEqual({ share: 1, sessions: 12, truncated: false, broad: true });
+    expect(recorded.appliesToBreadth).toEqual({ share: 1, sessions: 12, windowLimit: 200, broad: true });
     expect(recorded.warnings).toEqual(["applies_to_broad"]);
 
     vi.setSystemTime(Date.now() + 60_000);
@@ -127,7 +127,7 @@ describe("MCP Knowledge staleness signals", () => {
     const bulk = result.items.find((item) => item.title === "Synthetic bulk rule")!;
     expect(focused.possiblyStale).toMatchObject({
       reason: "applies_to_changed",
-      appliesToBreadth: { share: 1, sessions: 1 },
+      appliesToBreadth: { share: 1, sessions: 1, windowLimit: 200 },
     });
     expect(bulk.possiblyStale).toBeUndefined();
     // How many Sessions, and what they changed, is told of the one record that is opened.

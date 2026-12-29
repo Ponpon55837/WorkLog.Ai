@@ -262,7 +262,7 @@ describe("Knowledge pages", () => {
     expect(context.mode).toBe("full");
     expect(context.sessions.length).toBeGreaterThan(8);
     expect(context.sessions.length).toBeLessThan(60);
-    expect(context.truncated).toBe(true);
+    expect(context.completeness.state).toBe("partial");
     expect(context.sessions.map((session) => session.id)).toEqual(ids.reverse().slice(0, context.sessions.length));
     expect(JSON.stringify(context.sessions).length).toBeLessThanOrEqual(12_000);
     for (const session of context.sessions) {
@@ -778,7 +778,7 @@ describe("Knowledge pages", () => {
         "sessions",
         "omittedSessionFields",
         "sessionReadWith",
-        "truncated",
+        "completeness",
         "reviewToken",
       ]);
       expect(JSON.stringify(store.getKnowledgePageContext({ projectRoot, slug: "architecture" }))).toBe(
@@ -941,7 +941,7 @@ describe("Knowledge pages", () => {
       const { store, projectRoot, finalize, tick, sections, first } = tokenPage();
       const pending = Array.from({ length: 62 }, (_, index) => finalize(`token-bulk-${index}`));
       const read = fullContext(store.getKnowledgePageContext({ projectRoot, slug: "architecture" }));
-      expect(read.truncated).toBe(true);
+      expect(read.completeness.state).toBe("partial");
       const shown = read.sessions.map((session) => session.id);
       expect(shown).toEqual(pending.slice(0, shown.length));
       tick();

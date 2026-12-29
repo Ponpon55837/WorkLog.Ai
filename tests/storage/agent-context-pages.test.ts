@@ -218,9 +218,9 @@ describe("the Agent review context, by cursor", () => {
       expect(kept.length, `${characters}`).toBeGreaterThan(0);
       expect(kept, `${characters}`).toEqual(titles(whole[0]!).slice(0, kept.length));
       expect(JSON.stringify(pages[0]!.existingKnowledge).length).toBeLessThanOrEqual(Math.floor(characters / 2));
-      expect((pages[0]!.existingKnowledgeOmitted ?? 0) - (whole[0]!.existingKnowledgeOmitted ?? 0)).toBe(
-        titles(whole[0]!).length - kept.length,
-      );
+      const omitted = ({ existingKnowledgeOmitted: left }: ReviewPage) =>
+        Object.values(left ?? {}).reduce((sum, count) => sum + count, 0);
+      expect(omitted(pages[0]!) - omitted(whole[0]!)).toBe(titles(whole[0]!).length - kept.length);
       expect(pages.slice(1).every((page) => page.existingKnowledge === undefined)).toBe(true);
       expect(pages.at(-1)!.completeness).toEqual({ state: "complete" });
     }
@@ -250,7 +250,10 @@ describe("the Agent review context, by cursor", () => {
     expect(items).toHaveLength(500);
     expect(new Set(items.map((item) => item.id)).size).toBe(500);
     for (const page of pages) expect(JSON.stringify(page).length).toBeLessThanOrEqual(24_000);
-    expect(items.filter((item) => item.textTruncated)).toHaveLength(100);
+    // Every item, the longest too, is sent whole and so can be judged.
+    expect(items.filter((item) => item.textTruncated)).toHaveLength(0);
+    expect(items.filter((item) => item.text!.length > 20_000)).toHaveLength(100);
+    expect(items.every((item) => item.seen !== undefined)).toBe(true);
   });
 
   // Acceptance 3: page n costs what page 2 costs. Uniform items make every full page hold the same items, so the

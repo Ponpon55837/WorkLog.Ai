@@ -48,5 +48,7 @@ export const reportPresentationExportQuerySchema = reportPresentationQuerySchema
   .extend({
     revision: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     locale: z.enum(["zh-TW", "en-US"]).default("zh-TW"),
+    // `count` leaves every source id out, for a copy that goes to another person.
+    sources: z.enum(["count", "list"]).default("list"),
   })
   .strict();

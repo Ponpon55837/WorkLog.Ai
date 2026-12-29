@@ -15,6 +15,7 @@ import { databaseUnavailableReason } from "../../packages/storage/src/sqlite-err
 import { buildProjections } from "../helpers/build-projections.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 import { UNWRITABLE } from "../helpers/unwritable.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -67,11 +68,13 @@ function reviewed(files: number) {
     });
   };
   const submit = () =>
-    store.submitAgentReviewVerdicts({
-      requestId,
-      idempotencyKey: "verdict",
-      verdicts: [{ itemKind: "knowledge", itemId, verdict: "confirm", reason: "Still true of the orchard." }],
-    });
+    store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId,
+        idempotencyKey: "verdict",
+        verdicts: [{ itemKind: "knowledge", itemId, verdict: "confirm", reason: "Still true of the orchard." }],
+      }),
+    );
   return { db, commit, submit };
 }
 

@@ -186,3 +186,5 @@ export {
   type ReadProbeTotals,
 } from "./query/read-probe.js";
 export { SessionContentTimeError } from "./session-content-time.js";
+export { StoredValueTooLargeError } from "./stored-value-limits.js";
+export type { ProjectDataOversize } from "./project-data-oversize.js";

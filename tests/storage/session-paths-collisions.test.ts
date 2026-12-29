@@ -49,7 +49,7 @@ describe("a reader of the path projection", () => {
       // The product's hash takes in the project, so only a collision gives two projects one.
       const planted = "UPDATE session_paths SET key_hash = (SELECT MAX(key_hash) FROM session_paths WHERE project = ?)";
       db.prepare(planted).run(db.prepare("SELECT walk_seq FROM projects WHERE id = ?").get(left!.id)!.walk_seq!);
-      const idsOf = (rows: ReadonlyArray<{ id: string }> = []) => rows.map(({ id }) => id).sort();
+      const idsOf = (rows: ReadonlyArray<{ id?: string }> = []) => rows.map(({ id }) => id).sort();
       for (const match of ["key", "exact"] as const) {
         const history = store.getFileHistory({ projectRoot: left!.root, paths: ["src/a.ts"], match });
         if (history.outcome !== "file_history") throw new Error(history.outcome);

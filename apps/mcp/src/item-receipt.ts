@@ -1,4 +1,9 @@
-import { KNOWLEDGE_STATUSES, KNOWLEDGE_WARNING_CODES } from "@work-intelligence/core";
+import {
+  KNOWLEDGE_STATUSES,
+  KNOWLEDGE_VERDICT_REFUSALS,
+  KNOWLEDGE_WARNING_CODES,
+  type KnowledgeVerdictRefusedResult,
+} from "@work-intelligence/core";
 import type { WorkIntelligenceStore } from "@work-intelligence/storage";
 import {
   NOT_FOUND,
@@ -186,12 +191,31 @@ const WRITTEN_KNOWLEDGE = {
     forked: TRUE,
   },
   warnings: subsetOf(...KNOWLEDGE_WARNING_CODES),
-  appliesToBreadth: { share: SHARE, sessions: COUNT, truncated: BOOL, broad: BOOL },
+  appliesToBreadth: { share: SHARE, sessions: COUNT, windowLimit: COUNT, broad: BOOL },
   redactions: REDACTIONS,
   server: SERVER,
 } as const satisfies Shape;
 
+const VERDICT_REFUSED = {
+  outcome: oneOf("rejected"),
+  reason: oneOf(...KNOWLEDGE_VERDICT_REFUSALS),
+  knowledgeId: ID,
+  fix: { width: 400 },
+  server: SERVER,
+} as const satisfies Shape;
+
+function verdictRefusedReceipt(result: KnowledgeVerdictRefusedResult, around: ReceiptSurroundings) {
+  const receipt = new Receipt(VERDICT_REFUSED);
+  receipt.put("outcome", result.outcome);
+  receipt.put("reason", result.reason);
+  receipt.put("knowledgeId", within(result.knowledgeId, ID));
+  receipt.put("fix", result.fix);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
 const RECORD_KNOWLEDGE_SHAPES = {
+  rejected: VERDICT_REFUSED,
   knowledge_recorded: { outcome: oneOf("knowledge_recorded"), duplicate: BOOL, ...WRITTEN_KNOWLEDGE },
   idempotency_conflict: codeOnly("idempotency_conflict"),
   not_found: NOT_FOUND,
@@ -203,10 +227,18 @@ const UPDATE_KNOWLEDGE_SHAPES = {
   rejected: {
     outcome: oneOf("rejected"),
     reason: oneOf(
-      ...everyCode<Extract<UpdateKnowledgeResult, { outcome: "rejected" }>["reason"]>({ superseded_by_active: true }),
+      ...everyCode<Extract<UpdateKnowledgeResult, { outcome: "rejected" }>["reason"]>({
+        superseded_by_active: true,
+        review_needed: true,
+        read_again: true,
+        person_only: true,
+        overturned_by_person: true,
+      }),
     ),
     successorId: ID,
     successorIdOmitted: TOO_WIDE,
+    knowledgeId: ID,
+    fix: VERDICT_REFUSED.fix,
     server: SERVER,
   },
   not_found: NOT_FOUND,
@@ -236,7 +268,7 @@ function putWrittenKnowledge(
   if (breadth) {
     receipt.put("appliesToBreadth.share", breadth.share);
     receipt.put("appliesToBreadth.sessions", count(breadth.sessions));
-    receipt.put("appliesToBreadth.truncated", breadth.truncated);
+    receipt.put("appliesToBreadth.windowLimit", count(breadth.windowLimit));
     receipt.put("appliesToBreadth.broad", breadth.broad);
   }
   putRedactions(receipt, result.redactions);
@@ -251,6 +283,7 @@ export function toKnowledgeRecordReceipt(
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
   if (result.outcome === "idempotency_conflict") return codeReceipt(result.outcome, around);
+  if (result.outcome === "rejected") return verdictRefusedReceipt(result, around);
   const receipt = new Receipt(RECORD_KNOWLEDGE_SHAPES.knowledge_recorded);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
@@ -267,6 +300,7 @@ export function toKnowledgeUpdateReceipt(
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
   if (result.outcome === "rejected") {
+    if ("fix" in result) return verdictRefusedReceipt(result, around);
     const receipt = new Receipt(UPDATE_KNOWLEDGE_SHAPES.rejected);
     const successorId = within(result.successorId, ID);
     receipt.put("outcome", result.outcome);

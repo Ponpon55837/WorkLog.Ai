@@ -83,7 +83,7 @@ describe("Knowledge staleness flags with direct and area labels", () => {
         paths: ["src/hive/one.ts"],
         sessionCount: 1,
         reason: "applies_to_changed",
-        appliesToBreadth: { share: 1, sessions: 1 },
+        appliesToBreadth: { share: 1, sessions: 1, windowLimit: 200 },
       },
       broadChangesSince: undefined,
     });
@@ -103,7 +103,7 @@ describe("Knowledge staleness flags with direct and area labels", () => {
         paths: ["src/shed/roof.ts"],
         sessionCount: 1,
         reason: "applies_to_changed",
-        appliesToBreadth: { share: 1, sessions: 1 },
+        appliesToBreadth: { share: 1, sessions: 1, windowLimit: 200 },
       },
       broadChangesSince: undefined,
     });
@@ -124,7 +124,7 @@ describe("Knowledge staleness flags with direct and area labels", () => {
         sessionCount: 3,
         reason: "broad_applies_to",
         paths: ["src/wide/c.ts"],
-        appliesToBreadth: { share: 0.3, sessions: 10 },
+        appliesToBreadth: { share: 0.3, sessions: 10, windowLimit: 200 },
       },
     });
     expect(item.possiblyStale).toMatchObject({ directSessions: 1, areaSessions: 2 });
@@ -148,7 +148,7 @@ describe("Knowledge staleness flags with direct and area labels", () => {
         paths: ["src/mixed/another.ts"],
         sessionCount: 3,
         reason: "applies_to_changed",
-        appliesToBreadth: { share: 0.75, sessions: 4 },
+        appliesToBreadth: { share: 0.75, sessions: 4, windowLimit: 200 },
       },
       broadChangesSince: 1,
     });

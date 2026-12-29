@@ -6,9 +6,10 @@ import {
 } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
 import { forkMarks } from "./knowledge-forks.js";
-import { windowHit } from "./query/scan-window.js";
+import { windowScan } from "./query/scan-window.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { tokenize } from "./search-text.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface OverlapCandidate {
   title: string;
@@ -30,11 +31,36 @@ type ExistingRow = {
   status: "active" | "archived" | "proposed" | "rejected";
 };
 
+type ComparedRow = ExistingRow & { bytes: number };
+
 type Tokens = { title: Set<string>; text: Set<string> };
+
+/** The submitted candidates by token: which of them hold it in their title, and which anywhere. */
+interface CandidateIndex {
+  readonly sizes: ReadonlyArray<{ title: number; text: number }>;
+  readonly title: ReadonlyMap<string, readonly number[]>;
+  readonly text: ReadonlyMap<string, readonly number[]>;
+}
+
+interface ScoredRow {
+  readonly row: ExistingRow;
+  readonly score: number;
+}
+
+/** The records of one type and status that a submission compares with, newest first in the order of an index. */
+interface ScopeRead {
+  /** SELECT columns of `ExistingRow` in this read. */
+  readonly columns: string;
+  readonly from: string;
+  readonly order: string;
+  /** The record's alias. */
+  readonly record: string;
+  readonly parameters: (scope: OverlapScope) => string[];
+}
 
 export interface CandidateOverlaps {
   overlaps: KnowledgeCandidateOverlap[][];
-  /** Partial when either newest-1,000 read had more rows: an older record was never compared (#551). */
+  /** Partial only when the records in scope are over the byte budget: the rest were never compared. */
   scan: ScanCompleteness;
 }
 
@@ -48,13 +74,41 @@ export const KNOWLEDGE_OVERLAP_THRESHOLD = 0.3;
 const OVERLAPS_PER_CANDIDATE = 3;
 const OVERLAP_TITLE_CHARS = 120;
 const OVERLAP_BODY_CHARS = 4_000;
-const OVERLAP_SCAN_LIMIT = 1_000;
+/** More than 10,000 records of the greatest size a write takes, so only an extraordinary project meets it. */
+const OVERLAP_BYTE_BUDGET = 134_217_728;
+/** The scope that leaves out none of a project's records: no request has this id, and no stamp sorts after this one. */
+const EVERY_RECORD = { requestId: "", createdAtOrBefore: "\u{10ffff}" } as const;
 export const OVERLAP_WINDOW_ID = "candidates.overlap";
-const KNOWLEDGE_SCOPE_SQL = `FROM knowledge k
-  WHERE k.project_id = ? AND k.status IN ('active', 'archived') AND k.created_at <= ?
-    AND NOT EXISTS (SELECT 1 FROM knowledge_candidates c WHERE c.request_id = ? AND c.knowledge_id = k.id)`;
-const CANDIDATE_SCOPE_SQL = `FROM knowledge_candidates
-  WHERE project_id = ? AND status IN ('proposed', 'rejected') AND request_id <> ? AND created_at <= ?`;
+
+function knowledgeRead(status: "active" | "archived"): ScopeRead {
+  return {
+    columns: "'knowledge' AS type, k.id, k.title, k.body, k.status",
+    from: `${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
+      WHERE k.project_id = ? AND k.status = '${status}' AND k.created_at <= ?
+        AND NOT EXISTS (SELECT 1 FROM knowledge_candidates c WHERE c.request_id = ? AND c.knowledge_id = k.id)`,
+    order: "k.updated_at DESC, k.walk_seq DESC",
+    record: "k",
+    parameters: ({ projectId, requestId, createdAtOrBefore }) => [projectId, createdAtOrBefore, requestId],
+  };
+}
+
+function candidateRead(status: "proposed" | "rejected"): ScopeRead {
+  return {
+    columns: "'candidate' AS type, c.id, c.title, c.body, c.status",
+    from: `${throughIndex("idx_knowledge_candidates_project_status", "c")}
+      WHERE c.project_id = ? AND c.status = '${status}' AND c.created_at <= ? AND c.request_id <> ?`,
+    order: "c.created_at DESC, c.walk_seq DESC",
+    record: "c",
+    parameters: ({ projectId, requestId, createdAtOrBefore }) => [projectId, createdAtOrBefore, requestId],
+  };
+}
+
+const SCOPE_READS: readonly ScopeRead[] = [
+  knowledgeRead("active"),
+  knowledgeRead("archived"),
+  candidateRead("proposed"),
+  candidateRead("rejected"),
+];
 /** The primary-key index each overlapped record's title is read through. */
 const TITLE_INDEXES = {
   knowledge: "sqlite_autoindex_knowledge_1",
@@ -68,94 +122,165 @@ function tokensOf(title: string, body: string): Tokens {
   return { title: titleTokens, text };
 }
 
-function overlapCoefficient(left: Set<string>, right: Set<string>): number {
-  if (left.size === 0 || right.size === 0) return 0;
-  const [small, large] = left.size <= right.size ? [left, right] : [right, left];
-  let shared = 0;
-  for (const token of small) if (large.has(token)) shared += 1;
-  return shared / small.size;
-}
-
 function relationFor(status: ExistingRow["status"]): KnowledgeCandidateOverlap["relation"] {
   if (status === "archived") return "overlaps_archived";
   if (status === "rejected") return "overlaps_rejected";
   return "possible_duplicate";
 }
 
-function scanOf(cut: boolean): ScanCompleteness {
-  return cut ? windowHit(OVERLAP_WINDOW_ID, OVERLAP_SCAN_LIMIT, OVERLAP_SCAN_LIMIT) : COMPLETE;
+/**
+ * What comparing a record costs: the bytes of its title and of the part of its body that is compared (a UTF-16 unit is
+ * at most three bytes), from the row's header, without reading the text.
+ */
+function comparedBytesSql(record: string): string {
+  return `octet_length(${record}.title) + min(octet_length(${record}.body), ${3 * OVERLAP_BODY_CHARS})`;
+}
+
+function scanOf(bytes: number, budget: number): ScanCompleteness {
+  return windowScan(OVERLAP_WINDOW_ID, bytes, budget, "work_budget");
 }
 
 /** Whether a comparison in this scope would leave today's records unread, without reading them; for overlaps stored earlier. */
-export function overlapScanOf(db: DatabaseSync, scope: OverlapScope): ScanCompleteness {
-  const beyond = (sql: string, ...parameters: string[]) =>
-    (
-      db
-        .prepare(`SELECT COUNT(*) AS count FROM (SELECT 1 ${sql} LIMIT ?)`)
-        .get(...parameters, OVERLAP_SCAN_LIMIT + 1) as {
-        count: number;
-      }
-    ).count > OVERLAP_SCAN_LIMIT;
+export function overlapScanOf(db: DatabaseSync, scope: OverlapScope, budget = OVERLAP_BYTE_BUDGET): ScanCompleteness {
+  const bytes = SCOPE_READS.map(({ from, record, parameters }) => {
+    const total = db
+      .prepare(`SELECT COALESCE(SUM(${comparedBytesSql(record)}), 0) AS bytes FROM ${from}`)
+      .get(...parameters(scope)) as { bytes: number };
+    return total.bytes;
+  });
   return scanOf(
-    beyond(KNOWLEDGE_SCOPE_SQL, scope.projectId, scope.createdAtOrBefore, scope.requestId) ||
-      beyond(CANDIDATE_SCOPE_SQL, scope.projectId, scope.requestId, scope.createdAtOrBefore),
+    bytes.reduce((sum, own) => sum + own, 0),
+    budget,
   );
 }
 
-/** The scan of several stored comparisons, one per distinct scope. */
+/**
+ * The scan of several stored comparisons, one per distinct scope. Every scope is part of its project, so a project
+ * within the budget answers for all of its scopes with one read.
+ */
 export function overlapScansOf(db: DatabaseSync, scopes: readonly OverlapScope[]): ScanCompleteness[] {
   const seen = new Set<string>();
+  const wholeProjects = new Map<string, ScanCompleteness>();
   return scopes.flatMap((scope) => {
     const key = JSON.stringify([scope.projectId, scope.requestId, scope.createdAtOrBefore]);
     if (seen.has(key)) return [];
     seen.add(key);
-    return [overlapScanOf(db, scope)];
+    if (!wholeProjects.has(scope.projectId))
+      wholeProjects.set(scope.projectId, overlapScanOf(db, { ...scope, ...EVERY_RECORD }));
+    const whole = wholeProjects.get(scope.projectId)!;
+    return [whole.state === "complete" ? whole : overlapScanOf(db, scope)];
   });
 }
 
+function indexCandidates(candidates: readonly OverlapCandidate[]): CandidateIndex {
+  const index = { title: new Map<string, number[]>(), text: new Map<string, number[]>() };
+  const sizes = candidates.map((candidate, position) => {
+    const tokens = tokensOf(candidate.title, candidate.body);
+    for (const field of ["title", "text"] as const) {
+      for (const token of tokens[field]) {
+        const holders = index[field].get(token);
+        if (holders) holders.push(position);
+        else index[field].set(token, [position]);
+      }
+    }
+    return { title: tokens.title.size, text: tokens.text.size };
+  });
+  return { sizes, ...index };
+}
+
+/** How many of `tokens` each candidate holds. */
+function sharedWithEach(
+  tokens: ReadonlySet<string>,
+  holders: ReadonlyMap<string, readonly number[]>,
+  candidates: number,
+): number[] {
+  const shared = new Array<number>(candidates).fill(0);
+  for (const token of tokens) for (const position of holders.get(token) ?? []) shared[position]! += 1;
+  return shared;
+}
+
+/** The overlap coefficient of two token sets: |A ∩ B| / min(|A|, |B|), 0 when one is empty. */
+function overlapCoefficient(shared: number, left: number, right: number): number {
+  return shared === 0 ? 0 : shared / Math.min(left, right);
+}
+
+/** Every record in scope, newest first in each status, until the budget would be passed; `bytes` is then over it. */
+function* recordsInScope(
+  db: DatabaseSync,
+  scope: OverlapScope,
+  budget: number,
+): Generator<ExistingRow, number, undefined> {
+  let bytes = 0;
+  for (const { columns, from, order, record, parameters } of SCOPE_READS) {
+    const rows = db
+      .prepare(`SELECT ${columns}, ${comparedBytesSql(record)} AS bytes FROM ${from} ORDER BY ${order}`)
+      .iterate(...parameters(scope)) as Iterable<ComparedRow>;
+    for (const row of rows) {
+      bytes += row.bytes;
+      if (bytes > budget) return bytes;
+      yield row;
+    }
+  }
+  return bytes;
+}
+
+/** The best `OVERLAPS_PER_CANDIDATE` of what each candidate was offered, by score, then id. */
+function keepBest(best: ScoredRow[], offered: ScoredRow): void {
+  best.push(offered);
+  best.sort((left, right) => right.score - left.score || left.row.id.localeCompare(right.row.id));
+  best.length = Math.min(best.length, OVERLAPS_PER_CANDIDATE);
+}
+
+/**
+ * The records each candidate overlaps, among every record in scope. Term-at-a-time counting over an inverted index of
+ * the candidates: each record is read and split into words once, whatever the number of candidates, and is let go
+ * before the next, so the memory is that of one record. Cost: the records' compared text, and their words the
+ * candidates hold.
+ */
 export function findKnowledgeCandidateOverlaps(
   db: DatabaseSync,
   scope: OverlapScope,
   candidates: readonly OverlapCandidate[],
+  budget = OVERLAP_BYTE_BUDGET,
 ): CandidateOverlaps {
   if (candidates.length === 0) return { overlaps: [], scan: COMPLETE };
-  // Each read binds LIMIT + 1: the extra row is never compared, it only shows that the window cut.
-  const knowledgeRows = db
-    .prepare(
-      `SELECT 'knowledge' AS type, k.id, k.title, k.body, k.status ${KNOWLEDGE_SCOPE_SQL}
-              ORDER BY k.updated_at DESC, k.id ASC LIMIT ?`,
-    )
-    .all(scope.projectId, scope.createdAtOrBefore, scope.requestId, OVERLAP_SCAN_LIMIT + 1) as ExistingRow[];
-  const candidateRows = db
-    .prepare(
-      `SELECT 'candidate' AS type, id, title, body, status ${CANDIDATE_SCOPE_SQL}
-              ORDER BY created_at DESC, id ASC LIMIT ?`,
-    )
-    .all(scope.projectId, scope.requestId, scope.createdAtOrBefore, OVERLAP_SCAN_LIMIT + 1) as ExistingRow[];
-  const cut = knowledgeRows.length > OVERLAP_SCAN_LIMIT || candidateRows.length > OVERLAP_SCAN_LIMIT;
-  const rows = [...knowledgeRows.slice(0, OVERLAP_SCAN_LIMIT), ...candidateRows.slice(0, OVERLAP_SCAN_LIMIT)];
-  const existing = rows.map((row) => ({ row, tokens: tokensOf(row.title, row.body) }));
-  const overlaps: KnowledgeCandidateOverlap[][] = candidates.map((candidate) => {
-    const tokens = tokensOf(candidate.title, candidate.body);
-    return existing
-      .flatMap(({ row, tokens: other }) => {
-        // Titles and bodies weigh the same: titles alone tie unrelated items that share a module name.
-        const score =
-          0.5 * overlapCoefficient(tokens.title, other.title) + 0.5 * overlapCoefficient(tokens.text, other.text);
-        return score >= KNOWLEDGE_OVERLAP_THRESHOLD ? [{ row, score }] : [];
-      })
-      .sort((left, right) => right.score - left.score || left.row.id.localeCompare(right.row.id))
-      .slice(0, OVERLAPS_PER_CANDIDATE)
-      .map(({ row, score }) => ({
-        relation: relationFor(row.status),
-        type: row.type,
-        id: row.id,
-        title: truncateText(row.title, OVERLAP_TITLE_CHARS),
-        status: row.status,
-        score: Math.round(score * 100) / 100,
-      }));
+  const index = indexCandidates(candidates);
+  const best = candidates.map((): ScoredRow[] => []);
+  const compare = (row: ExistingRow): void => {
+    const tokens = tokensOf(row.title, row.body);
+    const titles = sharedWithEach(tokens.title, index.title, candidates.length);
+    const texts = sharedWithEach(tokens.text, index.text, candidates.length);
+    for (const [position, { title, text }] of index.sizes.entries()) {
+      // Titles and bodies weigh the same: titles alone tie unrelated items that share a module name.
+      const score =
+        0.5 * overlapCoefficient(titles[position]!, title, tokens.title.size) +
+        0.5 * overlapCoefficient(texts[position]!, text, tokens.text.size);
+      if (score >= KNOWLEDGE_OVERLAP_THRESHOLD) keepBest(best[position]!, { row, score });
+    }
+  };
+  return runReadTransaction(db, () => {
+    const records = recordsInScope(db, scope, budget);
+    let next = records.next();
+    for (; !next.done; next = records.next()) compare(next.value);
+    return {
+      overlaps: withForks(
+        db,
+        best.map((rows) => rows.map(toOverlap)),
+      ),
+      scan: scanOf(next.value, budget),
+    };
   });
-  return { overlaps: withForks(db, overlaps), scan: scanOf(cut) };
+}
+
+function toOverlap({ row, score }: ScoredRow): KnowledgeCandidateOverlap {
+  return {
+    relation: relationFor(row.status),
+    type: row.type,
+    id: row.id,
+    title: truncateText(row.title, OVERLAP_TITLE_CHARS),
+    status: row.status,
+    score: Math.round(score * 100) / 100,
+  };
 }
 
 /** Marks the Knowledge on an undecided fork as it is now, in one read for every list. */

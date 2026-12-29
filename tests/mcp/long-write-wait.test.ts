@@ -13,6 +13,7 @@ import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.
 import { LongWriteWorld } from "../helpers/long-write.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { inspectDatabase, StdioJsonRpcClient } from "../helpers/old-writer-barrier.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const worlds: LongWriteWorld[] = [];
 
@@ -150,9 +151,11 @@ describe("an MCP process and another process's long write", () => {
     if (requested.outcome !== "agent_review_request") throw new Error(requested.outcome);
     const submit = (index: number) =>
       call("work_write_overwrite", "work_submit_agent_review_verdicts", {
-        requestId: requested.request.id,
-        idempotencyKey: `verdict-${index}`,
-        verdicts: [{ itemKind: "knowledge", itemId: itemIds[index], verdict: "confirm", reason: "Seen." }],
+        ...asRead(store, {
+          requestId: requested.request.id,
+          idempotencyKey: `verdict-${index}`,
+          verdicts: [{ itemKind: "knowledge", itemId: itemIds[index]!, verdict: "confirm", reason: "Seen." }],
+        }),
       });
     expect(await submit(0)).toContain("agent_review_verdicts_submitted");
     const enter = store.enterWrite.bind(store);
@@ -175,10 +178,8 @@ describe("an MCP process and another process's long write", () => {
     holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
     const started = performance.now();
     const access = new McpStoreAccess(databasePath, (opening) => new WorkIntelligenceStore(databasePath, opening));
-    expect(performance.now() - started).toBeLessThan(ANSWERS_WITHIN_MS);
-    expect(access.startupFailure?.code).toBe("DATABASE_BUSY");
-
     const { client, call } = await connect(access);
+    expect(performance.now() - started).toBeLessThan(ANSWERS_WITHIN_MS);
     holder.close();
     expect(await call("work_read", "work_list_sessions", { projectRoot: tmpdir() })).not.toContain("DATABASE_BUSY");
     await client.close();

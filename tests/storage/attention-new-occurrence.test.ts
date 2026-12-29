@@ -11,6 +11,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { shownReminders } from "../helpers/attention-pages.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; db: DatabaseSync; root: string }> = [];
 
@@ -73,11 +74,13 @@ function setup() {
     const opened = store.requestAgentReview({ projectRoot, idempotencyKey: key });
     if (opened.outcome !== "agent_review_request") throw new Error(opened.outcome);
     store.getAgentReviewContext({ requestId: opened.request.id });
-    const sent = store.submitAgentReviewVerdicts({
-      requestId: opened.request.id,
-      idempotencyKey: key,
-      verdicts: [{ itemKind, itemId, verdict: "confirm", reason: "Fictional." }],
-    });
+    const sent = store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId: opened.request.id,
+        idempotencyKey: key,
+        verdicts: [{ itemKind, itemId, verdict: "confirm", reason: "Fictional." }],
+      }),
+    );
     expect(sent).toMatchObject({ outcome: "agent_review_verdicts_submitted" });
     expect(item(itemKind)).toBeUndefined();
     expect(overturnAsListed(store, db, { projectRoot, itemKind, itemId })).toMatchObject({

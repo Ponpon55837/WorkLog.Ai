@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentReviewContext,
   AgentReviewRequest,
-  AgentReviewVerdict,
   FinalizeSessionInput,
   KnowledgeRecord,
   OverturnAgentReviewResult,
@@ -26,6 +25,7 @@ import { holdClock } from "../helpers/held-clock.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { shownReminders } from "../helpers/attention-pages.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { asRead, type UnreadVerdict } from "../helpers/submit-as-read.js";
 
 const REPOSITORY = resolve(import.meta.dirname, "../..");
 const stores: WorkIntelligenceStore[] = [];
@@ -109,11 +109,11 @@ function setup(database = ":memory:") {
   };
   const submit = (
     requestId: string,
-    verdicts: AgentReviewVerdict[],
+    verdicts: UnreadVerdict[],
     key = "submit-1",
   ): Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }> => {
     tick();
-    const result = store.submitAgentReviewVerdicts({ requestId, idempotencyKey: key, verdicts });
+    const result = store.submitAgentReviewVerdicts(asRead(store, { requestId, idempotencyKey: key, verdicts }));
     if (result.outcome !== "agent_review_verdicts_submitted") throw new Error(`Got ${result.outcome}.`);
     return result;
   };
@@ -156,7 +156,7 @@ function verdict(
   itemId: string,
   kind: "confirm" | "archive" | "supersede",
   extra: { knowledge?: { title: string; body: string } } = {},
-): AgentReviewVerdict {
+): UnreadVerdict {
   return { itemKind: "knowledge", itemId, verdict: kind, reason: `Fictional reason to ${kind}.`, ...extra };
 }
 
@@ -794,11 +794,13 @@ describe("Evidence that arrives while a Knowledge item is under review", () => {
       const request = reviewed.open();
       const release = hold(reviewed);
       const send = () =>
-        reviewed.store.submitAgentReviewVerdicts({
-          requestId: request.id,
-          idempotencyKey: "submit-1",
-          verdicts: [verdict(reviewed.id, "confirm")],
-        });
+        reviewed.store.submitAgentReviewVerdicts(
+          asRead(reviewed.store, {
+            requestId: request.id,
+            idempotencyKey: "submit-1",
+            verdicts: [verdict(reviewed.id, "confirm")],
+          }),
+        );
       const stored = () =>
         reviewed.db.prepare("SELECT COUNT(*) AS count FROM agent_review_submissions").get() as { count: number };
       expect(send()).toEqual({
@@ -833,7 +835,7 @@ describe("Overturning Agent verdicts on Knowledge", () => {
     const fixture = setup();
     const id = fixture.record("hives", ["src/hives/**"]);
     fixture.tick();
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true }, "user");
     const confirmedByPerson = fixture.read(id).lastConfirmedAt;
     fixture.finalize("later", ["src/hives/one.ts"]);
     const before = fixture.read(id);
@@ -894,7 +896,7 @@ describe("Overturning Agent verdicts on Knowledge", () => {
     const id = staleKnowledge(fixture, "hives");
     fixture.submit(fixture.open().id, [verdict(id, "confirm")]);
     fixture.tick();
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true }, "user");
     const confirmedByPerson = fixture.read(id);
 
     expect(fixture.overturn(id)).toMatchObject({ reviewedKnowledge: { action: "unchanged", knowledge: { id } } });
@@ -909,7 +911,7 @@ describe("Overturning Agent verdicts on Knowledge", () => {
     const fixture = setup();
     const id = staleKnowledge(fixture, "hives");
     fixture.submit(fixture.open().id, [verdict(id, "confirm")]);
-    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: id, confirm: true }, "user");
     const confirmedByPerson = fixture.read(id);
 
     expect(fixture.overturn(id)).toMatchObject({ reviewedKnowledge: { action: "unchanged" } });

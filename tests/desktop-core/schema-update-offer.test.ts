@@ -94,6 +94,16 @@ describe("the text of a stopped update", () => {
     expect(upgraded.hint).not.toContain("not changed");
   });
 
+  it("says a kept backup is used again by the next update, in both languages (#676)", () => {
+    const failure = { code: "DB_DISK_FULL", upgrade: { database: "unchanged", backup: "kept" } } as const;
+    expect(errorMessageFor(zh, failure).hint).toContain("同樣的資料再更新時會沿用這一份，不會多留一份");
+    expect(errorMessageFor(zh, failure).hint).toContain("更新前會先寫一份備份");
+    expect(errorMessageFor(en, failure).hint).toContain(
+      "An update of the same data uses it again and keeps no extra one",
+    );
+    expect(errorMessageFor(en, failure).hint).toContain("The update first writes a backup");
+  });
+
   it("reads a code without facts as unconfirmed", () => {
     const message = errorMessageFor(zh, "DB_DISK_FULL");
     expect(message).toMatchObject({ title: "磁碟空間不夠，無法確認資料庫更新是否已還原", offer: "retry" });

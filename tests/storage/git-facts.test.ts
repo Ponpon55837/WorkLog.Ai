@@ -388,11 +388,11 @@ describe("write entry points", () => {
     const { root, store, finalize, stored } = setup();
     const head = git(root, "rev-parse", "HEAD");
     const sent = { branch: "main", commitSha: head.slice(0, 8) };
-    const sessions = (store as unknown as { sessions: { storedCallOf: (...args: unknown[]) => unknown } }).sessions;
-    const original = sessions.storedCallOf.bind(sessions);
+    const seam = store as unknown as { callWrites: (...args: unknown[]) => unknown };
+    const original = seam.callWrites.bind(store);
     let raced: ReturnType<typeof finalize> | undefined;
     let asked = false;
-    sessions.storedCallOf = (...args: unknown[]) => {
+    seam.callWrites = (...args: unknown[]) => {
       const seen = original(...args);
       if (!asked) {
         asked = true;

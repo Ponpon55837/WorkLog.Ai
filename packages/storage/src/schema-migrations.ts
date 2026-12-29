@@ -297,11 +297,11 @@ type ColumnClass = "value" | "presence" | "other" | "local";
 type ColumnClasses = Readonly<Record<string, ColumnClass>>;
 
 /**
- * The class of every column of `sessions` at migration 77, from which the `content_seq` condition is generated. Frozen:
- * a column added or reclassified later is a new migration with a new constant.
+ * The class of every column of `sessions`, from which the `content_seq` condition is generated. Frozen: a column added
+ * later is a new entry and a migration that makes the triggers again, one reclassified later needs a constant of its own.
  * @internal test-only (the tests hold it to the table's columns)
  */
-export const MIGRATION_77_SESSION_CLASSES = {
+export const SESSION_COLUMN_CLASSES = {
   id: "other",
   project_id: "other",
   external_session_id: "other",
@@ -334,6 +334,8 @@ export const MIGRATION_77_SESSION_CLASSES = {
   walk_seq: "local",
   change_seq: "local",
   content_seq: "local",
+  // Migration 93; a table without the column gives the condition it had.
+  first_idempotency_key: "local",
 } as const satisfies ColumnClasses;
 
 /**
@@ -738,7 +740,7 @@ export function changeTriggersSql(db: DatabaseSync, map: Readonly<Record<string,
         (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(({ name }) => name),
       );
       const stamps = (Object.keys(STAMP_COLUMNS) as StampColumn[]).filter((column) => present.has(column));
-      const content = table === "sessions" ? MIGRATION_77_SESSION_CLASSES : undefined;
+      const content = table === "sessions" ? SESSION_COLUMN_CLASSES : undefined;
       return stampedTableSql(db, { table, stamps, previous: stamps, changes, content });
     })
     .join("\n");
@@ -3041,7 +3043,7 @@ const MIGRATIONS: SchemaMigration[] = [
       stamps: ["walk_seq", "change_seq", "content_seq"],
       previous: ["walk_seq", "change_seq"],
       changes: MIGRATION_76_CHANGES.sessions,
-      content: MIGRATION_77_SESSION_CLASSES,
+      content: SESSION_COLUMN_CLASSES,
     })}
       CREATE INDEX idx_sessions_walk_place ON sessions(walk_seq, voided_at, project_id, completed_at, id);
       ${stampedTableSql(db, { table: "report_synthesis_requests", stamps: ["walk_seq"], previous: ["walk_seq"] })}
@@ -3389,7 +3391,43 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE status = 'active' AND convention_confirmed_at IS NOT NULL AND convention_confirmed_at <> '';
       CREATE INDEX idx_void_audit_target ON void_audit(target_id, occurred_at) WHERE target_type = 'session';`,
   },
+  {
+    version: 93,
+    name: "first-idempotency-key",
+    // The key a Session was made under on the computer it came from; its own key is then its address (`record-key.ts`).
+    before: (db) =>
+      db.exec(`ALTER TABLE sessions ADD COLUMN first_idempotency_key TEXT
+        CHECK (first_idempotency_key IS NULL OR idempotency_key = 'record:' || id)`),
+    sql: (db) => `${stampedTableSql(db, {
+      table: "sessions",
+      stamps: ["walk_seq", "change_seq", "content_seq"],
+      previous: ["walk_seq", "change_seq", "content_seq"],
+      changes: MIGRATION_85_CHANGES.sessions,
+      content: SESSION_COLUMN_CLASSES,
+    })}
+      CREATE INDEX idx_sessions_first_key ON sessions(project_id, first_idempotency_key)
+        WHERE first_idempotency_key IS NOT NULL;
+      CREATE INDEX idx_deletion_record_key ON deletion_record(key_hash) WHERE key_hash IS NOT NULL;`,
+    after: addressImportedSessions,
+  },
 ];
+
+/**
+ * A database that imported Sessions does not say which: a row without the print of its call is one of them, or was made
+ * here before calls were printed. Both take their address and keep their key beside it, so a call under that key asks
+ * once rather than writes into another computer's work. No Session came from elsewhere where no import added one.
+ */
+function addressImportedSessions(db: DatabaseSync): void {
+  const imported = db
+    .prepare("SELECT 1 FROM project_data_import_audits WHERE json_extract(additions_json, '$.sessions') > 0 LIMIT 1")
+    .get();
+  if (!imported) return;
+  // Nothing derived reads a key, and the stamps of a row say when its content changed.
+  withoutTableTriggers(db, "sessions", () =>
+    db.exec(`UPDATE sessions SET first_idempotency_key = idempotency_key, idempotency_key = 'record:' || id
+      WHERE request_fingerprint IS NULL`),
+  );
+}
 
 /** Leaves each pair of Sessions the one row `settleLinks` gives it, written under the row's own ID. */
 function settleStoredLinks(db: DatabaseSync): void {

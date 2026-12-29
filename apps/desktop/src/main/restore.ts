@@ -29,7 +29,11 @@ import {
   type RestoreToLocalResult,
   runFailureText,
 } from "@work-intelligence/desktop-core";
-import type { DatabaseInitializationErrorCode, DesktopRestoreExpectation } from "@work-intelligence/schema";
+import type {
+  DatabaseInitializationErrorCode,
+  DesktopRestoreExpectation,
+  DesktopRestoreResultMessage,
+} from "@work-intelligence/schema";
 import { bringBack, type BackendController } from "./backend.js";
 import { databaseFingerprint } from "./database-fingerprint.js";
 import type { Logger } from "./log.js";
@@ -153,6 +157,18 @@ function comparedOf(outcome: BackupCompareOutcome): Compared {
 function keptOf(child: DatabaseRestoreOutcome | undefined): { previousKeptAs?: string } {
   if (child?.outcome !== "checked" || !child.result.previousKeptAs) return {};
   return { previousKeptAs: child.result.previousKeptAs };
+}
+
+/** What a restore says of the data it put in place; the last two only when there is something to say. */
+function restoredDataOf(
+  result: DesktopRestoreResultMessage,
+): Pick<Extract<RestoreRunResult, { ok: true }>, "projects" | "sessions" | "remapped" | "foreignKeyViolations"> {
+  return {
+    projects: result.projects ?? 0,
+    sessions: result.sessions ?? 0,
+    ...(result.remappedProjects ? { remapped: result.remappedProjects } : {}),
+    ...(result.foreignKeyViolations ? { foreignKeyViolations: result.foreignKeyViolations } : {}),
+  };
 }
 
 export function createRestore(options: RestoreOptions): RestoreController {
@@ -462,9 +478,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
         ok: true,
         ...(child.result.safetyBackup ? { safetyBackup: child.result.safetyBackup } : {}),
         ...keptOf(child),
-        projects: child.result.projects ?? 0,
-        sessions: child.result.sessions ?? 0,
-        ...(child.result.remappedProjects ? { remapped: child.result.remappedProjects } : {}),
+        ...restoredDataOf(child.result),
       };
     }
     if (outcome.busy) {

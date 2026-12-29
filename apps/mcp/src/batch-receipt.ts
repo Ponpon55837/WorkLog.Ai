@@ -312,6 +312,10 @@ const KNOWLEDGE_REASONS = everyCode<
 >({
   superseded_by_active: true,
   source_voided: true,
+  review_needed: true,
+  read_again: true,
+  person_only: true,
+  overturned_by_person: true,
 });
 
 const VERDICT_REFUSALS = everyCode<AgentReviewSubmitRejectedReason>({
@@ -826,6 +830,7 @@ const HANDOFF_REASONS = {
   invalid_date: "skipped",
   already_imported: "skipped",
   changed_since_import: "skipped",
+  record_deleted: "skipped",
   unreadable: "skipped",
   not_regular_file: "skipped",
   // The preview names no such file: run it again.

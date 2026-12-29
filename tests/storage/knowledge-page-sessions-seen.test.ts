@@ -255,10 +255,10 @@ describe("sessionsSeenIn on plain reads", () => {
 
     const second = context.plain(SECOND, first.reviewToken);
 
-    expect(first.truncated).toBe(true);
+    expect(first.completeness.state).toBe("partial");
     expect(stubIds(second)).toHaveLength(first.sessions.length);
     expect(second.sessions.length).toBeGreaterThan(plainSecond.sessions.length);
-    expect(second.truncated).toBe(true);
+    expect(second.completeness.state).toBe("partial");
     expect(JSON.stringify(second.sessions).length).toBeLessThanOrEqual(CONTEXT_BUDGET);
     expect(JSON.stringify(second.sessions).length).toBeGreaterThan(CONTEXT_BUDGET - 2_000);
   });

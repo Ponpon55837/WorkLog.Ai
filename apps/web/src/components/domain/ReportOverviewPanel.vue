@@ -89,7 +89,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
           </ol>
           <div v-if="report.sessions.length > happeningLimit">
             <UiButton variant="invisible" size="sm" @click="emit('show-all')">
-              {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
+              {{ t("reports.seeAllSessionsInRaw", { length: report.totals.sessions }) }}
             </UiButton>
           </div>
         </ReportSection>

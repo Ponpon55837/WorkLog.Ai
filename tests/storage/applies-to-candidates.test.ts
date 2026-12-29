@@ -93,7 +93,7 @@ interface EntryAnswer {
   completeness: unknown;
 }
 
-const has = (items: ReadonlyArray<{ id: string }> | undefined) => (items ?? []).some((item) => item.id === OLDEST);
+const has = (items: ReadonlyArray<{ id?: string }> | undefined) => (items ?? []).some((item) => item.id === OLDEST);
 
 function recalled(f: Seeded, path: string, projectRoot?: string): EntryAnswer {
   const answer = f.store.recall({ ...(projectRoot ? { projectRoot } : {}), paths: [path], limit: 8 });

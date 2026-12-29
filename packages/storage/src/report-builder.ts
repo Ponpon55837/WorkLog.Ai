@@ -61,12 +61,9 @@ export class ReportBuilder {
       "",
     ];
 
-    const { currentPeriod, previousPeriod } = report.sessionTruncation;
-    if (currentPeriod || previousPeriod) {
-      lines.push(`## ${t("coverageHeading")}`, "");
-      if (currentPeriod) lines.push(t("currentCut"), "");
-      if (previousPeriod) lines.push(t("previousCut"), "");
-      if (currentPeriod) lines.push(t("listed", { shown: report.sessions.length, total: report.totals.sessions }), "");
+    if (report.sessionTruncation.currentPeriod) {
+      lines.push(`## ${t("coverageHeading")}`, "", t("currentCut"), "");
+      lines.push(t("listed", { shown: report.sessions.length, total: report.totals.sessions }), "");
       lines.push(t("coverageRule"), "");
     }
 
@@ -127,7 +124,7 @@ export class ReportBuilder {
       lines.push(t("noRisks"), "");
     } else {
       for (const risk of shown.risks) {
-        const sources = aside(t("riskSources", { count: risk.sourceSessionIds.length }));
+        const sources = aside(t("riskSources", { count: risk.sourceSessionCount }));
         lines.push(`- **${markdownInline(risk.label)}** — ${markdownInline(risk.detail)}${sources}`);
       }
       lines.push("");
@@ -204,12 +201,11 @@ export class ReportBuilder {
     } else {
       lines.push(
         ...markdownTable(
-          [t("project"), t("sessions"), t("events"), t("sourceSessions")],
+          [t("project"), t("sessions"), t("events")],
           report.projects.map((project) => [
             markdownInline(project.projectName),
             project.sessionCount,
             project.eventCount,
-            project.sourceSessionIds.length,
           ]),
         ),
         "",

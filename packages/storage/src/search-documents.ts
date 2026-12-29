@@ -193,6 +193,7 @@ export const SEARCH_UNINDEXED_COLUMNS: Readonly<Record<string, readonly string[]
     "sessions.project_id",
     "sessions.external_session_id",
     "sessions.idempotency_key",
+    "sessions.first_idempotency_key",
     "sessions.request_fingerprint",
     "work_events.id",
     "work_events.session_id",

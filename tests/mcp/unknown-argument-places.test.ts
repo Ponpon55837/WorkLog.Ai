@@ -9,6 +9,10 @@ const CONTRACT_INDEX_URI = "work-intelligence://agent/tool-contracts";
 const FAMILY = "work_update_session_";
 // A read takes the other key of these pairs as an alias, so sending one there is not an unknown argument.
 const READ_ALIASES = ["q", "query", "projectRoot", "projectId"];
+const CONFUSED_KEYS = [
+  ...["projectId", "sessionId", "q", "query", "id", "kind", "verdict", "page", "itemPage", "pageSize", "sessionPage"],
+  ...["evidencePage", "maxSessions", "task", "path", "mode"],
+];
 const cleanups: Array<() => Promise<void> | void> = [];
 
 type JsonSchema = { properties?: Record<string, JsonSchema>; anyOf?: JsonSchema[] };
@@ -54,10 +58,18 @@ async function connect() {
   return { operations, errorText };
 }
 
+/** Two keys a read takes for one value. */
+function pairs(one: string, other: string): boolean {
+  return READ_ALIASES.indexOf(one) >> 1 === READ_ALIASES.indexOf(other) >> 1;
+}
+
+function formErrors(text: string): string[] {
+  return (JSON.parse(text) as { details: { formErrors: string[] } }).details.formErrors;
+}
+
 /** The one sentence about `key` in an error, up to the next one or the list of accepted keys. */
 function hintFor(text: string, key: string): string | undefined {
-  const { details } = JSON.parse(text) as { details: { formErrors: string[] } };
-  const sentences = details.formErrors[0]!.split(/ (?=`\w+` is not a key here|Accepted keys:)/);
+  const sentences = formErrors(text)[0]!.split(/ (?=`\w+` is not a key here|Accepted keys:)/);
   return sentences.find((sentence) => sentence.startsWith(`\`${key}\` is not a key here`));
 }
 
@@ -169,6 +181,47 @@ describe("unknown MCP arguments", () => {
   ])("says which key %s takes instead of %s", async (operation, key, instead) => {
     const { errorText } = await connect();
     expect(await errorText(operation, { [key]: "x" })).toContain(`\`${key}\` is not a key here: use ${instead}`);
+  });
+
+  it("leaves the accepted keys out, in at most 300 characters, whenever the one key sent has a hint", async () => {
+    const { operations, errorText } = await connect();
+    let hinted = 0;
+    for (const [name, { input }] of operations) {
+      const own = propertyNames(input);
+      for (const key of CONFUSED_KEYS) {
+        const aliased = operations.get(name)!.dispatcher === "work_read" && READ_ALIASES.includes(key);
+        if (own.includes(key) || (aliased && READ_ALIASES.some((alias) => own.includes(alias) && pairs(alias, key)))) {
+          continue;
+        }
+        const [message] = formErrors(await errorText(name, { [key]: "x" }));
+        const hint = message!.includes("is not a key here");
+        expect(message!.includes("Accepted keys: "), `${name} ${key}`).toBe(!hint);
+        if (!hint) continue;
+        hinted += 1;
+        expect(message!.length, `${name} ${key}`).toBeLessThanOrEqual(300);
+      }
+    }
+    expect(hinted).toBeGreaterThan(100);
+  });
+
+  it("lists the accepted keys when one of several keys has no hint", async () => {
+    const { errorText } = await connect();
+    const [both] = formErrors(await errorText("work_recall", { task: "x", path: "y" }));
+    expect(both).toContain("`task` is not a key here: use `q`. `path` is not a key here: use `paths`.");
+    expect(both).not.toContain("Accepted keys");
+    const [mixed] = formErrors(await errorText("work_recall", { task: "x", fictionalKey: 1 }));
+    expect(mixed).toMatch(/`task` is not a key here: use `q`\. Accepted keys: q, paths, projectRoot/);
+  });
+
+  it("names no key for a Session's id where the operation takes none", async () => {
+    const { errorText } = await connect();
+    const text = await errorText("work_get_file_history", {
+      projectRoot: PROJECT_ROOT,
+      paths: ["a.ts"],
+      sessionId: "x",
+    });
+    expect(text).not.toContain("is not a key here");
+    expect(text).toContain("Accepted keys: ");
   });
 
   it("only lists the accepted keys for a key nothing takes", async () => {

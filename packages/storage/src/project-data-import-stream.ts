@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { closeSync, openSync, readSync } from "node:fs";
 import {
+  MAX_PROJECT_DATA_ROW_BYTES,
   PROJECT_DATA_TABLES,
   type ProjectDataImportInput,
   type ProjectDataRow,
@@ -21,7 +22,7 @@ import {
   type ProjectDataRowChecker,
 } from "@work-intelligence/schema";
 import { ProjectDataSpill } from "./project-data-spill.js";
-import { importedRow, type SessionLists } from "./project-data-stored-lists.js";
+import { importedRow, projectDataRowTooLargeMessage, type SessionLists } from "./project-data-stored-lists.js";
 import { combineRedactionSummaries } from "./secret-redaction.js";
 import {
   ProjectDataTransferError,
@@ -42,8 +43,11 @@ export interface ProjectDataImportStreamOptions {
 export type ProjectDataImportSyntaxErrorKind = "invalid_json" | "row_too_large";
 
 export class ProjectDataImportSyntaxError extends Error {
-  public constructor(public readonly kind: ProjectDataImportSyntaxErrorKind) {
-    super(kind === "invalid_json" ? "Invalid JSON request body." : "匯入檔中有單筆資料過大，無法匯入。");
+  public constructor(
+    public readonly kind: ProjectDataImportSyntaxErrorKind,
+    message = "Invalid JSON request body.",
+  ) {
+    super(message);
     this.name = "ProjectDataImportSyntaxError";
   }
 }
@@ -79,7 +83,7 @@ interface Capture {
   row: boolean;
 }
 
-export const MAX_IMPORT_ROW_BYTES = 32 * 1024 * 1024;
+export const MAX_IMPORT_ROW_BYTES = MAX_PROJECT_DATA_ROW_BYTES;
 const MAX_ENVELOPE_VALUE_BYTES = 1024 * 1024;
 const READ_CHUNK_BYTES = 1024 * 1024;
 const DEFAULT_INLINE_CHARACTERS = 0;
@@ -502,7 +506,12 @@ class ProjectDataImportStreamReader {
 
   private overLimit(capture: Capture): never {
     assertImportableSchemaVersion(this.root);
-    if (capture.row) throw new ProjectDataImportSyntaxError("row_too_large");
+    const frame = this.frames.at(-1);
+    if (capture.row && frame?.kind === "rows")
+      throw new ProjectDataImportSyntaxError(
+        "row_too_large",
+        `匯入檔格式錯誤：${projectDataRowTooLargeMessage(frame.table, frame.index)}`,
+      );
     throw new ProjectDataTransferError("invalid_input", "匯入檔格式錯誤：內容結構異常或過於龐大。");
   }
 

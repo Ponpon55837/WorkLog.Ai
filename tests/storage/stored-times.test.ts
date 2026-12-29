@@ -760,12 +760,12 @@ describe("import and export of stored times (B20)", () => {
       for (const project of rest.tables.projects) delete project.status;
       return JSON.stringify(rest);
     };
-    // The keys of its requests stay with the computer that made them: a request that arrives has its id for a key.
+    // The keys of its requests stay with the computer that made them: a request that arrives has its address for a key.
     const expected = structuredClone(bundle);
     const keyed = [expected.tables.outstanding_cleanup_requests, expected.tables.agent_review_requests];
     for (const requests of keyed) {
       expect(requests).toHaveLength(1);
-      for (const request of requests!) request.idempotency_key = request.id!;
+      for (const request of requests!) request.idempotency_key = `record:${request.id}`;
     }
     for (const path of IMPORT_PATHS) {
       const target = open(join(directory, `trip-${path}.sqlite`));

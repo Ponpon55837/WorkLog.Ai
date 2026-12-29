@@ -8,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
 import { isProjectionCurrent } from "../../packages/storage/src/projector/projector.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -93,17 +94,19 @@ function setup(databaseName = ":memory:") {
     key = "submit-1",
   ): Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }> => {
     tick();
-    const result = store.submitAgentReviewVerdicts({
-      requestId,
-      idempotencyKey: key,
-      complete: true,
-      verdicts: verdicts.map(({ decisionId }) => ({
-        itemKind: "decision" as const,
-        itemId: decisionId,
-        verdict: "confirm" as const,
-        reason: "Fictional reason.",
-      })),
-    });
+    const result = store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId,
+        idempotencyKey: key,
+        complete: true,
+        verdicts: verdicts.map(({ decisionId }) => ({
+          itemKind: "decision" as const,
+          itemId: decisionId,
+          verdict: "confirm" as const,
+          reason: "Fictional reason.",
+        })),
+      }),
+    );
     if (result.outcome !== "agent_review_verdicts_submitted") throw new Error(`Got ${result.outcome}.`);
     return result;
   };
@@ -134,11 +137,13 @@ describe("Agent review completion pages", () => {
     expect(isProjectionCurrent(fixture.db, KNOWLEDGE_PAGE_STATE)).toBe(false);
 
     fixture.tick();
-    const last = fixture.store.submitAgentReviewVerdicts({
-      requestId: request.id,
-      idempotencyKey: "last",
-      verdicts: [{ itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Fictional reason." }],
-    });
+    const last = fixture.store.submitAgentReviewVerdicts(
+      asRead(fixture.store, {
+        requestId: request.id,
+        idempotencyKey: "last",
+        verdicts: [{ itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Fictional reason." }],
+      }),
+    );
     const expected = [{ slug: "operations", title: expect.any(String), reasons: ["queued_for_update"] }];
     expect(last).toMatchObject({ request: { status: "completed" }, completion: { knowledgePages: expected } });
     expect(JSON.parse(fixture.stored(request.id) ?? "null")).toEqual(expected);

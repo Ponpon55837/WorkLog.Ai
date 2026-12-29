@@ -217,6 +217,9 @@ function spanningTruth(w: World) {
       .map(({ id }) => id);
   const inPeriod = (at: string | null | undefined) => Boolean(at) && at! >= PERIOD.start && at! < PERIOD.end;
   return {
+    startedEarlier: newest(
+      (row) => Boolean(row.started_at) && row.started_at! < PERIOD.start && inPeriod(row.completed_at),
+    ),
     continuedLater: newest((row) => inPeriod(row.started_at) && row.completed_at! >= PERIOD.end),
     updatedInPeriod: newest(
       (row) =>
@@ -233,10 +236,14 @@ const near = (instant: string) => EDGES.map((ms) => new Date(Date.parse(instant)
 describe("a report's Sessions beside its period", () => {
   it("are those every row gives, at each edge of the period, a day, a minute and a length", () => {
     const w = world();
-    expect(report(w).spanning).toMatchObject({ continuedLater: [], updatedInPeriod: [] });
-    const starts = [...near(PERIOD.start), ...near(PERIOD.end), null];
-    const ends = [...near(PERIOD.end), time("2026-07-01"), time("2027-01-01")];
-    const seen = { continuedLater: 0, updatedInPeriod: 0 };
+    expect(report(w).spanning).toMatchObject({ startedEarlier: [], continuedLater: [], updatedInPeriod: [] });
+    // Before the period by an hour to half a year: short Sessions and long ones of several length classes.
+    const before = [1, 24, 25, 48, 400, 4_000].map((hours) =>
+      new Date(Date.parse(PERIOD.start) - hours * HOUR).toISOString(),
+    );
+    const starts = [...before, ...near(PERIOD.start), ...near(PERIOD.end), null];
+    const ends = [...near(PERIOD.end), time("2026-07-01"), time("2027-01-01"), ...near(PERIOD.start)];
+    const seen = { startedEarlier: 0, continuedLater: 0, updatedInPeriod: 0 };
     // Lists of 20: each part of the edges is judged on its own.
     for (const start of starts) {
       w.f.db.exec("UPDATE sessions SET voided_at = '2026-06-01T00:00:00.000Z' WHERE id LIKE 's-%'");
@@ -248,16 +255,19 @@ describe("a report's Sessions beside its period", () => {
       );
       w.add({ completed_at: ends[1]!, started_at: PERIOD.start, voided_at: ends[2]! });
       w.add({ completed_at: ends[1]!, started_at: PERIOD.start, verification_json: '{"status":"in_progress"}' });
-      const { continuedLater, updatedInPeriod } = report(w).spanning;
+      const { startedEarlier, continuedLater, updatedInPeriod } = report(w).spanning;
       const answered = {
+        startedEarlier: startedEarlier.map(({ id }) => id),
         continuedLater: continuedLater.map(({ id }) => id),
         updatedInPeriod: updatedInPeriod.map(({ id }) => id),
       };
       const expected = spanningTruth(w);
       expect(answered, String(start)).toEqual(expected);
+      seen.startedEarlier += expected.startedEarlier.length;
       seen.continuedLater += expected.continuedLater.length;
       seen.updatedInPeriod += expected.updatedInPeriod.length;
     }
+    expect(seen.startedEarlier).toBeGreaterThan(50);
     expect(seen.continuedLater).toBeGreaterThan(50);
     expect(seen.updatedInPeriod).toBeGreaterThan(50);
   });

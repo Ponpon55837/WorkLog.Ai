@@ -170,7 +170,7 @@ describe("an import and the identity of a checkout", () => {
     const older = exportSource();
     importIntoTarget(older);
     expect(facts(target, open)).toEqual(["baselineFingerprint", "segmentBase", "startSource"]);
-    finalize(target, "open", "passed", day(9));
+    finalize(target, `record:${open}`, "passed", day(9));
     handle(target).prepare("DELETE FROM work_events WHERE session_id = ?").run(open);
 
     const imported = importIntoTarget(older);

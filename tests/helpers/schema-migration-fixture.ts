@@ -4,6 +4,7 @@ import {
   applySchemaMigrations,
   changeTriggersSql,
   MIGRATION_76_CHANGES,
+  MIGRATION_85_CHANGES,
   schemaMigrationSql,
   stampedTableSql,
 } from "../../packages/storage/src/schema-migrations.js";
@@ -11,6 +12,17 @@ import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 93) {
+    // As for 71: the guard names every business column, so it goes before the column does.
+    db.exec(`DROP TRIGGER trg_stamp_sessions_alone;
+    DROP INDEX idx_sessions_first_key;
+    DROP INDEX idx_deletion_record_key;
+    ALTER TABLE sessions DROP COLUMN first_idempotency_key;
+    CREATE TRIGGER trg_stamp_sessions_alone BEFORE UPDATE OF walk_seq ON sessions BEGIN SELECT 1; END;`);
+    db.exec(changeTriggersSql(db, { sessions: MIGRATION_85_CHANGES.sessions }));
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 92) {
     db.exec(`DROP INDEX idx_sessions_updated_later;
     DROP INDEX idx_knowledge_conventions;

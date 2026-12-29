@@ -218,7 +218,7 @@ function windowCapacity(): number {
   for (let index = 0; index < 70; index += 1) finalizeIn(f.store, f.projectRoot, `probe-${index}`, at(3, 0, index));
   f.store.requestKnowledgePageUpdate({ projectRoot: f.projectRoot, slug: SLUG });
   const context = full(f.store.getKnowledgePageContext({ projectRoot: f.projectRoot, slug: SLUG }));
-  expect(context.truncated).toBe(true);
+  expect(context.completeness.state).toBe("partial");
   return context.sessions.length;
 }
 
@@ -238,7 +238,7 @@ describe("a full read of a written page moves the position only past what it del
 
       w.request();
       const context = readFull(w.read);
-      expect(context.truncated).toBe(true);
+      expect(context.completeness.state).toBe("partial");
       const shown = new Set(context.sessions.map((session) => session.id));
       expect(shown.size).toBeLessThan(70);
       w.save(context.reviewToken);
@@ -492,7 +492,7 @@ describe("a full read of a written page moves the position only past what it del
       created.push(finalizeIn(f.store, f.projectRoot, `n-${index}`, at(13, 0, index)));
     f.store.requestKnowledgePageUpdate({ projectRoot: f.projectRoot, slug: SLUG });
     const context = full(f.store.getKnowledgePageContext({ projectRoot: f.projectRoot, slug: SLUG }));
-    expect(context.truncated).toBe(true);
+    expect(context.completeness.state).toBe("partial");
     const saved = f.store.saveKnowledgePage({
       projectRoot: f.projectRoot,
       slug: SLUG,

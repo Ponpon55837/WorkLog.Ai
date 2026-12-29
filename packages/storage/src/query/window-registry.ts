@@ -40,18 +40,20 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 4,
     reason:
-      "A report lists its newest 200 Sessions of a period; a cut is said by `completeness` (window) and `sessionTruncation`. The totals count the whole period, so they are exact. The rest of the list cannot be read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A report lists its newest 200 Sessions of a period; a cut is said by `completeness` (window) and `sessionTruncation`. Every number, the risks and each project's sources included, counts the whole period, so the total of the list is exact. An Agent reads every source by cursor (`work_get_report`); what remains is reading on over REST and in the Web.",
   },
   {
     id: "page.lateSessions",
     file: "packages/storage/src/knowledge-page-service.ts",
     constant: "LATE_CANDIDATE_LIMIT",
     limit: 200,
-    signal: "legacy-flag",
+    signal: "exact",
+    boundedBy:
+      "It bounds the late Sessions one read examines, of which it lists at most 60: `notListed.waiting` counts every one left from the kept state, and the token claims only what was listed.",
     resumable: true,
-    removedIn: 4,
+    removedIn: "kept",
     reason:
-      "The Sessions finished after a page was written, 200 a review; a cut is said by `truncated`, and `coveredThrough` claims only what was read, so the next review reads on. There is no total. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A page size: the read after a save or a mark starts where the last one stopped, so every late Session is listed exactly once (201 in four reads).",
   },
   {
     id: "knowledge.appliesTo.match",
@@ -79,14 +81,13 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
   {
     id: "candidates.overlap",
     file: "packages/storage/src/knowledge-candidate-overlap.ts",
-    constant: "OVERLAP_SCAN_LIMIT",
-    limit: 1000,
+    constant: "OVERLAP_BYTE_BUDGET",
+    limit: 134_217_728,
     signal: "completeness",
     resumable: false,
-    removedIn: 4,
-    markerIn: 1,
+    removedIn: "kept",
     reason:
-      "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `completeness` partial on the submit result, its replay and the Agent review context (#551). There is no total and no way to read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A candidate is compared with every Knowledge and candidate in scope. The bytes compared (a title and at most 4,000 characters of a body each) stop at a budget that more than 10,000 records of the greatest size fit in; past it the answer is `work_budget` partial (#659).",
   },
   {
     id: "sessions.list.tests",
@@ -129,11 +130,12 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     file: "packages/storage/src/knowledge-breadth.ts",
     constant: "BREADTH_SCAN_LIMIT",
     limit: 200,
-    signal: "legacy-flag",
+    signal: "exact",
+    boundedBy: "The share is defined over these 200 Sessions; older ones are not part of the answer.",
     resumable: false,
-    removedIn: 4,
+    removedIn: "kept",
     reason:
-      "How many of the newest 200 Sessions an appliesTo covers. A write that asks says a cut by `appliesToBreadth.truncated`. The mark of a Knowledge that covers too much (knowledge-staleness.ts) does not: its Session counts are of the newest 200 and nothing says so. There is no exact total and no way to read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "The definition of a rule, not a cut: how wide an appliesTo is, is its share of the project's newest 200 Sessions with 1-20 changed files, so old work does not hide what is wide now. `appliesToBreadth.windowLimit` says the 200 wherever the share is given; `sessionCount`, `directSessions` and `areaSessions` beside it count every later Session.",
   },
   {
     id: "agentReview.snapshot",
@@ -198,7 +200,8 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     signal: "legacy-flag",
     resumable: false,
     removedIn: "kept",
-    reason: "A character budget for Agent context, reported as `existingKnowledgeOmitted`.",
+    reason:
+      "A character budget for Agent context; the exact numbers left out are in `existingKnowledgeOmitted`, by status.",
   },
   {
     id: "cleanup.completedAfterRequest",
@@ -223,21 +226,20 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     ],
     signal: "legacy-flag",
     resumable: false,
-    removedIn: 4,
-    markerIn: 1,
+    removedIn: "kept",
     reason:
-      "Title lists of existing Knowledge shown to the Agent, per state; a cut is said by `existingKnowledgeOmitted`, the exact number left out (#551). The rest cannot be read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A quota per status, so no status uses up the room of another in a hint against repeating a title (#551). `existingKnowledgeOmitted` has the exact number left out by status; active and archived ones are read on with work_search_knowledge, and every candidate is compared with all of them, rejected and proposed ones included, when it is submitted.",
   },
   {
     id: "page.contextSessions",
     file: "packages/storage/src/knowledge-page-service.ts",
     constant: "CONTEXT_SESSION_LIMIT",
     limit: 60,
-    signal: "legacy-flag",
-    resumable: false,
-    removedIn: 4,
+    signal: "completeness",
+    resumable: true,
+    removedIn: "kept",
     reason:
-      "LIMIT + 1 on the page-context Session reads; a cut is flagged as truncation (#620). There is no total, and the older Sessions cannot be read on. Phase 3 did not do it: moved to phase 4, where the coordinator's cards remove each such window or give it a total and a way to read on.",
+      "A page size. A page never written reads on with `completeness.nextCursor`; a written page has no cursor, and its next read after a save or a mark lists what was left (61 new in two reads). `notListed` counts what was left. In `unresumable`, `examined` is the number of Sessions listed, fewer than the limit when the 12,000 characters ran out first (#620).",
   },
   {
     id: "report.inProgress",

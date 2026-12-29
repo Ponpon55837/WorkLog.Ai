@@ -3,17 +3,14 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-  AgentReviewRequest,
-  AgentReviewVerdict,
-  SubmitAgentReviewVerdictsResult,
-} from "../../packages/core/src/index.js";
+import type { AgentReviewRequest, SubmitAgentReviewVerdictsResult } from "../../packages/core/src/index.js";
 import { replaceSessionDecisions } from "../../packages/storage/src/session-decision-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { everyProject } from "../helpers/every-project.js";
+import { asRead, type UnreadVerdict } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -124,16 +121,18 @@ function contextPages(fixture: Fixture, input: { requestId?: string; projectRoot
 function submitted(
   fixture: Fixture,
   requestId: string,
-  verdicts: AgentReviewVerdict[],
+  verdicts: UnreadVerdict[],
   key = "submit-1",
   complete?: boolean,
 ): Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }> {
-  const result = fixture.store.submitAgentReviewVerdicts({
-    requestId,
-    idempotencyKey: key,
-    verdicts,
-    ...(complete === undefined ? {} : { complete }),
-  });
+  const result = fixture.store.submitAgentReviewVerdicts(
+    asRead(fixture.store, {
+      requestId,
+      idempotencyKey: key,
+      verdicts,
+      ...(complete === undefined ? {} : { complete }),
+    }),
+  );
   if (result.outcome !== "agent_review_verdicts_submitted")
     throw new Error(`Expected a submission, got ${result.outcome}.`);
   return result;
@@ -151,8 +150,8 @@ function listedRequests(
 function decisionVerdict(
   itemId: string,
   verdict: "confirm" | "reject" | "promote",
-  extra: Partial<Extract<AgentReviewVerdict, { itemKind: "decision" }>> = {},
-): AgentReviewVerdict {
+  extra: Partial<Extract<UnreadVerdict, { itemKind: "decision" }>> = {},
+): UnreadVerdict {
   return { itemKind: "decision", itemId, verdict, reason: `Fictional reason for ${verdict}.`, ...extra };
 }
 
@@ -514,8 +513,7 @@ describe("Agent review context", () => {
     const [context] = pages;
     const kept = context!.existingKnowledge?.active?.decision ?? [];
     expect(kept.length).toBeGreaterThan(0);
-    expect(context!.existingKnowledgeOmitted).toBeGreaterThan(0);
-    expect(kept.length + (context!.existingKnowledgeOmitted ?? 0)).toBe(230);
+    expect(context!.existingKnowledgeOmitted).toEqual({ active: 230 - kept.length });
     expect(context!.existingKnowledge?.archived?.decision).toHaveLength(20);
     expect(kept.every((title) => title.length <= 120)).toBe(true);
     expect(JSON.stringify(context!.existingKnowledge).length).toBeLessThanOrEqual(12_000);
@@ -857,11 +855,13 @@ describe("Agent review verdicts", () => {
     const replay = submitted(fixture, request.id, verdicts);
     expect(replay).toMatchObject({ duplicate: true, results: first.results });
     expect(
-      fixture.store.submitAgentReviewVerdicts({
-        requestId: request.id,
-        idempotencyKey: "submit-1",
-        verdicts: [decisionVerdict(decisionIds[1]!, "confirm")],
-      }),
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, {
+          requestId: request.id,
+          idempotencyKey: "submit-1",
+          verdicts: [decisionVerdict(decisionIds[1]!, "confirm")],
+        }),
+      ),
     ).toEqual({ outcome: "rejected", reason: "idempotency_conflict", requestId: request.id });
     expect(fixture.db.prepare("SELECT COUNT(*) AS count FROM agent_review_submissions").get()).toEqual({ count: 1 });
   });
@@ -872,14 +872,18 @@ describe("Agent review verdicts", () => {
     const request = openReview(fixture);
     submitted(fixture, request.id, [], "close", true);
     expect(
-      fixture.store.submitAgentReviewVerdicts({
-        requestId: request.id,
-        idempotencyKey: "late",
-        verdicts: [decisionVerdict(decisionIds[0]!, "confirm")],
-      }),
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, {
+          requestId: request.id,
+          idempotencyKey: "late",
+          verdicts: [decisionVerdict(decisionIds[0]!, "confirm")],
+        }),
+      ),
     ).toEqual({ outcome: "rejected", reason: "request_not_open", requestId: request.id });
     expect(
-      fixture.store.submitAgentReviewVerdicts({ requestId: "missing", idempotencyKey: "late", verdicts: [] }),
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, { requestId: "missing", idempotencyKey: "late", verdicts: [] }),
+      ),
     ).toMatchObject({ outcome: "not_found" });
     expect(fixture.store.listSessionDecisions({ projectRoot: fixture.root })).toMatchObject({ pendingCount: 2 });
   });
@@ -909,11 +913,13 @@ describe("Agent review cancellation", () => {
     });
     expect(fixture.store.cancelAgentReviewRequest(request.id)).toMatchObject({ duplicate: true });
     expect(
-      fixture.store.submitAgentReviewVerdicts({
-        requestId: request.id,
-        idempotencyKey: "late",
-        verdicts: [decisionVerdict(decisionIds[0]!, "confirm")],
-      }),
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, {
+          requestId: request.id,
+          idempotencyKey: "late",
+          verdicts: [decisionVerdict(decisionIds[0]!, "confirm")],
+        }),
+      ),
     ).toMatchObject({ outcome: "rejected", reason: "request_not_open" });
 
     const next = openReview(fixture, "review-2");
@@ -996,7 +1002,7 @@ describe("Overturning Agent verdicts", () => {
     });
   });
 
-  it("archives Knowledge that was edited afterwards without losing the edit", () => {
+  it("keeps Knowledge a person edited afterwards, and refuses the overturn whole", () => {
     const fixture = setup();
     const { decisionIds } = finalize(fixture, "a", ["Alpha decision"]);
     const request = openReview(fixture);
@@ -1011,10 +1017,10 @@ describe("Overturning Agent verdicts", () => {
         itemKind: "decision",
         itemId: decisionIds[0]!,
       }),
-    ).toMatchObject({ knowledge: { id: knowledgeId, action: "archived", status: "archived" } });
+    ).toMatchObject({ outcome: "rejected", reason: "created_knowledge_kept", knowledgeId });
     expect(fixture.db.prepare("SELECT title, status FROM knowledge WHERE id = ?").get(knowledgeId)).toEqual({
       title: "Alpha, edited by a person",
-      status: "archived",
+      status: "active",
     });
   });
 
@@ -1063,7 +1069,7 @@ describe("Overturning Agent verdicts", () => {
     });
   });
 
-  it("withdraws a convention of the promoted Knowledge as the user when the verdict is overturned", () => {
+  it("keeps a promoted convention, and overturns the verdict once the user has archived the rule", () => {
     const fixture = setup();
     const { decisionIds } = finalize(fixture, "a", ["Alpha decision"]);
     const request = openReview(fixture);
@@ -1074,10 +1080,17 @@ describe("Overturning Agent verdicts", () => {
       fixture.store.setKnowledgeConvention({ projectRoot: fixture.root, knowledgeId, confirmed: true }),
     ).toMatchObject({ outcome: "knowledge_updated" });
 
-    overturnAsListed(fixture.store, fixture.db, {
-      projectRoot: fixture.root,
-      itemKind: "decision",
-      itemId: decisionIds[0]!,
+    const overturn = () =>
+      overturnAsListed(fixture.store, fixture.db, {
+        projectRoot: fixture.root,
+        itemKind: "decision",
+        itemId: decisionIds[0]!,
+      });
+    expect(overturn()).toMatchObject({ outcome: "rejected", reason: "created_knowledge_kept", knowledgeId });
+    fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId, status: "archived" }, "user");
+    expect(overturn()).toMatchObject({
+      outcome: "agent_review_overturned",
+      knowledge: { id: knowledgeId, action: "unchanged", status: "archived" },
     });
     const row = fixture.db
       .prepare(

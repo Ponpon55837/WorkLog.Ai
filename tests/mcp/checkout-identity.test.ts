@@ -112,7 +112,9 @@ async function world({ nested = false }: { nested?: boolean } = {}) {
   };
 
   const row = (key: string, of = store) =>
-    database(of).prepare("SELECT * FROM sessions WHERE idempotency_key = ?").get(key) as unknown as SessionColumns;
+    database(of)
+      .prepare("SELECT * FROM sessions WHERE ifnull(first_idempotency_key, idempotency_key) = ?")
+      .get(key) as unknown as SessionColumns;
   const details = (sessionId: string, of = store) =>
     (
       database(of)

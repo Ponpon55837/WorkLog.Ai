@@ -1396,7 +1396,9 @@ const coverageCases = [
   }),
   both("getKnowledgePageContext", 4, "set", knowledgePageTarget, (store, input) => {
     const result = rows(store.getKnowledgePageContext({ projectRoot: input.root, slug: input.slug }));
-    return { ids: result.sessions.map((session) => session.id), facts: { truncated: result.truncated ? 1 : 0 } };
+    // The base build says a cut by `truncated`.
+    const cut = result.truncated ? 1 : partialOf(result);
+    return { ids: result.sessions.map((session) => session.id), facts: { truncated: cut } };
   }),
   both("getKnowledgePageContext (review only)", 4, "set", knowledgePageTarget, (store, input) => {
     const result = rows(store.getKnowledgePageContext({ projectRoot: input.root, slug: input.slug, reviewOnly: true }));

@@ -1080,7 +1080,7 @@ describe("a requested page with more new Sessions than one read lists", () => {
     const added = Array.from({ length: 70 }, (_, index) => env.finalize(["src/a.ts"], at(13, index % 60)));
     env.request();
     const context = env.read();
-    expect([context.sessions.length, context.truncated]).toEqual([60, true]);
+    expect([context.sessions.length, context.completeness.state]).toEqual([60, "partial"]);
     return { env, a, added, context, newest: context.sessions[0]!.id };
   };
 

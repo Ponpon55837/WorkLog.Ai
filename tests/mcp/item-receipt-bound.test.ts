@@ -80,8 +80,14 @@ describe("static bounds", () => {
         not_found: 233,
         skipped: 253,
       },
-      work_record_knowledge: { knowledge_recorded: 979, idempotency_conflict: 176, not_found: 233, skipped: 253 },
-      work_update_knowledge: { knowledge_updated: 960, rejected: 309, not_found: 233, skipped: 253 },
+      work_record_knowledge: {
+        knowledge_recorded: 983,
+        idempotency_conflict: 176,
+        not_found: 233,
+        rejected: 684,
+        skipped: 253,
+      },
+      work_update_knowledge: { knowledge_updated: 964, rejected: 797, not_found: 233, skipped: 253 },
     });
     for (const outcomes of Object.values(ITEM_RECEIPT_BOUNDS)) {
       expect(Math.max(...Object.values(outcomes))).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
@@ -267,7 +273,7 @@ describe("Knowledge", () => {
     knowledge,
     warnings: WARNINGS.map(() => IMPORTED),
     warningCodes: [...WARNINGS],
-    appliesToBreadth: { share: 0.123, sessions: MOST, truncated: false, broad: false },
+    appliesToBreadth: { share: 0.123, sessions: MOST, windowLimit: MOST, broad: false },
     redactions: EVERY_KIND,
   };
   const receiptOf = {
@@ -341,6 +347,18 @@ describe("Knowledge", () => {
         ),
       );
     const said = { outcome: "rejected", reason: "superseded_by_active", server: SERVER };
+    const refused = {
+      outcome: "rejected",
+      reason: "overturned_by_person",
+      knowledgeId: FULL_ID,
+      fix: wide(400),
+    } as const;
+    expect(made("work_record_knowledge", toKnowledgeRecordReceipt({}, refused, AROUND))).toMatchObject({
+      knowledgeId: FULL_ID,
+    });
+    expect(made("work_update_knowledge", toKnowledgeUpdateReceipt(refused, AROUND))).toMatchObject({
+      knowledgeId: FULL_ID,
+    });
     expect(rejected(FULL_ID)).toEqual({ ...said, successorId: FULL_ID });
     expect(rejected(WIDE_ID)).toEqual({ ...said, successorIdOmitted: "too_wide" });
   });
@@ -401,7 +419,11 @@ describe("Knowledge", () => {
     const { id } = rule.knowledge;
     world.store.setKnowledgeConvention({ knowledgeId: id, projectRoot: world.root, confirmed: true });
     for (const index of times(12, (value) => value)) world.seedSession(`s${index}`, { changedFiles: ["src/a.ts"] });
-    const args = knowledgeArgs(world, "next", { supersedesId: id, appliesTo: ["src/**"] });
+    const read = world.store.getKnowledgeHistory({ knowledgeId: id, view: "current" });
+    if (read.outcome !== "knowledge_current") throw new Error(read.outcome);
+    // A convention is replaced only with the state that was read.
+    const review = { seen: read.seen, reason: "Synthetic." };
+    const args = knowledgeArgs(world, "next", { supersedesId: id, appliesTo: ["src/**"], review });
     const receipt = await call(world, "work_record_knowledge", args);
     expect(receipt.warnings).toEqual(["convention_withdrawn", "applies_to_broad"]);
     const direct = world.store.updateKnowledge({

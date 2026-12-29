@@ -102,11 +102,4 @@ describe("project export limits in the background child", () => {
       message,
     );
   });
-
-  it("names the one value that is too long, which fewer projects would not leave out", () => {
-    const error = new ProjectDataTransferError("export_too_large", "work_events e1 details_json: 2 > 1", "value");
-    expect(projectExportRefusal(error, 3, "zh-TW")).toBe(
-      "有一個值超過 2,000,000 個字元，匯出的檔案會無法匯入。請改用整份備份。（work_events e1 details_json: 2 > 1）",
-    );
-  });
 });

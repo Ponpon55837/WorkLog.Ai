@@ -141,7 +141,14 @@ export class Machine {
   /** `sameInstant`: at the time of the write before, as two computers can confirm. */
   public confirm(knowledgeId: string, { sameInstant = false } = {}): void {
     if (!sameInstant) tick();
-    const result = this.store.updateKnowledge({ projectRoot: this.root, knowledgeId, confirm: true });
+    const read = this.store.getKnowledgeHistory({ projectRoot: this.root, knowledgeId, view: "current" });
+    if (read.outcome !== "knowledge_current") throw new Error(`Expected the record: ${read.outcome}`);
+    const result = this.store.updateKnowledge({
+      projectRoot: this.root,
+      knowledgeId,
+      confirm: true,
+      review: { seen: read.seen, reason: "Fictional check." },
+    });
     if (result.outcome !== "knowledge_updated") throw new Error(`Expected updated: ${result.outcome}`);
   }
 

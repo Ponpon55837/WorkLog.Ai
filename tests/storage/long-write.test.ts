@@ -12,6 +12,7 @@ import {
   databaseUnavailableMessage,
   databaseUnavailableReason,
   maintainDatabase,
+  outwaitLongWrite,
   redactDatabase,
   SAVE_WAIT_MS,
   WorkIntelligenceStore,
@@ -27,7 +28,7 @@ import { everyProject } from "../helpers/every-project.js";
  * What another process sees of a long write (#659):
  *
  *   long(w) => U before the write lock, given back last
- *   entry(request) = repeat { probe; busy and announced => sleep } until free, or not announced, or D has passed
+ *   entry(request) = repeat { probe; busy => sleep } until free, or t >= entered + (announced ? SAVE_WAIT_MS : B)
  */
 
 const worlds: LongWriteWorld[] = [];
@@ -92,19 +93,81 @@ describe("a save while another process writes for long", () => {
     expect(await timed(() => save(store, root, "after"))).toBeLessThan(2_000);
   });
 
-  it("waits no longer than its own wait when nobody announced one", async () => {
+  it("waits B on a timer when nobody announced one, then answers busy without a second wait", async () => {
     const { made, store, root } = world();
     await made.worker({ type: "hold", announced: false });
-    // The entry only tries the lock: it is over long before the 5 s its connection waits.
-    expect(await timed(() => store.enterWrite(() => undefined))).toBeLessThan(1_000);
-    busyTimeout(store.databaseHandle, 200);
+    const delay = monitorEventLoopDelay({ resolution: 10 });
+    delay.enable();
     const { error, ms } = await failureOf(() => save(store, root, "refused"));
+    delay.disable();
     expect(error).not.toBeInstanceOf(LongWriteInProgressError);
     expect(databaseUnavailableReason(error)).toBe("busy");
     expect(databaseUnavailableMessage("busy", error)).toBe(DATABASE_BUSY_MESSAGE);
-    expect(ms).toBeGreaterThan(150);
-    expect(ms).toBeLessThan(2_000);
+    expect(ms).toBeGreaterThan(DEFAULT_BUSY_TIMEOUT_MS - 100);
+    expect(ms).toBeLessThan(DEFAULT_BUSY_TIMEOUT_MS + 1_500);
+    expect(delay.max / 1e6).toBeLessThan(1_000);
+  }, 20_000);
+
+  it("counts B from the entry of the request, not from when the entry began to wait", async () => {
+    const { made, store, root } = world();
+    await made.worker({ type: "hold", announced: false });
+    const enteredThreeSecondsAgo = performance.now() + SAVE_WAIT_MS - 3_000;
+    const { ms } = await failureOf(() => store.enterWrite(() => finalize(store, root, "late"), enteredThreeSecondsAgo));
+    expect(ms).toBeGreaterThan(DEFAULT_BUSY_TIMEOUT_MS - 3_100);
+    expect(ms).toBeLessThan(DEFAULT_BUSY_TIMEOUT_MS - 1_500);
   });
+
+  /** Holds the write lock in this process; `announce` and `unannounce` say whether it is a long write. */
+  function holding(databasePath: string) {
+    let announcement: DatabaseSync | undefined;
+    const db = new DatabaseSync(databasePath);
+    db.exec("BEGIN IMMEDIATE");
+    return {
+      announce: () => (announcement = announceLongWrite(databasePath, 0)),
+      unannounce: () => announcement?.close(),
+      release: () => db.close(),
+    };
+  }
+
+  const later = (ms: number, run: () => unknown) => setTimeout(run, ms);
+
+  it("waits on for a long write that is announced while it waits", async () => {
+    const { made, store, root } = world();
+    const holder = holding(made.databasePath);
+    later(2_000, holder.announce);
+    later(DEFAULT_BUSY_TIMEOUT_MS + 1_000, () => {
+      holder.release();
+      holder.unannounce();
+    });
+    expect(await save(store, root, "announced later")).toMatchObject({ outcome: "finalized" });
+  }, 20_000);
+
+  it("does not refuse a late request because the long write it tried against ended before the next look", async () => {
+    const { made } = world();
+    const announcement = announceLongWrite(made.databasePath, 0);
+    let ended = false;
+    const attempt = () => {
+      if (ended) return "saved";
+      ended = true;
+      announcement?.close();
+      throw Object.assign(new Error("database is locked"), { errcode: 5 });
+    };
+    const enteredSixSecondsAgo = performance.now() + SAVE_WAIT_MS - 6_000;
+    expect(await outwaitLongWrite(made.databasePath, enteredSixSecondsAgo, attempt)).toBe("saved");
+  });
+
+  it("gives a lock left unannounced only what remains of B since the entry", async () => {
+    const { made, store, root } = world();
+    const holder = holding(made.databasePath);
+    holder.announce();
+    later(2_000, holder.unannounce);
+    const { error, ms } = await failureOf(() => save(store, root, "left"));
+    holder.release();
+    expect(error).not.toBeInstanceOf(LongWriteInProgressError);
+    expect(databaseUnavailableReason(error)).toBe("busy");
+    expect(ms).toBeGreaterThan(DEFAULT_BUSY_TIMEOUT_MS - 100);
+    expect(ms).toBeLessThan(DEFAULT_BUSY_TIMEOUT_MS + 1_500);
+  }, 20_000);
 
   it("does not wait for a long write that is announced and has not locked the database, as in its backup", async () => {
     const { made, store, root } = world();

@@ -132,6 +132,7 @@ import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
 import { hideSessionCopies } from "./database-redaction.js";
+import { keptCopy, runSessionWrite } from "./stored-value-limits.js";
 import {
   hiddenBlocks,
   type HiddenBlock,
@@ -314,7 +315,7 @@ function replacedGitNote(previous: StoredGit, facts: GitFacts, occurredAt: strin
             { claimed: { commitSha: facts.claimed.commitSha ?? null, branch: facts.claimed.branch ?? null } },
           ]
         : ["完成時沒有可信的 Git 觀察，這筆記錄的 Git 資訊改為未知；原本的值保留在此事件。", {}];
-  return serverFact({ type: "note", summary, details: { field: "git", previous, ...said }, occurredAt });
+  return serverFact({ type: "note", summary, details: keptCopy({ field: "git", previous, ...said }), occurredAt });
 }
 
 /**
@@ -487,17 +488,24 @@ export class SessionRecordService {
       session: WorkSessionRecord;
     };
     const asked = { decision, identity: { sessionId } };
-    const saved = writeFor(this.db, asked, UNDER_LOCK, (): Written | { outcome: "not_found"; sessionId: string } => {
-      if (!this.readSessionRow(sessionId)) return { outcome: "not_found", sessionId };
-      const at = nowIso();
-      const dateContent = holdSessionContent(this.db, sessionId);
-      const written = this.applyVerification(sessionId, project.id, verification, new Map(), source, at);
-      dateContent(at);
-      // Read back inside: a write that is reported as failed leaves nothing behind.
-      const session = this.dependencies.getSessionById(sessionId);
-      if (!session) throw new Error("Session verification was updated but could not be loaded.");
-      return { written, session };
-    });
+    const saved = runSessionWrite(this.db, sessionId, (checked) =>
+      writeFor(
+        this.db,
+        asked,
+        UNDER_LOCK,
+        checked((): Written | { outcome: "not_found"; sessionId: string } => {
+          if (!this.readSessionRow(sessionId)) return { outcome: "not_found", sessionId };
+          const at = nowIso();
+          const dateContent = holdSessionContent(this.db, sessionId);
+          const written = this.applyVerification(sessionId, project.id, verification, new Map(), source, at);
+          dateContent(at);
+          // Read back inside: a write that is reported as failed leaves nothing behind.
+          const session = this.dependencies.getSessionById(sessionId);
+          if (!session) throw new Error("Session verification was updated but could not be loaded.");
+          return { written, session };
+        }),
+      ),
+    );
     if ("outcome" in saved) return saved;
     const { written, session } = saved;
     const privateTagWarnings = privateTagWarningsOf(written.tags, "update");
@@ -717,129 +725,134 @@ export class SessionRecordService {
       (commitRead !== undefined && !(commitRead.ok && commitRead.commit.given !== undefined));
     type Written = UpdateSessionMetadataResult | { feedback: KnowledgeFeedbackResult; written: WorkSessionRecord };
     const asked = { decision, identity: { sessionId: input.sessionId } };
-    const stored = writeFor(this.db, asked, UNDER_LOCK, (holds): Written => {
-      // Nothing is written from the row read above: a caller waits for this lock while others write, so every value
-      // that is not the request's comes from the row as it is now, and a field the call does not send is not written.
-      const held = this.db
-        .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
-        .get(input.sessionId) as SessionRow | undefined;
-      if (!held) return { outcome: "not_found", sessionId: input.sessionId };
-      const current = toSession(held);
-      const listedChangedFiles = leavesChangedFiles
-        ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
-        : changedFilesMode === "merge"
-          ? mergeChangedFiles(root, current, incomingChangedFiles, sanitizedProvenance.value, pathResolver)
-          : normalizeChangedFiles(root, incomingChangedFiles, sanitizedProvenance.value, pathResolver);
-      const replaces = !leavesChangedFiles && changedFilesMode !== "merge";
-      // A replacing list without statuses keeps the stored ones, as a completion does.
-      const carried =
-        replaces && input.changedFileChanges === undefined
-          ? carryStoredChanges(root, listedChangedFiles, current.changedFileChanges, {}, pathResolver)
-          : undefined;
-      const normalizedChangedFiles = replaces
-        ? withStoredProvenance(
-            carried?.changedFiles ?? listedChangedFiles,
-            input.changedFilesProvenance === undefined ? current.changedFilesProvenance : [],
-          )
-        : listedChangedFiles;
-      const changedFileChanges = leavesChangedFiles
-        ? current.changedFileChanges
-        : changedFilesMode === "merge"
-          ? mergeChangedFileChanges(root, current, incomingChangedFileChanges, pathResolver)
-          : (carried?.changes ?? incomingChangedFileChanges);
-      const updatedAt = nowIso();
-      const dateContent = holdSessionContent(this.db, input.sessionId);
-      let nextCompletedAt = current.completedAt;
-      const requestedCompletedAt = input.completedAtNow ? updatedAt : input.completedAt;
-      const completedAtFromServerClock = input.completedAtNow === true;
-      if (requestedCompletedAt && requestedCompletedAt !== current.completedAt) {
-        const effectiveStartedAt = input.startedAt ?? current.startedAt;
-        if (effectiveStartedAt && effectiveStartedAt > requestedCompletedAt) {
-          timestampWarnings.push({
-            code: "completed_before_started",
-            message: `completedAt ${requestedCompletedAt} is before startedAt ${effectiveStartedAt} and was not applied.`,
-          });
-        } else {
-          nextCompletedAt = requestedCompletedAt;
-        }
-      }
-      let nextStartedAt: string | undefined;
-      if (input.startedAt !== undefined) {
-        if (input.startedAt <= nextCompletedAt) {
-          nextStartedAt = input.startedAt;
-        } else {
-          timestampWarnings.push({
-            code: "started_after_completed",
-            message: timeWarningText(startedAfterCompletedWarning(input.startedAt, nextCompletedAt)),
-          });
-        }
-      }
-      for (const warning of segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt)) {
-        timestampWarnings.push({ code: "long_segment", message: timeWarningText(warning) });
-      }
-      // What Git showed is that of the checkout the record named when it was read; a record that names another one now
-      // is stored as if Git could not be read. The labels are compared, so nothing of the disk is read here: what told
-      // that the folder was the record's (`observesRecord`) is of the start, which no later write changes.
-      const movedFolder = askedGit && (held.checkout ?? null) !== label;
-      let sentCommit: CommitOid | undefined;
-      if (input.git?.commitSha !== undefined) {
-        // Against the row as it is now: another writer may have stored or replaced this commit since it was first read.
-        sentCommit = heldPrefix(input, held.commit_sha);
-        if (!sentCommit) {
-          const complete = commitRead?.ok && commitRead.commit.given !== undefined;
-          const commit = commitInTransaction(
-            movedFolder && !complete ? undefined : commitRead,
-            input.git.commitSha,
-            holds,
-          );
-          if (!commit.ok) return commitRejected(commit.rejection);
-          sentCommit = commit.commitSha;
-        }
-      }
-      const sentGit: SentGit | undefined =
-        sentCommit === undefined && input.git?.branch === undefined
-          ? undefined
-          : {
-              ...(sentCommit === undefined ? {} : { commitSha: sentCommit }),
-              ...(input.git?.branch === undefined ? {} : { branch: input.git.branch }),
-            };
-      // A start record that this write completes takes its facts here, and `sessionCompleted` stores them.
-      let completion: GitFacts | undefined;
-      if (input.verification) {
-        verificationWrite = this.applyVerification(
-          input.sessionId,
-          project.id,
-          input.verification,
-          new Map(),
-          "agent",
-          updatedAt,
-          () =>
-            (completion = completionFacts(standing, sentGit, completedAtFromServerClock, () =>
-              movedFolder ? undefined : holds(headBefore),
-            )),
-        );
-      }
-      // Otherwise G = (commit, branch, checkout) is one fact, replaced as a whole: a commit or branch that differs from
-      // the one the record holds is a claim (no checkout saw the pair), and the same value sent again changes nothing.
-      const completed = completes(verificationWrite?.previous, verificationWrite?.next);
-      const heldGit: StoredGit | undefined =
-        !completed && sentGit !== undefined
-          ? { commitSha: held.commit_sha, branch: held.git_branch, checkout: held.checkout ?? null }
-          : undefined;
-      const nextGit = heldGit && nextGitFacts(heldGit, sentGit);
-      const gitChanged = heldGit !== undefined && nextGit !== undefined && !sameStoredGit(heldGit, nextGit);
-      if (!leavesChangedFiles) {
-        const changedFilesConfirmed =
-          normalizedChangedFiles.files.length > 0 ||
-          changedFilesMode !== "merge" ||
-          (input.changedFileChanges?.length ?? 0) > 0 ||
-          isChangedFilesMetadataConfirmed(held.changed_files_json, held.changed_files_confirmed);
-        // Normalizing and merging change the document, so what is stored is masked as well; an untouched list is not.
-        const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
-        provenanceRedactions = combineRedactionSummaries(provenanceRedactions, storedProvenance.redactions);
-        this.db
-          .prepare(
-            `UPDATE sessions
+    const stored = runSessionWrite(this.db, input.sessionId, (checked) =>
+      writeFor(
+        this.db,
+        asked,
+        UNDER_LOCK,
+        checked((holds): Written => {
+          // Nothing is written from the row read above: a caller waits for this lock while others write, so every value
+          // that is not the request's comes from the row as it is now, and a field the call does not send is not written.
+          const held = this.db
+            .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
+            .get(input.sessionId) as SessionRow | undefined;
+          if (!held) return { outcome: "not_found", sessionId: input.sessionId };
+          const current = toSession(held);
+          const listedChangedFiles = leavesChangedFiles
+            ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
+            : changedFilesMode === "merge"
+              ? mergeChangedFiles(root, current, incomingChangedFiles, sanitizedProvenance.value, pathResolver)
+              : normalizeChangedFiles(root, incomingChangedFiles, sanitizedProvenance.value, pathResolver);
+          const replaces = !leavesChangedFiles && changedFilesMode !== "merge";
+          // A replacing list without statuses keeps the stored ones, as a completion does.
+          const carried =
+            replaces && input.changedFileChanges === undefined
+              ? carryStoredChanges(root, listedChangedFiles, current.changedFileChanges, {}, pathResolver)
+              : undefined;
+          const normalizedChangedFiles = replaces
+            ? withStoredProvenance(
+                carried?.changedFiles ?? listedChangedFiles,
+                input.changedFilesProvenance === undefined ? current.changedFilesProvenance : [],
+              )
+            : listedChangedFiles;
+          const changedFileChanges = leavesChangedFiles
+            ? current.changedFileChanges
+            : changedFilesMode === "merge"
+              ? mergeChangedFileChanges(root, current, incomingChangedFileChanges, pathResolver)
+              : (carried?.changes ?? incomingChangedFileChanges);
+          const updatedAt = nowIso();
+          const dateContent = holdSessionContent(this.db, input.sessionId);
+          let nextCompletedAt = current.completedAt;
+          const requestedCompletedAt = input.completedAtNow ? updatedAt : input.completedAt;
+          const completedAtFromServerClock = input.completedAtNow === true;
+          if (requestedCompletedAt && requestedCompletedAt !== current.completedAt) {
+            const effectiveStartedAt = input.startedAt ?? current.startedAt;
+            if (effectiveStartedAt && effectiveStartedAt > requestedCompletedAt) {
+              timestampWarnings.push({
+                code: "completed_before_started",
+                message: `completedAt ${requestedCompletedAt} is before startedAt ${effectiveStartedAt} and was not applied.`,
+              });
+            } else {
+              nextCompletedAt = requestedCompletedAt;
+            }
+          }
+          let nextStartedAt: string | undefined;
+          if (input.startedAt !== undefined) {
+            if (input.startedAt <= nextCompletedAt) {
+              nextStartedAt = input.startedAt;
+            } else {
+              timestampWarnings.push({
+                code: "started_after_completed",
+                message: timeWarningText(startedAfterCompletedWarning(input.startedAt, nextCompletedAt)),
+              });
+            }
+          }
+          for (const warning of segmentLengthWarnings(nextStartedAt ?? current.startedAt, nextCompletedAt)) {
+            timestampWarnings.push({ code: "long_segment", message: timeWarningText(warning) });
+          }
+          // What Git showed is that of the checkout the record named when it was read; a record that names another one now
+          // is stored as if Git could not be read. The labels are compared, so nothing of the disk is read here: what told
+          // that the folder was the record's (`observesRecord`) is of the start, which no later write changes.
+          const movedFolder = askedGit && (held.checkout ?? null) !== label;
+          let sentCommit: CommitOid | undefined;
+          if (input.git?.commitSha !== undefined) {
+            // Against the row as it is now: another writer may have stored or replaced this commit since it was first read.
+            sentCommit = heldPrefix(input, held.commit_sha);
+            if (!sentCommit) {
+              const complete = commitRead?.ok && commitRead.commit.given !== undefined;
+              const commit = commitInTransaction(
+                movedFolder && !complete ? undefined : commitRead,
+                input.git.commitSha,
+                holds,
+              );
+              if (!commit.ok) return commitRejected(commit.rejection);
+              sentCommit = commit.commitSha;
+            }
+          }
+          const sentGit: SentGit | undefined =
+            sentCommit === undefined && input.git?.branch === undefined
+              ? undefined
+              : {
+                  ...(sentCommit === undefined ? {} : { commitSha: sentCommit }),
+                  ...(input.git?.branch === undefined ? {} : { branch: input.git.branch }),
+                };
+          // A start record that this write completes takes its facts here, and `sessionCompleted` stores them.
+          let completion: GitFacts | undefined;
+          if (input.verification) {
+            verificationWrite = this.applyVerification(
+              input.sessionId,
+              project.id,
+              input.verification,
+              new Map(),
+              "agent",
+              updatedAt,
+              () =>
+                (completion = completionFacts(standing, sentGit, completedAtFromServerClock, () =>
+                  movedFolder ? undefined : holds(headBefore),
+                )),
+            );
+          }
+          // Otherwise G = (commit, branch, checkout) is one fact, replaced as a whole: a commit or branch that differs from
+          // the one the record holds is a claim (no checkout saw the pair), and the same value sent again changes nothing.
+          const completed = completes(verificationWrite?.previous, verificationWrite?.next);
+          const heldGit: StoredGit | undefined =
+            !completed && sentGit !== undefined
+              ? { commitSha: held.commit_sha, branch: held.git_branch, checkout: held.checkout ?? null }
+              : undefined;
+          const nextGit = heldGit && nextGitFacts(heldGit, sentGit);
+          const gitChanged = heldGit !== undefined && nextGit !== undefined && !sameStoredGit(heldGit, nextGit);
+          if (!leavesChangedFiles) {
+            const changedFilesConfirmed =
+              normalizedChangedFiles.files.length > 0 ||
+              changedFilesMode !== "merge" ||
+              (input.changedFileChanges?.length ?? 0) > 0 ||
+              isChangedFilesMetadataConfirmed(held.changed_files_json, held.changed_files_confirmed);
+            // Normalizing and merging change the document, so what is stored is masked as well; an untouched list is not.
+            const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
+            provenanceRedactions = combineRedactionSummaries(provenanceRedactions, storedProvenance.redactions);
+            this.db
+              .prepare(
+                `UPDATE sessions
            SET changed_files_json = @changedFiles,
                changed_files_confirmed = @changedFilesConfirmed,
                changed_files_provenance_json = @changedFilesProvenance,
@@ -850,97 +863,104 @@ export class SessionRecordService {
                  confirmed: "@changedFilesConfirmed",
                })}
            WHERE id = @id`,
-          )
-          .run({
-            id: input.sessionId,
-            changedFiles: JSON.stringify(normalizedChangedFiles.files),
-            changedFilesConfirmed: changedFilesConfirmed ? 1 : 0,
-            changedFilesProvenance: JSON.stringify(storedProvenance.value),
-            changedFileChanges: JSON.stringify(changedFileChanges),
-            redactionCount: provenanceRedactions.total,
-          });
-      }
-      if (gitChanged && nextGit) {
-        writeStoredGit(this.db, input.sessionId, nextGit);
-      }
-      // The start record already said what was observed (its start source); a correction that replaces what the
-      // record held says what it replaced.
-      if (gitChanged && heldGit && nextGit) {
-        insertEvent(
-          this.db,
-          input.sessionId,
-          serverFact({
-            type: "note",
-            summary: "Git 資訊被後續的更正取代；原本的值保留在此事件，這筆記錄的 Git 資訊改為自述。",
-            details: {
-              field: "git",
-              previous: heldGit,
-              claimed: { commitSha: nextGit.commitSha, branch: nextGit.branch },
-            },
-            occurredAt: updatedAt,
-          }),
-          updatedAt,
-        );
-      }
-      completionOmitted = gitOmittedOf(completion);
-      if (nextCompletedAt !== current.completedAt) {
-        this.db
-          .prepare(
-            `UPDATE sessions SET completed_at = ?,
+              )
+              .run({
+                id: input.sessionId,
+                changedFiles: JSON.stringify(normalizedChangedFiles.files),
+                changedFilesConfirmed: changedFilesConfirmed ? 1 : 0,
+                changedFilesProvenance: JSON.stringify(storedProvenance.value),
+                changedFileChanges: JSON.stringify(changedFileChanges),
+                redactionCount: provenanceRedactions.total,
+              });
+          }
+          if (gitChanged && nextGit) {
+            writeStoredGit(this.db, input.sessionId, nextGit);
+          }
+          // The start record already said what was observed (its start source); a correction that replaces what the
+          // record held says what it replaced.
+          if (gitChanged && heldGit && nextGit) {
+            insertEvent(
+              this.db,
+              input.sessionId,
+              serverFact({
+                type: "note",
+                summary: "Git 資訊被後續的更正取代；原本的值保留在此事件，這筆記錄的 Git 資訊改為自述。",
+                details: keptCopy({
+                  field: "git",
+                  previous: heldGit,
+                  claimed: { commitSha: nextGit.commitSha, branch: nextGit.branch },
+                }),
+                occurredAt: updatedAt,
+              }),
+              updatedAt,
+            );
+          }
+          completionOmitted = gitOmittedOf(completion);
+          if (nextCompletedAt !== current.completedAt) {
+            this.db
+              .prepare(
+                `UPDATE sessions SET completed_at = ?,
                ${receiptRevisionAssignment(`voided_at IS NULL AND ${sessionNotInProgressSql("")}`, "?")}
              WHERE id = ?`,
-          )
-          .run(nextCompletedAt, nextCompletedAt, input.sessionId);
-        insertEvent(
-          this.db,
-          input.sessionId,
-          serverFact({
-            type: "note",
-            summary: completedAtFromServerClock
-              ? `完成時間由 ${current.completedAt} 更新為 ${nextCompletedAt}（伺服器時間，工作延續）。`
-              : `完成時間由 ${current.completedAt} 更正為 ${nextCompletedAt}。`,
-            details: {
-              field: "completedAt",
-              previous: current.completedAt,
-              next: nextCompletedAt,
-              ...(completedAtFromServerClock ? { source: "server_clock" } : {}),
-            },
-            occurredAt: updatedAt,
-          }),
-          updatedAt,
-        );
-      }
-      if (nextStartedAt !== undefined && nextStartedAt !== current.startedAt) {
-        this.db.prepare("UPDATE sessions SET started_at = ? WHERE id = ?").run(nextStartedAt, input.sessionId);
-        insertEvent(
-          this.db,
-          input.sessionId,
-          serverFact({
-            type: "note",
-            summary: current.startedAt
-              ? `開始時間由 ${current.startedAt} 更正為 ${nextStartedAt}。`
-              : `補上開始時間 ${nextStartedAt}。`,
-            details: { field: "startedAt", previous: current.startedAt ?? null, next: nextStartedAt },
-            occurredAt: updatedAt,
-          }),
-          updatedAt,
-        );
-      }
-      const feedback = this.dependencies.applyKnowledgeFeedback(project.id, input.sessionId, nextCompletedAt, input);
-      // A report's time is its Session's completion, so a moved completion can leave a contradiction unsettled.
-      if (nextCompletedAt !== current.completedAt) {
-        withdrawConventionsInDoubt(this.db, reportedKnowledgeIds(this.db, [input.sessionId]), updatedAt);
-      }
-      this.touchSession(input.sessionId, updatedAt);
-      dateContent(updatedAt);
-      this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
-      // Read back inside: a write that is reported as failed leaves nothing behind.
-      const session = this.dependencies.getSessionById(input.sessionId);
-      if (!session) {
-        throw new Error("Session metadata was updated but could not be loaded.");
-      }
-      return { feedback, written: session };
-    });
+              )
+              .run(nextCompletedAt, nextCompletedAt, input.sessionId);
+            insertEvent(
+              this.db,
+              input.sessionId,
+              serverFact({
+                type: "note",
+                summary: completedAtFromServerClock
+                  ? `完成時間由 ${current.completedAt} 更新為 ${nextCompletedAt}（伺服器時間，工作延續）。`
+                  : `完成時間由 ${current.completedAt} 更正為 ${nextCompletedAt}。`,
+                details: {
+                  field: "completedAt",
+                  previous: current.completedAt,
+                  next: nextCompletedAt,
+                  ...(completedAtFromServerClock ? { source: "server_clock" } : {}),
+                },
+                occurredAt: updatedAt,
+              }),
+              updatedAt,
+            );
+          }
+          if (nextStartedAt !== undefined && nextStartedAt !== current.startedAt) {
+            this.db.prepare("UPDATE sessions SET started_at = ? WHERE id = ?").run(nextStartedAt, input.sessionId);
+            insertEvent(
+              this.db,
+              input.sessionId,
+              serverFact({
+                type: "note",
+                summary: current.startedAt
+                  ? `開始時間由 ${current.startedAt} 更正為 ${nextStartedAt}。`
+                  : `補上開始時間 ${nextStartedAt}。`,
+                details: { field: "startedAt", previous: current.startedAt ?? null, next: nextStartedAt },
+                occurredAt: updatedAt,
+              }),
+              updatedAt,
+            );
+          }
+          const feedback = this.dependencies.applyKnowledgeFeedback(
+            project.id,
+            input.sessionId,
+            nextCompletedAt,
+            input,
+          );
+          // A report's time is its Session's completion, so a moved completion can leave a contradiction unsettled.
+          if (nextCompletedAt !== current.completedAt) {
+            withdrawConventionsInDoubt(this.db, reportedKnowledgeIds(this.db, [input.sessionId]), updatedAt);
+          }
+          this.touchSession(input.sessionId, updatedAt);
+          dateContent(updatedAt);
+          this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
+          // Read back inside: a write that is reported as failed leaves nothing behind.
+          const session = this.dependencies.getSessionById(input.sessionId);
+          if (!session) {
+            throw new Error("Session metadata was updated but could not be loaded.");
+          }
+          return { feedback, written: session };
+        }),
+      ),
+    );
     if (!("written" in stored)) return stored;
     const { feedback: knowledgeFeedback, written: session } = stored;
     const changedFileChangesFollowUp = leavesChangedFiles ? undefined : getChangedFileChangesFollowUp(session);
@@ -1113,51 +1133,58 @@ export class SessionRecordService {
   public updateSessionSummary(input: UpdateSessionSummaryInput): UpdateSessionSummaryResult {
     const admit = () => this.admitSummaryUpdate(input);
     const replay = (asked: AskedSummaryUpdate) => this.repeatedSummaryUpdate(input, asked.mode, asked);
-    return writeAdmitted(this.db, admit, replay, (asked): UpdateSessionSummaryResult => {
-      const { project, mode, sent, sentBlocks, fingerprint, printed } = asked;
-      const createdAt = nowIso();
-      const dateContent = holdSessionContent(this.db, input.sessionId);
-      const applied = this.applySummary(input, mode, sent, sentBlocks, project.id, createdAt);
-      if (applied.refused) return applied.refused;
-      hideSessionCopies(this.db, input.sessionId, applied.hidden);
-      dateContent(createdAt);
-      const privateTagWarnings = privateTagWarningsOf(applied.tags, mode === "append" ? "new" : "update");
-      this.db
-        .prepare(
-          `INSERT INTO session_summary_updates (
+    return runSessionWrite(this.db, input.sessionId, (checked) =>
+      writeAdmitted(
+        this.db,
+        admit,
+        replay,
+        checked((asked): UpdateSessionSummaryResult => {
+          const { project, mode, sent, sentBlocks, fingerprint, printed } = asked;
+          const createdAt = nowIso();
+          const dateContent = holdSessionContent(this.db, input.sessionId);
+          const applied = this.applySummary(input, mode, sent, sentBlocks, project.id, createdAt);
+          if (applied.refused) return applied.refused;
+          hideSessionCopies(this.db, input.sessionId, applied.hidden);
+          dateContent(createdAt);
+          const privateTagWarnings = privateTagWarningsOf(applied.tags, mode === "append" ? "new" : "update");
+          this.db
+            .prepare(
+              `INSERT INTO session_summary_updates (
              id, session_id, idempotency_key, mode, summary, previous_summary, resulting_summary, created_at
            ) VALUES (@id, @sessionId, @idempotencyKey, @mode, @summary, '', '', @createdAt)`,
-        )
-        .run({
-          id: randomUUID(),
-          sessionId: input.sessionId,
-          idempotencyKey: input.idempotencyKey,
-          mode,
-          summary: updateLogEntryOf({
-            fingerprint,
-            redactions: applied.redactions,
-            ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
-          }),
-          createdAt,
-        });
+            )
+            .run({
+              id: randomUUID(),
+              sessionId: input.sessionId,
+              idempotencyKey: input.idempotencyKey,
+              mode,
+              summary: updateLogEntryOf({
+                fingerprint,
+                redactions: applied.redactions,
+                ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
+              }),
+              createdAt,
+            });
 
-      const session = this.dependencies.getSessionById(input.sessionId);
-      if (!session) {
-        throw new Error("Session summary was updated but could not be loaded.");
-      }
-      return {
-        outcome: "summary_updated",
-        duplicate: false,
-        session,
-        idempotencyKey: input.idempotencyKey,
-        mode,
-        previousSummary: applied.previousSummary,
-        appliedSummary: applied.appliedSummary,
-        maskedRequest: printed.value,
-        redactions: applied.redactions,
-        ...(privateTagWarnings ? { privateTagWarnings } : {}),
-      };
-    });
+          const session = this.dependencies.getSessionById(input.sessionId);
+          if (!session) {
+            throw new Error("Session summary was updated but could not be loaded.");
+          }
+          return {
+            outcome: "summary_updated",
+            duplicate: false,
+            session,
+            idempotencyKey: input.idempotencyKey,
+            mode,
+            previousSummary: applied.previousSummary,
+            appliedSummary: applied.appliedSummary,
+            maskedRequest: printed.value,
+            redactions: applied.redactions,
+            ...(privateTagWarnings ? { privateTagWarnings } : {}),
+          };
+        }),
+      ),
+    );
   }
 
   /**
@@ -1188,7 +1215,7 @@ export class SessionRecordService {
         serverFact({
           type: "note",
           summary: "標題已更新。",
-          details: eventDetails.value as Record<string, unknown>,
+          details: keptCopy(eventDetails.value as Record<string, unknown>),
           occurredAt: updatedAt,
         }),
         updatedAt,
@@ -1207,40 +1234,47 @@ export class SessionRecordService {
 
   public updateSessionTitle(input: UpdateSessionTitleInput): UpdateSessionTitleResult {
     const admit = () => this.writeAdmission(input.sessionId);
-    return writeAdmitted(this.db, admit, UNDER_LOCK, ({ project, voided }): UpdateSessionTitleResult => {
-      const sent = input.title.trim();
-      if (!sent) {
-        throw new Error("Session title must not be empty.");
-      }
+    return runSessionWrite(this.db, input.sessionId, (checked) =>
+      writeAdmitted(
+        this.db,
+        admit,
+        UNDER_LOCK,
+        checked(({ project, voided }): UpdateSessionTitleResult => {
+          const sent = input.title.trim();
+          if (!sent) {
+            throw new Error("Session title must not be empty.");
+          }
 
-      if (voided) {
-        return refusal(
-          {
-            projectStatus: project.status,
-            reason: "已作廢的 Session 不可修改標題；請先還原。",
-            cause: "session_voided",
-          },
-          { sessionId: input.sessionId },
-        );
-      }
-      const at = nowIso();
-      const dateContent = holdSessionContent(this.db, input.sessionId);
-      const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), at);
-      dateContent(at);
-      const session = this.dependencies.getSessionById(input.sessionId);
-      if (!session) {
-        throw new Error("Session title was updated but the Session could not be loaded.");
-      }
-      const privateTagWarnings = privateTagWarningsOf(applied.tags, "update");
-      return {
-        outcome: "title_updated",
-        duplicate: applied.duplicate,
-        session,
-        previousTitle: applied.previousTitle,
-        redactions: applied.redactions,
-        ...(privateTagWarnings ? { privateTagWarnings } : {}),
-      };
-    });
+          if (voided) {
+            return refusal(
+              {
+                projectStatus: project.status,
+                reason: "已作廢的 Session 不可修改標題；請先還原。",
+                cause: "session_voided",
+              },
+              { sessionId: input.sessionId },
+            );
+          }
+          const at = nowIso();
+          const dateContent = holdSessionContent(this.db, input.sessionId);
+          const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), at);
+          dateContent(at);
+          const session = this.dependencies.getSessionById(input.sessionId);
+          if (!session) {
+            throw new Error("Session title was updated but the Session could not be loaded.");
+          }
+          const privateTagWarnings = privateTagWarningsOf(applied.tags, "update");
+          return {
+            outcome: "title_updated",
+            duplicate: applied.duplicate,
+            session,
+            previousTitle: applied.previousTitle,
+            redactions: applied.redactions,
+            ...(privateTagWarnings ? { privateTagWarnings } : {}),
+          };
+        }),
+      ),
+    );
   }
   /**
    * Inside the write transaction: stores the work summary a request's sections make with the stored ones, and what is
@@ -1413,72 +1447,79 @@ export class SessionRecordService {
   ): UpdateSessionWorkSummaryResult {
     const admit = () => this.admitWorkSummaryUpdate(input);
     const replay = (asked: AskedWorkSummaryUpdate) => this.repeatedWorkSummaryUpdate(input, asked.mode, asked);
-    const result = writeAdmitted(this.db, admit, replay, (asked): UpdateSessionWorkSummaryResult => {
-      const { project, mode, sentPatch, decisionInputs, blocks, fingerprint, printed } = asked;
-      const revision = readSessionRevision(this.db, input.sessionId)!;
-      if (input.privateSelection && input.privateSelection.baseVersion !== revision) {
-        return privateSelectionRejected(input.sessionId, input.idempotencyKey, "stale_version", revision);
-      }
-      if (asked.leavesTags) {
-        return privateSelectionRejected(input.sessionId, input.idempotencyKey, "version_required", revision);
-      }
-      const createdAt = nowIso();
-      const dateContent = holdSessionContent(this.db, input.sessionId);
-      const applied = this.applyWorkSummary(
-        input.sessionId,
-        project.id,
-        sentPatch,
-        decisionInputs,
-        blocks,
-        source,
-        createdAt,
-      );
-      if (!applied) {
-        return { outcome: "not_found", sessionId: input.sessionId };
-      }
-      hideSessionCopies(this.db, input.sessionId, applied.hidden);
-      dateContent(createdAt);
-      const privateTagWarnings = privateTagWarningsOf(applied.tags, "update");
-      this.db
-        .prepare(
-          `INSERT INTO session_work_summary_updates (
+    const result = runSessionWrite(this.db, input.sessionId, (checked) =>
+      writeAdmitted(
+        this.db,
+        admit,
+        replay,
+        checked((asked): UpdateSessionWorkSummaryResult => {
+          const { project, mode, sentPatch, decisionInputs, blocks, fingerprint, printed } = asked;
+          const revision = readSessionRevision(this.db, input.sessionId)!;
+          if (input.privateSelection && input.privateSelection.baseVersion !== revision) {
+            return privateSelectionRejected(input.sessionId, input.idempotencyKey, "stale_version", revision);
+          }
+          if (asked.leavesTags) {
+            return privateSelectionRejected(input.sessionId, input.idempotencyKey, "version_required", revision);
+          }
+          const createdAt = nowIso();
+          const dateContent = holdSessionContent(this.db, input.sessionId);
+          const applied = this.applyWorkSummary(
+            input.sessionId,
+            project.id,
+            sentPatch,
+            decisionInputs,
+            blocks,
+            source,
+            createdAt,
+          );
+          if (!applied) {
+            return { outcome: "not_found", sessionId: input.sessionId };
+          }
+          hideSessionCopies(this.db, input.sessionId, applied.hidden);
+          dateContent(createdAt);
+          const privateTagWarnings = privateTagWarningsOf(applied.tags, "update");
+          this.db
+            .prepare(
+              `INSERT INTO session_work_summary_updates (
              id, session_id, idempotency_key, mode, work_summary_json, previous_work_summary_json, resulting_work_summary_json, created_at
            ) VALUES (@id, @sessionId, @idempotencyKey, @mode, @workSummary, '{}', '{}', @createdAt)`,
-        )
-        .run({
-          id: randomUUID(),
-          sessionId: input.sessionId,
-          idempotencyKey: input.idempotencyKey,
-          mode,
-          workSummary: updateLogEntryOf({
-            fingerprint,
-            redactions: applied.redactions,
-            ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
-          }),
-          createdAt,
-        });
+            )
+            .run({
+              id: randomUUID(),
+              sessionId: input.sessionId,
+              idempotencyKey: input.idempotencyKey,
+              mode,
+              workSummary: updateLogEntryOf({
+                fingerprint,
+                redactions: applied.redactions,
+                ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
+              }),
+              createdAt,
+            });
 
-      const session = this.dependencies.getSessionById(input.sessionId);
-      if (!session) {
-        throw new Error("Session workSummary was updated but could not be loaded.");
-      }
-      const outstandingSummary = applied.outstandingSummary;
-      return {
-        outcome: "work_summary_updated",
-        duplicate: false,
-        session,
-        idempotencyKey: input.idempotencyKey,
-        mode,
-        ...(applied.previousWorkSummary ? { previousWorkSummary: applied.previousWorkSummary } : {}),
-        appliedWorkSummary: applied.appliedWorkSummary,
-        maskedRequest: printed.value,
-        redactions: applied.redactions,
-        ...(privateTagWarnings ? { privateTagWarnings } : {}),
-        ...(outstandingSummary.reworded + outstandingSummary.created + outstandingSummary.closed > 0
-          ? { outstandingItems: outstandingSummary }
-          : {}),
-      };
-    });
+          const session = this.dependencies.getSessionById(input.sessionId);
+          if (!session) {
+            throw new Error("Session workSummary was updated but could not be loaded.");
+          }
+          const outstandingSummary = applied.outstandingSummary;
+          return {
+            outcome: "work_summary_updated",
+            duplicate: false,
+            session,
+            idempotencyKey: input.idempotencyKey,
+            mode,
+            ...(applied.previousWorkSummary ? { previousWorkSummary: applied.previousWorkSummary } : {}),
+            appliedWorkSummary: applied.appliedWorkSummary,
+            maskedRequest: printed.value,
+            redactions: applied.redactions,
+            ...(privateTagWarnings ? { privateTagWarnings } : {}),
+            ...(outstandingSummary.reworded + outstandingSummary.created + outstandingSummary.closed > 0
+              ? { outstandingItems: outstandingSummary }
+              : {}),
+          };
+        }),
+      ),
+    );
     if (result.outcome === "work_summary_updated" && !result.duplicate && input.workSummary.nextSteps) {
       const nextStepsWarnings = findTransientNextSteps(result.appliedWorkSummary.nextSteps);
       if (nextStepsWarnings) result.nextStepsWarnings = nextStepsWarnings;
@@ -1587,102 +1628,113 @@ export class SessionRecordService {
       this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as Stored;
     const admit = () => admitting(this.db, asked, readStored);
     const replay = ({ read }: { read: Stored }) => read && this.repeatedSave(input, fingerprint);
-    return writeAdmitted(this.db, admit, replay, ({ read: current }): SaveSessionEditsResult => {
-      if (!current) return { outcome: "not_found", sessionId: input.sessionId };
-      if (current.voided_at) {
-        return refusal(
-          { projectStatus: project.status, reason: "已作廢的 Session 不可修改；請先還原。", cause: "session_voided" },
-          { sessionId: input.sessionId },
-        );
-      }
-      // Every save is made against the Session its editor showed, with or without a selection: what the editor
-      // holds of a Session written since then is older text, and saving it would put that text back.
-      const revision = readSessionRevision(this.db, input.sessionId)!;
-      if (input.baseVersion !== revision) {
-        return {
-          outcome: "session_edits_stale",
-          sessionId: input.sessionId,
-          idempotencyKey: input.idempotencyKey,
-          currentVersion: revision,
-          message:
-            "The Session was written since this editor read it. Nothing was stored. Read the Session again and make the edit on what it holds now.",
-        };
-      }
-      const at = nowIso();
-      const dateContent = holdSessionContent(this.db, input.sessionId);
-      const tags: UnpairedTags[] = [];
-      const counts: RedactionSummary[] = [];
-      const hidden: HiddenBlock[] = [];
-      if (title) {
-        const applied = this.applyTitle(input.sessionId, project.id, title, selected, at);
-        hidden.push(...applied.hidden);
-        tags.push(...applied.tags);
-        counts.push(applied.redactions);
-      }
-      if (summary) {
-        // A replace through the Web editor carries no selection of its own and is already made against the version
-        // the editor read, so no refusal can come back: the answers that hold one are the ones that name a stale
-        // version or a missing Session, and both were checked above in this transaction.
-        const applied = this.applySummary(
-          { sessionId: input.sessionId, idempotencyKey: input.idempotencyKey, summary },
-          "replace",
-          summary,
-          selected,
-          project.id,
-          at,
-          true,
-        ) as Exclude<ReturnType<SessionRecordService["applySummary"]>, { refused: object }>;
-        hidden.push(...applied.hidden);
-        tags.push(...applied.tags);
-        counts.push(applied.redactions);
-      }
-      if (sentPatch) {
-        const applied = stillThere(
-          this.applyWorkSummary(input.sessionId, project.id, sentPatch, decisionInputs, selected, source, at),
-        );
-        hidden.push(...applied.hidden);
-        tags.push(...applied.tags);
-        counts.push(applied.redactions);
-      }
-      if (verification) {
-        const applied = this.applyVerification(input.sessionId, project.id, verification, selected, "web", at);
-        hidden.push(...applied.hidden);
-        tags.push(...applied.tags);
-        if (!applied.unchanged) counts.push(applied.redactions);
-      }
-      // Once, after every field is written: the copies this very save made (the title note, the verification
-      // history row) are among the cells read.
-      hideSessionCopies(this.db, input.sessionId, hidden);
-      dateContent(at);
-      const redactions = combineRedactionSummaries(...counts);
-      const privateTagWarnings = privateTagWarningsOf(tags, "update");
-      this.db
-        .prepare(
-          `INSERT INTO session_summary_updates (
+    return runSessionWrite(this.db, input.sessionId, (checked) =>
+      writeAdmitted(
+        this.db,
+        admit,
+        replay,
+        checked(({ read: current }): SaveSessionEditsResult => {
+          if (!current) return { outcome: "not_found", sessionId: input.sessionId };
+          if (current.voided_at) {
+            return refusal(
+              {
+                projectStatus: project.status,
+                reason: "已作廢的 Session 不可修改；請先還原。",
+                cause: "session_voided",
+              },
+              { sessionId: input.sessionId },
+            );
+          }
+          // Every save is made against the Session its editor showed, with or without a selection: what the editor
+          // holds of a Session written since then is older text, and saving it would put that text back.
+          const revision = readSessionRevision(this.db, input.sessionId)!;
+          if (input.baseVersion !== revision) {
+            return {
+              outcome: "session_edits_stale",
+              sessionId: input.sessionId,
+              idempotencyKey: input.idempotencyKey,
+              currentVersion: revision,
+              message:
+                "The Session was written since this editor read it. Nothing was stored. Read the Session again and make the edit on what it holds now.",
+            };
+          }
+          const at = nowIso();
+          const dateContent = holdSessionContent(this.db, input.sessionId);
+          const tags: UnpairedTags[] = [];
+          const counts: RedactionSummary[] = [];
+          const hidden: HiddenBlock[] = [];
+          if (title) {
+            const applied = this.applyTitle(input.sessionId, project.id, title, selected, at);
+            hidden.push(...applied.hidden);
+            tags.push(...applied.tags);
+            counts.push(applied.redactions);
+          }
+          if (summary) {
+            // A replace through the Web editor carries no selection of its own and is already made against the version
+            // the editor read, so no refusal can come back: the answers that hold one are the ones that name a stale
+            // version or a missing Session, and both were checked above in this transaction.
+            const applied = this.applySummary(
+              { sessionId: input.sessionId, idempotencyKey: input.idempotencyKey, summary },
+              "replace",
+              summary,
+              selected,
+              project.id,
+              at,
+              true,
+            ) as Exclude<ReturnType<SessionRecordService["applySummary"]>, { refused: object }>;
+            hidden.push(...applied.hidden);
+            tags.push(...applied.tags);
+            counts.push(applied.redactions);
+          }
+          if (sentPatch) {
+            const applied = stillThere(
+              this.applyWorkSummary(input.sessionId, project.id, sentPatch, decisionInputs, selected, source, at),
+            );
+            hidden.push(...applied.hidden);
+            tags.push(...applied.tags);
+            counts.push(applied.redactions);
+          }
+          if (verification) {
+            const applied = this.applyVerification(input.sessionId, project.id, verification, selected, "web", at);
+            hidden.push(...applied.hidden);
+            tags.push(...applied.tags);
+            if (!applied.unchanged) counts.push(applied.redactions);
+          }
+          // Once, after every field is written: the copies this very save made (the title note, the verification
+          // history row) are among the cells read.
+          hideSessionCopies(this.db, input.sessionId, hidden);
+          dateContent(at);
+          const redactions = combineRedactionSummaries(...counts);
+          const privateTagWarnings = privateTagWarningsOf(tags, "update");
+          this.db
+            .prepare(
+              `INSERT INTO session_summary_updates (
                id, session_id, idempotency_key, mode, summary, previous_summary, resulting_summary, created_at
              ) VALUES (@id, @sessionId, @idempotencyKey, 'replace', @entry, '', '', @createdAt)`,
-        )
-        .run({
-          id: randomUUID(),
-          sessionId: input.sessionId,
-          idempotencyKey: input.idempotencyKey,
-          entry: updateLogEntryOf({
-            fingerprint,
+            )
+            .run({
+              id: randomUUID(),
+              sessionId: input.sessionId,
+              idempotencyKey: input.idempotencyKey,
+              entry: updateLogEntryOf({
+                fingerprint,
+                redactions,
+                ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
+              }),
+              createdAt: at,
+            });
+          const session = stillThere(this.dependencies.getSessionById(input.sessionId));
+          return {
+            outcome: "session_edits_saved",
+            duplicate: false,
+            session,
+            idempotencyKey: input.idempotencyKey,
             redactions,
-            ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
-          }),
-          createdAt: at,
-        });
-      const session = stillThere(this.dependencies.getSessionById(input.sessionId));
-      return {
-        outcome: "session_edits_saved",
-        duplicate: false,
-        session,
-        idempotencyKey: input.idempotencyKey,
-        redactions,
-        ...(privateTagWarnings ? { privateTagWarnings } : {}),
-      };
-    });
+            ...(privateTagWarnings ? { privateTagWarnings } : {}),
+          };
+        }),
+      ),
+    );
   }
 
   /**
@@ -1892,7 +1944,7 @@ export class SessionRecordService {
       serverFact({
         type: "note",
         summary: "證據摘要已更正。",
-        details: details.value as Record<string, unknown>,
+        details: keptCopy(details.value as Record<string, unknown>),
         occurredAt,
       }),
       occurredAt,

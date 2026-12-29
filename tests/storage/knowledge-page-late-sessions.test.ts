@@ -155,7 +155,7 @@ describe("Sessions that reach this machine after the page's review cursor", () =
     expect(review).toMatchObject({
       review: "sections",
       page: { status: "has_new_data", newSessionCount: 1 },
-      truncated: false,
+      completeness: { state: "complete" },
     });
     expect(review.sections.map((section) => [section.heading, section.lateSessionIds])).toEqual([["Routing", [late]]]);
     expect(review.sections[0]?.newSessionIds).toBeUndefined();
@@ -315,7 +315,7 @@ describe("Sessions that reach this machine after the page's review cursor", () =
 
     expect(page()).toMatchObject({ status: "fresh", newSessionCount: 0 });
     expect(reviewOnly(read({ reviewOnly: true })).review).toBe("none");
-    expect(plain(read())).toMatchObject({ mode: "review", sessions: [], truncated: false });
+    expect(plain(read())).toMatchObject({ mode: "review", sessions: [], completeness: { state: "complete" } });
   });
 
   it("pages through a large import of related Sessions without losing or repeating any", () => {
@@ -334,7 +334,8 @@ describe("Sessions that reach this machine after the page's review cursor", () =
       const review = reviewedRead(read({ reviewOnly: true }));
       expect(review.sessions.length).toBeLessThanOrEqual(60);
       seen.push(...review.sessions.map((session) => session.id));
-      if (review.truncated) expect(page().newSessionCount).toBeGreaterThan(review.sessions.length);
+      if (review.completeness.state === "partial")
+        expect(page().newSessionCount).toBeGreaterThan(review.sessions.length);
       target.markKnowledgePageChecked({ projectRoot, slug: SLUG, reviewToken: review.reviewToken });
     }
     expect(rounds).toBeGreaterThanOrEqual(2);

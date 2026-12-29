@@ -894,7 +894,7 @@ export class SessionRepository {
     return distinctAgentClients(this.db, "sessions");
   }
 
-  /** One Session read by id or key carries its write revision: what a save or a private selection is made against. */
+  /** One Session read by id carries its write revision: what a save or a private selection is made against. */
   private withRevision(row: SessionRow): WorkSessionRecord {
     const record = this.mapSession(row);
     return row.change_seq === undefined
@@ -902,50 +902,33 @@ export class SessionRepository {
       : { ...record, writeRevision: sessionRevision(readConnectionDatabaseId(this.db), row.change_seq) };
   }
 
-  /** A key names a Session of one project; the column is still unique across projects (see keyHeldByOtherProject). */
-  public getByIdempotencyKey(idempotencyKey: string, projectId?: string): WorkSessionRecord | undefined {
-    const row = prepared(
-      this.db,
-      `SELECT ${sessionColumns("s", ["change_seq"])}, ${PROJECT_NAME_SQL("s")} AS project_name
-         FROM ${SESSION_BY_KEY}
-         WHERE s.idempotency_key = ?${projectId === undefined ? "" : " AND s.project_id = ?"}`,
-    ).get(...(projectId === undefined ? [idempotencyKey] : [idempotencyKey, projectId])) as SessionRow | undefined;
-    return row ? this.withRevision(row) : undefined;
-  }
-
   /**
-   * The record under a key with the call it was last written from (`StoredCall`), which is not part of the record and so
-   * reaches no reader of Sessions. One read.
+   * The record with the call it was last written from (`StoredCall`), which is not part of the record and so reaches no
+   * reader of Sessions. One read.
    */
-  public getByIdempotencyKeyWithCall(
-    idempotencyKey: string,
-    projectId: string,
-  ): (StoredCall & { record: WorkSessionRecord }) | undefined {
+  public getByIdWithCall(sessionId: string): (StoredCall & { record: WorkSessionRecord }) | undefined {
     const row = prepared(
       this.db,
       `SELECT ${sessionColumns("s", ["change_seq", "request_fingerprint"])}, ${PROJECT_NAME_SQL("s")} AS project_name
-         FROM ${SESSION_BY_KEY}
-         WHERE s.idempotency_key = ? AND s.project_id = ?`,
-    ).get(idempotencyKey, projectId) as (SessionRow & { request_fingerprint: string | null }) | undefined;
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
+    ).get(sessionId) as (SessionRow & { request_fingerprint: string | null }) | undefined;
     if (!row) return undefined;
     const { request_fingerprint: cell, ...session } = row;
     return { record: this.withRevision(session), ...readFinalizeCell(cell) };
   }
 
   /**
-   * What a call already made left under a key, as much as telling a repeat from a new write needs: the print of its
-   * request and its verification status. One read; the whole record is not built.
+   * What the call a record was last written from left, as much as telling a repeat from a new write needs: the print of
+   * its request and its verification status. One read; the whole record is not built.
    */
   public storedCallOf(
-    idempotencyKey: string,
-    projectId: string,
+    sessionId: string,
   ): { fingerprint: string | null; verification?: { status?: unknown } } | undefined {
     const row = prepared(
       this.db,
-      `SELECT s.request_fingerprint, s.verification_json FROM ${SESSION_BY_KEY}
-         WHERE s.idempotency_key = ? AND s.project_id = ?`,
-    ).get(idempotencyKey, projectId) as
-      { request_fingerprint: string | null; verification_json: string | null } | undefined;
+      `SELECT s.request_fingerprint, s.verification_json
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
+    ).get(sessionId) as { request_fingerprint: string | null; verification_json: string | null } | undefined;
     if (!row) return undefined;
     const verification = parseJson<{ status?: unknown } | undefined>(row.verification_json, undefined);
     const { fingerprint } = readFinalizeCell(row.request_fingerprint);

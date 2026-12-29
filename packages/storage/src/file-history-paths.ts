@@ -1,7 +1,7 @@
 /*
  * What an input path of a file history read may mean (#659): the spellings tried, in order, against the path tables.
  */
-import { pathExact, pathKey, type FileRenameHint } from "@work-intelligence/core";
+import { pathExact, pathKey } from "@work-intelligence/core";
 import { renameEnds } from "./projector/session-paths.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { belowPrefix, prefixKey, type PathContext } from "./search-text.js";
@@ -14,6 +14,12 @@ export interface PathCandidate {
   readonly match: string;
 }
 
+/** The old paths of a file: several, or one whose place in the history is not known, make it `uncertain`. */
+interface RenameSources {
+  previousPaths: string[];
+  uncertain: boolean;
+}
+
 /** A line suffix a tool appends to a path: `:12`, `:12:3`, or `#L7` and the rest of that name, never a folder. */
 const LINE_SUFFIX = /(?:#[Ll]\d[^/]*|:\d+(?::\d+)?)$/;
 
@@ -22,6 +28,11 @@ function spelledBelow(exact: string, prefix: string): string | undefined {
   const cut = prefixKey(prefix);
   const below = belowPrefix(pathKey(exact), cut);
   return below === undefined ? undefined : exact.split("/").slice(cut.split("/").length).join("/");
+}
+
+/** A recorded spelling as the tables and the cursor of `mode` hold it. */
+export function pathMatch(path: string, mode: PathMatch): string {
+  return mode === "exact" ? path : pathKey(path);
 }
 
 /** The path below a project root or followed worktree, "" for a root itself; anything else stays as written. */
@@ -58,7 +69,7 @@ export function pathCandidates(raw: string, mode: PathMatch, contexts: readonly 
   for (const form of forms) {
     const shown = pathExact(form);
     if (shown === undefined) continue;
-    const match = mode === "exact" ? shown : pathKey(shown);
+    const match = pathMatch(shown, mode);
     if (!candidates.has(match)) candidates.set(match, { shown, match });
   }
   return [...candidates.values()];
@@ -69,7 +80,7 @@ export function pathCandidates(raw: string, mode: PathMatch, contexts: readonly 
  * match is none. Uncertain with more than one source, or when a rename into the path shares a file with another of the
  * list (a -> b with x -> a), as the list records no order. O(r log r).
  */
-export function renameHint(changesJson: string, mode: PathMatch, match: string): FileRenameHint | undefined {
+export function renameHint(changesJson: string, mode: PathMatch, match: string): RenameSources | undefined {
   let list: unknown;
   try {
     list = JSON.parse(changesJson);
@@ -77,7 +88,7 @@ export function renameHint(changesJson: string, mode: PathMatch, match: string):
     return undefined;
   }
   if (!Array.isArray(list)) return undefined;
-  const same = mode === "exact" ? (path: string) => path : pathKey;
+  const same = (path: string) => pathMatch(path, mode);
   const renames = list.flatMap((item) => {
     const ends = renameEnds(item);
     if (!ends?.renamed || same(ends.from!) === same(ends.to)) return [];

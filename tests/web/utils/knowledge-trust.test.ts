@@ -27,7 +27,10 @@ describe("knowledge trust cells", () => {
 });
 
 describe("knowledge stale notes", () => {
-  const stale = (reason: "applies_to_changed" | "broad_applies_to", breadth?: { share: number; sessions: number }) => ({
+  const stale = (
+    reason: "applies_to_changed" | "broad_applies_to",
+    breadth?: { share: number; sessions: number; windowLimit: number },
+  ) => ({
     sessionId: "s1",
     sessionTitle: "Change",
     completedAt: "2026-01-01T00:00:00.000Z",
@@ -37,7 +40,9 @@ describe("knowledge stale notes", () => {
   });
 
   it("explains a broad appliesTo as a weak signal with rounded percent and sessions", () => {
-    const note = broadAppliesToNote({ possiblyStale: stale("broad_applies_to", { share: 0.333, sessions: 12 }) });
+    const note = broadAppliesToNote({
+      possiblyStale: stale("broad_applies_to", { share: 0.333, sessions: 12, windowLimit: 200 }),
+    });
     expect(note).toBe(t("knowledge.broadAppliesToWeakSignal", { sessions: 12, percent: 33 }));
     expect(note).toContain("33%");
   });

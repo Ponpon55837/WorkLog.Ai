@@ -1535,7 +1535,8 @@ describe("synthetic MCP response-size baseline", () => {
     const items = pages.flatMap((page) => page.items) as Array<{ itemKind: string }>;
     expect(items).toHaveLength(12);
     expect(items.every((item) => item.itemKind === "knowledge")).toBe(true);
-    expect(pages.some((page) => page.truncated)).toBe(true);
+    // Each body is sent whole now (#698), so no page is cut here; an item that was would come without `seen`.
+    expect((items as Array<{ seen?: string }>).every((item) => item.seen !== undefined)).toBe(true);
     expect(maxLength).toBeGreaterThan(12_000);
     console.info(`Max MCP Agent review Knowledge context size: ${maxLength} UTF-16 code units, ${maxBytes} bytes`);
   });
@@ -2180,7 +2181,7 @@ describe("synthetic MCP response-size baseline", () => {
       sessions: Array<{ id: string; workSummary: Record<string, string[]>; summary?: string }>;
       omittedSessionFields: string[];
       sessionReadWith: string;
-      truncated: boolean;
+      completeness?: unknown;
       instructions?: string;
     };
     console.info(`[response-size] knowledge page context: ${payload.length} characters, ${payload.bytes} bytes`);
@@ -2189,7 +2190,7 @@ describe("synthetic MCP response-size baseline", () => {
     expect(context.instructions).toBeUndefined();
     expect(context.sessionReadWith).toBe("work_get_session");
     expect(context.omittedSessionFields).toEqual(["summary", "workSummary.scope", "workSummary.verification"]);
-    expect(context.truncated).toBe(false);
+    expect(context.completeness).toBeUndefined();
     expect(context.sessions).toHaveLength(20);
     expect(context.page.sections[0]!.sourceSessionIds).toHaveLength(1);
     for (const session of context.sessions) {

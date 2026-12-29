@@ -19,6 +19,7 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/sto
 import { buildProjections } from "./build-projections.js";
 import { contradictDirectly } from "./doubt-knowledge.js";
 import { fingerprintConnection } from "./database-fingerprint.js";
+import { asRead } from "./submit-as-read.js";
 
 /** In every text a refused answer must not show. */
 export const PROJECT_TEXT = "zebra";
@@ -190,16 +191,18 @@ function seed(store: WorkIntelligenceStore, root: string): Seeded {
     .all()
     .map((row) => (row as { id: string }).id) as [string, string];
   const reviewed = requestId(store.requestAgentReview({ projectRoot: root, idempotencyKey: "reviewed" }));
-  store.submitAgentReviewVerdicts({
-    requestId: reviewed,
-    idempotencyKey: "verdicts",
-    complete: true,
-    verdicts: [
-      { itemKind: "decision", itemId: decided, verdict: "confirm", reason: "Seen." },
-      { itemKind: "candidate", itemId: rejected, verdict: "reject", reason: "Not so." },
-      { itemKind: "knowledge", itemId: kept, verdict: "archive", reason: "Contradicted." },
-    ],
-  });
+  store.submitAgentReviewVerdicts(
+    asRead(store, {
+      requestId: reviewed,
+      idempotencyKey: "verdicts",
+      complete: true,
+      verdicts: [
+        { itemKind: "decision", itemId: decided, verdict: "confirm", reason: "Seen." },
+        { itemKind: "candidate", itemId: rejected, verdict: "reject", reason: "Not so." },
+        { itemKind: "knowledge", itemId: kept, verdict: "archive", reason: "Contradicted." },
+      ],
+    }),
+  );
 
   const day = requestId(store.createReportSynthesisRequest({ period: "day", projectId }));
   const summary = store.saveReportSummary(reportOf(day, first));

@@ -23,6 +23,7 @@ import { expectBoundedPlan } from "../helpers/query-plan.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { everyProject } from "../helpers/every-project.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 // One effective Agent decision per item (review F1): the list, its count, the reversal read and the reversal write
 // agree on it, a reversal undoes exactly the decision the person saw, and only while it and the record still stand.
@@ -95,18 +96,20 @@ function setup() {
     if (request.outcome !== "agent_review_request") throw new Error(`Expected a request, got ${request.outcome}.`);
     if (at !== undefined) vi.setSystemTime(at);
     else tick();
-    const result = store.submitAgentReviewVerdicts({
-      requestId: request.request.id,
-      idempotencyKey: `${key}-submit`,
-      verdicts: [
-        {
-          itemKind: "knowledge",
-          itemId: knowledgeId,
-          verdict,
-          reason: `Fictional reason to ${verdict}.`,
-        } as AgentReviewVerdict,
-      ],
-    });
+    const result = store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId: request.request.id,
+        idempotencyKey: `${key}-submit`,
+        verdicts: [
+          {
+            itemKind: "knowledge",
+            itemId: knowledgeId,
+            verdict,
+            reason: `Fictional reason to ${verdict}.`,
+          } as AgentReviewVerdict,
+        ],
+      }),
+    );
     if (result.outcome !== "agent_review_verdicts_submitted") throw new Error(`Got ${result.outcome}.`);
     return request.request.id;
   };

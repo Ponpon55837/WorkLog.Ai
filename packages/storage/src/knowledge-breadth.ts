@@ -82,7 +82,7 @@ export class BreadthWindows extends DataRevisionCache<KeptWindow> {
 
 export function appliesToBreadthOf(touching: number, sessions: number): KnowledgeAppliesToBreadth | undefined {
   if (sessions <= 0) return undefined;
-  return { share: Math.round((touching / sessions) * 1000) / 1000, sessions };
+  return { share: Math.round((touching / sessions) * 1000) / 1000, sessions, windowLimit: BREADTH_SCAN_LIMIT };
 }
 
 export function isBroadAppliesTo(touching: number, sessions: number): boolean {
@@ -98,7 +98,6 @@ interface Holder {
 /** The project's newest focused Sessions. What was worked out for one rule is kept for the next. */
 export interface BreadthWindow {
   readonly sessions: number;
-  readonly truncated: boolean;
   readonly context: PathContext;
   readonly lists: readonly ListedFiles[];
   /** How long the lists are together. */
@@ -123,12 +122,11 @@ export function breadthWindowOf(
        WHERE s.project_id = ? AND s.voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
        ORDER BY s.completed_at DESC, s.walk_seq DESC
        LIMIT ?`,
-  ).all(projectId, BREADTH_SCAN_LIMIT + 1) as Array<{ changed_files_json: string }>;
-  const texts = rows.slice(0, BREADTH_SCAN_LIMIT).map((row) => row.changed_files_json);
+  ).all(projectId, BREADTH_SCAN_LIMIT) as Array<{ changed_files_json: string }>;
+  const texts = rows.map((row) => row.changed_files_json);
   if (!texts.every((text) => chargeStoredJson(budget, text))) return undefined;
   return {
     sessions: texts.length,
-    truncated: rows.length > BREADTH_SCAN_LIMIT,
     context,
     lists: texts.map(listedFiles),
     characters: texts.reduce((total, text) => total + text.length, 0),
@@ -278,10 +276,10 @@ export function breadthTouched(
 
 export function broadAppliesToWarning(breadth: KnowledgeWriteBreadth): string {
   const percent = Math.round(breadth.share * 100);
-  const scope = breadth.truncated ? `the newest ${breadth.sessions}` : `${breadth.sessions}`;
   return (
-    `appliesTo touches ${percent}% of this project's recent Sessions (${scope} with 1-${CHANGED_FILES_NORMAL} ` +
-    `changed files), so it will often be flagged possibly stale and offered for unrelated tasks. ` +
+    `appliesTo touches ${percent}% of this project's newest Sessions (${breadth.sessions} compared, at most ` +
+    `${breadth.windowLimit}, with 1-${CHANGED_FILES_NORMAL} changed files), so it will often be ` +
+    `flagged possibly stale and offered for unrelated tasks. ` +
     `Narrow it to the specific files or subdirectories this Knowledge is about.`
   );
 }
@@ -298,9 +296,9 @@ export function scanAppliesToBreadth(
   if (subject.patterns.length === 0) return { broad: false, unchecked: false };
   const found = breadthTouched(windows, db, projectId, [subject]);
   if (!found) return { broad: false, unchecked: true };
-  const { sessions, truncated } = found.window;
+  const { sessions } = found.window;
   const count = found.touched.get(subject.id)!;
   const breadth = appliesToBreadthOf(count, sessions);
   const broad = isBroadAppliesTo(count, sessions);
-  return { ...(breadth ? { breadth: { ...breadth, truncated, broad } } : {}), broad, unchecked: false };
+  return { ...(breadth ? { breadth: { ...breadth, broad } } : {}), broad, unchecked: false };
 }

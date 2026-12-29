@@ -14,6 +14,7 @@ import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowl
 import { isProjectionCurrent, type ProjectionDefinition } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -65,11 +66,13 @@ function world() {
     return opened.request.id;
   };
   const submit = (requestId: string) =>
-    store.submitAgentReviewVerdicts({
-      requestId,
-      idempotencyKey: "submit",
-      verdicts: [{ itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm", reason: "It still holds." }],
-    });
+    store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId,
+        idempotencyKey: "submit",
+        verdicts: [{ itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm", reason: "It still holds." }],
+      }),
+    );
   buildProjections(store);
   /** A save, and a void after it: the answer to a save catches the pages up itself. */
   const saveElsewhere = () => {

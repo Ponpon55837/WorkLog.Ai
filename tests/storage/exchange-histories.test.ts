@@ -15,6 +15,8 @@ import { ProjectDataTransferError } from "../../packages/storage/src/project-dat
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { randomFrom } from "../helpers/random-text.js";
+import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const HISTORIES = Number(process.env.EXCHANGE_HISTORIES ?? 12);
 const FIRST_SEED = Number(process.env.EXCHANGE_FIRST_SEED ?? 1);
@@ -141,6 +143,39 @@ function contents({ store, db }: Computer, strategy: ProjectDataImportStrategy, 
     ...Object.fromEntries(PROJECT_DATA_CARRIED_TABLES.map((table) => [table, told(table)])),
     cleared_refs: db.prepare("SELECT tbl, id, col, value FROM cleared_refs ORDER BY 1, 2, 3").all(),
   };
+}
+
+/**
+ * The rows of a file as an import keeps them: a project arrives paused, a request gets a key of its own, and one that was
+ * open belongs to the computer that wrote the file.
+ */
+function asImported(file: ProjectDataExport) {
+  const requests: readonly string[] = REQUEST_TABLES;
+  const kept = (table: string, row: Record<string, unknown>) => {
+    if (table === "projects") return { ...row, status: null };
+    if (!requests.includes(table)) return row;
+    const open = row.status === "pending" || row.status === "processing";
+    return { ...row, idempotency_key: null, status: open ? "elsewhere" : row.status };
+  };
+  return Object.fromEntries(
+    PROJECT_DATA_CARRIED_TABLES.map((table) => [
+      table,
+      file.tables[table].map((row) => JSON.stringify(kept(table, row))).sort(),
+    ]),
+  );
+}
+
+/** What a computer exports is what an empty one exports after importing it, by either way in. */
+function comesBackWhole({ store }: Computer, step: string) {
+  const scope = everyProject(store);
+  if (scope.projectIds.length === 0) return;
+  const file = store.exportProjectData(scope);
+  for (const way of IMPORT_PATHS) {
+    const fresh = new WorkIntelligenceStore(":memory:");
+    opened.push(fresh);
+    importThrough(way, fresh, file);
+    expect(asImported(fresh.exportProjectData(everyProject(fresh))), `${step} ${way}`).toEqual(asImported(file));
+  }
 }
 
 function history(seed: number) {
@@ -452,6 +487,7 @@ function history(seed: number) {
       expect(results[1], told()).toEqual(results[0]);
     }
   }
+  for (const at of computers) comesBackWhole(at, told());
   closeStores();
   rmSync(place, { recursive: true, force: true });
   return seen;
@@ -484,7 +520,7 @@ function concludeRequest(
       verdict: "confirm" as const,
       reason: "Fictional.",
     }));
-    store.submitAgentReviewVerdicts({ requestId, idempotencyKey, verdicts });
+    store.submitAgentReviewVerdicts(asRead(store, { requestId, idempotencyKey, verdicts }));
   } else {
     const items = idsOf(
       db,

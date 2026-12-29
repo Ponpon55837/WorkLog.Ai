@@ -136,7 +136,6 @@ describe("a column added to a table reaches no read of it", () => {
 
     // Single reads of a Session, and the writes that read one first.
     store.getSessionById(first);
-    store.getSessionByIdempotencyKey("s-0-1", ids[0]);
     store.getSessionDetail(first);
     store.updateSessionSummary({ sessionId: first, idempotencyKey: "u-1", summary: "A corrected summary." });
     store.updateSessionWorkSummary(

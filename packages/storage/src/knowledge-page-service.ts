@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  COMPLETE,
   KNOWLEDGE_PAGE_DEFAULTS,
   KNOWLEDGE_PAGE_INSUFFICIENT,
   KNOWLEDGE_PAGE_MAX_CONTENT_CHARS,
@@ -9,6 +10,7 @@ import {
   knowledgePageHeadingKey,
   knowledgePageLimits,
   readInstant,
+  type Completeness,
   type KnowledgePageAuthor,
   type KnowledgePageContext,
   type KnowledgePageCursorRefusal,
@@ -111,6 +113,7 @@ import { currentDataRevision } from "./session-receipt.js";
 import { ReadScope } from "./read-scope.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { baselineOf, parseMarks, sourceNeedsCheck, type SectionMark } from "./knowledge-page-source-marks.js";
+import { windowHit } from "./query/scan-window.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { throughIndex } from "./database-schema.js";
@@ -253,14 +256,16 @@ interface BudgetedSessions {
   sessions: ContextSessionItem[];
   shown: ContextSessionEntry[];
   stubbed: boolean;
-  truncated: boolean;
 }
+
+/** What a read of a written page had no room for, each an exact count. */
+type SessionsLeft = Pick<KnowledgePageNotListed, "waiting" | "changedSources" | "older">;
 
 interface ContextSessions {
   /** `ReviewTokenContent.unreturned` of this read. */
   unreturned?: CoveragePoint;
   sessions: ContextSessionItem[];
-  truncated: boolean;
+  left: SessionsLeft;
   through: CoveragePoint;
   given?: CoveragePoint;
   readStart?: CoveragePoint;
@@ -636,6 +641,19 @@ function readClaim(
   };
 }
 
+/**
+ * The late and new Sessions one read may list: a prefix of the late ones, by arrival, then of the new ones, by key. New
+ * ones wait until every late one fits, since a mark past them would leave them behind the position as late.
+ */
+function listedPrefix({ late, newRows }: ReviewSources): { late: ContextSessionRow[]; fresh: ContextSessionRow[] } {
+  const waiting = [...late.returned, ...late.rows];
+  const lateLeft = late.cut || waiting.length > CONTEXT_SESSION_LIMIT;
+  return {
+    late: waiting.slice(0, CONTEXT_SESSION_LIMIT),
+    fresh: lateLeft ? [] : newRows.slice(0, CONTEXT_SESSION_LIMIT),
+  };
+}
+
 function digest16(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
@@ -681,19 +699,59 @@ function encodeReviewToken(content: ReviewTokenContent): string {
 function pageContext(
   page: KnowledgePageRecord,
   mode: KnowledgePageContext["mode"],
-  { sessions, truncated }: ContextSessions,
+  sessions: ContextSessionItem[],
+  notListed: KnowledgePageNotListed | undefined,
   reviewToken: string,
 ): KnowledgePageContext {
   return {
+    ...(notListed ? { notListed } : {}),
     outcome: "knowledge_page_context",
     page,
     mode,
     sessions,
     omittedSessionFields: ["summary", "workSummary.scope", "workSummary.verification"],
     sessionReadWith: "work_get_session",
-    truncated,
+    completeness: contextCompleteness(notListed, sessions.length, reviewToken),
     reviewToken,
   };
+}
+
+/**
+ * The state of a read's list. A page never written reads on with its token as the cursor; a written page has no cursor,
+ * its next read starts where a save or a mark of this one leaves it.
+ */
+function contextCompleteness(
+  { waiting = 0, changedSources = 0, older = 0, unreadHistory = 0 }: Partial<KnowledgePageNotListed> = {},
+  listed: number,
+  reviewToken: string,
+): Completeness {
+  if (unreadHistory > 0) {
+    const reason = listed < CONTEXT_SESSION_LIMIT ? "response_budget" : "page_limit";
+    return { state: "partial", reason, nextCursor: reviewToken };
+  }
+  if (waiting + changedSources + older === 0) return COMPLETE;
+  return windowHit("page.contextSessions", listed, CONTEXT_SESSION_LIMIT);
+}
+
+/** One note per count above zero, each with how to reach what it counts. */
+function leftNotes({ waiting, changedSources, older }: SessionsLeft): string[] {
+  return [
+    ...(waiting
+      ? [
+          `${waiting} new or late Sessions did not fit in this read and stay new. To read on, save the page or call work_mark_knowledge_page_checked with this reviewToken (throughSessionId: the last new Session listed, if any), then read the page again.`,
+        ]
+      : []),
+    ...(changedSources
+      ? [
+          `${changedSources} changed cited sources did not fit in this read. To read on, save the sections it covers with this reviewToken, then read the page again.`,
+        ]
+      : []),
+    ...(older
+      ? [
+          `This read is for a rewrite and shows the newest Sessions; ${older} older ones are not shown. Find those the page needs with work_search or work_list_sessions. Any that finished since the last review stay new after you save.`,
+        ]
+      : []),
+  ];
 }
 
 function boundedText(value: unknown): value is string {
@@ -2817,6 +2875,7 @@ export class KnowledgePageService {
     const newestKey = newest && { completedAt: newest.completed_at, id: newest.id };
     return {
       ...budgeted,
+      left: row.version === 0 ? {} : { older: readableSessions(this.db, row.project_id, read.kept) - shown.length },
       through: delivered && newestKey ? newestKey : (position ?? { completedAt: "" }),
       ...(row.version === 0 && readStart ? { readStart } : {}),
       ...readClaim(row.reviewed_through_revision, late, unlisted === -1 ? listable.length : unlisted),
@@ -2833,7 +2892,7 @@ export class KnowledgePageService {
     projectId: string,
     before?: CoveragePoint,
     first: readonly ContextSessionRow[] = [],
-  ): Pick<ContextSessions, "sessions" | "truncated" | "readStart"> & { shown: ContextSessionRow[] } {
+  ): Pick<ContextSessions, "sessions" | "readStart"> & { shown: ContextSessionRow[] } {
     const rows = this.db
       .prepare(
         `SELECT id, title, completed_at, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
@@ -2847,15 +2906,14 @@ export class KnowledgePageService {
         CONTEXT_SESSION_LIMIT + 1,
       ) as ContextSessionRow[];
     const listable = [...first, ...rows];
-    const { sessions, truncated, ...budgeted } = this.budgetSessions(
+    const { sessions, ...budgeted } = this.budgetSessions(
       listable.slice(0, CONTEXT_SESSION_LIMIT).map((session) => ({ row: session })),
-      listable.length > CONTEXT_SESSION_LIMIT,
     );
     const shown = budgeted.shown.map(({ row }) => row);
     const oldest = shown.slice(first.length).at(-1);
     const all = listable.length === shown.length;
     const readStart = all ? { completedAt: "" } : oldest ? { completedAt: oldest.completed_at, id: oldest.id } : before;
-    return { sessions, truncated, shown, ...(readStart ? { readStart } : {}) };
+    return { sessions, shown, ...(readStart ? { readStart } : {}) };
   }
 
   /**
@@ -2875,10 +2933,8 @@ export class KnowledgePageService {
 
   private budgetSessions(
     entries: readonly ContextSessionEntry[],
-    alreadyTruncated: boolean,
     seen: ReadonlySet<string> = new Set(),
   ): BudgetedSessions {
-    let truncated = alreadyTruncated;
     let stubbed = false;
     let budget = CONTEXT_CHAR_BUDGET;
     const sessions: ContextSessionItem[] = [];
@@ -2888,32 +2944,24 @@ export class KnowledgePageService {
       const session = previewOrStub(row, reasons, seen);
       const isStub = "previewSeen" in session;
       const size = JSON.stringify(session).length;
-      if (size > budget) {
-        truncated = true;
-        break;
-      }
+      if (size > budget) break;
       budget -= size;
       sessions.push(session);
       shown.push(entry);
       stubbed ||= isStub;
     }
-    return { sessions, shown, stubbed, truncated };
+    return { sessions, shown, stubbed };
   }
 
-  private reviewSessions(
-    { after, newRows, changedRows, late, reviewedRevision }: ReviewSources,
-    seen?: ReadonlySet<string>,
-  ): ContextSessions {
-    const listable = [...late.returned, ...late.rows];
-    const shownLate = listable.slice(0, CONTEXT_SESSION_LIMIT);
-    const shownNew = newRows.slice(0, CONTEXT_SESSION_LIMIT);
+  private reviewSessions(sources: ReviewSources, counts: PageCounts, seen?: ReadonlySet<string>): ContextSessions {
+    const { after, changedRows, late, reviewedRevision } = sources;
+    const { late: shownLate, fresh: shownNew } = listedPrefix(sources);
     const shownIds = new Set([...shownLate, ...shownNew].map((session) => session.id));
     const changedIds = new Set(changedRows.map((session) => session.id));
+    const changedOnly = changedRows.filter((session) => !shownIds.has(session.id));
     const budgeted = this.budgetSessions(
       [
-        ...changedRows
-          .filter((session) => !shownIds.has(session.id))
-          .map((session): ContextSessionEntry => ({ row: session, reasons: ["source_changed"] })),
+        ...changedOnly.map((session): ContextSessionEntry => ({ row: session, reasons: ["source_changed"] })),
         ...shownLate.map((session): ContextSessionEntry => ({
           row: session,
           reasons: changedIds.has(session.id) ? ["late", "source_changed"] : ["late"],
@@ -2923,7 +2971,6 @@ export class KnowledgePageService {
           reasons: changedIds.has(session.id) ? ["new", "source_changed"] : ["new"],
         })),
       ],
-      newRows.length > CONTEXT_SESSION_LIMIT || listable.length > CONTEXT_SESSION_LIMIT || late.cut,
       seen,
     );
     // New Sessions come last, oldest first, and the budget keeps a prefix, so the last one shown is the coverage.
@@ -2932,7 +2979,10 @@ export class KnowledgePageService {
     const accountedLate = budgeted.shown.filter(({ reasons }) => reasons?.includes("late")).length;
     return {
       sessions: budgeted.sessions,
-      truncated: budgeted.truncated,
+      left: {
+        waiting: counts.after + counts.late - budgetedNew.length - accountedLate,
+        changedSources: Math.max(0, changedOnly.length - budgeted.shown.length),
+      },
       through: last ? { completedAt: last.completed_at, id: last.id } : after,
       ...readClaim(reviewedRevision, late, accountedLate),
       shownRows: budgeted.stubbed ? [] : budgetedNew,
@@ -2951,12 +3001,12 @@ export class KnowledgePageService {
       const sessions = this.contextSessions(row, page.sections, read);
       const seen = this.seenSessions(row, sessionsSeenIn, false);
       return {
-        ...this.notListed(row, sessions, read),
         ...this.sessionContext(
           row,
           { ...page, ...read.origin },
           "full",
           sessions,
+          this.notListed(row, sessions, read),
           read,
           this.shownWindow(row.project_id, sessions.shownRows),
         ),
@@ -2967,14 +3017,14 @@ export class KnowledgePageService {
     }
     const sources = this.reviewSources(row, page, read);
     const seen = this.seenSessions(row, sessionsSeenIn, true);
-    const sessions = this.reviewSessions(sources, seen.ids);
+    const sessions = this.reviewSessions(sources, read.counts, seen.ids);
     return {
-      ...this.notListed(row, sessions, read),
       ...this.sessionContext(
         row,
         { ...page, ...read.origin },
         "review",
         sessions,
+        this.notListed(row, sessions, read),
         read,
         this.shownWindow(row.project_id, sessions.shownRows),
       ),
@@ -3017,17 +3067,18 @@ export class KnowledgePageService {
     const sessions = {
       ...before,
       ...budgeted,
+      left: {},
       revision: before.revision,
       shownThrough: next ? next.changed - 1 : read.revision,
       shownRows: shown.slice(listed.length).reverse(),
     };
     return {
-      ...this.notListed(row, sessions, read, "next older"),
       ...this.sessionContext(
         row,
         { ...page, ...read.origin },
         "full",
         sessions,
+        this.notListed(row, sessions, read, "next older"),
         { at: before.readAt, revision: before.readRevision, basis: before.basis, versionId: read.versionId },
         this.shownWindow(row.project_id, sessions.shownRows),
       ),
@@ -3040,6 +3091,7 @@ export class KnowledgePageService {
     page: KnowledgePageRecord,
     mode: KnowledgePageContext["mode"],
     sessions: ContextSessions,
+    notListed: KnowledgePageNotListed | undefined,
     point: ReadPoint,
     window?: ShownWindow,
   ): KnowledgePageContext {
@@ -3056,7 +3108,8 @@ export class KnowledgePageService {
       basis: point.basis,
       window,
     };
-    return pageContext(page, mode, sessions, this.issueReviewToken(row, read, point.versionId));
+    const reviewToken = this.issueReviewToken(row, read, point.versionId);
+    return pageContext(page, mode, sessions.sessions, notListed, reviewToken);
   }
 
   /** The one place a review token is made. */
@@ -3175,12 +3228,19 @@ export class KnowledgePageService {
 
   private notListed(
     row: PageRow,
-    { sessions, readStart, shownThrough }: Pick<ContextSessions, "sessions" | "readStart" | "shownThrough">,
+    {
+      sessions,
+      left,
+      readStart,
+      shownThrough,
+    }: Pick<ContextSessions, "sessions" | "left" | "readStart" | "shownThrough">,
     read: ContextRead,
     which: "newest" | "next older" = "newest",
-  ): { notListed?: KnowledgePageNotListed } {
-    const counts: Omit<KnowledgePageNotListed, "notes"> = {};
-    const notes: string[] = [];
+  ): KnowledgePageNotListed | undefined {
+    const counts: Omit<KnowledgePageNotListed, "notes"> = Object.fromEntries(
+      Object.entries(left).filter(([, count]) => count > 0),
+    );
+    const notes = leftNotes(left);
     if (row.version > 0) {
       const count = read.counts.apart;
       const { evidence } = read.now;
@@ -3209,7 +3269,7 @@ export class KnowledgePageService {
         );
       }
     }
-    return notes.length > 0 ? { notListed: { ...counts, notes } } : {};
+    return notes.length > 0 ? { ...counts, notes } : undefined;
   }
 
   /**
@@ -3257,7 +3317,7 @@ export class KnowledgePageService {
   ): KnowledgePageReviewContext | { fallback: KnowledgePageReviewFallback } {
     if (row.version === 0 || row.update_requested_at) return { fallback: "full_rewrite" };
     const sources = this.reviewSources(row, page, read);
-    const { after, newRows, changedRows, late, reviewedRevision } = sources;
+    const { after, changedRows, late, reviewedRevision } = sources;
     const base: Pick<
       KnowledgePageReviewContext,
       "outcome" | "reviewOnly" | "page" | "size" | "omittedSessionFields" | "sessionReadWith" | "readFullWith"
@@ -3280,35 +3340,30 @@ export class KnowledgePageService {
       );
       return [...new Set(section.sourceSessionIds)].flatMap((id) => named.get(id) ?? []);
     };
-    const listable = [...late.returned, ...late.rows];
-    const consideredLate = listable.slice(0, CONTEXT_SESSION_LIMIT);
-    const consideredNew = newRows.slice(0, CONTEXT_SESSION_LIMIT);
-    const considered = [...consideredLate, ...consideredNew];
+    const { late: consideredLate, fresh } = listedPrefix(sources);
+    const considered = [...consideredLate, ...fresh];
     const consideredIds = new Set(considered.map((session) => session.id));
     const lateIds = new Set(consideredLate.map((session) => session.id));
     const changedIds = new Set(changedRows.map((session) => session.id));
     const mapped = this.newSessionSections(row.project_id, page.sections, considered);
 
-    let truncated = false;
+    const changedOnly = changedRows.filter((session) => !consideredIds.has(session.id));
     let budget = CONTEXT_CHAR_BUDGET;
     let unmappedBudget = UNMAPPED_SESSION_CHAR_BUDGET;
     const sessions: ContextSessionItem[] = [];
     const shownNewRows: ContextSessionRow[] = [];
     let stubbed = false;
     const unmappedSessions: KnowledgePageReviewContext["unmappedSessions"] = [];
-    for (const session of changedRows) {
-      if (consideredIds.has(session.id)) continue;
+    for (const session of changedOnly) {
       const preview = sessionPreview(session, ["source_changed"]);
       const size = JSON.stringify(preview).length;
-      if (size > budget) {
-        truncated = true;
-        break;
-      }
+      if (size > budget) break;
       budget -= size;
       sessions.push(preview);
     }
+    const changedSourcesLeft = changedOnly.length - sessions.length;
     const accounted: ContextSessionRow[] = [];
-    if (!truncated) {
+    if (changedSourcesLeft === 0) {
       for (const session of considered) {
         if (mapped.has(session.id) || changedIds.has(session.id)) {
           const kind = lateIds.has(session.id) ? "late" : "new";
@@ -3328,8 +3383,9 @@ export class KnowledgePageService {
         }
         accounted.push(session);
       }
-      truncated = accounted.length < listable.length + newRows.length || late.cut;
     }
+    const waiting = read.counts.after + read.counts.late - accounted.length;
+    const notListed = this.notListed(row, { sessions, left: { waiting, changedSources: changedSourcesLeft } }, read);
 
     const newBySection = new Map<number, SectionSessions>();
     for (const session of accounted) {
@@ -3371,25 +3427,28 @@ export class KnowledgePageService {
     const lastAccounted = accounted.filter((session) => !lateIds.has(session.id)).at(-1);
     const given = lastAccounted && { completedAt: lastAccounted.completed_at, id: lastAccounted.id };
     const claim = readClaim(reviewedRevision, late, accounted.filter((session) => lateIds.has(session.id)).length);
+    const reviewToken = this.issueReviewToken(
+      row,
+      { through: after, given, ...claim, readAt: read.at, readRevision: read.revision, basis: read.basis },
+      read.versionId,
+    );
     const result: KnowledgePageReviewContext = {
       ...base,
-      ...this.notListed(row, { sessions: [] }, read),
-      reviewToken: this.issueReviewToken(
-        row,
-        { through: after, given, ...claim, readAt: read.at, readRevision: read.revision, basis: read.basis },
-        read.versionId,
-      ),
+      ...(notListed ? { notListed } : {}),
+      reviewToken,
       review: sections.length > 0 ? "sections" : unmappedSessions.length > 0 ? "new_sessions" : "none",
       sections,
       otherSections,
       sessions,
       unmappedSessions,
       ...(lastAccounted ? { checkedThroughCandidate: lastAccounted.id } : {}),
-      truncated,
+      completeness: contextCompleteness(notListed, sessions.length + unmappedSessions.length, reviewToken),
     };
     const sectionChars = sections.reduce((total, section) => total + section.content.length, 0);
     const fullLength = (whole: KnowledgePageRecord) =>
-      JSON.stringify(this.sessionContext(row, whole, "review", this.reviewSessions(sources, seen), read)).length;
+      JSON.stringify(
+        this.sessionContext(row, whole, "review", this.reviewSessions(sources, read.counts, seen), notListed, read),
+      ).length;
     const useFullRead =
       sections.length > Math.max(1, page.sections.length / 2) ||
       sectionChars > REVIEW_SECTION_CONTENT_BUDGET ||

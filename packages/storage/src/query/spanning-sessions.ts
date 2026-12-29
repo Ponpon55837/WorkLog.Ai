@@ -1,5 +1,5 @@
 /**
- * The finished Sessions that touch a report's period without being counted in it, newest first. Each statement returns
+ * The finished Sessions that reach past a report's period, or changed in it later, newest first. Each statement returns
  * the ids of its Sessions and binds the project's id, when there is one, before the rest.
  */
 import type { ClosedCalendarRange } from "@work-intelligence/core";
@@ -24,23 +24,33 @@ const finishedOf = (index: NamedReadIndex, given: boolean, where: string) =>
      WHERE ${where} AND ${sessionNotInProgressSql("s.")}`;
 
 /**
- * Started in the period and finished after it: the overlap of its end (`overlapWalks`), which reads the Sessions of the
- * day after the period and the long ones, not everything finished since.
+ * The finished Sessions under way at the instant `at` that `also` takes: the overlap of that instant (`overlapWalks`),
+ * which reads the Sessions of the day after it and the long ones, not everything finished since.
  */
-export function continuedLaterSql({ start, end }: ClosedCalendarRange, projectId?: string): SpanningRead {
+function underWayAt(at: string, also: { sql: string; parameter: string }, projectId?: string): SpanningRead {
   const given = projectId === undefined ? [] : [projectId];
-  const walks = overlapWalks([COMPLETED_AT], { start: end, end }, undefined);
+  const walks = overlapWalks([COMPLETED_AT], { start: at, end: at }, undefined);
   const selects = walks.map((walk) =>
     finishedOf(
       walk.index,
       projectId !== undefined,
-      `${walk.where} AND s.started_at >= ? AND s.started_at < ? ${walk.bounds.sql}`,
+      `${walk.where} AND ${also.sql} AND s.started_at < ? ${walk.bounds.sql}`,
     ),
   );
   return {
     sql: `${selects.join(" UNION ALL ")} ${NEWEST_FIRST}`,
-    parameters: walks.flatMap((walk) => [...given, start, end, ...walk.bounds.parameters]),
+    parameters: walks.flatMap((walk) => [...given, also.parameter, at, ...walk.bounds.parameters]),
   };
+}
+
+/** Started before the period and finished in it. */
+export function startedEarlierSql({ start, end }: ClosedCalendarRange, projectId?: string): SpanningRead {
+  return underWayAt(start, { sql: "s.completed_at < ?", parameter: end }, projectId);
+}
+
+/** Started in the period and finished after it. */
+export function continuedLaterSql({ start, end }: ClosedCalendarRange, projectId?: string): SpanningRead {
+  return underWayAt(end, { sql: "s.started_at >= ?", parameter: start }, projectId);
 }
 
 /**

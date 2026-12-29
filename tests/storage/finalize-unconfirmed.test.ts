@@ -3,7 +3,8 @@
  *
  *   replay(q, r) <=> r.print = print(q)      a record without a print proves none
  *
- * An import and an upgrade leave completed records without one. A call under their key is refused as unconfirmed.
+ * An import and an upgrade leave completed records without one. A call that names such a record, by its address where a
+ * file brought it, is refused as unconfirmed; under the key two computers may both have chosen it is asked which it means.
  */
 import { join, resolve } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -70,14 +71,19 @@ describe("a completed record imported from another database", () => {
         },
       },
     ],
-  ])("refuses %s under its key as unconfirmed, and writes nothing", (_name, change) => {
+  ])("refuses %s under its address as unconfirmed, asks under its first key, and writes nothing", (_name, change) => {
     const { b, target, id } = imported();
     const before = rowsOf(b.db, id);
 
-    const answer = b.store.finalizeSession(request(target.root, change));
+    const answer = b.store.finalizeSession(request(target.root, { ...change, idempotencyKey: `record:${id}` }));
 
     expect(answer).toMatchObject({ outcome: "idempotency_conflict", cause: "unconfirmed", sessionId: id });
     expect(answer).not.toHaveProperty("suggestedTool");
+    expect(b.store.finalizeSession(request(target.root, change))).toMatchObject({
+      outcome: "idempotency_conflict",
+      cause: "which_record",
+      candidates: { items: [{ sessionId: id, madeHere: false }], total: 1, deleted: 0 },
+    });
     expect(rowsOf(b.db, id)).toEqual(before);
   });
 
@@ -102,7 +108,7 @@ describe("a start record imported from another database", () => {
     git(target.root, "worktree", "add", "-q", "-b", "other", worktree);
     await b.store.setProjectFollowWorktrees(target.id, true);
 
-    const done = request(worktree);
+    const done = request(worktree, { idempotencyKey: `record:${id}` });
     expect(b.store.finalizeSession(done)).toMatchObject({
       outcome: "finalized",
       duplicate: false,

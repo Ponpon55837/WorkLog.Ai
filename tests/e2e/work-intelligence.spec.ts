@@ -1094,7 +1094,13 @@ test.describe("Work Intelligence browser regression", () => {
         requestId: context.request.id,
         idempotencyKey: `e2e-agent-review-submit-${process.pid}`,
         verdicts: [
-          { itemKind: "decision", itemId: item.id, verdict: "confirm", reason: "The Session shows the budget held." },
+          {
+            itemKind: "decision",
+            itemId: item.id,
+            seen: item.seen!,
+            verdict: "confirm",
+            reason: "The Session shows the budget held.",
+          },
         ],
         complete: true,
       });
@@ -4368,9 +4374,9 @@ test.describe("Work Intelligence browser regression", () => {
       const reportResponse = await request.get(`/api/reports?from=${from}&to=${to}`);
       expect(reportResponse.ok()).toBeTruthy();
       const report = (await reportResponse.json()) as {
-        sessionTruncation: { currentPeriod: boolean; previousPeriod: boolean };
+        sessionTruncation: { currentPeriod: boolean };
       };
-      expect(report.sessionTruncation).toEqual({ currentPeriod: true, previousPeriod: false });
+      expect(report.sessionTruncation).toEqual({ currentPeriod: true });
 
       await page.goto(`/reports?period=custom&from=${from}&to=${to}`);
       const notice = page.getByTestId("report-session-truncation");

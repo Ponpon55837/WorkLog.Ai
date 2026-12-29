@@ -218,6 +218,8 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
         `.items[].verification.status .report.completedWork[].verification.status
          .report.sessions[].verification.status .items[].verificationStatus`,
       ],
+      // what the caller asked for, given back; no row of the database
+      ["fixed", ".query.period .query.date"],
       // the three changed_files columns, the index's input (NOT_EACH: fixed, r11 L5)
       [
         "fixed",
@@ -264,7 +266,7 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
         `.report.evidence[].detail .report.evidence[].label .report.projects[].eventCount
          .report.projects[].sessionCount .report.projects[].sourceSessionIds[] .report.risks[].detail
          .report.trends[].events .report.trends[].sessions .sources[].evidence[].detail
-         .sources[].evidence[].label .report.risks[].sourceSessionIds[]`,
+         .sources[].evidence[].label .report.risks[].sourceSessionCount .report.risks[].sourceSessionIds[]`,
       ],
       // the path index's standing: behind at every version of this world
       ["fixed", `.completeness.projection .report.completeness.projection .report.completeness.reason`],
@@ -281,7 +283,7 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
          .report.comparison.events.previous .report.comparison.sessions.direction
          .report.comparison.sessions.previous .report.decisions .report.inProgress.sessions
          .report.inProgress.total .report.sessionTruncation.currentPeriod
-         .report.sessionTruncation.previousPeriod .report.spanning.continuedLater .report.spanning.startedEarlier
+         .report.spanning.continuedLater .report.spanning.startedEarlier
          .report.spanning.updatedInPeriod .report.timeSlots .report.totals.changedFilesOversizedSessions
          .report.totals.verification.in_progress .report.totals.verification.not_supplied`,
       ],

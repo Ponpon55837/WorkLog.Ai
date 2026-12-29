@@ -351,7 +351,7 @@ describe("project conventions when the import is a streamed file", () => {
     other.importProjectData({ bundle: store.exportProjectData({ projectIds: [project.id] }), remap: [] });
     other.updateProject(project.id, { status: "tracked" });
     vi.setSystemTime(Date.now() + 60_000);
-    store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, body: "Changed body." });
+    store.updateKnowledge({ projectRoot: directory, knowledgeId: ids[0]!, status: "archived" }, "user");
     const added = store.recordKnowledge({
       projectRoot: directory,
       idempotencyKey: "extra",

@@ -100,6 +100,10 @@ describe("outstanding audit events whose actor Session was deleted", () => {
     const destination = createStore();
     destination.importProjectData({ bundle });
     const actorId = "renamed-actor-session";
+    // The address of the arriving Session is taken: 1.7 let a caller choose any key.
+    destination.databaseHandle
+      .prepare("UPDATE sessions SET idempotency_key = ?, first_idempotency_key = NULL WHERE id = ?")
+      .run(`record:${actorId}`, sessionIds[1]!);
     const session = bundle.tables.sessions.find(
       (item) => item.id === sessionIds[0],
     ) as ProjectDataExport["tables"]["sessions"][number];

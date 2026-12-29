@@ -68,7 +68,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 91 puts triggers on tables and columns an older schema has not.
     (91, 'deletion-record', 'fixture'),
     -- Migration 92 adds indexes, which an older schema has not.
-    (92, 'answer-row-indexes', 'fixture')`);
+    (92, 'answer-row-indexes', 'fixture'),
+    -- Migration 93 makes the triggers of \`sessions\` again, over the stamps an older schema has not.
+    (93, 'first-idempotency-key', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);
@@ -238,7 +240,14 @@ describe("undoing migration 67", () => {
     seedSessionStampWorld(undone);
     undone.exec("UPDATE sessions SET title = 'Edited' WHERE id = 's2'");
     const sessions = rowsOf(undone, "SELECT * FROM sessions ORDER BY id").map(
-      ({ change_seq, checkout: _checkout, request_fingerprint: _fingerprint, content_seq: _content, ...row }) => {
+      ({
+        change_seq,
+        checkout: _checkout,
+        request_fingerprint: _fingerprint,
+        content_seq: _content,
+        first_idempotency_key: _first,
+        ...row
+      }) => {
         // `checkout` and `request_fingerprint` are the columns of 68 and 71: the rewind to 66 takes it away too, so the rows are compared without it.
         expect(change_seq).toBeTypeOf("number");
         return row;

@@ -15,6 +15,7 @@
   "packages/storage/src/pre-write-backup.ts": "The backup taken before an import or a permanent deletion.",
   "packages/storage/src/project-data-completeness.ts": "Checking that a project export holds every row it should.",
   "packages/storage/src/project-data-decision-sets.ts": "Merging decisions in a project import.",
+  "packages/storage/src/project-data-diagram-sets.ts": "Merging the diagrams of a finalize in a project import.",
   "packages/storage/src/project-data-export-rows.ts": "The rows a project export reads.",
   "packages/storage/src/project-data-export.ts": "Exporting projects.",
   "packages/storage/src/project-data-import-links.ts": "The links between Sessions of a project import.",

@@ -296,16 +296,15 @@ describe("deletion record", () => {
     expect(has(b, "sessions", sessionId)).toBe(true);
   });
 
-  it("goes by the id alone: the same key saved again elsewhere under another id is imported", () => {
+  it("goes by the id alone: another Session a computer made under the same key is imported", () => {
     const a = machine();
     const b = machine();
     const hive = project(a, "hive");
-    const first = session(a, hive.root, "one");
     take(b, all(a));
+    b.db.exec("UPDATE projects SET status = 'tracked'");
+    const first = session(b, hive.root, "one");
     deleteSession(b, first);
-    deleteSession(a, first);
     const second = session(a, hive.root, "one");
-    expect(second).not.toBe(first);
     take(b, all(a));
     expect([has(b, "sessions", first), has(b, "sessions", second)]).toEqual([false, true]);
   });
@@ -333,7 +332,11 @@ describe("deletion record", () => {
     const naming = globSync("{packages,apps}/*/src/**/*.{ts,vue}", { cwd: root }).filter((path) =>
       readFileSync(join(root, path), "utf8").includes("deletion_record"),
     );
-    expect(naming.map((path) => basename(path)).sort()).toEqual(["deletion-record.ts", "schema-migrations.ts"]);
+    expect(naming.map((path) => basename(path)).sort()).toEqual([
+      "database-schema.ts",
+      "deletion-record.ts",
+      "schema-migrations.ts",
+    ]);
   });
 
   describe("after the upgrade of a 1.7.36 database", () => {

@@ -123,12 +123,18 @@ function rule(on: Computer, key: string): string {
 
 const START_RECORD = "Work that both computers finish";
 
-/** The record of one piece of work: its start, or, sent again with the same key, its completion on `name`. */
+/** How a computer names the start record: by its key where it made it, by its address where a file brought it. */
+function keyOfWork(on: Computer): string {
+  const started = on.store.listSessions().find(({ title }) => title === START_RECORD);
+  return started?.idempotencyKey ?? START_RECORD;
+}
+
+/** The record of one piece of work: its start, or its completion on `name`. */
 function work(on: Computer, name?: "here" | "there", said?: Record<string, unknown>): string {
   const minute = name === "here" ? 0 : 1;
   const result = on.store.finalizeSession({
     projectRoot: on.root,
-    idempotencyKey: START_RECORD,
+    idempotencyKey: keyOfWork(on),
     externalSessionId: START_RECORD,
     title: name ? `Title from ${name}` : START_RECORD,
     summary: `Summary ${name ?? "at the start"}.`,
