@@ -100,7 +100,8 @@ export function mulberry32(seed) {
 /**
  * A page seeded without a read keeps each section's baseline unknown (#697) and its update request waiting. The benches
  * measure pages an Agent had read when it saved them, so the seeded sections drop that baseline and take the page's
- * `sourced_through`, and the request that opened the page is answered by its save.
+ * `sourced_through`, and the request that opened the page is answered by its save. A build from before migration 94, which
+ * the upgrade bench and the equivalence check seed with, keeps no row for a request.
  */
 export function pageReadAtSave(databasePath, pageId) {
   const database = new DatabaseSync(databasePath);
@@ -110,6 +111,7 @@ export function pageReadAtSave(databasePath, pageId) {
         `UPDATE knowledge_pages SET sections_json = replace(sections_json, ',"sourcedThrough":null', '') WHERE id = ?`,
       )
       .run(pageId);
+    if (!database.prepare("SELECT 1 FROM sqlite_master WHERE name = 'knowledge_page_update_requests'").get()) return;
     database
       .prepare(
         `UPDATE knowledge_page_update_requests
