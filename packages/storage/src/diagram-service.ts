@@ -24,6 +24,10 @@ import { advancedAtSql } from "./version-rank.js";
 /** `finalizeSessionInputSchema.diagrams` allows no more. */
 const MAX_FINALIZE_DIAGRAMS = 5;
 
+/** The keys of the diagrams a Session made under `madeUnder` can be finalized with, by their place in the request. */
+export const finalizeDiagramKeys = (madeUnder: string): string[] =>
+  Array.from({ length: MAX_FINALIZE_DIAGRAMS }, (_, index) => `${madeUnder}:diagram:${index}`);
+
 export interface DiagramDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   touchSession(sessionId: string, at: string): void;
@@ -159,21 +163,18 @@ export class DiagramService {
     diagrams: ReadonlyArray<DiagramContentInput>,
     createdAt: string,
   ): RedactionSummary | undefined {
+    const keys = finalizeDiagramKeys(finalizeKey);
     let summary: RedactionSummary | undefined;
     diagrams.forEach((diagram, index) => {
-      const { redactions } = this.write(
-        sessionId,
-        projectId,
-        { ...diagram, idempotencyKey: `${finalizeKey}:diagram:${index}` },
-        createdAt,
-      );
+      const { redactions } = this.write(sessionId, projectId, { ...diagram, idempotencyKey: keys[index]! }, createdAt);
       summary = summary ? combineRedactionSummaries(summary, redactions) : redactions;
     });
     return summary;
   }
 
   /**
-   * The diagrams of a finalize key become those of this request, for a start record rewritten in place:
+   * The diagrams of a start record become those of the request that rewrites it in place. They keep the key the record
+   * was made under, whichever key this request names it by, so every computer's copy of one place has one key:
    *
    *   same content      the row stays as it is, a void included
    *   other content     the row takes it and is no longer void; its rank rises above the row it replaces
@@ -183,13 +184,16 @@ export class DiagramService {
   public replaceWithFinalize(
     sessionId: string,
     projectId: string,
-    finalizeKey: string,
     diagrams: ReadonlyArray<DiagramContentInput>,
     changedAt: string,
   ): RedactionSummary | undefined {
+    const { madeUnder } = this.db
+      .prepare("SELECT ifnull(first_idempotency_key, idempotency_key) AS madeUnder FROM sessions WHERE id = ?")
+      .get(sessionId) as { madeUnder: string };
+    const keys = finalizeDiagramKeys(madeUnder);
     let summary: RedactionSummary | undefined;
     diagrams.forEach((diagram, index) => {
-      const idempotencyKey = `${finalizeKey}:diagram:${index}`;
+      const idempotencyKey = keys[index]!;
       const written = this.write(sessionId, projectId, { ...diagram, idempotencyKey }, changedAt);
       summary = summary ? combineRedactionSummaries(summary, written.redactions) : written.redactions;
       if (!written.conflict) return;
@@ -209,10 +213,7 @@ export class DiagramService {
           now: changedAt,
         });
     });
-    const extra = Array.from(
-      { length: MAX_FINALIZE_DIAGRAMS - diagrams.length },
-      (_, offset) => `${finalizeKey}:diagram:${diagrams.length + offset}`,
-    );
+    const extra = keys.slice(diagrams.length);
     if (extra.length > 0) {
       this.db
         .prepare(

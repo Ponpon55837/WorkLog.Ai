@@ -3356,7 +3356,7 @@ export class WorkIntelligenceStore {
       const diagramRedactions =
         input.diagrams &&
         (rewritten
-          ? this.diagrams.replaceWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt)
+          ? this.diagrams.replaceWithFinalize(sessionId, project.id, input.diagrams, createdAt)
           : this.diagrams.attachWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt));
 
       const knowledgePagesAcknowledged = input.maintainedKnowledgePages?.length

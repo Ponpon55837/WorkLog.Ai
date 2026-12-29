@@ -175,7 +175,8 @@ export class SessionDeletionService {
   /** Re-run inside the transaction: the Session may have been restored or cited since the first check. */
   private assertDeletable(sessionId: string): SessionStateRow {
     const session = this.db
-      .prepare(`SELECT id, project_id, ifnull(first_idempotency_key, idempotency_key) AS first_key, voided_at
+      .prepare(
+        `SELECT id, project_id, ifnull(first_idempotency_key, idempotency_key) AS first_key, voided_at
            FROM sessions WHERE id = ?`,
       )
       .get(sessionId) as SessionStateRow | undefined;
