@@ -1393,7 +1393,7 @@
     "pages": "{count} Knowledge page|{count} Knowledge pages",
     "summary": "This export holds",
     "summaryAll": "This export holds the only project|This export holds all {count} projects",
-    "linksLeftOut": "{count} work link leads to “{name}”, which is not chosen, and will be left out. Exporting the two projects to separate files does not bring it back.|{count} work links lead to “{name}”, which is not chosen, and will be left out. Exporting the two projects to separate files does not bring them back.",
+    "linksLeftOut": "{count} work link leads to “{name}”, which is not chosen, and will be left out. Exporting the two projects to separate files does not bring it back; exporting both projects together later does.|{count} work links lead to “{name}”, which is not chosen, and will be left out. Exporting the two projects to separate files does not bring them back; exporting both projects together later does.",
     "addLinked": "Also choose “{name}”",
     "editedReports": "{count} report was changed by hand; generating it again will not have your changes. To keep them, use “{action}”.|{count} reports were changed by hand; generating them again will not have your changes. To keep them, use “{action}”.",
     "chooseFirst": "Choose the projects to export first.",
