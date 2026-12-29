@@ -1,0 +1,430 @@
+
+現況
+  設定 {"computers":3,"versions":3,"sessions":1,"corrections":1,"requests":0,"kept":false,"clock":"shared"}
+  狀態 335340，匯入 2012040（每次再匯一次），違反 1 種
+  ✗ 第二次又寫：position：19584 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+
+建議：先問是不是同一版，最新一版一律由補完的歷史算
+  設定 {"computers":3,"versions":3,"sessions":1,"corrections":1,"requests":0,"kept":false,"clock":"shared"}
+  狀態 335340，匯入 2012040（每次再匯一次），違反 0 種
+
+現況
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"shared"}
+  狀態 43728，匯入 87456（每次再匯一次），違反 3 種
+  ✗ 第二次又寫：request：2424 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 要求更新 (時間 3)
+      B 在網頁存 第 3 份 (時間 4)
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次又寫：position：672 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次又寫：position、request：32 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      A 要求更新 (時間 3)
+      B 在網頁存 相同文字的第 3 份 (時間 4)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+
+現況
+  設定 {"computers":2,"versions":3,"sessions":2,"corrections":1,"requests":0,"kept":false,"clock":"shared"}
+  狀態 40134，匯入 80268（每次再匯一次），違反 2 種
+  ✗ 第二次又寫：position：720 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次又寫：late：144 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 完成 S2
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+
+現況
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":0,"kept":true,"clock":"shared"}
+  狀態 64092，匯入 245752（每次再匯一次），違反 1 種
+  ✗ 第二次又寫：position：1792 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+
+現況
+  設定 {"computers":3,"versions":3,"sessions":0,"corrections":0,"requests":1,"kept":false,"clock":"shared"}
+  狀態 8458，匯入 50748（每次再匯一次），違反 1 種
+  ✗ 第二次又寫：request：1890 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 要求更新 (時間 3)
+      B 在網頁存 第 3 份 (時間 4)
+      B 匯入A 現在的檔，再匯一次
+
+建議：先問是不是同一版，最新一版一律由補完的歷史算
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"shared"}
+  狀態 38206，匯入 76412（每次再匯一次），違反 0 種
+
+建議：先問是不是同一版，最新一版一律由補完的歷史算
+  設定 {"computers":2,"versions":3,"sessions":2,"corrections":1,"requests":0,"kept":false,"clock":"shared"}
+  狀態 40070，匯入 80140（每次再匯一次），違反 0 種
+
+建議：先問是不是同一版，最新一版一律由補完的歷史算
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":0,"kept":true,"clock":"shared"}
+  狀態 64028，匯入 245496（每次再匯一次），違反 0 種
+
+建議：先問是不是同一版，最新一版一律由補完的歷史算
+  設定 {"computers":3,"versions":3,"sessions":0,"corrections":0,"requests":1,"kept":false,"clock":"shared"}
+  狀態 6445，匯入 38670（每次再匯一次），違反 0 種
+
+只做一半：先問是不是同一版
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"shared"}
+  狀態 43632，匯入 87264（每次再匯一次），違反 1 種
+  ✗ 第二次又寫：request：2296 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 要求更新 (時間 3)
+      B 在網頁存 第 3 份 (時間 4)
+      B 匯入A 現在的檔，再匯一次
+
+只做一半：先問是不是同一版
+  設定 {"computers":2,"versions":3,"sessions":2,"corrections":1,"requests":0,"kept":false,"clock":"shared"}
+  狀態 40070，匯入 80140（每次再匯一次），違反 0 種
+
+只做一半：先問是不是同一版
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":0,"kept":true,"clock":"shared"}
+  狀態 64028，匯入 245496（每次再匯一次），違反 0 種
+
+只做一半：先問是不是同一版
+  設定 {"computers":3,"versions":3,"sessions":0,"corrections":0,"requests":1,"kept":false,"clock":"shared"}
+  狀態 8458，匯入 50748（每次再匯一次），違反 1 種
+  ✗ 第二次又寫：request：1890 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 要求更新 (時間 3)
+      B 在網頁存 第 3 份 (時間 4)
+      B 匯入A 現在的檔，再匯一次
+
+只做一半：最新一版由補完的歷史算
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"shared"}
+  狀態 38206，匯入 76412（每次再匯一次），違反 1 種
+  ✗ 第二次又寫：position：648 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+
+只做一半：最新一版由補完的歷史算
+  設定 {"computers":2,"versions":3,"sessions":2,"corrections":1,"requests":0,"kept":false,"clock":"shared"}
+  狀態 40134，匯入 80268（每次再匯一次），違反 2 種
+  ✗ 第二次又寫：position：720 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次又寫：late：144 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 完成 S2
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+
+只做一半：最新一版由補完的歷史算
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":0,"kept":true,"clock":"shared"}
+  狀態 64092，匯入 245752（每次再匯一次），違反 1 種
+  ✗ 第二次又寫：position：1792 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+
+只做一半：最新一版由補完的歷史算
+  設定 {"computers":3,"versions":3,"sessions":0,"corrections":0,"requests":1,"kept":false,"clock":"shared"}
+  狀態 6445，匯入 38670（每次再匯一次），違反 0 種
+
+錯版：同一版看版本號
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"shared"}
+  狀態 39664，匯入 79328（每次再匯一次），違反 3 種
+  ✗ 第二次仍有更新或衝突：2684 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      B 更正被引用的來源
+      A 匯入B 現在的檔，再匯一次
+  ✗ 不是同一版卻推進進度：1456 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S1
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+  ✗ 第二次又寫：position：1404 次。最短的一個：
+      A 完成 S1
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      B 匯入A 現在的檔，再匯一次
+
+錯版：同一版看版本號
+  設定 {"computers":2,"versions":3,"sessions":2,"corrections":1,"requests":0,"kept":false,"clock":"shared"}
+  狀態 41894，匯入 83788（每次再匯一次），違反 4 種
+  ✗ 第二次仍有更新或衝突：2560 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      B 更正被引用的來源
+      A 匯入B 現在的檔，再匯一次
+  ✗ 不是同一版卻推進進度：1512 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S1
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+  ✗ 第二次又寫：position：1560 次。最短的一個：
+      A 完成 S1
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次又寫：late：416 次。最短的一個：
+      A 完成 S1
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S2
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      B 匯入A 現在的檔，再匯一次
+
+錯版：同一版看版本號
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":0,"kept":true,"clock":"shared"}
+  狀態 65912，匯入 252600（每次再匯一次），違反 3 種
+  ✗ 第二次仍有更新或衝突：7776 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      B 更正被引用的來源
+      A 匯入B 現在的檔，再匯一次
+  ✗ 不是同一版卻推進進度：2904 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S1
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+  ✗ 第二次又寫：position：3280 次。最短的一個：
+      A 完成 S1
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      B 匯入A 現在的檔，再匯一次
+
+錯版：同一版看版本號
+  設定 {"computers":3,"versions":3,"sessions":0,"corrections":0,"requests":1,"kept":false,"clock":"shared"}
+  狀態 6445，匯入 38670（每次再匯一次），違反 0 種
+
+錯版：文字相同就算同一版
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"shared"}
+  狀態 36673，匯入 73346（每次再匯一次），違反 1 種
+  ✗ 不是同一版卻推進進度：3856 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S1
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+
+錯版：文字相同就算同一版
+  設定 {"computers":2,"versions":3,"sessions":2,"corrections":1,"requests":0,"kept":false,"clock":"shared"}
+  狀態 37114，匯入 74228（每次再匯一次），違反 1 種
+  ✗ 不是同一版卻推進進度：3944 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S1
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+
+錯版：文字相同就算同一版
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":0,"kept":true,"clock":"shared"}
+  狀態 59000，匯入 225824（每次再匯一次），違反 1 種
+  ✗ 不是同一版卻推進進度：7080 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S1
+      B 由 Agent 存 相同文字的第 3 份 (時間 3)
+      A 匯入B 現在的檔
+
+錯版：文字相同就算同一版
+  設定 {"computers":3,"versions":3,"sessions":0,"corrections":0,"requests":1,"kept":false,"clock":"shared"}
+  狀態 6445，匯入 38670（每次再匯一次），違反 0 種
+
+錯版：取兩邊較遠的進度
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"shared"}
+  狀態 35870，匯入 71740（每次再匯一次），違反 1 種
+  ✗ 不是同一版卻推進進度：4396 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S1
+      B 標記已核對
+      A 匯入B 現在的檔
+
+錯版：取兩邊較遠的進度
+  設定 {"computers":2,"versions":3,"sessions":2,"corrections":1,"requests":0,"kept":false,"clock":"shared"}
+  狀態 38520，匯入 77040（每次再匯一次），違反 3 種
+  ✗ 不是同一版卻推進進度：3968 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S1
+      B 標記已核對
+      A 匯入B 現在的檔
+  ✗ 第二次又寫：position：1760 次。最短的一個：
+      A 完成 S1
+      B 完成 S2
+      B 由 Agent 存 第 2 份 (時間 2)
+      A 匯入B 現在的檔，再匯一次
+  ✗ 進度經過沒有人看過的 Session：2240 次。最短的一個：
+      A 完成 S1
+      B 完成 S2
+      B 標記已核對
+      A 匯入B 現在的檔
+
+錯版：取兩邊較遠的進度
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":0,"kept":true,"clock":"shared"}
+  狀態 58676，匯入 224744（每次再匯一次），違反 1 種
+  ✗ 不是同一版卻推進進度：11796 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 完成 S1
+      B 標記已核對
+      A 匯入B 現在的檔
+
+錯版：取兩邊較遠的進度
+  設定 {"computers":3,"versions":3,"sessions":0,"corrections":0,"requests":1,"kept":false,"clock":"shared"}
+  狀態 6445，匯入 38670（每次再匯一次），違反 0 種
+
+［時鐘不準］現況
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"slow"}
+  狀態 213540，匯入 427080（每次再匯一次），違反 5 種
+  ✗ 目前的版本號指到別的正文：32992 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 -0.5)
+      B 由 Agent 存 第 3 份 (時間 0.5)
+      A 匯入B 現在的檔
+  ✗ 第二次又寫：request：6016 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 要求更新 (時間 3)
+      B 在網頁存 第 3 份 (時間 4)
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次仍有更新或衝突：9984 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 -0.5)
+      B 由 Agent 存 第 3 份 (時間 0.5)
+      A 匯入B 現在的檔
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次又寫：position：4060 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 -0.5)
+      B 完成 S1
+      B 由 Agent 存 相同文字的第 3 份 (時間 0.5)
+      B 匯入A 現在的檔
+      A 匯入B 現在的檔，再匯一次
+  ✗ 第二次又寫：position、request：136 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      A 要求更新 (時間 3)
+      B 在網頁存 相同文字的第 3 份 (時間 4)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+
+［時鐘不準］現況
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"ties"}
+  狀態 162024，匯入 324048（每次再匯一次），違反 5 種
+  ✗ 第二次仍有更新或衝突：14000 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 第 3 份 (時間 2)
+      A 匯入B 現在的檔，再匯一次
+  ✗ 目前的版本號指到別的正文：8120 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 第 3 份 (時間 2)
+      A 匯入B 現在的檔
+  ✗ 第二次又寫：request：10128 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 要求更新 (時間 3)
+      B 在網頁存 第 3 份 (時間 4)
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次又寫：position：2232 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      B 由 Agent 存 第 3 份 (時間 3)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次又寫：position、request：128 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      A 完成 S1
+      A 更正被引用的來源
+      A 要求更新 (時間 3)
+      B 在網頁存 相同文字的第 3 份 (時間 4)
+      A 匯入B 現在的檔
+      A 標記已核對
+      B 匯入A 現在的檔，再匯一次
+
+［時鐘不準］建議：先問是不是同一版，最新一版一律由補完的歷史算
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"slow"}
+  狀態 199166，匯入 398332（每次再匯一次），違反 3 種
+  ✗ 目前的版本號指到別的正文：32992 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 -0.5)
+      B 由 Agent 存 第 3 份 (時間 0.5)
+      A 匯入B 現在的檔
+  ✗ 第二次仍有更新或衝突：9984 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 -0.5)
+      B 由 Agent 存 第 3 份 (時間 0.5)
+      A 匯入B 現在的檔
+      B 匯入A 現在的檔，再匯一次
+  ✗ 第二次又寫：position：1216 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 -0.5)
+      B 完成 S1
+      B 由 Agent 存 相同文字的第 3 份 (時間 0.5)
+      B 匯入A 現在的檔
+      A 匯入B 現在的檔，再匯一次
+
+［時鐘不準］建議：先問是不是同一版，最新一版一律由補完的歷史算
+  設定 {"computers":2,"versions":3,"sessions":1,"corrections":1,"requests":1,"kept":false,"clock":"ties"}
+  狀態 140024，匯入 280048（每次再匯一次），違反 3 種
+  ✗ 第二次仍有更新或衝突：12600 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 第 3 份 (時間 2)
+      A 匯入B 現在的檔，再匯一次
+  ✗ 目前的版本號指到別的正文：7308 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 第 3 份 (時間 2)
+      A 匯入B 現在的檔
+  ✗ 第二次又寫：request：560 次。最短的一個：
+      A 由 Agent 存 第 2 份 (時間 2)
+      B 由 Agent 存 第 3 份 (時間 2)
+      A 要求更新 (時間 4)
+      B 匯入A 現在的檔，再匯一次
+
+判定（時鐘準的設定）
+  符合預期 紅 現況
+  符合預期 綠 建議：先問是不是同一版，最新一版一律由補完的歷史算
+  符合預期 紅 只做一半：先問是不是同一版
+  符合預期 紅 只做一半：最新一版由補完的歷史算
+  符合預期 紅 錯版：同一版看版本號
+  符合預期 紅 錯版：文字相同就算同一版
+  符合預期 紅 錯版：取兩邊較遠的進度
