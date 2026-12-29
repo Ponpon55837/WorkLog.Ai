@@ -26,6 +26,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -65,6 +67,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -128,6 +132,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
@@ -191,6 +197,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -239,6 +247,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -315,6 +325,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -360,6 +372,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -401,6 +415,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -443,6 +459,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -485,6 +503,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -527,6 +547,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -569,6 +591,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -618,6 +642,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -659,6 +685,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -700,6 +728,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -741,6 +771,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -812,6 +844,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -863,6 +897,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -904,6 +940,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -947,6 +985,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -993,6 +1033,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1034,6 +1076,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1075,6 +1119,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1116,6 +1162,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1157,6 +1205,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1198,6 +1248,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1243,6 +1295,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1284,6 +1338,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1325,6 +1381,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1366,6 +1424,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1407,6 +1467,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1448,6 +1510,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1503,6 +1567,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1612,6 +1678,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：
@@ -1653,6 +1721,8 @@ import 選項：
   --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
   --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
   --take-back <名稱或 id>            放回在這台永久刪除的專案（可重複）；單獨刪除的紀錄不會一起回來
+  --differences <newer|local|file>  兩邊內容不同、無法判斷先後的紀錄全部用哪一邊：newer 用修改時間較新的，時間未知的不處理；
+                                    沒有指定時不處理：保留本機內容，下次匯入再列出。要逐筆選請用 App
   --dry-run                         只顯示預覽，不寫入資料
 
 restore 選項：

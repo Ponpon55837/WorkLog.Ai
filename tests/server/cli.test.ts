@@ -1156,7 +1156,7 @@ describe("database in-use diagnosis", () => {
       getMcpStatus: () => ({ activeProcesses: 0, monitoringAvailable: true }),
     });
     expect(result.error).toContain("可能是其他程式開著這個資料庫檔");
-    expect(result.error).not.toContain("無法判斷");
+    expect(result.error).not.toContain("無法判斷 MCP 連線數");
   });
 
   it("says the MCP count is unknown when monitoring is unavailable", async () => {
