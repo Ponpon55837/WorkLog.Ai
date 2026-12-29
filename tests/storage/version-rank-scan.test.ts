@@ -55,7 +55,6 @@ const LEDGER: Record<string, Classification[]> = {
   "database-redaction.ts sessions redaction_count": [LOCAL],
   "database-redaction.ts sessions work_summary_json": [MASKING],
   "deletion-record.ts ${table} $": [exempt("the citation the row had before its target was deleted: the same value")],
-  "diagram-service.ts session_diagrams title": [advances("replace diagrams")],
   "diagram-service.ts session_diagrams voided_at": [advances("void diagram", "restore diagram")],
   "knowledge-candidates.ts knowledge_candidate_requests status": [
     now("read candidate context"),
@@ -114,6 +113,7 @@ const LEDGER: Record<string, Classification[]> = {
   // The second is the insert trigger's: every stamp of a new row, its first count included.
   "schema-migrations.ts ${table} $": [UPGRADE, COUNTED],
   "schema-migrations.ts ${table} vv": [COUNTED],
+  "finalize-drawings.ts sessions vv": [advances("replace diagrams")],
   "first-versions.ts ${table} vv": [UPGRADE],
   "project-data-transfer.ts ${table} vv": [IMPORT],
   "schema-migrations.ts sessions change_seq": [UPGRADE],

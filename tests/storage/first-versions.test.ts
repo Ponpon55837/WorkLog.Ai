@@ -72,7 +72,7 @@ describe("two computers that upgrade with the same rows", () => {
     const counted = Object.values(versions).flat() as Array<{ vv: string }>;
     expect(counted.length).toBeGreaterThan(20);
     for (const { vv } of counted) {
-      expect(vv).toMatch(/^\{"[\w-]{11}":1\}$/);
+      expect(vv).toMatch(/^\{"~[\w-]{11}":1\}$/);
       expect(vv).not.toContain(author);
     }
     expect(new Set(counted.map(({ vv }) => vv)).size).toBe(counted.length);
@@ -223,15 +223,15 @@ describe("the first count of a row", () => {
       );
     expect(VERSIONED_TABLES.map((table) => firstVersion(table, row(table)))).toMatchInlineSnapshot(`
       [
-        "{"RKtGsF47IOs":1}",
-        "{"EmXt99fIEOA":1}",
-        "{"wKUgub4Ju5o":1}",
-        "{"jRVYe2t8NtY":1}",
-        "{"du3R5-DjFTw":1}",
-        "{"9wBBidkg1HY":1}",
-        "{"R-1bJlnUrlI":1}",
-        "{"TGzaaCIG5h4":1}",
-        "{"wh_xZtJX75Y":1}",
+        "{"~RKtGsF47IOs":1}",
+        "{"~EmXt99fIEOA":1}",
+        "{"~wKUgub4Ju5o":1}",
+        "{"~jRVYe2t8NtY":1}",
+        "{"~du3R5-DjFTw":1}",
+        "{"~9wBBidkg1HY":1}",
+        "{"~R-1bJlnUrlI":1}",
+        "{"~TGzaaCIG5h4":1}",
+        "{"~wh_xZtJX75Y":1}",
       ]
     `);
   });

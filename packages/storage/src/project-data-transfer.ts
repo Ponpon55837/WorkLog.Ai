@@ -62,12 +62,7 @@ import {
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
-import {
-  applyDiagramSets,
-  NO_DIAGRAM_SETS,
-  planDiagramSets,
-  type DiagramSetPlan,
-} from "./project-data-diagram-sets.js";
+import { applyDiagramSets, NO_DIAGRAM_SETS, DiagramSets, type DiagramSetPlan } from "./project-data-diagram-sets.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
 import { UNAVAILABLE_KNOWLEDGE_REASON } from "./project-data-references.js";
@@ -1603,8 +1598,10 @@ interface RowRules {
   pages: PagePlan;
   citations: readonly string[];
   corrections: () => ReadonlySet<string>;
-  /** Whether the rules here masked text of the file's row. */
+  /** Whether the rules here masked text of the file's row, a drawing of its Session included. */
   masked: boolean;
+  /** The drawings the Sessions were finalized with, which are part of what they say. */
+  drawings: DiagramSets;
   mergeRequest: RequestMerge;
 }
 
@@ -1663,6 +1660,24 @@ function planSameContent(
   addPlan(table, next, differs && strategy === "newer-wins" ? "update" : "skip");
 }
 
+/**
+ * Whether a Session with the same text is no question itself. Where only the drawings differ the counts say which
+ * Session is the later one; the same counts say nothing, and then the drawings are asked about one by one.
+ */
+function settlesDrawings(
+  table: VersionedTable,
+  current: ProjectDataRow,
+  row: ProjectDataRow,
+  { drawings }: RowRules,
+): boolean {
+  if (table !== "sessions") return true;
+  const id = String(row.id);
+  const standing = standingOf(String(row.vv), String(current.vv));
+  if (standing !== "same" && !drawings.alike(id)) return false;
+  drawings.settle(id, standing === "newer");
+  return true;
+}
+
 /** A row that several computers change stands by its counts alone (`verdictOf`), whatever its times say. */
 function planVersionedRow(
   db: DatabaseSync,
@@ -1676,7 +1691,7 @@ function planVersionedRow(
     return;
   }
   const full = hydrateRow(row);
-  if (sameContent(table, current, full, rules.citations)) {
+  if (sameContent(table, current, full, rules.citations) && settlesDrawings(table, current, row, rules)) {
     planSameContent(table, current, full, rules);
     return;
   }
@@ -2023,6 +2038,7 @@ class ImportPlanner {
   private readonly joinedVersions = perTable(() => new Map<string, string>());
 
   private decisionSets = emptyDecisionSets();
+  private readonly drawings: DiagramSets;
   private diagramSets = NO_DIAGRAM_SETS;
   private itemSets = emptyItemSets();
   /** Local rows of the table being planned that give their place up. */
@@ -2044,6 +2060,10 @@ class ImportPlanner {
     this.existingIds = perTable((table) => getRows(db, table));
     this.existingRowsById = perTable((table) => storedRowsById(db, table, this.file.rows[table]));
     addPairLinks(db, this.file.rows.session_links, this.existingRowsById.session_links);
+    this.drawings = new DiagramSets(db, this.file.rows.sessions, this.file.rows.session_diagrams, {
+      masked: (row) => this.isMasked("session_diagrams", row),
+      asImported: (row) => importedForm("session_diagrams", row).row,
+    });
     this.mergeRequest = requestMerge(this.existingRowsById, this.file.rows);
     this.parents = new ImportParents(db, this.file.rows, this.projectIds);
     this.conventionCounts = liveConventionCounts(db);
@@ -2109,7 +2129,7 @@ class ImportPlanner {
     if (!hasVersion(row)) return;
     const here = this.stored(table, row);
     const joined = here && hasVersion(here) ? joinVersions(here.vv, row.vv) : row.vv;
-    const masked = this.validated.rewritten.masked.has(rowKey(table, row));
+    const masked = this.isMasked(table, row);
     // What is stored of a masked row is a change made here.
     if (disposition === "add" || disposition === "update") row.vv = masked ? this.countedHere(joined) : joined;
     // A link kept by its rule rather than by the counts has answered the file's copy too.
@@ -2117,6 +2137,11 @@ class ImportPlanner {
     if (settled && here && !masked && joined !== here.vv) {
       this.joinedVersions[table].set(String(here.id), joined);
     }
+  }
+
+  private isMasked(table: ProjectDataTable, row: ProjectDataRow): boolean {
+    if (this.validated.rewritten.masked.has(rowKey(table, row))) return true;
+    return table === "sessions" && this.drawings.hasMasked(String(row.id));
   }
 
   private stored(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow | undefined {
@@ -2246,6 +2271,10 @@ class ImportPlanner {
     for (const row of table === "knowledge" ? orderKnowledgeRows(fileRows) : fileRows) {
       this.planRow(this.entryOf(table, row));
     }
+    if (table !== "session_diagrams") return;
+    for (const row of this.diagramSets.askedHere) {
+      this.addPlan(table, row, "conflict", this.diagramSets.asked.get(String(row.id)), "both_changed");
+    }
   }
 
   /** The rows that stand for a list or set of their Session are placed together before any is planned by itself. */
@@ -2257,7 +2286,7 @@ class ImportPlanner {
       this.decisionSets = planDecisionSets(db, fileRows[table], rows.sessions, validated.rewritten.lists, issueOf);
       this.released = this.decisionSets.released;
     } else if (table === "session_diagrams") {
-      this.diagramSets = planDiagramSets(db, fileRows[table], rows.sessions, this.existingRowsById[table], issueOf);
+      this.diagramSets = this.drawings.plan(rows.sessions, this.existingRowsById[table], issueOf);
       this.released = this.diagramSets.removed;
     } else if (table === "outstanding_items") {
       this.itemSets = planItemSets(db, fileRows[table], rows.sessions, validated.rewritten.lists, issueOf);
@@ -2319,6 +2348,11 @@ class ImportPlanner {
       plan(table, row, "keep");
       return;
     }
+    const asked = this.diagramSets.asked.get(String(row.id));
+    if (asked !== undefined) {
+      plan(table, row, "conflict", asked, "both_changed");
+      return;
+    }
     const leftOut = heldVerdict(table, row, current, writeOnce, this.held);
     if (leftOut) plan(table, row, ...leftOut);
     else if (dependencyError) {
@@ -2369,7 +2403,8 @@ class ImportPlanner {
       pages: this.pages,
       citations: writeOnce,
       corrections: () => (this.fileCorrections ??= correctionsInFile(this.validated.input.bundle.tables.work_events)),
-      masked: this.validated.rewritten.masked.has(rowKey(table, row)),
+      masked: this.isMasked(table, row),
+      drawings: this.drawings,
       mergeRequest: this.mergeRequest,
     });
   }
@@ -2532,6 +2567,7 @@ class ImportPlanner {
         pageVersionRenumbers,
         removedDecisions: [...decisionSets.removeIds].sort(),
         removedDiagrams: [...this.diagramSets.removed].sort(),
+        drawings: this.drawings.digest(),
         decisionPlacements: itemSetsDigest(decisionSets),
         knowledgeTail: [
           ...tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
